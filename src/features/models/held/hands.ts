@@ -112,7 +112,45 @@ export function gunArms(
   left.group.visible = palm.y > -0.95 || leftRack > 0.05;
 }
 
-export type HandsIn = { reloadProgress?: number; mode?: import("./place").PoseMode; dt: number; /** 0 at rest, 1 aimed or raised */ aim: number; /** a swing, 0 to 1 */ swing?: number; sway?: readonly [number, number]; bob?: { x: number; y: number; rz?: number }; /** a lantern's hang, its tilt */ hang?: readonly [number, number]; kick?: Kick; /** it gives light now */ lit?: boolean };
+/** +X runs down the barrel. Keep placeGun's blended grip/eye anchor fixed, even during recoil. */
+export function scaleFirstPersonGun(holder: THREE.Object3D, fit: GunFit, aim: number, eye: THREE.Vector3, fpScale = 1, fpWidth = 1) {
+  if (fpScale === 1 && fpWidth === 1) return;
+  const pivot = v3(fit.grip).lerp(eye, aim);
+  const before = pivot.clone().applyMatrix4(holder.matrix);
+  holder.scale.multiply(new THREE.Vector3(fpScale, fpScale * fpWidth, fpScale * fpWidth));
+  holder.position.copy(before.sub(pivot.multiply(holder.scale).applyQuaternion(holder.quaternion)));
+  holder.updateMatrix();
+}
+
+/** HeldMan smooths its pivot across frames. Resize only its copy, around the animated fist. */
+export function scaleWorldGun(man: import("./man").HeldMan, aim: number, tpScale = 1, tpWidth = 1) {
+  const c = man.item;
+  if (c?.kind !== "gun" || !c.m.gun) return;
+  const { root, follow, m: { gun: fit } } = c;
+  if (tpScale === 1 && tpWidth === 1) {
+    root.scale.setScalar(1);
+    root.position.set(0, 0, 0);
+    root.updateMatrix();
+    return;
+  }
+  const grip = follow.now(fit.grip);
+  root.scale.set(tpScale, tpScale * tpWidth, tpScale * tpWidth);
+  root.position.copy(grip).multiply(root.scale).negate().add(grip);
+  root.updateMatrix();
+
+  // Follow returns gun-local points. Move the support hand with the foregrip or magazine.
+  const mag = follow.magOut();
+  if (!fit.long && aim <= 0.3 && !mag) return;
+  const pivot = root.parent!;
+  const target = (mag ?? follow.now(fit.off)).applyMatrix4(root.matrix).applyMatrix4(pivot.matrix);
+  if (!fit.long && !mag) target.x += 0.07;
+  const right = grip.applyMatrix4(pivot.matrix), left = man.body.left;
+  for (let n = 0; n < 12 && target.distanceTo(left.root.position) > 0.555; n++) target.lerp(right, 0.1);
+  left.reach(target);
+  man.miss.left = left.miss(man.body.upper.localToWorld(target));
+}
+
+export type HandsIn = { fpScale?: number; fpWidth?: number; reloadProgress?: number; mode?: import("./place").PoseMode; dt: number; /** 0 at rest, 1 aimed or raised */ aim: number; /** a swing, 0 to 1 */ swing?: number; sway?: readonly [number, number]; bob?: { x: number; y: number; rz?: number }; /** a lantern's hang, its tilt */ hang?: readonly [number, number]; kick?: Kick; /** it gives light now */ lit?: boolean };
 const mix = (a: V3, b: V3, k: number) => v3(a).lerp(v3(b), k);
 
 /** Your two hands and what is in them. */
@@ -157,7 +195,9 @@ export class FpHands {
       const bolt = c.follow.boltWork(activeClock?.at);
       this.load += (reloadShakeOffset(progress, e).hold - this.load) * (1 - Math.exp(-i.dt * 8));
       const turn = this.look.step(i.dt, c.shot.now, c.m.clips.find((x) => x.name === c.shot.now)?.duration ?? 2.4);
-      placeGun(this.holder, c.m.gun, e, i.kick, c.m.gun.sight, this.load, turn, i.mode, i.dt, progress); gunArms(this.right, this.left, this.holder, c.m.gun, c.follow, e, contact, this.load, turn, bolt, progress); return;
+      placeGun(this.holder, c.m.gun, e, i.kick, c.m.gun.sight, this.load, turn, i.mode, i.dt, progress);
+      scaleFirstPersonGun(this.holder, c.m.gun, e, v3(c.m.gun.sight), i.fpScale, i.fpWidth);
+      gunArms(this.right, this.left, this.holder, c.m.gun, c.follow, e, contact, this.load, turn, bolt, progress); return;
     }
     this.holder.quaternion.identity(); this.holder.scale.setScalar(1);
     if (c.kind === "glove") {

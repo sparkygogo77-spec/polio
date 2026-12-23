@@ -25,7 +25,7 @@ import { bindPartSliders, partRatio } from "./partScale";
 import { Recoil } from "@/features/play/gunRules";
 import { HandLamp, wearSet, type Worn } from "@/features/play/gunSet";
 import { groupOf, slotOf } from "@/features/models/anvil/forgeRules";
-import { partOff, useTune } from "@/features/models/anvil/tune";
+import { partOff, partValues, useTune } from "@/features/models/anvil/tune";
 import { partOfMesh } from "@/features/rounds/rateRules";
 import { heard, setFor } from "@/features/sandrounds/rules";
 import { gunInHand, setGunInHand } from "@/features/play/inHand";
@@ -33,7 +33,7 @@ import { playSound } from "@/features/sandrounds/shot";
 import type { Feel } from "@/features/sandrounds/rules";
 import { noisy, pixelBox } from "@/features/models/anvil/pixels";
 import { movesOf, ringLight, secondsOf, tour, type Move, type Pane } from "./fit";
-import { FpHands, HandPass, room } from "./hands";
+import { FpHands, HandPass, room, scaleWorldGun } from "./hands";
 import { lookDir } from "./aimRules";
 import { HeldCopy, lightTint, loadHeld, ringLevel, type HeldModel } from "./item";
 import { HeldMan } from "./man";
@@ -222,7 +222,12 @@ export class HeldStage {
     this.unbindSliders = bindPartSliders(canvas);
     this.offWorn = onWorn(() => { this.dirty = true; this.wake(); });
     /* a part taken off or put back (here or on the anvil) shows on the gun in your hand at once */
-    this.offTune = useTune.subscribe((s, was) => { if (s.all !== was.all) this.dress(); });
+    this.offTune = useTune.subscribe((s, was) => {
+      if (s.all === was.all) return;
+      this.dress();
+      // A paused comparison still needs the new proportions at the same clip time.
+      if (this.paused && this.model?.kind === "gun") this.step(0);
+    });
     this.wake();
   }
   private offWorn: () => void = () => {};
@@ -681,17 +686,23 @@ export class HeldStage {
     const p = this.motion.step(dt, look, { dx: 0, dz: -Math.abs(v) * dt }, true), swing = this.swing >= 0 && this.swing < 1 ? this.swing : 0;
     const lit = kind === "lantern" && (/charge|release/i.test(now.clip ?? "") || (now.id === "use" && !now.clip));
     const reloadProgress = now.id === "reload" ? this.t / (clip || now.for || 1.8) : undefined;
-    this.hands.pose({ dt, reloadProgress, mode: this.previewPose ?? (this.walk > 0.1 ? "walk" : "rest"), aim: this.aim, swing, sway: p.sway, bob: p.bob, hang: p.lantern, kick: this.recoil, lit });
+    const { fpScale, fpWidth, tpScale, tpWidth } = kind === "gun" ? partValues(this.model.url, "gun") : {};
+    this.hands.pose({ dt, fpScale, fpWidth, reloadProgress, mode: this.previewPose ?? (this.walk > 0.1 ? "walk" : "rest"), aim: this.aim, swing, sway: p.sway, bob: p.bob, hang: p.lantern, kick: this.recoil, lit });
     const { item, group, holder } = this.hands;
     if (item?.kind === "gun" && item.m.gun) {
       posePreviewGun(group, holder, item.root, item.m.gun, this.clock, this.aim * (1 - this.hands.load));
     }
     this.man.pose({ dt, speed: Math.abs(v), aim: this.aim, pitch: d ? this.pitch : 0, swing, lit });
+    scaleWorldGun(this.man, this.aim, tpScale, tpWidth);
     this.man.root.rotation.y = d ? this.yaw : 0;
     this.alone?.glow(lit);
     /* the shot's flash on you and the grass; a charging lantern's light */
     const firing = kind === "gun" && /fire|burst/i.test(now.clip ?? "") && this.t < 0.09, muzzle = this.man.root.position;
     this.flash.intensity = firing ? 14 : 0; this.flash.position.set(muzzle.x, 1.4, muzzle.z + 0.9);
+    const world = this.man.item;
+    if (firing && world?.m.gun && ((tpScale ?? 1) !== 1 || (tpWidth ?? 1) !== 1)) {
+      this.flash.position.copy(world.root.localToWorld(world.follow.now(world.m.gun.muzzle)));
+    }
     if (kind === "ring") this.ringLights(now.clip ?? "", dt);
     else { this.glow.intensity = ease(this.glow.intensity, lit ? 10 : 0, 6); this.glow.position.set(0.25, 1.35, 0.65); this.fistLight.intensity = 0; }
     const tint = lightTint(this.man.item?.root ?? this.hands.item?.root); /* 💍 RINGREDO: a model that carries its light colour shines in it */
