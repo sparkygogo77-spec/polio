@@ -219,6 +219,7 @@ export type PlayCtx = {
 };
 
 export class PlayKit {
+  onTogglePartRate?: () => void;
   /** On the camera: sways and bobs. */
   readonly hand = new THREE.Group();
   readonly arm = new GameArm(true);
@@ -772,6 +773,7 @@ export class PlayKit {
     if (this.holdsPower()) { if (code === "KeyV") { this.doom.nextFeel(); return true; } if (code !== "KeyR" && code !== "KeyT") return false; this.hotbar.nextPower(); this.setItem(this.hotbar.held); return true; }
     if (this.holdsWorn()) return this.worn.key(code);
     if (!this.holdsGun()) return false;
+    if (code === "KeyU" && this.onTogglePartRate) { this.onTogglePartRate(); return true; }
     if (code === "KeyR") { this.gun.reload(); return true; }
     if (code === "KeyT") { this.gun.inspect(); return true; }
     /* 💥 BLAST96 (J: "same with explosions for everything"): G throws a charge where you look */

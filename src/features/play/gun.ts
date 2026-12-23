@@ -40,7 +40,7 @@ import { postFeel } from "@/features/playtest/feel/bus";
 import { energyAt, shotMotion, shotPattern, shotProfile } from "./shotPattern";
 import type { Caliber } from "./momentumKnockback";
 import { adsEyeDistance, aimBreath, blowback, stepAim, adsPresets, resolveLeftHandOffset, sampleCoupledBreathing, solveAdsViewmodel, stepReloadBar, type Gun as AdsGun,
-  defaultAdsSize, defaultSightFor, normalizeSight, parseSightStore, sightAlignment, sightPresets, SIGHT_STORAGE_KEY, type CustomSightSpec } from "./adsViewmodelRules.ts";
+  solveAdsPerspective, defaultAdsSize, defaultSightFor, normalizeSight, parseSightStore, sightAlignment, sightPresets, SIGHT_STORAGE_KEY, type CustomSightSpec } from "./adsViewmodelRules.ts";
 import { computeRayGunSplash, type SurfaceBlock } from "./craterSim";
 import { getPhysicsSettings, PHYSICS_DEFAULTS, splashRadius, type PhysicsSettings } from "./physicsSettings.ts";
 import { resolveRayGunImpact, type RayGunMob, type RayGunOutcome, type V3 } from "./woundRules.ts";
@@ -1630,19 +1630,24 @@ export class GunPlay {
     const userAdsScale = Math.max(0.35, Math.min(2.2, (gunTune.adsSize ?? defaultAdsSize(this.gunName())) * (1 + adsPose.size / 100)));
     const effectiveScale = 1 + (look.scale * userAdsScale - 1) * adsBlend;
     this.adsScale = effectiveScale;
+    const depth = AN94.test(this.gunName()) && !this.hasOptic ? .34 : adsEyeDistance(look.gun, this.fit.long);
+    const adsDist = (gunTune.adsDist ?? 0) + adsPose.reach * 0.01;
+    const { fov, extraDist } = solveAdsPerspective(HAND_FOV * (1 - 0.12 * this.aim), depth + adsDist, gunTune.adsPersp ?? 0, adsBlend);
+    if (this.handCam.fov !== fov) {
+      this.handCam.fov = fov;
+      this.handCam.updateProjectionMatrix();
+    }
     if (effectiveScale !== 1 || adsBlend > 0) {
       const pivot = this.eyeAt.clone().applyMatrix4(this.holder.matrix);
       if (effectiveScale !== 1) {
         this.holder.scale.multiplyScalar(effectiveScale);
         this.holder.position.sub(pivot).multiplyScalar(effectiveScale).add(pivot);
       }
-      const depth = AN94.test(this.gunName()) && !this.hasOptic ? .34 : adsEyeDistance(look.gun, this.fit.long);
-      const adsDist = (gunTune.adsDist ?? 0) + adsPose.reach * 0.01;
       const adsX = (gunTune.adsX ?? 0) + adsPose.out * 0.005;
       const adsY = (gunTune.adsY ?? 0) - adsPose.down * 0.005;
       this.holder.position.x += adsX * adsBlend;
       this.holder.position.y += adsY * adsBlend;
-      this.holder.position.z += (((this.fit.long ? .52 : .8) - depth) - adsDist) * adsBlend;
+      this.holder.position.z += (((this.fit.long ? .52 : .8) - depth) - adsDist) * adsBlend - extraDist;
       this.holder.updateMatrix();
     }
     /* both hands on it, in your skin: the right works the bolt lever, the left follows the magazine & charging handle */
@@ -1799,9 +1804,10 @@ export class GunPlay {
       (this.lens ??= new ScopeLens()).render(renderer);
       return;
     }
-    this.handCam.aspect = camera.aspect;
-    this.handCam.fov = HAND_FOV * (1 - 0.12 * this.aim);
-    this.handCam.updateProjectionMatrix();
+    if (this.handCam.aspect !== camera.aspect) {
+      this.handCam.aspect = camera.aspect;
+      this.handCam.updateProjectionMatrix();
+    }
     const auto = renderer.autoClear;
     renderer.autoClear = false;
     renderer.clearDepth();

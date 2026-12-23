@@ -42,6 +42,16 @@ export function adsEyeDistance(gun: Gun, long: boolean) {
   return .62;
 }
 
+/** Move the rear sight away twice as fast as focal length grows, so it shrinks on screen. */
+export function solveAdsPerspective(baseFov: number, eyeDist: number, persp: number, aimBlend: number) {
+  const base = clampTo(baseFov, 1, 179, 70);
+  const amount = clampTo(persp, -0.5, 1, 0) * unit(aimBlend);
+  if (!amount) return { fov: base, extraDist: 0 };
+  const halfAngle = base * Math.PI / 360;
+  const fov = Math.atan(Math.tan(halfAngle) / (1 + 0.4 * amount)) * 360 / Math.PI;
+  return { fov, extraDist: clampTo(eyeDist, 0.02, 2, 0.2) * 0.8 * amount };
+}
+
 /** Frame-independent ease out. Snap the tail so a resting sight stops drifting. */
 export function stepAim(aim: number, target: number, dt: number) {
   const remaining = (aim - target) * Math.exp(-Math.max(0, dt) * (target ? 21 : 17));

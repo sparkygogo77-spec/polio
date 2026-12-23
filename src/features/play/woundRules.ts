@@ -56,13 +56,13 @@ export function madeOf(name: string): { stuff: Stuff; blood: string | null } {
 /** The force its hide stops: a person 0, a bull 1, an elephant 4, a giant 8. `tall`: blocks. */
 export const hideOf = (tall: number, stuff: Stuff) => Math.round(Math.max(0, Math.min(8, (tall - 2.2) * 0.75 + (stuff === "stone" ? 1.5 : 0))) * 100) / 100;
 
-export type Zone = "head" | "body" | "limb" | "tusk";
+export type Zone = "head" | "jaw" | "body" | "limb" | "tusk";
 export type LimbJoint = "elbow" | "shoulder" | "knee" | "hip";
-/** One hit takes the limb off. J's "Force to lose a limb" slider (`s`, the saved one unless given) scales what it needs. */
+/** One hit takes the limb off: a sniper, a slug or a blade, never a pistol or a rifle round. J's "Force to lose a limb" slider (`s`, the saved one unless given) scales what it needs. */
 export function allowsLimbSever(round: Round, s: Readonly<PhysicsSettings> = getPhysicsSettings()): boolean {
   const need = s.dismemberForceThreshold;
   if (round.weaponKind === "sword") return (round.impact ?? round.force) >= .85 * need;
-  return round.force >= 2.2 * need || (round.bulletMm ?? 0) >= 12 * need;
+  return round.force >= 4 * need || (round.bulletMm ?? 0) >= 12 * need;
 }
 
 /** Names run from the triangle up to the root. Stop before a torso's ancestors. */
@@ -79,11 +79,12 @@ export function limbJointOf(names: readonly string[]): LimbJoint | null {
   }
   return null;
 }
-/** Where it struck: tusks/horns first (damageable/chippable!), then head/limb/body. */
+/** Where it struck: tusks/horns first (damageable/chippable!), then the jaw (it hangs on the head), then head/limb/body. */
 export function zoneOf(names: readonly string[], share: number, tall: boolean): Zone {
   for (const n of names) {
     if (/tusk|horn|antler|ivory|fang/i.test(n)) return "tusk";
-    if (/head|skull|brain|jaw|snout|muzzle|(^|[^a-z])(eye|ear|hat|hair|nose)/i.test(n)) return "head";
+    if (/jaw|mandible|(?<!ma|ur)chin(?!ch)/i.test(n)) return "jaw"; // not a machine, an urchin or a chinchilla
+    if (/head|skull|brain|snout|muzzle|(^|[^a-z])(eye|ear|hat|hair|nose)/i.test(n)) return "head";
     if (limbJointOf([n])) return "limb";
     if (/body|torso|chest|rib|spine|pelvis|belly|neck|robe/i.test(n)) return "body";
     if (/arm|leg|hand|foot|feet|thigh|shin|calf|claw|tail|wing|paw/i.test(n)) return "limb";
@@ -91,7 +92,8 @@ export function zoneOf(names: readonly string[], share: number, tall: boolean): 
   return tall && share > 0.8 ? "head" : share < 0.4 ? "limb" : "body";
 }
 /** What is inside there, from the skin in: colours of the blocks that come out. */
-export function matterOf(zone: Zone, stuff: Stuff): string[] {
+export function matterOf(at: Zone, stuff: Stuff): string[] {
+  const zone = at === "jaw" ? "head" : at;
   if (zone === "tusk") return ["#ece6d4", "#cfc7ae", "#8c7f68"];
   if (stuff === "bone") return ["#e6e0cd", "#cfc7ae"];
   if (stuff === "stone") return ["#8b8b88", "#6f6f6c"];
