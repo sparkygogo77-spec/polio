@@ -14,8 +14,12 @@ import {
   closeOrCancelTablet,
   stepKillstreakTablet,
   triggerBlast,
-  makeDestructionConfig,
-  placeCameraAt,
+  applyDestructionPreset,
+  setLaserTarget,
+  tabletInput,
+  placeCameraNearPlayer,
+  zoomCamera,
+  removeCamera,
   cycleCamera,
   pingTargetsFromDrone,
   exportKillstreakModJson,
@@ -24,7 +28,6 @@ import {
   type FeedMode,
   type KillstreakTabletState,
   type StrikeGuidance,
-  type TabletControlInput,
   type Vec3,
 } from "./killstreakTablet";
 
@@ -49,7 +52,7 @@ const BUILDINGS: { x: number; z: number; w: number; h: number; d: number }[] = [
   { x: 7, z: 7, w: 4.5, h: 2.8, d: 3.8 },
 ];
 
-function TabletViewport({ state }: { state: KillstreakTabletState }) {
+function TabletViewport({ state, onAim }: { state: KillstreakTabletState; onAim: (x: number, z: number) => void }) {
   const { tabletOpen, activeFeed, missile, drone, rcxd, cameras, activeCameraIndex, targets, blast } = state;
   const thermal = tabletOpen && activeFeed === "drone" && drone.thermal;
   const isMissileView = tabletOpen && activeFeed === "missile" && missile.active;
@@ -65,7 +68,7 @@ function TabletViewport({ state }: { state: KillstreakTabletState }) {
     camera.lookAt(missile.x + missile.vx * 0.35, 0, missile.z + missile.vz * 0.35 - 1.5);
   } else if (isDroneView) {
     camera.position.set(drone.x, drone.y, drone.z);
-    camera.lookAt(drone.x + Math.sin(drone.yaw) * 4, 0, drone.z - 8);
+    camera.lookAt(drone.x - Math.sin(drone.yaw) * 8, 0, drone.z - Math.cos(drone.yaw) * 8);
   } else if (isRcxdView) {
     camera.position.set(rcxd.x, rcxd.y + 0.55, rcxd.z);
     camera.lookAt(rcxd.x - Math.sin(rcxd.yaw) * 10, rcxd.y + 0.3, rcxd.z - Math.cos(rcxd.yaw) * 10);
@@ -96,6 +99,18 @@ function TabletViewport({ state }: { state: KillstreakTabletState }) {
     return [px, py, v.z >= -1 && v.z <= 1.02];
   };
 
+  const aiming = !tabletOpen && state.destruction.guidance === "laser_pinpoint";
+  const [laserX, laserY] = proj(state.laserTarget.x, 0, state.laserTarget.z);
+  function designate(e: React.MouseEvent<SVGSVGElement>) {
+    const matrix = e.currentTarget.getScreenCTM();
+    if (!matrix) return;
+    const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(matrix.inverse());
+    const ray = new Vector3(p.x / 320 - 1, 1 - p.y / 180, 0).unproject(camera).sub(camera.position);
+    if (ray.y >= 0) return;
+    const ground = camera.position.clone().addScaledVector(ray, -camera.position.y / ray.y);
+    onAim(ground.x, ground.z);
+  }
+
   // Ground grid
   const gridPaths: string[] = [];
   for (let i = -20; i <= 20; i += 4) {
@@ -123,7 +138,7 @@ function TabletViewport({ state }: { state: KillstreakTabletState }) {
 
   return (
     <div className="relative overflow-hidden rounded-lg border border-border">
-      <svg viewBox="0 0 640 360" className={`block w-full ${bgClass}`} role="img" aria-label="Killstreak Tablet live camera feed">
+      <svg onClick={aiming ? designate : undefined} style={{ cursor: aiming ? "crosshair" : undefined }} viewBox="0 0 640 360" className={`block w-full ${bgClass}`} role="img" aria-label="Killstreak Tablet live camera feed">
         {/* Ground grid */}
         <path d={gridPaths.join("")} stroke={thermal ? "#1f3a3a" : "var(--border)"} strokeWidth="1.2" fill="none" />
 
@@ -277,6 +292,13 @@ function TabletViewport({ state }: { state: KillstreakTabletState }) {
           );
         })()}
 
+        {aiming && (
+          <g transform={`translate(${laserX} ${laserY})`} stroke="var(--down)" strokeWidth="2" fill="none">
+            <circle r="9" />
+            <path d="M-14 0h28M0 -14v28" />
+          </g>
+        )}
+
         {/* Active Camera Feed HUD Reticles */}
         {tabletOpen && (
           <g>
@@ -284,7 +306,7 @@ function TabletViewport({ state }: { state: KillstreakTabletState }) {
             <path d="M292 180h18m20 0h18M320 152v18m0 20v18" stroke={isMissileView ? "#fb923c" : "#38bdf8"} strokeWidth="1.8" />
             <text x="22" y="30" fontSize="11" fontWeight="700" fill={isMissileView ? "#fdba74" : "#7dd3fc"}>
               {isMissileView
-                ? `GUIDED MISSILE · ALT ${missile.y.toFixed(0)}m · ${missile.boosted ? "BOOST DIVE" : "GUIDING"}`
+                ? `${missile.laserTarget ? "LASER LOCK" : "GUIDED MISSILE"} · ALT ${missile.y.toFixed(0)}m · ${missile.boosted ? "BOOST DIVE" : "GUIDING"}`
                 : isDroneView
                   ? `RECON DRONE · ${drone.zoom}× · BAT ${drone.battery.toFixed(0)}% · ${drone.thermal ? "THERMAL" : "OPTICAL"}`
                   : isRcxdView
@@ -308,66 +330,104 @@ function TabletViewport({ state }: { state: KillstreakTabletState }) {
   );
 }
 
+// The lab unmounts on X or when another lab opens. Keep the session until explicit restock.
+let savedTablet = createKillstreakTabletState();
+
 export function KillstreakTabletPanel({ onClose }: { onClose?: () => void }) {
-  const [state, setState] = React.useState<KillstreakTabletState>(() => createKillstreakTabletState("map_safe"));
+  const [state, setState] = React.useState(() => savedTablet);
   const [pos, setPos] = React.useState({ left: 20, top: 68 });
   const drag = React.useRef<{ x: number; y: number } | null>(null);
-  const inputRef = React.useRef<TabletControlInput>({});
+  const keys = React.useRef(new Set<string>());
+  const pointers = React.useRef(new Map<number, string[]>());
+  const [walking, setWalking] = React.useState(false);
+  const latest = React.useRef(state);
+  React.useLayoutEffect(() => { latest.current = state; }, [state]);
+  React.useLayoutEffect(() => () => {
+    savedTablet = closeOrCancelTablet(latest.current);
+  }, []);
 
-  // Real-time simulation loop (runs while tablet is open or a blast is playing out)
+  const running = walking || state.tabletOpen || !!state.blast || state.missile.active ||
+    state.drone.deployed || state.rcxd.deployed;
   React.useEffect(() => {
-    if (!state.tabletOpen && !state.blast && !state.missile.active) return;
+    if (!running) return;
     let raf = 0;
     let last = performance.now();
     const tick = (now: number) => {
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
-      setState((prev) => stepKillstreakTablet(prev, dt, inputRef.current));
+      const input = tabletInput(keys.current, pointers.current);
+      setState((prev) => stepKillstreakTablet(prev, dt, input));
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [state.tabletOpen, Boolean(state.blast), state.missile.active]);
+  }, [running]);
 
-  // Keyboard support while panel is active (WASD moves active feed; Arrows move player body even while looking down!)
+  React.useLayoutEffect(() => {
+    pointers.current.clear();
+  }, [state.tabletOpen, state.activeFeed]);
+
   React.useEffect(() => {
+    const held = keys.current;
+    const touches = pointers.current;
     const down = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (e.target instanceof HTMLElement && (e.target.isContentEditable ||
+          e.target.matches("textarea,select,input:not([type=range]):not([type=button])"))) return;
       const k = e.key.toLowerCase();
-      if (k === "a") inputRef.current.steerX = -1;
-      if (k === "d") inputRef.current.steerX = 1;
-      if (k === "w") inputRef.current.steerY = -1;
-      if (k === "s") inputRef.current.steerY = 1;
-      if (k === "shift") inputRef.current.boost = true;
-      if (k === " ") inputRef.current.altitude = 1;
-      if (k === "arrowleft") inputRef.current.playerMoveX = -1;
-      if (k === "arrowright") inputRef.current.playerMoveX = 1;
-      if (k === "arrowup") inputRef.current.playerMoveZ = -1;
-      if (k === "arrowdown") inputRef.current.playerMoveZ = 1;
+      const arrow = k.startsWith("arrow");
+      const current = latest.current;
+      if (current.tabletOpen && (arrow || k === " ")) {
+        // Capture before Radix sliders or the focused tablet button handle these keys.
+        e.preventDefault();
+        e.stopPropagation();
+      }
+      if (arrow) setWalking(true);
+      if (arrow || current.tabletOpen) held.add(k);
+      if (e.repeat || !current.tabletOpen || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (current.activeFeed === "camera") {
+        if (k === "z") setState(zoomCamera);
+        if (k === "delete") setState(removeCamera);
+        if (k === "p") setState(placeCameraNearPlayer);
+        if (k === "q" || k === "e") setState((s) => cycleCamera(s, k === "q" ? -1 : 1));
+      }
+      if (current.activeFeed === "rcxd" && k === "f") setState(detonateRcxd);
     };
     const up = (e: KeyboardEvent) => {
-      const k = e.key.toLowerCase();
-      if (k === "a" || k === "d") inputRef.current.steerX = 0;
-      if (k === "w" || k === "s") inputRef.current.steerY = 0;
-      if (k === "shift") inputRef.current.boost = false;
-      if (k === " ") inputRef.current.altitude = 0;
-      if (k === "arrowleft" || k === "arrowright") inputRef.current.playerMoveX = 0;
-      if (k === "arrowup" || k === "arrowdown") inputRef.current.playerMoveZ = 0;
+      held.delete(e.key.toLowerCase());
+      setWalking([...held].some((k) => k.startsWith("arrow")));
     };
-    window.addEventListener("keydown", down);
-    window.addEventListener("keyup", up);
+    const clear = () => {
+      held.clear();
+      touches.clear();
+      setWalking(false);
+    };
+    window.addEventListener("keydown", down, true);
+    window.addEventListener("keyup", up, true);
+    window.addEventListener("blur", clear);
     return () => {
-      window.removeEventListener("keydown", down);
-      window.removeEventListener("keyup", up);
+      window.removeEventListener("keydown", down, true);
+      window.removeEventListener("keyup", up, true);
+      window.removeEventListener("blur", clear);
     };
   }, []);
 
-  function holdControl(patch: Partial<TabletControlInput>) {
+  function holdControl(...buttons: string[]) {
+    const release = (e: React.PointerEvent) => { pointers.current.delete(e.pointerId); };
     return {
-      onPointerDown: () => { inputRef.current = { ...inputRef.current, ...patch }; },
-      onPointerUp: () => { inputRef.current = {}; },
-      onPointerLeave: () => { inputRef.current = {}; },
+      className: "touch-none",
+      disabled: !state.tabletOpen,
+      onPointerDown: (e: React.PointerEvent) => {
+        if (e.button === 0) pointers.current.set(e.pointerId, buttons);
+      },
+      onPointerUp: release,
+      onPointerLeave: release,
+      onPointerCancel: release,
+      onLostPointerCapture: release,
     };
+  }
+
+  function detonateRcxd(s: KillstreakTabletState) {
+    return triggerBlast(s, "rcxd", { x: s.rcxd.x, y: 0, z: s.rcxd.z }).state;
   }
 
   function demoBiggestBlast() {
@@ -421,7 +481,7 @@ export function KillstreakTabletPanel({ onClose }: { onClose?: () => void }) {
           variant="ghost"
           aria-label="Reset targets and restock"
           title="Restock charges & respawn squad"
-          onClick={() => setState(createKillstreakTabletState(state.destruction.preset))}
+          onClick={() => setState({ ...createKillstreakTabletState(), destruction: state.destruction, laserTarget: state.laserTarget })}
         >
           <RotateCcw />
         </Button>
@@ -429,7 +489,10 @@ export function KillstreakTabletPanel({ onClose }: { onClose?: () => void }) {
       </header>
 
       {/* Live POV / Blast Viewport */}
-      <TabletViewport state={state} />
+      <TabletViewport state={state} onAim={(x, z) => setState((s) => setLaserTarget(s, x, z))} />
+      {!state.tabletOpen && state.destruction.guidance === "laser_pinpoint" && (
+        <span>Tap the map before launch · Laser target X {state.laserTarget.x.toFixed(1)}, Z {state.laserTarget.z.toFixed(1)}</span>
+      )}
 
       {/* Status notice + One Unified Tablet Button */}
       <div className="flex flex-wrap items-center gap-1.5">
@@ -446,7 +509,7 @@ export function KillstreakTabletPanel({ onClose }: { onClose?: () => void }) {
               : "Close Tablet (Look Up)"
             : `Open Tablet · ${FEEDS.find((f) => f.value === state.activeFeed)?.label}`}
         </Button>
-        <Button size="sm" variant="subtle" onClick={demoBiggestBlast} title="Trigger full cinematic Guided Missile impact right now">
+        <Button size="sm" variant="subtle" disabled={missileInFlight} onClick={demoBiggestBlast} title="Trigger full cinematic Guided Missile impact right now">
           <Flame size={14} /> Blast Demo
         </Button>
       </div>
@@ -473,16 +536,25 @@ export function KillstreakTabletPanel({ onClose }: { onClose?: () => void }) {
       <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-border bg-elevated/40 p-2">
         {state.activeFeed === "missile" && (
           <>
-            <Button size="xs" {...holdControl({ steerX: -1 })}>Steer L</Button>
-            <Button size="xs" {...holdControl({ steerX: 1 })}>Steer R</Button>
-            <Button size="xs" {...holdControl({ steerY: -1 })}>Pitch Fwd</Button>
-            <Button size="xs" variant="primary" disabled={!state.missile.active} {...holdControl({ boost: true })}>
+            {!state.missile.laserTarget && state.missile.active && (
+              <>
+                <Button size="xs" {...holdControl("a")}>Steer L</Button>
+                <Button size="xs" {...holdControl("d")}>Steer R</Button>
+                <Button size="xs" {...holdControl("w")}>Pitch Fwd</Button>
+                <Button size="xs" {...holdControl("s")}>Pitch Back</Button>
+              </>
+            )}
+            <Button size="xs" variant="primary" {...holdControl("shift")}>
               <Zap size={12} /> Boost Dive
             </Button>
           </>
         )}
         {state.activeFeed === "drone" && (
           <>
+            <Button size="xs" {...holdControl(" ")}>Climb</Button>
+            <Button size="xs" {...holdControl("c")}>Descend</Button>
+            <Button size="xs" {...holdControl("q")}>Turn L</Button>
+            <Button size="xs" {...holdControl("e")}>Turn R</Button>
             <Button size="xs" onClick={() => setState((s) => pingTargetsFromDrone(s))}><Radar size={12} /> Ping Targets</Button>
             <Button size="xs" onClick={() => setState((s) => ({ ...s, drone: { ...s.drone, thermal: !s.drone.thermal } }))}>
               Thermal: {state.drone.thermal ? "ON" : "OFF"}
@@ -497,13 +569,16 @@ export function KillstreakTabletPanel({ onClose }: { onClose?: () => void }) {
         )}
         {state.activeFeed === "rcxd" && (
           <>
-            <Button size="xs" {...holdControl({ steerY: -1, boost: true })}><Car size={12} /> Drive + Boost</Button>
-            <Button size="xs" {...holdControl({ altitude: 1 })}>Hop</Button>
+            <Button size="xs" {...holdControl("a")}>Steer L</Button>
+            <Button size="xs" {...holdControl("d")}>Steer R</Button>
+            <Button size="xs" {...holdControl("w")}>Drive</Button>
+            <Button size="xs" {...holdControl("w", "shift")}><Car size={12} /> Drive + Boost</Button>
+            <Button size="xs" {...holdControl(" ")}>Hop</Button>
             <Button
               size="xs"
               variant="primary"
               disabled={!state.rcxd.deployed}
-              onClick={() => setState((s) => triggerBlast(s, "rcxd", { x: s.rcxd.x, y: 0, z: s.rcxd.z }).state)}
+              onClick={() => setState(detonateRcxd)}
             >
               <Bomb size={12} /> Detonate RC-XD
             </Button>
@@ -513,31 +588,41 @@ export function KillstreakTabletPanel({ onClose }: { onClose?: () => void }) {
           <>
             <Button size="xs" onClick={() => setState((s) => cycleCamera(s, -1))}>Prev Cam</Button>
             <Button size="xs" onClick={() => setState((s) => cycleCamera(s, 1))}><Camera size={12} /> Next Cam</Button>
-            <Button
-              size="xs"
-              variant="subtle"
-              onClick={() => setState((s) => placeCameraAt(s, { x: s.pose.position.x + 2, y: 0, z: s.pose.position.z - 4 }))}
-            >
-              <Plus size={12} /> Place Cam
+            <Button size="xs" {...holdControl("a")}>Pan L</Button>
+            <Button size="xs" {...holdControl("d")}>Pan R</Button>
+            <Button size="xs" disabled={!state.cameras.length} onClick={() => setState(zoomCamera)}>
+              Zoom {state.cameras[state.activeCameraIndex]?.zoom ?? 1}×
             </Button>
+            <Button size="xs" disabled={!state.cameras.length} onClick={() => setState(removeCamera)}>Remove Camera</Button>
           </>
         )}
+        {(state.activeFeed === "camera" || !state.cameras.length) && (
+          <Button size="xs" variant="subtle" onClick={() => setState(placeCameraNearPlayer)}>
+            <Plus size={12} /> Place Cam
+          </Button>
+        )}
+        {state.tabletOpen && <span className="w-full text-small text-fg-muted">
+          Arrows move player · {state.activeFeed === "drone" ? "WASD fly · Space climb · C/Ctrl descend · Q/E turn"
+            : state.activeFeed === "camera" ? "WASD pan/tilt · Q/E cycle · Z zoom · P place · Del remove"
+            : state.activeFeed === "rcxd" ? "WASD drive · Shift boost · Space hop · F detonate"
+            : state.missile.laserTarget ? "Laser locked · Shift boost" : "WASD steer · Shift boost"}
+        </span>}
       </div>
 
       {/* Customizable Destruction & Strike Guidance */}
       <div className="grid gap-2 border-t border-border pt-2">
         <div className="flex items-center justify-between gap-2">
-          <span className="font-semibold text-fg-muted">Destruction Preset</span>
+          <span className="font-semibold text-fg-muted">{state.destruction.preset === "custom" ? "Custom" : "Destruction Preset"}</span>
           <Segmented
             size="xs"
             aria-label="Destruction preset"
             value={state.destruction.preset}
-            onChange={(v) => setState((s) => ({ ...s, destruction: makeDestructionConfig(v as DestructionPreset) }))}
+            onChange={(v) => setState((s) => applyDestructionPreset(s, v as DestructionPreset))}
             options={PRESETS}
           />
         </div>
         <div className="flex items-center justify-between gap-2">
-          <span className="text-fg-muted">Strike Guidance</span>
+          <span className="text-fg-muted">{missileInFlight ? "Next Strike" : "Strike Guidance"}</span>
           <Segmented
             size="xs"
             aria-label="Strike guidance"
@@ -555,11 +640,11 @@ export function KillstreakTabletPanel({ onClose }: { onClose?: () => void }) {
             aria-label="Block Destruction"
             min={0}
             max={100}
-            step={5}
+            step={1}
             value={[Math.round(state.destruction.blockDestruction * 100)]}
             onValueChange={([v]) => setState((s) => ({
               ...s,
-              destruction: { ...s.destruction, blockDestruction: (v ?? 0) / 100 },
+              destruction: { ...s.destruction, preset: "custom", blockDestruction: (v ?? 0) / 100 },
             }))}
           />
           <span className="text-right tabular-nums">{Math.round(state.destruction.blockDestruction * 100)}%</span>
@@ -574,7 +659,7 @@ export function KillstreakTabletPanel({ onClose }: { onClose?: () => void }) {
             value={[state.destruction.killRadius]}
             onValueChange={([v]) => setState((s) => ({
               ...s,
-              destruction: { ...s.destruction, killRadius: v ?? 11 },
+              destruction: { ...s.destruction, preset: "custom", killRadius: v ?? 11 },
             }))}
           />
           <span className="text-right tabular-nums">{state.destruction.killRadius}m</span>
@@ -585,14 +670,14 @@ export function KillstreakTabletPanel({ onClose }: { onClose?: () => void }) {
             aria-label="Blast Visual Scale"
             min={0.6}
             max={2.0}
-            step={0.1}
+            step={0.05}
             value={[state.destruction.visualScale]}
             onValueChange={([v]) => setState((s) => ({
               ...s,
-              destruction: { ...s.destruction, visualScale: v ?? 1.2 },
+              destruction: { ...s.destruction, preset: "custom", visualScale: v ?? 1.2 },
             }))}
           />
-          <span className="text-right tabular-nums">{state.destruction.visualScale.toFixed(1)}×</span>
+          <span className="text-right tabular-nums">{state.destruction.visualScale.toFixed(2)}×</span>
         </div>
       </div>
 

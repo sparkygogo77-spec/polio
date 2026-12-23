@@ -18,7 +18,7 @@ export type StrikeGuidance = "guided" | "laser_pinpoint";
 export type DestructionPreset = "map_safe" | "tactical" | "real_game_guided";
 
 export type DestructionConfig = {
-  preset: DestructionPreset;
+  preset: DestructionPreset | "custom";
   /** 0 = zero block breaking (scorch only), 1 = full real-game crater & building devastation. */
   blockDestruction: number;
   /** Lethal kill radius in metres/blocks. */
@@ -164,8 +164,25 @@ export type TabletControlInput = {
   steerY?: number;
   /** Vertical / altitude / jump (-1..1). */
   altitude?: number;
+  turn?: number;
   boost?: boolean;
 };
+
+// Pointer IDs own only their own controls. Opposing directions cancel until one releases.
+export function tabletInput(keys: Set<string>, pointers: Map<number, string[]>): TabletControlInput {
+  const held = new Set(keys);
+  for (const buttons of pointers.values()) for (const button of buttons) held.add(button);
+  const axis = (positive: string, negative: string) => Number(held.has(positive)) - Number(held.has(negative));
+  return {
+    playerMoveX: axis("arrowright", "arrowleft"),
+    playerMoveZ: axis("arrowdown", "arrowup"),
+    steerX: axis("d", "a"),
+    steerY: axis("s", "w"),
+    turn: axis("e", "q"),
+    altitude: Number(held.has(" ")) - Number(held.has("c") || held.has("control")),
+    boost: held.has("shift"),
+  };
+}
 
 export type KillstreakTabletState = {
   tabletOpen: boolean;
@@ -175,6 +192,7 @@ export type KillstreakTabletState = {
   lastNotice: string;
   cancelledMissileLostCount: number;
   destruction: DestructionConfig;
+  laserTarget: Vec3;
   missile: MissileState;
   drone: DroneState;
   rcxd: RcxdState;
@@ -221,6 +239,15 @@ export function makeDestructionConfig(
   };
 }
 
+export function applyDestructionPreset(state: KillstreakTabletState, preset: DestructionPreset): KillstreakTabletState {
+  return { ...state, destruction: makeDestructionConfig(preset, { guidance: state.destruction.guidance }) };
+}
+
+export function setLaserTarget(state: KillstreakTabletState, x: number, z: number): KillstreakTabletState {
+  if (state.missile.active) return state;
+  return { ...state, laserTarget: { x: clamp(finite(x), -20, 20), y: 0, z: clamp(finite(z), -20, 20) } };
+}
+
 export function createKillstreakTabletState(
   preset: DestructionPreset = "map_safe",
 ): KillstreakTabletState {
@@ -240,6 +267,7 @@ export function createKillstreakTabletState(
     lastNotice: "Ready — tap the Tablet button to connect to Drone, Guided Missile, RC-XD, or Cameras.",
     cancelledMissileLostCount: 0,
     destruction: makeDestructionConfig(preset),
+    laserTarget: { x: 0, y: 0, z: -1 },
     missile: {
       active: false,
       x: 0,
@@ -409,6 +437,17 @@ export function tapTabletButton(
     return closeOrCancelTablet(state);
   }
 
+  // Validate before cancelling the current feed, especially a live missile.
+  if (targetFeed === "camera" && !state.cameras.length) {
+    return { ...state, lastNotice: "No cameras left. Place a camera first." };
+  }
+  if (targetFeed !== "camera" && state.charges[targetFeed] <= 0 &&
+      !(targetFeed === "drone" && state.drone.deployed) &&
+      !(targetFeed === "rcxd" && state.rcxd.deployed)) {
+    const name = targetFeed === "missile" ? "Missile" : targetFeed === "drone" ? "Drone" : "RC-XD";
+    return { ...state, lastNotice: name + " unavailable. Restock to deploy." };
+  }
+
   // Switching away from an active Guided Missile mid-flight counts as cancelling & losing it!
   let base = state;
   if (state.tabletOpen && state.activeFeed === "missile" && state.missile.active && targetFeed !== "missile") {
@@ -417,13 +456,6 @@ export function tapTabletButton(
 
   if (targetFeed === "missile") {
     if (!base.missile.active) {
-      if (base.charges.missile <= 0) {
-        return {
-          ...base,
-          activeFeed: "missile",
-          lastNotice: "No Guided Missile charges left — restock or switch to Drone / RC-XD / Cameras.",
-        };
-      }
       return {
         ...base,
         tabletOpen: true,
@@ -443,19 +475,16 @@ export function tapTabletButton(
           boosted: false,
           altitudeStart: 72,
           guidance: base.destruction.guidance,
-          laserTarget: base.destruction.guidance === "laser_pinpoint" ? { x: 0, y: 0, z: -1 } : undefined,
+          laserTarget: base.destruction.guidance === "laser_pinpoint" ? { ...base.laserTarget } : undefined,
         },
         blast: null,
-        lastNotice: "Tablet open (looking down) — Guided Missile live! Steer to target or Boost to slam. Closing cancels & loses strike.",
+        lastNotice: base.destruction.guidance === "laser_pinpoint" ? "Laser locked. Closing forfeits the missile." : "Tablet open (looking down) — Guided Missile live! Steer to target or Boost to slam. Closing cancels & loses strike.",
       };
     }
   }
 
   if (targetFeed === "drone") {
     if (!base.drone.deployed) {
-      if (base.charges.drone <= 0) {
-        return { ...base, activeFeed: "drone", lastNotice: "No Recon Drone available — restock to launch." };
-      }
       return {
         ...base,
         tabletOpen: true,
@@ -477,9 +506,6 @@ export function tapTabletButton(
 
   if (targetFeed === "rcxd") {
     if (!base.rcxd.deployed) {
-      if (base.charges.rcxd <= 0) {
-        return { ...base, activeFeed: "rcxd", lastNotice: "No RC-XD charges left — restock to deploy." };
-      }
       return {
         ...base,
         tabletOpen: true,
@@ -546,14 +572,15 @@ export function closeOrCancelTablet(state: KillstreakTabletState): KillstreakTab
 }
 
 export function placeCameraAt(state: KillstreakTabletState, point: Vec3, label?: string): KillstreakTabletState {
-  const num = state.cameras.length + 1;
+  let num = state.cameras.length + 1;
+  while (state.cameras.some((c) => c.id === "cam-custom-" + num)) num++;
   const cam: PlacedCamera = {
     id: `cam-custom-${num}`,
     label: label?.trim() || `Tac Cam ${num}`,
     x: Math.round(point.x * 10) / 10,
     y: Math.max(1.4, Math.round((point.y + 2.2) * 10) / 10),
     z: Math.round(point.z * 10) / 10,
-    yaw: Math.atan2(-point.x, -point.z),
+    yaw: Math.atan2(point.x, point.z),
     pitch: -0.25,
     zoom: 1,
   };
@@ -563,6 +590,28 @@ export function placeCameraAt(state: KillstreakTabletState, point: Vec3, label?:
     cameras,
     activeCameraIndex: cameras.length - 1,
     lastNotice: `Placed ${cam.label} — tap the Tablet button anytime to view.`,
+  };
+}
+
+export function placeCameraNearPlayer(state: KillstreakTabletState): KillstreakTabletState {
+  const { x, y, z } = state.pose.position;
+  const yaw = state.cameras[state.activeCameraIndex]?.yaw ?? 0;
+  return placeCameraAt(state, { x: x - 4 * Math.sin(yaw), y, z: z - 4 * Math.cos(yaw) });
+}
+
+export function zoomCamera(state: KillstreakTabletState): KillstreakTabletState {
+  const cameras = state.cameras.map((cam, i) => i !== state.activeCameraIndex ? cam :
+    { ...cam, zoom: cam.zoom === 1 ? 2 : cam.zoom === 2 ? 4 : 1 });
+  return { ...state, cameras };
+}
+
+export function removeCamera(state: KillstreakTabletState): KillstreakTabletState {
+  const cameras = state.cameras.filter((_, i) => i !== state.activeCameraIndex);
+  const base = !cameras.length && state.activeFeed === "camera" ? closeOrCancelTablet(state) : state;
+  return {
+    ...base, cameras,
+    activeCameraIndex: cameras.length ? Math.min(state.activeCameraIndex, cameras.length - 1) : 0,
+    lastNotice: cameras.length ? "Camera removed." : "No cameras left. Place a camera to reconnect.",
   };
 }
 
@@ -656,21 +705,16 @@ export function stepKillstreakTablet(
     const m = next.missile;
     const boosted = Boolean(input.boost || m.boosted);
     const speedY = boosted ? -48 : -23;
-    const steerGain = m.guidance === "guided" ? 18 : 4; // Laser pinpoint locks tightly; Guided lets you curve hard!
-    let vx = m.vx + sx * steerGain * dt;
-    let vz = m.vz + sy * steerGain * dt;
-    if (m.guidance === "laser_pinpoint" && m.laserTarget) {
-      vx = (m.laserTarget.x - m.x) * 1.6;
-      vz = (m.laserTarget.z - m.z) * 1.6;
-    }
-    vx = clamp(vx, -20, 20);
-    vz = clamp(vz, -20, 20);
+    const lock = m.guidance === "laser_pinpoint" ? m.laserTarget : undefined;
+    const remaining = m.y / -speedY;
+    const vx = lock ? (lock.x - m.x) / remaining : clamp(m.vx + sx * 18 * dt, -20, 20);
+    const vz = lock ? (lock.z - m.z) / remaining : clamp(m.vz + sy * 18 * dt, -20, 20);
     const nx = clamp(m.x + vx * dt, -24, 24);
     const ny = m.y + speedY * dt;
     const nz = clamp(m.z + vz * dt, -24, 24);
 
     if (ny <= 0.2) {
-      const res = triggerBlast(next, "missile", { x: nx, y: 0, z: nz });
+      const res = triggerBlast(next, "missile", lock ?? { x: nx, y: 0, z: nz });
       return res.state;
     }
     next = {
@@ -693,8 +737,11 @@ export function stepKillstreakTablet(
     const d = next.drone;
     const active = next.tabletOpen && next.activeFeed === "drone";
     const speed = input.boost ? 14 : 8.5;
-    const nx = active ? clamp(d.x + sx * speed * dt, -26, 26) : d.x;
-    const nz = active ? clamp(d.z + sy * speed * dt, -26, 26) : d.z;
+    const yaw = active ? d.yaw - clamp(input.turn ?? 0, -1, 1) * 2 * dt : d.yaw;
+    const dx = sx * Math.cos(yaw) + sy * Math.sin(yaw);
+    const dz = sy * Math.cos(yaw) - sx * Math.sin(yaw);
+    const nx = active ? clamp(d.x + dx * speed * dt, -26, 26) : d.x;
+    const nz = active ? clamp(d.z + dz * speed * dt, -26, 26) : d.z;
     const ny = active ? clamp(d.y + alt * 7 * dt, 7, 36) : d.y;
     const battery = Math.max(0, d.battery - dt * (active ? 1.8 : 0.6));
     if (battery <= 0) {
@@ -706,30 +753,33 @@ export function stepKillstreakTablet(
         lastNotice: "Recon Drone battery depleted — returned to player view.",
       };
     } else {
-      next = { ...next, drone: { ...d, x: nx, y: ny, z: nz, battery } };
+      next = { ...next, drone: { ...d, x: nx, y: ny, z: nz, yaw, battery } };
     }
   }
 
   // 5. Step RC-XD
-  if (next.rcxd.deployed && next.tabletOpen && next.activeFeed === "rcxd") {
+  if (next.rcxd.deployed) {
+    // Disconnected cars coast and land, then park without consuming fuel.
+    const active = next.tabletOpen && next.activeFeed === "rcxd";
+    const boosting = active && Boolean(input.boost);
     const r = next.rcxd;
-    const yaw = r.yaw - sx * 2.4 * dt;
-    const targetSpeed = -sy * (input.boost ? 16 : 9.5);
+    const yaw = active ? r.yaw - sx * 2.4 * dt : r.yaw;
+    const targetSpeed = active ? -sy * (boosting ? 16 : 9.5) : 0;
     const speed = r.speed + (targetSpeed - r.speed) * Math.min(1, dt * 8);
     let vy = r.vy;
     let y = r.y;
-    if (alt > 0.5 && y <= 0.36) vy = 6.2; // RC-XD hop!
+    if (active && alt > 0.5 && y <= 0.36) vy = 6.2; // RC-XD hop!
     y = Math.max(0.35, y + vy * dt);
     vy = y <= 0.35 ? 0 : vy - 18 * dt;
     const nx = clamp(r.x - Math.sin(yaw) * speed * dt, -24, 24);
     const nz = clamp(r.z - Math.cos(yaw) * speed * dt, -24, 24);
-    const fuel = Math.max(0, r.fuel - dt * (input.boost ? 3.5 : 1.4));
+    const fuel = Math.max(0, r.fuel - dt * (active ? boosting ? 3.5 : 1.4 : 0));
     if (fuel <= 0) {
       return triggerBlast(next, "rcxd", { x: nx, y: 0, z: nz }).state;
     }
     next = {
       ...next,
-      rcxd: { ...r, x: nx, y, z: nz, yaw, speed, vy, boosting: Boolean(input.boost), fuel },
+      rcxd: { ...r, x: nx, y, z: nz, yaw, speed, vy, boosting, fuel },
     };
   }
 
