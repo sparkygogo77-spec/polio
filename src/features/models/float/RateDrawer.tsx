@@ -10,6 +10,7 @@ import { HELPER_ORIGIN } from "@/features/agents/context";
 import { useVerdicts } from "@/features/verdict/verdictStore";
 import { useSentRounds } from "@/features/verdict/roundSend";
 import { inRound as belongsToRound } from "@/features/verdict/draftRules";
+import { recoverDraftOnClear } from "@/features/verdict/autoSave";
 import { tookBack, useDrafts } from "@/features/verdict/drafts";
 import { scoreColour } from "@/features/verdict/verdictRules";
 import { useSandbox } from "@/features/creatures/sandbox";
@@ -442,12 +443,9 @@ function useTarget(name: string, review?: HeldItem["review"]): { question: strin
 function FocusRating({ name, target: t, begin }: { name: string; target: ReturnType<typeof useTarget>; begin: () => void }) {
   const went = useVerdicts((s) => s.all[t.question]?.[t.option]), draft = useDrafts((s) => s.all[t.question]?.[t.option]);
   // Keep the whole draft through a transient store clear, including words and an explicitly cleared score.
-  React.useLayoutEffect(() => useDrafts.subscribe((next, prev) => {
-    const was = prev.all[t.question]?.[t.option];
+  React.useLayoutEffect(() => recoverDraftOnClear(t.question, t.option, () => {
     const busy = useSentRounds.getState().busy;
-    if (was && !next.all[t.question]?.[t.option] && !(busy && belongsToRound(t.question, busy))) {
-      setDraft(t.question, t.option, was);
-    }
+    return !!busy && belongsToRound(t.question, busy);
   }), [t.question, t.option]);
   const score = draft?.score ?? went?.score;
   const [details, setDetails] = React.useState(false);

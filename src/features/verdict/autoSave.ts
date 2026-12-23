@@ -5,7 +5,7 @@
  * last press, all the scores of that moment in one go. A 10 is a pick: it waits for the round's Send, which closes the
  * round, so rating never closes a round under him.
  */
-import { clearDrafts, useDrafts } from "./drafts";
+import { clearDrafts, setDraft, useDrafts } from "./drafts";
 import type { Drafts } from "./draftRules";
 import { levelOfScore } from "./verdictRules";
 import { sendVerdict, tickedOf, useTicked } from "./verdictStore";
@@ -24,6 +24,18 @@ export function savable(all: Drafts): SaveRow[] {
   return out;
 }
 
+// Zustand notifies synchronously. Only skip recovery for the rows being removed
+// by this clear, never for the duration of the network requests.
+let clearing: readonly SaveRow[] = [];
+export function recoverDraftOnClear(question: string, option: string, sendingRound: () => boolean) {
+  return useDrafts.subscribe((next, prev) => {
+    const was = prev.all[question]?.[option];
+    if (!was || next.all[question]?.[option] || sendingRound()) return;
+    if (clearing.some(r => r.question === question && r.option === option)) return;
+    setDraft(question, option, was);
+  });
+}
+
 let timer: ReturnType<typeof setTimeout> | null = null, saving = false;
 async function flush() {
   timer = null;
@@ -33,7 +45,8 @@ async function flush() {
   saving = true;
   try {
     /* Off the drafts first, so a press during the send starts a new draft instead of being wiped with this one. */
-    clearDrafts(rows);
+    clearing = rows;
+    try { clearDrafts(rows); } finally { clearing = []; }
     for (const r of rows) await sendVerdict(r.question, r.option, levelOfScore(r.score), r.words, { answer: false, score: r.score, several: true, tags: tickedOf(useTicked.getState().all, r.question, r.option) });
   } finally { saving = false; }
 }

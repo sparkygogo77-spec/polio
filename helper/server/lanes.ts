@@ -632,6 +632,24 @@ function appendPress(file: string, row: Record<string, unknown>, kind: string, t
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== "ENOENT") return { ok: false, status: 409, error: "console-presses.json does not parse, so nothing was saved: ask the coordinator to fix it" };
   }
+  // A rating carries its score in the text. Keep changed feedback and allow
+  // a return to a previous score after another rating or a take-back.
+  if (kind === "verdict" && typeof row.text === "string" && /^Rated (10|[1-9])\/10\b/.test(row.text)) {
+    const now = Date.parse(row.at as string);
+    for (let i = list.length - 1; i >= 0; i--) {
+      const p = list[i] as Record<string, unknown> | null;
+      if (!p || typeof p.at !== "string") continue;
+      const age = now - Date.parse(p.at);
+      if (age > 5000) break;
+      if (p.kind === "note" && String(p.text).startsWith("Took back:") &&
+          (target === p.target || target.startsWith(`${p.target}/`))) break;
+      if (p.kind !== kind || p.target !== target || p.option !== row.option) continue;
+      if (age >= 0 && p.level === row.level && p.text === row.text && JSON.stringify(p.tags) === JSON.stringify(row.tags)) {
+        return { ok: true, at: p.at, kind, target };
+      }
+      break;
+    }
+  }
   list.push(row);
   const out = `[\n${list.map((p) => `  ${JSON.stringify(p)}`).join(",\n")}\n]\n`;
   return replaceFile(file, out) ?? { ok: true, at: row.at as string, kind, target };
