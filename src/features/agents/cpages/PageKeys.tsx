@@ -4,6 +4,8 @@
  * its page, and the frame that gives them their own pixels beside the page (never over it). Point at a key and × hides
  * that page; ⋯ brings hidden ones back and swaps the look. Four looks: a row on top, pictures down the left side, one
  * thin line, or a front page of big pictures.
+ * 🎛 KNOBS (J, 23 Dec): Customise, beside ⋯, is J's own text size, spacing, colours and page order (`look/`). The page area
+ * under the keys scales with his text size; the keys and Customise never do.
  */
 import * as React from "react";
 import { Ellipsis, LayoutGrid } from "lucide-react";
@@ -13,6 +15,10 @@ import { LOOKS, LOOK_NAME, PAGE, PAGE_IDS, TALL_LOOKS, isFlat, shownPages, type 
 import { goHome, hideCPage, openCPage, setCLook, showCPage } from "./store";
 import { Thumb, type ThumbFacts } from "./Thumb";
 import { usePageFacts, type FactsFrom } from "./usePageFacts";
+import { Customise, CustomiseKey } from "./look/Customise";
+import { LOOK_CSS, foldPress } from "./look/css";
+import { bodyVars, ordered, rootVars } from "./look/rules";
+import { useLookStore, usePanelLook } from "./look/store";
 
 const INK = "#f6f1ff", SOFT = "#b9b2cf", GROUND = "rgb(12, 10, 24)";
 const SANS = "Inter, system-ui, sans-serif";
@@ -120,7 +126,8 @@ interface FrameProps { s: PagesState; from: FactsFrom; away: boolean; covered: b
 function Frame({ s, from, away, covered, children }: FrameProps) {
   const [tray, setTray] = React.useState(false);
   const { facts, counts } = usePageFacts(from);
-  const shown = shownPages(s.hidden);
+  const mine = usePanelLook(), customise = useLookStore((x) => x.open) && !covered;
+  const shown = ordered(shownPages(s.hidden), mine.order);
   const keys = (shape: Shape) => shown.map((p) => { const on = !s.home && s.open === p; return <Key key={p} page={p} shape={s.look === "grow" && shape === "tile" ? (on ? "tile" : "chip") : shape} look={s.look} on={on} facts={facts} count={counts[p]} last={shown.length < 2} onPick={() => openCPage(p)} />; });
   const more = (
     <button type="button" data-cpage-more="" aria-expanded={tray} aria-label="Hidden pages and looks" title={s.hidden.length ? `${s.hidden.length} hidden. Bring pages back, or change how the keys look` : "Change how the page keys look"} onClick={() => setTray((t) => !t)}
@@ -130,28 +137,32 @@ function Frame({ s, from, away, covered, children }: FrameProps) {
   );
   const side = s.look === "side", front = s.look === "home" && s.home;
   const gone = { hidden: covered || undefined };
-  const p = PAGE[s.open];
+  const p = PAGE[s.open], tall = TALL_LOOKS.includes(s.look), scaled = bodyVars(mine) as React.CSSProperties;
+  const custom = customise ? <Customise hidden={s.hidden} /> : null;
   return (
-    <div data-cpages={s.look} data-cpage-open={s.home ? "home" : s.open} hidden={away} className={`${away ? "" : "flex"} min-h-0 min-w-0 flex-1 ${side ? "flex-row" : "flex-col"}`}>
+    <div data-cpages={s.look} data-cpage-open={s.home ? "home" : s.open} data-cp-tools={mine.tools} data-cp-prompts={mine.prompts} style={rootVars(mine) as React.CSSProperties} onClick={foldPress} hidden={away} className={`${away ? "" : "flex"} min-h-0 min-w-0 flex-1 ${side ? "flex-row" : "flex-col"}`}>
+      <style>{LOOK_CSS}</style>
       {/* 📏 C120: under 360px of panel this rail lies along the top as icons (`panel/compact.ts`). */}
       {side ? (
-        <nav data-cpage-keys="" aria-label="Pages" {...gone} className={`${covered ? "" : "flex"} no-bars shrink-0 flex-col overflow-y-auto`} style={{ width: 66, gap: 4, padding: "6px 0 6px 6px", marginBottom: "var(--void-h, 40px)" }}>{keys("side")}<span className="self-center">{more}</span></nav>
+        <nav data-cpage-keys="" aria-label="Pages" {...gone} className={`${covered ? "" : "flex"} no-bars shrink-0 flex-col overflow-y-auto`} style={{ width: 66, gap: 4, padding: "6px 0 6px 6px", marginBottom: "var(--void-h, 40px)" }}>{keys("side")}<CustomiseKey shape="side" /><span className="self-center">{more}</span></nav>
       ) : s.look === "home" ? (
         <nav data-cpage-keys="" aria-label="Pages" {...gone} className={`${covered ? "" : "flex"} shrink-0 items-center`} style={{ gap: 6, padding: "5px 6px" }}>
           <button type="button" data-cpage-home="" aria-pressed={s.home} onClick={goHome} title="Every page as a picture" style={{ ...small, height: 24, flex: "none" }}><LayoutGrid style={{ width: 13, height: 13 }} />Pages</button>
           {front ? <span style={{ flex: 1 }} /> : <b className="min-w-0 flex-1 truncate" style={{ fontFamily: SANS, fontSize: 13, color: p.colour }}>{p.name} <span style={{ color: SOFT, fontWeight: 600 }}>{counts[s.open]}</span></b>}
+          <CustomiseKey shape="line" />
           {more}
         </nav>
       ) : (
-        <nav data-cpage-keys="" aria-label="Pages" {...gone} className={`${covered ? "" : "flex"} shrink-0 items-stretch${s.look === "slim" ? " flex-wrap" : ""}`} style={{ gap: isFlat(s.look) ? 2 : 4, padding: TALL_LOOKS.includes(s.look) ? "6px 6px 5px" : "4px 6px" }}>{keys(TALL_LOOKS.includes(s.look) ? "tile" : s.look === "slim" ? "slim" : "chip")}{more}</nav>
+        <nav data-cpage-keys="" data-tall={tall ? "" : undefined} aria-label="Pages" {...gone} className={`${covered ? "" : "flex"} shrink-0 items-stretch${s.look === "slim" ? " flex-wrap" : ""}`} style={{ gap: isFlat(s.look) ? 2 : 4, padding: TALL_LOOKS.includes(s.look) ? "6px 6px 5px" : "4px 6px" }}>{keys(TALL_LOOKS.includes(s.look) ? "tile" : s.look === "slim" ? "slim" : "chip")}{more}<CustomiseKey shape={tall ? "tall" : "line"} /></nav>
       )}
       {side ? (
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">{tray && !covered ? <div style={{ paddingTop: 6 }}><Tray s={s} /></div> : null}{children}</div>
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">{tray && !covered ? <div style={{ paddingTop: 6 }}><Tray s={s} /></div> : null}{custom ? <div data-cplook-host="" className="flex min-h-0 flex-col" style={{ flex: "0 1 auto", maxHeight: "62%", paddingTop: 6 }}>{custom}</div> : null}<div data-cpage-body="" className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" style={scaled}>{children}</div></div>
       ) : (
         <>
           {tray && !covered ? <Tray s={s} /> : null}
-          {front ? <div data-cpage-front="" className="grid min-h-0 flex-1 content-start overflow-y-auto" style={{ gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 8, padding: "2px 6px calc(var(--void-h, 40px) + 6px)" }}>{keys("big")}</div> : null}
-          <div data-cpage-body="" hidden={front} className={`${front ? "" : "flex"} min-h-0 min-w-0 flex-1 flex-col overflow-hidden`}>{children}</div>
+          {custom}
+          {front ? <div data-cpage-front="" className="grid min-h-0 flex-1 content-start overflow-y-auto" style={{ gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 8, padding: "2px 6px calc(var(--void-h, 40px) + 6px)", ...scaled }}>{keys("big")}</div> : null}
+          <div data-cpage-body="" hidden={front} className={`${front ? "" : "flex"} min-h-0 min-w-0 flex-1 flex-col overflow-hidden`} style={scaled}>{children}</div>
         </>
       )}
     </div>
