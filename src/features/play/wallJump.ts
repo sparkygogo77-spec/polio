@@ -34,6 +34,10 @@ export type WallJumpSettings = {
   cameraWhipDeg: number;
   /** Whether ADS keeps the gun centered while still rotating/inverting smoothly with the flip. */
   adsFlipEnabled: boolean;
+  /** Survival testing mode: disables double-Space creative flight so wall-jumping never accidentally triggers Fly. */
+  survivalNoFly: boolean;
+  /** Optional flip-direction reversal toggle for comparing clockwise vs counter-clockwise camera/gun roll. */
+  reverseRoll: boolean;
   /** Max fall speed while brushing a jumpable wall (gentle foot-plant friction), blocks/s. */
   wallSlideCap: number;
 };
@@ -50,6 +54,8 @@ export const WALL_JUMP_DEFAULTS: WallJumpSettings = {
   kickAway: 6.8,
   cameraWhipDeg: 42,
   adsFlipEnabled: true,
+  survivalNoFly: false,
+  reverseRoll: false,
   wallSlideCap: 3.8,
 };
 
@@ -324,12 +330,14 @@ export function fovOrbitScale(fovDeg: number): number {
 
 /**
  * Sample camera flip/whip roll, pitch lift and momentum FOV punch at normalized camera progress u ∈ [0, 1].
+ * Note: `applyFeel` calls `camera.rotateZ(-roll * D)`, so returning `-spinSign` rotates the camera by
+ * `+spinSign` (matching the wall kick-off direction on screen and matching `poseWallJumpGun`'s positive +Z roll).
  */
 export function sampleCameraFlip(
   u: number,
   spinSign: 1 | -1,
   side: WallSide,
-  cfg: Pick<WallJumpSettings, "cameraMode" | "cameraWhipDeg">,
+  cfg: Pick<WallJumpSettings, "cameraMode" | "cameraWhipDeg"> & { reverseRoll?: boolean },
 ): { rollDeg: number; pitchDeg: number; fovDeg: number } {
   if (u <= 0 || u >= 1) return { rollDeg: 0, pitchDeg: 0, fovDeg: 0 };
 
@@ -339,10 +347,12 @@ export function sampleCameraFlip(
     : 1 - smootherstep((u - 0.35) / 0.65);
 
   const frontScale = side === "front" ? 0.65 : 1;
+  // Counteract applyFeel's `-roll` sign so camera rotation matches the jump kick direction & gun flip.
+  const camDir = cfg.reverseRoll ? spinSign : -spinSign;
 
   if (cfg.cameraMode === "full_flip") {
     // Extremely quick full 360° roll that returns to exact 0° upright control before apex.
-    const spun = smootherstep(u) * 360 * spinSign;
+    const spun = smootherstep(u) * 360 * camDir;
     return {
       rollDeg: spun,
       pitchDeg: (side === "front" ? 6.5 : 3.5) * pulse,
@@ -353,7 +363,7 @@ export function sampleCameraFlip(
   if (cfg.cameraMode === "gun_only") {
     // Rock-steady camera (zero dizzy): tiny tactile 6° horizon kick + momentum FOV boost.
     return {
-      rollDeg: 6 * spinSign * frontScale * pulse,
+      rollDeg: 6 * camDir * frontScale * pulse,
       pitchDeg: 2 * pulse,
       fovDeg: 7 * pulse,
     };
@@ -361,7 +371,7 @@ export function sampleCameraFlip(
 
   // Default "quick_whip": snappy horizon whip-roll + momentum punch, crisp upright return.
   return {
-    rollDeg: cfg.cameraWhipDeg * spinSign * frontScale * pulse,
+    rollDeg: cfg.cameraWhipDeg * camDir * frontScale * pulse,
     pitchDeg: (side === "front" ? 6 : 3.5) * pulse,
     fovDeg: 9.5 * pulse,
   };
@@ -378,7 +388,7 @@ export function sampleGunFlip(
   spinSign: 1 | -1,
   side: WallSide,
   fovDeg: number,
-  cfg: Pick<WallJumpSettings, "gunStyle" | "adsFlipEnabled">,
+  cfg: Pick<WallJumpSettings, "gunStyle" | "adsFlipEnabled"> & { reverseRoll?: boolean },
 ): {
   gunRollDeg: number;
   adsRollDeg: number;
@@ -404,6 +414,7 @@ export function sampleGunFlip(
     };
   }
 
+  const dirSign = (cfg.reverseRoll ? -spinSign : spinSign) as 1 | -1;
   const fovK = fovOrbitScale(fovDeg);
   // Smooth arch envelope: 0 at start, 1 at peak (u≈0.44), 0 at finish with tiny crisp settle.
   const arch = Math.sin(Math.PI * Math.pow(u, 0.88));
@@ -423,41 +434,41 @@ export function sampleGunFlip(
 
   if (cfg.gunStyle === "barrel360") {
     // Full 360° continuous flip around screen / sight axis.
-    const angle = smootherstep(u) * 360 * spinSign;
+    const angle = smootherstep(u) * 360 * dirSign;
     gunRollDeg = angle;
     adsRollDeg = cfg.adsFlipEnabled ? angle : 0;
     const theta = u * Math.PI * 2;
     const rx = 0.14 * fovK;
     const ry = 0.11 * fovK;
-    orbitX = Math.sin(theta) * rx * spinSign * arch;
+    orbitX = Math.sin(theta) * rx * dirSign * arch;
     orbitY = (0.5 - 0.5 * Math.cos(theta)) * ry * 1.45;
     orbitZ = -0.06 * arch * fovK;
     gunPitchDeg = (side === "front" ? 26 : 12) * arch;
-    gunYawDeg = -14 * spinSign * arch;
+    gunYawDeg = -14 * dirSign * arch;
   } else if (cfg.gunStyle === "whip") {
     // Tactical 95° cant & upward sweep (never full upside down).
-    const cant = (82 + 18 * clamp(fovK - 0.72, 0, 0.75)) * spinSign * invertBell;
+    const cant = (82 + 18 * clamp(fovK - 0.72, 0, 0.75)) * dirSign * invertBell;
     gunRollDeg = cant;
     adsRollDeg = cfg.adsFlipEnabled ? cant * 0.6 : 0;
-    orbitX = -0.09 * spinSign * fovK * arch;
+    orbitX = -0.09 * dirSign * fovK * arch;
     orbitY = 0.08 * fovK * arch;
     orbitZ = -0.04 * arch;
     gunPitchDeg = (side === "front" ? 18 : 8) * arch;
-    gunYawDeg = -10 * spinSign * arch;
+    gunYawDeg = -10 * dirSign * arch;
   } else {
     // Default "invert": gun lifts off the bottom, arcs around the screen/FOV and smoothly rotates upside down (~180°).
     // Scales smoothly from ~155° at tight 55° FOV to full 180°-195° upside-down sweep at 70°-110° FOV.
     const peakInvert = clamp(148 + 34 * fovK, 150, 195);
-    gunRollDeg = peakInvert * spinSign * invertBell;
-    adsRollDeg = cfg.adsFlipEnabled ? clamp(peakInvert * 0.96, 145, 185) * spinSign * invertBell : 0;
+    gunRollDeg = peakInvert * dirSign * invertBell;
+    adsRollDeg = cfg.adsFlipEnabled ? clamp(peakInvert * 0.96, 145, 185) * dirSign * invertBell : 0;
 
     // Sweeping orbital path: arcs outward & upward across the viewport, peaks near upper-mid, glides cleanly home.
     const sweepAngle = Math.PI * u;
-    orbitX = (-0.11 * spinSign * Math.sin(sweepAngle) + 0.055 * spinSign * Math.sin(sweepAngle * 2)) * fovK;
+    orbitX = (-0.11 * dirSign * Math.sin(sweepAngle) + 0.055 * dirSign * Math.sin(sweepAngle * 2)) * fovK;
     orbitY = 0.135 * fovK * Math.sin(sweepAngle);
     orbitZ = -0.07 * fovK * arch;
     gunPitchDeg = (side === "front" ? 28 : 14) * invertBell;
-    gunYawDeg = -16 * spinSign * Math.sin(sweepAngle);
+    gunYawDeg = -16 * dirSign * Math.sin(sweepAngle);
   }
 
   return {
@@ -610,6 +621,8 @@ function sanitize(raw: Partial<WallJumpSettings>): WallJumpSettings {
   const out: WallJumpSettings = { ...WALL_JUMP_DEFAULTS };
   if (typeof raw.enabled === "boolean") out.enabled = raw.enabled;
   if (typeof raw.adsFlipEnabled === "boolean") out.adsFlipEnabled = raw.adsFlipEnabled;
+  if (typeof raw.survivalNoFly === "boolean") out.survivalNoFly = raw.survivalNoFly;
+  if (typeof raw.reverseRoll === "boolean") out.reverseRoll = raw.reverseRoll;
   if (raw.cameraMode === "quick_whip" || raw.cameraMode === "full_flip" || raw.cameraMode === "gun_only") {
     out.cameraMode = raw.cameraMode;
   }

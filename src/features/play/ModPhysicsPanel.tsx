@@ -5,6 +5,7 @@ import { GripVertical, Orbit, X } from "lucide-react";
 import { Button, Kbd, Segmented, Slider, Switch } from "@/core/ui";
 import { ctxProps } from "@/core/context-menu/ctx";
 import type { ModelStage } from "../models/viewer";
+import type { Player } from "../world/player";
 import { bindModPhysics, slideFov, slideRanges, useModPhysics, type SlideSettings } from "./modPhysics";
 import { WALL_JUMP_RANGES, useWallJump, type CameraFlipMode, type GunFlipStyle } from "./wallJump";
 import { bindPortalReflect, usePortalReflect } from "./portalReflect";
@@ -54,7 +55,7 @@ const gunFlipStyles: { value: GunFlipStyle; label: string }[] = [
   { value: "whip", label: "Cant" },
 ];
 
-function WallJumpControls() {
+function WallJumpControls({ player }: { player?: Player }) {
   const w = useWallJump();
   const [showTune, setShowTune] = React.useState(false);
   const num = (
@@ -102,9 +103,22 @@ function WallJumpControls() {
         options={[{ value: "1", label: "Single" }, { value: "2", label: "Double" }, { value: "3", label: "Chain 3×" }]} />
     </div>
     <label className="flex items-center justify-between gap-2 text-small">
+      <span>Survival Mode (No Double-Space Fly)</span>
+      <Switch size="sm" aria-label="Survival Mode (No Double-Space Fly)" checked={w.survivalNoFly}
+        onCheckedChange={survivalNoFly => {
+          w.update({ survivalNoFly });
+          if (survivalNoFly && player?.mode === "fly") player.setMode("walk");
+        }} />
+    </label>
+    <label className="flex items-center justify-between gap-2 text-small">
       <span>Centered ADS Invert Flip</span>
       <Switch size="sm" aria-label="Centered ADS Invert Flip" checked={w.adsFlipEnabled}
         onCheckedChange={adsFlipEnabled => w.update({ adsFlipEnabled })} />
+    </label>
+    <label className="flex items-center justify-between gap-2 text-small">
+      <span>Reverse Flip Roll Direction</span>
+      <Switch size="sm" aria-label="Reverse Flip Roll Direction" checked={w.reverseRoll}
+        onCheckedChange={reverseRoll => w.update({ reverseRoll })} />
     </label>
     <Button size="xs" variant="ghost" aria-expanded={showTune} onClick={() => setShowTune(!showTune)}>
       {showTune ? "Hide wall-jump tuning" : `Tune boost & speed · ${w.upBoost.toFixed(1)} up / ${Math.round(w.flipDuration * 1000)}ms`}
@@ -320,7 +334,7 @@ export function ModPhysicsPanel({ stage, hidden, speed, superSpeed, openPanels, 
   const contents = {
     Move: (
       <>
-        <WallJumpControls />
+        <WallJumpControls player={player} />
         <section className="space-y-1 border-t border-border pt-2">
           {toggle("slideEnabled", "Titanfall Slide & Slide-Hop")}
           <div className="flex justify-between text-small text-fg-muted">Crouch while sprinting<b className="text-accent">{speed.toFixed(1)} blocks/s</b></div>

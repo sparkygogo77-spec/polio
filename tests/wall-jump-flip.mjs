@@ -122,7 +122,7 @@ test("3. Physics simulation: airborne wall-jump boosts higher than normal jump a
   assert.ok(wallPeak > normalPeak * 2, `wall-jump peak (${wallPeak.toFixed(2)}) should soar far above normal jump (${normalPeak.toFixed(2)})`);
 });
 
-test("4. Double-Space flight safety: Space near wall wall-jumps without toggling Fly; open air double-Space still toggles Fly", () => {
+test("4. Double-Space flight safety & Survival No-Fly: Space near wall wall-jumps; Survival No-Fly disables double-Space Fly completely", () => {
   useWallJump.getState().reset();
   const world = {
     heightAt: () => 0,
@@ -136,21 +136,18 @@ test("4. Double-Space flight safety: Space near wall wall-jumps without toggling
   p.place(-1.58, 1.62, 0, 0, 0);
   p.step(0.06, world);
   assert.equal(p.onGround, true);
-  // Press Space #1 on ground at t=1000ms
   p.press("Space", 1000);
   p.step(0.06, world);
   p.release("Space");
-  // Step another 80ms so player is airborne next to wall
   p.step(0.08, world);
   assert.equal(p.onGround, false, "should be airborne after ground jump");
   assert.equal(p.body.wallReady, true, "should be wallReady next to wall");
-  // Press Space #2 at t=1180ms (within 300ms DOUBLE_SPACE_MS window!)
   p.press("Space", 1180);
   p.step(0.06, world);
   assert.equal(p.mode, "walk", "pressing Space near wall within 300ms MUST wall-jump, NOT toggle creative Fly!");
   assert.equal(p.body.wallJump.chainsUsed, 1, "wall-jump should have fired");
 
-  // Case B: open air away from walls, double-Space within 180ms => still toggles Fly cleanly!
+  // Case B: open air away from walls, double-Space within 180ms => still toggles Fly cleanly when survivalNoFly=false!
   const pOpen = new Player();
   pOpen.setMode("walk");
   pOpen.place(0, 1.62, 0, 0, 0);
@@ -159,7 +156,20 @@ test("4. Double-Space flight safety: Space near wall wall-jumps without toggling
   pOpen.step(0.05, world);
   pOpen.release("Space");
   pOpen.press("Space", 2150);
-  assert.equal(pOpen.mode, "fly", "double-Space in open air must still toggle Fly mode");
+  assert.equal(pOpen.mode, "fly", "double-Space in open air must still toggle Fly mode when survivalNoFly=false");
+
+  // Case C: Survival Mode (survivalNoFly=true) NEVER toggles Fly on double-Space in open air, and flyers cannot wall-jump!
+  useWallJump.getState().update({ survivalNoFly: true });
+  const pSurv = new Player();
+  pSurv.setMode("walk");
+  pSurv.place(0, 1.62, 0, 0, 0);
+  pSurv.step(0.06, world);
+  pSurv.press("Space", 3000);
+  pSurv.step(0.05, world);
+  pSurv.release("Space");
+  pSurv.press("Space", 3150);
+  assert.equal(pSurv.mode, "walk", "Survival Mode must block double-Space Fly toggle");
+  useWallJump.getState().reset();
 });
 
 test("5. Gun flip leaves bottom of screen, rotates upside-down smoothly, scales with FOV, and returns upright", () => {
@@ -207,18 +217,20 @@ test("6. poseWallJumpGun keeps ADS dead-centered on sights while inverting, whil
   assert.ok(hipHolder.position.y > yBefore + 0.08, "Hipfire gun should lift off the bottom of the screen into the orbital arc");
 });
 
-test("7. All 3 Camera Flip modes (Quick Whip, Full 360° Flip, Level Cam) behave cleanly and restore exact upright control", () => {
-  // Quick Whip: crisp bank at peak, returns cleanly to 0°
+test("7. All 3 Camera Flip modes (Quick Whip, Full 360° Flip, Level Cam) match jump roll direction and restore exact upright control", () => {
+  // applyFeel applies camera.rotateZ(-roll), so spinSign=+1 produces negative camRollDeg => positive +Z camera rotation (matching gun flip).
   const whipMid = sampleCameraFlip(0.35, 1, "left", { cameraMode: "quick_whip", cameraWhipDeg: 42 });
+  const whipRev = sampleCameraFlip(0.35, 1, "left", { cameraMode: "quick_whip", cameraWhipDeg: 42, reverseRoll: true });
   const whipEnd = sampleCameraFlip(1.0, 1, "left", { cameraMode: "quick_whip", cameraWhipDeg: 42 });
-  assert.ok(Math.abs(whipMid.rollDeg - 42) < 1, "quick_whip peaks at configured whip angle");
+  assert.ok(Math.abs(whipMid.rollDeg - -42) < 1, "quick_whip counteracts applyFeel negative sign to match jump roll direction");
+  assert.ok(Math.abs(whipRev.rollDeg - 42) < 1, "reverseRoll flips camera roll sign cleanly");
   assert.ok(whipMid.fovDeg > 8, "quick_whip gives momentum FOV kick");
   assert.equal(whipEnd.rollDeg, 0, "quick_whip restores exact 0° upright horizon");
 
-  // Full 360° Flip: passes 180° inverted mid-jump, ends cleanly at 0° (360° mod 360 = 0)
+  // Full 360° Flip: passes -180° inverted mid-jump, ends cleanly at 0°
   const flipMid = sampleCameraFlip(0.5, 1, "left", { cameraMode: "full_flip", cameraWhipDeg: 42 });
   const flipEnd = sampleCameraFlip(1.0, 1, "left", { cameraMode: "full_flip", cameraWhipDeg: 42 });
-  assert.ok(Math.abs(flipMid.rollDeg - 180) < 5, `full_flip passes smoothly through 180° inverted at midpoint (got ${flipMid.rollDeg.toFixed(1)}°)`);
+  assert.ok(Math.abs(flipMid.rollDeg - -180) < 5, `full_flip passes smoothly through 180° inverted at midpoint (got ${flipMid.rollDeg.toFixed(1)}°)`);
   assert.equal(flipEnd.rollDeg, 0, "full_flip returns cleanly to upright control");
 
   // Gun Only (Level Cam): minimal roll (<= 6°)

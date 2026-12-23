@@ -903,8 +903,18 @@ export class PlayKit {
       const raise = (g: THREE.Group, side: 1 | -1, e: number) => { g.scale.set(side, 1, 1); g.position.set(side * -inward * e, up * e + buzz, -out * e); g.rotation.set(0.12 * e, 0, side * 0.12 * e); };
       raise(this.arm.group, 1, k); raise(this.other.group, -1, kind === "gauntlet" ? 0 : k);
     }
-    this.hand.position.set(p.bob.x, p.bob.y, 0);
-    this.hand.rotation.set(-p.sway[0] + p.bob.rx + p.aim[1], -p.sway[1] + p.aim[0], p.bob.rz, "ZXY");
+    const wj = !gun && ctx.wallJump?.active ? ctx.wallJump : null;
+    this.hand.position.set(
+      p.bob.x + (wj ? wj.orbitX * 0.7 : 0),
+      p.bob.y + (wj ? wj.orbitY * 0.85 : 0),
+      wj ? wj.orbitZ : 0,
+    );
+    this.hand.rotation.set(
+      -p.sway[0] + p.bob.rx + p.aim[1] + (wj ? D(wj.gunPitchDeg * 0.55) : 0),
+      -p.sway[1] + p.aim[0] + (wj ? D(wj.gunYawDeg * 0.55) : 0),
+      p.bob.rz + (wj ? D(wj.gunRollDeg * 0.65) : 0),
+      "ZXY",
+    );
     const head = new THREE.Matrix4().makeTranslation(0.64000005 + p.arm.x, -0.6 + p.arm.y, -0.71999997 + p.arm.z)
       .multiply(new THREE.Matrix4().makeRotationY(D(45) + p.arm.ry))
       .multiply(new THREE.Matrix4().makeRotationZ(p.arm.rz));
