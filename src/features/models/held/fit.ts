@@ -60,11 +60,11 @@ export function gunFit(all: Box, parts: Readonly<Record<string, Box>>): GunFit {
   // whole gun's bounding box, so take the centreline from the sights.
   const notch = parts.sight_rear ?? parts.rear_sight, post = parts.sight_front ?? parts.front_sight;
   const notchH = notch ? notch.max[1] - notch.min[1] : 0;
-  // Tall rear sight (aperture ring / rifle tower): aim through the ring center, NOT over the front hood's top.
+  // Approximate the upper opening when only boxes are available. sightLine measures the mesh.
   // Low pistol blade (3-dot / U-notch): aim across the upper-middle of the rear notch, never above the rear sight.
   const sightY = notch && post
     ? (notchH > 0.02
-      ? notch.min[1] + notchH * 0.58
+      ? notch.min[1] + notchH * 0.72
       : Math.min(post.max[1], notch.min[1] + notchH * 0.72))
     : all.max[1] - .0035;
   const sight: V3 = notch && post

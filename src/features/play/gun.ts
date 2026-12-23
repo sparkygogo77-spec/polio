@@ -448,7 +448,7 @@ export class GunPlay {
     this.sight = sightEyeOffset(liveSightFor(this.gunName(), readSightStore()));
     const sl = this.model ? sightLine(this.model, this.fit) : null;
     this.hasOptic = !!sl?.hasOptic;
-    this.eyeAt.copy(sl?.hasOptic ? sl.point : v3(this.fit.sight));
+    this.eyeAt.copy(sl?.measured ? sl.point : v3(this.fit.sight));
     const dot = this.worn.dot;
     /* 🔦 LABFIX: aimed, the point looked through is on the view's axis (no drop to take back out): the dot is in the middle */
     if (dot) this.eyeAt.y = dot.y;
