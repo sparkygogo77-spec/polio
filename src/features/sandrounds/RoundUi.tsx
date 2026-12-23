@@ -46,6 +46,7 @@ import { closeRound, keepMarksOf, met, markKey, openCards, pressMix, setThree, s
 import { setCharge } from "@/features/play/charge";
 import { HeldView } from "@/features/models/held/HeldViewLazy";
 import { GunTune } from "@/features/models/held/GunTune";
+import { InHandPartRateOverlay, useInHandParts } from "@/features/play/InHandPartRateOverlay";
 import { carried, keepCarried, usePartRates } from "@/features/models/held/partRates";
 import { keepRates, ratesOf, useRates } from "@/features/rounds/rates";
 import { setPart } from "@/features/rounds/rateRules";
@@ -566,6 +567,8 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
   const item = items[oi] ?? null;
   const drafts = useDrafts((x) => x.all), verdicts = useVerdicts((x) => x.all);
   const [tuneOpen, setTuneOpen] = React.useState(false);
+  const gunKit = held0?.kind === "gun" ? fl0?.kit : null;
+  const parts = useInHandParts(fl0, gunKit, !away && !marking, setTuneOpen);
   const loaded = stand?.cells.filter((c) => c.root || c.bad).length ?? 0, count = stand?.cells.length ?? 0;
   const partQ = now && item ? rateKey(now.s, optionsOf(now.s).find((x) => x.key === item.key) ?? {}) : "";
   const partRates = useRates((x) => (partQ && item ? ratesOf(x.all, partQ, item.key) : null)), crossed = usePartRates((x) => x.all);
@@ -691,9 +694,15 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
           style={{ zIndex: 6, top: free.top, bottom: free.bottom, right: free.right }} />
       ) : null}
 
+      {parts.open && gunKit && (
+        <InHandPartRateOverlay kit={gunKit} onClose={parts.close} left={free.left} top={free.top}
+          round={held0?.review ?? (open && heldKey && now ? {
+            question: rateKey(now.s, optionsOf(now.s).find(o => o.key === heldKey) ?? {}), option: heldKey,
+          } : null)} />
+      )}
       {(() => {
         const heldGun = stage()?.holding;
-        const gunTarget = heldGun?.kind === "gun" && heldGun.url
+        const gunTarget = gunKit ? gunKit.itemNow() : heldGun?.kind === "gun" && heldGun.url
           ? { url: heldGun.url, name: heldGun.take || "Gun" }
           : stand?.shown?.item.url ? { url: stand.shown.item.url, name: stand.shown.item.name } : null;
         return tuneOpen && gunTarget && !views
@@ -806,7 +815,8 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
             <button type="button" data-sandrounds-close="" aria-label="Put the round away" title="Put the round away" style={key} onClick={shut1}><X size={14} /></button>
           </> : null}
           {/* 🎛 SANDGUN3 (J, 16 Dec, note 170: "get rid of the opal thing"): no pet strip in the bar; Q still gives what is in your hand */}
-          {(stage()?.holding?.kind === "gun" && stage()?.holding?.url) || (!held0 && item && shoots && stand?.shown?.item.url) ? <button type="button" data-sandrounds-tune={tuneOpen ? "1" : "0"} aria-pressed={tuneOpen} title="Gun & ADS tuning: ADS size, distance, position, damage, bullets, reload, fire rate, kick" style={{ ...key, background: tuneOpen ? "rgba(70,230,255,.3)" : key.background }} onClick={() => setTuneOpen(!tuneOpen)}><SlidersHorizontal size={14} /></button> : null}
+          {gunKit || (stage()?.holding?.kind === "gun" && stage()?.holding?.url) || (!held0 && item && shoots && stand?.shown?.item.url) ? <button type="button" data-sandrounds-tune={tuneOpen ? "1" : "0"} aria-pressed={tuneOpen} title="Gun & ADS tuning: ADS size, distance, position, damage, bullets, reload, fire rate, kick" style={{ ...key, background: tuneOpen ? "rgba(70,230,255,.3)" : key.background }} onClick={() => setTuneOpen(!tuneOpen)}><SlidersHorizontal size={14} /></button> : null}
+          {gunKit && <Button size="xs" className="rounded-full" data-sandrounds-parts="" shortcut="u" aria-expanded={parts.open} onClick={() => gunKit.key("KeyU")}>Parts</Button>}
           {said ? <span role="status" data-sandrounds-said="" style={{ color: "#b8f5c8" }}>{said}</span> : null}
         </div>
       </div>

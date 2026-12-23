@@ -1,0 +1,169 @@
+"use client";
+
+import * as React from "react";
+import * as THREE from "three";
+import { Button, VirtualList } from "@/core/ui";
+import type { Flyer } from "../models/fly";
+import { groupOf, slotOf } from "../models/anvil/forgeRules";
+import { partOff, setOff, useTune } from "../models/anvil/tune";
+import { AttachmentRoundTuning } from "../models/held/GunTune";
+import { carried, keepCarried, sigOf, usePartRates } from "../models/held/partRates";
+import { setPart } from "../rounds/rateRules";
+import { keepRates, ratesOf, useRates } from "../rounds/rates";
+import { isEffect, partName } from "../sandrounds/rules";
+import type { PlayKit } from "./kit";
+
+const priority = ["sight", "sight_rear", "sight_front", "barrel", "mag", "grip", "muzzle", "rail", "stock", "receiver"];
+const aliases = new Map([["rear_sight", "sight_rear"], ["front_sight", "sight_front"], ["magazine", "mag"]]);
+function rank(id: string) {
+  const index = priority.indexOf(aliases.get(id) ?? id);
+  return index < 0 ? priority.length : index;
+}
+
+export function heldParts(root: THREE.Object3D) {
+  const groups = new Map<string, { meshes: THREE.Group; detachable: boolean }>();
+  root.traverse(mesh => {
+    if (!(mesh instanceof THREE.Mesh) || mesh.name.startsWith("__") || isEffect(mesh.name)) return;
+    let id = "", detachable = false;
+    for (let node: THREE.Object3D | null = mesh; node; node = node.parent) {
+      const slot = slotOf(node.name);
+      if (slot) { id = groupOf(slot.slot); detachable = true; break; }
+      const name = partName(node.name);
+      if (name && !/^mesh\d*$/i.test(name) && (!id || (rank(id) === priority.length && rank(name) < priority.length))) id = name;
+      if (node === root) break;
+    }
+    id ||= "root";
+    const group = groups.get(id) ?? { meshes: new THREE.Group(), detachable: false };
+    // Match the round stand's geometry signature without reparenting live meshes.
+    group.meshes.add(new THREE.Mesh(mesh.geometry, mesh.material));
+    group.detachable ||= detachable;
+    groups.set(id, group);
+  });
+  return Array.from(groups, ([id, group]) => ({
+    id, word: id === "root" ? "Whole gun" : id.charAt(0).toUpperCase() + id.slice(1),
+    sig: sigOf(group.meshes), detachable: group.detachable,
+  })).sort((a, b) => rank(a.id) - rank(b.id) || a.id.localeCompare(b.id));
+}
+
+export function useInHandParts(flyer: Flyer | null | undefined, kit: PlayKit | null | undefined,
+  enabled: boolean, setTuneOpen: (open: boolean) => void) {
+  const [owner, setOwner] = React.useState<PlayKit | null>(null);
+  const open = !!kit && owner === kit && enabled;
+  const close = () => {
+    setOwner(null);
+    if (flyer?.on && flyer.play) flyer.takeMouse();
+  };
+  React.useLayoutEffect(() => {
+    if (!kit || !flyer || !enabled) { setOwner(null); return; }
+    kit.onTogglePartRate = () => {
+      if (open) return close();
+      if (!flyer.on || !flyer.play || flyer.inventory) return;
+      flyer.freeMouse();
+      setTuneOpen(false);
+      setOwner(kit);
+    };
+    return () => { kit.onTogglePartRate = undefined; };
+  }, [kit, flyer, enabled, open, setTuneOpen]);
+
+  // Register before Play installs its window capture handlers. Flyer only forwards R/T/V.
+  const handle = React.useRef<(e: KeyboardEvent) => void>(() => {});
+  React.useLayoutEffect(() => {
+    handle.current = e => {
+      const toggle = e.code === "KeyU" && !e.ctrlKey && !e.altKey && !e.metaKey;
+      if (!open) {
+        const target = e.target as HTMLElement | null;
+        if (!enabled || !toggle || e.type !== "keydown" || !flyer?.on || !flyer.play || flyer.inventory ||
+          !kit?.holdsGun() || target?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target?.tagName ?? "")) return;
+      }
+      e.stopImmediatePropagation();
+      if (toggle || e.code === "Escape") {
+        e.preventDefault();
+        if (e.type === "keydown" && !e.repeat) {
+          if (open) close();
+          else kit?.key("KeyU");
+        }
+      }
+    };
+  });
+  React.useLayoutEffect(() => {
+    const key = (e: KeyboardEvent) => handle.current(e);
+    window.addEventListener("keydown", key, true);
+    window.addEventListener("keyup", key, true);
+    return () => {
+      window.removeEventListener("keydown", key, true);
+      window.removeEventListener("keyup", key, true);
+    };
+  }, []);
+  return { open, close };
+}
+
+type Round = { question: string; option: string };
+const stop = (e: React.SyntheticEvent) => e.stopPropagation();
+export function InHandPartRateOverlay({ kit, round, onClose, left, top }: {
+  kit: PlayKit; round: Round | null; onClose: () => void; left: number; top: number;
+}) {
+  const { root, url, name } = kit.itemNow();
+  const [, refresh] = React.useReducer(n => n + 1, 0);
+  React.useEffect(() => {
+    if (root) return;
+    const timer = window.setInterval(() => { if (kit.itemNow().root) refresh(); }, 150);
+    return () => window.clearInterval(timer);
+  }, [kit, root]);
+  const parts = React.useMemo(() => root ? heldParts(root) : [], [root]);
+  const [picked, pick] = React.useState("");
+  const selected = parts.find(p => p.id === picked) ?? parts[0];
+  const scores = usePartRates(s => s.all);
+  const own = useRates(s => round ? ratesOf(s.all, round.question, round.option).parts : null);
+  useTune(s => s.all);
+  const off = partOff(url);
+  const score = (p: typeof parts[number]) => own?.[p.word] ?? carried(scores, p.word, p.sig);
+  function rate(n: number) {
+    if (!selected) return;
+    const { word, sig } = selected;
+    if (round) {
+      const { question, option } = round;
+      const next = setPart(ratesOf(useRates.getState().all, question, option), word, n);
+      keepRates(question, option, next);
+      keepCarried(word, sig, next.parts[word] ?? null);
+    } else keepCarried(word, sig, score(selected) === n ? null : n);
+  }
+  return (
+    <div data-inhand-parts="" className="absolute inset-0 z-20 bg-bg/20 pointer-events-auto"
+      onPointerDown={stop} onPointerUp={stop} onPointerMove={stop} onClick={stop} onWheel={stop}
+      onContextMenu={e => { e.preventDefault(); stop(e); }} onKeyDown={stop} onKeyUp={stop}>
+      <section role="dialog" aria-label="Rate gun parts" className="absolute w-80 max-w-full overflow-y-auto overscroll-contain rounded-xl border border-border bg-panel/90 p-3 text-large text-fg shadow-xl backdrop-blur-md"
+        style={{ left: Math.max(0, left), top, maxHeight: `calc(100% - ${top + 8}px)`, maxWidth: `calc(100% - ${left}px)` }}>
+        <header className="mb-2 flex items-center gap-2">
+          <strong className="flex-1 truncate">{name} · Parts</strong>
+          <Button autoFocus size="xs" onClick={onClose} shortcut="esc">Close</Button>
+        </header>
+        <div style={{ height: Math.min(208, Math.max(36, parts.length * 30)) }}>
+          <VirtualList items={parts} estimateSize={30} getKey={p => p.id} className="overscroll-contain"
+            empty={root ? "No named parts found" : "Loading parts…"}
+            renderItem={p => (
+              <Button size="sm" className="mb-0.5 w-full justify-between" variant={selected === p ? "subtle" : "ghost"}
+                aria-pressed={selected === p} onClick={() => pick(p.id)}>
+                <span className="truncate">{p.word.replaceAll("_", " ")}</span>
+                {off.includes(p.id) && p.detachable && <span>Off</span>}
+                <span className="ml-auto tabular-nums">{score(p) ?? "–"}/10</span>
+              </Button>
+            )} />
+        </div>
+        {selected && <>
+          <div className="my-2 flex min-h-6 items-center justify-between gap-2 border-t border-border pt-2">
+            <strong className="truncate">Rate {selected.word.replaceAll("_", " ")}</strong>
+            {selected.detachable && <Button size="xs" onClick={() => setOff(url, selected.id, !off.includes(selected.id))}>
+              {off.includes(selected.id) ? "Attach" : "Detach"}
+            </Button>}
+          </div>
+          <div className="mb-3 grid grid-cols-10 gap-1">
+            {Array.from({ length: 10 }, (_, i) => i + 1).map(n =>
+              <Button key={n} size="xs" aria-pressed={score(selected) === n} variant={score(selected) === n ? "primary" : "default"}
+                onClick={() => rate(n)}>{n}</Button>)}
+          </div>
+        </>}
+        <AttachmentRoundTuning url={url} />
+      </section>
+    </div>
+  );
+}
