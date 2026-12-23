@@ -24,7 +24,6 @@ import * as THREE from "three";
 import { X } from "lucide-react";
 import type { ModelStage } from "@/features/models/viewer";
 import { focusActor } from "@/features/models/float/oneFocus";
-import { keepPlaces } from "@/features/models/float/clear";
 import { readOpacity, saveOpacity, selectMember } from "./selection";
 import { Glow } from "@/features/models/select/glow";
 import { onTheAnvil } from "@/features/models/anvil/AnvilUi";
@@ -32,6 +31,7 @@ import { openPartMenu } from "@/features/models/anvil/ForgeUi";
 import { openAnvil } from "@/features/models/anvil/store";
 import { sizeWords } from "@/features/models/select/things";
 import { useSandbox } from "@/features/creatures/sandbox";
+import { drawnBoxes, FOOT_BARS, keepRateLow, liftOver, modelBox } from "@/features/models/float/clear";
 import { readModelList, modelUrl, useModelList } from "@/features/agents/coordpanel/files/data";
 import { takesOf } from "@/features/playtest/takes";
 import { postPress } from "@/features/markup/MarkupLayer";
@@ -78,8 +78,8 @@ export function SandUi({ stage, wrap, model, mainUrl, right }: { stage: () => Mo
     return () => ro.disconnect();
   }, [wrap]);
 
-  /* where every panel may stand (`clear.ts`) */
-  React.useEffect(() => (wrap.current ? keepPlaces(wrap.current) : undefined), [wrap]);
+  /* the tools docked at the bottom end where the rating column starts (`clear.ts`) */
+  React.useEffect(() => (wrap.current ? keepRateLow(wrap.current) : undefined), [wrap]);
 
   const [opacity, setOpacity] = React.useState(readOpacity);
   const bindMember = React.useCallback((id?: string) => {
@@ -597,8 +597,20 @@ function Launcher({ box, placeAt, clearPlaceAt, say }: { box: { w: number; h: nu
   const hidden = useSandUi(s => s.hidden);
   const buttons = useSandUi(s => s.buttons);
   const layouts = useSandUi(s => s.layouts);
+  /* 🧹 C117: it stood on World, Light and Interfaces, and on Rig's keys: it keeps above whatever is along the bottom, in its own column. */
+  const me = React.useRef<HTMLButtonElement>(null), [lift, setLift] = React.useState(8);
+  React.useEffect(() => {
+    if (open) return;
+    const fit = () => {
+      const el = me.current, host = el?.offsetParent?.getBoundingClientRect(), r = el?.getBoundingClientRect();
+      if (el && host && r?.width) setLift(liftOver(drawnBoxes(modelBox(el), FOOT_BARS), r, r.height, host.bottom));
+    };
+    fit();
+    const t = window.setInterval(fit, 400);
+    return () => window.clearInterval(t);
+  }, [open]);
   if (!open) return (
-    <Button data-sandui-edit-folder="" aria-expanded={false} size="xs" className="max-w-24 rounded-full" style={{ position: "absolute", bottom: "calc(var(--shelf-rise, 0px) + 8px)", left: 48, pointerEvents: "auto", zIndex: 30 }}
+    <Button ref={me} data-sandui-edit-folder="" aria-expanded={false} size="xs" className="max-w-24 rounded-full" style={{ position: "absolute", bottom: lift, left: 48, pointerEvents: "auto", zIndex: 30 }}
       onPointerDown={e => e.stopPropagation()} onClick={() => ui().setLauncher(true)}>Test Folder</Button>
   );
   const duplicateDoom = to === "doom" && buttons.some(b => b.to === to);
@@ -617,7 +629,7 @@ function Launcher({ box, placeAt, clearPlaceAt, say }: { box: { w: number; h: nu
   };
   return (
     <div data-sandui-edit-folder="" data-sandui-launcher="" onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}
-      style={{ position: "absolute", left: 48, bottom: 8, width: 290, maxWidth: "calc(100% - 56px)", maxHeight: box.h - 16, overflowY: "auto", zIndex: 30, pointerEvents: "auto", background: BG, border: `1px solid ${EDGE}`, borderRadius: 10, padding: 8, color: INK, font: FONT, boxShadow: "0 10px 30px rgba(0,0,0,.5)" }}>
+      style={{ position: "absolute", left: 48, bottom: lift, width: 290, maxWidth: "calc(100% - 56px)", maxHeight: box.h - lift - 8, overflowY: "auto", zIndex: 30, pointerEvents: "auto", background: BG, border: `1px solid ${EDGE}`, borderRadius: 10, padding: 8, color: INK, font: FONT, boxShadow: "0 10px 30px rgba(0,0,0,.5)" }}>
       <div className="flex items-center gap-2" style={{ marginBottom: 6 }}>
         <Button size="sm" aria-expanded onClick={() => ui().setLauncher(false)}>📂 Test Folder</Button>
         <button type="button" aria-label="Shut" data-sandui-launcher-close="" onClick={() => ui().setLauncher(false)} className="tactile ml-auto grid place-items-center rounded-md" style={{ width: 24, height: 24, color: DIM, background: "transparent", border: `1px solid ${EDGE}` }}><X className="size-3.5" /></button>

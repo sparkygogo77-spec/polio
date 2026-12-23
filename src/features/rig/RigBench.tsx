@@ -145,8 +145,10 @@ export function RigBench({ stage, onClose }: { stage: () => ModelStage | null; o
   });
   /* 🖼 SANDFRAME (🧫 SIMTEST bug 13): the key timeline stands above the sandbox's bars and left of the right pane, never under them. */
   const [rise, setRise] = React.useState(0);
+  /* 🧹 C117: the first-run line stands under the tools, never on Rest and Test; the tools wrap to more rows in a narrow view. */
+  const tools = React.useRef<HTMLDivElement>(null), [under, setUnder] = React.useState(92);
   React.useEffect(() => {
-    const look = () => { const h = stage()?.host; if (!h) return; const v = barsRise(modelBox(h), h.getBoundingClientRect().bottom); setRise((o) => (Math.abs(o - v) > 2 ? v : o)); };
+    const look = () => { const h = stage()?.host; if (!h) return; const u = (tools.current?.offsetHeight ?? 76) + 16; setUnder((o) => (Math.abs(o - u) > 2 ? u : o)); const v = barsRise(modelBox(h), h.getBoundingClientRect().bottom); setRise((o) => (Math.abs(o - v) > 2 ? v : o)); };
     look();
     const t = window.setInterval(look, 400);
     return () => window.clearInterval(t);
@@ -182,7 +184,7 @@ export function RigBench({ stage, onClose }: { stage: () => ModelStage | null; o
   return createPortal(
     <div data-rig="" data-rig-tool={view.tool} style={{ position: "absolute", inset: 0, zIndex: 6, pointerEvents: "none", fontFamily: "Inter, system-ui, sans-serif" }}>
       {/* The tools, top left; a one-line hint under them. */}
-      <div {...stop} data-rig-tools="" style={{ ...card, position: "absolute", left: 8, top: 8, padding: 5, maxWidth: "calc(100% - 16px)" }}>
+      <div ref={tools} data-rig-tools="" {...stop} style={{ ...card, position: "absolute", left: 8, top: 8, padding: 5, maxWidth: "calc(100% - 16px)" }}>
         <div role="group" aria-label="Rig tools" className="flex flex-wrap items-center gap-1">
           {TOOLS.filter((t) => t.id !== "weights" || r.meshes.length > 0).map((t) => (
             <button key={t.id} type="button" data-rig-tool-key={t.id} aria-pressed={view.tool === t.id} title={t.hint} className="tactile inline-flex items-center gap-1" style={{ ...key, background: view.tool === t.id ? ON : key.background }} onClick={() => view.setTool(t.id)}>{t.icon}{t.label}</button>
@@ -226,7 +228,7 @@ export function RigBench({ stage, onClose }: { stage: () => ModelStage | null; o
 
       {/* The first run: one line at a time, moved on by doing. */}
       {step >= 0 ? (
-        <div data-rig-guide={step + 1} {...stop} style={{ ...card, position: "absolute", left: 236, top: "calc(var(--rig-foot, 0px) + 8px)", padding: "6px 8px", fontSize: 12, maxWidth: 340, border: "1px solid rgba(93,255,168,.6)" }} className="flex items-center gap-2">
+        <div data-rig-guide={step + 1} {...stop} style={{ ...card, position: "absolute", left: 236, top: under, padding: "6px 8px", fontSize: 12, maxWidth: 340, border: "1px solid rgba(93,255,168,.6)" }} className="flex items-center gap-2">
           <b style={{ color: "#5dffa8", whiteSpace: "nowrap" }}>{step + 1} of {STEPS.length}</b>
           <span>{STEPS[step]}</span>
           <button type="button" data-rig-guide-skip="" aria-label="Close the guide" title="Close the guide (it will not come back)" className="tactile inline-flex shrink-0 items-center" style={key} onClick={endGuide}><X style={{ width: 12, height: 12 }} /></button>
@@ -234,7 +236,7 @@ export function RigBench({ stage, onClose }: { stage: () => ModelStage | null; o
       ) : null}
 
       {/* The picked bone, right. */}
-      <div {...stop} data-rig-bone={sel >= 0 ? r.name(sel) : ""} style={{ ...card, position: "absolute", left: 8, top: 92, width: 214, padding: 6, fontSize: 11, maxHeight: `calc(100% - ${150 + rise}px)`, overflowY: "auto" }}>
+      <div {...stop} data-rig-bone={sel >= 0 ? r.name(sel) : ""} style={{ ...card, position: "absolute", left: 8, top: Math.max(92, under), width: 214, padding: 6, fontSize: 11, maxHeight: `calc(100% - ${Math.max(92, under) + 58 + rise}px)`, overflowY: "auto" }}>
         {sel >= 0 ? (
           <>
             <div className="flex items-center gap-1">

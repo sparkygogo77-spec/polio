@@ -33,6 +33,8 @@ export type Cell = {
 /** One round's way of standing on arrival: the newest rounds, one model of each. */
 export type ArriveItem = StandItem & { round: string };
 type Lite = { mesh: THREE.Mesh; full: THREE.Material | THREE.Material[]; lite: THREE.Material | THREE.Material[] };
+/** How long the round before takes to slide off (seconds). It is gone after this by the clock too, however few frames are drawn. */
+export const SLIDE_OFF = 1.5;
 const SKY = 16, SLIDE = 14, CW = 0.78, CH = 0.5, FIT = 0.62, TALL = 0.36;
 const NEW = 0x46e6ff;
 
@@ -146,13 +148,16 @@ export class RoundStand {
     if (up) a.state = "up";
     const first = !this.id, was = this.where, where = whereOf(items);
     this.endDrift(); this.cast.clear();
-    if (was !== "anvil") this.away();
+    /* 🧹 C117: only the round just left slides off, and only from one anvil round to the next. One still sliding from the switch
+       before goes now, and a round on the ground never leaves the guns of the last one hanging in its slots. */
+    this.clearOld();
+    if (was !== "anvil" || where !== "anvil") this.away();
     /* 🎪 SANDSTAGE2: from one fight's place to another's, the land slides over again */
     const arena = where === "place" ? arenaOf(items[0]!.url) : null;
     if ((was === "pond" || was === "place") && (where !== was || arena?.id !== this.arena?.id)) this.leavePond();
     this.where = where; this.arena = arena;
     if (where !== "anvil") return this.openGround(id, items, key, view, dir);
-    if (this.cells.length) this.old.push({ cells: this.cells, t: 0, dir });
+    if (this.cells.length) this.slideOff(this.cells, dir);
     this.id = id; this.key = key; this.view = view;
     const n = items.length, rows = Math.ceil(n / colsFor(n)), me = ++this.ver;
     this.mid.copy(a.top).add(new THREE.Vector3(0, 0.75 + (rows * CH) / 2, 0));
@@ -430,20 +435,37 @@ export class RoundStand {
     for (const o of [...this.old]) {
       o.t += dt; moving = true;
       for (const c of o.cells) c.box.position.x -= o.dir * SLIDE * dt * Math.min(1.4, 0.3 + o.t * 2.5);
-      if (o.t > 1.5) { this.old.splice(this.old.indexOf(o), 1); for (const c of o.cells) this.drop(c); }
+      if (o.t > SLIDE_OFF) this.clearOld(o);
     }
     const s = this.shown;
     if (s?.shot && (this.st.anvil!.state !== "lying" || s.shot.busy)) { s.shot.step(dt); moving = true; }
     if (this.skin.length) { this.skinMat.uniforms.t!.value = this.clock; this.pickMat.uniforms.t!.value = this.clock; moving = true; }
     if (moving) { this.group.updateMatrixWorld(); this.st.dirty = true; this.st.sun.stale ||= !!this.old.length; }
   }
+  /** 🧹 C117: the round before goes by the clock, not only by drawn frames: a paused or slow view left it in the new round's slots. */
+  private slideOff(cells: Cell[], dir: number) {
+    const o = { cells, t: 0, dir };
+    this.old.push(o);
+    setTimeout(() => { if (this.old.includes(o)) { this.clearOld(o); this.st.wakeFights(); this.onChange?.(); } }, SLIDE_OFF * 1000 + 100);
+  }
+  /** Rounds sliding off leave now (one, or all of them). */
+  private clearOld(one?: (typeof this.old)[number]) {
+    const gone = one ? this.old.filter((o) => o === one) : this.old;
+    this.old = one ? this.old.filter((o) => o !== one) : [];
+    for (const o of gone) for (const c of o.cells) this.drop(c);
+    if (gone.length) { this.st.dirty = true; this.st.sun.stale = true; }
+  }
   private drop(c: Cell) {
+    /* out of the scene first: nothing that goes wrong while freeing it can leave it standing there */
+    c.box.removeFromParent();
+    if (this.st.anvil?.now?.root === c.root && c.root) this.st.anvil.clear();
+    c.root?.removeFromParent();
     c.shot?.dispose();
     for (const l of this.lites.get(c) ?? []) {
       l.mesh.geometry.dispose();
       for (const m of [l.full, l.lite].flat() as THREE.MeshStandardMaterial[]) { for (const t of [m.map, m.metalnessMap, m.roughnessMap, m.emissiveMap, m.normalMap]) t?.dispose(); m.dispose(); }
     }
-    this.lites.delete(c); c.box.removeFromParent();
+    this.lites.delete(c); c.root = null; c.shot = null;
   }
   /** Put away: the models go, and the anvil has the sandbox's own item again. */
   close() {
@@ -462,7 +484,7 @@ export class RoundStand {
     return {
       where: this.where, arena: this.arena?.id ?? null, seed: this.seed, arriving: this.arriving, drifting: !!this.drift, cast: this.cast.state(), level: this.level, spots: this.cells.map((c) => [c.item.key, ...c.box.position.toArray().map((v) => Math.round(v * 10) / 10)]), time: this.shown?.shot?.clock() ?? null,
       id: this.id, key: this.key, view: this.view, cells: this.cells.length, loaded: this.cells.filter((c) => c.root).length, bad: this.cells.flatMap((c) => (c.bad ? [`${c.item.key}: ${c.bad}`] : [])),
-      sliding: this.old.length, visits: this.visits.length, hidden: this.cells.filter((c) => !c.box.visible).length, onAnvil: this.shown?.item.key ?? null, fresh: this.cell()?.fresh ?? [], lit: this.skin.length,
+      sliding: this.old.length, /** every model group standing in the sandbox for rounds: more than `cells` once nothing slides is a leak */ standing: this.group.children.length, visits: this.visits.length, hidden: this.cells.filter((c) => !c.box.visible).length, onAnvil: this.shown?.item.key ?? null, fresh: this.cell()?.fresh ?? [], lit: this.skin.length,
       shots: this.shown?.shot?.shots ?? 0, want: this.shown?.shot?.want ?? null, own: this.shown?.feel ?? null, clip: this.shown?.shot?.now ?? "", sound: this.shown?.item.sound ?? "", heard: this.shown?.shot?.ear?.only?.heard ?? 0,
     };
   }
@@ -597,7 +619,7 @@ export class RoundStand {
     if (this.skin.length) { this.skinMat.uniforms.t!.value = this.clock; this.pickMat.uniforms.t!.value = this.clock; }
     this.group.updateMatrixWorld(); st.dirty = true;
   }
-  private away() { this.light(null); for (const c of this.cells) this.drop(c); this.cells = []; }
+  private away() { this.light(null); const gone = this.cells; this.cells = []; for (const c of gone) this.drop(c); }
 
   /* ---- the pond: the land slides off, its own slides in */
   private async toPond(n: number, dir: number, me: number) {
@@ -696,7 +718,7 @@ export class RoundStand {
   /* ---- arrival: the open rounds alive, the view drifting round them */
   async arrive(items: ArriveItem[], opts?: { allowGiants?: boolean }): Promise<void> {
     if (this.st.world?.water || !this.st.anvilOf()) return;
-    this.endDrift(); this.cast.clear(); this.away();
+    this.endDrift(); this.cast.clear(); this.takeBack(); this.clearOld(); this.away();
     const a = this.st.anvil!.group.position;
     const rawAlive = items.filter((x) => whereOf([x]) !== "anvil");
     const { actors: alive } = selectArrivalActors(rawAlive, { mainUrl: this.st.src ?? undefined, mainName: this.st.name || undefined, allowGiants: opts?.allowGiants === true });
@@ -718,5 +740,5 @@ export class RoundStand {
     const t = st.controls.target; st.camera.position.set(t.x + Math.sin(d.a) * d.r, t.y + d.y + (d.r - d.r0) * 0.5, t.z + Math.cos(d.a) * d.r); st.camera.lookAt(t); st.dirty = true;
   }
 
-  dispose() { this.ver++; this.cast.clear(); for (const c of [...this.cells, ...this.old.flatMap((o) => o.cells)]) this.drop(c); this.group.removeFromParent(); this.skinMat.dispose(); }
+  dispose() { this.ver++; this.cast.clear(); this.away(); this.clearOld(); this.group.removeFromParent(); this.skinMat.dispose(); this.pickMat.dispose(); }
 }

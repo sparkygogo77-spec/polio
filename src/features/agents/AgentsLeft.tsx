@@ -147,16 +147,17 @@ export function AgentsKey() {
           </span>
         </button>
       </Tooltip>
-      {/* Picture 4: the other coordinators' tabs come out from under the key's right edge, each peeking 16 px in its
-          colour; a hover slides one further out, and the one whose panel shows stands out and glows. */}
+      {/* Picture 4: the other coordinators' tabs stand in a row at the key's right edge, each 20 px in its colour; the one
+          whose panel shows glows. 🧹 C117: each has its own pixels (they lay 12 px under the key, so a press on the edge of
+          NEON's opened Agents). */}
       {rest.map((c, i) => {
         const on = open && shownId === c.id;
         return (
           <Tooltip key={c.id} content={`${coordLabel(c)}${feed && paneCount(feed, c) ? ` · ${paneCount(feed, c)} waiting on you` : ""}. ${on ? "Press to give the site panel back." : "Press to open its panel on the left."}`}>
             <button type="button" data-agents-tab-coord={c.id} data-colour={c.colours.outer} aria-pressed={on} aria-label={`${coordLabel(c)}: its panel on the left`}
               onClick={() => { play("select"); pressCoordinator(c.id); }}
-              className="tactile relative flex h-6 shrink-0 items-center justify-end rounded-r-md pr-1 text-[9px] font-black transition-transform duration-200 ease-out hover:translate-x-1 focus-visible:translate-x-1"
-              style={{ width: 28, marginLeft: -12, zIndex: 9 - i, transform: on ? "translateX(5px)" : undefined, background: `linear-gradient(90deg, ${c.colours.fill}, ${c.colours.outer} 55%)`, border: `1px solid ${c.colours.inner}`, borderLeft: "none", color: "#04121c", boxShadow: on ? `0 0 0 1.5px ${ring}, 0 0 12px ${c.colours.outer}` : `0 0 0 1px ${ring}99` }}>
+              className="tactile relative flex h-6 shrink-0 items-center justify-center rounded-md text-[9px] font-black transition-[filter] duration-200 ease-out hover:brightness-125 focus-visible:brightness-125"
+              style={{ width: 20, marginLeft: i ? 4 : 6, background: `linear-gradient(90deg, ${c.colours.fill}, ${c.colours.outer} 55%)`, border: `1px solid ${c.colours.inner}`, color: "#04121c", boxShadow: on ? `0 0 0 1.5px ${ring}, 0 0 12px ${c.colours.outer}` : `0 0 0 1px ${ring}99` }}>
               <span aria-hidden className="leading-none">{c.n % 100}</span>
               {/* A question waits in that coordinator's column: a red dot on its tab, as the key carries its red count. */}
               {c.questions.length ? <span data-agents-tab-waiting={c.questions.length} aria-hidden className="absolute -top-1 right-0.5 size-2 rounded-full" style={{ background: "#ff4d4d", boxShadow: "0 0 4px #ff4d4d" }} /> : null}

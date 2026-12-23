@@ -17,6 +17,7 @@ import { createPortal } from "react-dom";
 import { AppWindow, Camera, ChevronLeft, ChevronRight, Circle, GripHorizontal, Palette, PenLine, Plus, Square, X } from "lucide-react";
 import { FrameMeter } from "../FrameMeter";
 import { CONSOLE_CSS, CONSOLE_LOOK, consolePlace, foldOnEntry } from "./consoleLook";
+import { drawnBoxes, rateSpot } from "./clear";
 import { closeMarkup, openMarkup, useIterations, useMarkup, withIterations, type Iterations } from "@/features/markup/store";
 import { IterPick } from "./IterPick";
 import { SelectChips, SelectTool, type SelectMode } from "../select/SelectTool";
@@ -1098,12 +1099,32 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
       </>}
     </div>
     {ctrl && m.url ? (
-      <div className="pointer-events-none absolute left-0 right-[var(--rate-side,0px)] top-[var(--rate-top,40px)] bottom-[var(--rate-bottom,56px)] z-10 flex flex-col items-end gap-2 px-2 [&>*:not([data-round-diff-overlay])]:w-full [&>*:not([data-round-diff-overlay])]:max-w-80"
-        style={{ paddingRight: reservePane ? `min(${paneWidth + 16}px, max(8px, 100% - 336px))` : 8 }}>
+      <RateCorner model={wrap} right={reservePane ? paneWidth + 16 : 8}>
         <RateDrawer key={focusName} name={focusName} viewId={m.id} open={drawerOpen} setOpen={setDrawerOpen} onVersion={openVersion} Toolbar={RatingToolbar} stage={getStage} />
-      </div>
+      </RateCorner>
     ) : null}
     </>
+  );
+}
+
+/** 🧹 C117: the rating keys' corner. It keeps under (or beside) the Rounds bar and Rig's tools: Restore Notes lay on both. */
+function RateCorner({ model, right, children }: { model: React.RefObject<HTMLDivElement | null>; right: number; children: React.ReactNode }) {
+  const me = React.useRef<HTMLDivElement>(null);
+  const [at, setAt] = React.useState({ top: 40, right });
+  React.useEffect(() => {
+    const fit = () => {
+      const host = me.current?.offsetParent?.getBoundingClientRect(), root = model.current;
+      if (!host?.width || !root) return;
+      const n = rateSpot(drawnBoxes(root, "[data-sandrounds-bar],[data-sandrounds-unhide],[data-rig-tools],[data-rig-empty],[data-charge-pane]"), host, Math.min(right, Math.max(8, host.width - 336)));
+      setAt((o) => (o.top === n.top && o.right === n.right ? o : n));
+    };
+    fit();
+    const t = window.setInterval(fit, 300);
+    return () => window.clearInterval(t);
+  }, [model, right]);
+  return (
+    <div ref={me} data-rate-corner="" className="pointer-events-none absolute inset-x-0 bottom-14 z-10 flex flex-col items-end gap-2 px-2 [&>*:not([data-round-diff-overlay])]:w-full [&>*:not([data-round-diff-overlay])]:max-w-80"
+      style={{ top: at.top, paddingRight: at.right }}>{children}</div>
   );
 }
 

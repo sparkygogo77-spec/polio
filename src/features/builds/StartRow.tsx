@@ -46,8 +46,8 @@ function Entry({ id, icon: Icon, title, body, onClick, children }: { id: StartEn
       <span className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-accent/35 bg-accent-soft/40 text-accent">
         <Icon className="size-4" />
       </span>
-      <span className="min-w-0">
-        <span className="block text-sm font-semibold tracking-tight text-fg">{title}</span>
+      <span className="min-w-0 flex-1">
+        <span className="block break-words text-sm font-semibold tracking-tight text-fg">{title}</span>
         <span className="mt-0.5 block text-plain leading-snug text-fg-muted">{body}</span>
       </span>
     </>
@@ -97,7 +97,8 @@ export function StartRow() {
   return (
     <section aria-labelledby="builds-start" data-start-row="" className="mt-8">
       <h2 id="builds-start" className="flex items-center gap-2 text-small font-medium uppercase tracking-[0.12em] text-fg-faint">Start something</h2>
-      <ul className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
+      {/* 🧹 C117: as many cards in a row as fit at a readable width: seven across cut their headings once the dock took its 320 px. */}
+      <ul className="mt-3 grid grid-cols-[repeat(auto-fill,minmax(min(100%,13rem),1fr))] gap-3">
         <Entry id="capture" icon={Camera} title="Import a site" body="Paste an address: it is captured and brought in, every part editable." onClick={() => ctx.navigate(startHref("capture"))} />
         <Entry id="idea" icon={Sparkles} title="Start from an idea" body="Say what the site is, and Claude drafts it in the house style." onClick={() => blank(startHref("idea"))} />
         <Entry id="concepts" icon={LayoutGrid} title="Concepts" body="Three concepts from one line, side by side, each a page you can edit; mix and promote one." onClick={() => ctx.navigate("/builder/concepts")} />
@@ -126,8 +127,8 @@ export function StartRow() {
             >
               <button type="button" data-start="variations" aria-expanded={picking} className={entryCls}>
                 <span className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-accent/35 bg-accent-soft/40 text-accent"><Dices className="size-4" /></span>
-                <span className="min-w-0">
-                  <span className="block text-sm font-semibold tracking-tight text-fg">Make variations</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block break-words text-sm font-semibold tracking-tight text-fg">Make variations</span>
                   <span className="mt-0.5 block text-plain leading-snug text-fg-muted">Better versions of a site you have, each a copy beside the original.</span>
                 </span>
               </button>
@@ -135,8 +136,8 @@ export function StartRow() {
           ) : (
             <button type="button" data-start="variations" onClick={() => { const id = activeId ?? projects[0]?.id; if (id) variationsOf(id); }} className={entryCls}>
               <span className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-accent/35 bg-accent-soft/40 text-accent"><Dices className="size-4" /></span>
-              <span className="min-w-0">
-                <span className="block text-sm font-semibold tracking-tight text-fg">Make variations</span>
+              <span className="min-w-0 flex-1">
+                <span className="block break-words text-sm font-semibold tracking-tight text-fg">Make variations</span>
                 <span className="mt-0.5 block text-plain leading-snug text-fg-muted">Better versions of a site you have, each a copy beside the original.</span>
               </span>
             </button>
