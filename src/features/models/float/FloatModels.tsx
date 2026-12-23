@@ -57,6 +57,7 @@ import type { ModelStage } from "../viewer";
 import type { Mark3d } from "@/features/markup/model/session";
 import type { Adhere } from "@/features/markup/model/correction";
 import { SplitStage } from "../split/SplitStage";
+import { FocusBanner } from "./FocusBanner";
 import { takePending } from "./open";
 import { wheelIsPanels } from "./panelWheel";
 import { BlenderTools } from "./BlenderTools";
@@ -78,7 +79,7 @@ import { simFor } from "@/features/hub/hubData";
 import { pathOf } from "@/features/hub/simStudio";
 import { glowUrl } from "@/features/hub/glow";
 import { linkStep, shareFrames, trioStep, useCompare } from "../split/compare";
-import { addFloating, bringToCentre, centreOf, focusOf, readCameraWith, takeCarried, loadFloating, moveFloating, registerSink, removeFloating, replaceFloatingSource, selectFloating, setStageBg, settleFloating, keepView, readView, keepMarks, readMarks, takePendingView, useLostView, STAGE_BGS, bgFill, sourceOf, stepModel, stepHooks, useFloatModels, viewModel, type FloatModel, type FloatSource } from "./store";
+import { addFloating, bringToCentre, centreOf, focusOf, readCameraWith, takeCarried, loadFloating, moveFloating, registerSink, removeFloating, replaceFloatingSource, selectFloating, setStageBg, settleFloating, keepView, readView, keepMarks, readMarks, takePendingView, useLostView, STAGE_BGS, bgFill, sourceOf, stepModel, stepHooks, quietly, useFloatModels, viewModel, type FloatModel, type FloatSource } from "./store";
 import { boardHooks } from "./hooks/board";
 import { marksHooks } from "./hooks/marks";
 import { flyHooks } from "./hooks/fly";
@@ -1435,7 +1436,7 @@ export function FloatModels({ zoom, page }: { zoom: number; page: Box }) {
   React.useEffect(() => {
     /* 🧭 ONEBAR: a model pressed while the workspace was off screen (or an old /models address) opens here. */
     void loadFloating().then(() => {
-      for (const src of takePending()) viewModel(src, pageRef.current);
+      for (const { behind, ...src } of takePending()) { if (behind) quietly(() => viewModel(src, pageRef.current)); else viewModel(src, pageRef.current); }
       if (startedWild.current || new URLSearchParams(location.search).get("sandbox") !== "wild") return;
       startedWild.current = true;
       const models = ["spider_orb", "mammoth_r3_t1", "croc_r1_t1", "titanoboa_r1_t1", "crab2_spidercrab"]
@@ -1522,6 +1523,7 @@ export function FloatModels({ zoom, page }: { zoom: number; page: Box }) {
     <>
       {lost ? createPortal(<p data-model-view-lost="" role="status" className="fixed left-1/2 top-16 m-0 -translate-x-1/2 rounded-md px-3 py-1.5 text-[12.5px] text-white" style={{ zIndex: 60, background: "rgba(10,6,20,.92)", border: "1px solid rgba(255,146,56,.6)" }}>{lost} could not come back: its file is gone. Open it again from Files.</p>, document.body) : null}
       {stage ? createPortal(<SplitStage onHost={onHost} />, stage) : null}
+      <FocusBanner hosts={hosts} />
       <div ref={anchor} data-float-anchor="" aria-hidden className="pointer-events-none absolute left-0 top-0" style={{ width: 0, height: 0 }} />
       {strip && sandboxUp && markingBuilder ? <BuilderMarkStrip strip={strip} /> : null}
       {models.length ? (

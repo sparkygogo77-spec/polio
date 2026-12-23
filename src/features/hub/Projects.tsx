@@ -23,6 +23,9 @@ import { create } from "zustand";
 import { MobConsole } from "@/features/mobmaker/MobConsole";
 import { OpenInSandbox, openInSandbox } from "./sandui/OpenInSandbox";
 import { useSandbox } from "@/features/creatures/sandbox";
+import { FindBox } from "./FindBox";
+import { findProjects } from "./find";
+import { ScrollStrip } from "./ScrollStrip";
 import { NewOrbits } from "./rings/NewOrbits";
 import { openMobMaker, useMobMaker } from "@/features/mobmaker/store";
 import { LanternFace } from "./LanternFace";
@@ -200,7 +203,7 @@ function TakeP3({ list }: { list: HubProject[] }) {
 /* P4 · Dock: round keys in one strip, name under each, New first; the least height, Home's kinds stay in view. */
 function TakeP4({ list }: { list: HubProject[] }) {
   return (
-    <div className="no-bars" style={{ display: "flex", gap: 18, alignItems: "flex-start", overflowX: "auto", padding: "4px 2px" }}>
+    <ScrollStrip id="projects" what="projects" style={{ gap: 18, alignItems: "flex-start", padding: "4px 2px" }}>
       <button type="button" data-hub-new="" title="Make something new" onClick={toggleNew} {...down}
         style={{ ...press, width: 84, flex: "none", display: "flex", flexDirection: "column", alignItems: "center", gap: 6, border: "none", background: "transparent", color: INK, padding: 0 }}>
         <span style={{ position: "relative", display: "grid", placeItems: "center", width: 64, height: 64, borderRadius: 32, background: "radial-gradient(circle, rgba(255,207,106,0.3), rgba(10,8,26,0.7) 70%)", color: "#ffcf6a" }}><NewRim radius={32} /><Plus size={28} strokeWidth={3} /></span>
@@ -214,7 +217,7 @@ function TakeP4({ list }: { list: HubProject[] }) {
           <span style={{ color: DIM, font: `500 10.5px ${SANS}`, marginTop: -3 }}>{p.what}</span>
         </button>
       ))}
-    </div>
+    </ScrollStrip>
   );
 }
 
@@ -230,7 +233,11 @@ export function ProjectsTier() {
   const mobOpen = useMobMaker((s) => s.open);
   const { list, connected, cut } = useMyProjects();
   const pruning = useHomeMarks((s) => s.pruning);
-  const body: Record<ProjectTake, React.ReactNode> = { P1: <TakeP1 list={list} />, P2: <TakeP2 list={list} />, P3: <TakeP3 list={list} />, P4: <TakeP4 list={list} /> };
+  /* 🔎 C117: the search narrows whichever arrangement is on; typing also puts New's sheet away, so what it finds shows. */
+  const [query, setQuery] = React.useState("");
+  const found = React.useMemo(() => findProjects(query, list), [query, list]);
+  const find = (q: string) => { setQuery(q); if (q.trim() && newOpen) useProjectsTier.setState({ newOpen: false }); };
+  const body: Record<ProjectTake, React.ReactNode> = { P1: <TakeP1 list={found} />, P2: <TakeP2 list={found} />, P3: <TakeP3 list={found} />, P4: <TakeP4 list={found} /> };
   return (
     <section data-hub-projects="" data-take={take} style={{ display: "flex", flexDirection: "column", gap: 12, padding: "10px 12px 6px" }}>
       <style>{"@keyframes hub-spin{to{rotate:360deg}}"}</style>
@@ -242,6 +249,7 @@ export function ProjectsTier() {
               style={{ ...press, minWidth: 28, height: 22, borderRadius: 6, border: `1px solid ${t === take ? "#ffcf6a" : EDGE}`, background: "transparent", color: t === take ? "#ffcf6a" : DIM, font: `800 11px ${SANS}` }}>{t}</button>
           ))}
         </span>
+        <FindBox id="projects" value={query} onChange={find} onEnter={() => { if (query.trim() && found[0]) openProject(found[0]); }} label="Find a project" placeholder="Find a project…" count={found.length} style={{ flex: "0 1 190px" }} />
         {take === "P2" ? (
           <button type="button" data-hub-prune-key="" aria-pressed={pruning} title={pruning ? "Done cutting" : "Prune: cut rings (projects) off Home; Put back brings them again"} onClick={togglePruning} {...down}
             style={{ ...press, display: "inline-flex", alignItems: "center", gap: 5, height: 22, padding: "0 8px", borderRadius: 6, border: `1px solid ${pruning ? "#ff6b6b" : EDGE}`, background: pruning ? "rgba(255,107,107,0.12)" : "transparent", color: pruning ? "#ff8a8a" : DIM, font: `700 11px ${SANS}` }}>
@@ -257,7 +265,7 @@ export function ProjectsTier() {
         ) : null}
       </div>
       {connected ? null : <HelperConnect width="100%" height={64} wide />}
-      {newOpen ? <NewOrbits options={NEW_OPTIONS} pic={(o) => <Pic name={o.icon} size={17} />} onPick={pickNew} onClose={toggleNew} height="clamp(250px, 52vh, 460px)" /> : body[take]}
+      {newOpen ? <NewOrbits options={NEW_OPTIONS} pic={(o) => <Pic name={o.icon} size={17} />} onPick={pickNew} onClose={toggleNew} height="clamp(250px, 52vh, 460px)" /> : query.trim() && !found.length ? <p data-hub-projects-none="" role="status" style={{ margin: 0, padding: "14px 2px", color: DIM, font: `500 12.5px ${SANS}` }}>No project matches “{query.trim()}”.</p> : body[take]}
       {mobOpen ? <OpenInSandbox id="mob" onOpened={() => openMobMaker(false)} style={{ padding: "4px 0" }} /> : null}
       {mobOpen ? <MobConsole /> : null}
     </section>

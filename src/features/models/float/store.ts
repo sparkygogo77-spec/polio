@@ -397,7 +397,14 @@ export function keepMarks(id: string, data: unknown | null) {
 const VIEW_KEY = "polio.model-view.v1";
 let restoring = false;
 /** 🏠 HOMEFIX: true while the kept model comes back by itself on load (not J opening it), so Home stays where it was. */
-export const restoringView = () => restoring;
+export const restoringView = () => restoring || quiet;
+/** 🏠 C117 wave 5: brings a model into view behind Home (its kept sandbox), not as J opening one: Home and its tab stay. What is in view is still kept for the reload. */
+let quiet = false;
+export function quietly<T>(open: () => T): T {
+  const was = quiet;
+  quiet = true;
+  try { return open(); } finally { quiet = was; }
+}
 export function readView(): KeptView | null {
   try { const v = JSON.parse(localStorage.getItem(VIEW_KEY) ?? "null") as KeptView | null; return v && typeof v.id === "string" ? v : null; } catch { return null; }
 }

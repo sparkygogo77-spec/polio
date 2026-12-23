@@ -14,7 +14,7 @@
 import { create } from "zustand";
 import { staysEmpty, isWorkspaceFree, newestSandbox, type LastUsed } from "./boardRule";
 import { openHome, useHome } from "./store";
-import { focusFloating, isSandbox, useFloatModels } from "@/features/models/float/store";
+import { focusFloating, isSandbox, quietly, restoringView, useFloatModels } from "@/features/models/float/store";
 import { queueModel, type OpenModel } from "@/features/models/float/open";
 import { isWorkspacePath, openPage, showPages, useWorkspacePages } from "@/core/shell/workspacePages";
 import { useWorkspace } from "@/features/agents/workspace";
@@ -54,15 +54,15 @@ export function sandboxBehind(): boolean {
   if (!scene) return false;
   /* The model view lives on the board: it is drawn now, under Home. */
   useHome.setState({ boardReady: true });
-  view({ name: plainName(scene.name), url: scene.main });
+  quietly(() => view({ name: plainName(scene.name), url: scene.main }));
   return true;
 }
 export const somethingLast = () => nextUp() !== null;
 
-/** Into the workspace's model view; before the board has mounted it waits there, with no page load. */
+/** Into the workspace's model view; before the board has mounted it waits there, with no page load. Brought up quietly, it comes under Home, which stays. */
 function view(m: OpenModel) {
   const hook = (window as unknown as { __floatModels?: { view?: (m: OpenModel) => string | null } }).__floatModels;
-  if (hook?.view) hook.view(m); else queueModel(m);
+  if (hook?.view) hook.view(m); else queueModel(restoringView() ? { ...m, behind: true } : m);
 }
 
 let whenNothing: () => void = () => {};
