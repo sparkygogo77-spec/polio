@@ -35,14 +35,13 @@ export function resolvePenetration(name: string, power: number, thickness = 1) {
 
 export type RayLayer = string | { material: string; thickness?: number };
 
-/** Adjacent segments share a budget. Air starts a fresh wall. */
+/** Adjacent segments share a budget. Air does not restore spent bullet energy; it only resets contiguous wall tracking. */
 export function resolveRay(layers: readonly RayLayer[], power: number) {
   let remainingPower = power;
   const hits = [];
   for (const layer of layers) {
     const { material, thickness = 1 } = typeof layer === "string" ? { material: layer } : layer;
     const hit = resolvePenetration(material, remainingPower, thickness);
-    if (hit.material === "air") hit.remainingPower = power;
     hits.push(hit);
     remainingPower = hit.remainingPower;
     if (hit.stopsBullet) {

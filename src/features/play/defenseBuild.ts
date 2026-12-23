@@ -17,8 +17,8 @@ export type DefenseSnapshot = { version: 1; map: string; remaining: Counts };
 
 /** One player's supply per round. The sum of the material limits is the map cap. */
 export function createDefenseBuild(map: string) {
-  const limits = Object.hasOwn(presets, map) ? presets[map] : empty;
-  let remaining = { ...limits };
+  const limits: Counts = Object.hasOwn(presets, map) ? presets[map]! : empty;
+  let remaining: Counts = { ...limits };
   const canPlace = (block: DefenseBlock) => Object.hasOwn(limits, block) && remaining[block] > 0;
   return {
     cap: blocks.reduce((sum, block) => sum + limits[block], 0),
@@ -42,7 +42,7 @@ export function createDefenseBuild(map: string) {
       if (snapshot?.version !== 1 || snapshot.map !== map) return false;
       const counts = snapshot.remaining;
       if (!counts || Object.keys(counts).length !== blocks.length) return false;
-      const next = { ...empty };
+      const next: Counts = { ...empty };
       for (const block of blocks) {
         const count = counts[block];
         if (!Object.hasOwn(counts, block) || !Number.isInteger(count) || count < 0 || count > limits[block]) return false;

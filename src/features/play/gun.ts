@@ -560,6 +560,8 @@ export class GunPlay {
         new THREE.CylinderGeometry(.022, .018, .065, 8),
         new THREE.MeshStandardMaterial({ color: 0xd39458, metalness: .72, roughness: .32 }),
         MAX_EMBEDDED);
+      this.embedded.name = "embedded_bullets";
+      this.embedded.frustumCulled = false;
       this.embedded.count = 0;
       this.fx.add(this.embedded);
     }
