@@ -10,7 +10,8 @@ import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { BONES, CLIPS, PALM, cast, fly, leap, mixPose, place, quat, skirt, solve, stand, stride, type Placed, type Pose, type Power, type V3 } from "./rig";
-import { Cape, N, SHEET, normals, sheetPoints } from "./cape";
+import { COLS, Cape, N, PLEAT, ROWS, SHEET, normals, sheetPoints } from "./cape";
+import { COWL } from "./cowl";
 import { Ball, Beam, Sparks, type Look } from "./crackle";
 import { Bolts, Runes } from "./runes";
 import { Courtyard } from "./courtyard";
@@ -80,8 +81,10 @@ export class Stage {
     for (const b of [this.beam, ...this.pair, ...this.palms, this.hit]) { s.add(b.mesh); this.things.push(b); } s.add(this.sparks.mesh); this.things.push(this.sparks);
     // the cape
     const geo = (this.sheet = new THREE.BufferGeometry()), uv = new Float32Array(N * 4); for (let i = 0; i < N * 2; i++) { uv[i * 2] = SHEET.uv[i * 2]! * 0.496 + 0.002 + (i >= N ? 0.5 : 0); uv[i * 2 + 1] = SHEET.uv[i * 2 + 1]! * 0.99 + 0.005; }
-    geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(N * 6), 3).setUsage(THREE.DynamicDrawUsage)); geo.setAttribute("normal", new THREE.BufferAttribute(new Float32Array(N * 6), 3).setUsage(THREE.DynamicDrawUsage)); geo.setAttribute("uv", new THREE.BufferAttribute(uv, 2)); geo.setIndex([...SHEET.outer, ...SHEET.inner, ...SHEET.rim]);
-    this.capeMat = new THREE.MeshStandardMaterial({ roughness: 0.92, side: THREE.DoubleSide, shadowSide: THREE.DoubleSide }); this.dress(this.capeMat, true); const cloth = (this.cloth = new THREE.Mesh(geo, this.capeMat)); cloth.castShadow = cloth.receiveShadow = true; cloth.frustumCulled = false; s.add(cloth); this.things.push(geo, this.capeMat);
+    geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(N * 6), 3).setUsage(THREE.DynamicDrawUsage)); geo.setAttribute("normal", new THREE.BufferAttribute(new Float32Array(N * 6), 3).setUsage(THREE.DynamicDrawUsage)); geo.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+    const press = new Float32Array(N * 6); for (let i = 0; i < N * 2; i++) { const r = Math.floor((i % N) / COLS), k = PLEAT[i % COLS]! * (1 - (0.8 * r) / (ROWS - 1)) * (i < N ? 1 : -1); press.fill(1 + k * 0.3, i * 3, i * 3 + 3); } geo.setAttribute("color", new THREE.BufferAttribute(press, 3)); // the pressed pleats: light on a ridge, shadow in a valley, fading toward the hem
+    geo.setIndex([...SHEET.outer, ...SHEET.inner, ...SHEET.rim]);
+    this.capeMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, side: THREE.DoubleSide, shadowSide: THREE.DoubleSide }); this.dress(this.capeMat, true); const cloth = (this.cloth = new THREE.Mesh(geo, this.capeMat)); cloth.castShadow = cloth.receiveShadow = true; cloth.frustumCulled = false; s.add(cloth); this.things.push(geo, this.capeMat);
     // picture
     const target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 2 }); this.comp = new EffectComposer(r, target); this.comp.addPass(new RenderPass(s, this.cam)); this.bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), 0.26, 0.5, 0.92); this.comp.addPass(this.bloom); this.comp.addPass(new OutputPass()); this.things.push(this.comp, this.bloom, target);
     el.appendChild(r.domElement); Object.assign(r.domElement.style, { display: "block", width: "100%", height: "100%", touchAction: "none", cursor: "crosshair" });
@@ -97,8 +100,23 @@ export class Stage {
       if (this.dead) return; const man = (this.man = g.scene); man.scale.setScalar(16); man.traverse((o) => { if (o.name === "cape" || o.name.startsWith("cape_")) { o.visible = false; return; } if (o.name in BONES) this.bones.set(o.name, o); if (!(o instanceof THREE.Mesh)) return; o.castShadow = true; o.receiveShadow = !/^mask/.test(o.name) && !/^mask/.test(o.parent?.name ?? ""); o.frustumCulled = false; const m = o.material as THREE.MeshStandardMaterial; if (this.body.some((b) => b.mat === m)) return; const t = take(m.map!.image as HTMLImageElement); m.map = t.tex; m.metalness = m.name === "steel" ? 0.35 : 0; m.roughness = m.name === "steel" ? 0.38 : 0.95; m.emissiveIntensity = 2.4; this.body.push({ mat: m, px: t.px, tex: t.tex }); this.things.push(m, t.tex); });
       // 🎭 DOOMBEAM: the hood, the mask and the skirts are suit only (gone when it is off); the body under it is a dark under-suit
       for (const m of this.body) this.dress(m.mat, false); man.traverse((o) => { if (!(o instanceof THREE.Mesh) || !/^(hood|mask|skirt)/.test(o.name.replace(/_blocks$/, "")) && !/^(hood|mask|skirt)/.test(o.parent?.name ?? "")) return; const c = (o.material as THREE.MeshStandardMaterial).clone(); this.dress(c, true); o.material = c; this.attire.push(o); this.things.push(c); });
+      this.cowl();
       const t = take(this.settings.cape === "green" ? green : pic); this.capes = { red: take(pic).px, green: take(green).px }; this.capePx = t.px; this.capeMat.map = t.tex; this.capeMat.needsUpdate = true; this.things.push(t.tex); this.scene.add(man); this.recolour(); this.onReady(); this.wake();
     }).catch(() => { if (!this.dead) this.onBad(); });
+  }
+  /** 🎭 DOOMCOWL: the roomier hood in place of the one in the file, the band across his brow and the straps to the cape. All
+   *  of it is suit (it goes with the mask), and all of it takes Dye. */
+  private cowl() {
+    for (const { bone, steel, make } of COWL) {
+      const on = this.bones.get(bone); if (!on) continue; const b = make(), piv = BONES[bone]![1];
+      const c = document.createElement("canvas"); c.width = c.height = b.size; c.getContext("2d")!.putImageData(new ImageData(new Uint8ClampedArray(b.px), b.size, b.size), 0, 0);
+      const tex = new THREE.CanvasTexture(c); tex.magFilter = tex.minFilter = THREE.NearestFilter; tex.generateMipmaps = false; tex.flipY = false; tex.colorSpace = THREE.SRGBColorSpace;
+      const mat = new THREE.MeshStandardMaterial({ map: tex, metalness: steel ? 0.35 : 0, roughness: steel ? 0.38 : 0.95 }); this.dress(mat, true);
+      const geo = new THREE.BufferGeometry(), at = b.at.map((v, i) => (v - piv[i % 3]!) / 16); geo.setAttribute("position", new THREE.BufferAttribute(at, 3)); geo.setAttribute("normal", new THREE.BufferAttribute(b.normal, 3)); geo.setAttribute("uv", new THREE.BufferAttribute(b.uv, 2)); geo.setIndex(new THREE.BufferAttribute(b.index, 1));
+      if (bone === "hood") on.traverse((o) => { if (!(o instanceof THREE.Mesh)) return; this.attire = this.attire.filter((m) => m !== o); o.geometry.dispose(); o.geometry = new THREE.BufferGeometry(); o.castShadow = false; }); // the old hood
+      const mesh = new THREE.Mesh(geo, mat); mesh.name = `cowl_${bone}`; mesh.castShadow = true; mesh.receiveShadow = !steel; mesh.frustumCulled = false; on.add(mesh);
+      this.attire.push(mesh); this.body.push({ mat, px: b.px, tex }); this.things.push(mat, tex);
+    }
   }
   /** New energy colours, at once. */
   tint() { this.look.a.set(this.settings.energy); this.look.b.set(this.settings.core); for (const g of this.glow) g.color.copy(this.look.a).lerp(this.look.b, 0.25); const f = this.cape.feel; f.gravity = 150 * (0.45 + (this.settings.weight / 100) * 0.55); f.air = (0.021 * (this.settings.air / 100)) / (0.5 + this.settings.weight / 200); f.stiff = this.settings.stiff / 100; }
@@ -209,6 +227,7 @@ export class Stage {
     this.suit(dt);
     // the cape meets only real air: a wandering breeze, and whatever his powers throw back at him
     const w = S.wind * 0.55, blow: V3 = [Math.sin(t * 0.31) * w + Math.sin(t * 1.7) * w * 0.35, Math.sin(t * 0.9) * w * 0.12, Math.cos(t * 0.23) * w + Math.sin(t * 2.3 + 1) * w * 0.3]; if (this.k > 0.02) { const push = this.k * (this.power === "nova" ? 0 : this.power === "sphere" ? (this.go > 0 ? 120 : 24) : 74 + Math.sin(t * 19) * 16); blow[0] -= Math.sin(this.yaw) * push; blow[2] -= Math.cos(this.yaw) * push; if (this.power === "nova") blow[1] += this.k * (this.go > 0 ? 190 : 60); }
+    if (this.flying) { const still = 1 - clamp(speed / 120, 0, 1); blow[1] += still * (44 + Math.sin(t * 1.9) * 14 + Math.sin(t * 5.3) * 5); const out = still * (26 + Math.sin(t * 1.3 + 1) * 12); blow[0] -= Math.sin(this.yaw) * out; blow[2] -= Math.cos(this.yaw) * out; } // hanging in the air, his own jets wash up under the cape and fill it
     this.cape.step(dt, M, blow, 0.3); const at = this.sheet.attributes.position as THREE.BufferAttribute, no = this.sheet.attributes.normal as THREE.BufferAttribute, nn = normals(this.cape.x); sheetPoints(this.cape.x, at.array as Float32Array, nn); (no.array as Float32Array).set(nn); for (let i = 0; i < N * 3; i++) no.array[N * 3 + i] = -nn[i]!; at.needsUpdate = no.needsUpdate = true;
     if (this.flying) {
       for (const leg of ["rightLeg", "leftLeg"]) {
