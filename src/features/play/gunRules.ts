@@ -11,6 +11,8 @@
 
 /** The card's `weapon` numbers (🔫 GUN1911 cards: creatures/gun1911b/gun1911b_<T>.card.json). */
 export type GunNumbers = {
+  /** A rifle's listed capacity includes the round already chambered. */
+  includesChamber?: boolean;
   magazine: number; reserve: number; damage: number; damage_min: number;
   falloff_start_blocks: number; falloff_end_blocks: number; headshot_x: number; sound_range_blocks: number; rpm_max: number;
 };
@@ -75,7 +77,9 @@ export class GunState {
   w: GunNumbers;
   /** 🎭 SKINFIT: this gun's own clip lengths (seconds), where they are not the 1911's; a bolt is worked before the next shot. */
   len: Partial<Record<string, number>> = {};
-  constructor(w: GunNumbers = GUN_1911) { this.w = w; this.mag = w.magazine; this.reserve = w.reserve; }
+  constructor(w: GunNumbers = GUN_1911) { this.w = w; this.mag = this.magLimit; this.reserve = w.reserve; }
+
+  get magLimit() { return this.w.magazine - (this.w.includesChamber && this.chambered ? 1 : 0); }
 
   /** Rounds you can fire now (the chamber and the magazine). */
   get loaded() { return this.mag + (this.chambered ? 1 : 0); }
@@ -101,7 +105,7 @@ export class GunState {
     if (this.busy()) return false;
     /* 🔫 C117: a full magazine over an empty chamber (a reload put away before the slide went home) is racked, not refused */
     if (!this.chambered && this.mag > 0) { this.start("reload_empty"); return true; }
-    if (this.reserve <= 0 || this.mag >= this.w.magazine) return false;
+    if (this.reserve <= 0 || this.mag >= this.magLimit) return false;
     this.start(this.slideLocked || !this.chambered ? "reload_empty" : "reload");
     return true;
   }
@@ -126,7 +130,7 @@ export class GunState {
     else if ((this.drySeconds += dt) >= 1.5) this.refill();
   }
 
-  refill() { this.drySeconds = 0; this.lastShot = -1e9; this.mag = this.w.magazine; this.chambered = true; this.slideLocked = false; this.reserve = this.w.reserve; this.act = null; this.t = 0; }
+  refill() { this.drySeconds = 0; this.lastShot = -1e9; this.chambered = true; this.mag = this.magLimit; this.slideLocked = false; this.reserve = this.w.reserve; this.act = null; this.t = 0; }
 
   private start(a: GunAct) { this.act = a; this.t = 0; this.starts++; }
 
@@ -142,7 +146,7 @@ export class GunState {
     /* the magazine goes in at mag_in: the rounds move then */
     const magIn = marks?.mag_in;
     if (magIn !== undefined && magIn >= t0 && magIn < t1) {
-      const take = Math.min(this.w.magazine - this.mag, this.reserve);
+      const take = Math.min(this.magLimit - this.mag, this.reserve);
       this.mag += take; this.reserve -= take;
     }
     const slideHome = marks?.slide_home;

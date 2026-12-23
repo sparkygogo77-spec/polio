@@ -7,10 +7,11 @@ import { beamFor, lampFor } from "../models/anvil/partLook";
 import { wearShape } from "../models/anvil/shape";
 import { groupOf, handTune, slotOf, type HandTune, type PartKind, type Values } from "../models/anvil/forgeRules";
 import { partBase, partOff, partValues, partWords } from "../models/anvil/tune";
+import { rifleDefaults } from "./rifleDefaults";
 
 export type Worn = { tune: HandTune; light: { values: Values; words: string } | null; /** a sight's own glowing dot, in the gun's space */ dot: THREE.Vector3 | null };
 /** Puts his set on a loaded gun and says what the hand should do with it. */
-export function wearSet(model: THREE.Object3D | null, url: string): Worn {
+export function wearSet(model: THREE.Object3D | null, url: string, name = url): Worn {
   let dot: THREE.Vector3 | null = null;
   model?.updateWorldMatrix(true, true);
   const off = partOff(url), on = new Map<string, { kind: PartKind; values: Values }>();
@@ -25,7 +26,8 @@ export function wearSet(model: THREE.Object3D | null, url: string): Worn {
   });
   if (model) wearShape(model, url);
   const rail = [...on].find(([, p]) => p.kind === "Light" && p.values.width !== undefined) ?? [...on].find(([, p]) => p.kind === "Light");
-  return { tune: handTune(partValues(url, "gun"), [...on.values()]), light: rail ? { values: rail[1].values, words: partWords(url, rail[0]) } : null, dot };
+  const tune = handTune({ ...rifleDefaults(name), ...partValues(url, "gun") }, [...on.values()]);
+  return { tune, light: rail ? { values: rail[1].values, words: partWords(url, rail[0]) } : null, dot };
 }
 
 /** The torch in the world: from beside the eye along the look. */
