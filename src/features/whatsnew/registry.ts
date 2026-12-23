@@ -20,6 +20,7 @@ export interface WhatsNewEntry {
 }
 
 export const WHATS_NEW: WhatsNewEntry[] = [
+  { id:"c115-models-here-and-hijacked-trees",find:"[data-model-grid]",text:"Cleaned up the Models here popup (8 stale legacy folders folded under Legacy / Older, readable names with raw paths on hover, compact dark version pills, wrapping cards & header), cleared oak trees and canopies from Hijacked and sea-vessel footprints (including edge chunks), and rebuilt Deagle v3 with a solid seamless heat-blued compensator collar.",since:"C115_WAVE1" },
   { id:"c113-unified-gun-ui-perf",find:"[data-gun-tab]",text:"Unified 4-tab Gun panel (Aim · Hold · Shooting · Look with This gun/All guns switch), cleaner Home Models & Library with saved filters, World settings, and 4 P0 sandbox lag fixes (merged hit-flash, deduplicated round materials, 25Hz Kill Cam, lazy villager lights).",since:"C113_UI_PERF_WAVE" },
   { id:"c114-1p-3p-gun-scale",find:"[data-gun-ads-row='fpScale']",text:"Added independent 1P Size, 1P Thickness, 3P Size, and 3P Thickness sliders inside Gun Tune (persisted per gun, defaults 1×). Adjusts 1st-person Play/preview and 3rd-person HeldView independently without shifting sights or muzzle flash.",since:"C114_WAVE4" },
   { id:"c114-blue-highlight-fix",find:"[data-model-play-more]",text:"Fixed the whole-gun solid blue highlight wash in Select and part rating: highlights now use clean depth-tested outlines (4–10% part pulse, 3.5% whole-gun tint, no double-stacking or stale glow).",since:"C114_WAVE3" },
