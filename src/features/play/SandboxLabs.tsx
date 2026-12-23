@@ -14,6 +14,8 @@ import { IronManRigPanel } from "./IronManRigPanel";
 import { VillagerBurnPanel } from "./VillagerBurnPanel";
 import { TitanoboaBossPanel } from "./TitanoboaBossPanel";
 import { NuketownMatchPanel } from "./NuketownMatchPanel";
+import { KillCamPanel } from "./KillCamPanel";
+import { SndMatchPanel } from "./SndMatchPanel";
 import { LanternStoryPanel } from "./LanternStoryPanel";
 import { UniversalUiPanel } from "../hub/uiStudio/UniversalUiPanel";
 import { SpellTrainerPanel } from "../hub/uiStudio/SpellTrainerPanel";
@@ -44,6 +46,8 @@ const labs = {
   villagerBurn: "Villager Burn & Singe Lab",
   titanoboa: "Titanoboa 200-Blk Boss",
   nuketown: "Nuketown BO1 Match Lab",
+  killCam: "Kill Cam & Death Physics Lab",
+  sndMatch: "Search & Destroy + TTK Lab",
   story: "Lantern 5-Act Story",
   unrealBundle: "Unreal Engine 5 Bundle",
   uiStudio: "Universal UI Studio",
@@ -57,12 +61,12 @@ type DockId = LabId | "fps";
 const short: Record<DockId, string> = {
   mobs: "Mobs & MIB AI", sniper: "Sniper ADS", anatomy: "Wounds", moon: "Moon & Ring", doomBoss: "Doom Boss",
   momentum: "Knockback", mpSync: "2P Sync", recoilPellets: "Recoil", adsView: "ADS View", wizard: "Wizard Tree",
-  ironMan: "Iron Man", villagerBurn: "Villager Burn", titanoboa: "Titanoboa", nuketown: "Nuketown", story: "Story",
+  ironMan: "Iron Man", villagerBurn: "Villager Burn", titanoboa: "Titanoboa", nuketown: "Nuketown", killCam: "Kill Cam", sndMatch: "S&D + TTK", story: "Story",
   unrealBundle: "UE5 Bundle", uiStudio: "UI Studio", spellTrainer: "Spell Layouts", fps: "FPS HUD",
 };
 const fullName = (id: DockId) => (id === "fps" ? "FPS & Stutter HUD" : labs[id]);
 const groups: [string, DockId[]][] = [
-  ["Combat & Guns", ["sniper", "adsView", "recoilPellets", "momentum", "ironMan", "nuketown"]],
+  ["Combat & Guns", ["killCam", "sndMatch", "sniper", "adsView", "recoilPellets", "momentum", "ironMan", "nuketown"]],
   ["Mobs & Bosses", ["mobs", "doomBoss", "titanoboa", "villagerBurn", "anatomy"]],
   ["World & Physics", ["moon", "mpSync", "fps"]],
   ["UI & Studio", ["uiStudio", "spellTrainer", "wizard", "story"]],
@@ -218,6 +222,8 @@ function SandboxLabs({ kit }: Props) {
     {active === "villagerBurn" && <VillagerBurnPanel onClose={close}/>}
     {active === "titanoboa" && <TitanoboaBossPanel onClose={close}/>}
     {active === "nuketown" && <NuketownMatchPanel onClose={close}/>}
+    {active === "killCam" && <KillCamPanel onClose={close}/>}
+    {active === "sndMatch" && <SndMatchPanel onClose={close}/>}
     {active === "story" && <LanternStoryPanel onClose={close}/>}
     {active === "unrealBundle" && <UnrealBundlePanel onClose={close}/>}
     {active === "uiStudio" && <UniversalUiPanel key={studioDoc?.id ?? "default"} initialDoc={studioDoc} onClose={close}/>}

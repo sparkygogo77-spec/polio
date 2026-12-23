@@ -7,12 +7,13 @@ import { corpseHits } from "../creatures/villagerFall.ts";
 import { injuries, Ragdoll, SkeletonRig, type Injury } from "../creatures/ragdoll.ts";
 import { boneForZone, classifyMobKind, solveMobDeath, slamThreshold, type Hit } from "../creatures/boneBreak.ts";
 import type { DetachedLimb } from "./woundRules.ts";
+import { deathPose, type Death } from "./killCam.ts";
 import { HOLES, LOOSE, allowsHeadBurst, allowsLimbSever, limbJointOf, headBlocks, headShots, hideOf, madeOf, matterOf, zoneOf, type Round, type Zone } from "./woundRules.ts";
 
 type Bit = { on: boolean; p: THREE.Vector3; v: THREE.Vector3; r: THREE.Euler; w: THREE.Vector3; s: number; t: number; life: number };
 type Struck = { id: string; root: THREE.Object3D; name?: string; alive?: () => boolean };
 type Gone = { root: THREE.Object3D; undo: () => void; alive?: () => boolean; died: boolean; t: number; limb?: THREE.Group; velocity?: THREE.Vector3; spin?: THREE.Vector3 };
-type Patient = { injury: Injury; alive?: Struck["alive"]; age: number; falling?: Ragdoll; started?: boolean };
+type Patient = { injury: Injury; alive?: Struck["alive"]; age: number; falling?: Ragdoll | ReturnType<typeof standInFall>; started?: boolean };
 export type Wound = { zone: Zone; stopped: boolean; burst: boolean; bones?: ReturnType<SkeletonRig["hit"]> };
 const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), V = new THREE.Vector3(), C = new THREE.Color();
 const UNIT = new THREE.BoxGeometry(1, 1, 1);
@@ -30,6 +31,66 @@ export function limbNameTest(part: DetachedLimb["part"]): (name: string) => bool
 export function limbLaunch(v: readonly [number, number, number], cap = 9): [number, number, number] {
   const l = Math.hypot(v[0], v[1], v[2]) || 1, k = Math.min(cap, l * 0.18) / l;
   return [v[0] * k, v[1] * k, v[2] * k];
+}
+
+/** Wounds owns plain stand-ins only. Use their actual voxel pivots for hinges
+ * and their visible bounds for floor contact, including a missing head/limb.
+ * Also provides a grounded fall if the rigid body solver cannot start. */
+function standInFall(root: THREE.Object3D, hit: Hit, floor: (x: number, z: number) => number) {
+  root.updateWorldMatrix(true, true);
+  const base = root.position.clone(), home = root.quaternion.clone();
+  const origin = root.getWorldPosition(new THREE.Vector3());
+  const box = visibleBody(root), height = box.max.y - box.min.y;
+  const [dx,,dz] = hit.direction ?? [0, 0, 1];
+  const forward = new THREE.Vector3(0, 0, -1).transformDirection(root.matrixWorld);
+  const victim = { id: "body", x: origin.x, y: box.min.y, z: origin.z,
+    yaw: Math.atan2(-forward.x, -forward.z), pitch: 0 };
+  const death: Death = { victim, killer: { ...victim, id: "source", x: origin.x - dx, z: origin.z - dz },
+    time: 0, weapon: hit.weaponKind ?? "bullet", zone: hit.hitZone ?? "body", groundY: floor(origin.x, origin.z) };
+  const joints: { node: THREE.Object3D; rest: THREE.Quaternion; kind: string; side: number }[] = [];
+  root.traverseVisible(node => {
+    if (node === root || node instanceof THREE.Mesh || !node.parent) return;
+    const kind = limbJointOf([node.name]);
+    if (kind && kind !== limbJointOf([node.parent.name]))
+      joints.push({ node, rest: node.quaternion.clone(), kind, side: Math.sign(node.position.x) || 1 });
+  });
+  let elapsed = 0;
+  return {
+    settled: false,
+    step(dt: number) {
+      if (this.settled || !root.parent || !Number.isFinite(dt) || dt <= 0) return;
+      elapsed += dt;
+      const pose = deathPose(death, elapsed, { impulse: hit.impact ?? 1 });
+      root.quaternion.copy(home);
+      root.rotateY(pose.yaw - victim.yaw);
+      root.rotateX(pose.tilt);
+      for (const { node, rest, kind, side } of joints) {
+        node.quaternion.copy(rest);
+        if (kind === "hip") node.rotateX(pose.knee / 2);
+        if (kind === "knee") node.rotateX(-pose.knee);
+        if (kind === "elbow") node.rotateX(side < 0 ? pose.left.elbow : pose.right.elbow);
+        if (kind === "shoulder") node.rotateZ(side * Math.min(.68, elapsed));
+      }
+      const pos = origin.clone();
+      // Most root pivots are at the feet. Account for what the tilt already moved.
+      const pivot = (box.min.y + height / 2 - origin.y) * Math.sin(pose.tilt);
+      pos.x += (pose.hip.x - victim.x) * height / 1.8 - Math.sin(pose.yaw) * pivot;
+      pos.z += (pose.hip.z - victim.z) * height / 1.8 - Math.cos(pose.yaw) * pivot;
+      root.position.copy(root.parent.worldToLocal(pos.clone()));
+      root.updateWorldMatrix(false, true);
+      const bounds = visibleBody(root), center = bounds.getCenter(new THREE.Vector3());
+      const drop = Math.max(0, victim.y - death.groundY! - 4.905 * elapsed * elapsed);
+      pos.y += floor(center.x, center.z) - bounds.min.y + (pose.state === "settled" ? 0 : drop);
+      root.position.copy(root.parent.worldToLocal(pos));
+      root.updateWorldMatrix(false, true);
+      this.settled = pose.state === "settled";
+    },
+    undo() {
+      root.position.copy(base); root.quaternion.copy(home);
+      for (const { node, rest } of joints) node.quaternion.copy(rest);
+      root.updateWorldMatrix(true, true);
+    },
+  };
 }
 
 export class Wounds {
@@ -111,7 +172,13 @@ export class Wounds {
       this.remember(c,{kind,scenario,hit:strike,rig});
       return { zone: bones.critical ? "head" : zone, stopped:false, burst:false, bones };
     }
-    if (!corpse && c.alive?.() !== false) this.remember(c,{kind,scenario,hit:strike});
+    if (!corpse && c.alive?.() !== false) {
+      if (kind === "humanoid" && zone === "limb" && !round.hitZone) {
+        const joint = limbJointOf(names);
+        if (joint === "hip" || joint === "knee" || (!joint && share < .4)) strike.hitZone = "leg";
+      }
+      this.remember(c,{kind,scenario,hit:strike});
+    }
     const crater = zone === "body" && blood && hit.object instanceof THREE.Mesh ? hit.object : undefined;
     this.hole(bone, hit.point, n, width, blood ? [blood, ...inside.slice(1)] : inside, false, crater);
     this.made++;
@@ -383,13 +450,26 @@ export class Wounds {
       }
       if (dead && !started && !corpseHits.has(root) && injury.kind !== "villager") {
         patient.started = true;
-        void Ragdoll.start(root.name,root,root,[],floor,null).then(r => {
+        if (injury.kind === "humanoid" && root.getObjectByProperty("isSkinnedMesh", true) === undefined
+            && root.getObjectsByProperty("isGroup", true).some(n => limbJointOf([n.name]) === "knee")) {
+          injuries.delete(root);
+          patient.falling = standInFall(root, injury.hit, floor);
+          patient.falling.step(dt);
+        } else void Ragdoll.start(root.name,root,root,[],floor,null).then(r => {
           if (this.patients.get(root) === patient) patient.falling = r;
           else r.undo();
         });
         moving = true;
       } else if (falling) {
-        falling.step(dt); moving ||= !falling.settled && !falling.failed;
+        falling.step(dt);
+        if (falling instanceof Ragdoll && falling.failed) {
+          falling.undo();
+          patient.falling = standInFall(root, injury.hit, floor);
+          moving = true;
+        } else moving ||= !falling.settled;
+      } else if (started) {
+        // Keep drawing while Rapier loads, even after the last particle sleeps.
+        moving = true;
       } else if (!started) {
         if (injury.rig) moving = injury.rig.step(dt,floor) || moving;
         else { injuries.delete(root); this.patients.delete(root); }
