@@ -439,20 +439,34 @@ export async function startHelperServer(opts: {
     if (path === "/ext" || path.startsWith("/ext/")) return handleExt(req, res, { who: pageWho, builder: reqBuilder, method, path, url: new URL(req.url ?? "/", `http://127.0.0.1:${port}`), lanesFile: opts.lanes?.file ?? null, send, body: (r, max) => body(r, max), ...opts.ext }); // 🛰 EXTPANEL: the outside models (ext.ts)
     if (path === "/clips" || path.startsWith("/clips/")) return handleClips(req, res, { who: pageWho, builder: reqBuilder, method, path, clips: opts.clips, send }); // 🎥 CLIPCAP: the clip key (helper/clip/)
 
+    const missingPicture = (error: string) => {
+      res.setHeader("cross-origin-resource-policy", "cross-origin");
+      if (isPage) {
+        res.setHeader("access-control-allow-origin", reqBuilder);
+        res.setHeader("vary", "Origin");
+      }
+      // A no-cors image load cannot read JSON and browsers may block it as opaque.
+      if (req.headers["sec-fetch-mode"] === "no-cors") {
+        res.writeHead(404, { "cache-control": "no-store" });
+        return res.end();
+      }
+      return refuse(res, 404, error);
+    };
+
     // A decision's picture: read-only, for whoever may load it (an <img> or a frame sends no Origin).
     if (method === "GET" && path.startsWith("/lanes/file/")) {
       let rel = "";
       try { rel = path.slice("/lanes/file/".length).split("/").map(decodeURIComponent).join("/"); } catch { /* a broken escape: no such file */ }
       const at = opts.lanes ? lanesFileAt(dirname(opts.lanes.file), rel) : null;
-      if (!at) return refuse(res, 404, "no such picture");
-      res.writeHead(200, lanesFileHeaders(at.type, frameAncestors()));
+      if (!at) return missingPicture("no such picture");
+      res.writeHead(200, { ...lanesFileHeaders(at.type, frameAncestors()), ...(isPage ? { "access-control-allow-origin": reqBuilder, vary: "Origin" } : {}) });
       return res.end(readFileSync(at.path));
     }
 
     // 🎬 LIVE RENDERS: the newest frame a running modelling job wrote (renders.ts); an <img> sends no Origin.
     if (method === "GET" && /^\/lanes\/renders\/[^/]+\.png$/.test(path)) {
       const at = opts.lanes ? renderPictureAt(renderDirFor(opts.lanes.file), path.slice("/lanes/renders/".length, -4)) : null;
-      if (!at) return refuse(res, 404, "no live render for that chat");
+      if (!at) return missingPicture("no live render for that chat");
       res.writeHead(200, { ...lanesFileHeaders("image/png", frameAncestors()), "content-length": String(at.size), ...(isPage ? { "access-control-allow-origin": reqBuilder, vary: "Origin" } : {}) });
       return void createReadStream(at.file).on("error", () => res.destroy()).pipe(res);
     }
@@ -461,7 +475,7 @@ export async function startHelperServer(opts: {
     if (method === "GET" && /^\/lanes\/studio\/[^/]+\/(latest|\d{1,6})\.png$/.test(path)) {
       const [, , , lane = "", file = ""] = path.split("/");
       const at = opts.lanes ? studioPictureAt(renderDirFor(opts.lanes.file), lane, file.slice(0, -4)) : null;
-      if (!at) return refuse(res, 404, "no such picture");
+      if (!at) return missingPicture("no such picture");
       res.writeHead(200, { ...lanesFileHeaders("image/png", frameAncestors()), "content-length": String(at.size), ...(isPage ? { "access-control-allow-origin": reqBuilder, vary: "Origin" } : {}) });
       return void createReadStream(at.file).on("error", () => res.destroy()).pipe(res);
     }
