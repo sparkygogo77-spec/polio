@@ -17,6 +17,8 @@ import type { PlayKit } from "./kit.ts";
 import { ITEMS } from "./hotbar.ts";
 import { HeldMan } from "../models/held/man";
 import { HeldCopy, loadHeld } from "../models/held/item";
+import { scaleWorldGun } from "../models/held/hands";
+import { partValues } from "../models/anvil/tune";
 import { Charger, camInPlayerSpace, chargeSettings, onCharge, poseAt, setCharge, shoulderCam, times } from "./charge.ts";
 
 export const TAKES = (clip as unknown as { takes: Take[] }).takes;
@@ -264,6 +266,8 @@ export class ChargeRig {
     this.manAt.copy(feet);
     man.root.position.copy(feet); man.root.rotation.y = Math.atan2(dir.x, dir.z);
     man.pose({ dt, slide: kit.slideBlend, speed: this.manSpeed, aim: m?.aim ?? 0, pitch: Math.asin(Math.max(-1, Math.min(1, dir.y))), swing: m?.swing || (kit.pose?.swing ?? 0) });
+    const tp = m?.url ? partValues(m.url, "gun") : {};
+    scaleWorldGun(man, m?.aim ?? 0, tp.tpScale, tp.tpWidth);
     kit.gun.outside = (p) => { const c = man.item; if (!c || c.kind !== "gun") return null; man.root.updateMatrixWorld(true); return c.root.localToWorld(c.follow.now([p[0], p[1], p[2]])); };
     return !!shot || this.manSpeed > 0.02;
   }
