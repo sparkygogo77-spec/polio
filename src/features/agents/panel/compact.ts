@@ -36,6 +36,8 @@ export const COMPACT_CSS = `
 [data-queue-line]{height:auto!important;min-height:30px;flex-wrap:wrap;row-gap:4px;padding-block:3px;overflow-x:visible}
 [data-model-chips]{flex:0 1 auto;flex-wrap:wrap;min-width:0;max-width:100%}
 [data-model-chip-menu]{flex-wrap:wrap}
+[data-manager-head] [data-head-icons]{flex-wrap:wrap!important;overflow:visible!important}
+[data-head-icons]>[data-settings-head-key]{order:-1;flex-shrink:0!important}
 }
 @container cpanel (max-width: ${MICRO_W}px){
 [data-queue-line]{column-gap:4px;padding-inline:5px}

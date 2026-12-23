@@ -71,6 +71,7 @@ import { BehaviourPane, type Sandbox } from "@/features/hub/BehaviourPane";
 import { useLayout } from "@/features/hub/pane/PaneLayout";
 import { usePanels } from "@/features/hub/pane/panels";
 import { RigPane } from "@/features/rig/RigPane";
+import { heldKind } from "@/features/models/held/fit";
 import { useSandbox } from "@/features/creatures/sandbox";
 import { PhoneHand } from "@/features/phone/pen/PhoneHand";
 import { fileName as sceneFileName } from "@/features/creatures/scenefile";
@@ -875,7 +876,7 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
       <AttachmentLabels getStage={getStage} host={wrap} />
       {gallery.card}
       {/* 🎬 SIMONE (J: "too many views we need to merge"): ONE right-hand pane for every model in view: picker, source, verdict, controls, behaviour. */}
-      {paneOn && rigOn ? <RigPane name={m.name} /> : null /* 🖼 SANDFRAME: its "Back to the world" gives the World pane back */}
+      {paneOn && rigOn ? <RigPane name={m.name} gun={heldKind(m.name, m.url ?? "") === "gun"} /> : null /* 🖼 SANDFRAME: its "Back to the world" gives the World pane back */}
       {paneOn && !rigOn ? <BehaviourPane name={m.name} stage={getStage} onStep={stepRound} animals={m.url && simFor(m.url) ? [{ sim: simFor(m.url)!, stage: getStage }] : []} swap={m.url && (simFor(m.url) || /^creatures\//i.test(pathOf(m.url))) ? { url: m.url, to: (src) => { if (inSandbox) useSandbox.getState().setMain(src.url); stepModel(m.id, { ...src, project: m.project }, pageNow()); } } : undefined} sandbox={sandbox} /> : null}
       {/* 🗺 MINIMAP (J, 3 Dec): who rules the area, in the sandbox's corner; it also keeps the faint status rims on the models. */}
       {/* 🧰 SANDPANELS: right of the panel icons, and out of the way while a big tool is pulled over the sandbox */}

@@ -35,7 +35,7 @@ import { chooseIn, sameUrl, useSlides } from "@/features/hub/sandui/Questions";
 import { useAnvil } from "@/features/models/anvil/store";
 import { QUALITIES, hasQuality, mixed, pageOf, partName, roundNote, sayQuality, shortNew, wrap as turn, type Feel, type Mix, type Quality } from "./rules";
 import type { StandItem } from "./stand";
-import { KINDS, KIND, groupOf, groupsOf, type Kind } from "@/features/rounds/rateRules";
+import { KINDS, KIND, bareLabel, groupOf, groupsOf, type Kind } from "@/features/rounds/rateRules";
 import { setRoundAbout } from "@/features/rounds/rates";
 import { RAIL_W, SHEET_W, RateRail } from "@/features/rounds/RateRail";
 import { TypeTabs } from "@/features/rounds/TypeTabs";
@@ -79,7 +79,7 @@ function itemsOf(s: Slide): StandItem[] {
     return t ? [{ key: o.key, label: o.label, name: t.name, url: t.url, words, why: r?.why ?? o.desc, ...(r?.feel ? { feel: r.feel } : {}), ...(o.clip ? { clip: o.clip } : {}), ...(r?.sound ? { sound: r.sound } : {}) }] : [];
   });
 }
-const plain = (label: string, k: string) => label.replace(new RegExp(`^${k}\\s*[·:-]\\s*`, "i"), "");
+const plain = (label: string, key: string) => bareLabel({ key, label });
 
 /* ------------------------------------------------------------------------------------------------ the little pictures */
 

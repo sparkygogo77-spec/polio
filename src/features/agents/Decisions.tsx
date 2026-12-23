@@ -21,6 +21,7 @@
  * new options.
  */
 import * as React from "react";
+import { bareLabel } from "@/features/rounds/rateRules";
 import { Info } from "lucide-react";
 import { HELPER_ORIGIN } from "./context";
 import { picksAnswer, togglePick } from "./shownOption";
@@ -326,7 +327,7 @@ function Option({ o, base, picked, busy, pictured, onPress }: { o: DecisionOptio
   const ring = picked ? `2px solid ${STATE_COLOUR.done}` : "1px solid rgba(255,255,255,.18)";
   const label = (
     <>
-      <b>{o.key.toUpperCase()}</b> {o.label}
+      <b>{o.key.toUpperCase()}</b> {bareLabel(o)}
       {o.pick ? <span data-decision-pick="" className="ml-1 rounded-full px-1.5 text-[10px] font-bold" style={{ color: "#021018", background: STATE_COLOUR.done }}>pick</span> : null}
     </>
   );

@@ -62,7 +62,7 @@ import { ExtColumns, ExtDock } from "../ext/ExtSlot";
 import { paneShown, useRingView } from "./ringView";
 import { OpenInSandbox } from "@/features/hub/sandui/OpenInSandbox";
 import { roundMaker, RoundGrid, RoundSwap, SafePicture, SwapButton, hasTakes, hoverTake, openAllTakes, openTake, optionsOf, pickPicture, publishTakes, rateKey, slideKind, type OnAnswer } from "./RoundSwap";
-import { tally } from "@/features/rounds/rateRules";
+import { bareLabel, tally } from "@/features/rounds/rateRules";
 import type { AllAsk } from "./panel/PaneQuestionAll";
 import { heldKind } from "@/features/models/held/fit";
 import { bigOnOpen, withWordQuestions, useShownOption, useWantOption, wantOption } from "./shownOption";
@@ -1163,7 +1163,7 @@ function CubePage({ feed, chat, asks: waiting, onAsk, base, away, picked = null,
                 {isMultiSet(r) ? <span data-manager-round-set={set.key} data-manager-round-set-chosen={set.chosen} className="mt-1 flex items-center gap-2" style={{ fontSize: 12, fontWeight: 700, color: "#9fe3ff" }}><span className="min-w-0 flex-1">{set.label}</span><span className="shrink-0" style={{ color: set.chosen ? STATE_COLOUR.done : RED }}>{set.chosen ? `✓ ${set.options.includes(set.chosen) ? set.chosen.toUpperCase() : r.closedWhy ?? "answered"}` : "choose one"}</span></span> : null}
                 {r.options.filter((o) => set.options.includes(o.key)).map((o) => { const on = isMultiSet(r) && set.chosen === o.key; return (
                   <span key={o.key} className="flex flex-wrap items-start gap-2" style={{ fontSize: 12 }}>
-                    <b>{o.key.toUpperCase()}</b><span className="min-w-0 flex-1">{o.label}{(isMultiSet(r) ? set.pick : r.pick) === o.key ? <span className="ml-1 rounded-full px-1.5 font-bold" style={{ fontSize: 10, color: "#04140b", background: STATE_COLOUR.done, textShadow: "none" }}>pick</span> : null}{on ? <span data-round-chosen="" className="ml-1 rounded-full px-1.5 font-bold" style={{ fontSize: 10, color: "#04140b", background: STATE_COLOUR.done, textShadow: "none" }}>✓ Chosen</span> : null}</span>
+                    <b>{o.key.toUpperCase()}</b><span className="min-w-0 flex-1">{bareLabel(o)}{(isMultiSet(r) ? set.pick : r.pick) === o.key ? <span className="ml-1 rounded-full px-1.5 font-bold" style={{ fontSize: 10, color: "#04140b", background: STATE_COLOUR.done, textShadow: "none" }}>pick</span> : null}{on ? <span data-round-chosen="" className="ml-1 rounded-full px-1.5 font-bold" style={{ fontSize: 10, color: "#04140b", background: STATE_COLOUR.done, textShadow: "none" }}>✓ Chosen</span> : null}</span>
                     <VerdictButtons question={isMultiSet(r) ? `${r.id}/${set.key}` : r.id} option={o.key} size="tiny" subject={`${r.title} ${o.label}`} />
                   </span>
                 ); })}
@@ -1176,7 +1176,7 @@ function CubePage({ feed, chat, asks: waiting, onAsk, base, away, picked = null,
           <div data-manager-round-pictures="" className="flex min-w-0 flex-col gap-1.5">
             {r.options.map((o) => pictureKind(o.picture) === "image"
               /* 🎨 ICONS (J, 28 Nov 01:38): a press on a picture opens its round on the board, where it zooms, not in a void. */
-              ? <figure key={o.key} className="m-0"><button type="button" data-manager-round-picture={o.key} title="Open on the board: zoom with the wheel" onClick={() => onSlide(r.id)} style={{ display: "block", width: "100%", padding: 0, border: 0, background: "none", cursor: "zoom-in" }}><SafePicture src={pictureUrl(base, o.picture)} alt={o.label} style={{ display: "block", width: "100%", aspectRatio: "3 / 2", objectFit: "contain", borderRadius: 4 }} /></button><figcaption style={{ fontSize: 10.5, color: SOFT }}>{o.key.toUpperCase()} · {o.label}</figcaption></figure>
+              ? <figure key={o.key} className="m-0"><button type="button" data-manager-round-picture={o.key} title="Open on the board: zoom with the wheel" onClick={() => onSlide(r.id)} style={{ display: "block", width: "100%", padding: 0, border: 0, background: "none", cursor: "zoom-in" }}><SafePicture src={pictureUrl(base, o.picture)} alt={o.label} style={{ display: "block", width: "100%", aspectRatio: "3 / 2", objectFit: "contain", borderRadius: 4 }} /></button><figcaption style={{ fontSize: 10.5, color: SOFT }}>{o.key.toUpperCase()} · {bareLabel(o)}</figcaption></figure>
               : <span key={o.key} className="grid place-items-center rounded" style={{ aspectRatio: "3 / 2", background: "rgba(0,0,0,.5)", fontSize: 11 }}>{o.label}</span>)}
           </div>
         </Block>

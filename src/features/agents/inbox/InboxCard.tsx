@@ -15,6 +15,7 @@
  * new options goes to `POST /lanes/ask`.
  */
 import * as React from "react";
+import { bareLabel } from "@/features/rounds/rateRules";
 import { sendPicturesAfter, useDraft, usePromptPictures } from "@/features/agents/park/promptPictures";
 import { ANSWER_URL, ASK_URL } from "../Decisions";
 import { STATE_COLOUR, ageOf, carriedWords, isMultiSet, pictureKind, pictureUrl, whenOf, type Decision, type PictureRound } from "../lanes";
@@ -238,7 +239,7 @@ export function QuestionCard({ d, who, colour, now, onAnswered, base = "", onPic
               </button>
             ) : null}
             <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <span title={o.label} style={{ fontSize: z.fs(12.5), lineHeight: Math.min(z.line, 1.35), color: "#fff", ...clamp2 }}><b>{o.key.toUpperCase()}</b> {o.label}{o.pick ? <span data-inbox-pick="" data-label="Pick mark" className="ml-1.5 rounded-full px-1.5 font-bold" style={{ fontSize: 10, color: "#04140b", background: STATE_COLOUR.done }}>pick</span> : null}</span>
+              <span title={o.label} style={{ fontSize: z.fs(12.5), lineHeight: Math.min(z.line, 1.35), color: "#fff", ...clamp2 }}><b>{o.key.toUpperCase()}</b> {bareLabel(o)}{o.pick ? <span data-inbox-pick="" data-label="Pick mark" className="ml-1.5 rounded-full px-1.5 font-bold" style={{ fontSize: 10, color: "#04140b", background: STATE_COLOUR.done }}>pick</span> : null}</span>
               {o.desc && full ? <span data-inbox-gives="" data-label="What it gives" title={o.desc} style={{ fontSize: z.fs(11), lineHeight: z.line, color: SOFT, ...clamp2 }}>{o.desc}</span> : null}
             </span>
             <VerdictButtons question={d.id} option={o.key} words={!d.options.some((x) => !!(x.picture || x.glb))} disabled={busy} subject={`${d.question} ${o.label}`} />

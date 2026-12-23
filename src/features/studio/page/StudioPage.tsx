@@ -435,7 +435,7 @@ export function StudioPage() {
           the card you clicked instead of the board's tabs.
         */}
         {agentsLeft ? (
-          <AgentsLeftPanel settingsOpen={libraryOpen} onSettings={setLibraryOpen} settings={settingsInPanel ? (
+          <AgentsLeftPanel settingsOpen={libraryOpen} onSettings={setLibraryOpen} settings={/* at any width: a narrow window's sheet is only for a closed C-Panel, so the cog stays */ !book ? (
             <SettingsPage inPanel hidden={!design} narrow={false} width={sideWidth} onWidth={setSideWidth} onClose={() => setLibraryOpen(false)} tab={sideTab} onTab={setLeftPanel}>
               {sideBody}
             </SettingsPage>

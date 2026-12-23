@@ -6,6 +6,7 @@
  */
 import { InspoWikiCard } from "../inspo/InspoCard";
 import * as React from "react";
+import { createPortal } from "react-dom";
 import { readSince, sinceStart } from "../since";
 import { chooseIn, useSlides } from "@/features/hub/sandui/Questions";
 import { requestRound } from "@/features/previews/rounds";
@@ -296,9 +297,28 @@ function EffortBadge({ effort }: { effort: Effort | null }) {
 }
 
 function ColorSwapper({ colors, onPick }: { colors: ColorMap; onPick: (k: ModelKey, c: string | null) => void }) {
-  return <details data-color-swapper="">
-    <summary style={{ listStyle: "none", cursor: "pointer", padding: "2px 7px", borderRadius: 7, fontSize: 10.5, fontWeight: 800, whiteSpace: "nowrap", border: "1px solid rgba(255,255,255,.16)", color: "#cbd5e1" }}>🎨 Colors</summary>
-    <div style={{ position: "absolute", right: 0, top: "calc(100% + 4px)", zIndex: 40, width: "min(236px, 100%)", maxHeight: "min(200px, 36dvh)", overflowY: "auto", padding: 8, borderRadius: 10, background: "#0b1222", border: "1px solid rgba(255,255,255,.18)", boxShadow: "0 12px 30px #000a", display: "grid", gap: 6 }}>
+  /* On the page itself, not in the options row: that row scrolls when the panel is small and cut the list off under Neon. */
+  const key = React.useRef<HTMLButtonElement>(null), menu = React.useRef<HTMLDivElement>(null);
+  const [at, setAt] = React.useState<React.CSSProperties | null>(null);
+  const place = React.useCallback(() => {
+    const r = key.current?.getBoundingClientRect();
+    if (!r || !r.width) return setAt(null);
+    const W = Math.min(236, window.innerWidth - 16), under = window.innerHeight - r.bottom - 12, over = r.top - 12, up = under < 300 && over > under;
+    setAt({ width: W, left: Math.max(8, Math.min(r.right - W, window.innerWidth - W - 8)), maxHeight: Math.min(440, Math.max(120, up ? over : under)), ...(up ? { bottom: window.innerHeight - r.top + 4 } : { top: r.bottom + 4 }) });
+  }, []);
+  const open = !!at;
+  React.useEffect(() => {
+    if (!open) return;
+    const off = (e: PointerEvent) => { const t = e.target as Node; if (!menu.current?.contains(t) && !key.current?.contains(t)) setAt(null); };
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); setAt(null); key.current?.focus(); } };
+    const moved = (e: globalThis.Event) => { if (!menu.current?.contains(e.target as Node)) place(); };
+    window.addEventListener("pointerdown", off, true); window.addEventListener("keydown", esc, true);
+    window.addEventListener("resize", place); window.addEventListener("scroll", moved, true);
+    return () => { window.removeEventListener("pointerdown", off, true); window.removeEventListener("keydown", esc, true); window.removeEventListener("resize", place); window.removeEventListener("scroll", moved, true); };
+  }, [open, place]);
+  return <span data-color-swapper="" style={{ flex: "none" }}>
+    <button ref={key} type="button" aria-haspopup="dialog" aria-expanded={open} onClick={() => (open ? setAt(null) : place())} style={{ cursor: "pointer", background: "transparent", padding: "2px 7px", borderRadius: 7, fontSize: 10.5, fontWeight: 800, whiteSpace: "nowrap", border: "1px solid rgba(255,255,255,.16)", color: "#cbd5e1" }}>🎨 Colors</button>
+    {at ? createPortal(<div ref={menu} data-color-menu="" role="dialog" aria-label="Bubble colours" onPointerDown={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()} style={{ ...at, position: "fixed", zIndex: 2147483000, boxSizing: "border-box", overflowY: "auto", overscrollBehavior: "contain", fontFamily: "Inter, system-ui, sans-serif", padding: 8, borderRadius: 10, background: "#0b1222", border: "1px solid rgba(255,255,255,.18)", boxShadow: "0 12px 30px #000a", display: "grid", gap: 6 }}>
       {MODEL_KEYS.filter((k) => k !== "other").map((k) => {
         const cur = bubbleColorFor(k, colors);
         return <div key={k} data-color-row={k} style={{ display: "grid", gap: 3 }}>
@@ -312,8 +332,8 @@ function ColorSwapper({ colors, onPick }: { colors: ColorMap; onPick: (k: ModelK
               style={{ width: 14, height: 14, borderRadius: 4, background: s, cursor: "pointer", border: s === cur ? "2px solid #fff" : "1px solid #0006" }} />)}</div>
         </div>;
       })}
-    </div>
-  </details>;
+    </div>, document.body) : null}
+  </span>;
 }
 
 function ShippedThumb({ m, byId, onOpen }: { m: GroupMessage; byId: Map<string, ChatProfile>; onOpen: (m: GroupMessage) => void }) {
@@ -739,7 +759,7 @@ export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef, fill
             🖼️ Grid ({gridImages.length})
           </button>
           {(["pills", "kanban", "orbital", "ticker"] as LayoutKey[]).map((k) => (
-            <button key={k} type="button" onClick={() => void post({ action: "layout", layout: k })}
+            <button key={k} type="button" aria-pressed={layout === k} onClick={() => void post({ action: "layout", layout: k })}
               style={{ padding: "2px 6px", borderRadius: 6, fontSize: 10, fontWeight: 700, cursor: "pointer", border: "1px solid rgba(255,255,255,.14)", background: layout === k ? "rgba(77,163,255,.25)" : "transparent", color: layout === k ? "#8ec5ff" : "#9aa3b8" }}>
               {k}
             </button>
@@ -769,11 +789,11 @@ export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef, fill
         </div>
       )}
       {showGrid ? (
-        <div data-gc-image-grid="" style={{ flex: fill ? "1 1 0%" : "0 1 auto", minHeight: 0, maxHeight: fill ? undefined : "min(56dvh, 460px)", overflowY: "auto", display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(220px, 100%), 1fr))", gap: 8, padding: "4px 2px 16px" }}>
+        <div data-gc-image-grid="" style={{ flex: fill ? "1 1 0%" : "0 1 auto", minHeight: "min(160px, 45%)", maxHeight: fill ? undefined : "min(56dvh, 460px)", overflowY: "auto", overscrollBehavior: "contain", display: "grid", gridAutoRows: "max-content", alignContent: "start", gridTemplateColumns: "repeat(auto-fill, minmax(min(220px, 100%), 1fr))", gap: 8, padding: "4px 2px 16px" }}>
           {!gridImages.length && <span style={{ color: "#9aa3b8", fontSize: 11 }}>No lane images posted yet.</span>}
           {gridImages.map((item) => (
-            <div key={item.id} style={{ display: "flex", flexDirection: "column", borderRadius: 10, overflow: "hidden", background: "rgba(15,20,34,.9)", border: `1px solid ${item.color}66` }}>
-              <button type="button" onClick={() => setZoomImg(item)} style={{ padding: 0, border: 0, background: "#05070d", cursor: "zoom-in" }}>
+            <div key={item.id} data-gc-grid-card="" style={{ display: "flex", flexDirection: "column", flexShrink: 0, borderRadius: 10, overflow: "hidden", background: "rgba(15,20,34,.9)", border: `1px solid ${item.color}66` }}>
+              <button type="button" onClick={() => setZoomImg(item)} style={{ display: "block", width: "100%", flexShrink: 0, padding: 0, border: 0, background: "#05070d", cursor: "zoom-in" }}>
                 <img src={item.src} alt={item.title} loading="lazy" style={{ display: "block", width: "100%", aspectRatio: "4/3", objectFit: "cover" }} />
               </button>
               <div style={{ padding: "6px 8px", display: "flex", flexDirection: "column", gap: 2 }}>

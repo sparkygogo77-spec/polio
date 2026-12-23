@@ -14,6 +14,7 @@ import type { LaneChat, LanesFeed } from "../lanes";
 import { STATE_COLOUR } from "../lanes";
 import { CORE, changedLabel, mayWords, setLiveKits, useKits, usesOf, wordsLabel, type Kit, type KitId, type KitRead } from "./kits";
 import { KitIcon } from "./KitIcon";
+import { DETAIL_W, detailSpot } from "./detailSpot";
 import { postPress } from "@/features/markup/MarkupLayer";
 import { closeSkillTree, openKitNode, setLook, useSkillTree, type TreeLook } from "./store";
 
@@ -319,13 +320,24 @@ function Node({ k, at, use, open }: { k: Kit; at: P; use: { now: LaneChat[]; bef
 
 function Detail({ k, use, below }: { k: Kit; use: { now: LaneChat[]; before: LaneChat[] }; below: boolean }) {
   const [all, setAll] = React.useState(false);
+  const me = React.useRef<HTMLDivElement>(null);
+  const [spot, setSpot] = React.useState<React.CSSProperties>({ left: 0, top: "100%", width: DETAIL_W, maxHeight: 200, visibility: "hidden" });
+  React.useLayoutEffect(() => {
+    const node = me.current?.parentElement, stage = node?.closest<HTMLElement>("[data-skilltree]");
+    if (!node || !stage) return;
+    const fit = () => setSpot(detailSpot(stage.getBoundingClientRect(), node.getBoundingClientRect(), below));
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(stage); ro.observe(node);
+    return () => ro.disconnect();
+  }, [below]);
   const before = all ? use.before : use.before.slice(0, 18);
   const row = (c: LaneChat, live: boolean) => (
     <span key={c.id} data-skilltree-chat={c.id} title={c.title || c.name} className="inline-flex items-center" style={{ gap: 3, padding: "1px 6px", borderRadius: 6, fontSize: 11.5, fontWeight: 700, background: live ? `${STATE_COLOUR[c.state]}22` : "rgba(255,255,255,.06)", border: `1px solid ${live ? STATE_COLOUR[c.state] : "rgba(255,255,255,.14)"}`, color: INK }}>{chip(c) || "💬"}</span>
   );
   return (
-    <div data-skilltree-detail={k.id} className="absolute" onPointerDown={(e) => e.stopPropagation()}
-      style={{ left: "50%", [below ? "bottom" : "top"]: "100%", transform: "translateX(-50%)", margin: "8px 0", width: 300, maxHeight: 300, overflowY: "auto", padding: "10px 12px", borderRadius: 10, background: "rgba(0,0,0,.9)", border: `1px solid ${k.colour}`, boxShadow: `0 0 18px ${k.colour}40`, fontSize: 12.5, lineHeight: 1.4 }}>
+    <div ref={me} data-skilltree-detail={k.id} className="absolute" onPointerDown={(e) => e.stopPropagation()}
+      style={{ ...spot, boxSizing: "border-box", overflowY: "auto", overscrollBehavior: "contain", padding: "10px 12px", borderRadius: 10, background: "rgba(0,0,0,.9)", border: `1px solid ${k.colour}`, boxShadow: `0 0 18px ${k.colour}40`, fontSize: 12.5, lineHeight: 1.4 }}>
       <div style={{ color: INK }}>{k.carries}</div>
       <div className="flex flex-wrap" style={{ gap: "2px 12px", marginTop: 6, color: SOFT, fontSize: 12 }}>
         <span>Cost <b style={{ color: k.colour }}>{wordsLabel(k.words)}</b></span>

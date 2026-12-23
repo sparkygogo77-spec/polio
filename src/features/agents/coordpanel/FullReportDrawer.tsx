@@ -138,8 +138,8 @@ function Block({ b }: { b: ReportBlock }) {
     </li>)}
   </ul>;
   return <div style={{ overflowX: "auto" }}>
-    <table style={{ borderCollapse: "collapse", fontSize: 11 }}>
-      <thead><tr>{b.head.map((c, i) => <th key={i} scope="col" style={{ ...CELL, textAlign: b.align[i] ?? "left", background: "rgba(148,163,184,.14)", color: "#fff" }}>{inline(c)}</th>)}</tr></thead>
+    <table style={{ borderCollapse: "collapse", fontSize: 11, minWidth: "100%" }}>
+      <thead><tr>{b.head.map((c, i) => <th key={i} scope="col" style={{ ...CELL, whiteSpace: "nowrap", textAlign: b.align[i] ?? "left", background: "rgba(148,163,184,.14)", color: "#fff" }}>{inline(c)}</th>)}</tr></thead>
       <tbody>{b.rows.map((r, y) => <tr key={y}>{b.head.map((_, i) => <td key={i} style={{ ...CELL, textAlign: b.align[i] ?? "left" }}>{inline(r[i] ?? "")}</td>)}</tr>)}</tbody>
     </table>
   </div>;

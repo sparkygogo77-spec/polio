@@ -74,7 +74,7 @@ export function BlenderTools({ stage }: { stage: () => ModelStage | null }) {
       </button>
       <input ref={file} type="file" accept=".glb,.gltf" multiple hidden data-model-file="" onChange={(e) => { onFiles(e.target.files); e.target.value = ""; }} />
       {open && spot ? createPortal(
-        <div ref={menu} role="menu" data-model-tools-menu="" data-markup-pass="" className="fixed flex flex-col gap-1.5 overflow-y-auto rounded-lg p-2" style={{ ...spot, width: MENU_W, /* over What's New (110) */ zIndex: 115, background: "rgba(10,6,20,.95)", border: "1px solid rgba(255,255,255,.2)", fontFamily: "Inter, system-ui, sans-serif" }}>
+        <div ref={menu} role="menu" data-model-tools-menu="" data-markup-pass="" className="fixed flex flex-col gap-1.5 overflow-y-auto rounded-lg p-2" style={{ ...spot, width: MENU_W, /* over Rate & What's New */ zIndex: 2500, background: "rgba(10,6,20,.95)", border: "1px solid rgba(255,255,255,.2)", fontFamily: "Inter, system-ui, sans-serif" }}>
           <div className="flex flex-wrap gap-1">
             {VIEWS.map((v) => (
               <button key={v.id} type="button" data-model-view={v.id} disabled={!st} title={`${v.label} (numpad ${v.key})`} className="tactile" style={chip} onClick={() => stage()?.view(v.id)}>{v.label}</button>

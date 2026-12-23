@@ -186,21 +186,24 @@ export const clampLeft = (w: number) => Math.round(Math.min(leftMax(), Math.max(
 
 function useLeftWidth(): [number, (w: number) => void] {
   const [w, setW] = React.useState(LEFT_DEFAULT);
+  /* The width he asked for. A small window narrows what is drawn, never this, so widening the window brings it back. */
+  const wanted = React.useRef(LEFT_DEFAULT);
   React.useEffect(() => {
     try {
       let kept = Number(localStorage.getItem(LEFT_KEY));
       if (!(Number.isFinite(kept) && kept > 0)) {
         const before = Number(localStorage.getItem(LEFT_KEY_BEFORE));
-        if (Number.isFinite(before) && before > 0) { kept = clampLeft(before * PANEL_SHARE); localStorage.setItem(LEFT_KEY, String(kept)); }
+        if (Number.isFinite(before) && before > 0) { kept = Math.max(LEFT_MIN, Math.round(before * PANEL_SHARE)); localStorage.setItem(LEFT_KEY, String(kept)); }
       }
-      if (Number.isFinite(kept) && kept > 0) setW(clampLeft(kept));
+      if (Number.isFinite(kept) && kept > 0) { wanted.current = kept; setW(clampLeft(kept)); }
     } catch { /* the default stands */ }
-    const fit = () => setW((was) => clampLeft(was));
+    const fit = () => setW(clampLeft(wanted.current));
     window.addEventListener("resize", fit);
     return () => window.removeEventListener("resize", fit);
   }, []);
   const set = React.useCallback((next: number) => {
     const v = clampLeft(next);
+    wanted.current = v;
     setW(v);
     try { localStorage.setItem(LEFT_KEY, String(v)); } catch { /* kept for this visit only */ }
   }, []);

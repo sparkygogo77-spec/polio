@@ -15,7 +15,7 @@ import { submitRound } from "@/features/models/deskstore";
 import { chooseIn } from "@/features/hub/sandui/Questions";
 import { RateRail, RAIL_W } from "@/features/rounds/RateRail";
 import { rateByKey, rateKeyOf, keysTaken } from "@/features/rounds/rateKeys";
-import { KIND } from "@/features/rounds/rateRules";
+import { KIND, bareLabel } from "@/features/rounds/rateRules";
 import { boardCols, subjectOf, wrap, type Subject } from "./rules";
 
 const ICON: Record<Subject, React.ComponentType<{ size?: number }>> = { gun: Crosshair, person: UserRound, creature: PawPrint, power: Zap, light: Flame, sound: Volume2, land: Mountain, panel: LayoutPanelLeft, thing: Box, part: Puzzle, words: MessageCircle };
@@ -106,7 +106,7 @@ export function PictureRound({ slide, base, box, onClose }: { slide: Slide; base
         ) : <p style={{ margin: 0, lineHeight: "17px" }}>{o.desc || slide.title}</p>}
         {src && bad !== src && o.desc ? <p style={{ margin: 0, color: DIM, lineHeight: "15px", maxHeight: 45, overflow: "auto" }}>{o.desc}</p> : null}
         {/* a plain word question: each answer by name, as its card asks */}
-        {!rated ? <div data-sandrounds-pic-answers="" className="flex flex-wrap" style={{ gap: 4 }}>{opts.map((x, n) => <button key={x.key} type="button" data-sandrounds-pic-choose={x.key} title={x.desc || x.label} className="tactile" style={{ ...btn, maxWidth: "100%", background: n === shown ? "rgba(70,230,255,.3)" : btn.background }} onClick={() => { to(n); void choose(x.key); }}><span className="truncate">{x.key}: {x.label}</span></button>)}</div> : null}
+        {!rated ? <div data-sandrounds-pic-answers="" className="flex flex-wrap" style={{ gap: 4 }}>{opts.map((x, n) => <button key={x.key} type="button" data-sandrounds-pic-choose={x.key} title={x.desc || x.label} className="tactile" style={{ ...btn, maxWidth: "100%", background: n === shown ? "rgba(70,230,255,.3)" : btn.background }} onClick={() => { to(n); void choose(x.key); }}><span className="truncate">{x.key}: {bareLabel(x)}</span></button>)}</div> : null}
         <input data-sandrounds-pic-tweak="" value={tweak} onChange={(e) => setTweak(e.target.value)} placeholder="Tweak: new options, because…" aria-label="Tweak" style={{ height: 26, borderRadius: 6, padding: "0 8px", background: "rgba(255,255,255,.06)", border: `1px solid ${EDGE}`, color: INK, font: FONT }} />
         {said ? <span data-sandrounds-pic-said="" style={{ color: DIM }}>{said}</span> : null}
         {rated ? <SendRound id={slide.id} title={slide.title} several={slide.kind === "round" || slide.d.multi !== false} note={tweak} onPicks={send} /> : null}

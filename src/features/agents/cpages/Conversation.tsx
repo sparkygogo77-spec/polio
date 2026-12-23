@@ -6,6 +6,7 @@ import { requestRound } from "@/features/previews/rounds";
 import { InspoWikiCard } from "../inspo/InspoCard";
 import { LaneSwitch } from "../coordpanel/RedundantPruner";
 import * as React from "react";
+import { bareLabel } from "@/features/rounds/rateRules";
 import { readSince, sinceStart } from "../since";
 import { saveSmall } from "@/core/keepSmall";
 import { FullReportDrawer } from "../coordpanel/FullReportDrawer";
@@ -184,7 +185,7 @@ function QuestionCard({card, base, onReply}: {onReply?:(q:Reply)=>void; card: Re
       {options.map(o => visual
         ? <span key={o.key} title={scrub(priv,o.label ?? "")} className="rounded bg-accent-soft px-1.5 text-plain text-accent">{o.key}</span>
         : <Button key={o.key} size="xs" disabled={busy} aria-pressed={picked.includes(o.key)} variant={picked.includes(o.key)?"primary":"outline"}
-            onClick={()=>pick(picked.includes(o.key)?picked.filter(k=>k!==o.key):s.kind==="question" && s.d.multi===false?[o.key]:[...picked,o.key])}>{o.key} · {scrub(priv,o.label ?? "")}</Button>)}
+            onClick={()=>pick(picked.includes(o.key)?picked.filter(k=>k!==o.key):s.kind==="question" && s.d.multi===false?[o.key]:[...picked,o.key])}>{o.key} · {scrub(priv,bareLabel({ key: o.key, label: o.label ?? "" }))}</Button>)}
       {!visual && <Button size="xs" disabled={!picked.length || busy} onClick={async()=>{pending(true); const error=await chooseIn(s,picked.join(", ")); say(error || "Sent"); pending(false)}}>Send answer</Button>}
       <InspoWikiCard modelId={model&&!priv?title+" "+model.glb:""}><span className="text-plain text-fg-muted">{model?"3D model":picture?"Image":"Question"}{usage!=null && " · "+tok(usage)+" tok/run"}</span></InspoWikiCard>
       {onReply && <Button size="xs" onClick={()=>onReply({id:s.id,root:s.id,who:badge(owner,s.who),text:title})}>Reply</Button>}
