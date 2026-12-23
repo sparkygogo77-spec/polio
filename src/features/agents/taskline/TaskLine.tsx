@@ -25,6 +25,7 @@ import { useTokenStore, useTokensLive } from "../graph/useTokens";
 import { nowOf, elapsed, type LiveChat } from "../replies/coordLive";
 import { useLive } from "../feed";
 import { openUsage } from "@/features/usage/UsageStrip";
+import { loadOpen, usePeekOpen } from "../coordpanel/peek/store";
 import {
   LOOKS, LOOK_KEY, LOOK_WORD, PHASE_WORD, STEER_WORD, lineAgents, lineWords, lookOf, modelWords, parseWork, rollAt, span,
   tally, ticks, tokWords, xAt, type AgentIn, type Direction, type LineAgent as BaseAgent, type Look, type Phase, type SteerMark, type WorkEvent,
@@ -130,11 +131,18 @@ export function keepAgent(x: LaneChat, codes: ReadonlySet<string>, runBy: string
   return Number.isFinite(seen) && now - seen < 12 * 3600_000;
 }
 
-export function TaskLine({ coord, chats, tones, coordTone, scrub, children }: {
+type TaskLineProps = {
   coord: LaneChat; chats: readonly LaneChat[]; tones: ReadonlyMap<string, string>; coordTone: string; scrub: Scrub;
   /** The coordinator's task list and background work (HeadTasks), in the same box under the line. */
   children?: React.ReactNode;
-}) {
+};
+/** 📏 C117: the work key in the head folds the whole line away (it is that key's box; folded, it used to stay). */
+export function TaskLine(p: TaskLineProps) {
+  React.useEffect(() => loadOpen(), []);
+  const folded = usePeekOpen((s) => s.work.coordinator === false);
+  return folded ? null : <TaskLineOpen {...p} />;
+}
+function TaskLineOpen({ coord, chats, tones, coordTone, scrub, children }: TaskLineProps) {
   useTokensLive();
   const fields = useWorkFields();
   const byId = useTokenStore((s) => s.byId);
@@ -177,11 +185,13 @@ export function TaskLine({ coord, chats, tones, coordTone, scrub, children }: {
       style={{ marginTop: 6, borderRadius: 9, background: "rgba(4,12,20,.9)", color: INK, fontSize: 11.5, lineHeight: "16px", overflow: "hidden", boxShadow: `inset 0 0 0 1px ${EDGE}`, cursor: "default" }}>
       <style>{`
         [data-task-line="compact"] {position:relative}
-        [data-task-line="compact"] [data-task-line-head] {position:absolute;right:0;top:0;z-index:1}
+        [data-task-line="compact"] [data-task-line-head] {position:absolute;right:0;bottom:0;z-index:1;padding:0 5px 3px 0!important}
         [data-task-line="compact"] [data-task-line-head] > :not([data-task-line-looks]),
         [data-task-line="compact"] [data-task-line-usage],
         [data-task-line="compact"] [data-task-line-coord] {display:none!important}
-        [data-task-line="compact"] [data-task-line-roll] {width:calc(100% - 87px)!important;min-height:32px}
+        [data-task-line="compact"] [data-task-line-roll] {height:${ROLL_H}px;overflow:hidden;white-space:nowrap}
+        [data-task-line="compact"] [data-task-line-dots] {height:${DOTS_H}px;overflow:hidden;white-space:nowrap}
+        [data-task-line="compact"] [data-task-line-roll] [data-task-line-badge] {max-width:38%;flex:0 1 auto!important;overflow:hidden;text-overflow:ellipsis}
       `}</style>
       <div data-task-line-head="" style={{ display: "flex", alignItems: "center", gap: 6, padding: "4px 6px 3px 8px", minWidth: 0 }}>
         <Activity aria-hidden style={{ ...I(13), color: coordTone }} />
@@ -250,12 +260,18 @@ function UsageKey({ a }: { a: LineAgent }) {
   );
 }
 
-function StatusLines({ a, scrub }: { a: LineAgent; scrub: Scrub }) {
+/** 📏 C117: the compact look's two rows, in pixels; neither ever grows with the words in it. */
+export const ROLL_H = 26, DOTS_H = 28;
+/** `one`: every status after the other on one line, cut at the end (the whole words are in the title and in the opened row). */
+function StatusLines({ a, scrub, one = false }: { a: LineAgent; scrub: Scrub; one?: boolean }) {
   const words = lineWords(a);
   const lines = new Set([a.toolStatus || a.status, (!words.live && a.toolStatus && a.status) || words.words].flatMap(value => {
     const text = typeof value === "string" ? scrub(value.trim()).trim() : "";
     return text ? [text] : [];
   }));
+  if (one) return <span data-task-line-words="" data-one-line="" title={[...lines].join(" · ") || undefined} style={{ display: "block", minWidth: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+    {lines.size ? Array.from(lines, (text, i) => <React.Fragment key={text}>{i ? " · " : null}<span>{text}</span></React.Fragment>) : PHASE_WORD[a.phase]}
+  </span>;
   return <span data-task-line-words="" style={{ display: "grid", minWidth: 0, whiteSpace: "normal", overflowWrap: "anywhere" }}>
     {lines.size ? Array.from(lines, text => <span key={text}>{text}</span>) : PHASE_WORD[a.phase]}
   </span>;
@@ -304,7 +320,7 @@ function Compact({ agents, now, scrub }: { agents: LineAgent[]; now: number; scr
   const [open, setOpen] = React.useState(false);
   const [hover, setHover] = React.useState(false);
   const held = React.useRef(0);
-  if (!roll.length) return <div data-task-line-empty="" style={{ padding: "2px 8px 6px", color: SOFT }}>No agent has reported yet. Work lines show here as they come.</div>;
+  if (!roll.length) return <div data-task-line-empty="" style={{ padding: "5px 92px 6px 8px", minHeight: DOTS_H, color: SOFT }}>No agent has reported yet. Work lines show here as they come.</div>;
   const pin = pinned ? roll.find((a) => a.id === pinned) : undefined;
   if (!hover && !open && !pin) held.current = rollAt(roll.length, now);
   const a = pin ?? roll[held.current % roll.length]!;
@@ -322,11 +338,13 @@ function Compact({ agents, now, scrub }: { agents: LineAgent[]; now: number; scr
         {open ? <ChevronDown aria-hidden style={I(12)} /> : <ChevronRight aria-hidden style={I(12)} />}
         <Badge a={a} /><PhaseIcon a={a} />
         {lw.live ? <LiveIcon words={lw.words} /> : null}
-        <span aria-live={pin || open ? "polite" : "off"} style={{ minWidth: 0, textAlign: "left", flex: "1 1 0", color: lw.live ? "#cfeeff" : "#d8e4ed" }}><StatusLines a={a} scrub={scrub} /></span>
+        <span aria-live={pin || open ? "polite" : "off"} style={{ minWidth: 0, textAlign: "left", flex: "1 1 0", color: lw.live ? "#cfeeff" : "#d8e4ed" }}><StatusLines a={a} scrub={scrub} one /></span>
+        {a.tasks?.length ? <span data-task-line-done="" title="Tasks done; press the line to read them" style={{ flex: "none", color: SOFT, fontSize: 10.5, fontVariantNumeric: "tabular-nums" }}>✓ {a.tasks.filter((x) => x.done).length}/{a.tasks.length}</span> : null}
         <When a={a} now={now} />
       </button>
-      {!open && <Checklist a={a} scrub={scrub} />}
-      <div data-task-line-dots={roll.length} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 4, padding: "0 8px 5px 12px" }}>
+      {/* 📏 C117: one line, so the task list waits in the opened row (`Whole`); the right end is the three look keys'. */}
+      {open ? <Whole a={a} now={now} scrub={scrub} /> : null}
+      <div data-task-line-dots={roll.length} style={{ display: "flex", alignItems: "center", gap: 4, padding: "0 92px 0 12px" }}>
         {pin ? <button type="button" data-task-line-unpin="" title="Roll through every agent again" aria-label="Roll through every agent again" onClick={() => setPinned(null)} style={{ ...bare, display: "inline-flex", color: SOFT }}><Play aria-hidden style={I(11)} /></button>
           : <span title={hover ? "Rolling waits while you point at it" : "Rolling: one agent every 4 seconds"} style={{ display: "inline-flex", color: SOFT }}>{hover || open ? <Pause aria-hidden style={I(11)} /> : <Play aria-hidden style={I(11)} />}</span>}
         {dots.map((x) => (
@@ -338,7 +356,6 @@ function Compact({ agents, now, scrub }: { agents: LineAgent[]; now: number; scr
         <UsageKey a={a} />
         <Steers a={a} scrub={scrub} />
       </div>
-      {open ? <Whole a={a} now={now} scrub={scrub} /> : null}
     </div>
   );
 }

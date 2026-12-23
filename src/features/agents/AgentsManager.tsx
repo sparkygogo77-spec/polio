@@ -86,7 +86,7 @@ import { TopEdge, useTopHeight } from "./coordpanel/TopEdge";
 import { PaneQueue, QueueLine, StartCards } from "./queue/QueueLine";
 import { StartPage } from "./queue/start/StartPage";
 import { startCardsOf } from "./queue/queue";
-import { NotesPage, PagesFrame, QuestionsPage, UsagePage, lastWrote, useCPages } from "./cpages";
+import { NotesPage, PagesFrame, PanelGuard, QuestionsPage, UsagePage, lastWrote, useCPages } from "./cpages";
 import { useStartSwap } from "./queue/start/swap";
 import { ColumnGraph } from "./graphs/ColumnGraph";
 import { FilesPanel } from "./coordpanel/files/FilesPanel";
@@ -2483,10 +2483,11 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                     <CubePage feed={feed} chat={cubeChat} asks={cubes.get(cubeChat.id) ?? []} onAsk={(id) => openQuestionHere(id)} base={base} away={isDocked} slides={slides} picked={shownCheck?.id ?? null} onPick={setCheckPick} onBack={() => setOpened(null)} onSlide={(id) => { const at = slides.findIndex((s) => s.id === id); if (at >= 0) { if (isDocked) setOpened(null); setSlideAt(at); } }} onCheck={check}
                       onChoose={async (rid, key) => { const round = feed.rounds?.find((x) => x.id === rid), one = round ? await chooseInSet(round, key) : null; if (one) return one.says || "All chosen: saved for the coordinator."; const r = await post(`${HELPER_ORIGIN}/lanes/press`, { kind: "choose", target: rid, option: key }, true); if (r.ok) notePlainPick(rid, key); if (r.ok) setTimeout(() => void readLanes(), 300); return r.ok ? "" : r.says; }} onDelete={deleteItem} />
                   ) : cpage ? (
-                    cpage === "notes" ? <NotesPage lastAt={pageLast} now={now} />
+                    /* 🧯 C117: a page that throws shows a card here and is forgotten, so the panel still opens next time. */
+                    <PanelGuard key={cpage} id={cpage}>{cpage === "notes" ? <NotesPage lastAt={pageLast} now={now} />
                       : cpage === "questions" ? <QuestionsPage asks={pageAsks} now={now} onRound={(id) => openQuestionHere(id)} onAnswered={() => setTimeout(() => void readLanes(), 300)}
                         decisionOf={(id) => { for (const list of cubes.values()) for (const a of list) if (a.kind === "question" && a.id === id) return a.d; return undefined; }} />
-                        : <UsagePage tone={cc.inner} now={now} chats={[...(col.coord ? [col.coord] : []), ...pageChats].map((x) => ({ id: x.id, label: x === col.coord ? coordLabel(col) : labelOf(x), emoji: x.emoji ?? "", colour: tones.get(x.id) ?? cc.inner }))} />
+                        : <UsagePage tone={cc.inner} now={now} chats={[...(col.coord ? [col.coord] : []), ...pageChats].map((x) => ({ id: x.id, label: x === col.coord ? coordLabel(col) : labelOf(x), emoji: x.emoji ?? "", colour: tones.get(x.id) ?? cc.inner }))} />}</PanelGuard>
                   ) : (
                     <>
                       {peek && feed ? <Pane key={`peek:${peek.id}`} peek chat={peek} asks={[]} cube={0} cost={costOf(pc, peek)} heaviest={heaviest} now={now} priv={priv} at={0} open shown pinned={pin === peek.id} asked={models[peek.id] ?? null}
@@ -2498,7 +2499,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                       {/* 💠 POLISH2 (16:42, marks 5 and 6): no area chips; every chat shows, and the head's folders say the builds. */}
                       {/* 🔀 STARTSWAP: swapped, the column shows its prepared chats as start cards, newest at the bottom, in place of its panes. */}
                       {/* 🚀 STARTPAGE: docked, that is the Start page: coordinator, merge, every card; nothing of the chats under it. */}
-                      {!startSwap ? null : isDocked ? <StartPage feed={feed} coordId={col.coord?.id ?? ""} /> : <StartCards chats={[...col.panes, ...col.foot]} />}
+                      {!startSwap ? null : isDocked ? <PanelGuard id="start"><StartPage feed={feed} coordId={col.coord?.id ?? ""} /></PanelGuard> : <StartCards chats={[...col.panes, ...col.foot]} />}
                       {/* 🧩 CPANELQ (J, 9 Dec: "we have an excess amount of these the cards should be put in a toggle able page not whatever
                           these are here not real chat panes"): a prepared chat that never started is a start card only (the ⇅ Start cards page). */}
                       {(startSwap ? [] : steadyPanes(col.id, col.panes, over === col.id)).filter((x) => !x.id.startsWith("pending:") && paneShown(x, ringView) && !rimHidden({ state: x.state, lastSeen: x.lastSeen, sentAt: x.sentAt, asks: Math.max(feed ? asksOf(feed, col, x).length : 0, cubes.get(x.id)?.length ?? 0), stuck: x.stuck }, now, rimAll)).map((x, i) => {

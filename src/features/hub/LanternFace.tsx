@@ -11,6 +11,7 @@
  */
 import * as React from "react";
 import { Lamp } from "lucide-react";
+import { letGo, watchContext } from "./floor/contextCare";
 
 export const LANTERN_FACE_URL = "/models/dark_lantern_g3.glb";
 /** The moment the still face holds, as a share of the charge's loop (the glass lit, before the release). */
@@ -32,14 +33,14 @@ async function makeEngine(canvas: HTMLCanvasElement, px: number): Promise<Engine
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.1;
   const scene = new THREE.Scene();
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  const env = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-  scene.environment = env;
+  /* The room it reflects is drawn on the graphics card, so it is made again when a lost picture comes back. */
+  const room = () => { const p = new THREE.PMREMGenerator(renderer), t = p.fromScene(new RoomEnvironment(), 0.04).texture; p.dispose(); scene.environment = t; return t; };
+  let env = room();
   scene.add(new THREE.AmbientLight(0xffffff, 0.25));
   const key = new THREE.DirectionalLight(0xfff1dc, 1.4);
   key.position.set(2, 3, 4);
   scene.add(key);
-  const gltf = await new GLTFLoader().loadAsync(LANTERN_FACE_URL);
+  const gltf = await new GLTFLoader().loadAsync(LANTERN_FACE_URL).catch((e: unknown) => { env.dispose(); letGo(renderer); throw e; });
   const pivot = new THREE.Group();
   scene.add(pivot);
   const model = gltf.scene;
@@ -57,6 +58,7 @@ async function makeEngine(canvas: HTMLCanvasElement, px: number): Promise<Engine
   pivot.rotation.y = -0.5;
   const still = () => { if (charge) charge.seek(charge.duration * STILL_AT); renderer.render(scene, camera); };
   still();
+  const care = watchContext(canvas, { onRestored: () => { env.dispose(); env = room(); still(); } });
   return {
     draw: (dt, turn) => { charge?.tick(dt); if (turn) pivot.rotation.y += dt * 0.6; renderer.render(scene, camera); },
     still,
@@ -68,7 +70,7 @@ async function makeEngine(canvas: HTMLCanvasElement, px: number): Promise<Engine
         m.geometry.dispose();
         for (const mat of Array.isArray(m.material) ? m.material : [m.material]) mat.dispose();
       });
-      env.dispose(); pmrem.dispose(); renderer.dispose();
+      care.stop(); env.dispose(); letGo(renderer);
     },
   };
 }

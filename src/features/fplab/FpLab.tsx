@@ -17,6 +17,10 @@ import lanternCharge from "./clips/lantern-charge.json";
 import ringConstruct from "./clips/ring-construct.json";
 import gripDefaults from "./grips.json";
 import { LabQueue } from "@/features/animmap/LabQueue";
+import { FpFrame } from "@/features/animmap/FpFrame";
+import type { ClipRef } from "@/features/animmap/mapRules";
+import { LabNav } from "./LabNav";
+import { labFrom } from "./labRules";
 import { RateRail } from "@/features/rounds/RateRail";
 
 const CHARGE = lanternCharge as unknown as Clip;
@@ -44,18 +48,67 @@ function gripOf(saved: Grips, item: string): Record<View, Grip> {
 const btn = "tactile h-7 rounded-md border border-border px-2.5 text-xs text-fg-muted hover:bg-hover hover:text-fg";
 const on = "border-accent bg-accent/15 text-fg";
 
+const TINT = "#9be342";
+/**
+ * 🔦 C117 (P0, 22 Dec 2026: "Open in the lab lands on a blank dead end"): the address the Animation map's "Open in the
+ * lab", the First person card and the map's "On the model" lead to. It shows that clip's takes from your eyes, on the
+ * lab's own rig, with Back, Home and Builder always at the top.
+ *
+ * The page keeps J's two earlier words: no old test world and no menus of its own (SANDGUN3, 16 Dec, note 195: "this
+ * place shouldnt exist these menus any of it"), and trying an item in the world stays in the sandbox (FPLAB4, below).
+ */
+export function FpLab(_props: RouteProps) {
+  const [at, setAt] = React.useState<{ clip: string; take: string }>(() => labFrom(typeof window === "undefined" ? "" : window.location.search, CLIPS));
+  const [queued, setQueued] = React.useState<ClipRef | null>(null);
+  const clip = CLIPS.find((c) => c.id === at.clip) ?? CHARGE, take = clip.takes.find((t) => t.id === at.take) ?? clip.takes[0]!;
+  const box = React.useRef<HTMLDivElement>(null);
+  const [w, setW] = React.useState(0);
+  /* The frame is as wide as the page gives it (a new width draws it again, so only in steps of 40). */
+  React.useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const fit = () => setW(Math.max(260, Math.min(760, Math.floor(el.clientWidth / 40) * 40)));
+    fit();
+    const ro = new ResizeObserver(fit); ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const go = (c: Clip, id: string) => {
+    setQueued(null);
+    setAt({ clip: c.id, take: id });
+    try { window.history.replaceState(window.history.state, "", `/fplab?clip=${encodeURIComponent(c.id)}&take=${encodeURIComponent(id)}`); } catch { /* the address stays as it was */ }
+  };
+  /* The map's queue ("On the model"): each item's take in turn; an item with none holds the last one. */
+  const drive = React.useCallback((c: ClipRef | null) => { if (c) setQueued((was) => (was && was.file === c.file && was.take === c.take && was.from === c.from && was.to === c.to ? was : c)); }, []);
+  const shown: ClipRef = queued ?? { file: clip.id, take: take.id };
+  return (
+    <div data-fplab-page="" data-fplab-clip-open={shown.file} data-fplab-take-open={shown.take} className="h-full min-h-[60vh] w-full overflow-y-auto overscroll-contain text-fg">
+      <LabNav />
+      <main className="mx-auto flex w-full max-w-[800px] flex-col gap-3 p-4">
+        <h1 className="text-lg font-bold">First-person lab</h1>
+        <LabQueue drive={drive} />
+        <div ref={box} data-fplab-stage="" className="w-full min-w-0">
+          {w ? <FpFrame clip={shown} tint={TINT} w={w} /> : null}
+        </div>
+        {queued ? null : take.note ? <p className="text-sm text-fg-muted">{take.note}</p> : null}
+        {CLIPS.map((c) => (
+          <section key={c.id} data-fplab-slot={c.slot} aria-label={c.name} className="flex flex-col gap-1.5">
+            <h2 className="text-sm font-bold">{c.name}</h2>
+            <div className="flex flex-wrap gap-1.5">
+              {c.takes.map((tk) => { const lit = shown.file === c.id && shown.take === tk.id; return <button key={tk.id} type="button" data-fplab-take={tk.id} aria-pressed={lit} title={tk.note} onClick={() => go(c, tk.id)} className={`${btn} ${lit ? on : ""}`}>{tk.label}</button>; })}
+            </div>
+          </section>
+        ))}
+        <p className="text-sm text-fg-muted">To hold an item and walk with it, open the Builder: Held and Play are in its world.</p>
+      </main>
+    </div>
+  );
+}
+
 /**
  * 🔦 FPLAB4 (J, 2 Dec 2026: "ALSO THIS SHOULDNT BE A SEPERATE LAB IT SHOUDL BE ADDED AS VIEW IN THE CURRENT SANDBOX
  * MODELER"): the lab page is gone. The held-item view is a view of the sandbox (the model view's "Held" key, or Held in
- * Play's menu): Play shows this panel at its right. /fplab only opens Play in that view.
+ * Play's menu): Play shows this panel at its right.
  */
-export function FpLab(_props: RouteProps) {
-  /* 🎛 SANDGUN3 (J, 16 Dec, note 195: "this place shouldnt exist these menus any of it"): the old test place is gone; this address
-     goes to the Builder, where Held and Play walk the one world. */
-  React.useEffect(() => { window.location.replace("/builder"); }, []);
-  return <div data-fplab-page="" data-fplab-gone="" className="p-4 text-sm text-fg-muted">The old test place is gone: Held and Play are in the Builder's world now.</div>;
-}
-
 /** The held-item panel docked in Play: item, grip, clips, takes and verdicts, 1st / 3rd person. */
 /** 🌫 SANDREAL3: `play` is any Play the lab can ride: Play's old block world or the creature sandbox's own Play. */
 export function LabPanel({ play }: { play: PlayHost }) {
