@@ -5,8 +5,7 @@
  *     between prompts; "godzilla turn into gozilla 2 the same line": a chat's follow-on carries its line on;
  *   · "as tokens are costed the leading icon moves like an actual straight line smooth chart would … and stretches the chart
  *     smoothly in real time as well upward": the icon rides the line's end and the scale eases, both every frame;
- *   · "it should stay at its y level … make it fade slightly when its not running"; woken again it starts from the tokens it
- *     was at, with a ↩ that goes back to where it stopped;
+ *   A resting line holds its height. On waking it resumes from its previous total.
  *   · "it should be an icon on the status line, and subsequent thinking status' should not create new dots": one icon where
  *     the work changes; 📊 USAGELINES (J, 12 Dec): the line itself is coloured in lengths by status, over a wide soft line in
  *     the chat's colour; each status' colour changes by right-click, on the line or on its key under the chart;
@@ -17,9 +16,7 @@
  * Drawn by hand each frame (about 30 a second, none while the tab is hidden): React draws only when the data or scale changes.
  */
 import * as React from "react";
-import { useLive, usePrivate } from "../../agents/feed";
-import { pictureUrl } from "../../agents/lanes";
-import { createPortal } from "react-dom";
+import { Button } from "@/core/ui";
 import { AlarmClock, Bot, ChevronLeft, ChevronRight, CornerUpLeft, Eye, FilePen, FlaskConical, GitMerge, Hammer, Hourglass, Mail, MessageCircle, Play, X, MessageSquareText, Search, SquareTerminal, Wrench, type LucideIcon } from "lucide-react";
 import { atRest, onRest } from "@/core/lib/atRest";
 import { tok } from "../../agents/graph/tokenLay";
@@ -28,9 +25,9 @@ import { WhatItDid } from "./Bars";
 import { StepTrail } from "./StepTrail";
 import { useInkMenu, useStatusInk, type InkOf } from "./StatusInk";
 import { STATUS, STATUS_ORDER, spanOf, turnFacts, type LineStatus } from "./lineStatus";
-import { at, clockOf, handoffs, lengthAt, linesOf, modelCode, roomy, stepAt, unshown, weekWords, type Handoff, type LiveChat, type LiveLine, type LiveMark, type WeekStep } from "./liveMath";
+import { at, clockOf, handoffs, lengthAt, linesOf, roomy, stepAt, unshown, weekWords, type Handoff, type LiveChat, type LiveLine, type LiveMark, type WeekStep } from "./liveMath";
 import { CAUSE, IDLE_WORDS, causeOf, costWords, isWake, whyOf, type Cause } from "./wakes";
-import { erasOf, nameSpot, tiltAt, turnSpans, type TurnSpan } from "./chartEras";
+import { erasOf, iconPosition, lineAppearance, namePopup, type ChartIcon } from "./chartEras";
 import { CHART_FONTS, CHART_ICONS, CHART_LOOK, CHART_LOOK_KEY, cycled, fontCss, readChartLook, type ChartLook } from "./chartLook";
 
 export type ChartChat = LiveChat & { model: string; effort: string; weekPct: number | null; mb?: number | null; notes?: { at: string; words: string }[] };
@@ -54,34 +51,37 @@ function iconOf(m: LiveMark, cause: Cause | null): { Icon: LucideIcon; colour: s
   if (t === "reply") return { Icon: MessageSquareText, colour };
   return { Icon: Wrench, colour };
 }
-/** 🧭 FABLEPANEL: where each line's name stands (uptime), kept between visits so it never moves. */
-const SPOTS_KEY = "polio.chartNameSpots.v1";
-function keepSpots(m: Map<string, number>) { try { localStorage.setItem(SPOTS_KEY, JSON.stringify(Object.fromEntries([...m].slice(-200)))); } catch { /* private window */ } }
 export const markWords = (m: LiveMark) => (m.kind === "week" ? `Pushed the week to ${m.what}%` : `${m.what}${m.n > 1 ? ` ×${m.n}` : ""}: ${tok(m.tokens)}`);
 
 type View = { end: number; span: number; top: number; follow: boolean };
 type Head = { cum: number; seen: { t: number; cum: number }[] };
 
 export function LiveChart({ chats, now: readNow, week = [], height = 340, compact = false }: { chats: ChartChat[]; now: number; week?: WeekStep[]; height?: number; compact?: boolean }) {
-  const rounds=useLive(s=>s.lanes.feed?.rounds);
-  const base=useLive(s=>s.lanes.base);
-  const privateView=usePrivate(s=>s.on);
-  const previews=React.useMemo(()=>{
-    const map=new Map<string,string>();
-    for(const round of [...(rounds??[])].sort((a,b)=>(a.at??"").localeCompare(b.at??""))){
-      const pic=round.options.find(o=>/\.(webp|png|jpg|jpeg)$/i.test(o.picture))?.picture;
-      if(!pic)continue;
-      const lane=round.id==="astra96-mammoth-4"?"MOTION96":round.id==="astra96-armory-4"?"ARMORY96":round.lane.toUpperCase();
-      map.set(lane,pic);
-    }
-    for(const [code,pic] of Object.entries({PANEL96:"panel96/round-1/compact.png",BLAST96:"blast96/4-crater.png"}))if(!map.has(code))map.set(code,"open/"+pic);
-    return map;
-  },[rounds]);
   const box = React.useRef<HTMLDivElement>(null);
   const plot = React.useRef<SVGGElement>(null);
+  const popup = React.useRef<HTMLSpanElement>(null);
+  const positions = React.useRef<ChartIcon[]>([]);
   const [w, setW] = React.useState(0);
+  const H = height - PAD_T - PAD_B, W = Math.max(1, w - PAD_R);
   const [focus, setFocus] = React.useState<string | null>(null);
-  const [hover, setHover] = React.useState<{ line: string; u: number; /** On a mark: its chat and turn, which start where the step before ended. */ mark?: { chat: string; i: number } } | null>(null);
+  type Inspection = { line: string; u: number; point?: { x: number; y: number }; /** On a mark: its chat and turn, which start where the step before ended. */ mark?: { chat: string; i: number } };
+  const [pointer, setPointer] = React.useState<Inspection | null>(null);
+  const [keyboard, setKeyboard] = React.useState<Inspection | null>(null);
+  const hover = pointer ?? keyboard;
+  // Animation frames also reposition the popup when a keyboard-focused icon moves.
+  const positionPopup = React.useEffectEvent(() => {
+    if (!popup.current || !hover?.point || !box.current) return;
+    let { x, y } = hover.point;
+    if (!pointer && keyboard && document.activeElement && box.current.contains(document.activeElement)) {
+      const r = document.activeElement.getBoundingClientRect(), stage = box.current.getBoundingClientRect();
+      x = r.left + r.width / 2 - stage.left;
+      y = r.top + r.height / 2 - stage.top;
+    }
+    const icons = positions.current.map(p => ({ ...p, y: p.y + PAD_T }));
+    const { left, top, maxWidth } = namePopup(x, y, W, height, icons);
+    Object.assign(popup.current.style, { left: left + "px", top: top + "px", maxWidth: maxWidth + "px" });
+  });
+  React.useLayoutEffect(() => { positionPopup(); }, [hover, W, height]);
   const [live, setLive] = React.useState(true);
   /* 🏷 ICONS3 (J, note 150): the names' font and the step icons' look, each cycled by one press and kept. */
   const [look, setLook] = React.useState<ChartLook>(CHART_LOOK);
@@ -94,7 +94,6 @@ export function LiveChart({ chats, now: readNow, week = [], height = 340, compac
   const [fly, setFly] = React.useState<{ h: Handoff; n: number; t0: number } | null>(null);
   const v = React.useRef<View>({ end: 0, span: 0, top: 1, follow: true });
   const heads = React.useRef(new Map<string, Head>());
-  const H = height - PAD_T - PAD_B, W = Math.max(1, w - PAD_R);
 
   React.useEffect(() => {
     const el = box.current;
@@ -107,16 +106,12 @@ export function LiveChart({ chats, now: readNow, week = [], height = 340, compac
 
   /* 🏷 ICONS3 (J, note 112: "when i click on one it should expand and fill the frame of the chart and be brighter but the
      older ones should keep updating the same and it should be visible at least"): every line stays drawn and keeps rising;
-     a chat in focus only sets the scale (its own start to its end, its own height) and is drawn brighter. */
+     a chat in focus only sets the scale (its own start to its end, its own height) without changing brightness. */
   const data = React.useMemo(() => {
     const clock = clockOf(chats, readNow);
     return { clock, lines: linesOf(chats, clock, readNow, week), hands: handoffs(chats), readAt: Date.now(), eras: erasOf(chats, clock) };
   }, [chats, readNow, week]);
   const byId = React.useMemo(() => new Map(chats.map((c) => [c.id, c])), [chats]);
-  /* 🧭 FABLEPANEL: each line's turns, for where its name stands; and the names' kept places (uptime), never moved once set. */
-  const spans = React.useMemo(() => new Map(data.lines.map((l) => [l.id, turnSpans(l, (chat, i) => byId.get(chat)?.steps[i]?.turn)] as const)), [data, byId]);
-  const spots = React.useRef(new Map<string, number>());
-  React.useEffect(() => { try { for (const [k, u] of Object.entries(JSON.parse(localStorage.getItem(SPOTS_KEY) ?? "{}") as Record<string, number>)) if (Number.isFinite(u)) spots.current.set(k, u); } catch { /* private window */ } }, []);
   const lineOf = React.useMemo(() => new Map(data.lines.flatMap((l) => l.chats.map((c) => [c, l] as const))), [data]);
   const tail = (l: LiveLine) => byId.get(l.chats[l.chats.length - 1]!)!;
 
@@ -126,7 +121,7 @@ export function LiveChart({ chats, now: readNow, week = [], height = 340, compac
   const y = React.useCallback((cum: number) => H - (cum / v.current.top) * H, [H]);
 
   /* Another chat in focus, or back to all: fit what is there, then follow. */
-  React.useEffect(() => { v.current.follow = true; v.current.span = 0; heads.current.clear(); setLive(true); setHover(null); }, [focus]);
+  React.useEffect(() => { v.current.follow = true; v.current.span = 0; heads.current.clear(); setLive(true); setPointer(null); }, [focus]);
 
   /* A hand-over the chart has not shown yet flies once, if it is fresh. */
   const known = React.useRef<Set<string> | null>(null);
@@ -150,7 +145,6 @@ export function LiveChart({ chats, now: readNow, week = [], height = 340, compac
     for (const p of g.querySelectorAll<SVGPathElement>("[data-live-head-path]")) paths.set(p.dataset.liveHeadPath!, [...(paths.get(p.dataset.liveHeadPath!) ?? []), p]);
     const els = [...root.querySelectorAll<HTMLElement>("[data-u]")].map((el) => ({ el, u: Number(el.dataset.u), cum: Number(el.dataset.cum) }));
     const icons = new Map([...root.querySelectorAll<HTMLElement>("[data-live-head]")].map((el) => [el.dataset.liveHead!, el]));
-    const starts = new Map([...root.querySelectorAll<HTMLElement>("[data-live-start]")].map((el) => [el.dataset.liveStart!, el]));
     const fl = focus ? data.lines.find((l) => l.id === focus) ?? null : null;
     const flEnd = () => (fl ? (fl.running ? endNow() : fl.pts[fl.pts.length - 1]!.u) : endNow());
     const ticks = [...root.querySelectorAll<HTMLElement>("[data-live-tick]")];
@@ -207,6 +201,7 @@ export function LiveChart({ chats, now: readNow, week = [], height = 340, compac
           e.el.style.width = `${Math.max(0, b - a).toFixed(1)}px`;
         }
       }
+      const occupied: ChartIcon[] = [];
       for (const l of data.lines) {
         const h = heads.current.get(l.id)!, ps = paths.get(l.id), lastPt = l.pts[l.pts.length - 1]!;
         const hu = l.running ? end : lastPt.u;
@@ -227,41 +222,23 @@ export function LiveChart({ chats, now: readNow, week = [], height = 340, compac
         const i = icons.get(l.id);
         if (i) {
           const px = (hu - x0) * sx, py = H - (h.cum / c.top) * H;
-          i.style.transform = `translate(${px.toFixed(1)}px, ${(py + PAD_T).toFixed(1)}px)`;
-          i.style.visibility = px < -8 || px > W + 8 || py < -12 ? "hidden" : "visible";
-        }
-        /* 🏷 ICONS3 (J, note 150: "put them at the very start of their line on top of their line"): each name stands on the
-           first piece of its own line in view, not stacked at the front. */
-        /* 🧭 FABLEPANEL (J: "find the best longest most consistent turn to put the name of the chat along the line … and dont
-           change it"; "shouldnt all be aligned in the left"): the name stands on the middle of the line's longest turn, tilted
-           along it, clear of the names placed before it; that place is kept. Out of view, it waits on the part that shows. */
-        const st = starts.get(l.id), sp = spans.get(l.id) ?? [];
-        if (st) {
-          const vis0 = Math.max(l.pts[0]!.u, x0), vis1 = Math.min(hu, x0 + c.span);
-          let u = spots.current.get(l.id);
-          if (u === undefined && sp.length) {
-            const taken = [...spots.current].filter(([id]) => id !== l.id && lineById.has(id)).map(([id, su]) => ({ x: (su - x0) * sx, y: H - (at(lineById.get(id)!, su).cum / c.top) * H }));
-            const got = nameSpot(sp, (q) => (q - x0) * sx, (q) => H - (q / c.top) * H, taken);
-            if (got !== null) { u = got; spots.current.set(l.id, got); keepSpots(spots.current); }
-          }
-          if (u !== undefined && (u < vis0 || u > vis1)) u = vis1 > vis0 ? (vis0 + vis1) / 2 : undefined;
-          const off = u === undefined || vis1 <= vis0 || (!!fl && l !== fl && l.pts[l.pts.length - 1]!.u < x0);
-          if (u !== undefined && !off) {
-            const d = Math.max(c.span * 0.015, 1), a0 = at(l, Math.max(l.pts[0]!.u, u - d)), a1 = at(l, Math.min(hu, u + d));
-            const tilt = tiltAt((a0.u - x0) * sx, H - (Math.min(h.cum, a0.cum) / c.top) * H, (a1.u - x0) * sx, H - (Math.min(h.cum, a1.cum) / c.top) * H);
-            const px = (u - x0) * sx, py = H - (Math.min(h.cum, at(l, u).cum) / c.top) * H;
-            st.style.transform = `translate(${px.toFixed(1)}px, ${(py + PAD_T).toFixed(1)}px) rotate(${tilt.toFixed(1)}deg)`;
-          }
-          st.style.visibility = off ? "hidden" : "visible";
-          st.dataset.liveSpot = u === undefined ? "" : String(Math.round(u));
-          const n = st.querySelector("[data-live-count]"), t = tok(h.cum);
-          if (n && n.textContent !== t) n.textContent = t;
+          const visible = px >= -8 && px <= W + 8 && py >= -12;
+          i.style.visibility = visible ? "visible" : "hidden";
+          if (!visible) continue;
+          const pos = iconPosition({ x: px, y: py, r: Number(i.dataset.radius) }, occupied, W + 18, H + PAD_B);
+          occupied.push(pos);
+          i.style.transform = `translate(${pos.x}px, ${pos.y + PAD_T}px)`;
+          const link = i.firstElementChild as HTMLElement;
+          link.style.width = `${Math.hypot(px - pos.x, py - pos.y)}px`;
+          link.style.transform = `rotate(${Math.atan2(py - pos.y, px - pos.x)}rad)`;
         }
       }
+      positions.current = occupied;
+      positionPopup();
       for (const e of els) {
         const px = (e.u - x0) * sx, py = H - (e.cum / c.top) * H;
         e.el.style.transform = `translate(${px.toFixed(1)}px, ${(py + PAD_T).toFixed(1)}px)`;
-        e.el.style.visibility = px < 0 || px > W ? "hidden" : "visible";
+        e.el.style.visibility = px < 0 || px > W || occupied.some(p => Math.hypot(p.x - px, p.y - py) < p.r + 12) ? "hidden" : "visible";
       }
       ticks.forEach((el, n) => { const t = tok((c.top * (n + 1)) / (ticks.length + 1)); if (el.textContent !== t) el.textContent = t; });
       if (note && fly) {
@@ -280,7 +257,7 @@ export function LiveChart({ chats, now: readNow, week = [], height = 340, compac
     };
     raf = requestAnimationFrame(fr);
     return () => { cancelAnimationFrame(raf); unrest(); io?.disconnect(); };
-  }, [data, w, W, H, drawn, focus, fly, endNow, lineOf, spans]);
+  }, [data, w, W, H, drawn, focus, fly, endNow, lineOf]);
 
   /* ── moving: drag, two-finger sideways, Ctrl + wheel ── */
   const drag = React.useRef<{ x: number; end: number; moved: boolean } | null>(null);
@@ -312,12 +289,12 @@ export function LiveChart({ chats, now: readNow, week = [], height = 340, compac
   const nearest = (e: { clientX: number; clientY: number }) => {
     const r = box.current!.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top - PAD_T;
     const u = v.current.end - v.current.span + (px / W) * v.current.span;
-    let best: { line: string; u: number } | null = null, d = 22;
+    let best: Inspection | null = null, d = 8;
     for (const l of data.lines) {
       const z = l.running ? endNow() : l.pts[l.pts.length - 1]!.u;
       if (u < l.pts[0]!.u - 2000 || x(z) < px - 10) continue;
       const gap = Math.abs(y(at(l, u).cum) - py);
-      if (gap < d) { d = gap; best = { line: l.id, u: Math.min(u, z) }; }
+      if (gap < d) { d = gap; best = { line: l.id, u: Math.min(u, z), point: { x: px, y: py + PAD_T } }; }
     }
     return best;
   };
@@ -328,6 +305,13 @@ export function LiveChart({ chats, now: readNow, week = [], height = 340, compac
   const used = React.useMemo(() => { const on = new Set(data.lines.flatMap((l) => l.lengths.map((s) => s.status))); return STATUS_ORDER.filter((k) => on.has(k)); }, [data]);
   const scaleX = (u: number) => ((u - drawn.start) / drawn.span) * W;
   const hl = hover ? data.lines.find((l) => l.id === hover.line) : null;
+  const appearance = (id: string) => lineAppearance(id, hl ? pointer?.line : undefined, hl ? keyboard?.line : undefined);
+  const inspectControl = (el: HTMLElement, line: string, u: number, mark?: Inspection["mark"]) => {
+    if (!el.matches(":focus-visible")) return;
+    const r = el.getBoundingClientRect(), stage = box.current!.getBoundingClientRect();
+    setPointer(null);
+    setKeyboard({ line, u, mark, point: { x: r.left + r.width / 2 - stage.left, y: r.top + r.height / 2 - stage.top } });
+  };
   const focused = focus ? data.lines.find((l) => l.id === focus) ?? null : null;
   const few = data.lines.filter((l) => l.running).length <= 4 || !!focus;
   /* 🏷 ICONS3 (J, note 112: "the icons are too close"): icons keep a whole icon's room from each other, across every line;
@@ -352,20 +336,28 @@ export function LiveChart({ chats, now: readNow, week = [], height = 340, compac
   const iconInk = (colour: string) => (look.icons === "disc" ? "#0d0620" : colour);
   const abs: React.CSSProperties = { position: "absolute", left: 0, top: 0, willChange: "transform" };
   const card = hl && hover ? <Card line={hl} u={hover.u} mark={hover.mark} who={(id) => byId.get(id)} ink={ink} chat={byId.get(hover.mark?.chat ?? stepAt(hl, hover.u)?.chat ?? hl.chats[0]!)!} /> : null;
-  const side = compact && card && box.current ? box.current.closest("[data-agents-left], [data-agents-docked]")?.getBoundingClientRect() ?? box.current.getBoundingClientRect() : null;
-
   return (
     <div ref={root} data-live-chart="" data-live-lines={data.lines.length} data-live-focus={focus ?? ""} data-live-follow={live ? "1" : "0"} data-live-font={look.font} data-live-icons={look.icons} style={{ color: INK, fontFamily: fontCss(look.font) }}>
       <div ref={box} data-live-stage="" style={{ position: "relative", height, overflow: "hidden", touchAction: "pan-y", cursor: drag.current ? "grabbing" : hover ? "pointer" : "grab", userSelect: "none" }}
         onPointerDown={(e) => { if (e.button || (e.target as HTMLElement).closest("button")) return; e.currentTarget.setPointerCapture(e.pointerId); drag.current = { x: e.clientX, end: v.current.end, moved: false }; }}
         onPointerMove={(e) => {
           const d = drag.current;
-          if (!d) { if ((e.target as HTMLElement).closest("[data-live-turn]")) return; const n = nearest(e); setHover((was) => was?.mark ? n : (was?.line === n?.line && was?.u === n?.u ? was : n)); return; }
+          if (!d) {
+            const control = (e.target as HTMLElement).closest<HTMLElement>("[data-live-control]");
+            const line = control?.dataset.liveControl;
+            if (line) {
+              const r = e.currentTarget.getBoundingClientRect();
+              const { chat, index, uptime } = control!.dataset;
+              setPointer({ line, u: Number(uptime), mark: chat ? { chat, i: Number(index) } : undefined,
+                point: { x: e.clientX - r.left, y: e.clientY - r.top } });
+            } else setPointer(nearest(e));
+            return;
+          }
           if (Math.abs(e.clientX - d.x) > 3) d.moved = true;
-          if (d.moved) { v.current.end = d.end - ((e.clientX - d.x) / W) * v.current.span; hold(); }
+          if (d.moved) { setPointer(null); v.current.end = d.end - ((e.clientX - d.x) / W) * v.current.span; hold(); }
         }}
         onPointerUp={(e) => { const d = drag.current; drag.current = null; if (d && !d.moved) { const n = nearest(e); setFocus((f) => (n && n.line !== f ? n.line : null)); } }}
-        onPointerCancel={() => { drag.current = null; }} onPointerLeave={() => setHover(null)}>
+        onPointerCancel={() => { drag.current = null; setPointer(null); }} onPointerLeave={() => setPointer(null)}>
         {[1, 2, 3].map((n) => (
           <React.Fragment key={n}>
             <span aria-hidden style={{ position: "absolute", left: 0, right: PAD_R, top: PAD_T + H - (H * n) / 4, height: 1, background: GRID }} />
@@ -374,13 +366,13 @@ export function LiveChart({ chats, now: readNow, week = [], height = 340, compac
         ))}
         {data.eras.map((e, k) => (
           <span key={e.id} data-live-era={e.label} data-gemini={e.gemini ? "1" : undefined} data-from={e.from} data-to={e.to} aria-hidden style={{ position: "absolute", left: 0, top: 0, bottom: PAD_B, width: 0, visibility: "hidden", background: `color-mix(in srgb, ${e.colour} ${k % 2 ? 7 : 11}%, #05020c)`, borderLeft: `1px solid color-mix(in srgb, ${e.colour} 35%, transparent)`, pointerEvents: "none" }}>
-            <span style={{ position: "absolute", left: 5, top: 3, fontSize: 10, fontWeight: 800, letterSpacing: ".04em", color: e.colour, opacity: 0.75, whiteSpace: "nowrap" }}>{e.label}</span>
+            <span style={{ position: "absolute", left: 5, right: 2, overflow: "hidden", textOverflow: "ellipsis", top: 3, fontSize: 10, fontWeight: 800, letterSpacing: ".04em", color: e.colour, opacity: 0.75, whiteSpace: "nowrap" }}>{e.label}</span>
           </span>
         ))}
         <svg aria-hidden width={W} height={H} shapeRendering="geometricPrecision" style={{ position: "absolute", left: 0, top: PAD_T, overflow: "hidden" }}>
           <g ref={plot}>
             {data.lines.map((l) => {
-              const c = tail(l), lit = focus === l.id, dim = hover && hover.line !== l.id && !lit ? 0.7 : 1;
+              const c = tail(l), { showName: lit, opacity } = appearance(l.id);
               const d = (a: number, b: number) => `${a}-${b}`;
               const lastSeg = l.segs[l.segs.length - 1], lastLen = l.lengths[l.lengths.length - 1];
               /* The running end is the last length, unless the line rests there. */
@@ -389,8 +381,8 @@ export function LiveChart({ chats, now: readNow, week = [], height = 340, compac
               for (const s of l.lengths) if (s !== tip) by.set(s.status, [by.get(s.status), d(s.from, s.to)].filter(Boolean).join(","));
               const tipInk = ink(lastLen?.status ?? "plan");
               return (
-                <g key={l.id} data-live-line={l.id} data-running={l.running ? "1" : "0"} data-lit={lit ? "1" : undefined} opacity={(lit ? 1 : focus ? 0.62 : l.running ? 1 : 0.82) * dim} fill="none" stroke={c.colour} strokeLinejoin="round" strokeLinecap="round"
-                  style={lit ? { filter: `drop-shadow(0 0 3px ${c.colour}) brightness(1.35)` } : undefined}>
+                <g key={l.id} data-live-line={l.id} data-running={l.running ? "1" : "0"} data-lit={lit ? "1" : undefined} opacity={opacity} fill="none" stroke={c.colour} strokeLinejoin="round" strokeLinecap="round"
+                  style={lit ? { filter: `drop-shadow(0 0 3px ${c.colour})` } : undefined}>
                   {/* 🧭 FABLEPANEL: a dark casing, then the chat's own colour as a solid band, then the status as a thin stripe in it:
                       crossing lines stay apart and each chat reads by its colour. */}
                   {l.segs.filter((s) => !s.rest).map((s, k) => <path key={`c${k}`} data-live-path={l.id} data-r={d(s.from, s === lastSeg && tip ? tip.from : s.to)} stroke="#07030f" strokeWidth={lit ? 9 : 7.5} opacity={0.9} />)}
@@ -404,7 +396,7 @@ export function LiveChart({ chats, now: readNow, week = [], height = 340, compac
           </g>
         </svg>
         {data.lines.flatMap((l) => {
-          const c = tail(l), dim = !!(hover && hover.line !== l.id) || !!(focus && focus !== l.id);
+          const c = tail(l);
           const { kept, small, crowded } = placed.get(l.id)!;
           return [
             ...[...small, ...kept].map((m) => {
@@ -414,14 +406,15 @@ export function LiveChart({ chats, now: readNow, week = [], height = 340, compac
               if (t) {
                 const words = `${byId.get(m.chat)!.label}: ${m.kind === "J" ? "your message" : `woke, ${whyOf(t, (id) => byId.get(id))}`}`, dot = small.includes(m), on = told?.chat === m.chat && told.turn === m.turn;
                 return (
-                  <span key={`${l.id}:${m.kind}:${m.chat}:${m.i}`} data-live-mark={m.kind} data-cause={t.by === "J" ? "you" : isWake(t) ? causeOf(t, (id) => byId.get(id)) : "start"} data-u={m.u} data-cum={m.cum} style={{ ...abs, zIndex: dot ? 5 : 6, opacity: dim ? 0.5 : l.running ? 1 : 0.85 }}>
-                    <button type="button" data-live-turn={m.turn} data-dot={dot ? "1" : undefined} aria-label={`${words}. Press for what it did.`} onPointerEnter={() => setHover({ line: l.id, u: m.u, mark: { chat: m.chat, i: m.i } })} onFocus={() => setHover({ line: l.id, u: m.u, mark: { chat: m.chat, i: m.i } })} onClick={() => setTold(on ? null : { chat: m.chat, turn: m.turn })}
+                  <span key={`${l.id}:${m.kind}:${m.chat}:${m.i}`} data-live-mark={m.kind} data-cause={t.by === "J" ? "you" : isWake(t) ? causeOf(t, (id) => byId.get(id)) : "start"} data-u={m.u} data-cum={m.cum} style={{ ...abs, zIndex: dot ? 5 : 6, display: hl?.id === l.id ? undefined : "none" }}>
+                    <button type="button" data-live-turn={m.turn} data-dot={dot ? "1" : undefined} aria-label={`${words}. Press for what it did.`} data-live-control={l.id} data-uptime={m.u} data-chat={m.chat} data-index={m.i}
+                      onFocus={e => inspectControl(e.currentTarget, l.id, m.u, { chat: m.chat, i: m.i })} onBlur={() => setKeyboard(null)} onClick={() => setTold(on ? null : { chat: m.chat, turn: m.turn })}
                       style={{ position: "absolute", transform: "translate(-50%, -50%)", display: "grid", placeItems: "center", padding: 0, cursor: "pointer", ...(dot ? { width: 8, height: 8, borderRadius: "50%", background: colour, border: `1px solid ${on ? "#fff" : colour}` } : { ...iconBox(colour, 18), ...(look.icons === "bare" ? {} : { borderStyle: t.idle ? "dashed" : "solid" }), ...(on ? { outline: "1.5px solid #fff" } : {}) }) }}>{dot ? null : <Icon aria-hidden style={{ width: look.icons === "bare" ? 14 : 11, height: look.icons === "bare" ? 14 : 11, color: iconInk(colour) }} />}</button>
                   </span>
                 );
               }
               return (
-                <span key={`${l.id}:${m.kind}:${m.chat}:${m.i}:${m.what}`} data-live-mark={m.kind} data-u={m.u} data-cum={m.cum} title={markWords(m)} style={{ ...abs, zIndex: 5, opacity: dim ? 0.5 : l.running ? 1 : 0.85, pointerEvents: "none" }}>
+                <span key={`${l.id}:${m.kind}:${m.chat}:${m.i}:${m.what}`} data-live-mark={m.kind} data-u={m.u} data-cum={m.cum} title={markWords(m)} style={{ ...abs, zIndex: 5, display: hl?.id === l.id ? undefined : "none", pointerEvents: "none" }}>
                   {m.kind === "week"
                     ? <b style={{ position: "absolute", transform: "translate(-50%, -150%)", fontSize: 10, color: WEEK, whiteSpace: "nowrap" }}>{m.what}%</b>
                     : <span style={{ position: "absolute", transform: "translate(-50%, -50%)", display: "grid", placeItems: "center", ...iconBox(colour, 16) }}><Icon style={{ width: look.icons === "bare" ? 13 : 10, height: look.icons === "bare" ? 13 : 10, color: iconInk(colour) }} /></span>}
@@ -429,8 +422,8 @@ export function LiveChart({ chats, now: readNow, week = [], height = 340, compac
               );
             }),
             ...l.pickups.filter((p) => { const px = scaleX(p.u); return px > -20 && px < W + 20; }).map((p, k) => (
-              <span key={`${l.id}:back${k}`} data-u={p.u} data-cum={p.cum} style={{ ...abs, zIndex: 6, opacity: dim ? 0.5 : 1 }}>
-                <button type="button" data-live-back={p.kind} aria-label={p.kind === "next" ? "Back to the chat it carries on" : "Back to where it stopped"} title={p.kind === "next" ? `${byId.get(p.chat)?.label} carries this on. Press for the chat before it.` : "Woken again here. Press for where it stopped."} onClick={() => goTo(p.back)}
+              <span key={`${l.id}:back${k}`} data-u={p.u} data-cum={p.cum} style={{ ...abs, zIndex: 6, display: hl?.id === l.id ? undefined : "none" }}>
+                <button type="button" data-live-back={p.kind} data-live-control={l.id} data-uptime={p.u} onFocus={e => inspectControl(e.currentTarget, l.id, p.u)} onBlur={() => setKeyboard(null)} aria-label={p.kind === "next" ? "Back to the chat it carries on" : "Back to where it stopped"} title={p.kind === "next" ? `${byId.get(p.chat)?.label} carries this on. Press for the chat before it.` : "Woken again here. Press for where it stopped."} onClick={() => goTo(p.back)}
                   style={{ position: "absolute", transform: "translate(-50%, 8px)", display: "grid", placeItems: "center", width: 18, height: 18, borderRadius: 6, padding: 0, background: "#0d0620", border: `1px solid ${c.colour}`, color: c.colour, cursor: "pointer" }}><CornerUpLeft style={{ width: 11, height: 11 }} /></button>
               </span>
             )),
@@ -439,27 +432,23 @@ export function LiveChart({ chats, now: readNow, week = [], height = 340, compac
         {data.lines.map((l) => {
           const c = tail(l), r = compact ? 9 : 10 + Math.min(6, Math.sqrt(c.mb ?? 0) / 8);
           return (
-            <React.Fragment key={l.id}>
-            <span data-live-head={l.id} style={{ ...abs, zIndex: l.running ? 4 : 3, opacity: (l.running || focus === l.id ? 1 : 0.8) * (hover && hover.line !== l.id && focus !== l.id ? 0.7 : 1), pointerEvents: "none" }}>
-              <span style={{ position: "absolute", transform: "translate(-50%, -50%)", width: r * 2, height: r * 2, borderRadius: "50%", display: "grid", placeItems: "center", fontSize: r, background: "#0d0620", border: `2px solid ${c.colour}`, boxShadow: l.running || focus === l.id ? `0 0 10px ${c.colour}` : "none" }}>{c.emoji}</span>
+            <span key={l.id} data-live-head={l.id} data-radius={r} style={{ ...abs, zIndex: appearance(l.id).showName ? 8 : 7, opacity: appearance(l.id).opacity, visibility: "hidden" }}>
+              <span aria-hidden style={{ position: "absolute", height: 1, background: c.colour, transformOrigin: "left", pointerEvents: "none" }} />
+              <Button type="button" size="iconXs" variant="ghost" aria-label={c.label} aria-pressed={focus === l.id}
+                data-live-control={l.id} data-uptime={l.pts.at(-1)!.u}
+                onFocus={e => inspectControl(e.currentTarget, l.id, l.pts.at(-1)!.u)} onBlur={() => setKeyboard(null)}
+                onClick={() => setFocus(f => f === l.id ? null : l.id)}
+                style={{ position: "absolute", left: -r, top: -r, width: r * 2, height: r * 2, borderRadius: "50%", fontSize: r, background: "#0d0620", border: `2px solid ${c.colour}` }}>{c.emoji}</Button>
             </span>
-            <span data-live-start={l.id} style={{ ...abs, zIndex: focus === l.id ? 4 : 3, opacity: focus && focus !== l.id ? 0.75 : 1, pointerEvents: "none" }}>
-              {(() => {
-                const pic=previews.get(c.label.toUpperCase().trim());
-                if(!pic || privateView && !/^[A-Z0-9_-]+$/i.test(c.label))return null;
-                return <img alt="" title={c.label+" · Latest preview"} loading="lazy" data-live-art="" src={pictureUrl(base,pic)}
-                  onError={e=>{e.currentTarget.hidden=true}} onLoad={e=>{e.currentTarget.hidden=false}}
-                  style={{position:"absolute",pointerEvents:"auto",bottom:23,left:-22,width:44,height:30,borderRadius:6,border:"1px solid "+c.colour,background:"#0b1426",objectFit:"contain",transition:"transform 180ms ease-out",transformOrigin:"center bottom"}}
-                  onPointerEnter={e=>{e.currentTarget.style.transform="scale(1.85)"}}
-                  onPointerLeave={e=>{e.currentTarget.style.transform=""}}/>;
-              })()}
-              <span data-live-name="" style={{ position: "absolute", left: 0, bottom: 4, transform: "translateX(-50%)", whiteSpace: "nowrap", fontSize: focus === l.id ? 12 : 10.5, fontWeight: 800, color: c.colour, textShadow: "0 0 4px #000, 0 0 4px #000" }}>
-                {c.label} <span data-live-count="" style={{ color: INK }} /> <span data-live-model="" style={{ color: MUTED }}>{modelCode(c.model, c.effort)}</span>
-              </span>
-            </span>
-            </React.Fragment>
           );
         })}
+        {hl && hover?.point && appearance(hl.id).showName ? (
+          <span ref={popup} data-live-name="" role="tooltip" className="truncate text-large" style={{ position: "absolute", zIndex: 10, pointerEvents: "none",
+            width: "max-content", height: 24, padding: "0 7px", lineHeight: "22px",
+            borderRadius: 6, background: "#0d0620", border: `1px solid ${tail(hl).colour}`, color: tail(hl).colour, fontWeight: 800 }}>
+            {tail(hl).label}
+          </span>
+        ) : null}
         {fly ? (
           <span data-live-note={fly.h.key} style={{ ...abs, zIndex: 6, pointerEvents: "none" }}>
             <span style={{ position: "absolute", transform: "translate(-50%, -50%)", maxWidth: 190, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", padding: "2px 7px", borderRadius: 7, background: "#fff7d6", color: "#2a1c00", fontSize: 11, fontWeight: 700, boxShadow: `0 0 12px ${byId.get(fly.h.from)?.colour ?? "#fff"}` }}>
@@ -486,12 +475,10 @@ export function LiveChart({ chats, now: readNow, week = [], height = 340, compac
         </div>
       )}
       {menu}
-      {compact
-        ? side && card ? createPortal(<div data-live-card="" style={{ position: "fixed", zIndex: 90, left: Math.min(side.right + 8, window.innerWidth - 308), top: Math.max(8, Math.min(box.current!.getBoundingClientRect().top, window.innerHeight - 190)), width: 300, padding: "9px 11px", borderRadius: 10, background: "rgba(13,6,32,.97)", border: `1px solid ${tail(hl!).colour}`, pointerEvents: "none" }}>{card}</div>, document.body) : null
-        : <div data-live-card="" style={{ height: 150, padding: "8px 2px", overflow: "hidden", borderTop: `1px solid ${GRID}` }}>{card ?? <span style={{ color: MUTED, fontSize: 12 }}>Point at a line for what it was doing. Press a line to fill the chart with it (the others keep going); press it again for all. Drag to move, Ctrl + wheel to zoom.</span>}</div>}
+      {!compact && <div data-live-card="" style={{ height: 150, padding: "8px 2px", overflow: "hidden", borderTop: `1px solid ${GRID}` }}>{card ?? <span style={{ color: MUTED, fontSize: 12 }}>Point at a line for what it was doing. Press a line to fill the chart with it (the others keep going); press it again for all. Drag to move, Ctrl + wheel to zoom.</span>}</div>}
       {told && byId.get(told.chat) ? <TurnTold chat={byId.get(told.chat)!} turn={told.turn} who={(id) => byId.get(id)} onTurn={(n) => setTold(n === null ? null : { chat: told.chat, turn: n })} /> : null}
       {focused && compact ? <FocusTrail chat={byId.get(focused.chats[focused.chats.length - 1]!)!} /> : null}
-      {focused && !compact ? <WhatItDid steps={byId.get(focused.chats[focused.chats.length - 1]!)!.steps} onPoint={(t) => { const p = t === null ? null : focused.pts.find((q) => q.at === t); setHover(p ? { line: focused.id, u: p.u } : null); }} /> : null}
+      {focused && !compact ? <WhatItDid steps={byId.get(focused.chats[focused.chats.length - 1]!)!.steps} onPoint={(t) => { const p = t === null ? null : focused.pts.find((q) => q.at === t); setPointer(p ? { line: focused.id, u: p.u } : null); }} /> : null}
     </div>
   );
 }
@@ -503,7 +490,7 @@ function FocusTrail({ chat }: { chat: ChartChat }) {
   if (!steps.length) return null;
   return (
     <div data-live-focus-trail={chat.id} style={{ marginTop: 4, padding: "5px 8px", borderRadius: 9, border: `1px solid ${chat.colour}`, background: "rgba(8,4,16,.6)" }}>
-      <div style={{ fontSize: 11.5, color: MUTED, marginBottom: 2 }}><b style={{ color: chat.colour }}>{chat.emoji} {chat.label}</b>, its newest turn: point at a step for what it is, press it for each one</div>
+      <div style={{ fontSize: 11.5, color: MUTED, marginBottom: 2 }}><b className="inline-block max-w-full truncate align-bottom" style={{ color: chat.colour }}>{chat.emoji} {chat.label}</b>, its newest turn: point at a step for what it is, press it for each one</div>
       <StepTrail steps={steps} />
     </div>
   );
@@ -524,7 +511,7 @@ function TurnTold({ chat, turn, who, onTurn }: { chat: ChartChat; turn: number; 
     <div data-live-told={`${chat.id}:${turn}`} style={{ marginTop: 6, padding: "7px 9px", borderRadius: 10, border: `1px solid ${chat.colour}`, background: "rgba(8,4,16,.6)", fontSize: 12, lineHeight: 1.45, color: INK }}>
       <div style={{ display: "flex", gap: 5, alignItems: "flex-start" }}>
         <div style={{ flex: "1 1 0", minWidth: 0, overflowWrap: "anywhere" }}>
-          <b style={{ color: chat.colour }}>{chat.emoji} {chat.label}</b> turn {k + 1} of {chat.turns.length}, {new Date(t.at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }).replace(":", " ")}
+          <b className="inline-block max-w-full truncate align-bottom" style={{ color: chat.colour }}>{chat.emoji} {chat.label}</b> turn {k + 1} of {chat.turns.length}, {new Date(t.at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }).replace(":", " ")}
           <div data-live-told-why=""><b style={{ color: isWake(t) ? CAUSE[causeOf(t, who)].ink : INK }}>{isWake(t) ? "Woke: " : "Began: "}{whyOf(t, who)}</b></div>
           <div data-live-told-cost="" style={{ color: MUTED }}>{costWords(chat, t)}{t.idle ? <span style={{ color: "#ff8a8a" }}> · not needed: it {IDLE_WORDS}</span> : null}</div>
         </div>
@@ -549,7 +536,7 @@ function Card({ line, u, mark, chat, ink, who }: { line: LiveLine; u: number; ma
   const near = p && s ? thought.reduce<(typeof thought)[number] | null>((a, b) => (!a || Math.abs(b.at - s.at) < Math.abs(a.at - s.at) ? b : a), null) : null;
   return (
     <div data-live-card-of={chat.id} style={{ fontSize: 12, lineHeight: 1.45, color: INK }}>
-      <div><b style={{ color: chat.colour }}>{chat.emoji} {chat.label}</b> <b data-live-card-model="">{modelName(chat.model)}{chat.effort ? ` ${chat.effort}` : ""}</b> <span style={{ color: MUTED }}>{[tok(at(line, u).cum), rate ? `${tok(rate)} a minute` : "", weekWords(chat.weekPct)].filter(Boolean).join(" · ")}</span></div>
+      <div><b className="inline-block max-w-full truncate align-bottom" style={{ color: chat.colour }}>{chat.emoji} {chat.label}</b> <b data-live-card-model="">{modelName(chat.model)}{chat.effort ? ` ${chat.effort}` : ""}</b> <span style={{ color: MUTED }}>{[tok(at(line, u).cum), rate ? `${tok(rate)} a minute` : "", weekWords(chat.weekPct)].filter(Boolean).join(" · ")}</span></div>
       <div data-live-card-turns={facts.turns}><b>{facts.turns} turn{facts.turns === 1 ? "" : "s"}</b> · <b>{tok(facts.avg)}</b> a turn on average</div>
       {s ? <div data-live-card-turn={turn?.by ?? "wake"} style={{ color: turn?.by === "J" ? "#fff" : AMBER }}>Turn {facts.nth(s.turn)}: {turn?.by === "J" ? "your message" : turn ? `${isWake(turn) ? "woke, " : ""}${whyOf(turn, who)}` : "a wake"}</div> : null}
       {s && turn ? <div data-live-card-cost="" style={{ color: MUTED }}>{costWords(chat, turn)}{turn.idle ? <span style={{ color: "#ff8a8a" }}> · {IDLE_WORDS}</span> : null}</div> : null}
