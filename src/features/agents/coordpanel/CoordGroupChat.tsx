@@ -14,6 +14,10 @@ import { QuestionInChat } from "./QuestionInChat";
 import { questionCards, LaneStrip, badge } from "../cpages/Conversation";
 import { useLive } from "../feed";
 import { useTokenStore } from "../graph/useTokens";
+import { useUsageFeed } from "./UsageStrip";
+import { UnifiedGroupDeck } from "./UnifiedGroupDeck";
+import type { UnifiedPaneInput } from "./swarmStackModel";
+import type { TokenCostInput } from "./tokenCostModel";
 import { Button } from "@/core/ui";
 import { VoicePromptButton } from "../park/VoicePromptButton";
 import { CHAT_FONTS, FONT_ORDER, NOTE_PALETTES, useChatText, loadChatText, setChatText, type ChatFont } from "../panel/textPrefs";
@@ -71,14 +75,13 @@ export function formatStatusLine(text: string) {
   const line = text
     .replace(/"[A-Za-z]:[\\/][^"\n]*"/g, " ")
     .replace(/(?:[A-Za-z]:[\\/]|\b(?:src|helper|tests|handovers|agents|docs|public|scripts)[\\/]|\/(?:Users|home|tmp)\/)[^\s,;]*/g, " ")
-    .replace(/\b(?:commit\s+)?[0-9a-f]{7,40}\b/gi, " ")
-    .replace(/\b(?:neon:|lane\s+)?(?!UI\b|API\b|UX\b|CSS\b|HTML\b)[A-Z][A-Z0-9_-]{2,}\b/g, " ")
-    .replace(/[#＋+-]?\b\d+(?:[.,]\d+)*%?(?:\s+(?:files?|lines?|images?|icons?|models?))?/gi, " ")
+    .replace(/\b(?:commit\s+)?[0-9a-f]{10,40}\b/gi, " ")
+    .replace(/\b(?:neon:|lane\s+)?(?!UI\b|API\b|UX\b|CSS\b|HTML\b|ADS\b|FPS\b|GLB\b|MCP\b|C\d{2,3}\b)[A-Z][A-Z0-9_-]{3,}\b/g, " ")
     .replace(/[\x60*]|[([]\s*[\])]/g, "")
     .replace(/\s+/g, " ").replace(/^[\s:·|,;–—-]+|[\s:·|,;–—-]+$/g, "")
     .replace(/\s+(?:in|at|from|to|on|with)?\s*([.!?]|$)/gi, "$1")
     .split(/(?<=[.!?])\s+|[;|]\s+/)[0]?.trim() || "Status updated";
-  return line.length > 120 ? line.slice(0, 117).replace(/\s+\S*$/, "") + "…" : line;
+  return line.length > 140 ? line.slice(0, 137).replace(/\s+\S*$/, "") + "…" : line;
 }
 
 export function StatusLineBadges({ stats = {}, text = "" }: { stats?: GroupMessage["stats"]; text?: string }) {
@@ -510,8 +513,11 @@ export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef, fill
   const [status, setStatus] = React.useState("");
   const [pinned, setPinned] = React.useState(true);
   const [showGrid, setShowGrid] = React.useState(false);
+  const [stackedView, setStackedView] = React.useState(true);
   const [zoomImg, setZoomImg] = React.useState<{ src: string; title: string; subtitle: string } | null>(null);
   const feedRef = React.useRef<HTMLDivElement>(null);
+  const lanesFeed = useLive((s) => s.lanes.feed);
+  const { index: usageById } = useUsageFeed();
   useHighlightListener();
   React.useEffect(() => setColors(loadBubbleColors(ls())), []);
   const pickColor = (k: ModelKey, c: string | null) => setColors((map) => saveBubbleColor(ls(), map, k, c));
@@ -615,6 +621,70 @@ export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef, fill
     return out;
   }, [shown, byId, colors]);
 
+  const unifiedPanes = React.useMemo<UnifiedPaneInput[]>(() => {
+    const out: UnifiedPaneInput[] = [];
+    const seen = new Set<string>();
+    for (const grp of lanesFeed?.coordinators ?? []) {
+      for (const ch of grp.chats ?? []) {
+        if (!ch?.id || ch.archived || ch.hidden) continue;
+        seen.add(ch.id);
+        const u = usageById.get(ch.id);
+        out.push({
+          id: ch.id,
+          code: ch.code,
+          name: ch.name,
+          area: ch.area,
+          role: ch.note,
+          coordinator: grp.name || grp.id,
+          runBy: grp.id,
+          model: u?.model || ch.model,
+          effort: u?.effort || ch.effort,
+          state: ch.state,
+          status: ch.last || ch.note,
+          live: u?.live,
+          tokens: u?.total ?? u?.tokens ?? undefined,
+          contextPct: ch.contextPct ?? u?.contextPct ?? null,
+          lastSeen: ch.lastSeen,
+        });
+      }
+    }
+    for (const [id, u] of usageById) {
+      if (seen.has(id)) continue;
+      const isActive = u.live === true || (typeof u.live === "object" && !!u.live?.busy) || /^(active|work|working|running|busy)$/i.test(String(u.state || u.status || ""));
+      if (!isActive) continue;
+      out.push({
+        id,
+        code: id,
+        name: u.model || id,
+        model: u.model,
+        effort: u.effort,
+        state: u.state || "running",
+        status: u.status || "Active session",
+        live: u.live,
+        tokens: u.total ?? u.tokens ?? undefined,
+        contextPct: u.contextPct ?? null,
+      });
+    }
+    return out;
+  }, [lanesFeed, usageById]);
+
+  const usageSessions = React.useMemo<TokenCostInput[]>(
+    () => [...usageById.values()].map((u) => ({
+      id: u.id,
+      model: u.model,
+      effort: u.effort,
+      tokens: u.tokens,
+      total: u.total,
+      input: u.input,
+      cacheRead: u.cached,
+      out: u.out,
+      live: u.live,
+      state: u.state,
+      status: u.status,
+    })),
+    [usageById],
+  );
+
   const bubble = (m: GroupMessage, depth: number, t?: Thread<GroupMessage>) => <Bubble key={m.id} m={m} byId={byId} colors={colors} notes={notes} messages={messages} depth={depth}
     onReply={setReplyTo} onReact={(x) => void post({ action: "react", messageId: x.id, emoji: "✅", by: "j" })} onOpenRef={onOpenRef} onZoom={setZoomImg}
     thread={t} threadOpen={t ? !!openThreads[t.root.id] : false} onThread={t ? () => setOpenThreads((o) => ({ ...o, [t.root.id]: !o[t.root.id] })) : undefined} />;
@@ -648,6 +718,16 @@ export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef, fill
           </div>
         )}
         {header.toggle("options", modelFilter === "all" ? "Options" : MODEL_INFO[modelFilter].name)}
+        <button
+          type="button"
+          data-gc-stack-toggle=""
+          aria-pressed={stackedView}
+          onClick={() => { setShowGrid(false); setStackedView((v) => !v); }}
+          title="Switch between stacked Swarms/Waves/Turns + Token Cost view and classic flat bubbles"
+          style={{ padding: "2px 7px", borderRadius: 6, fontSize: 10, fontWeight: 800, cursor: "pointer", whiteSpace: "nowrap", border: `1px solid ${stackedView && !showGrid ? "#34e3a2" : "rgba(255,255,255,.16)"}`, background: stackedView && !showGrid ? "rgba(52,227,162,.2)" : "rgba(255,255,255,.05)", color: stackedView && !showGrid ? "#86efac" : "#cbd5e1" }}
+        >
+          {stackedView ? "🧩 Stacked" : "💬 Classic"}
+        </button>
         {header.toggle("live", "Live")}
       </div>
       {header.options && <div className="flex min-h-0 shrink-0 flex-col gap-1" style={header.compact ? { maxHeight: "30%", overflowY: "auto" } : undefined}>
@@ -702,6 +782,16 @@ export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef, fill
             </div>
           ))}
         </div>
+      ) : stackedView ? (
+        <UnifiedGroupDeck
+          messages={shown}
+          panes={unifiedPanes}
+          profiles={coords}
+          usageSessions={usageSessions}
+          colors={colors}
+          onReply={(m) => setReplyTo(m as GroupMessage)}
+          onOpenRef={onOpenRef}
+        />
       ) : (
       /* iPhone-style feed: fills the box and scrolls all the way to the last question */
       <div style={{ position: "relative", flex: fill ? "1 1 0%" : "0 1 auto", minHeight: 0, display: "flex", flexDirection: "column" }}>

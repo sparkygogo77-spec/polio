@@ -1,0 +1,725 @@
+"use client";
+/**
+ * Decked-Out Unified C-Panel Group Chat Deck (C123).
+ *
+ * Embeds messages, live/warm chat panes, all active coordinators, tasks, sub-documents,
+ * code diffs, status indicator boxes, and real per-(model × effort) token & relative $ costs
+ * into ONE collapsible, stacked view.
+ *
+ * - Swarms, waves, threads, and coordinator turns automatically stack & collapse together
+ *   with combined status boxes, token/cost rollups, diff counts, and model×effort pills.
+ * - Expanding a stack (or clicking "Expand all") reveals every individual pane/message
+ *   with inline Code diffs, sub-Documents, Task checklists, and per-item token/cost tags.
+ */
+import * as React from "react";
+import {
+  EFFORT_INFO,
+  MODEL_INFO,
+  bubbleColorFor,
+  diffLines,
+  modelKeyOf,
+  type ChatMessage,
+  type ChatProfile,
+  type ColorMap,
+  type Effort,
+  type ModelKey,
+} from "./groupChatModel";
+import {
+  fmtCompactTokens,
+  fmtRelWeight,
+  fmtUsd,
+  summarizeTokenCosts,
+  type TokenCostInput,
+} from "./tokenCostModel";
+import {
+  buildUnifiedStacks,
+  type ItemStatus,
+  type StackKind,
+  type UnifiedItem,
+  type UnifiedPaneInput,
+  type UnifiedStack,
+} from "./swarmStackModel";
+import { openDoc } from "./files/DocOver";
+
+const MONO = "ui-monospace, Menlo, Consolas, monospace";
+
+const STATUS_STYLE: Record<ItemStatus, { label: string; dot: string; bg: string; border: string }> = {
+  running: { label: "Running", dot: "#34e3a2", bg: "rgba(52,227,162,.14)", border: "rgba(52,227,162,.45)" },
+  live: { label: "Live", dot: "#60a5fa", bg: "rgba(96,165,250,.14)", border: "rgba(96,165,250,.4)" },
+  review: { label: "Review", dot: "#fbbf24", bg: "rgba(251,191,36,.14)", border: "rgba(251,191,36,.45)" },
+  blocked: { label: "Blocked", dot: "#ff6b6b", bg: "rgba(255,107,107,.16)", border: "rgba(255,107,107,.5)" },
+  warm: { label: "Warm", dot: "#c084fc", bg: "rgba(192,132,252,.14)", border: "rgba(192,132,252,.4)" },
+  idle: { label: "Idle", dot: "#94a3b8", bg: "rgba(148,163,184,.12)", border: "rgba(148,163,184,.3)" },
+};
+
+const STACK_ICON: Record<StackKind, string> = {
+  swarm: "🐝",
+  wave: "🌊",
+  turn: "⚡",
+  thread: "💬",
+  single: "•",
+};
+
+function StatusBox({ status, count }: { status: ItemStatus; count?: number }) {
+  const s = STATUS_STYLE[status];
+  return (
+    <span
+      data-status-box={status}
+      style={{
+        display: "inline-flex",
+        alignItems: "center",
+        gap: 4,
+        padding: "1px 6px",
+        borderRadius: 999,
+        fontSize: 10,
+        fontWeight: 800,
+        color: s.dot,
+        background: s.bg,
+        border: `1px solid ${s.border}`,
+        whiteSpace: "nowrap",
+      }}
+    >
+      <span aria-hidden style={{ fontSize: 8 }}>●</span>
+      {count != null ? `${count} ${s.label}` : s.label}
+    </span>
+  );
+}
+
+function EffortPill({ effort }: { effort: Effort }) {
+  const e = EFFORT_INFO[effort];
+  return (
+    <span
+      data-effort-pill={effort}
+      title={e.words}
+      style={{
+        display: "inline-flex",
+        alignItems: "center",
+        gap: 2,
+        padding: "0 5px",
+        borderRadius: 999,
+        fontSize: 9.5,
+        fontWeight: 800,
+        textTransform: "uppercase",
+        color: e.color,
+        border: `1px solid ${e.color}66`,
+        background: "#090f1d",
+        whiteSpace: "nowrap",
+      }}
+    >
+      {"▮".repeat(e.bars)} {e.label}
+    </span>
+  );
+}
+
+function TokenCostStrip({
+  sessions,
+  colors,
+  selectedModel,
+  onSelectModel,
+}: {
+  sessions: readonly TokenCostInput[];
+  colors: ColorMap;
+  selectedModel: ModelKey | "all";
+  onSelectModel: (k: ModelKey | "all") => void;
+}) {
+  const [showTable, setShowTable] = React.useState(false);
+  const ledger = React.useMemo(() => summarizeTokenCosts(sessions), [sessions]);
+
+  if (!ledger.buckets.length) return null;
+
+  return (
+    <div
+      data-token-cost-ledger=""
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        gap: 5,
+        padding: "6px 8px",
+        borderRadius: 10,
+        background: "rgba(15,23,42,.88)",
+        border: "1px solid rgba(96,165,250,.28)",
+        fontSize: 10.5,
+      }}
+    >
+      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
+        <b style={{ color: "#e2e8f0" }}>🪙 Tokens & Relative Cost</b>
+        <span className="tabular-nums" style={{ color: "#93c5fd", fontWeight: 800 }}>
+          {fmtCompactTokens(ledger.totalTokens)} tok
+        </span>
+        <span className="tabular-nums" style={{ color: "#34e3a2", fontWeight: 800 }}>
+          {fmtUsd(ledger.totalUsd)} est
+        </span>
+        <span style={{ color: "#94a3b8", fontSize: 10 }}>
+          ({ledger.activeRuns} live / {ledger.totalRuns} runs · baseline 1× = Neon High)
+        </span>
+        <button
+          type="button"
+          data-cost-table-toggle=""
+          aria-expanded={showTable}
+          onClick={() => setShowTable((v) => !v)}
+          style={{
+            marginLeft: "auto",
+            padding: "1px 7px",
+            borderRadius: 6,
+            border: "1px solid rgba(148,163,184,.32)",
+            background: showTable ? "rgba(96,165,250,.2)" : "transparent",
+            color: "#cbd5e1",
+            fontSize: 10,
+            fontWeight: 700,
+            cursor: "pointer",
+          }}
+        >
+          {showTable ? "Hide cost table ▴" : "Model × Effort costs ▾"}
+        </button>
+      </div>
+
+      {/* Compact per-(model × effort) token + relative cost pills */}
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+        {ledger.buckets.slice(0, 10).map((b) => {
+          const col = bubbleColorFor(b.modelKey, colors);
+          const on = selectedModel === b.modelKey;
+          return (
+            <button
+              key={b.key}
+              type="button"
+              data-cost-bucket={b.key}
+              aria-pressed={on}
+              onClick={() => onSelectModel(on ? "all" : b.modelKey)}
+              title={`${b.modelName} (${b.effort}): ${b.tokens.toLocaleString()} tok · ${fmtUsd(b.usd)} (${b.measuredRuns}/${b.runs} measured) · ${fmtRelWeight(b.relativeWeight)} vs Neon High`}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 4,
+                padding: "2px 7px",
+                borderRadius: 999,
+                border: `1px solid ${col}${on ? "" : "66"}`,
+                background: on ? col + "2c" : col + "12",
+                color: "#eef2ff",
+                fontSize: 10,
+                fontWeight: 700,
+                cursor: "pointer",
+              }}
+            >
+              <span style={{ color: col }}>{b.icon} {b.modelName}</span>
+              <span style={{ opacity: 0.75, textTransform: "uppercase", fontSize: 9 }}>{b.effort}</span>
+              <span className="tabular-nums" style={{ color: "#bae6fd" }}>{fmtCompactTokens(b.tokens)}</span>
+              <span className="tabular-nums" style={{ color: "#86efac" }}>{fmtUsd(b.usd)}</span>
+              <span className="tabular-nums" style={{ color: "#fcd34d", fontSize: 9.5 }}>{fmtRelWeight(b.relativeWeight)}</span>
+              {b.active > 0 ? <span style={{ color: "#34e3a2" }}>●{b.active}</span> : null}
+            </button>
+          );
+        })}
+      </div>
+
+      {showTable && (
+        <div style={{ overflowX: "auto", marginTop: 2 }}>
+          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 10, fontFamily: MONO }}>
+            <thead>
+              <tr style={{ color: "#94a3b8", borderBottom: "1px solid rgba(148,163,184,.25)", textAlign: "left" }}>
+                <th style={{ padding: "3px 4px" }}>Model · Effort</th>
+                <th style={{ padding: "3px 4px", textAlign: "right" }}>Runs</th>
+                <th style={{ padding: "3px 4px", textAlign: "right" }}>Tokens</th>
+                <th style={{ padding: "3px 4px", textAlign: "right" }}>Est. $</th>
+                <th style={{ padding: "3px 4px", textAlign: "right" }}>$/Run</th>
+                <th style={{ padding: "3px 4px", textAlign: "right" }}>Rel ×</th>
+                <th style={{ padding: "3px 4px", textAlign: "right" }}>Spend %</th>
+              </tr>
+            </thead>
+            <tbody>
+              {ledger.buckets.map((b) => (
+                <tr key={b.key} style={{ borderBottom: "1px solid rgba(148,163,184,.12)" }}>
+                  <td style={{ padding: "3px 4px", color: bubbleColorFor(b.modelKey, colors), fontWeight: 700 }}>
+                    {b.icon} {b.modelName} · {b.effort}
+                  </td>
+                  <td style={{ padding: "3px 4px", textAlign: "right" }}>
+                    {b.runs}{b.active ? ` (${b.active}●)` : ""}
+                  </td>
+                  <td style={{ padding: "3px 4px", textAlign: "right", color: "#bae6fd" }}>{fmtCompactTokens(b.tokens)}</td>
+                  <td style={{ padding: "3px 4px", textAlign: "right", color: "#86efac" }}>{fmtUsd(b.usd)}</td>
+                  <td style={{ padding: "3px 4px", textAlign: "right", color: "#cbd5e1" }}>{fmtUsd(b.usdPerRun)}</td>
+                  <td style={{ padding: "3px 4px", textAlign: "right", color: "#fcd34d" }}>{fmtRelWeight(b.relativeWeight)}</td>
+                  <td style={{ padding: "3px 4px", textAlign: "right", color: "#94a3b8" }}>{b.shareCostPct}%</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {ledger.heliumVsOpusHighRatio > 0 && (
+            <div style={{ marginTop: 4, color: "#94a3b8", fontSize: 9.5 }}>
+              Relative scale: 1.0× = Neon High. Helium Low is ~{ledger.heliumVsOpusHighRatio}× cheaper per effort-weighted token than Opus High.
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function UnifiedItemCard({
+  item,
+  colors,
+  onReply,
+  onOpenRef,
+}: {
+  item: UnifiedItem;
+  colors: ColorMap;
+  onReply?: (m: ChatMessage) => void;
+  onOpenRef?: (ref: { kind: string; id: string; label: string }) => void;
+}) {
+  const [subTab, setSubTab] = React.useState<"code" | "doc" | "tasks" | null>(null);
+  const col = bubbleColorFor(item.modelKey, colors);
+  const time = item.atMs ? new Date(item.atMs).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "";
+
+  return (
+    <article
+      data-unified-item={item.id}
+      data-item-source={item.source}
+      style={{
+        padding: "7px 9px",
+        borderRadius: 10,
+        background: col + "12",
+        border: `1px solid ${col}4a`,
+        borderLeft: `3px solid ${col}`,
+        display: "flex",
+        flexDirection: "column",
+        gap: 4,
+      }}
+    >
+      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 5, fontSize: 10.5 }}>
+        <b style={{ color: col }}>
+          {MODEL_INFO[item.modelKey].icon} {item.speaker}
+        </b>
+        {item.coordinator && item.coordinator !== "Group" && (
+          <span style={{ padding: "0 5px", borderRadius: 5, background: "rgba(255,255,255,.08)", color: "#cbd5e1", fontSize: 9.5, fontWeight: 700 }}>
+            {item.coordinator}
+          </span>
+        )}
+        <StatusBox status={item.status} />
+        <EffortPill effort={item.effort} />
+        {item.tokens > 0 && (
+          <span className="tabular-nums" style={{ color: "#bae6fd", fontSize: 10, fontWeight: 700 }}>
+            {fmtCompactTokens(item.tokens)} tok
+          </span>
+        )}
+        {item.costUsd > 0 && (
+          <span
+            className="tabular-nums"
+            title={`${item.costMeasured ? "Measured" : "Estimated"} cost · ${fmtRelWeight(item.relativeWeight)} vs Neon High`}
+            style={{ color: "#86efac", fontSize: 10, fontWeight: 700 }}
+          >
+            {item.costMeasured ? "" : "~"}{fmtUsd(item.costUsd)} ({fmtRelWeight(item.relativeWeight)})
+          </span>
+        )}
+        {item.contextPct != null && (
+          <span className="tabular-nums" style={{ color: "#cbd5e1", fontSize: 9.5 }}>{item.contextPct}% ctx</span>
+        )}
+        {time && <span style={{ marginLeft: "auto", color: "#94a3b8", fontSize: 9.5 }}>{time}</span>}
+      </div>
+
+      <div style={{ fontSize: 11.5, color: "#eef2ff", lineHeight: 1.4, overflowWrap: "anywhere" }}>
+        {item.summary}
+      </div>
+
+      {/* Inline metadata / sub-doc / diff / task toggles */}
+      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 5, fontSize: 10 }}>
+        {(item.added > 0 || item.removed > 0 || item.files > 0) && (
+          <span className="tabular-nums" style={{ color: "#94a3b8" }}>
+            {item.added > 0 && <b style={{ color: "#4ee08a" }}>+{item.added} </b>}
+            {item.removed > 0 && <b style={{ color: "#ff6b6b" }}>−{item.removed} </b>}
+            {item.files > 0 && <span>· {item.files}f</span>}
+          </span>
+        )}
+        {item.code.length > 0 && (
+          <button
+            type="button"
+            onClick={() => setSubTab(subTab === "code" ? null : "code")}
+            style={{ padding: "1px 6px", borderRadius: 6, border: `1px solid ${subTab === "code" ? col : "rgba(255,255,255,.16)"}`, background: subTab === "code" ? col + "22" : "transparent", color: "#cbd5e1", cursor: "pointer", fontSize: 10 }}
+          >
+            ⟨/⟩ Code · {item.code.length}
+          </button>
+        )}
+        {item.docs.length > 0 && (
+          <button
+            type="button"
+            onClick={() => setSubTab(subTab === "doc" ? null : "doc")}
+            style={{ padding: "1px 6px", borderRadius: 6, border: `1px solid ${subTab === "doc" ? col : "rgba(255,255,255,.16)"}`, background: subTab === "doc" ? col + "22" : "transparent", color: "#cbd5e1", cursor: "pointer", fontSize: 10 }}
+          >
+            📄 Docs · {item.docs.length}
+          </button>
+        )}
+        {item.tasks.length > 0 && (
+          <button
+            type="button"
+            onClick={() => setSubTab(subTab === "tasks" ? null : "tasks")}
+            style={{ padding: "1px 6px", borderRadius: 6, border: `1px solid ${subTab === "tasks" ? col : "rgba(255,255,255,.16)"}`, background: subTab === "tasks" ? col + "22" : "transparent", color: "#cbd5e1", cursor: "pointer", fontSize: 10 }}
+          >
+            ☑ Tasks · {item.tasks.filter((t) => t.state === "completed").length}/{item.tasks.length}
+          </button>
+        )}
+        {item.refs.map((r, i) => (
+          <button
+            key={i}
+            type="button"
+            onClick={() => onOpenRef?.(r)}
+            style={{ padding: "1px 6px", borderRadius: 6, border: "1px solid rgba(142,197,255,.35)", background: "rgba(0,0,0,.3)", color: "#8ec5ff", cursor: "pointer", fontSize: 10 }}
+          >
+            {r.kind}: {r.label}
+          </button>
+        ))}
+        {item.originalMessage && onReply && (
+          <button
+            type="button"
+            onClick={() => onReply(item.originalMessage!)}
+            style={{ marginLeft: "auto", background: "none", border: 0, color: "#94a3b8", cursor: "pointer", fontSize: 10 }}
+          >
+            ↩ Reply
+          </button>
+        )}
+      </div>
+
+      {subTab === "code" && (
+        <div style={{ display: "grid", gap: 4, marginTop: 2 }}>
+          {item.code.map((c) => (
+            <div key={c.file} style={{ padding: "4px 6px", borderRadius: 6, background: "rgba(0,0,0,.38)", fontFamily: MONO, fontSize: 10 }}>
+              <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                <span style={{ color: "#e2e8f0", overflowWrap: "anywhere" }}>{c.file}</span>
+                {c.added ? <span style={{ color: "#4ee08a" }}>+{c.added}</span> : null}
+                {c.removed ? <span style={{ color: "#ff6b6b" }}>−{c.removed}</span> : null}
+                <button
+                  type="button"
+                  onClick={() => {
+                    const i = c.file.lastIndexOf("/");
+                    openDoc(i < 0 ? { file: c.file, folder: "" } : { file: c.file.slice(i + 1), folder: c.file.slice(0, i) }, c.diff ?? "");
+                  }}
+                  style={{ marginLeft: "auto", background: "none", border: 0, color: "#7dd3fc", cursor: "pointer", fontSize: 10 }}
+                >
+                  Open
+                </button>
+              </div>
+              {c.diff && (
+                <pre style={{ margin: "4px 0 0", maxHeight: 140, overflow: "auto", fontSize: 9.5 }}>
+                  {diffLines(c.diff).map((l, idx) => (
+                    <div key={idx} style={{ color: l.kind === "add" ? "#4ee08a" : l.kind === "del" ? "#ff6b6b" : "#cbd5e1" }}>
+                      {l.line || " "}
+                    </div>
+                  ))}
+                </pre>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {subTab === "doc" && (
+        <div style={{ display: "grid", gap: 3, marginTop: 2 }}>
+          {item.docs.map((d) => (
+            <div key={d.folder + "/" + d.file} style={{ display: "flex", alignItems: "center", gap: 6, padding: "4px 6px", borderRadius: 6, background: "rgba(0,0,0,.35)", fontSize: 10.5 }}>
+              <span>📄 {d.title || d.file}</span>
+              <span style={{ color: "#64748b", fontFamily: MONO, fontSize: 9.5 }}>{d.folder}</span>
+              <button
+                type="button"
+                onClick={() => openDoc({ file: d.file, folder: d.folder }, d.text ?? "")}
+                style={{ marginLeft: "auto", background: "none", border: 0, color: "#7dd3fc", cursor: "pointer", fontWeight: 700, fontSize: 10 }}
+              >
+                Open / Edit
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {subTab === "tasks" && (
+        <ul style={{ margin: "2px 0 0", paddingLeft: 14, display: "grid", gap: 2, fontSize: 10.5 }}>
+          {item.tasks.map((t, i) => (
+            <li key={i} style={{ color: t.state === "completed" ? "#86efac" : t.state === "in_progress" ? "#7dd3fc" : "#94a3b8" }}>
+              {t.state === "completed" ? "✓ " : t.state === "in_progress" ? "● " : "○ "}
+              {t.title}
+            </li>
+          ))}
+        </ul>
+      )}
+    </article>
+  );
+}
+
+function StackCard({
+  stack,
+  expanded,
+  onToggle,
+  colors,
+  onReply,
+  onOpenRef,
+}: {
+  stack: UnifiedStack;
+  expanded: boolean;
+  onToggle: () => void;
+  colors: ColorMap;
+  onReply?: (m: ChatMessage) => void;
+  onOpenRef?: (ref: { kind: string; id: string; label: string }) => void;
+}) {
+  if (stack.items.length === 1 && stack.kind === "single") {
+    return <UnifiedItemCard item={stack.items[0]!} colors={colors} onReply={onReply} onOpenRef={onOpenRef} />;
+  }
+
+  const statuses: ItemStatus[] = ["running", "blocked", "review", "live", "warm", "idle"];
+
+  return (
+    <section
+      data-unified-stack={stack.id}
+      data-stack-kind={stack.kind}
+      data-stack-open={expanded ? "1" : "0"}
+      style={{
+        borderRadius: 12,
+        background: "rgba(13,20,38,.92)",
+        border: `1px solid ${stack.counts.running > 0 ? "rgba(52,227,162,.45)" : stack.counts.blocked > 0 ? "rgba(255,107,107,.5)" : "rgba(125,211,252,.3)"}`,
+        overflow: "hidden",
+      }}
+    >
+      <button
+        type="button"
+        aria-expanded={expanded}
+        onClick={onToggle}
+        style={{
+          width: "100%",
+          textAlign: "left",
+          background: "transparent",
+          border: 0,
+          padding: "8px 10px",
+          color: "#eef2ff",
+          cursor: "pointer",
+          display: "flex",
+          flexDirection: "column",
+          gap: 5,
+        }}
+      >
+        {/* Row 1: Stack title + coordinator + live status indicator boxes */}
+        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
+          <span style={{ fontWeight: 800, fontSize: 11.5 }}>
+            {expanded ? "▾" : "▸"} {STACK_ICON[stack.kind]} {stack.title}
+          </span>
+          <span style={{ padding: "0 6px", borderRadius: 6, background: "rgba(255,255,255,.08)", color: "#cbd5e1", fontSize: 10, fontWeight: 700 }}>
+            {stack.coordinator} · {stack.counts.total} items
+          </span>
+          {statuses.map((st) =>
+            stack.counts[st] > 0 ? <StatusBox key={st} status={st} count={stack.counts[st]} /> : null,
+          )}
+        </div>
+
+        {/* Row 2: Rolled-up tokens, relative $ cost, diff/doc/task summary, and model×effort breakdown */}
+        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6, fontSize: 10 }}>
+          {stack.tokens > 0 && (
+            <span className="tabular-nums" style={{ color: "#bae6fd", fontWeight: 800 }}>
+              {fmtCompactTokens(stack.tokens)} tok
+            </span>
+          )}
+          {stack.costUsd > 0 && (
+            <span className="tabular-nums" style={{ color: "#86efac", fontWeight: 800 }}>
+              {fmtUsd(stack.costUsd)} ({fmtRelWeight(stack.avgRelativeWeight)} avg)
+            </span>
+          )}
+          {(stack.added > 0 || stack.removed > 0 || stack.files > 0) && (
+            <span className="tabular-nums" style={{ color: "#cbd5e1" }}>
+              +{stack.added} −{stack.removed} · {stack.files}f
+            </span>
+          )}
+          {stack.docsCount > 0 && <span style={{ color: "#c4b5fd" }}>📄 {stack.docsCount} docs</span>}
+          {stack.tasksTotal > 0 && <span style={{ color: "#7dd3fc" }}>☑ {stack.tasksDone}/{stack.tasksTotal}</span>}
+          {stack.modelPills.map((p) => (
+            <span
+              key={p.key}
+              style={{
+                padding: "0 6px",
+                borderRadius: 999,
+                border: `1px solid ${bubbleColorFor(p.modelKey, colors)}55`,
+                background: bubbleColorFor(p.modelKey, colors) + "14",
+                color: bubbleColorFor(p.modelKey, colors),
+                fontWeight: 700,
+              }}
+            >
+              {p.icon} {p.modelName} {p.effort} ×{p.count}
+              {p.tokens > 0 ? ` · ${fmtCompactTokens(p.tokens)}` : ""}
+            </span>
+          ))}
+        </div>
+      </button>
+
+      {expanded && (
+        <div
+          data-stack-children={stack.id}
+          style={{
+            padding: "0 8px 8px",
+            display: "flex",
+            flexDirection: "column",
+            gap: 6,
+            borderTop: "1px solid rgba(255,255,255,.08)",
+            paddingTop: 7,
+          }}
+        >
+          {stack.items.map((item) => (
+            <UnifiedItemCard key={item.id} item={item} colors={colors} onReply={onReply} onOpenRef={onOpenRef} />
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+export function UnifiedGroupDeck({
+  messages,
+  panes,
+  profiles,
+  usageSessions,
+  colors,
+  onReply,
+  onOpenRef,
+}: {
+  messages: readonly ChatMessage[];
+  panes: readonly UnifiedPaneInput[];
+  profiles: readonly ChatProfile[];
+  usageSessions: readonly TokenCostInput[];
+  colors: ColorMap;
+  onReply?: (m: ChatMessage) => void;
+  onOpenRef?: (ref: { kind: string; id: string; label: string }) => void;
+}) {
+  const [modelFilter, setModelFilter] = React.useState<ModelKey | "all">("all");
+  const [coordFilter, setCoordFilter] = React.useState<string>("all");
+  const [search, setSearch] = React.useState("");
+  const [expandedMap, setExpandedMap] = React.useState<Record<string, boolean>>({});
+  const [allOpen, setAllOpen] = React.useState(false);
+
+  const stacks = React.useMemo(
+    () => buildUnifiedStacks(messages, panes, profiles),
+    [messages, panes, profiles],
+  );
+
+  const coordinators = React.useMemo(() => {
+    const set = new Set<string>();
+    for (const s of stacks) if (s.coordinator && s.coordinator !== "Group") set.add(s.coordinator);
+    return [...set].sort();
+  }, [stacks]);
+
+  const visibleStacks = React.useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return stacks.filter((st) => {
+      if (coordFilter !== "all" && st.coordinator !== coordFilter) return false;
+      if (modelFilter !== "all" && !st.items.some((it) => it.modelKey === modelFilter)) return false;
+      if (q && !`${st.title} ${st.coordinator} ${st.items.map((x) => x.summary + " " + x.speaker).join(" ")}`.toLowerCase().includes(q)) {
+        return false;
+      }
+      return true;
+    });
+  }, [stacks, coordFilter, modelFilter, search]);
+
+  const toggleAll = () => {
+    const next = !allOpen;
+    setAllOpen(next);
+    const map: Record<string, boolean> = {};
+    for (const s of stacks) map[s.id] = next;
+    setExpandedMap(map);
+  };
+
+  return (
+    <div data-unified-group-deck="" style={{ display: "flex", flexDirection: "column", gap: 8, minHeight: 0, flex: "1 1 auto" }}>
+      <TokenCostStrip
+        sessions={usageSessions}
+        colors={colors}
+        selectedModel={modelFilter}
+        onSelectModel={setModelFilter}
+      />
+
+      {/* Stack controls: Coordinator pills, Expand/Collapse All, Search */}
+      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 5, fontSize: 10.5 }}>
+        <button
+          type="button"
+          data-expand-all-stacks=""
+          onClick={toggleAll}
+          style={{
+            padding: "2px 8px",
+            borderRadius: 999,
+            border: "1px solid rgba(125,211,252,.45)",
+            background: allOpen ? "rgba(125,211,252,.22)" : "rgba(255,255,255,.06)",
+            color: "#bae6fd",
+            fontWeight: 800,
+            cursor: "pointer",
+          }}
+        >
+          {allOpen ? "Collapse all stacks ▴" : `Expand all (${visibleStacks.length}) ▾`}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setCoordFilter("all")}
+          style={{
+            padding: "2px 7px",
+            borderRadius: 999,
+            border: "1px solid rgba(255,255,255,.16)",
+            background: coordFilter === "all" ? "rgba(52,227,162,.2)" : "transparent",
+            color: coordFilter === "all" ? "#86efac" : "#cbd5e1",
+            fontWeight: 700,
+            cursor: "pointer",
+          }}
+        >
+          All Coords ({coordinators.length})
+        </button>
+        {coordinators.map((c) => (
+          <button
+            key={c}
+            type="button"
+            onClick={() => setCoordFilter(coordFilter === c ? "all" : c)}
+            style={{
+              padding: "2px 7px",
+              borderRadius: 999,
+              border: "1px solid rgba(255,255,255,.16)",
+              background: coordFilter === c ? "rgba(96,165,250,.24)" : "transparent",
+              color: coordFilter === c ? "#bae6fd" : "#94a3b8",
+              fontWeight: 700,
+              cursor: "pointer",
+            }}
+          >
+            {c}
+          </button>
+        ))}
+
+        <input
+          type="search"
+          aria-label="Filter unified stacks"
+          placeholder="Filter stacks, panes, docs…"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          onKeyDown={(e) => e.stopPropagation()}
+          style={{
+            marginLeft: "auto",
+            minWidth: 120,
+            maxWidth: 180,
+            padding: "3px 8px",
+            borderRadius: 999,
+            border: "1px solid rgba(255,255,255,.18)",
+            background: "rgba(0,0,0,.35)",
+            color: "#eef2ff",
+            fontSize: 10.5,
+          }}
+        />
+      </div>
+
+      {/* Stacked Swarms / Waves / Turns / Threads stream */}
+      <div style={{ display: "flex", flexDirection: "column", gap: 7, overflowY: "auto", minHeight: 0, flex: "1 1 0%", paddingBottom: 16 }}>
+        {!visibleStacks.length && (
+          <div style={{ color: "#94a3b8", fontSize: 11, padding: 8 }}>No stacks match the current filters.</div>
+        )}
+        {visibleStacks.map((st) => {
+          const isOpen = expandedMap[st.id] ?? (allOpen || st.counts.running > 0);
+          return (
+            <StackCard
+              key={st.id}
+              stack={st}
+              expanded={isOpen}
+              onToggle={() => setExpandedMap((m) => ({ ...m, [st.id]: !isOpen }))}
+              colors={colors}
+              onReply={onReply}
+              onOpenRef={onOpenRef}
+            />
+          );
+        })}
+      </div>
+    </div>
+  );
+}

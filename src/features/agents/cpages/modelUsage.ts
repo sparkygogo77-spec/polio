@@ -1,6 +1,7 @@
 /** Shared by the coordinator strip and the panel. All token totals include output. */
 export const models = {
   neon: { name: "Neon", icon: "⚡", colour: "#34d399" },
+  heliumLow: { name: "Helium (Low)", icon: "🎈", colour: "#67e8f9" },
   heliumMed: { name: "Helium (Med)", icon: "🎈", colour: "#22d3ee" },
   heliumHigh: { name: "Helium (High)", icon: "🎈", colour: "#c084fc" },
   medium: { name: "Astra (Med)", icon: "✦", colour: "#f59e0b" },
@@ -41,16 +42,19 @@ export const pct = (n: unknown) => valid(n) ? Math.min(100, n) : null;
 
 export function classifyModel(c?: Session | null): Family {
   const id = word(c?.id), model = word(c?.model);
-  const effort = word(c?.effort) || (/high|med/.test(model) ? model : id);
-  if (/helium/.test(model) || /^helium/.test(id) && !/astra|codex/.test(model))
-    return /high/.test(effort) ? "heliumHigh" : "heliumMed";
+  const effort = word(c?.effort) || (/\b(high|xhigh|max|med|medium|low)\b/.test(model) ? model : id);
+  if (/helium/.test(model) || (/^helium/.test(id) && !/astra|codex/.test(model))) {
+    if (/\b(?:x?high|max)\b|high/.test(effort)) return "heliumHigh";
+    if (/\blow\b/.test(effort)) return "heliumLow";
+    return "heliumMed";
+  }
   if (/astra|codex|gpt-?6\.3/.test(model) || /^(astra|codex)(?:[-_:]|$|high|med)/.test(id))
     return /high/.test(effort) ? "high" : "medium";
-  if (/opus/.test(model) || /^opus[-_:]/.test(id)) return "opus";
-  if (/fable|sonnet/.test(model) || /^fable[-_:]/.test(id)) return "fable";
+  if (/opus|\bo5\.\d/i.test(model) || /^opus[-_:]/.test(id)) return "opus";
+  if (/fable|sonnet|\b[fs]5\.\d/i.test(model) || /^fable[-_:]/.test(id)) return "fable";
   if (/^(antigravity-neon|neon(?:[:_-]|$))/.test(id) || /neon|gemini/.test(model)) return "neon";
   if (/fable|sonnet/.test(id)) return "fable";
-  if (/opus/.test(id)) return "opus";
+  if (/opus/.test(id) || (/^local_/.test(id) && !model)) return "opus";
   return "other";
 }
 
