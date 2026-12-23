@@ -80,7 +80,10 @@ export function gunFit(all: Box, parts: Readonly<Record<string, Box>>): GunFit {
 
 /** One thing to watch: what the body does, and the item's own clip with it. */
 export type Move = { id: string; label: string; clip?: string; /** the clip goes round */ loop?: boolean; walk?: boolean; aim?: boolean; /** seconds, for a move with no clip */ for?: number; /** one of the item's own, past the five every item has */ own?: boolean };
-const say = (clip: string) => { const s = clip.replace(/^[a-z]+_/i, "").replace(/[_-]+/g, " "); return s.charAt(0).toUpperCase() + s.slice(1); };
+const say = (clip: string) => {
+  const s = clip.replace(/^(?:g|h|ring)_/i, "").replace(/[_\s-]+/g, " ").trim() || "Clip";
+  return s.charAt(0).toUpperCase() + s.slice(1);
+};
 const LOOPS = /idle|rest|_walk$|_aim$|_ads$|_open$|hold$|_palm$|_side$|_beam$|overcharge|_low$|_empty$/i;
 /**
  * The moves of an item, the five J asked for first (idle, walk, aim, fire or use, reload), then every clip of its own.
@@ -94,15 +97,21 @@ export function movesOf(kind: HeldKind, clips: readonly string[]): Move[] {
   const word = { gun: "Aim", lantern: "Raise", glove: "Raise", ring: "Raise", thing: "Look" }[kind];
   const raise = kind === "gun" ? find(/(?:^|[_ .-])(?:aim|ads)$/i) : kind === "glove" ? find(/_palm$/i) : kind === "ring" ? find(/_beam$/i) : undefined;
   out.push({ id: "aim", label: word, aim: true, ...at(raise ?? idle) });
-  const use = kind === "gun" ? find(/(^|_)fire$/i) : kind === "glove" ? find(/(^|_)fist$/i) : kind === "ring" ? find(/(^|_)fire$/i) : find(/(^|_)(use|swing|charge)$/i);
+  const use = kind === "gun" ? find(/^fire$/i) ?? find(/_fire$/i) : kind === "glove" ? find(/(^|_)fist$/i) : kind === "ring" ? find(/(^|_)fire$/i) : find(/(^|_)(use|swing|charge)$/i);
   out.push({ id: "use", label: kind === "gun" || kind === "ring" ? "Fire" : kind === "glove" ? "Fist" : kind === "lantern" && use ? "Charge" : "Use", aim: kind !== "thing", ...at(use), ...(use ? {} : { for: kind === "lantern" ? 2.2 : 0.6 }) });
   const load = kind === "gun" ? find(/(^|_)reload$/i) : kind === "ring" ? find(/(^|_)charge$/i) : undefined;
   if (load) out.push({ id: "reload", label: kind === "ring" ? "Charge" : "Reload", ...at(load) });
   else if (kind === "gun") out.push({ id: "reload", label: "Reload", for: 1.8 });
   const used = new Set(out.map((m) => m.clip).filter(Boolean));
+  const labels = new Set(out.map((m) => m.label.toLowerCase()));
   for (const c of clips) {
     if (used.has(c) || /idle$|rest$/i.test(c) || (/_empty$/i.test(c) && !/reload/i.test(c)) || /fire_last$/i.test(c)) continue;
-    out.push({ id: c, label: say(c), own: true, aim: kind === "glove" || kind === "ring" || (kind === "gun" && /burst|fire/i.test(c)) || (kind === "lantern" && /release|charge/i.test(c)), ...at(c) });
+    used.add(c);
+    const base = say(c);
+    let label = base;
+    for (let n = 2; labels.has(label.toLowerCase()); n++) label = `${base} (${n})`;
+    labels.add(label.toLowerCase());
+    out.push({ id: c, label, own: true, aim: kind === "glove" || kind === "ring" || (kind === "gun" && /burst|fire/i.test(c)) || (kind === "lantern" && /release|charge/i.test(c)), ...at(c) });
   }
   return out;
 }

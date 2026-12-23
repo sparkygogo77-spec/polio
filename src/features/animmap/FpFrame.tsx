@@ -17,6 +17,7 @@ import lanternCharge from "@/features/fplab/clips/lantern-charge.json";
 import ringConstruct from "@/features/fplab/clips/ring-construct.json";
 import gripDefaults from "@/features/fplab/grips.json";
 import { FP_VIEWS } from "@/features/hub/stage/moveShots";
+import { letGo, watchContext } from "@/features/hub/floor/contextCare";
 import type { ClipRef } from "./mapRules";
 
 type ClipFile = { id: string; item: string; takes: Take[] };
@@ -58,6 +59,12 @@ export function FpFrame({ clip, tint, w = 288 }: { clip: ClipRef; tint: string; 
     if (!box || !take || !file) { setState("off"); return; }
     let renderer: THREE.WebGLRenderer;
     try { renderer = new THREE.WebGLRenderer({ antialias: true }); } catch { setState("off"); return; }
+    setState("loading");
+    let ready = false;
+    const care = watchContext(renderer.domElement, {
+      onLost: () => setState("off"),
+      onRestored: () => setState(ready ? "on" : "loading"),
+    });
     renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
     renderer.setSize(w, h, false);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -75,14 +82,18 @@ export function FpFrame({ clip, tint, w = 288 }: { clip: ClipRef; tint: string; 
     const grips = gripDefaults as unknown as Record<string, { fp?: Grip }>;
     rig.setGrip("fp", grips[file.item]?.fp ?? FALLBACK);
     let gone = false, raf = 0, seen = true;
-    void rig.setItem(file.item === "ring" ? null : ITEM_URL[file.item] ?? ITEM_URL.dark_lantern!).then(() => { if (!gone) setState("on"); }, () => { if (!gone) setState("on"); });
+    const itemSettled = () => {
+      ready = true;
+      if (!gone && !care.lost()) setState("on");
+    };
+    void rig.setItem(file.item === "ring" ? null : ITEM_URL[file.item] ?? ITEM_URL.dark_lantern!).then(itemSettled, itemSettled);
     const io = typeof IntersectionObserver === "undefined" ? null : new IntersectionObserver((es) => { seen = es.some((e) => e.isIntersecting); });
     io?.observe(box);
     const t0 = performance.now();
     let frames = 0;
     const tick = (now: number) => {
       raf = requestAnimationFrame(tick);
-      if (!seen) return;
+      if (!seen || care.lost()) return;
       const c = live.current.clip;
       const from = c.from ?? 0, to = c.to ?? take.duration;
       const t = from + (((now - t0) / 1000) % Math.max(0.1, to - from));
@@ -100,11 +111,13 @@ export function FpFrame({ clip, tint, w = 288 }: { clip: ClipRef; tint: string; 
     raf = requestAnimationFrame(tick);
     return () => {
       gone = true;
+      care.stop();
       cancelAnimationFrame(raf);
       io?.disconnect();
       rig.dispose();
       scene3.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry.dispose(); (Array.isArray(m.material) ? m.material : [m.material]).forEach((x) => x.dispose()); } });
-      renderer.domElement.remove(); renderer.dispose(); renderer.forceContextLoss();
+      renderer.domElement.remove();
+      letGo(renderer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clip.file, clip.take, w, h]);
@@ -112,7 +125,13 @@ export function FpFrame({ clip, tint, w = 288 }: { clip: ClipRef; tint: string; 
   if (!take) return null;
   return (
     <figure data-fp-frame={`${clip.file}/${clip.take}`} data-fp-view={view} data-fp-state={state} style={{ margin: 0, display: "flex", flexDirection: "column", gap: 6, width: w, maxWidth: "100%" }}>
-      <div ref={host} style={{ position: "relative", width: "100%", aspectRatio: "16 / 10", borderRadius: 10, overflow: "hidden", border: `1px solid ${tint}88`, background: "#0a0c18" }} />
+      <div ref={host} style={{ position: "relative", width: "100%", aspectRatio: "16 / 10", borderRadius: 10, overflow: "hidden", border: `1px solid ${tint}88`, background: "#0a0c18" }}>
+        {state === "off" && (
+          <span role="status" className="absolute inset-0 z-10 grid place-items-center p-3 text-center text-plain" style={{ background: "inherit", color: DIM }}>
+            3D preview paused — WebGL context busy
+          </span>
+        )}
+      </div>
       <figcaption style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
         <span style={{ color: DIM, font: `700 10px ${SANS}`, letterSpacing: ".08em", textTransform: "uppercase" }}>From your eyes</span>
         <span style={{ flex: 1 }} />
