@@ -11,7 +11,7 @@
  *   · running chats are bright, waiting ones dim after the hourglass; what each tests is on the hover.
  */
 import * as React from "react";
-import { shownInterval } from "@/core/lib/atRest";
+import { pollHelper } from "../since";
 import { AppWindow, Hourglass } from "lucide-react";
 import { HELPER_ORIGIN } from "../context";
 import { useLive } from "../feed";
@@ -45,18 +45,16 @@ export function BrowserRoom({ tone = "#35c8ff" }: { tone?: string }) {
   const picks = React.useRef(0);
   const timer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const read = React.useCallback(async () => {
-    if (helper === "off" || helper === "checking" || document.hidden) return;
-    const mine = picks.current, l = await call();
-    if (dragging.current || mine !== picks.current) return;
+  const read = React.useCallback(async (signal?: AbortSignal): Promise<boolean> => {
+    if (helper === "off" || helper === "checking") return true;
+    const mine = picks.current, l = await call(signal ? { signal } : undefined);
+    if (signal?.aborted) return false;
+    if (dragging.current || mine !== picks.current) return true;
     setOld(l === null);
     if (l) setLine(l);
+    return l !== undefined;
   }, [helper]);
-  React.useEffect(() => {
-    void read();
-    const t = shownInterval(() => void read(), READ_EVERY_MS);
-    return () => clearInterval(t);
-  }, [read]);
+  React.useEffect(() => pollHelper(read, { every: READ_EVERY_MS }), [read]);
   React.useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
 
   const save = (n: number) => {

@@ -35,6 +35,7 @@ import * as React from "react";
 import { createPortal } from "react-dom";
 import { Cpu, X } from "lucide-react";
 import { HELPER_ORIGIN } from "../context";
+import { pollHelper, READ_WAIT_MS } from "../since";
 import { useLive } from "../feed";
 import {
   GONE_WORDS, NO_HELPER_WORDS, OLD_HELPER_WORDS, STOPPED_WORDS, TITLE, groupRunning, keyWords, mbWords, nameWords, readRunning, stopsWords,
@@ -55,10 +56,10 @@ type Can = "checking" | "yes" | "no-helper" | "old-helper";
 type Said = { words: string; bad: boolean };
 
 /** 📈 USAGEVIEW: the usage page reads the same list. */
-export async function readRunningNow(): Promise<RunningNow | null> { return read(); }
-async function read(): Promise<RunningNow | null> {
+export async function readRunningNow(signal?: AbortSignal): Promise<RunningNow | null> { return read(signal); }
+async function read(signal: AbortSignal = AbortSignal.timeout(READ_WAIT_MS)): Promise<RunningNow | null> {
   try {
-    const r = await fetch(`${HELPER_ORIGIN}/lanes/chats`, { cache: "no-store" });
+    const r = await fetch(`${HELPER_ORIGIN}/lanes/chats`, { cache: "no-store", signal });
     return r.ok ? readRunning(await r.json().catch(() => null)) : null;
   } catch { return null; }
 }
@@ -119,28 +120,26 @@ export function RunningOnPc({ who, priv = false, look = "icon", side = "left", k
 
   const asked = React.useRef(0);
   React.useEffect(() => () => { asked.current = -1e9; }, []);
-  const readNow = React.useCallback(async () => {
-    if (helper === "checking") return;
-    if (helper === "off") { setCan("no-helper"); return; }
+  const readNow = React.useCallback(async (signal?: AbortSignal): Promise<boolean> => {
+    if (helper === "checking") return true;
+    if (helper === "off") { setCan("no-helper"); return true; }
     const mine = ++asked.current;
-    const r = await read();
+    const r = await read(signal);
     /* ⚡ GROUNDWORK: an answer that comes after a newer one, or after the list is gone, is dropped. */
-    if (mine !== asked.current) return;
+    if (mine !== asked.current) return true;
+    if (signal?.aborted) return false;
     setTick(Date.now());
     /* The Helper answers /health but not /lanes/chats: an older Helper refuses the path, so the read fails. */
-    if (!r) { setCan("old-helper"); return; }
+    if (!r) { setCan("old-helper"); return false; }
     setCan("yes"); setNow(r);
     /* A stopped row stays, saying so, until the watch's next write leaves it out. */
     const all = [...r.chats, ...r.servers, ...r.jobs];
     setSaid((s) => Object.fromEntries(Object.entries(s).filter(([p]) => all.some((x) => String(x.pid) === p))));
     setGone((g) => (g.size ? new Set([...g].filter((p) => all.some((x) => x.pid === p))) : g));
+    return true;
   }, [helper]);
 
-  React.useEffect(() => {
-    void readNow();
-    const t = setInterval(() => { if (document.visibilityState !== "hidden") void readNow(); }, open ? READ_OPEN_MS : READ_EVERY_MS);
-    return () => clearInterval(t);
-  }, [readNow, open]);
+  React.useEffect(() => pollHelper(readNow, { every: open ? READ_OPEN_MS : READ_EVERY_MS }), [readNow, open]);
 
   const press = async (pids: number[]) => {
     if (!pids.length) return;

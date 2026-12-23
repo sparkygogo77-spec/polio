@@ -6,6 +6,7 @@
 import * as React from "react";
 import { create } from "zustand";
 import { HELPER_ORIGIN } from "../context";
+import { pollHelper } from "../since";
 import { cleanChat, type TokenChat, type TokensRead } from "./tokenLay";
 
 /* 📈 TOKENRISE (J, 8 Dec: "update frequently"): 5 s; the feed reads only what was appended since the last read. */
@@ -14,7 +15,7 @@ type S = { read: TokensRead | null; byId: Record<string, TokenChat> };
 export const useTokenStore = create<S>(() => ({ read: null, byId: {} }));
 
 const lastSeen = new Map<string, number>();
-let users = 0, timer: number | null = null, busy = false;
+let users = 0, stop: (() => void) | null = null;
 
 /** For tests: put a read in place of the feed (window.__tokengraph.seed(read)). */
 export function seedTokens(read: TokensRead) {
@@ -38,10 +39,9 @@ function applyPoll(read: Extract<TokensRead, { ok: true }>) {
 
 let stickyUrl: string | null = null;
 
-async function pull() {
-  if (busy || seeded()) return;
-  busy = true;
-  try {
+/** False when neither door answered (the next read then waits longer). */
+async function pull(signal: AbortSignal): Promise<boolean> {
+  if (seeded()) return true;
     /* 📊 USAGEPANES (J, 9 Dec) + GRAPH-FLICKER FIX (J, 22 Dec: "graph is tweakin its swtiching between differnt ones"):
        Keep a sticky preferred endpoint once one responds with chats so polls never ping-pong between
        /api/lanes/tokens and the local Helper (which caused the chart to swap datasets every 5s). */
@@ -50,17 +50,18 @@ async function pull() {
     let empty: TokensRead | null = null;
     for (const url of urls) {
       try {
-        const r = await fetch(url, { cache: "no-store" });
+        const r = await fetch(url, { cache: "no-store", signal });
         if (!r.ok) continue;
         const j = (await r.json()) as TokensRead;
-        if (seeded()) return; // a test put its own read in while this one was on its way
-        if (j && j.ok && j.chats.length) { stickyUrl = url; applyPoll(j); return; }
+        if (seeded()) return true; // a test put its own read in while this one was on its way
+        if (j && j.ok && j.chats.length) { stickyUrl = url; applyPoll(j); return true; }
         if (j && j.ok) empty = j;
       } catch { /* the next door */ }
+      if (signal.aborted) return false;
     }
     if (empty?.ok && !Object.keys(useTokenStore.getState().byId).length) applyPoll(empty);
     else if (!useTokenStore.getState().read) useTokenStore.setState({ read: { ok: false, error: "Neither this PC's Builder nor the Polio Helper answered." } });
-  } finally { busy = false; }
+    return !!empty;
 }
 
 /** Keep the shared read fresh while the calling part is on the page. */
@@ -68,7 +69,7 @@ export function useTokensLive() {
   React.useEffect(() => {
     if (typeof window !== "undefined") (window as unknown as { __tokengraph?: unknown }).__tokengraph = { seed: (r: TokensRead) => { (window as unknown as { __tokengraphSeeded?: boolean }).__tokengraphSeeded = true; seedTokens(r); } };
     users += 1;
-    if (users === 1) { void pull(); timer = window.setInterval(() => { if (!document.hidden) void pull(); }, EVERY_MS); }
-    return () => { users -= 1; if (users === 0 && timer !== null) { window.clearInterval(timer); timer = null; } };
+    if (users === 1) stop = pollHelper(pull, { every: EVERY_MS });
+    return () => { users -= 1; if (users === 0) { stop?.(); stop = null; } };
   }, []);
 }

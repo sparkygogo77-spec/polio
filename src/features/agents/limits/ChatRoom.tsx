@@ -25,7 +25,7 @@
  *     counter is the control now, always as wide: press it, press a number (1 to 5).
  */
 import * as React from "react";
-import { shownInterval } from "@/core/lib/atRest";
+import { pollHelper } from "../since";
 import { createPortal } from "react-dom";
 import { OctagonAlert, Users } from "lucide-react";
 import type { LaneChat, LaneStuck } from "../lanes";
@@ -134,21 +134,19 @@ export function ChatRoom({ here, tone = "#35c8ff", stuck = [], priv = false }: {
 
   React.useEffect(() => { const k = kept(); if (k) setSlots(k); }, []);
 
-  const read = React.useCallback(async () => {
-    if (helper === "off") { setCan(reach === "off" ? "no-helper" : "no-reach"); return; }
-    if (helper === "checking") return;
-    const mine = picks.current, r = await call();
+  const read = React.useCallback(async (signal?: AbortSignal): Promise<boolean> => {
+    if (helper === "off") { setCan(reach === "off" ? "no-helper" : "no-reach"); return true; }
+    if (helper === "checking") return true;
+    const mine = picks.current, r = await call(signal ? { signal } : undefined);
+    if (signal?.aborted) return false;
     /* The Helper answers /health but not /limits: an older Helper refuses the path with no CORS, so the read fails. */
-    if (!r || r.chatSlots === null) { setCan("old-helper"); return; }
+    if (!r || r.chatSlots === null) { setCan("old-helper"); return false; }
     setCan("yes");
     if (!saving.current && mine === picks.current) { const n = clampSlots(r.chatSlots); setSlots(n); keep(n); }
+    return true;
   }, [helper, reach]);
 
-  React.useEffect(() => {
-    void read();
-    const t = shownInterval(() => void read(), READ_EVERY_MS);
-    return () => clearInterval(t);
-  }, [read]);
+  React.useEffect(() => pollHelper(read, { every: READ_EVERY_MS }), [read]);
 
   const save = (n: number) => {
     const mine = ++picks.current;

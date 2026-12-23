@@ -14,6 +14,7 @@
  */
 import { create } from "zustand";
 import type { LaneChat, LanesFeed } from "../lanes";
+import { pollHelper } from "../since.ts";
 
 export type LiveKind = "edit" | "write" | "run";
 export interface LiveEvent { at: string; chat: string; kind: LiveKind; file: string; folder: string; add: string; lines: number; gone: number }
@@ -149,25 +150,22 @@ export function readAsks(raw: unknown): AskPart[] {
   });
 }
 
-let timer: ReturnType<typeof setTimeout> | null = null;
+let halt: (() => void) | null = null;
 let users = 0;
-async function readOnce(origin: string) {
-  if (useLiveWork.getState().demo) return;
-  const stop = new AbortController();
-  const t = setTimeout(() => stop.abort(), 2500);
+async function readOnce(origin: string, signal: AbortSignal): Promise<boolean> {
+  if (useLiveWork.getState().demo) return true;
   try {
-    const r = await fetch(`${origin}/lanes/live`, { cache: "no-store", signal: stop.signal });
-    if (!r.ok) return;
+    const r = await fetch(`${origin}/lanes/live`, { cache: "no-store", signal });
+    if (!r.ok) return false;
     const j = (await r.json()) as unknown;
     useLiveWork.setState({ events: readEvents(j), asks: readAsks(j), readAt: Date.now() });
-  } catch { /* no Helper: nothing to draw */ } finally { clearTimeout(t); }
+    return true;
+  } catch { return false; /* no Helper: nothing to draw */ }
 }
 /** Read while a layer shows; returns the stop. `ask()` says whether to ask now (the Helper answers, the tab shows). */
 export function watchLive(origin: string, ask: () => boolean): () => void {
-  users++;
-  const tick = () => { timer = setTimeout(async () => { if (ask()) await readOnce(origin); if (users > 0) tick(); }, POLL_LIVE_MS); };
-  if (users === 1) { if (ask()) void readOnce(origin); tick(); }
-  return () => { users--; if (users <= 0 && timer) { clearTimeout(timer); timer = null; } };
+  if (++users === 1) halt = pollHelper(async (signal) => (ask() ? readOnce(origin, signal) : true), { every: POLL_LIVE_MS, wait: 2500 });
+  return () => { if (--users === 0) { halt?.(); halt = null; } };
 }
 
 /* ------------------------------------------------------------ the sample (`?livework=demo`, for pictures and checks) */

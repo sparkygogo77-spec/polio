@@ -10,7 +10,8 @@
  */
 import * as React from "react";
 import { HELPER_ORIGIN } from "../agents/context";
-import { readLanes, useLive } from "../agents/feed";
+import { pollHelper } from "../agents/since";
+import { holdReads, readLanes, useLive } from "../agents/feed";
 import { pictureKind, pictureUrl, type Check, type PictureRound } from "../agents/lanes";
 import { readModelList, modelUrl, useModelList } from "../agents/coordpanel/files/data";
 import type { ModelStage } from "../models/viewer";
@@ -194,10 +195,13 @@ function Square({ text }: { text: string }) {
 function YourPhone() {
   const [l, setL] = React.useState<Link | null>(null);
   const [busy, setBusy] = React.useState(false);
-  const read = React.useCallback(async () => {
-    try { const r = await fetch(`${HELPER_ORIGIN}/phone/link`, { cache: "no-store" }); setL(r.ok ? ((await r.json()) as Link) : null); } catch { setL(null); }
+  const read = React.useCallback(async (page: AbortSignal = AbortSignal.timeout(10_000)) => {
+    let l: Link | null = null;
+    try { const r = await fetch(`${HELPER_ORIGIN}/phone/link`, { cache: "no-store", signal: page }); if (r.ok) l = (await r.json()) as Link; } catch { /* not on the PC, or the Helper is off */ }
+    setL(l);
+    return !!l;
   }, []);
-  React.useEffect(() => { void read(); const t = setInterval(() => void read(), 5000); return () => clearInterval(t); }, [read]);
+  React.useEffect(() => pollHelper(read, { every: 5000, wait: 10_000 }), [read]);
   const press = async (path: string, body: Record<string, unknown>) => {
     setBusy(true);
     try { const r = await fetch(`${HELPER_ORIGIN}${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), cache: "no-store" }); setL((await r.json()) as Link); } catch { /* read again below */ }
@@ -240,7 +244,7 @@ export function PhonePage() {
   const lanes = useLive((s) => s.lanes);
   const [open, setOpen] = React.useState<string>("rounds");
   const [full, setFull] = React.useState<{ r: PictureRound; at: number } | null>(null);
-  React.useEffect(() => { void readLanes(); const t = setInterval(() => { if (document.visibilityState !== "hidden") void readLanes(); }, READ_MS); return () => clearInterval(t); }, []);
+  React.useEffect(() => { const leave = holdReads(), stop = pollHelper(() => readLanes(), { every: READ_MS, max: 30_000 }); return () => { stop(); leave(); }; }, []);
   /* C123: a PC that is off or out of reach may never refuse, only stay silent: after a few seconds the page says so. */
   const [tries, setTries] = React.useState(0);
   const [slow, setSlow] = React.useState(false);

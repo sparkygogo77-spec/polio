@@ -110,7 +110,7 @@ export function AgentsKey() {
   const helper = { state: helperState, paired: helperPaired, lastHeard };
   const feed = useLive((s) => s.lanes.feed);
   const now = useNow(30_000);
-  React.useEffect(() => { startLive(); warmManager(); }, []);
+  React.useEffect(() => { warmManager(); return startLive(); }, []);
   const first = cols[0] ?? null;
   const rest = cols.slice(1);
   const shownId = open ? (left && cols.some((c) => c.id === left) ? left : first?.id ?? "") : null;
@@ -512,7 +512,7 @@ export function AgentsHost() {
   const manager = useAgents((s) => s.manager);
   const [here, setHere] = React.useState(false);
   /* Builds' agents entry opens the Builder with `?start=agents` (`builds/start.ts`): the panel opens with it. */
-  React.useEffect(() => { setHere(true); startLive(); if (startAsked("agents")) openDock(); }, []);
+  React.useEffect(() => { setHere(true); const leave = startLive(); if (startAsked("agents")) openDock(); return leave; }, []);
   if (!here) return null;
   return (
     <>
