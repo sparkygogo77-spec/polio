@@ -19,7 +19,15 @@ import { Button } from "@/core/ui";
 import { ChevronDown, ChevronRight, Copy, Settings2, X } from "lucide-react";
 import { DOMINO, DOMINO_KEY, readDominoLook, type DominoLook, SORT_KEY, missingModels, modelDisplayName, modelSections, newestRounds, moveKind, plainName, readSorting, sorted, type Kind, type Sorting, memberGlyph, clampBox, readBox, saveBox, type BoxSize, type GridCreature } from "@/features/models/modelGrid";
 
+import { FindBox } from "./FindBox";
+import { findTakes } from "./find";
+import { tellApart } from "./polish/shelf";
+
 const INK = "#f6f1ff", DIM = "#a9b6c8";
+
+/** A row of the add list: his three (their order and what he moved are kept), then the two that hold no one model. */
+export type Row = Kind | "Places" | "Experiments";
+const LAST_ROWS = ["Places", "Experiments"] as const;
 
 type Member = { id: string; name: string; url: string };
 type Props<C extends GridCreature & { choices: { path: string; name: string }[] }> = {
@@ -40,7 +48,7 @@ type Props<C extends GridCreature & { choices: { path: string; name: string }[] 
   onTakes: (c: C) => void;
   /** 🪟 SANDFACE: the game's own lanterns and guns, beside the files (they were only in the anvil's list). */
   extra?: { id: string; name: string; url: string }[];
-  kindOf: (x: { name: string; path: string }) => Kind;
+  kindOf: (x: { name: string; path: string }) => Row;
   onExtra?: (x: { id: string; name: string; url: string }) => void;
   urlThumb?: (url: string, size: number) => React.ReactNode;
   /** Its other versions (the same model's files), and one of them in its place. */
@@ -114,6 +122,9 @@ export function ModelGrid<C extends GridCreature & { choices: { path: string; na
  * 🪟 SANDFACE: every model he can bring in, as dominoes (tall, no box round them) in wrapping rows: mobs, guns,
  * items. Drag a row's name to move the row; drag a model onto another row and it stays there. A press brings it in; with
  * more than one version, its number opens them.
+ *
+ * SHELF: cities stand under Places and try-out folders under Experiments, last (dragged to another row they stay there;
+ * dragged back they go home). The search finds a model by name, folder or row, and a take inside it by its own name.
  */
 function DominoList<C extends GridCreature & { choices: { path: string; name: string }[] }>({ missing, p }: { missing: C[]; p: Props<C> }) {
   /* 🪟 SANDFACE2: the strip's look, round sandface2-domino-1 (DOMINO_LOOKS in modelGrid.ts); `__dominoLook(x)` switches it. */
@@ -123,11 +134,13 @@ function DominoList<C extends GridCreature & { choices: { path: string; name: st
   const [s, setS] = React.useState<Sorting>(() => readSorting(null));
   React.useEffect(() => { try { setS(readSorting(localStorage.getItem(SORT_KEY))); } catch { /* the plain order */ } }, []);
   const keep = (n: Sorting) => { setS(n); try { localStorage.setItem(SORT_KEY, JSON.stringify(n)); } catch { /* this visit */ } };
-  const [over, setOver] = React.useState<Kind | null>(null);
+  const [over, setOver] = React.useState<Row | null>(null);
   const drag = React.useRef<{ kind: Kind } | { id: string } | null>(null);
-  const [expanded, setExpanded] = React.useState<Partial<Record<Kind, boolean>>>({});
+  const [expanded, setExpanded] = React.useState<Partial<Record<Row, boolean>>>({});
   const [openId, setOpenId] = React.useState<string | null>(null);
-  type One = { id: string; name: string; path: string; at: number; n: number; add: () => void; c?: C; pic: (size: number) => React.ReactNode };
+  const [query, setQuery] = React.useState("");
+  const asked = React.useDeferredValue(query.trim());
+  type One = { id: string; name: string; /** the name on its tile, when it is not its folder's */ title?: string; path: string; at: number; n: number; add: () => void; c?: C; pic: (size: number) => React.ReactNode };
 
   const all: One[] = [
     ...missing.flatMap((c): One[] => {
@@ -137,14 +150,23 @@ function DominoList<C extends GridCreature & { choices: { path: string; name: st
     }),
     ...(p.extra ?? []).map((x): One => ({ id: x.id, name: x.name, path: x.url, at: 0, n: 1, add: () => p.onExtra?.(x), pic: (z) => p.urlThumb?.(x.url, z) })),
   ];
+  const rowOf = (x: One): Row => s.moved[x.id] ?? p.kindOf(x);
+  const names = tellApart(all, (x) => modelDisplayName(x.name, x.path), (x) => (x.c ? x.path.split("/")[1] ?? x.name : x.name));
+  /* what the search leaves: whole models, then the takes inside the others that match by their own name */
+  let hidden = 0;
+  const found: One[] = !asked ? all : all.flatMap((x): One[] => {
+    const hit = findTakes(asked, [names.get(x)!, x.name, x.c ? x.path.split("/")[1] ?? "" : "", rowOf(x)], x.c ? newestRounds([...x.c.choices].sort((a, b) => ((b as { at?: number }).at ?? 0) - ((a as { at?: number }).at ?? 0))).now : []);
+    hidden += hit.more;
+    return hit.whole ? [x] : hit.takes.map((t) => ({ ...x, id: `${x.id}#${t.path}`, title: plainName(t.name), path: t.path, n: 1, add: () => p.onAdd(x.c!, t as C["choices"][number]), pic: (z) => p.pathThumb(t.path, z) }));
+  });
   const opened = all.find((x) => x.id === openId)?.c ?? null;
   const tiles = (items: One[]) => items.length ? (
     <>
       <div className="grid items-start gap-1.5 pb-1" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${d.w}px), 1fr))` }}>
         {items.map((x) => {
-          const name = modelDisplayName(x.name, x.path);
+          const name = x.title ?? names.get(x) ?? modelDisplayName(x.name, x.path);
           return (
-            <div key={x.id} data-grid-missing={x.id} draggable onDragStart={(e) => { e.stopPropagation(); drag.current = { id: x.id }; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", x.name); }} onDragEnd={() => { drag.current = null; setOver(null); }} className="relative min-w-0">
+            <div key={x.id} data-grid-missing={x.id} draggable onDragStart={(e) => { e.stopPropagation(); drag.current = { id: x.id.split("#")[0]! }; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", x.name); }} onDragEnd={() => { drag.current = null; setOver(null); }} className="relative min-w-0">
               <button type="button" data-grid-add={x.id} aria-label={`Add ${name}`} title={`${x.path} · Put ${name} in the sandbox${p.versionAt && x.at ? ` · version ${p.versionAt(x.at)}` : ""}`} onClick={x.add} className="tactile" style={{ ...tile, minHeight: d.h, flexDirection: d.row ? "row" : "column", justifyContent: "flex-start", gap: d.row ? 6 : 2, font: "600 11px/1.15 Inter, system-ui, sans-serif" }}>
                 <span style={{ display: "grid", flex: "none", filter: "drop-shadow(0 4px 5px rgba(0,0,0,.5))" }}>{x.pic(d.pic)}</span>
                 {d.named ? <span style={{ width: d.row ? "auto" : "100%", flex: d.row ? 1 : undefined, minWidth: 0, whiteSpace: "normal", textAlign: d.row ? "left" : "center", overflowWrap: "anywhere" }}>{name}</span> : null}
@@ -157,30 +179,47 @@ function DominoList<C extends GridCreature & { choices: { path: string; name: st
       {opened && items.some((x) => x.id === openId) ? <Versions takes={opened.choices as { path: string; name: string; at?: number }[]} versionAt={p.versionAt} pic={(path, size) => p.pathThumb(path, size)} onPick={(path) => { const t = (opened.choices as C["choices"]).find((x) => x.path === path); if (t) { p.onAdd(opened, t as C["choices"][number]); setOpenId(null); } }} /> : null}
     </>
   ) : null;
-  const drop = (k: Kind) => { const d = drag.current; drag.current = null; setOver(null); if (!d) return; keep("id" in d ? { ...s, moved: { ...s.moved, [d.id]: k } } : moveKind(s, d.kind, k)); };
+  const isLast = (k: Row): k is (typeof LAST_ROWS)[number] => (LAST_ROWS as readonly Row[]).includes(k);
+  const drop = (k: Row) => {
+    const d = drag.current; drag.current = null; setOver(null);
+    if (!d) return;
+    if (!isLast(k)) { keep("id" in d ? { ...s, moved: { ...s.moved, [d.id]: k } } : moveKind(s, d.kind, k)); return; }
+    /* back to Places or Experiments: only what belongs there, by no longer being moved */
+    const x = "id" in d ? all.find((y) => y.id === d.id) : null;
+    if (x && p.kindOf(x) === k) { const moved = { ...s.moved }; delete moved[x.id]; keep({ ...s, moved }); }
+  };
+  const home = found.filter((x) => !isLast(rowOf(x)));
+  const rows: { kind: Row; items: One[] }[] = [
+    ...sorted(home, s, (x) => rowOf(x) as Kind),
+    ...LAST_ROWS.map((kind) => ({ kind, items: found.filter((x) => rowOf(x) === kind) })).filter((r) => r.items.length),
+  ].filter((r) => !asked || r.items.length);
   return (
-    <div data-model-grid="add" data-grid-count={all.length} data-domino-look={look} className="flex flex-col gap-2" style={{ paddingTop: 4 }}>
-      {sorted(all, s, (x) => p.kindOf(x)).map(({ kind, items }) => {
+    <div data-model-grid="add" data-grid-count={all.length} data-domino-look={look} data-grid-found={asked ? found.length : undefined} className="flex flex-col gap-2" style={{ paddingTop: 4 }}>
+      <FindBox id="add-model" value={query} onChange={setQuery} label="Find a model to add" placeholder="Find a model…" count={found.length}
+        onEnter={() => rows.flatMap((r) => { const m = modelSections(r.items); return [...m.current, ...m.legacy]; })[0]?.add()} style={{ position: "sticky", top: 0, zIndex: 3 }} />
+      {asked && !found.length ? <span data-grid-none="" className="text-plain" style={{ color: DIM }}>No model matches “{asked}”</span> : null}
+      {rows.map(({ kind, items }) => {
         const { current, legacy } = modelSections(items);
         return (
           <section key={kind} data-model-kind={kind} data-count={items.length} className="flex min-w-0 flex-col gap-1 rounded-lg" style={{ background: over === kind ? "rgba(127,212,255,.14)" : undefined }}
             onDragOver={(e) => { if (!drag.current) return; e.preventDefault(); e.stopPropagation(); if (over !== kind) setOver(kind); }} onDrop={(e) => { e.preventDefault(); e.stopPropagation(); drop(kind); }}>
-            <b data-model-kind-head={kind} draggable title="Drag to move this row" onDragStart={(e) => { drag.current = { kind }; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", kind); }} onDragEnd={() => { drag.current = null; setOver(null); }}
-              style={{ cursor: "grab", font: "700 12px Inter, system-ui, sans-serif", color: INK }}>{kind} <span style={{ color: DIM, fontWeight: 500 }}>{current.length}</span></b>
+            <b data-model-kind-head={kind} draggable={!isLast(kind)} title={kind === "Places" ? "Cities and scenery" : kind === "Experiments" ? "Try-out folders: many different models of one test, open its versions to pick one" : "Drag to move this row"} onDragStart={(e) => { if (isLast(kind)) return; drag.current = { kind }; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", kind); }} onDragEnd={() => { drag.current = null; setOver(null); }}
+              style={{ cursor: isLast(kind) ? undefined : "grab", font: "700 12px Inter, system-ui, sans-serif", color: INK }}>{kind} <span style={{ color: DIM, fontWeight: 500 }}>{current.length}</span></b>
             {!items.length && <span className="text-plain" style={{ color: DIM }}>Drop a model here</span>}
             {tiles(current)}
             {legacy.length > 0 && (
               <>
-                <Button variant="ghost" size="xs" className="self-start" style={{ color: DIM }}
+                {asked ? null : <Button variant="ghost" size="xs" className="self-start" style={{ color: DIM }}
                   aria-expanded={!!expanded[kind]} onClick={() => setExpanded((prev) => ({ ...prev, [kind]: !prev[kind] }))}>
                   {expanded[kind] ? <ChevronDown /> : <ChevronRight />} Legacy / Older ({legacy.length})
-                </Button>
-                {expanded[kind] && tiles(legacy)}
+                </Button>}
+                {asked ? tiles(legacy) : expanded[kind] && tiles(legacy)}
               </>
             )}
           </section>
         );
       })}
+      {hidden ? <span data-grid-more={hidden} className="text-plain" style={{ color: DIM }}>{hidden} more match: type more of the name</span> : null}
     </div>
   );
 }

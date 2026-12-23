@@ -36,7 +36,7 @@ import { HELPER_ORIGIN } from "@/features/agents/context";
 import { pictureKind, pictureUrl, type Decision } from "@/features/agents/lanes";
 import { picksAnswer, togglePick } from "@/features/agents/shownOption";
 import { askLook, askWords, sortAsks, type AskLook, type ChatLite } from "./askState";
-import { MOD_SECTIONS, modLibrary, questionsFor, sceneOf, statesOf, type AnimSet, type AskedQ, type LibFile, type LibModel, type ModSection } from "./hubData";
+import { kindWord, MOD_SECTIONS, modLibrary, onBench, questionsFor, sceneOf, statesOf, type AnimSet, type AskedQ, type LibFile, type LibModel, type ModSection } from "./hubData";
 import { openModel as openWorkspaceModel } from "@/features/models/float/open";
 import { groupAnimations, shownSets, type AnimGroup } from "./animGroups";
 import { FirstPersonCard, FpClipLinks, fpClipsFor } from "./FirstPerson";
@@ -57,8 +57,10 @@ import { firstClip, playableClips, playableTakes, SCENE_WORD, takeLabel } from "
 import { ModelFloor, openOnFloor } from "./floor/ModelFloor";
 import { FolderBar, FolderChips, FolderTiles, MoveTo, openFolder, RIM_CSS, rimDrag, useModFiles } from "./folders/ModelFolders";
 import type { Files, Thing } from "./folders/folderRules";
+import { MoreRows, windowed } from "./MoreRows";
+import { ROWS, rowWindow } from "./rowWindow";
 
-const FeedView = React.lazy(() => import("@/features/feed/FeedView").then((m) => ({ default: m.FeedView })));
+const FeedView = React.lazy(() => import("@/features/feed/FeedView").then((m) => ({ default: windowed(m.FeedView) })));
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.16)";
 const SANS = "Inter, system-ui, sans-serif";
@@ -245,19 +247,19 @@ function ModelCard({ mod, modName, m, tint, done, look, swap, files, things, onK
         {poster ? (
           <span data-card-poster-name="" style={{ position: "absolute", left: 0, right: 0, bottom: 0, display: "flex", flexDirection: "column", padding: "28px 12px 10px", textAlign: "left", background: "linear-gradient(transparent, rgba(4,3,12,0.92))" }}>
             <span style={{ color: INK, font: `800 16px ${SANS}` }}>{m.name}</span>
-            <span style={{ color: DIM, font: `500 11px ${SANS}` }}>{m.kind}{m.count ? ` · ${m.count} files` : " · not started"}</span>
+            <span style={{ color: DIM, font: `500 11px ${SANS}` }}>{kindWord(m)}{m.count ? ` · ${m.count} files` : " · not started"}</span>
           </span>
         ) : null}
       </button>
       <div style={{ display: "flex", alignItems: "center", gap: 8, ...(poster ? { padding: "8px 10px 10px" } : {}) }}>
-        <KindBadge thing={{ name: m.name, kind: m.kind, path: shown?.path ?? m.cover?.path }} onPick={onKind} />
+        <KindBadge thing={{ name: m.name, kind: m.kind, shelf: m.shelf, path: shown?.path ?? m.cover?.path }} onPick={onKind} />
         <span style={{ display: poster ? "none" : "flex", flexDirection: "column", minWidth: 0 }}>
           <span style={{ color: INK, font: `800 16px ${SANS}` }}>{m.name}</span>
-          <span style={{ color: DIM, font: `500 11px ${SANS}` }}>{m.kind}{m.count ? ` · ${m.count} files` : " · not started"}</span>
+          <span style={{ color: DIM, font: `500 11px ${SANS}` }}>{kindWord(m)}{m.count ? ` · ${m.count} files` : " · not started"}</span>
         </span>
         <button type="button" data-hub-done={m.id} aria-pressed={done} title={done ? "Marked finished: press to put it back up top" : "Mark finished: it moves down the list"} onClick={() => toggleDone(m.id)} {...down}
           style={{ ...press, marginLeft: "auto", display: "flex", alignItems: "center", gap: 4, height: 24, padding: "0 8px", borderRadius: 7, border: `1px solid ${done ? "#7dff8a" : EDGE}`, background: "transparent", color: done ? "#7dff8a" : DIM, font: `700 11px ${SANS}` }}><Check size={12} />{done ? "Finished" : "Finish"}</button>
-        <MoveTo mod={mod} t={things.find((t) => t.id === m.id) ?? { id: m.id, name: m.name, kind: m.kind }} things={things} files={files} tint={tint} />
+        <MoveTo mod={mod} t={things.find((t) => t.id === m.id) ?? { id: m.id, name: m.name, kind: m.kind, shelf: m.shelf }} things={things} files={files} tint={tint} />
         <button type="button" data-hub-scrap={m.id} title={`Scrap ${m.name}: it goes to the Trash (its files stay; put it back any time)`} aria-label={`Scrap ${m.name}`} onClick={() => setSure(true)} {...down}
           style={{ ...press, display: "grid", placeItems: "center", width: 24, height: 24, borderRadius: 7, border: `1px solid ${EDGE}`, background: "transparent", color: DIM }}><Trash2 size={12} /></button>
       </div>
@@ -275,11 +277,12 @@ function ModelCard({ mod, modName, m, tint, done, look, swap, files, things, onK
       ) : null}
       {/* 🏠 HOMEHUB: the moves always show, as the animation map's icons; hover plays one here, a press keeps it. */}
       {m.kind === "Creature" ? <MoveIcons card={m.id} url={hoverFile ? modelUrl(mod, hoverFile.path) : null} tint={tint} /> : null}
-      {m.kind === "Creature" ? (
+      {/* SHELF: a folder of guns, rings or try-outs keeps its list of takes too: they are how its other files open. */}
+      {m.kind === "Creature" || m.anims.length ? (
         <div data-hub-model-anims="" className="no-bars" style={{ display: "flex", flexDirection: "column", gap: 6, maxHeight: openSet ? 260 : 150, overflowY: "auto" }}>
           {statesOf(m).map(({ state, sets }) => (
             <div key={state.id} data-hub-state={state.id} data-made={sets.length ? "" : undefined} style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-              <span style={{ width: 78, flex: "none", color: sets.length ? INK : DIM, font: `700 11px ${SANS}` }}>{state.label}</span>
+              <span style={{ width: 78, flex: "none", color: sets.length ? INK : DIM, font: `700 11px ${SANS}` }}>{m.kind === "Creature" ? state.label : "Files"}</span>
               {sets.length ? sets.map((a) => {
                 const takes = playableTakes(a.files);
                 const isOpen = openSet === a.id;
@@ -309,7 +312,7 @@ function ModelCard({ mod, modName, m, tint, done, look, swap, files, things, onK
           ))}
         </div>
       ) : null}
-      {m.kind === "Item" && fpClipsFor(m.name).length ? (
+      {m.id.startsWith("item:") && fpClipsFor(m.name).length ? (
         <div data-hub-model-fp={m.id} style={{ display: "flex", flexDirection: "column", gap: 4 }}>
           <span style={{ color: DIM, font: `700 11px ${SANS}` }}>First person</span>
           <FpClipLinks clips={fpClipsFor(m.name)} tint={tint} />
@@ -375,7 +378,7 @@ function AnimGroups({ mod, modName, lib, tint, only }: { mod: string; modName: s
   return (
     <div data-hub-animations="" data-groups={groups.length} style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))", gap: 10 }}>
       <FirstPersonCard tint={tint} where="animations" />
-      {groups.map((g) => <AnimGroupCard key={g.id} mod={mod} modName={modName} g={g} tint={tint} open={open === g.id} onOpen={() => setOpen(open === g.id ? null : g.id)} fpItem={g.kind === "Item" && fpClipsFor(g.name).length > 0} />)}
+      {groups.map((g) => <AnimGroupCard key={g.id} mod={mod} modName={modName} g={g} tint={tint} open={open === g.id} onOpen={() => setOpen(open === g.id ? null : g.id)} fpItem={g.id.startsWith("item:") && fpClipsFor(g.name).length > 0} />)}
     </div>
   );
 }
@@ -391,13 +394,16 @@ function QuestionsFeed({ projectId, name, tint }: { projectId: string; name: str
   const hidden = useDismissed((s) => s.hidden);
   const list = React.useMemo(() => sortAsks(questionsFor(projectId, ((feed?.questions ?? []) as AskedQ[]).filter((q) => !hidden[q.id])) as (AskedQ & Partial<Decision>)[], chats), [feed, projectId, chats, hidden]);
   const [opened, setOpened] = React.useState<string | null>(null);
+  const [asked, setAsked] = React.useState(ROWS);
+  const { shown, more } = rowWindow(asked, list.length);
   if (!list.length) return (
     <div data-hub-questions="" data-count="0" style={{ padding: 20, borderRadius: 14, border: `1px dashed ${tint}66`, color: DIM, font: `600 14px ${SANS}` }}>{feed ? `No questions about ${name} right now.` : "Reading the questions…"}</div>
   );
   return (
     <div data-hub-questions="" data-count={list.length} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
       <style>{"[data-hub-option-pic]{transition:transform 140ms ease}[data-hub-option-pic]:hover{transform:scale(1.9);z-index:3;position:relative;box-shadow:0 8px 30px rgba(0,0,0,.7)}"}</style>
-      {list.map((q) => <AskRow key={q.id} q={q} look={askLook(q, chats)} tint={tint} base={base} open={opened === q.id} onFlip={() => setOpened(opened === q.id ? null : q.id)} />)}
+      {list.slice(0, shown).map((q) => <AskRow key={q.id} q={q} look={askLook(q, chats)} tint={tint} base={base} open={opened === q.id} onFlip={() => setOpened(opened === q.id ? null : q.id)} />)}
+      <MoreRows shown={shown} more={more} total={list.length} onShow={setAsked} />
     </div>
   );
 }
@@ -526,11 +532,11 @@ export function ModPage() {
      cards (takes, finish, scrap) are one press away. */
   const [cards, setCards] = React.useState(false);
   const floorMobs = React.useMemo(() => (mod ? shownModels.filter((m) => m.kind === "Creature").flatMap((m) => { const f = sandboxFile(m); return f ? [{ id: m.id, name: m.name, url: modelUrl(mod, f.path) }] : []; }) : []), [mod, shownModels]);
-  const floorItems = React.useMemo(() => (mod ? shownModels.filter((m) => m.kind === "Item").flatMap((m) => { const f = glbOf(m); return f ? [{ id: m.id, name: m.name, url: modelUrl(mod, f.path) }] : []; }) : []), [mod, shownModels]);
+  const floorItems = React.useMemo(() => (mod ? shownModels.filter(onBench).flatMap((m) => { const f = glbOf(m); return f ? [{ id: m.id, name: m.name, url: modelUrl(mod, f.path) }] : []; }) : []), [mod, shownModels]);
   /* 🏠 HOMEHUB2: every creature with a .glb: the animation map plays them, the moves screen lists them, and the sandbox swaps between them. */
   const swap = React.useMemo(() => swapSet(shownModels), [shownModels]);
   /* 🗂 MODELFILES: the models as a file system (folders J makes, moves and deletes; the first visit's by kind and colour). */
-  const things = React.useMemo<Thing[]>(() => shownModels.map((m) => ({ id: m.id, name: m.name, kind: m.kind, ...(m.cover?.path ? { path: m.cover.path } : {}) })), [shownModels]);
+  const things = React.useMemo<Thing[]>(() => shownModels.map((m) => ({ id: m.id, name: m.name, kind: m.kind, ...(m.shelf ? { shelf: m.shelf } : {}), ...(m.cover?.path ? { path: m.cover.path } : {}) })), [shownModels]);
   const fs = useModFiles(mod ?? "", things);
   const hereIds = React.useMemo(() => new Set(fs.here.map((t) => t.id)), [fs.here]);
   const underIds = React.useMemo(() => (fs.open == null ? null : new Set(fs.under.map((t) => t.id))), [fs.open, fs.under]);
@@ -567,7 +573,7 @@ export function ModPage() {
           <span style={{ color: DIM, font: `500 13px ${SANS}` }}>Mod · {lib.models.length} models · {lib.animations.length} animation sets</span>
           <div data-hub-sections="" style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
             {MOD_SECTIONS.map((s) => (
-              <button key={s.id} type="button" data-hub-section={s.id} aria-pressed={s.id === section} onClick={() => useMod.setState({ section: s.id })} {...down}
+              <button key={s.id} type="button" data-hub-section={s.id} aria-pressed={s.id === section} onClick={() => { setLab(null); useMod.setState({ section: s.id }); }} {...down}
                 style={{ ...press, height: 30, padding: "0 12px", borderRadius: 8, border: `1px solid ${s.id === section ? tint : EDGE}`, background: s.id === section ? `${tint}22` : "transparent", color: s.id === section ? INK : DIM, font: `700 13px ${SANS}` }}>{s.label}</button>
             ))}
             {/* 🔦 FPLAB: the first-person lab, where the lantern is held and its charge plays in 1st and 3rd person. */}
