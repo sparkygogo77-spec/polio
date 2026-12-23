@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import { PerspectiveCamera, Vector3 } from "three";
 import { Button, Segmented, Slider } from "@/core/ui";
+import type { PlayKit } from "./kit";
 import {
   createKillstreakTabletState,
   tapTabletButton,
@@ -333,7 +334,7 @@ function TabletViewport({ state, onAim }: { state: KillstreakTabletState; onAim:
 // The lab unmounts on X or when another lab opens. Keep the session until explicit restock.
 let savedTablet = createKillstreakTabletState();
 
-export function KillstreakTabletPanel({ onClose }: { onClose?: () => void }) {
+export function KillstreakTabletPanel({ kit, onClose }: { kit?: PlayKit | null; onClose?: () => void }) {
   const [state, setState] = React.useState(() => savedTablet);
   const [pos, setPos] = React.useState({ left: 20, top: 68 });
   const drag = React.useRef<{ x: number; y: number } | null>(null);
@@ -342,6 +343,26 @@ export function KillstreakTabletPanel({ onClose }: { onClose?: () => void }) {
   const [walking, setWalking] = React.useState(false);
   const latest = React.useRef(state);
   React.useLayoutEffect(() => { latest.current = state; }, [state]);
+  const map = React.useRef<ReturnType<PlayKit["tabletMap"]>>(undefined);
+  const lastImpact = React.useRef(state.blast?.impact);
+  React.useLayoutEffect(() => () => {
+    kit?.setTabletState(false);
+    map.current = undefined;
+  }, [kit]);
+  React.useLayoutEffect(() => {
+    if (state.tabletOpen) map.current = kit?.tabletMap(latest.current.pose.position);
+    kit?.setTabletState(state.tabletOpen, state.pose.lookPitchRad);
+  }, [kit, state.tabletOpen, state.pose.lookPitchRad]);
+  // The debris integrator replaces the blast every tick but keeps its impact point.
+  // Consume only committed impacts, including manual and fuel-expiry RC-XD blasts.
+  React.useLayoutEffect(() => {
+    const blast = state.blast;
+    if (!blast || lastImpact.current === blast.impact) return;
+    lastImpact.current = blast.impact;
+    const project = map.current ?? kit?.tabletMap(state.pose.position);
+    if (project) kit?.triggerLiveBlast(project(blast.impact), blast);
+    map.current = undefined;
+  }, [kit, state.blast, state.pose.position]);
   React.useLayoutEffect(() => () => {
     savedTablet = closeOrCancelTablet(latest.current);
   }, []);

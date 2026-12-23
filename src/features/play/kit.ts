@@ -31,6 +31,9 @@ import { MountainLiftLab } from "./mountainLift";
 import { SpecialWeaponsFx } from "./specialWeaponsFx";
 import { CELL_CM, chipCells, simulateShot, weapons } from "./recoilAndPellets.ts";
 import type { Cell } from "./craterSim.ts";
+import { KillCam, deathPose, type Actor, type Death, type DeathPose, type KillCamSettings, type KillCamView, type Point } from "./killCam.ts";
+import type { BlastEvent } from "./killstreakTablet.ts";
+import { boundStage } from "../tune/stageSettings";
 
 /** Project the frag disk onto XZ. Outer rays fly lower and lose speed with spread. */
 export function computeCraterShrapnel(radius: number, depth: number, seed: number) {
@@ -114,6 +117,85 @@ const D = THREE.MathUtils.degToRad;
  *  left, about a third of the view tall. The pivot is its handle. */
 const LANTERN_AT = new THREE.Vector3(-0.46, 0.06, -1);
 const LANTERN_H = 0.42;
+
+/** One draw per prop. The same unit cube also fits between two ragdoll joints. */
+class LabBoxes extends THREE.InstancedMesh<THREE.BoxGeometry, THREE.MeshBasicMaterial> {
+  private part = new THREE.Object3D();
+  private tint = new THREE.Color();
+  constructor(name: string, capacity: number) {
+    super(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial({ toneMapped: false }), capacity);
+    this.name = name;
+    this.frustumCulled = false;
+    this.count = 0;
+    this.raycast = () => {};
+  }
+  box(x: number, y: number, z: number, w: number, h: number, d: number, color: number, yaw = 0, tilt = 0, roll = 0) {
+    const p = this.part;
+    p.position.set(x, y, z);
+    p.scale.set(w, h, d);
+    p.rotation.set(tilt, yaw, roll, "YXZ");
+    p.updateMatrix();
+    this.setMatrixAt(this.count, p.matrix);
+    this.setColorAt(this.count++, this.tint.setHex(color));
+  }
+  flush() {
+    this.instanceMatrix.needsUpdate = true;
+    if (this.instanceColor) this.instanceColor.needsUpdate = true;
+  }
+  override dispose() {
+    this.removeFromParent();
+    this.geometry.dispose();
+    this.material.dispose();
+    super.dispose();
+    return this;
+  }
+}
+
+function tacticalTablet() {
+  const pad = new LabBoxes("play_tablet", 48);
+  pad.material.fog = false;
+  pad.box(0, 0, 0, .58, .36, .042, 0x242e34);
+  pad.box(0, 0, .022, .51, .30, .008, 0x0a252d);
+  for (let i = -4; i <= 4; i++) pad.box(i*.052, 0, .027, .002, .29, .001, 0x20515b);
+  for (let i = -2; i <= 2; i++) pad.box(0, i*.052, .027, .5, .002, .001, 0x20515b);
+  pad.box(0, 0, .03, .064, .005, .004, 0x80ffee);
+  pad.box(0, 0, .03, .005, .064, .004, 0x80ffee);
+  for (const s of [-1, 1]) {
+    pad.box(s*.14, s*.066, .03, .014, .014, .005, 0xff9755);
+    pad.box(s*.28, .155, 0, .055, .065, .064, 0x465859);
+    pad.box(s*.28, -.06, 0, .052, .21, .063, 0x10181d);
+    pad.box(s*.285, -.118, .01, .102, .135, .117, 0xab7859);
+    pad.box(s*.249, -.077, .063, .066, .075, .04, 0xe3b18b);
+    pad.box(s*.32, -.215, .073, .119, .18, .12, 0x364947, 0, -.5, s*.32);
+    pad.box(s*.298, -.177, .052, .124, .037, .128, 0x1b292c, 0, -.5, s*.32);
+  }
+  pad.box(.21, .165, .024, .028, .008, .006, 0x78ff94);
+  pad.flush();
+  return pad;
+}
+
+function drawBody(mesh: LabBoxes, body: DeathPose, jacket: number) {
+  const { hip, chest, skull, yaw, tilt } = body;
+  const limb = (a: Point, b: Point, w: number, d: number, color: number) => {
+    const dx = b.x-a.x, dy = b.y-a.y, dz = b.z-a.z;
+    const side = dx*Math.cos(yaw) - dz*Math.sin(yaw);
+    const back = dz*Math.cos(yaw) + dx*Math.sin(yaw);
+    mesh.box((a.x+b.x)/2, (a.y+b.y)/2, (a.z+b.z)/2, w, Math.hypot(dx, dy, dz), d, color,
+      yaw, Math.atan2(back, dy), Math.atan2(-side, Math.hypot(back, dy)));
+  };
+  limb(hip, chest, .39, .28, jacket);
+  mesh.box(skull.x, skull.y, skull.z, .31, .30, .29, 0xd9a57d, yaw, tilt);
+  mesh.box(skull.x+.094*Math.sin(yaw)*Math.sin(tilt), skull.y+.094*Math.cos(tilt),
+    skull.z+.094*Math.cos(yaw)*Math.sin(tilt), .33, .14, .31, 0x343739, yaw, tilt);
+  for (const l of [body.left, body.right]) {
+    limb(l.thigh, l.kneecap, .18, .20, 0x41546b);
+    limb(l.kneecap, l.ankle, .17, .19, 0x273448);
+    limb(l.shoulder, l.joint, .15, .16, jacket);
+    limb(l.joint, l.hand, .14, .15, 0xb88464);
+  }
+}
+
+type LiveBlast = Pick<BlastEvent, "craterRadius" | "craterDepth" | "killRadius" | "visualScale">;
 
 export type Creature = { id: string; root: THREE.Object3D; name?: string; /** false once it lies dead */ alive?: () => boolean; hurt: (dir: [number, number], by?: number, hit?: GunHit) => void };
 export type PlayCtx = {
@@ -206,6 +288,242 @@ export class PlayKit {
   }
   slideBlend = 0;
   private ctx: PlayCtx | null = null;
+  private shown = true;
+  private tabletOverride: { lookPitchRad: number; raised: number } | null = null;
+  private tablet?: LabBoxes;
+  private blast?: { mesh: LabBoxes; age: number; scale: number; shake: number };
+  readonly liveKillCam = new KillCam();
+  liveKillView: KillCamView = { phase: "live" };
+  private clock = 0;
+  private actors: Actor[] = [];
+  private rival?: Actor;
+  private death?: Death;
+  private bodies?: LabBoxes;
+  private hiddenKiller?: THREE.Object3D;
+  private get overriding() { return !!this.tabletOverride || !!this.death; }
+
+  private stage() {
+    const stage = boundStage();
+    return stage?.flyer?.kit === this ? stage : null;
+  }
+
+  private syncView() {
+    if (this.overriding) {
+      this.attack(false);
+      this.useUp();
+      this.edits.show(null);
+      this.aim = null;
+    }
+    this.showHands();
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const { camera, eye, look } = ctx;
+    camera.position.copy(eye);
+    camera.rotation.set(this.tabletOverride?.lookPitchRad ?? look.pitch, look.yaw, 0, "YXZ");
+    this.attach(camera, ctx.scene);
+    camera.updateMatrixWorld();
+    this.stage()?.wakeFights();
+  }
+
+  setTabletState(open: boolean, lookPitchRad = -.95) {
+    if (open && !this.shown) return;
+    if (!open && !this.tabletOverride) return;
+    this.tabletOverride = open ? { lookPitchRad, raised: this.tabletOverride?.raised ?? 0 } : null;
+    if (open) this.tablet ??= tacticalTablet();
+    this.syncView();
+    if (open && this.ctx) this.tabletFrame(this.ctx, 0);
+  }
+
+  private tabletFrame({ camera, look }: PlayCtx, dt: number) {
+    const pad = this.tablet!, pose = this.tabletOverride!;
+    pose.raised = Math.min(1, pose.raised + dt * 5);
+    const lift = (1 - pose.raised) ** 2 * comfortAmount();
+    const k = handScale(camera.fov) * Math.min(1, camera.aspect * 1.15);
+    camera.rotation.set(pose.lookPitchRad, look.yaw, 0, "YXZ");
+    pad.scale.set(k, k, 1);
+    pad.position.set(0, -(.077 + lift*.24)*k, -.57);
+    pad.rotation.x = -.12 - .36*lift;
+    camera.updateMatrixWorld();
+  }
+
+  /** Freeze the lab map's origin at launch. Steering remains in metres, even if the player walks away. */
+  tabletMap(player: Point) {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const { x, z } = ctx.eye, yaw = ctx.look.yaw;
+    return (point: Point) => {
+      const dx = point.x - player.x, dz = point.z - player.z;
+      const wx = x + dx*Math.cos(yaw) + dz*Math.sin(yaw);
+      const wz = z + dz*Math.cos(yaw) - dx*Math.sin(yaw);
+      const y = ctx.world.heightAt(wx, wz);
+      return { x: wx, y: Number.isFinite(y) ? y : ctx.eye.y - 1.62, z: wz };
+    };
+  }
+
+  /** World coordinates at the surface. Only BlockEdits owns terrain changes and their undo. */
+  triggerLiveBlast(impact: Point, opts: LiveBlast) {
+    const ctx = this.ctx;
+    if (!ctx || !this.shown) return 0;
+    const { world, eye } = ctx;
+    const at = new THREE.Vector3().copy(impact);
+    const cell: Cell = [Math.floor(at.x), Math.floor(at.y) - 1, Math.floor(at.z)];
+    const radius = THREE.MathUtils.clamp(Math.round(opts.craterRadius), 1, 12);
+    const depth = THREE.MathUtils.clamp(Math.round(opts.craterDepth), 1, 8);
+    let removed = 0;
+    if (opts.craterRadius > 0) {
+      this.edits.index(ctx.worldRoot, at);
+      removed = this.edits.dropCrater(world, cell, { radius, depth, layers: true, rim: true, debris: 0 });
+    }
+    const scale = THREE.MathUtils.clamp(opts.visualScale, .25, 3);
+    const { rays } = computeCraterShrapnel(5*scale, 3*scale, cell[0] ^ cell[2]);
+    this.edits.burst(cell, rays);
+    const delta = new THREE.Vector3();
+    const reach = opts.killRadius;
+    for (const c of ctx.creatures()) {
+      if (c.alive?.() === false) continue;
+      c.root.getWorldPosition(delta).sub(at);
+      const dist = delta.length();
+      if (reach <= 0 || dist > reach * 1.45) continue;
+      const lethal = dist <= reach;
+      const force = (1 - dist / (reach*1.45)) * 5 / (Math.hypot(delta.x, delta.z) || 1);
+      const damage = lethal ? 999 : Math.ceil((1.45 - dist/reach) * 40);
+      c.hurt([delta.x*force, delta.z*force], lethal ? 1e6 : damage/40,
+        { point: delta.clone().add(at), damage, zone: "body", burst: lethal });
+    }
+    const stage = this.stage();
+    const strength = scale / (1 + eye.distanceTo(at) / Math.max(1, reach));
+    const body = stage?.flyer?.player.body;
+    if (body && eye.distanceTo(at) < reach) {
+      delta.subVectors(eye, at).normalize().multiplyScalar(strength * 5);
+      body.vel[0] += delta.x;
+      body.vel[1] += strength * 3;
+      body.vel[2] += delta.z;
+    }
+    const mesh = this.blast?.mesh ?? new LabBoxes("play_strike", 64);
+    mesh.position.copy(at);
+    this.edits.group.add(mesh);
+    this.blast = { mesh, age: 0, scale, shake: 2.4*strength };
+    stage?.wakeFights();
+    return removed;
+  }
+
+  private blastFrame({ dt, camera }: PlayCtx) {
+    const b = this.blast;
+    if (!b) return;
+    const { mesh, scale } = b, t = b.age += dt;
+    if (t >= 2) { mesh.dispose(); this.blast = undefined; return; }
+    mesh.count = 0;
+    // A low expanding ring, hot core, then a rising column of cooling blocks.
+    const wave = Math.min(1, t * 1.8);
+    for (let i = 0; i < 24 && wave < 1; i++) {
+      const a = i*Math.PI/12, r = wave*9;
+      mesh.box(Math.sin(a)*r, .25, Math.cos(a)*r, r*.26, .38*(1-wave), .22, 0xffda8d, a);
+    }
+    for (let i = 0; i < 32; i++) {
+      const a = i*2.4, u = Math.max(0, t-i*.009), r = Math.min(1, u*4)*(1+i%5)*.64;
+      const size = Math.min(1, u*8, (2-t)*1.4)*(1+i%4*.38);
+      const color = u < .16 ? 0xfff4bc : u < .38 ? 0xffaa32 : u < .7 ? 0xda531c : i%2 ? 0x49443f : 0x6d625b;
+      mesh.box(Math.sin(a)*r, u*(2+i%6), Math.cos(a)*r, size, size, size, color, a+t, u);
+    }
+    mesh.scale.setScalar(scale);
+    mesh.flush();
+    if (!this.overriding && t < .68) {
+      const s = shakeView(t, b.shake * (1-t/.68)**2 * comfortAmount());
+      camera.rotateX(s.rx);
+      camera.rotateZ(s.rz);
+    }
+  }
+  private recordActors(ctx: PlayCtx) {
+    const { eye, look } = ctx;
+    const player: Actor = { id: "player", x: eye.x, y: eye.y - 1.62, z: eye.z,
+      yaw: look.yaw, pitch: this.tabletOverride?.lookPitchRad ?? look.pitch };
+    const actors = [player];
+    const p = new THREE.Vector3(), dir = new THREE.Vector3();
+    for (const c of ctx.creatures()) {
+      if (c.alive?.() === false || !c.root.visible) continue;
+      c.root.getWorldPosition(p);
+      if (p.distanceToSquared(eye) > 48*48) continue;
+      // Sandbox creatures face local +Z, while Three cameras look down -Z.
+      c.root.getWorldDirection(dir);
+      actors.push({ id: c.id, name: c.name, x: p.x, y: p.y, z: p.z,
+        yaw: Math.atan2(-dir.x, -dir.z), pitch: Math.asin(THREE.MathUtils.clamp(dir.y, -1, 1)) });
+      if (actors.length >= 33) break;
+    }
+    // Empty maps still have a stationary practice shooter watching the real player.
+    const gap = this.rival && Math.hypot(this.rival.x-player.x, this.rival.z-player.z);
+    if (!this.rival || !gap || gap < 3 || gap > 16) {
+      const x = eye.x - Math.sin(look.yaw)*7, z = eye.z - Math.cos(look.yaw)*7;
+      const h = ctx.world.heightAt(x, z);
+      this.rival = { ...player, id: "practice-rival", name: "Rook", x, y: Number.isFinite(h) ? h : player.y, z };
+    }
+    const rival = this.rival;
+    rival.yaw = Math.atan2(rival.x-player.x, rival.z-player.z);
+    rival.pitch = Math.atan2(player.y-rival.y-.35, Math.hypot(player.x-rival.x, player.z-rival.z));
+    actors.push(rival);
+    this.actors = actors;
+    this.liveKillCam.record(this.clock, actors);
+  }
+
+  /** Accept a real fatal event, or stage a shot in the lab with the current player and nearest actor. */
+  triggerLiveKillCam(input: Death | Pick<Death, "zone"> = { zone: "Chest" }, settings: Partial<KillCamSettings> = {}) {
+    const ctx = this.ctx;
+    if (!ctx || !this.shown || this.death) return false;
+    if ("killer" in input) this.death = input;
+    else {
+      const victim = this.actors[0]!;
+      let shooter = this.rival!, nearest = Infinity;
+      for (const a of this.actors) {
+        if (a === victim || a === this.rival) continue;
+        const distance = Math.hypot(a.x-victim.x, a.y-victim.y, a.z-victim.z);
+        if (distance > 1 && distance < nearest) { nearest = distance; shooter = a; }
+      }
+      const dx = shooter.x-victim.x, dz = shooter.z-victim.z;
+      const height = input.zone === "Head" ? 1.66 : input.zone === "Legs" ? .57 : 1.28;
+      const killer = { ...shooter, yaw: Math.atan2(dx, dz),
+        pitch: Math.atan2(victim.y+height-shooter.y-1.62, Math.hypot(dx, dz)) };
+      const ground = ctx.world.heightAt(victim.x, victim.z);
+      this.death = { time: this.clock, victim, killer, weapon: "M1911", zone: input.zone,
+        groundY: Number.isFinite(ground) ? Math.min(ground, victim.y) : victim.y };
+    }
+    this.syncView();
+    this.drawKillCam(ctx, this.liveKillCam.die(this.death, settings));
+    return true;
+  }
+
+  skipLiveKillCam() {
+    if (!this.death) return;
+    this.liveKillView = this.liveKillCam.skip();
+    this.death = undefined;
+    this.bodies?.removeFromParent();
+    if (this.hiddenKiller) this.hiddenKiller.visible = true;
+    this.hiddenKiller = undefined;
+    this.syncView();
+  }
+
+  private drawKillCam(ctx: PlayCtx, view: KillCamView) {
+    this.liveKillView = view;
+    if (view.phase === "live") { this.skipLiveKillCam(); return; }
+    const death = this.death!;
+    const mesh = this.bodies ??= new LabBoxes("play_killcam", 22);
+    if (mesh.parent !== ctx.scene) ctx.scene.add(mesh);
+    mesh.count = 0;
+    if (view.phase === "death_3p" && death.killer.id === this.rival?.id) {
+      drawBody(mesh, deathPose({ ...death, victim: death.killer, killer: death.victim, groundY: death.killer.y }, 0), 0xb34a39);
+    }
+    if (view.phase === "killcam" && !this.hiddenKiller) {
+      // Keep the killer's own head out of the lens. Never rewind a simulation transform.
+      const root = ctx.creatures().find(c => c.id === death.killer.id)?.root;
+      if (root?.visible) { this.hiddenKiller = root; root.visible = false; }
+    }
+    const victim = view.phase === "killcam" && view.frame.actors.find(a => a.id === death.victim.id);
+    drawBody(mesh, view.body ?? deathPose({ ...death, victim: victim || death.victim, groundY: undefined }, 0), 0x259aa6);
+    mesh.flush();
+    const { position, target } = view.camera;
+    ctx.camera.position.copy(position);
+    ctx.camera.lookAt(target.x, target.y, target.z);
+    ctx.camera.updateMatrixWorld();
+  }
+
   /** 🔫 GUN1911B: the 1911 when one is in your hand (its own hand pass, shots, effects). */
   readonly gun = new GunPlay();
   /** 🎭 SKINFIT: a gauntlet, a ring or any other thing, in its own hand pass. */
@@ -242,10 +560,35 @@ export class PlayKit {
   }
 
   attach(camera: THREE.Camera, scene: THREE.Scene) {
-    if (this.hand.parent !== camera) camera.add(this.hand);
+    if (this.overriding) this.hand.removeFromParent();
+    else if (this.hand.parent !== camera) camera.add(this.hand);
+    if (this.tablet) {
+      this.tablet.visible = !!this.tabletOverride && !this.death && this.shown;
+      if (this.tablet.visible && this.tablet.parent !== camera) camera.add(this.tablet);
+    }
     if (this.edits.group.parent !== scene) scene.add(this.edits.group);
   }
-  show(on: boolean) { this.hand.visible = on; this.me.root.visible = on; this.edits.group.visible = on; this.gun.show(on && this.holdsGun()); this.worn.shown = on && this.holdsWorn(); this.doom.shown = on && this.holdsPower(); if (!on) this.doom.use(false); if (!on) { this.attacking = false; this.edits.stopDig(); this.edits.show(null); } }
+  private showHands() {
+    const on = this.shown && !this.overriding;
+    this.hand.visible = on;
+    this.me.root.visible = on;
+    this.gun.show(on && this.holdsGun());
+    this.worn.shown = on && this.holdsWorn();
+    this.doom.shown = on && this.holdsPower();
+  }
+  show(on: boolean) {
+    if (!on && this.shown) {
+      this.setTabletState(false);
+      this.skipLiveKillCam();
+      this.liveKillCam.recorder.clear();
+      this.rival = undefined;
+      this.ctx = null;
+    }
+    this.shown = on;
+    this.showHands();
+    this.edits.group.visible = on;
+    if (!on) { this.doom.use(false); this.attacking = false; this.edits.stopDig(); this.edits.show(null); }
+  }
   /** 🔫 GUN1911B: a gun is in your hand. */
   holdsGun() { return this.hotbar.held.kind === "gun"; }
   /** 🎭 SKINFIT: something worn or wielded that is no gun, lantern or block. */
@@ -382,7 +725,7 @@ export class PlayKit {
 
   /** Left button down / up. Down swings at once (and hits a creature in reach); held, it digs the block looked at. */
   attack(down: boolean, ctx: Pick<PlayCtx, "camera" | "creatures"> | null = this.ctx) {
-    if (this.frozen && down) return;
+    if ((this.frozen || this.overriding) && down) return;
     if (this.hotbar.held.id === "lab-ring") { if (down) this.castRing(); return; }
     if (this.holdsGun()) { this.gun.pull(down, this.gunCtx()); return; }
     if (this.holdsPower()) { const a = this.ability(); if (a === "air") this.beamLab.use(down); else if (a === "lift") { if (this.lift) { if (down) this.lift.engine.leftDown(); else this.lift.engine.leftUp(); } } else this.doom.use(down); return; }
@@ -394,7 +737,7 @@ export class PlayKit {
   }
   /** Right button: places the held block. False when the hand holds nothing placeable (the cursor menu then opens). */
   use(body: { x: number; feet: number; z: number }): boolean {
-    if (this.frozen) return true;
+    if (this.frozen || this.overriding) return true;
     if (this.holdsGun()) { this.gun.aimDown(true); return true; }
     if (this.holdsWorn()) { this.worn.raise(true); return true; }
     /* 🎭 DOOM_BEAM_LAB: right-click with the lift grips, implodes, throws (as its lab) */
@@ -408,7 +751,7 @@ export class PlayKit {
   useUp() { if (this.holdsGun()) this.gun?.aimDown?.(false); else if (this.holdsWorn()) this.worn?.raise?.(false); }
   /** 🔫 GUN1911B: R reloads, T inspects while a gun is in hand. True when the key was the gun's. */
   key(code: string): boolean {
-    if (this.frozen) return this.holdsGun() || this.holdsWorn() || this.holdsPower();
+    if (this.frozen || this.overriding) return this.holdsGun() || this.holdsWorn() || this.holdsPower();
     if (this.holdsPower()) { if (code === "KeyV") { this.doom.nextFeel(); return true; } if (code !== "KeyR" && code !== "KeyT") return false; this.hotbar.nextPower(); this.setItem(this.hotbar.held); return true; }
     if (this.holdsWorn()) return this.worn.key(code);
     if (!this.holdsGun()) return false;
@@ -436,7 +779,7 @@ export class PlayKit {
     return { scene: this.hand, cam: world, roots: this.lantern.visible ? [...arms, { root: this.lantern, name: "lantern", kind: "item" }] : arms };
   }
   /** 🔫 GUN1911B: the world view narrows while you aim down the sights. */
-  zoom() { return this.holdsGun() ? this.gun.zoom() : 1; }
+  zoom() { return !this.overriding && this.holdsGun() ? this.gun.zoom() : 1; }
   private gunCtx(ctx: PlayCtx | null = this.ctx) {
     if (!ctx) return null;
     const p = this.pose;
@@ -499,6 +842,15 @@ export class PlayKit {
     this.last.copy(ctx.eye);
     /* Aim and dig. */
     this.edits.index(ctx.worldRoot, ctx.eye);
+    this.clock += dt;
+    if (!this.death || this.clock <= this.death.time + .29) this.recordActors(ctx);
+    this.blastFrame(ctx);
+    if (this.overriding) {
+      this.edits.step(dt, ctx.eye, ctx.world);
+      if (this.death) this.drawKillCam(ctx, this.liveKillCam.step(dt));
+      else this.tabletFrame(ctx, dt);
+      return true;
+    }
     const dir = new THREE.Vector3();
     camera.getWorldDirection(dir);
     this.aim = this.edits.target(ctx.world, ctx.eye, dir);
@@ -570,7 +922,7 @@ export class PlayKit {
     }
     camera.updateMatrixWorld();
     const settling = Math.abs(p.sway[0]) + Math.abs(p.sway[1]) > 1e-4 || Math.abs(p.lantern[0]) + Math.abs(p.lantern[1]) > 1e-3 || p.swing > 0 || this.motion.bob > 1e-3;
-    return this.hotbar.held.id === "lab-ring" || this.night.targets.length > 0 || settling || busyBlocks || this.attacking || gunBusy || doomBusy || specialBusy;
+    return !!this.blast || this.hotbar.held.id === "lab-ring" || this.night.targets.length > 0 || settling || busyBlocks || this.attacking || gunBusy || doomBusy || specialBusy;
   }
 
   /** Where the lantern is on screen (−1..1 across and up): its box's corners projected. Null when not shown. */
@@ -601,6 +953,10 @@ export class PlayKit {
   }
 
   dispose() {
+    this.show(false);
+    this.tablet?.dispose();
+    this.blast?.mesh.dispose();
+    this.bodies?.dispose();
     for (const mesh of [this.band,this.construct]) { mesh.removeFromParent(); mesh.material.dispose(); }
     this.band.geometry.dispose();
     for (const shape of Object.values(this.shapes)) shape.dispose();

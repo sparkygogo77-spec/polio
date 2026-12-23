@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { GripHorizontal, Play, RotateCcw, SkipForward, X } from "lucide-react";
 import { PerspectiveCamera, Vector3 } from "three";
 import { Button, Segmented, Slider } from "@/core/ui";
+import type { PlayKit } from "./kit";
 import {
   KillCam, deathPose, killCamFields, killCamSettings,
   type Actor, type Death, type DeathPose, type KillCamSettings, type KillCamView, type Point,
@@ -148,8 +149,8 @@ export function KillCamHud({ view, onSkip }: { view: KillCamView; onSkip: () => 
   </div>;
 }
 
-export function KillCamPanel({ onClose, onSettingsChange }: {
-  onClose?: () => void; onSettingsChange?: (settings: KillCamSettings) => void;
+export function KillCamPanel({ kit, onClose, onSettingsChange }: {
+  kit?: PlayKit | null; onClose?: () => void; onSettingsChange?: (settings: KillCamSettings) => void;
 }) {
   const [settings, setSettings] = useState(() => killCamSettings());
   const [zone, setZone] = useState<Zone>("Chest");
@@ -159,6 +160,19 @@ export function KillCamPanel({ onClose, onSettingsChange }: {
   const request = useRef(0);
   const fireAt = useRef(-Infinity), hitAt = useRef(-Infinity);
   const live = view.phase === "live";
+  const [sandbox, setSandbox] = useState<KillCamView>({ phase: "live" });
+  const playing = sandbox.phase !== "live";
+  useEffect(() => {
+    if (!playing || !kit) return;
+    let raf = 0;
+    function follow() {
+      const next = kit!.liveKillView;
+      setSandbox(next);
+      if (next.phase !== "live") raf = requestAnimationFrame(follow);
+    }
+    raf = requestAnimationFrame(follow);
+    return () => { cancelAnimationFrame(raf); kit.skipLiveKillCam(); };
+  }, [kit, playing]);
   useEffect(() => () => cancelAnimationFrame(request.current), []);
   function simulate() {
     const { cam, first } = preview(zone, settings);
@@ -216,6 +230,11 @@ export function KillCamPanel({ onClose, onSettingsChange }: {
           cancelAnimationFrame(request.current);
           setView({ phase: "live" });
         }} />}
+      {kit && (playing
+        ? <KillCamHud view={sandbox} onSkip={() => { kit.skipLiveKillCam(); setSandbox({ phase: "live" }); }} />
+        : <Button onClick={() => {
+          if (kit.triggerLiveKillCam({ zone }, settings)) setSandbox(kit.liveKillView);
+        }}><Play />Live 3D Kill Cam</Button>)}
       <div className="flex items-center justify-between">
         <span className="text-fg-muted">Hit zone</span>
         <Segmented size="xs" aria-label="Hit zone" value={zone} onChange={v => setZone(v as Zone)}

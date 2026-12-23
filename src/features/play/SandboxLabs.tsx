@@ -224,9 +224,9 @@ function SandboxLabs({ kit }: Props) {
     {active === "villagerBurn" && <VillagerBurnPanel onClose={close}/>}
     {active === "titanoboa" && <TitanoboaBossPanel onClose={close}/>}
     {active === "nuketown" && <NuketownMatchPanel onClose={close}/>}
-    {active === "killCam" && <KillCamPanel onClose={close}/>}
+    {active === "killCam" && <KillCamPanel kit={kit} onClose={close}/>}
     {active === "sndMatch" && <SndMatchPanel onClose={close}/>}
-    {active === "killstreakTablet" && <KillstreakTabletPanel onClose={close}/>}
+    {active === "killstreakTablet" && <KillstreakTabletPanel kit={kit} onClose={close}/>}
     {active === "story" && <LanternStoryPanel onClose={close}/>}
     {active === "unrealBundle" && <UnrealBundlePanel onClose={close}/>}
     {active === "uiStudio" && <UniversalUiPanel key={studioDoc?.id ?? "default"} initialDoc={studioDoc} onClose={close}/>}
