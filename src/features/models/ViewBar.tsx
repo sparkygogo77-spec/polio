@@ -68,6 +68,8 @@ export function ViewBar({ stage, model, style, onRig }: { stage: () => ModelStag
   const [shaded, setShaded] = React.useState(true);
   const [rigging, setRigging] = React.useState(false);
   const endRig = React.useCallback(() => setRigging(false), []);
+  const rigNow = React.useRef(false);
+  rigNow.current = rigging;
   /* 🦀 RIGSCROLL: the sandbox hears when Rig opens and closes (its right pane shows only the rig, the ground takes no pings). */
   React.useEffect(() => { onRig?.(rigging); }, [rigging, onRig]);
   React.useEffect(() => () => onRig?.(false), [onRig]);
@@ -91,6 +93,8 @@ export function ViewBar({ stage, model, style, onRig }: { stage: () => ModelStag
     let last = "";
     const read = () => {
       const st = stage();
+      /* 🧹 C117: Hold it, Play and Fly take the view, wherever they were pressed: Rig's bones, bar and tips go with it. */
+      if (rigNow.current && st?.flyer?.on) { rigNow.current = false; setRigging(false); }
       const fl = st?.flyer?.on ? st.flyer.mode : null;
       const lk = st?.flyer?.on ? st.flyer.lookNow() : null, pl = !!st?.flyer?.on && st.flyer.play, mn = !!st?.flyer?.on && st.flyer.menu;
       const hd = !!(st?.flyer?.on && st.flyer.hand);

@@ -40,7 +40,9 @@ import {
   ExternalLink,
   Eye,
   FolderGit2,
+  FolderOpen,
   Globe,
+  Home,
   KeyRound,
   LayoutTemplate,
   Layers,
@@ -53,7 +55,6 @@ import {
   Upload,
   AppWindow,
   FolderInput,
-  FolderOpen,
   FolderPlus,
   MousePointerClick,
   X,
@@ -922,6 +923,15 @@ export function BuildsPage() {
           <BuildMark className="mt-2 inline-block text-plain text-fg-faint" />
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {/* 🧹 C117: the way back out: Home, and Home's own list of projects. */}
+          <nav aria-label="Back to Home" className="flex items-center gap-2">
+            <Button size="md" variant="outline" asChild data-builds-home="">
+              <Link href="/home"><Home />Home</Link>
+            </Button>
+            <Button size="md" variant="outline" asChild data-builds-projects="">
+              <Link href="/home?tab=projects"><FolderOpen />Projects</Link>
+            </Button>
+          </nav>
           {/* The tour is offered where arriving happens, not buried in a menu. */}
           <Button size="md" variant="outline" onClick={() => useTour.getState().start()}>
             <Compass />

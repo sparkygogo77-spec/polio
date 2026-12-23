@@ -20,7 +20,7 @@ import { isWorkspacePath, openPage, showPages, useWorkspacePages } from "@/core/
 import { useWorkspace } from "@/features/agents/workspace";
 import { kindOf, useBuilds } from "@/features/builds/store";
 import { useStudio } from "@/features/studio/board/store";
-import { listScenes } from "@/features/creatures/scenefile";
+import { listScenes, plainName } from "@/features/creatures/scenefile";
 
 /** True while the board is in front and in use: its frame, the build cycle and the page chips are drawn. */
 export const useBoardShows = create<{ shows: boolean }>()(() => ({ shows: false }));
@@ -45,7 +45,7 @@ function nextUp(): (() => void) | null {
   }
   let scene = null;
   try { scene = newestSandbox(listScenes(localStorage)); } catch { /* none kept */ }
-  return scene ? () => view({ name: scene.name, url: scene.main }) : null;
+  return scene ? () => view({ name: plainName(scene.name), url: scene.main }) : null;
 }
 /** 🏠 HOMEFLOAT: his newest sandbox comes up behind Home, which stays. False when he has kept none. */
 export function sandboxBehind(): boolean {
@@ -54,7 +54,7 @@ export function sandboxBehind(): boolean {
   if (!scene) return false;
   /* The model view lives on the board: it is drawn now, under Home. */
   useHome.setState({ boardReady: true });
-  view({ name: scene.name, url: scene.main });
+  view({ name: plainName(scene.name), url: scene.main });
   return true;
 }
 export const somethingLast = () => nextUp() !== null;

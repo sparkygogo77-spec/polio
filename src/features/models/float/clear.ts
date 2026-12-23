@@ -17,3 +17,39 @@ export function barsRise(root: ParentNode, bottom: number, more = ""): number {
 
 /** The model's own box (bars live in it) for a node inside the sandbox, else the node itself. */
 export const modelBox = (el: Element): ParentNode => el.closest("[data-float-model]") ?? el;
+
+/* ---- 🧹 C117: a small floating key keeps to its own pixels: only what is in its own column moves it ---- */
+export type Span = { left: number; right: number; top: number; bottom: number };
+const meets = (a: { left: number; right: number }, b: { left: number; right: number }) => a.left < b.right && b.left < a.right;
+
+/** How far up from `floor` (a client y) a key `h` tall over the column `me` stands so that it covers none of `boxes`. Never less than `least`. */
+export function liftOver(boxes: readonly Span[], me: { left: number; right: number }, h: number, floor: number, least = 8, gap = 8): number {
+  let lift = least;
+  for (const b of boxes.filter((x) => x.right > x.left && x.bottom > x.top && meets(x, me)).sort((a, b2) => b2.bottom - a.bottom))
+    if (b.bottom > floor - lift - h && b.top < floor - lift) lift = Math.round(floor - b.top + gap);
+  return lift;
+}
+/** How far down from `ceil` (a client y) the same key stands clear of `boxes` along the top. Never less than `least`, nor more than `most`. */
+export function dropUnder(boxes: readonly Span[], me: { left: number; right: number }, h: number, ceil: number, least = 8, most = Infinity, gap = 8): number {
+  let drop = least;
+  for (const b of boxes.filter((x) => x.right > x.left && x.bottom > x.top && meets(x, me)).sort((a, b2) => a.top - b2.top))
+    if (b.top < ceil + drop + h && b.bottom > ceil + drop) drop = Math.round(b.bottom - ceil + gap);
+  return Math.min(drop, most);
+}
+/**
+ * Where the rating keys stand at the right: under a short bar along the top (the folded Rounds bar, Rig's tools), and beside a
+ * tall one (the open Rounds list), where there is room for them. `right`: from the box's right edge; `top`: from its top.
+ */
+export function rateSpot(boxes: readonly Span[], host: Span, right: number, w = 320, h = 40, least = 40): { top: number; right: number } {
+  const tall = (host.bottom - host.top) * 0.45, col = (r: number) => ({ left: host.right - r - w, right: host.right - r });
+  const top = dropUnder(boxes, col(right), h, host.top, least);
+  if (top <= tall) return { top, right };
+  const over = boxes.filter((b) => meets(b, col(right)) && b.bottom - host.top > tall);
+  const beside = Math.round(host.right - Math.min(...over.map((b) => b.left)) + 8);
+  if (host.right - beside - w >= host.left + 8) { const t = dropUnder(boxes, col(beside), h, host.top, least); if (t <= tall) return { top: t, right: beside }; }
+  return { top: Math.min(top, Math.max(least, Math.round(host.bottom - host.top - 56 - h))), right };
+}
+/** The boxes of `sel` that are drawn now. */
+export const drawnBoxes = (root: ParentNode, sel: string): DOMRect[] => [...root.querySelectorAll<HTMLElement>(sel)].map((e) => e.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0);
+/** What stands along the bottom of the sandbox: the model bar, the mark bar, the round's moves, Rig's keys, Play's hotbar, the anvil's bar. */
+export const FOOT_BARS = "[data-model-board-foot],[data-model-board-markup],[data-sandrounds-moves],[data-rig-timeline],[data-play-hotbar],[data-anvil-bar],[data-builder-markup-strip]";

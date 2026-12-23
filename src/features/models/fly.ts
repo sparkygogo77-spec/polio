@@ -33,6 +33,11 @@ const typing = (e: Event) => {
   const t = e.target as HTMLElement | null;
   return !!t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable);
 };
+/** A box words or numbers go in (a slider, a switch or a colour only holds the focus a click left on it). */
+const typesText = (e: Event) => {
+  const t = e.target as HTMLInputElement | null;
+  return typing(e) && !(t!.tagName === "INPUT" && /^(range|checkbox|radio|button|submit|reset|color|file)$/.test(t!.type));
+};
 const MOVE_KEYS = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "Space", "ShiftLeft", "ShiftRight", "ControlLeft", "ControlRight", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
 
 export class Flyer {
@@ -184,8 +189,10 @@ export class Flyer {
     this.off?.();
     const el = this.el;
     const down = (e: KeyboardEvent) => {
-      if (typing(e) || e.metaKey || e.altKey) return;
-      if (this.cursor && e.code !== "Escape" && (e.target as Element)?.closest?.("[data-ballistics]")) return;
+      /* 🧹 C117: 1 to 9 pick a hotbar slot wherever the focus was left (the Gun Panel, one of its sliders), never while he types. */
+      const slot = this.play && this.kit && !e.ctrlKey ? slotOfCode(e.code) : -1;
+      if ((slot < 0 ? typing(e) : typesText(e)) || e.metaKey || e.altKey) return;
+      if (this.cursor && slot < 0 && e.code !== "Escape" && (e.target as Element)?.closest?.("[data-ballistics]")) return;
       /* 🎬 ANIMPLAY: Esc swaps between the mouse turning the view and a free cursor; it never closes the view under you. */
       /* ✋ PLAYHAND: while Mark up is open its own Esc and keys go to it. */
       if (typeof document !== "undefined" && document.querySelector("[data-markup-layer]")) return;
@@ -218,7 +225,6 @@ export class Flyer {
       /* 💍 ITEMFIX (J: "it should be droppable"): Q drops what is in your hand, as in the game. */
       if (e.code === "KeyQ" && this.play && this.kit && !e.ctrlKey && !e.repeat && this.onDrop?.()) { e.preventDefault(); e.stopPropagation(); this.wake(); return; }
       if (e.code === "KeyH" && this.play && this.kit && !e.ctrlKey) { e.preventDefault(); e.stopPropagation(); if (!e.repeat) this.kit.stow(); this.wake(); return; }
-      const slot = this.play && this.kit && !e.ctrlKey ? slotOfCode(e.code) : -1;
       if (slot >= 0) { e.preventDefault(); e.stopImmediatePropagation(); if (!e.repeat) this.kit!.slot(slot); this.wake(); return; }
       if (!MOVE_KEYS.has(e.code)) return;
       e.preventDefault(); e.stopPropagation();

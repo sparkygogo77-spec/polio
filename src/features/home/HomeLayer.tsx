@@ -187,6 +187,9 @@ const readForm = (): HomeForm => { try { const v = localStorage.getItem(FORM_KEY
 const TABS: { id: string; name: string; icon: PocketIcon }[] = [{ id: "models", name: "Models", icon: "box" }, { id: "projects", name: "Projects", icon: "star" }, { id: "open", name: "Open now", icon: "box" }, { id: "start", name: "Start", icon: "zap" }, { id: "pages", name: "Pages", icon: "archive" }];
 const small = (on: boolean): React.CSSProperties => ({ ...press, display: "grid", placeItems: "center", minWidth: 24, height: 24, padding: "0 6px", borderRadius: 7, border: `1px solid ${on ? "#ffcf6a" : EDGE}`, background: on ? "rgba(255,207,106,0.14)" : "transparent", color: on ? "#ffcf6a" : DIM, font: `700 11px ${SANS}` });
 
+/** 🧹 C117: the tab the address asks for (/home?tab=projects, from Builds), else Models. */
+const askedTab = () => { const t = new URLSearchParams(window.location.search).get("tab"); return TABS.some((x) => x.id === t) ? t! : "models"; };
+
 function StartPane() {
   const [at, setAt] = React.useState(KINDS[0]!.id);
   const k = KINDS.find((x) => x.id === at)!;
@@ -201,8 +204,10 @@ function StartPane() {
 
 function HomeFloat({ things, over, canLeave, children }: { things: OpenThing[]; over: boolean; canLeave: boolean; children: React.ReactNode }) {
   const [form, setForm] = React.useState<HomeForm>(readForm);
-  const [folded, setFolded] = React.useState(() => readForm() === "H4");
-  const [tab, setTab] = React.useState("models");
+  const [folded, setFolded] = React.useState(() => readForm() === "H4" && !/[?&]tab=/.test(window.location.search));
+  const [tab, setTab] = React.useState(askedTab);
+  /* An address that names a tab opens on it; the address then goes back to plain /home. */
+  React.useEffect(() => { if (/[?&]tab=/.test(window.location.search)) window.history.replaceState(window.history.state, "", window.location.pathname); }, []);
   const pockets = usePockets((s) => s.all);
   const [box, setBox] = React.useState({ l: 0, t: 0, w: 0, h: 0 });
   /* The workspace's own box (the board's column), less the console when it is drawn. */

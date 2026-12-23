@@ -17,6 +17,7 @@
  * No three.js in this file: the board and Mark up import it, and three.js loads only with a model (`FloatModels`).
  */
 import { create } from "zustand";
+import { plainName } from "@/features/creatures/scenefile";
 import { simFor } from "@/features/hub/hubData";
 import type { CarriedView } from "../viewer";
 
@@ -128,7 +129,7 @@ export async function loadFloating() {
     const blob = await kept(m.id);
     if (!blob) continue;
     sources.set(m.id, URL.createObjectURL(blob));
-    back.push(m);
+    back.push({ ...m, name: plainName(String(m.name ?? "")) || "Model" });
   }
   useFloatModels.setState((s) => ({ models: [...back, ...s.models.filter((m) => !back.some((b) => b.id === m.id))] }));
   restoreView();
@@ -206,7 +207,7 @@ export function addFloating(list: readonly FloatSource[], at: { x: number; y: nu
       /* 🪟 SANDFACE2 (NEONMODELS): a model taken out while its bytes come in leaves no orphan file behind. */
       void fetch(src.url).then((r) => r.blob()).then((b) => { bytes = b.size; if (!useFloatModels.getState().models.some((m) => m.id === id)) return; void keep(id, b); useFloatModels.setState((s) => ({ models: s.models.map((m) => (m.id === id ? { ...m, bytes: b.size } : m)) })); save(); }).catch(() => {});
     }
-    return { id, name: src.name.slice(0, 60) || "Model", set, take: i + 1, takes: list.length, ...boxes[i]!, bytes, ...(src.url ? { url: src.url } : {}), ...(src.project ? { project: src.project } : {}), ...(src.ext ? { ext: src.ext } : {}) };
+    return { id, name: plainName(src.name).slice(0, 60) || "Model", set, take: i + 1, takes: list.length, ...boxes[i]!, bytes, ...(src.url ? { url: src.url } : {}), ...(src.project ? { project: src.project } : {}), ...(src.ext ? { ext: src.ext } : {}) };
   });
   useFloatModels.setState((s) => ({ models: [...s.models, ...made], selected: made[0]!.id }));
   save();
