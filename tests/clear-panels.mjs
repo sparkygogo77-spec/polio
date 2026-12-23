@@ -16,7 +16,7 @@ import { chromium } from "playwright-core";
 import { checker } from "./header-lib.mjs";
 import { openBoard } from "./lib/board.mjs";
 import { rigGlb } from "./viewer-rig.mjs";
-import { blockedButtons } from "./lib/no-overlap.mjs";
+import { blockedButtons, overlaps, panelBoxes } from "./lib/no-overlap.mjs";
 
 const BASE = (process.argv[2] ?? "http://localhost:3907").replace(/\/$/, "");
 const HELPER = "http://127.0.0.1:47821", SHOTS = process.env.SHOTS ?? "", PROBE = !!process.env.PROBE;
@@ -88,10 +88,18 @@ try {
       const bad = await blockedButtons(page);
       if (SHOTS) await page.screenshot({ path: `${SHOTS}/${w}-${name.replace(/ /g, "-")}.png` });
       check(`2. ${w}x${h}, ${name}: every button can be pressed`, found && bad.length === 0, found ? `${bad.length} covered: ${JSON.stringify(bad.slice(0, 14))}` : `no ${on}`);
+      if (name === "play") {
+        const on = overlaps(await panelBoxes(page, [["map", "[data-minimap]"], ["play strip", "[data-mod-physics]"], ["Test Folder", "[data-sandui-edit-folder]"], ["gun bar", "[data-anvil-bar]"], ["rating", "[data-highlight-target=rating]"], ["rounds", "[data-sandrounds-bar]"]]));
+        check(`2b. ${w}x${h}, play: the strip, map, bars and rating share no pixels`, on.length === 0, JSON.stringify(on));
+      }
       if (off) { await press(off); await page.waitForTimeout(500); }
     }
     await press("[data-rate-drawer-fold]");
   }
+  const lit = () => page.evaluate(() => !!document.querySelector("[data-light-panel]"));
+  await press("[data-light-key]"); const opened = await page.waitForSelector("[data-light-panel]", { timeout: 20_000 }).then(() => true, () => false);
+  await press("[data-light-key]"); await page.waitForTimeout(600);
+  check("2c. the Light key opens its panel and shuts it again", opened && !(await lit()));
   check("3. no page errors", errors.length === 0, errors.slice(0, 3).join(" | "));
   code = done();
 } catch (e) { console.log("stopped:", e.message); if (SHOTS) await page.screenshot({ path: `${SHOTS}/stopped.png` }).catch(() => {}); }

@@ -180,6 +180,13 @@ export function ModPhysicsPanel({ stage, hidden, speed, superSpeed, openPanels, 
       if (changes && changes.height && (changes.left-rect.left)*scale < left+rail.offsetWidth+6)
         left = Math.max(left,(changes.right-rect.left)*scale+6);
       let top = (box.clientHeight - rail.offsetHeight) / 2;
+      /* Never on the map (it stood in the middle of it): under it, or beside it when the window is too short. */
+      const map = root.querySelector("[data-minimap]")?.getBoundingClientRect();
+      if (map && map.height > 48 && (map.left - rect.left) * scale < left + rail.offsetWidth) {
+        const under = (map.bottom - rect.top) * scale + 6;
+        if (under + rail.offsetHeight <= box.clientHeight - 40) top = Math.max(top, under);
+        else left = Math.max(left, (map.right - rect.left) * scale + 6);
+      }
       let right = box.clientWidth;
       if (gun) {
         const edge = gun.offsetLeft + gun.offsetWidth + 6;
@@ -209,7 +216,7 @@ export function ModPhysicsPanel({ stage, hidden, speed, superSpeed, openPanels, 
     resize.observe(host);
     resize.observe(rail);
     for (const panel of stack.children) resize.observe(panel);
-    for (const neighbour of [bar, gun, root.querySelector("[data-sandbox-panels]"), root.querySelector("[data-change-boxes]"), root.querySelector("[data-sandrounds-bar]")]) {
+    for (const neighbour of [bar, gun, root.querySelector("[data-minimap]"), root.querySelector("[data-sandbox-panels]"), root.querySelector("[data-change-boxes]"), root.querySelector("[data-sandrounds-bar]")]) {
       if (!neighbour) continue;
       resize.observe(neighbour);
       moved.observe(neighbour, { attributes: true, attributeFilter: ["style"], childList: true });

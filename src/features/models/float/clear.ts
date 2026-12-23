@@ -42,7 +42,7 @@ export function clearPlaces(view: HTMLElement): Record<(typeof PLACES)[number], 
   const docked = boxes("[data-anvil-bar],[data-rig-timeline]");
   const column = boxes("[data-rate-drawer],[data-highlight-target=rating]");
   const low = docked.length > 0 && column.some((c) => c.bottom > Math.min(...docked.map((d) => d.top)) - GAP);
-  const inShelf = boxes(`${BARS},[data-rig-timeline],[data-play-hotbar],[data-anvil-bar]`)
+  const inShelf = boxes(`${BARS},[data-rig-timeline],[data-play-hotbar],[data-anvil-bar],[data-physics-panel]`)
     .filter((r) => r.left < el.left + SHELF[1] && r.right > el.left + SHELF[0] && r.top > el.top + el.height / 2);
   return {
     "--rate-top": Math.round(Math.max(40, foot(labOpen || !charge ? rounds : [...rounds, charge]) + 6)),
