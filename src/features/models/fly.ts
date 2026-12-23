@@ -14,9 +14,8 @@
  * its page shell (keys, mouse, wheel, pointer lock) and its camera.
  */
 import * as THREE from "three";
-import { Player } from "../world/player.ts";
+import { EYE, FLY_SPEED, Player } from "../world/player.ts";
 import { looseWorld, type World } from "../world/world.ts";
-import { EYE } from "../world/player.ts";
 import { Moves, easeFov, fovFor } from "../play/hand.ts";
 import { slotOfCode } from "../play/hotbar.ts";
 import type { PlayKit } from "../play/kit.ts";
@@ -43,7 +42,7 @@ export class Flyer {
   get mode(): FlyMode { return this.player.mode; }
   /** Blocks a second while flying (the wheel changes it). */
   get speed() { return this.player.speed; }
-  set speed(v: number) { this.player.speed = v; }
+  set speed(v: number) { if (Number.isFinite(v)) this.player.speed = Math.max(1, Math.min(400, v)); }
   get yaw() { return this.player.yaw; }
   get pitch() { return this.player.pitch; }
   get onGround() { return this.player.onGround; }
@@ -82,6 +81,8 @@ export class Flyer {
   readonly moves = new Moves();
   /** ✋ PLAYHAND: your hand, hotbar and blocks while you Play (the stage hands it in). */
   kit: PlayKit | null = null;
+  /** Free camera still collides with edits when the Play hand is put away. */
+  edits: PlayKit["edits"] | null = null;
   /** 🏮 CHARGE: a mouse button down / up while you hold a lantern, with the buttons held now (🏊 SAMEFEEL2: the game
    *  charges on left + right together, playtest/controls.ts); true when it took the press. */
   charge: ((down: boolean, buttons: { left: boolean; right: boolean }) => boolean) | null = null;
@@ -102,13 +103,13 @@ export class Flyer {
 
   /** Starts at the camera's own place and look (nothing moves on the first frame). */
   begin(cam: THREE.PerspectiveCamera, target: THREE.Vector3, mode: FlyMode) {
+    this.speed = FLY_SPEED;
     this.start = { p: cam.position.toArray() as [number, number, number], t: target.toArray() as [number, number, number], fov: cam.fov };
     this.pos.copy(cam.position);
     const d = new THREE.Vector3();
     cam.getWorldDirection(d);
     this.player.place(cam.position.x, cam.position.y, cam.position.z, Math.atan2(-d.x, -d.z), Math.asin(Math.max(-1, Math.min(1, d.y))));
-    this.player.setMode(mode);
-    this.play = mode === "walk";
+    this.setMode(mode);
     this.cursor = false;
     this.menu = false;
     this.hadLock = false;
@@ -122,7 +123,11 @@ export class Flyer {
     this.on = false;
     this.inventory = false;
     this.hand = false;
-    this.player.clear();
+    this.held.clear();
+    this.play = this.sprinting = false;
+    this.kit = null;
+    this.edits = null;
+    this.feelFov = this.fovMult = 1;
     this.cursor = false;
     this.menu = false;
     this.fov = null;
@@ -130,7 +135,14 @@ export class Flyer {
     this.off = null;
     if (typeof document !== "undefined" && document.pointerLockElement === this.el) document.exitPointerLock?.();
   }
-  setMode(m: FlyMode) { this.player.setMode(m); }
+  setMode(m: FlyMode) {
+    this.player.setMode(m);
+    this.play = m === "walk";
+    this.inventory = this.menu = false;
+    if (!this.play) this.hand = false;
+    this.moves.clear();
+    this.sprinting = false;
+  }
   dir(out = new THREE.Vector3()) {
     const [x, y, z] = this.player.dir();
     return out.set(x, y, z);
@@ -160,6 +172,7 @@ export class Flyer {
     this.wake();
   }
   private clearInput() {
+    this.drag = null;
     this.player.clear();
     this.moves.clear();
     this.kit?.attack(false);
@@ -210,7 +223,10 @@ export class Flyer {
       if (!MOVE_KEYS.has(e.code)) return;
       e.preventDefault(); e.stopPropagation();
       this.moves.press(e.code, performance.now(), e.repeat);
+      const before = this.mode;
       this.player.press(e.code, performance.now(), e.repeat);
+      // Creative flight stays in Play, with the hotbar and Play FOV intact.
+      if (before !== this.mode) this.el.dispatchEvent?.(new Event("builder-flight-change", { bubbles: true }));
       this.wake();
     };
     const up = (e: KeyboardEvent) => { this.moves.release(e.code); if (this.player.release(e.code)) { e.stopPropagation(); } };
@@ -253,7 +269,7 @@ export class Flyer {
     const release = (e?: PointerEvent) => { this.drag = null; if (!e || e.button === 0) this.kit?.attack(false); if (!e || e.button === 2) this.kit?.useUp(); if (!e || e.button === 2 || e.button === 0) { this.charge?.(false, { left: !!e && (e.buttons & 1) === 1, right: !!e && (e.buttons & 2) === 2 }); this.wake(); } };
     const wheel = (e: WheelEvent) => {
       e.preventDefault(); e.stopPropagation();
-      this.speed = Math.max(1, Math.min(400, this.speed * (e.deltaY < 0 ? 1.25 : 0.8)));
+      if (e.deltaY) this.speed *= e.deltaY < 0 ? 1.25 : 0.8;
     };
     /* The browser's own Esc lets the mouse go without telling the page a key was pressed: that is cursor mode too. */
     const lockSeen = () => {
@@ -299,28 +315,23 @@ export class Flyer {
     const w0 = typeof world === "function" ? looseWorld(world, water) : world;
     /* ✋ PLAYHAND: the World with the holes you dug and the blocks you placed; placed blocks stop you. */
     const P = this.player;
-    const w = this.kit ? this.kit.worldFor(w0, () => P.y - EYE) : w0;
+    const feet = () => P.y - P.eyeLift;
+    const w = this.kit ? this.kit.worldFor(w0, feet) : this.edits?.world(w0, feet) ?? w0;
     const bx = P.x, bz = P.z;
     /* ✋ PLAYHAND: double-tap forward sprints (fly fast in the air), as a held Ctrl does; it ends when forward is let go. */
-    const fwd = P.keys.has("KeyW") || P.keys.has("ArrowUp") || P.held.has("KeyW");
+    const down = (key: string) => P.keys.has(key) || P.held.has(key);
+    const fwd = down("KeyW") || down("ArrowUp");
     if (!fwd) this.moves.sprint = false;
-    const ctrl = P.keys.has("ControlLeft") || P.keys.has("ControlRight") || P.held.has("ControlLeft");
-    const add = this.moves.sprint && !ctrl;
-    if (add) P.keys.add("ControlLeft");
-    P.step(dt, w);
-    if (add) P.keys.delete("ControlLeft");
-    if (this.kit && this.kit.edits.blocks(P.x, P.y - EYE, P.z)) {
+    const ctrl = down("ControlLeft") || down("ControlRight");
+    P.step(dt, w, this.moves.sprint);
+    // Flight already sweeps the edited world's solids on all three axes.
+    if (P.mode === "walk" && this.kit && this.kit.edits.blocks(P.x, P.y - EYE, P.z)) {
       if (!this.kit.edits.blocks(bx, P.y - EYE, P.z)) P.x = bx;
       else if (!this.kit.edits.blocks(P.x, P.y - EYE, bz)) P.z = bz;
       else { P.x = bx; P.z = bz; }
     }
     this.sprinting = (this.moves.sprint || ctrl) && fwd;
     this.ground = w.heightAt(P.x, P.z);
-    // Creative flight moves a whole body. Free camera can still skim the surface.
-    if (this.play && P.mode === "fly" && Number.isFinite(this.ground) && P.y < this.ground + P.eyeLift) {
-      P.y = this.ground + P.eyeLift;
-      P.body.pos = [P.x, this.ground, P.z];
-    }
     this.pos.set(P.x, P.y, P.z);
     if (this.frameSubject) {
       const point = this.frameSubject();

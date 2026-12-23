@@ -16,7 +16,7 @@
  */
 import { useModPhysics } from "../play/modPhysics.ts";
 import type { World } from "./world.ts";
-import { DEFAULTS, catchUp, eyeHeightOf, newPlayer, step as bodyStep, type Input, type Player as Body, type World as BodyWorld } from "../playtest/physics.ts";
+import { DEFAULTS, PLAYER_HEIGHT, PLAYER_WIDTH, catchUp, eyeHeightOf, newPlayer, step as bodyStep, type Input, type Player as Body, type World as BodyWorld } from "../playtest/physics.ts";
 
 /** Minecraft's creative flight: 10.92 blocks a second; walking 4.317; jump 1.25 blocks. */
 export const FLY_SPEED = 10.92;
@@ -47,6 +47,69 @@ export function blocksOf(world: Ground): BodyWorld {
   };
 }
 
+// Sample the local body, including the middle row of blocks when the feet straddle a cell.
+const radius = PLAYER_WIDTH / 2 - 1e-7;
+const offsets = [-radius, radius];
+function obstructed(world: Ground, [x, feet, z]: Body["pos"]) {
+  if (!world.solid) return feet < world.heightAt(x, z);
+  for (const dx of offsets) for (const dz of offsets) {
+    if (world.solid(x + dx, feet + 1e-7, z + dz) ||
+        world.solid(x + dx, feet + PLAYER_HEIGHT / 2, z + dz) ||
+        world.solid(x + dx, feet + PLAYER_HEIGHT - 1e-7, z + dz)) return true;
+  }
+  return false;
+}
+
+function flyBody(world: Ground, body: Body, target: Body["vel"], dt: number) {
+  const { pos, vel } = body;
+  // An orbit camera may start with its eye in air but its feet in terrain.
+  // Find nearby clearance without ever searching through a ceiling.
+  if (!world.solid) {
+    const floor = world.heightAt(pos[0], pos[2]);
+    if (Number.isFinite(floor)) pos[1] = Math.max(pos[1], floor);
+  } else if (obstructed(world, pos)) {
+    const start = [...pos] as Body["pos"];
+    search: for (let i = 1; i <= 17; i++) {
+      const d = i / 10;
+      for (const [axis, sign] of [[1, 1], [1, -1], [0, 1], [0, -1], [2, 1], [2, -1]] as const) {
+        if (axis !== 1 && d > 0.4) continue;
+        pos[axis] = start[axis] + sign * d;
+        if (!obstructed(world, pos)) break search;
+        pos[axis] = start[axis];
+      }
+    }
+  }
+  const delta: Body["vel"] = [0, 0, 0];
+  for (const axis of [0, 1, 2] as const) {
+    const want = target[axis];
+    // Integrate exponential easing over the frame. Brake a little longer than takeoff.
+    const tau = want ? 0.012 : 0.05;
+    const from = vel[axis] * want < 0 ? 0 : vel[axis];
+    const change = (want - from) * -Math.expm1(-dt / tau);
+    delta[axis] = want * dt - change * tau;
+    vel[axis] = from + change;
+    if (!want && Math.abs(vel[axis]) < 0.01) vel[axis] = 0;
+  }
+  // Even a boosted wheel-speed flight must visit every block. Slide along unblocked axes.
+  const steps = Math.ceil(Math.hypot(...delta) / 0.45);
+  for (let n = 0; n < steps; n++) {
+    for (const axis of [1, 0, 2] as const) {
+      if (!delta[axis]) continue;
+      const start = pos[axis], distance = delta[axis] / steps;
+      pos[axis] += distance;
+      if (!obstructed(world, pos)) continue;
+      let lo = 0, hi = 1;
+      for (let i = 0; i < 12; i++) {
+        const mid = (lo + hi) / 2;
+        pos[axis] = start + distance * mid;
+        if (obstructed(world, pos)) hi = mid; else lo = mid;
+      }
+      pos[axis] = start + distance * lo;
+      vel[axis] = delta[axis] = 0;
+    }
+  }
+}
+
 export class Player {
   /** Sandbox power, deliberately local to this player and never saved. */
   superSpeed = false;
@@ -74,24 +137,39 @@ export class Player {
   /** 🏃 ONESTEP: the walking body, a Play player (feet, speed, landing, shake); `x, y, z` is its eye. */
   body: Body = newPlayer([0, 0, 0]);
   private acc = 0;
-  private lastSpace = 0;
+  private lastSpace = -Infinity;
   private jumpQueued = false;
 
-  place(x: number, y: number, z: number, yaw = this.yaw, pitch = this.pitch) { this.x = x; this.y = y; this.z = z; this.yaw = yaw; this.pitch = pitch; this.vy = 0; this.onGround = false; this.moved = 0; this.body = newPlayer([x, y - EYE, z], yaw, pitch); this.acc = 0; this.eyeLift = EYE; }
-  setMode(m: PlayerMode) { this.mode = m; this.vy = 0; this.y += EYE - this.eyeLift; this.eyeLift = EYE; this.body.vel = [0, 0, 0]; this.body.pos = [this.x, this.y - EYE, this.z]; this.body.onGround = false; this.body.slide = null; this.body.sprintTime = 0; this.body.line = null; }
+  place(x: number, y: number, z: number, yaw = this.yaw, pitch = this.pitch) {
+    this.x = x; this.y = y; this.z = z; this.yaw = yaw; this.pitch = pitch;
+    this.moved = 0; this.eyeLift = EYE;
+    this.setMode(this.mode);
+  }
+  setMode(m: PlayerMode) {
+    this.mode = m;
+    this.lastSpace = -Infinity;
+    this.jumpQueued = false;
+    this.acc = this.vy = 0;
+    this.onGround = this.swimming = false;
+    this.y += EYE - this.eyeLift;
+    this.eyeLift = EYE;
+    // Reset the fall peak, landing effects, jump buffer and internal tick velocity together.
+    this.body = newPlayer([this.x, this.y - EYE, this.z], this.yaw, this.pitch);
+    this.body.flying = this.body.wasFly = m === "fly";
+  }
 
   /** A key went down at `now` (ms). Space twice within 300 ms toggles flight; once, walking on the ground, jumps. */
   press(code: string, now: number, repeat = false): void {
-    if (code === "Space" && !repeat) {
-      if (now - this.lastSpace < DOUBLE_SPACE_MS) { this.setMode(this.mode === "fly" ? "walk" : "fly"); this.lastSpace = 0; this.jumpQueued = false; }
+    if (code === "Space" && !repeat && !this.keys.has(code)) {
+      if (now - this.lastSpace < DOUBLE_SPACE_MS) this.setMode(this.mode === "fly" ? "walk" : "fly");
       else { this.lastSpace = now; if (this.mode === "walk" && this.onGround) this.jumpQueued = true; }
     }
     this.keys.add(code);
   }
   release(code: string): boolean { return this.keys.delete(code); }
-  clear() { this.keys.clear(); }
+  clear() { this.keys.clear(); this.lastSpace = -Infinity; this.jumpQueued = false; }
   /** True when something held means the next steps move. */
-  busy() { return this.keys.size > 0 || this.held.size > 0 || (this.mode === "walk" && (!this.onGround || Math.hypot(...this.body.vel) > 0.01 || !!this.body.landing)); }
+  busy() { return this.keys.size > 0 || this.held.size > 0 || Math.hypot(...this.body.vel) > 0.01 || (this.mode === "walk" && (!this.onGround || !!this.body.landing)); }
 
   /** Where the eye looks (unit vector). */
   dir(): [number, number, number] {
@@ -104,13 +182,13 @@ export class Player {
   }
 
   /** What the keys ask of Play's body this step. */
-  input(): Input {
+  input(sprint = false): Input {
     const k = (c: string) => this.keys.has(c) || this.held.has(c);
     const { slideEnabled, waterRunEnabled } = useModPhysics.getState();
     const jump = k("Space") || this.jumpQueued;
     return {
       forward: k("KeyW") || k("ArrowUp"), back: k("KeyS") || k("ArrowDown"), left: k("KeyA") || k("ArrowLeft"), right: k("KeyD") || k("ArrowRight"),
-      jump, sprint: k("ControlLeft") || k("ControlRight"), superSpeed: this.superSpeed, crouch: k("ShiftLeft") || k("ShiftRight"),
+      jump, sprint: sprint || k("ControlLeft") || k("ControlRight"), superSpeed: this.superSpeed, crouch: k("ShiftLeft") || k("ShiftRight"),
       slideEnabled, waterRunEnabled,
       fire: this.webHeld || this.held.has("Mouse0"), zip: this.held.has("Mouse2"), reel: this.held.has("KeyE"), flip: this.held.has("KeyQ"),
       yaw: this.yaw, pitch: this.pitch,
@@ -118,26 +196,25 @@ export class Player {
   }
 
   /** One step on a world. */
-  step(dt: number, world: Ground): void {
+  step(dt: number, world: Ground, sprint = false): void {
     const k = (c: string) => this.keys.has(c) || this.held.has(c);
     const bx = this.x, by = this.y, bz = this.z;
     if (this.mode === "fly") {
       dt = Math.min(dt, 0.1);
       const fwd = (k("KeyW") || k("ArrowUp") ? 1 : 0) - (k("KeyS") || k("ArrowDown") ? 1 : 0);
       const side = (k("KeyD") || k("ArrowRight") ? 1 : 0) - (k("KeyA") || k("ArrowLeft") ? 1 : 0);
-      const fast = k("ControlLeft") || k("ControlRight") ? 2 : 1;
+      const fast = sprint || k("ControlLeft") || k("ControlRight") ? 2 : 1;
       const sy = Math.sin(this.yaw), cy = Math.cos(this.yaw);
       const mx = -sy * fwd + cy * side, mz = -cy * fwd - sy * side;
-      const len = Math.hypot(mx, mz) || 1, go = fwd || side ? 1 : 0;
-      const v = this.speed * fast * dt;
-      this.x += (mx / len) * v * go;
-      this.z += (mz / len) * v * go;
-      this.y += ((k("Space") ? 1 : 0) - (k("ShiftLeft") || k("ShiftRight") ? 1 : 0)) * v;
-      const g = world.heightAt(this.x, this.z);
-      if (Number.isFinite(g) && this.y < g + 0.3) this.y = g + 0.3;
-      this.swimming = false;
-      this.body.pos = [this.x, this.y - EYE, this.z];
-      this.body.vel = [0, 0, 0];
+      const speed = this.speed * fast;
+      const scale = speed / (Math.hypot(mx, mz) || 1);
+      const up = Number(k("Space")) - Number(k("ShiftLeft") || k("ShiftRight"));
+      const b = this.body;
+      b.pos = [this.x, this.y - EYE, this.z];
+      if (dt > 0) flyBody(world, b, [mx * scale, up * speed, mz * scale], dt);
+      this.x = b.pos[0]; this.y = b.pos[1] + EYE; this.z = b.pos[2];
+      this.vy = b.vel[1];
+      b.peak = b.pos[1];
     } else {
       {
         /* 🏃 ONESTEP: Play's step, at Play's rate, on the world's blocks, with the smooth ground under it; 🏊 SAMEFEEL2:
@@ -145,12 +222,12 @@ export class Player {
         const blocks = blocksOf(world), b = this.body;
         b.pos = [this.x, this.y - this.eyeLift, this.z];
         this.acc = catchUp(this.acc, dt, (h) => {
-          bodyStep(blocks, b, this.input(), h);
+          bodyStep(blocks, b, this.input(sprint), h);
           this.jumpQueued = false;
           const f = world.heightAt(b.pos[0], b.pos[2]);
           /* Only the part-filled top block is followed (under a roof heightAt is the roof's top: never lift onto it). */
           if (Number.isFinite(f) && b.pos[1] < f && f - b.pos[1] < 1) { b.pos[1] = f; if (b.vel[1] < 0) b.vel[1] = 0; b.onGround = true; }
-          else if (b.onGround && Number.isFinite(f) && b.pos[1] - f < 2e-3) b.pos[1] = f;
+          else if (b.onGround && Number.isFinite(f) && Math.abs(b.pos[1] - f) < 2e-3) b.pos[1] = f;
         });
         /* The camera's eye eases to the body's (Camera.tick: half the way a tick), so diving into a swim drops smoothly. */
         this.eyeLift += (eyeHeightOf(b) - this.eyeLift) * (1 - Math.pow(0.5, Math.min(dt, 0.25) * 20));
