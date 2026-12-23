@@ -387,7 +387,7 @@ export function MergeNews() {
         aria-label="What's new: press to clear"
         onClick={clear}
         className="fixed z-[97] flex max-h-[50vh] w-[300px] cursor-pointer flex-col gap-1.5 overflow-auto rounded-md border p-2.5 text-small"
-        style={{ ...place, background: VOID.face, borderColor: VOID.rim, color: VOID.text, boxShadow: VOID.drop, animation: reduced ? undefined : "mn-in 220ms ease-out both" }}
+        style={{ ...place, maxHeight: place.maxHeight ? `min(50vh, ${place.maxHeight}px)` : undefined, background: VOID.face, borderColor: VOID.rim, color: VOID.text, boxShadow: VOID.drop, animation: reduced ? undefined : "mn-in 220ms ease-out both" }}
       >
         <span data-merge-news-summary={count} className="flex items-center gap-2">
           <b className="flex-1 font-semibold">✨ {updatesLabel(count)}</b>

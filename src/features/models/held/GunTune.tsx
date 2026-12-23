@@ -13,6 +13,7 @@ import { settingsFor, type Values } from "@/features/models/anvil/forgeRules";
 import { dropValues, partValues, setValue, useTune } from "@/features/models/anvil/tune";
 import { boundStage } from "@/features/tune/stageSettings";
 import { rifleDefaults } from "@/features/play/rifleDefaults";
+import { defaultAdsSize } from "@/features/play/adsViewmodelRules";
 
 import { TEXTURES } from "../anvil/shape";
 import { Button, Segmented, Tabs, TabsContent, TabsList, TabsTrigger } from "@/core/ui";
@@ -101,8 +102,7 @@ export const SCALE_TUNE_SLIDERS = [
   { id: "tpWidth", label: "3P Thickness", min: 0.6, max: 1.6, step: 0.05, fallback: 1, unit: "×" },
 ] as const;
 
-/** The size a gun starts at when aimed (`name`: its name and file). The slider here and the gun in `play/gun.ts` both ask this. */
-export const defaultAdsSize = (name: string) => (/b23r/i.test(name) ? 0.72 : 1);
+export { defaultAdsSize };
 
 /* "All guns" is the shared aiming pose (`poseFor("ads")`), which `gun.ts` adds to each gun's own numbers. One pose step is
    `per` of the slider's unit there, so both scopes read in the same units. */

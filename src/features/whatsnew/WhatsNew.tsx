@@ -112,7 +112,7 @@ export function WhatsNew() {
   return createPortal(
     <>
       <aside ref={corner} data-corner-avoid="" className="fixed z-[110] flex max-w-[92vw] flex-col items-end gap-2 text-large text-fg" style={spot} data-markup-pass="">
-        {open && <section className="flex w-80 max-w-full flex-col gap-2 rounded-xl border border-border bg-panel p-3 shadow-xl">
+        {open && <section className="flex min-h-0 w-80 max-w-full flex-col gap-2 overflow-y-auto rounded-xl border border-border bg-panel p-3 shadow-xl">
           <header className="border-b border-border pb-2">
             <div className="flex items-center justify-between">
               <h2 className="text-base font-bold">✨ What&apos;s New</h2>

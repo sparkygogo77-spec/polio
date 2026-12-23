@@ -33,7 +33,6 @@ import { HandLamp, wearSet, type Worn } from "./gunSet.ts";
 import { hear, loadThing, shoot } from "@/features/soundear/ear";
 import { GUN_CUES, isGun, thingOf } from "@/features/soundear/earRules";
 import { useTune, partWords, partOff, partValues } from "../models/anvil/tune";
-import { defaultAdsSize } from "../models/held/GunTune";
 import { SniperAds } from "./SniperAdsPanel";
 import { AN94, rifleDefaults } from "./rifleDefaults";
 import { ScopeLens, throughScope } from "../models/held/scope";
@@ -41,7 +40,7 @@ import { postFeel } from "@/features/playtest/feel/bus";
 import { energyAt, shotMotion, shotPattern, shotProfile } from "./shotPattern";
 import type { Caliber } from "./momentumKnockback";
 import { adsEyeDistance, aimBreath, blowback, stepAim, adsPresets, resolveLeftHandOffset, sampleCoupledBreathing, solveAdsViewmodel, stepReloadBar, type Gun as AdsGun,
-  defaultSightFor, normalizeSight, parseSightStore, sightAlignment, sightPresets, SIGHT_STORAGE_KEY, type CustomSightSpec } from "./adsViewmodelRules.ts";
+  defaultAdsSize, defaultSightFor, normalizeSight, parseSightStore, sightAlignment, sightPresets, SIGHT_STORAGE_KEY, type CustomSightSpec } from "./adsViewmodelRules.ts";
 import { computeRayGunSplash, type SurfaceBlock } from "./craterSim";
 import { getPhysicsSettings, PHYSICS_DEFAULTS, splashRadius, type PhysicsSettings } from "./physicsSettings.ts";
 import { resolveRayGunImpact, type RayGunMob, type RayGunOutcome, type V3 } from "./woundRules.ts";
@@ -753,7 +752,11 @@ export class GunPlay {
         if (!bounds.isEmpty()) parts[name] = { min: bounds.min.toArray(), max: bounds.max.toArray() };
       });
       all.getCenter(this.mid); this.size = Math.max(...all.getSize(new THREE.Vector3()).toArray()); this.demo = null;
-      this.fit = /gun1911b_[a-f]\.glb/i.test(url) ? FIT_1911 : gunFit(box, parts);
+      // These six takes bake both sights into the slide. Keep the hand fit,
+      // but put the eye at the blade tips measured in this take's idle pose.
+      this.fit = /gun1911b_[a-f]\.glb/i.test(url)
+        ? { ...FIT_1911, sight: [FIT_1911.sight[0], parts.slide?.max[1] ?? FIT_1911.sight[1], 0] }
+        : gunFit(box, parts);
       this.holder.add(scene);
       this.follow = withHandNames(scene, clips, () => { this.looking.hold(scene); return new Follow(scene, () => this.playing); });
       this.pumpRest = this.feel.kind === "shotgun" && clips.some(c => c.tracks.some(t => /pump(_forend)?\.position$/i.test(t.name))) ? this.follow.boltHandle() : null;

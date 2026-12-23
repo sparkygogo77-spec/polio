@@ -38,7 +38,7 @@ import { modelChips, NoteUpload } from "@/features/agents/cpages/ModelNote";
 import { noteRound } from "../deskstore";
 import { keepRates, ratesOf, useRates } from "@/features/rounds/rates";
 import { setPart as setPartScore } from "@/features/rounds/rateRules";
-import { attachmentName, listAttachments, CAMO_PART_ORDER, finishes, partsForCoverage, previewFinish, voxelBoxes, type CamoPart, type Finish } from "./gunParts";
+import { attachmentHighlight, attachmentName, listAttachments, CAMO_PART_ORDER, finishes, partsForCoverage, previewFinish, voxelBoxes, type CamoPart, type Finish } from "./gunParts";
 import { addStep, partAxes, sizeNow, workspaceAction } from "./blocks";
 import { meshesOf, PickLight } from "./shape";
 import { AttachmentRoundTuning } from "../held/GunTune";
@@ -421,10 +421,7 @@ export function AnvilUi({ stage, wrap, model, mark, marking, onMark, folder, rig
                         const st = stage();
                         if (!st) return;
                         const body = bodies(st, model).find(b => b.root === now.root);
-                        let hit: THREE.Mesh | undefined;
-                        now.root.traverseVisible(o => {
-                          if (!hit && o instanceof THREE.Mesh && attachmentName(o, now.root) === name) hit = o;
-                        });
+                        const hit = attachmentHighlight(now.root, name);
                         const rungs = body && hit ? anvilRungs(hit, { ...body, name: now.name.replace(/[_-]+/g, " ") }) : [];
                         setPart(rungs.length ? { rungs, at: 0 } : null);
                       }}>

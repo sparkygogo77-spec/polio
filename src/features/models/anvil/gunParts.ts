@@ -60,6 +60,34 @@ export function attachmentName(mesh: THREE.Object3D, root: THREE.Object3D) {
   return meshFragment(mesh, root)[1];
 }
 
+/** Pick a physical part for the outline. The rating groups include animation
+ * effects and put every unclassified detail in Upper Receiver. */
+export function attachmentHighlight(root: THREE.Object3D, name: string): THREE.Mesh | undefined {
+  let best: THREE.Mesh | undefined, priority = 0;
+  root.traverseVisible(node => {
+    if (!(node instanceof THREE.Mesh)) return;
+    const materials = Array.isArray(node.material) ? node.material : [node.material];
+    if (!materials.some(m => m.visible && m.opacity > 0)) return;
+    let names = "";
+    for (let p: THREE.Object3D | null = node; p && p !== root; p = p.parent) {
+      if (!p.scale.x || !p.scale.y || !p.scale.z) return;
+      names += " " + p.name;
+    }
+    const part = attachmentName(node, root);
+    let rank = part === name ? 1 : 0;
+    if (name === "Muzzle / Comp") {
+      if (/flash(?![_ -]?(?:hider|suppressor))|casing|smoke|spark/i.test(names)) return;
+      rank = part === name ? 2 : part === "Barrel" ? 1 : 0;
+    } else if (name === "Upper Receiver") {
+      if (/hammer|casing|flash|slide[_ -]?stop/i.test(names)) return;
+      if (part === name && /upper|receiver|body/i.test(names)) rank = 3;
+      else if (part === "Bolt / Slide" && /slide/i.test(names)) rank = 2;
+    }
+    if (rank > priority) { best = node; priority = rank; }
+  });
+  return best;
+}
+
 export function listAttachments(root: THREE.Object3D) {
   const groups = new Map<string, { name: string; bucket: CamoPart; meshes: number; boxes: number }>();
   root.traverseVisible(node => {

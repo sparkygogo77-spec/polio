@@ -1115,7 +1115,10 @@ function RateCorner({ model, right, children }: { model: React.RefObject<HTMLDiv
     const fit = () => {
       const host = me.current?.offsetParent?.getBoundingClientRect(), root = model.current;
       if (!host?.width || !root) return;
-      const n = rateSpot(drawnBoxes(root, "[data-sandrounds-bar],[data-sandrounds-unhide],[data-rig-tools],[data-rig-empty],[data-charge-pane]"), host, Math.min(right, Math.max(8, host.width - 336)));
+      const obstacles = drawnBoxes(root, "[data-sandrounds-bar],[data-sandrounds-unhide],[data-rig-tools],[data-rig-empty],[data-charge-pane],[data-ballistics]");
+      const toolbar = me.current?.querySelector("[data-highlight-target=rating]");
+      const n = rateSpot(obstacles, host, Math.min(right, Math.max(8, host.width - 336)),
+        toolbar?.getBoundingClientRect().width || 320, toolbar?.getBoundingClientRect().height || 40);
       setAt((o) => (o.top === n.top && o.right === n.right ? o : n));
     };
     fit();

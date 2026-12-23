@@ -9,6 +9,7 @@ const CONTROL = "button, a, input, textarea, select, label, [role], aside, [data
 export function bindSandboxMenu(el: HTMLElement, stage: () => ModelStage | null, showMenu: (e: MouseEvent) => void) {
   const win = el.ownerDocument.defaultView!;
   let down: PointerEvent | null = null, moved = false, pending: MouseEvent | null = null;
+  let aimed = false;
   const onWorld = (e: MouseEvent) => {
     const st = stage();
     if (!st) return false;
@@ -21,6 +22,7 @@ export function bindSandboxMenu(el: HTMLElement, stage: () => ModelStage | null,
     return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
   };
   const pdown = (e: PointerEvent) => {
+    aimed = false;
     down = e.button === 2 && onWorld(e) ? e : null;
     moved = false;
     pending = null;
@@ -31,6 +33,7 @@ export function bindSandboxMenu(el: HTMLElement, stage: () => ModelStage | null,
     if (!st || !f?.on || !f.play || f.inventory || !f.kit?.holdsGun() || el.closest("[data-sandselect]")) return;
     const { x, y, z } = f.player;
     if (f.kit.use({ x, feet: y - EYE, z })) {
+      aimed = true;
       e.preventDefault();
       e.stopPropagation();
       down = null;
@@ -44,7 +47,9 @@ export function bindSandboxMenu(el: HTMLElement, stage: () => ModelStage | null,
     if (!onWorld(e)) return;
     e.preventDefault();
     e.stopPropagation();
-    if (e.button === 2 && aimMenuActive(win)) return;
+    // The same callback picks a mob part, an anvil part or the empty world.
+    // Stop before picking, including a release retargeted by pointer lock.
+    if ((aimed || aimMenuActive(win)) && (e.button === 2 || down || e.buttons & 2)) return;
     // contextmenu can arrive on press or release. Wait for the entire drag.
     if (down) pending = e;
     else if (!moved || e.button !== 2) showMenu(e);

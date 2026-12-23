@@ -32,6 +32,9 @@ export const adsPresets = {
 };
 export type Gun = keyof typeof adsPresets;
 
+/** Per-model size multiplier shared by the tuning slider and the Play hand pass. */
+export const defaultAdsSize = (name: string) => (/b23r/i.test(name) ? 0.72 : /1911/i.test(name) ? 0.6 : 1);
+
 /** Camera to rear sight in view metres. Short SMGs can measure under 50 cm. */
 export function adsEyeDistance(gun: Gun, long: boolean) {
   if (gun === "awm") return .24;
