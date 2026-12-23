@@ -53,6 +53,7 @@ await ctx.route(`${HELPER}/**`, (r) => {
   const json = (b) => r.fulfill({ status: 200, contentType: "application/json", headers: cors, body: JSON.stringify(b) });
   if (method === "OPTIONS") return r.fulfill({ status: 204, headers: { ...cors, "access-control-allow-methods": "GET, POST", "access-control-allow-headers": "content-type" }, body: "" });
   if (u.pathname === "/health") return json({ helper: true, paired: true });
+  if (u.pathname === "/lanes/agent-chats") return json({ ok: true, now: Date.now(), chats: [{ id: "claude:x1", app: "claude", title: "A chat", state: "done", startedBy: "app", at: Date.now(), startedAt: Date.now(), readable: true }] });
   if (u.pathname === "/lanes/pc") return json({ ok: true, at: Date.now(), memTotal: 0, owners: [] });
   if (u.pathname === "/lanes/tokens") return json(TOKENS);
   if (method === "POST") { posts.push({ path: u.pathname, ...JSON.parse(r.request().postData() ?? "{}") }); return json({ ok: true, at: new Date().toISOString() }); }
@@ -90,6 +91,8 @@ try {
   await go("notes");
   const c1 = await only();
   check("Notes: only the notes", c1.pages === "notes" && !c1.panes && !c1.start && !c1.graph, JSON.stringify(c1));
+  /* The page opens on Messages; the rows, with their × and tags, are under Library. */
+  await page.locator(L + '[data-notes-tab="1"]').click();
   const first = await page.locator(L + "[data-cpage-note]").first().innerText();
   check("the newest note is on top with its number and chat", /N4/.test(first) && /hide what I do not use/.test(first) && /C84/.test(first), first);
   await page.locator(L + '[data-cpage-note-drop="n3"]').click();
@@ -114,7 +117,7 @@ try {
   check("the top line's key and the page keys agree", (await open()) === "chats" && (await only()).panes === 2);
   await go("usage");
   const c4 = await only();
-  check("Usage: the chart and one row a chat", c4.pages === "usage" && c4.graph === 1 && !c4.panes && (await page.locator(L + "[data-cpage-usage]").count()) === 3, JSON.stringify(c4));
+  check("Usage: the chart and one row a chat", c4.pages === "usage" && c4.graph === 1 && !c4.panes && (await page.locator(L + "[data-cpage-usage]").count()) === 3, `${JSON.stringify(c4)} rows ${await page.locator(L + "[data-cpage-usage]").count()}`);
 
   await page.locator(L + '[data-cpage-key="usage"]').hover();
   await page.locator(L + '[data-cpage-hide="usage"]').click();
@@ -143,8 +146,13 @@ try {
     for (const w of [1100, 1500, 1900]) {
       await page.setViewportSize({ width: w, height: 950 });
       await page.waitForTimeout(350);
-      const boxes = await panelBoxes(page, CPAGE_PANELS), bad = overlaps(boxes);
-      const out = await page.$$eval(L + "[data-cpages] *", (els) => els.filter((e) => e.scrollWidth - e.clientWidth > 2 && getComputedStyle(e).overflowX === "visible" && e.clientWidth > 0).map((e) => e.tagName + JSON.stringify(e.dataset)).slice(0, 4));
+      /* A page longer than its room scrolls: at its end, all of it must stand clear of the message line. */
+      await page.evaluate(() => { const b = document.querySelector("[data-agents-left] [data-manager-column-body]"); b.scrollTop = b.scrollHeight; });
+      const top = await page.evaluate(() => document.querySelector("[data-agents-left] [data-manager-column-body]").getBoundingClientRect().top);
+      /* What is scrolled away above the page's own window is not drawn, so it lies over nothing. */
+      const seen = (b) => (b.name === "page" && b.y < top ? { ...b, y: top, h: b.h - (top - b.y) } : b);
+      const boxes = (await panelBoxes(page, CPAGE_PANELS)).map(seen), bad = overlaps(boxes);
+      const out = await page.$$eval(L + "[data-cpages] *", (els) => els.filter((e) => e.scrollWidth - e.clientWidth > 2 && getComputedStyle(e).overflowX === "visible" && e.clientWidth > 0).map((e) => `${e.tagName}${JSON.stringify(e.dataset)} ${e.textContent.slice(0, 20)} +${e.scrollWidth - e.clientWidth}px`).slice(0, 4));
       check(`look ${look} at ${w}: nothing lies over anything or runs out`, boxes.length >= 3 && !bad.length && !out.length, describe(bad) + " " + out.join());
     }
     await page.setViewportSize({ width: 1500, height: 950 });
