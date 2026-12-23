@@ -179,6 +179,8 @@ const PREVIEW_READ_EXACT = new Set([
   "/lanes/marks",
   "/lanes/watch",
   "/lanes/peek",
+  "/lanes/agent-chats",
+  "/lanes/agent-chats/read",
   "/lanes/looks",
   "/lanes/looks/pic",
   "/lanes/live",
@@ -515,7 +517,7 @@ export async function startHelperServer(opts: {
     // Registered local preview origins reach this block only for read-only GET/OPTIONS routes allowed by isPreviewReadPath().
     if (isPage && !(dockPage && method === "GET")) {
       const cors = { "access-control-allow-origin": reqBuilder, vary: "Origin" };
-      if ((path === "/health" || path === "/lanes" || path === "/lanes/verdicts" || path === "/lanes/ideas" || path === "/lanes/pc" || path === "/lanes/marks" || path === "/lanes/watch" || path === "/lanes/peek" || path === "/lanes/looks" || path === "/lanes/looks/pic" || path === "/lanes/live" || path === "/lanes/doc" || path === "/lanes/renders" || path === "/lanes/studio" || path === "/lanes/timeline" || path === "/lanes/usage" || path === "/lanes/tokens" || path === "/lanes/kits") && method === "OPTIONS") {
+      if ((path === "/health" || path === "/lanes" || path === "/lanes/verdicts" || path === "/lanes/ideas" || path === "/lanes/pc" || path === "/lanes/marks" || path === "/lanes/watch" || path === "/lanes/peek" || path === "/lanes/agent-chats" || path === "/lanes/agent-chats/read" || path === "/lanes/looks" || path === "/lanes/looks/pic" || path === "/lanes/live" || path === "/lanes/doc" || path === "/lanes/renders" || path === "/lanes/studio" || path === "/lanes/timeline" || path === "/lanes/usage" || path === "/lanes/tokens" || path === "/lanes/kits") && method === "OPTIONS") {
         res.writeHead(204, { ...cors, "access-control-allow-methods": "GET", "access-control-max-age": "600" });
         return res.end();
       }
@@ -723,6 +725,13 @@ export async function startHelperServer(opts: {
         const q = new URL(req.url ?? "/", `http://127.0.0.1:${port}`).searchParams;
         const r = await reads.value<PeekRead | PeekWords | PeekNo>("peek", { file: opts.lanes.file, chat: q.get("chat") ?? "", agent: q.get("agent") ?? "" });
         return send(res, r.ok ? 200 : 404, r, cors);
+      }
+      /* 🚪 C129DOOR: every chat on this PC under its app's name, and one chat's words; this PC only (agentChats.ts). */
+      if ((path === "/lanes/agent-chats" || path === "/lanes/agent-chats/read") && method === "GET") {
+        if (!opts.lanes) return send(res, 404, { ok: false, error: "this helper has no lanes.json" }, cors);
+        const q = new URL(req.url ?? "/", `http://127.0.0.1:${port}`).searchParams, file = opts.lanes.file;
+        if (path === "/lanes/agent-chats") return sendRead(res, "agentChats", { file, hours: q.get("hours") ?? "" }, cors);
+        return sendRead(res, "agentChat", { file, id: q.get("id") ?? "", limit: q.get("limit") ?? "", before: q.get("before") ?? "" }, cors);
       }
       if (path === "/lanes/watch" && method === "GET") return opts.lanes ? sendRead(res, "watch", opts.lanes.file, cors) : send(res, 404, { ok: false, error: "this helper has no lanes.json" }, cors);
       /* 📈 GRAPHS: each chat's context and tokens from handovers/usage.json, names and sums only (usage.ts). */
