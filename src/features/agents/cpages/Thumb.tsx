@@ -16,6 +16,8 @@ export interface ThumbFacts {
   asks: readonly { id: string; tone: string; pic?: string }[];
   start: number;
   usage: readonly number[];
+  /** 📖 The All chats page: its newest chats, who started each and how it stands. */
+  agents: readonly { id: string; tone: string; edge: string }[];
 }
 
 /** How many a thumbnail draws at most; the count beside it says the rest. */
@@ -29,6 +31,14 @@ export function Thumb({ page, facts }: { page: PageId; facts: ThumbFacts }) {
   if (page === "chats") {
     const list = facts.chats.slice(0, MOST);
     return !list.length ? none : <span aria-hidden style={grid(list.length, 3)}>{list.map((x) => <i key={x.id} style={{ ...cell, background: paneFill(x.tone), border: `1px solid ${STATE_COLOUR[x.state]}`, borderLeftWidth: 3 }} />)}</span>;
+  }
+  if (page === "agents") {
+    /* The page in small: its list down the left, a chat's words at the right. */
+    const list = facts.agents.slice(0, 4);
+    return !list.length ? none : <span aria-hidden style={{ display: "flex", gap: 3, width: "100%", height: "100%" }}>
+      <span style={{ flex: "0 0 38%", display: "flex", flexDirection: "column", gap: 2 }}>{list.map((x) => <i key={x.id} style={{ ...cell, flex: "1 1 0", maxHeight: 9, background: paneFill(x.tone), borderLeft: `3px solid ${x.edge}` }} />)}</span>
+      <span style={{ flex: "1 1 0", minWidth: 0, display: "flex", flexDirection: "column", justifyContent: "space-evenly", paddingLeft: 3, borderLeft: `1px solid ${c}66` }}>{[92, 70, 84, 46].map((w) => <i key={w} style={{ height: 2, borderRadius: 1, width: `${w}%`, background: c }} />)}</span>
+    </span>;
   }
   if (page === "notes") {
     const list = facts.notes.slice(0, 5);

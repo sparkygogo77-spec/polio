@@ -1,0 +1,157 @@
+"use client";
+/** 📖 C129PAGE: one chat to read, as in its own app: newest at the bottom, older words loaded above without a jump. */
+import * as React from "react";
+import { ReportBody } from "../../coordpanel/FullReportDrawer";
+import { HELPER_ORIGIN } from "../../context";
+import { pollHelper, READ_WAIT_MS } from "../../since";
+import { ago } from "../pages";
+import { INK, SOFT, smallKey } from "../parts";
+import { STATE_TONE, STATE_WORD, atBottom, joinNewest, joinOlder, keepPlace, modelWords, neonWords, readItems, readTrouble, resumeWords, samePage, shutWords, starterColour, starterWords, troubleWords, type AgentChat, type Item, type ReadPage, type Trouble } from "./rules";
+import { ask } from "./store";
+
+const PAGE_OF = 40, WORKING_MS = 2_500, RESTING_MS = 10_000, FILL_MOST = 5;
+const urlOf = (id: string, before?: string | null) => `${HELPER_ORIGIN}/lanes/agent-chats/read?id=${encodeURIComponent(id)}&limit=${PAGE_OF}${before ? `&before=${encodeURIComponent(before)}` : ""}`;
+
+type Got = { page: ReadPage } | { trouble: Trouble };
+async function readPage(id: string, before: string | null, signal: AbortSignal): Promise<Got> {
+  const { status, body, up } = await ask(urlOf(id, before), signal);
+  const trouble = readTrouble(status, body, up);
+  if (trouble) return { trouble };
+  const b = body as { items: unknown; older?: unknown };
+  return { page: { items: readItems(b.items), older: typeof b.older === "string" && b.older ? b.older : null } };
+}
+
+const time = (at: number) => (at ? new Date(at).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" }) : "");
+
+const Message = React.memo(function Message({ it, agent, asker }: { it: Item; agent: string; asker: string }) {
+  if (it.who === "tool") return (
+    <details data-cp-item="tool" data-failed={it.failed ? "1" : undefined}>
+      <summary><b>{it.failed ? "✕ " : ""}{it.tool ?? "Tool"}</b>{it.text.trim() ? <span> {it.text.trim().split("\n")[0]}</span> : null}</summary>
+      {it.text.trim() ? <pre>{it.text}</pre> : null}
+    </details>
+  );
+  return (
+    <article data-cp-item={it.who} data-failed={it.failed ? "1" : undefined}>
+      <header><b>{it.who === "prompt" ? asker : agent}</b> <time>{time(it.at)}</time></header>
+      <div data-ac-words=""><ReportBody text={it.text} /></div>
+    </article>
+  );
+});
+
+function CopyResume({ words, folder }: { words: string; folder: string }) {
+  const [said, setSaid] = React.useState("");
+  const press = async () => {
+    try { await navigator.clipboard.writeText(words); setSaid(`Copied. Paste it in a terminal opened in ${folder || "the chat's folder"}.`); }
+    catch { setSaid("Could not copy. Select the words and copy them yourself."); }
+  };
+  return <div className="flex min-w-0 flex-wrap items-center" style={{ gap: 6 }}>
+    <button type="button" data-ac-resume={words} title="Copy this, then paste it in a terminal to carry the chat on" onClick={() => void press()} style={{ ...smallKey("#3dffae"), maxWidth: "100%", overflowWrap: "anywhere", userSelect: "text" }}>Copy <code style={{ fontFamily: "ui-monospace, Consolas, monospace" }}>{words}</code></button>
+    <span role="status" style={{ fontSize: 12, color: SOFT }}>{said}</span>
+  </div>;
+}
+
+export function ChatReader({ chat, name, now, onBack }: { chat: AgentChat; name: string; now: number; onBack: () => void }) {
+  const [page, setPage] = React.useState<ReadPage | null>(null);
+  const [trouble, setTrouble] = React.useState<Trouble | null>(null);
+  const [older, setOlder] = React.useState<"" | "busy" | "failed">("");
+  const [below, setBelow] = React.useState(false);
+  const held = React.useRef<ReadPage | null>(null), box = React.useRef<HTMLDivElement>(null), inner = React.useRef<HTMLDivElement>(null);
+  const follow = React.useRef(true), place = React.useRef<{ top: number; whole: number } | null>(null), road = React.useRef<AbortController | null>(null);
+  const { id, readable } = chat, working = chat.state === "working";
+
+  const show = React.useCallback((next: ReadPage) => { if (samePage(held.current, next)) return; held.current = next; setPage(next); }, []);
+
+  React.useEffect(() => { const c = new AbortController(); road.current = c; return () => c.abort(); }, []);
+  React.useEffect(() => {
+    if (!readable) return;
+    return pollHelper(async (signal) => {
+      const got = await readPage(id, null, signal);
+      if (signal.aborted) return false;
+      if ("trouble" in got) { setTrouble(got.trouble); return false; }
+      let next = got.page, join = joinNewest(held.current, next);
+      /* More came than one page holds: read back until it meets the words already here, so none is skipped. */
+      for (let n = 0; join.gap && n < FILL_MOST; n++) {
+        const more = await readPage(id, next.older, signal);
+        if (signal.aborted || "trouble" in more) return false;
+        next = joinOlder(next, more.page); join = joinNewest(held.current, next);
+      }
+      setTrouble(null);
+      const last = held.current?.items.at(-1);
+      if (last && !follow.current && join.page.items.at(-1)?.key !== last.key) setBelow(true);
+      show(join.page);
+      return true;
+    }, { every: working ? WORKING_MS : RESTING_MS });
+  }, [id, readable, working, show]);
+
+  const loadOlder = async () => {
+    const from = held.current?.older, stop = road.current;
+    if (!from || older === "busy" || !stop) return;
+    setOlder("busy");
+    const got = await readPage(id, from, AbortSignal.any([stop.signal, AbortSignal.timeout(READ_WAIT_MS)]));
+    if (stop.signal.aborted) return;
+    if ("trouble" in got || !held.current) { setOlder("failed"); return; }
+    setOlder("");
+    /* The newest page may have replaced everything meanwhile: this older page then belongs to nothing here. */
+    if (held.current.older !== from) return;
+    const el = box.current;
+    if (el) place.current = { top: el.scrollTop, whole: el.scrollHeight };
+    follow.current = false;
+    show(joinOlder(held.current, got.page));
+  };
+
+  const toEnd = React.useCallback(() => { const el = box.current; if (el) el.scrollTop = el.scrollHeight; follow.current = true; setBelow(false); }, []);
+  React.useLayoutEffect(() => {
+    const el = box.current;
+    if (!el || !page) return;
+    if (place.current) { el.scrollTop = keepPlace(place.current, el.scrollHeight); place.current = null; follow.current = atBottom(el.scrollTop, el.clientHeight, el.scrollHeight); }
+    else if (follow.current) toEnd();
+  }, [page, toEnd]);
+  /* The panel dragged wider, or the words made bigger: at the bottom stays at the bottom. */
+  React.useEffect(() => {
+    if (!box.current || !inner.current) return;
+    const see = new ResizeObserver(() => { if (follow.current && box.current?.clientHeight) box.current.scrollTop = box.current.scrollHeight; });
+    see.observe(box.current); see.observe(inner.current);
+    return () => see.disconnect();
+  }, []);
+
+  const resume = resumeWords(chat), agent = modelWords(chat.model, null) || "The chat";
+  const none = !readable ? shutWords(chat)
+    : trouble && !page ? (trouble.k === "says" ? `This chat can't be read. ${trouble.words}` : troubleWords(trouble))
+      : !page ? "Opening the chat…" : !page.items.length ? "Nothing has been said in this chat yet." : "";
+  return (
+    <section data-ac-reader={chat.id} aria-label={name}>
+      <div data-ac-head="">
+        <div className="flex min-w-0 items-start" style={{ gap: 8 }}>
+          <button type="button" data-ac-back="" onClick={onBack} style={smallKey("#a78bfa")}>◂ Back</button>
+          <h3 className="m-0 min-w-0 flex-1" style={{ fontSize: 16, lineHeight: 1.3, fontWeight: 800, color: "#fff", overflowWrap: "anywhere" }}>{name}</h3>
+        </div>
+        <Facts chat={chat} now={now} />
+        {chat.startedBy === "neon" ? <p data-ac-neon="" className="m-0" style={{ fontSize: 13, lineHeight: 1.4, color: SOFT }}>{neonWords(chat)}.</p> : null}
+        {resume ? <CopyResume words={resume} folder={chat.folder} /> : null}
+      </div>
+      <div ref={box} data-ac-scroll="" tabIndex={0} role="log" aria-live="off" aria-label="The chat"
+        onScroll={(e) => { const el = e.currentTarget; if (!el.clientHeight) return; follow.current = atBottom(el.scrollTop, el.clientHeight, el.scrollHeight); if (follow.current) setBelow(false); }}>
+        <div ref={inner} data-ac-inner="">
+          {page?.older ? <button type="button" data-ac-older="" disabled={older === "busy"} onClick={() => void loadOlder()} style={{ ...smallKey("#a78bfa"), alignSelf: "center" }}>{older === "busy" ? "Loading…" : older === "failed" ? "Older words did not load. Try again" : "Older"}</button> : null}
+          {none ? <p data-ac-none="" className="m-0" style={{ fontSize: 14, lineHeight: 1.5, color: SOFT }}>{none}</p> : null}
+          {page?.items.map((it) => <Message key={it.key} it={it} agent={agent} asker={chat.startedBy === "neon" ? "Neon asked" : "Asked"} />)}
+        </div>
+      </div>
+      {below || (trouble && page) ? <div data-ac-foot="" className="flex flex-wrap items-center" style={{ gap: 8, color: INK, fontSize: 12.5 }}>
+        {below ? <button type="button" data-ac-new="" onClick={toEnd} style={smallKey("#35c8ff", true)}>New words below ↓</button> : null}
+        {trouble && page ? <span style={{ color: "#ffc83d" }}>{troubleWords(trouble)}</span> : null}
+      </div> : null}
+    </section>
+  );
+}
+
+/** Who started it, model, state and how long ago, on one wrapping line. */
+export function Facts({ chat, now }: { chat: AgentChat; now: number }) {
+  const model = modelWords(chat.model, chat.effort), when = ago(chat.at, now);
+  return <span data-ac-facts="" className="flex min-w-0 flex-wrap items-center" style={{ columnGap: 10, rowGap: 2, fontSize: 12.5, lineHeight: "17px", color: SOFT }}>
+    <b style={{ color: starterColour(chat) }}>{starterWords(chat)}</b>
+    {model ? <span style={{ overflowWrap: "anywhere" }}>{model}</span> : null}
+    <span style={{ color: STATE_TONE[chat.state], fontWeight: 700 }}>{STATE_WORD[chat.state]}</span>
+    {when ? <span title={time(chat.at)}>{when === "now" ? "just now" : `${when} ago`}</span> : null}
+  </span>;
+}

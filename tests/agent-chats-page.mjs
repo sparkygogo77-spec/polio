@@ -1,0 +1,192 @@
+/**
+ * 📖 C129PAGE: the All chats page of the C-Panel: its rules, and with an address the page itself against a stand-in Helper.
+ *   node tests/agent-chats-page.mjs                                          the rules alone, no server
+ *   PW_DEV=3932 node --import <shared>/pw-args.mjs tests/agent-chats-page.mjs http://localhost:3932 [shots folder]
+ * Covers: src/features/agents/cpages/agentchats/rules.ts, src/features/agents/cpages/agentchats/AgentChatsPage.tsx,
+ *   src/features/agents/cpages/agentchats/ChatReader.tsx, src/features/agents/cpages/pages.ts
+ */
+import assert from "node:assert/strict";
+import { PAGE, PAGE_IDS, readState } from "../src/features/agents/cpages/pages.ts";
+import * as R from "../src/features/agents/cpages/agentchats/rules.ts";
+
+/* ---- the page and J's kept choices */
+assert.ok(PAGE_IDS.includes("agents") && PAGE.agents.name === "All chats");
+assert.equal(new Set(PAGE_IDS.map((p) => PAGE[p].colour)).size, PAGE_IDS.length, "every page its own colour");
+const before = readState('{"open":"notes","hidden":["usage","start"],"look":"side","picked":true}');
+assert.deepEqual([before.open, before.hidden, before.look], ["notes", ["start", "usage"], "side"], "choices from before the page still load");
+
+/* ---- the list */
+const now = 1.8e12, S = "aaaaaaaa-0000-4000-8000-00000000000";
+const raw = (n, x = {}) => ({ id: `claude:${S}${n}`, app: "claude", title: `Chat ${n}`, titleFrom: "words", desktopId: null, startedBy: "app", code: null, role: null, model: "claude-opus-5-6", effort: "low", state: "done", startedAt: now - 9e6, at: now - n * 60_000, folder: "New folder", readable: true, sessionId: `${S}${n}`, ...x });
+const RAW = [
+  raw(3, { startedBy: "neon", code: "WAVE5", state: "working", title: "Notes tab and usage" }),
+  raw(1, { titleFrom: "app", desktopId: "local_one", title: "🧭 Coordinator C129" }),
+  raw(2, { startedBy: "terminal" }),
+  { ...raw(4, { app: "codex", id: "codex:x4", sessionId: "x4", model: "gpt-6.3-astra", state: "failed" }) },
+  { ...raw(5, { app: "antigravity", id: "antigravity:x5", sessionId: "x5", state: "working" }) },
+];
+const chats = R.readChats([...RAW, null, {}, RAW[0]]);
+assert.deepEqual(chats.map((c) => c.at), [1, 2, 3, 4, 5].map((n) => now - n * 60_000), "newest first, broken rows and repeats dropped");
+assert.deepEqual(R.readChats("no"), []);
+const only = (f) => chats.filter((c) => R.passes(c, f)).map((c) => c.sessionId.at(-1)).join("");
+assert.deepEqual(R.FILTERS.map(only), ["12345", "3", "1", "4", "5"]);
+const by = (id) => chats.find((c) => c.sessionId.endsWith(id));
+assert.ok(R.finds(by("3"), "usage wave5") && !R.finds(by("3"), "usage codex") && R.finds(by("3"), ""));
+assert.ok(R.finds(by("3"), "neon working"));
+assert.equal(R.modelWords("claude-opus-5-6", "low"), "Opus 5.6 low");
+assert.equal(R.modelWords("claude-haiku-4-5-20251001", null), "Haiku 4.5");
+assert.equal(R.modelWords("gpt-6.3-astra", null), "gpt-6.3-astra");
+assert.deepEqual(["1", "2", "3", "4"].map((n) => R.starterWords(by(n))), ["Claude app", "A terminal", "Neon", "Codex app"]);
+
+/* ---- names: the apps' own titles, and J's above them */
+const titles = R.deskTitles(chats);
+assert.equal(R.deskTitleFor({ id: "local_one" }, titles), "🧭 Coordinator C129");
+assert.equal(R.deskTitleFor({ id: "local_one", namedAt: "2026-12-01" }, titles), null, "a name J typed wins");
+assert.equal(R.deskTitleFor({ id: by("3").id }, titles), null, "Neon's words are not a desktop title");
+assert.equal(R.nameOf(by("1"), [{ id: "local_one", name: "⭐ MINE" }]), "⭐ MINE");
+assert.equal(R.nameOf(by("3"), [{ id: "neon:WAVE5", code: "WAVE5", name: "W5" }]), "W5");
+assert.equal(R.nameOf(by("1"), [{ id: "neon:X", code: undefined, name: "no" }]), "🧭 Coordinator C129");
+assert.equal(R.withoutEmoji("🧭 Coordinator C129", "🧭"), "Coordinator C129");
+assert.equal(R.withoutEmoji("Plain", "🧭"), "Plain");
+
+/* ---- Neon's own */
+assert.equal(R.neonWords(by("3")), "Neon ran this in the background, so the Claude app doesn't list it");
+assert.equal(R.resumeWords(by("3")), `claude --resume ${S}3`);
+assert.equal(R.resumeWords(by("1")), null);
+assert.equal(R.resumeWords({ app: "claude", startedBy: "neon", sessionId: "abcdefgh; rm x" }), null, "only a plain id is ever copied");
+
+/* ---- what the Helper said */
+const has = (b) => Array.isArray(b.chats);
+assert.equal(R.troubleOf(200, { ok: true, chats: [] }, true, has), null);
+assert.equal(R.troubleOf(0, null, false, has).k, "off");
+assert.equal(R.troubleOf(0, null, true, has).k, "old");
+assert.equal(R.troubleOf(404, { ok: false, error: "no such door" }, true, has).k, "old");
+assert.equal(R.troubleOf(200, { ok: false }, true, has).k, "old");
+assert.equal(R.troubleOf(-1, null, true, has).k, "says");
+assert.match(R.troubleWords({ k: "old" }), /double-click Update Polio Helper/);
+assert.deepEqual(R.readTrouble(404, { ok: false, error: "That chat is gone." }, true), { k: "says", words: "That chat is gone." });
+assert.equal(R.readTrouble(404, { ok: false, error: "no such door" }, true).k, "old");
+assert.match(R.emptyWords(5, "neon", false, "zebra"), /Nothing found for "zebra" from Neon/);
+
+/* ---- the reader's pages */
+const it = (n, text = `m${n}`) => ({ key: `k${n}`, at: n, who: "agent", text, tool: null, failed: false });
+const span = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => it(a + i)), keys = (p) => p.items.map((i) => i.key.slice(1)).join();
+const held = { items: span(1, 6), older: "c0" };
+let j = R.joinNewest(held, { items: [it(5), it(6, "grown"), it(7)], older: "c5" });
+assert.equal(keys(j.page), "1,2,3,4,5,6,7"); assert.equal(j.page.older, "c0"); assert.equal(j.page.items[5].text, "grown"); assert.equal(j.gap, false);
+assert.equal(R.joinNewest(held, { items: span(20, 22), older: "c20" }).gap, true, "words skipped between two reads are noticed");
+assert.equal(keys(R.joinNewest(held, { items: [], older: null }).page), "1,2,3,4,5,6");
+assert.equal(keys(R.joinOlder({ items: span(4, 6), older: "c4" }, { items: span(2, 4), older: null })), "2,3,4,5,6");
+assert.ok(R.samePage(held, { items: span(1, 6), older: "c0" }) && !R.samePage(null, held));
+assert.ok(R.atBottom(560, 400, 1000) && !R.atBottom(300, 400, 1000));
+assert.equal(R.keepPlace({ top: 10, whole: 1000 }, 1800), 810);
+console.log("rules ok");
+
+/* ================================================================ the page itself */
+const BASE = process.argv[2]?.replace(/\/$/, "");
+if (BASE) {
+  const { mkdirSync } = await import("node:fs"), { chromium } = await import("playwright-core"), { openBoard } = await import("./lib/board.mjs"), { CPAGE_PANELS, overlaps, panelBoxes } = await import("./lib/no-overlap.mjs");
+  const SHOTS = process.argv[3]; if (SHOTS) mkdirSync(SHOTS, { recursive: true });
+  const t0 = Date.now(), iso = (m) => new Date(t0 - m * 60_000).toISOString();
+  const row = (id, code, x = {}) => ({ id, name: code, code, lane: code.toLowerCase(), state: "work", kind: "lane", lastSeen: iso(2), turns: 1, ...x });
+  const C = row("local_c", "C129", { kind: "coordinator", emoji: "🧭", name: "Coordinator 129", lane: "coordinator-129" });
+  const FEED = { checks: [], iterations: [], questions: [], decisions: [], merges: [], coordinators: [{ id: C.id, name: C.name, chats: [C, row("local_one", "DOOR", { emoji: "🚪", runBy: C.id }), row("local_two", "MYNAME", { emoji: "⭐", runBy: C.id, namedAt: iso(9) })] }] };
+  const WORDS = "## What I fixed\n\nThe notes tab now keeps its place. It was **drawn twice**, so the second copy pushed the first one down.\n\n- The list scrolls by itself\n- A long name wraps, `never` cut\n\n### Checked\n\n| Page | Before | After |\n|---|---|---|\n| Notes | jumped | still |\n| Usage | empty | full |\n\n```ts\nconst place = keepPlace(was, box.scrollHeight);\n```\n\n1. Open the panel\n2. Press Notes";
+  const LIST = [
+    raw(1, { title: "Door for every chat on this PC", titleFrom: "app", desktopId: "local_one", state: "working" }), raw(2, { title: "The app's title", titleFrom: "app", desktopId: "local_two" }),
+    raw(3, { title: "C123 wave 5: the notes tab, the usage page and a very long name that has to wrap over two lines", startedBy: "neon", code: "WAVE5", state: "working" }),
+    raw(4, { app: "codex", id: "codex:x4", sessionId: "x4", title: "Bow draw animation", model: "gpt-6.3-astra", effort: "high", state: "failed" }), raw(5, { app: "antigravity", id: "antigravity:x5", sessionId: "x5", title: "Shield render check", model: "Gemini 3.5 Pro", readable: false }),
+    ...Array.from({ length: 70 }, (_, i) => raw(9, { id: `claude:more-${i}`, sessionId: `more-session-${i}`, title: `Earlier job ${i}`, startedBy: "terminal" })),
+  ].map((c, i) => ({ ...c, at: t0 - i * 7 * 60_000 }));
+  let talk = Array.from({ length: 95 }, (_, i) => ({ key: `k${i}`, at: t0 - (95 - i) * 60_000, who: i % 8 === 0 ? "prompt" : i % 3 ? "tool" : "agent", text: i % 8 === 0 ? `Fix the notes tab, part ${i}.` : i % 3 ? `src/features/notes-${i}.tsx\nline two` : `Step ${i}\n\n${WORDS}`, tool: i % 8 && i % 3 ? "Read" : null, failed: i === 91 }));
+  let mode = "on", reads = 0;
+  const browser = await chromium.launch(), ctx = await browser.newContext({ viewport: { width: 1880, height: 1000 } }), origin = new URL(BASE).origin;
+  await ctx.grantPermissions(["clipboard-read", "clipboard-write"], { origin });
+  await ctx.route("http://127.0.0.1:47821/**", (r) => {
+    const u = new URL(r.request().url()), cors = { "access-control-allow-origin": origin }, json = (b, status = 200) => r.fulfill({ status, contentType: "application/json", headers: cors, body: JSON.stringify(b) });
+    if (mode === "off") return r.abort("connectionrefused");
+    if (r.request().method() === "OPTIONS") return r.fulfill({ status: 204, headers: { ...cors, "access-control-allow-methods": "GET, POST", "access-control-allow-headers": "content-type" } });
+    if (u.pathname === "/health") return json({ helper: true, paired: true, commit: "x", doors: [] });
+    if (u.pathname === "/lanes") return json({ feed: FEED, beats: [], now: Date.now() });
+    if (u.pathname.startsWith("/lanes/agent-chats")) {
+      reads++;
+      if (mode === "old") return json({ ok: false, error: "no such door" }, 404);
+      if (u.pathname === "/lanes/agent-chats") return json({ ok: true, now: Date.now(), chats: LIST });
+      const end = u.searchParams.has("before") ? Number(u.searchParams.get("before")) : talk.length, from = Math.max(0, end - 40);
+      return json({ ok: true, id: u.searchParams.get("id"), title: "", at: t0, items: talk.slice(from, end), older: from ? String(from) : null });
+    }
+    return json({ ok: false });
+  });
+  await ctx.route("**/api/lanes", (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify({ feed: FEED, beats: [], now: Date.now() }) }));
+  await ctx.route(/https:\/\/api\.(github|vercel)\.com\/.*/, (r) => r.fulfill({ status: 404, body: "{}" }));
+  await ctx.addInitScript(() => { try { localStorage.setItem("polio.helper.seen", "1"); if (!localStorage.getItem("polio.agents.leftWidth.fit")) localStorage.setItem("polio.agents.leftWidth.fit", "1100"); } catch {} });
+  const page = await ctx.newPage(), errors = []; page.setDefaultTimeout(120_000); page.on("pageerror", (e) => errors.push(e.message));
+  /* React's own complaints (a repeated key, a wrong nesting) from this page's parts count as faults too. */
+  const grumbles = []; page.on("console", (m) => { if (m.type() === "error" && !/Failed to load resource/.test(m.text())) grumbles.push(m.text().slice(0, 700)); });
+  let bad = 0; const check = (name, ok, d = "") => { if (!ok) bad++; console.log(`${ok ? "  ok  " : " FAIL "} ${name}${d === "" ? "" : ` — ${d}`}`); };
+  const P = "[data-agents-left] ", at = (s) => page.locator(P + s), shot = async (n) => { if (SHOTS) await at("").first().screenshot({ path: `${SHOTS}/${n}.png` }).catch(() => page.screenshot({ path: `${SHOTS}/${n}.png` })); };
+  const scroll = () => page.evaluate(() => { const e = document.querySelector("[data-agents-left] [data-ac-scroll]"); return { top: e.scrollTop, left: e.scrollHeight - e.scrollTop - e.clientHeight }; });
+  const apart = async (w) => {
+    const hits = overlaps(await panelBoxes(page, CPAGE_PANELS));
+    const mine = await page.evaluate(() => { const root = document.querySelector("[data-agents-left] [data-ac-root]"), r = root.getBoundingClientRect(), out = [];
+      for (const e of root.querySelectorAll("button,input,h3,p,[data-ac-facts],[data-ac-scroll]")) { if (e.closest("[data-ac-rows],[data-ac-inner]")) continue; const b = e.getBoundingClientRect(); if (b.width && (b.left < r.left - 1 || b.right > r.right + 1)) out.push(e.outerHTML.slice(0, 80)); }
+      const parts = [...root.querySelectorAll("[data-ac-list]>*,[data-ac-reader]>*,[data-ac-head]>*")].map((e) => [e, e.getBoundingClientRect()]).filter(([, b]) => b.width && b.height);
+      for (const [a, x] of parts) for (const [b, y] of parts) if (a !== b && !a.contains(b) && !b.contains(a) && Math.min(x.right, y.right) - Math.max(x.left, y.left) > 1 && Math.min(x.bottom, y.bottom) - Math.max(x.top, y.top) > 1) out.push(`${a.outerHTML.slice(0, 50)} / ${b.outerHTML.slice(0, 50)}`);
+      return out; });
+    check(`${w}: nothing overlaps or sticks out`, !hits.length && !mine.length, JSON.stringify([hits, mine]).slice(0, 400));
+  };
+  try {
+    await openBoard(page, BASE, "solface");
+    await page.locator("[data-agents-key]").first().click();
+    await at('[data-cpage-key="agents"]').waitFor();
+    await page.waitForFunction(() => /Door for every chat/.test(document.querySelector('[data-agents-left] [data-manager-pane="local_one"]')?.textContent ?? ""), null, { timeout: 30_000 }).catch(() => {});
+    const pane = (id) => at(`[data-manager-pane="${id}"] [data-manager-name-words]`).first().innerText();
+    check("the Chats page wears the desktop title", (await pane("local_one")) === "Door for every chat on this PC", await pane("local_one"));
+    check("a name J typed wins", /MYNAME/.test(await pane("local_two")), await pane("local_two"));
+    await shot("chats-1100"); const was = reads; await page.waitForTimeout(7000);
+    check("nothing is read again while the page is shut", reads === was, `${was} → ${reads}`);
+
+    await at('[data-cpage-key="agents"]').click(); await at("[data-ac-row]").first().waitFor();
+    check("sixty rows, then a key for more", (await at("[data-ac-row]").count()) === 60 && (await at("[data-ac-more]").count()) === 1);
+    check("J's own name wins here too", /MYNAME/.test(await at("[data-ac-title]").nth(1).innerText()));
+    await at('[data-ac-filter="neon"]').click(); check("Neon alone", (await at("[data-ac-row]").count()) === 1);
+    await at("[data-ac-search]").fill("zebra"); check("nothing found, said plainly", /Nothing found for "zebra" from Neon/.test(await at("[data-ac-empty]").innerText()));
+    await at("[data-ac-search]").fill(""); await at('[data-ac-filter="all"]').click(); await at("[data-ac-working]").click(); check("Working now", (await at("[data-ac-row]").count()) === 2); await at("[data-ac-working]").click();
+    await at(`[data-ac-row="claude:${S}3"]`).click(); await at("[data-cp-item]").first().waitFor(); await page.waitForTimeout(400);
+    check("side by side when wide", (await at("[data-ac-list]").isVisible()) && (await at("[data-ac-reader]").isVisible()) && !(await at("[data-ac-back]").isVisible()));
+    check("opens at the newest words", (await scroll()).left < 3, JSON.stringify(await scroll()));
+    const small = await page.evaluate(() => [...document.querySelectorAll("[data-agents-left] [data-ac-words] *, [data-agents-left] [data-cp-item=tool] summary")].filter((e) => parseFloat(getComputedStyle(e).fontSize) < 14).length);
+    check("every word 14 px or bigger", small === 0, small);
+    check("headings, lists, tables and code are drawn", await page.evaluate(() => ["[role=heading]", "ul", "table", "pre", "strong"].every((s) => document.querySelector(`[data-agents-left] [data-ac-words] ${s}`))));
+    await at("[data-ac-resume]").click(); await page.waitForTimeout(200);
+    check("copies the resume words", (await page.evaluate(() => navigator.clipboard.readText())) === `claude --resume ${S}3`);
+    await apart(1100); await shot("reader-1100");
+
+    talk = [...talk, { key: "new1", at: Date.now(), who: "agent", text: `Newest one\n\n${WORDS}`, tool: null, failed: false }];
+    await at("[data-cp-item]", ).filter({ hasText: "Newest one" }).waitFor({ timeout: 15_000 }); await page.waitForTimeout(200);
+    check("at the bottom it follows", (await scroll()).left < 3, JSON.stringify(await scroll()));
+    await page.evaluate(() => { document.querySelector("[data-agents-left] [data-ac-scroll]").scrollTop = 0; }); await page.waitForTimeout(200);
+    const mark = () => page.evaluate(() => { const b = document.querySelector("[data-agents-left] [data-ac-scroll]").getBoundingClientRect(); const e = window.__m ??= document.querySelector("[data-agents-left] [data-cp-item]"); return Math.round(e.getBoundingClientRect().top - b.top); });
+    const y = await mark(), n0 = await at("[data-cp-item]").count(); await at("[data-ac-older]").click();
+    await page.waitForFunction((n) => document.querySelectorAll("[data-agents-left] [data-cp-item]").length > n, n0); await page.waitForTimeout(200);
+    /* The Older key itself stands above the first words, so they may move by no more than its own row. */
+    check("Older adds words above without a jump", Math.abs((await mark()) - y) <= 1, `${y} → ${await mark()}, ${n0} → ${await at("[data-cp-item]").count()}`);
+    const top = (await scroll()).top; talk = [...talk, { key: "new2", at: Date.now(), who: "agent", text: "Later still", tool: null, failed: false }];
+    await at("[data-ac-new]").waitFor({ timeout: 15_000 });
+    check("away from the bottom it stays put", Math.abs((await scroll()).top - top) < 2); await at("[data-ac-new]").click(); check("New words goes to the end", (await scroll()).left < 3);
+
+    await page.evaluate(() => localStorage.setItem("polio.agents.leftWidth.fit", "420"));
+    await page.reload(); await page.locator("[data-agents-key]").first().waitFor(); if (!(await at("[data-cpage-key]").count())) await page.locator("[data-agents-key]").first().click();
+    await at("[data-ac-row]").first().waitFor(); check("the page is kept over a reload", true);
+    check("narrow: the list alone", (await at("[data-ac-list]").isVisible()) && !(await at("[data-ac-pick]").isVisible())); await apart(420); await shot("list-420");
+    await at(`[data-ac-row="claude:${S}3"]`).click(); await at("[data-cp-item]").first().waitFor(); await page.waitForTimeout(400);
+    check("narrow: the chat alone, with Back", !(await at("[data-ac-list]").isVisible()) && (await at("[data-ac-back]").isVisible())); await apart("420 reader"); await shot("reader-420");
+    await at("[data-ac-back]").click(); check("Back to the list", await at("[data-ac-list]").isVisible());
+    await at('[data-ac-row="antigravity:x5"]').click(); check("a chat that can't be read says so", /can't be read/.test(await at("[data-ac-none]").innerText())); await at("[data-ac-back]").click();
+    mode = "old"; await at('[data-ac-trouble="old"]').waitFor({ timeout: 20_000 }); check("Helper too old", /double-click Update Polio Helper/.test(await at("[data-ac-trouble]").innerText())); await shot("old-420");
+    mode = "off"; await at('[data-ac-trouble="off"]').waitFor({ timeout: 60_000 }); check("Helper off", /Helper on your PC is off/.test(await at("[data-ac-trouble]").innerText()));
+  } catch (e) { bad++; console.log(` FAIL  stopped: ${String(e.message).slice(0, 500)}`); if (SHOTS) await page.screenshot({ path: `${SHOTS}/stopped.png` }).catch(() => {}); }
+  check("no page errors", !errors.length, errors.slice(0, 3).join(" | "));
+  console.log(`console: ${JSON.stringify([...new Set(grumbles)].slice(0, 4))}`); check("no complaint from this page's parts", !grumbles.some((g) => /agentchats|ChatReader|AgentChatsPage|borderLeft/.test(g)));
+  await browser.close(); console.log(bad ? `${bad} FAILED` : "page ok"); process.exitCode = bad ? 1 : 0;
+}
