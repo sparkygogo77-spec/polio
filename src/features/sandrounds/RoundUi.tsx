@@ -680,7 +680,15 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
           style={{ zIndex: 6, top: free.top, bottom: free.bottom, right: free.right }} />
       ) : null}
 
-      {!held0 && tuneOpen && stand?.shown?.item.url && !views ? <GunTune url={stand.shown.item.url} name={stand.shown.item.name} onClose={() => setTuneOpen(false)} style={{ position: "absolute", left: free.left + cw + 12, top: free.top, pointerEvents: "auto", zIndex: 7 }} /> : null}
+      {(() => {
+        const heldGun = stage()?.holding;
+        const gunTarget = heldGun?.kind === "gun" && heldGun.url
+          ? { url: heldGun.url, name: heldGun.take || "Gun" }
+          : stand?.shown?.item.url ? { url: stand.shown.item.url, name: stand.shown.item.name } : null;
+        return tuneOpen && gunTarget && !views
+          ? <GunTune url={gunTarget.url} name={gunTarget.name} onClose={() => setTuneOpen(false)} style={{ position: "absolute", left: free.left + (held0 ? 12 : cw + 12), top: free.top, pointerEvents: "auto", zIndex: 7 }} />
+          : null;
+      })()}
       {/* one bar: the sandbox's own play line waits while a round's model has its bar */}
       {clips.length && !marking && !inHand ? <style>{"[data-float-model] [data-model-play]{display:none!important}"}</style> : null}
       {icons && !inHand && !marking ? <IconGrid slides={slides} on={open ?? pic} room={{ w: Math.min(room, 420), h: Math.max(60, tall) }} style={{ left: free.left, top: free.top }}
@@ -788,7 +796,7 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
             <button type="button" data-sandrounds-close="" aria-label="Put the round away" title="Put the round away" style={key} onClick={shut1}><X size={14} /></button>
           </> : null}
           {/* 🎛 SANDGUN3 (J, 16 Dec, note 170: "get rid of the opal thing"): no pet strip in the bar; Q still gives what is in your hand */}
-          {!held0 && item && shoots && stand?.shown?.item.url ? <button type="button" data-sandrounds-tune={tuneOpen ? "1" : "0"} aria-pressed={tuneOpen} title="This gun's own numbers: damage, bullets, reload, fire rate, kick, loudness" style={{ ...key, background: tuneOpen ? "rgba(70,230,255,.3)" : key.background }} onClick={() => setTuneOpen(!tuneOpen)}><SlidersHorizontal size={14} /></button> : null}
+          {(stage()?.holding?.kind === "gun" && stage()?.holding?.url) || (!held0 && item && shoots && stand?.shown?.item.url) ? <button type="button" data-sandrounds-tune={tuneOpen ? "1" : "0"} aria-pressed={tuneOpen} title="Gun & ADS tuning: ADS size, distance, position, damage, bullets, reload, fire rate, kick" style={{ ...key, background: tuneOpen ? "rgba(70,230,255,.3)" : key.background }} onClick={() => setTuneOpen(!tuneOpen)}><SlidersHorizontal size={14} /></button> : null}
           {open && !slim ? <span data-sandrounds-how="" style={{ flexBasis: "100%", textAlign: "center", color: DIM, fontSize: 10.5, fontWeight: 500 }}>How to use: 1-10 on the right rates what you see or hold · ← → options · Space pauses · Mark up draws on it</span> : null}
           {said ? <span role="status" data-sandrounds-said="" style={{ color: "#b8f5c8" }}>{said}</span> : null}
         </div>

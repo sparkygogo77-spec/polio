@@ -1052,9 +1052,16 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
           <IterPick value={iters} set={setIters} where="markup" />
         </aside>
       ) : null}
-      {ctrl && tuning && m.url && !getStage()?.flyer?.on && !panel && !desk &&
-        <GunTune url={m.url} name={m.name} onClose={() => { setTuning(false); getStage()?.mark(null); }}
-          style={{ position: "absolute", right: 8, top: 48, zIndex: 6 }} />}
+      {(() => {
+        const st = getStage();
+        const heldGun = st?.holding?.kind === "gun" && st.holding.url ? st.holding : null;
+        const tuneUrl = heldGun?.url ?? m.url;
+        const tuneName = heldGun ? (heldGun.take || m.name) : m.name;
+        return ctrl && tuning && tuneUrl && (!st?.flyer?.on || !!heldGun) && !panel && !desk
+          ? <GunTune url={tuneUrl} name={tuneName} onClose={() => { setTuning(false); st?.mark(null); }}
+              style={{ position: "absolute", right: 8, top: 48, zIndex: 6 }} />
+          : null;
+      })()}
       {ctrl && desk && !panel ? <RoundDesk stage={getStage} name={m.name} picked={part} onClose={() => setDesk(false)} /> : null}
       {focused ? null : <>
       <div
