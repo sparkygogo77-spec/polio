@@ -34,7 +34,7 @@ export function WideTool({ right }: { right: number }) {
         <button type="button" data-sandbox-wide-close="" aria-label="Shut this tool" title="Shut it (its icon at the top left opens it again)" onClick={() => setWide(null)}
           className="tactile ml-auto grid place-items-center rounded-md" style={{ width: 26, height: 26, color: DIM, background: "transparent", border: `1px solid ${EDGE}` }}><X className="size-3.5" /></button>
       </div>
-      <div className="min-h-0 flex-1" style={{ overflowY: "auto", overflowX: "hidden", padding: 10 }}>
+      <div data-wide-scroll="" className="min-h-0 flex-1" style={{ overflowY: "auto", overflowX: "hidden", overscrollBehavior: "contain", padding: 10 }}>
         <React.Suspense fallback={<span style={{ color: DIM }}>Opening…</span>}>
           {wide === "mob" ? <MobPage /> : wide === "bull" ? <ConstructLab id="rage_bull" onBack={() => setWide(null)} compact /> : <AnimMapInSandbox />}
         </React.Suspense>

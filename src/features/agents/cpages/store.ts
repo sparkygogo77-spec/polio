@@ -6,8 +6,8 @@
  */
 import * as React from "react";
 import { create } from "zustand";
-import { setStartSwap, useStartSwap } from "../queue/start/swap";
-import { FRESH, back, hid, looked, opened, readState, type LookId, type PageId, type PagesState } from "./pages";
+import { SWAP_KEY, setStartSwap, useStartSwap } from "../queue/start/swap";
+import { FRESH, afterCrash, back, hid, looked, opened, readState, type LookId, type PageId, type PagesState } from "./pages";
 
 export const PAGES_KEY = "polio.cpanel.pages.v1";
 const usePagesStore = create<PagesState & { loaded: boolean }>(() => ({ ...FRESH, loaded: false }));
@@ -21,6 +21,17 @@ const put = (next: PagesState) => {
 const now = (): PagesState => usePagesStore.getState();
 
 export const openCPage = (p: PageId) => put(opened(now(), p));
+/** 🧯 C117: the page in view threw. The browser forgets it (kept Start + a throw was a crash on every open), so the next
+ * open is Chats; what stands on screen now is left to the card that says so. */
+export function forgetPage() {
+  try {
+    const kept = afterCrash(readState(localStorage.getItem(PAGES_KEY)));
+    localStorage.setItem(PAGES_KEY, JSON.stringify(kept));
+    localStorage.setItem(SWAP_KEY, "0");
+  } catch { /* private window: nothing was kept */ }
+}
+/** The same, and the panel goes to Chats now. */
+export const resetCPages = () => { forgetPage(); if (usePagesStore.getState().loaded) put(afterCrash(now())); else setStartSwap(false); };
 export const hideCPage = (p: PageId) => put(hid(now(), p));
 export const showCPage = (p: PageId) => put(back(now(), p));
 export const setCLook = (l: LookId) => put({ ...looked(now(), l), picked: true });

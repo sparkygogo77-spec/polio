@@ -1,8 +1,9 @@
 import { Flashlight } from "lucide-react";
 import dynamic from "next/dynamic";
+import { LabComing } from "./LabNav";
 import { defineFeature, type RouteProps } from "@/core/types";
 
-const FpLab = dynamic<RouteProps>(() => import("./FpLab").then((m) => m.FpLab), { ssr: false });
+const FpLab = dynamic<RouteProps>(() => import("./FpLab").then((m) => m.FpLab), { ssr: false, loading: LabComing });
 
 export const FPLAB_HREF = "/fplab";
 

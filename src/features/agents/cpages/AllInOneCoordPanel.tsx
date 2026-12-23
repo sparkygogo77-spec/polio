@@ -82,8 +82,8 @@ export function AllInOneCoordPanel({ children }: { children?: React.ReactNode })
   const [overBox, setOverBox] = React.useState<BoxId | null>(null);
   const [showInactive, setShowInactive] = React.useState(false);
   const usage = useUsageSnapshot();
-  const providers = withPinnedProviders((usage.providers ?? []) as ProviderQuota[]);
-  const chats = (usage.chats ?? []) as UsageChat[];
+  const providers = withPinnedProviders((Array.isArray(usage.providers) ? usage.providers : []) as ProviderQuota[]);
+  const chats = (Array.isArray(usage.chats) ? usage.chats : []) as UsageChat[];
   const [filter, setFilter] = React.useState("all");
   const [showStartCards, setShowStartCards] = React.useState(false);
   const [chatView, setChatView] = React.useState<ChatView>("agents");

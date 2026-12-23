@@ -71,6 +71,22 @@ function unpackTokens(raw: unknown): { total: number | null; out: number | null 
   return { total: null, out: null };
 }
 
+/** 🧯 C117: the Helper's usage answer, whatever came: a list that is not a list (an error's words, a 403's `{ok:false}`) is
+ * no list, so nothing downstream calls `reduce` or `filter` on it. `chats` may be a map by id (`usageIndex` reads both). */
+export function usageFeedOf(raw: unknown): UsageFeed {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const f = { ...(raw as Record<string, unknown>) };
+  const rows = (v: unknown) => (v as unknown[]).filter((x) => !!x && typeof x === "object");
+  if ("providers" in f) f.providers = Array.isArray(f.providers) ? rows(f.providers) : undefined;
+  if ("chats" in f) f.chats = Array.isArray(f.chats) ? rows(f.chats) : f.chats && typeof f.chats === "object" ? f.chats : undefined;
+  const log = f.astraLog as { runs?: unknown; totals?: unknown } | null | undefined;
+  if ("astraLog" in f) f.astraLog = log && typeof log === "object" && !Array.isArray(log)
+    ? { ...log, runs: Array.isArray(log.runs) ? rows(log.runs) : undefined, totals: log.totals && typeof log.totals === "object" ? log.totals : undefined } : null;
+  const codex = f.codex as { sessions?: unknown } | null | undefined;
+  if ("codex" in f) f.codex = codex && typeof codex === "object" && Array.isArray(codex.sessions) ? { ...codex, sessions: rows(codex.sessions) } : undefined;
+  return f as UsageFeed;
+}
+
 /** Codex sessions also occur in chats. Keep their window size and percentage, and the lane's effort. */
 export function usageIndex(feed: UsageFeed) {
   const index = new Map<string, Session>();

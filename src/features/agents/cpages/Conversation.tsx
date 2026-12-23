@@ -8,6 +8,7 @@ import { LaneSwitch } from "../coordpanel/RedundantPruner";
 import * as React from "react";
 import { readSince, sinceStart } from "../since";
 import { saveSmall } from "@/core/keepSmall";
+import { normalizeMessages, normalizeProfiles } from "../coordpanel/groupChatModel";
 import { useLive, usePrivate } from "../feed";
 import { scrub } from "../privacy";
 import { useTokenStore, useTokensLive } from "../graph/useTokens";
@@ -331,8 +332,8 @@ export function Conversation({now,embedded=false}:{now:number;embedded?:boolean}
         /* Passed over for a send of his own: the next read must be whole again. */
         if(version!==pollVersion.current){since.tag="";return}
         pollVersion.current++;
-        if(Array.isArray(j.coordinators))setProfiles(j.coordinators.filter(c=>c?.id));
-        if(Array.isArray(j.messages))setGroupMsgs(j.messages);
+        if(Array.isArray(j.coordinators))setProfiles(normalizeProfiles<Profile>(j.coordinators));
+        if(Array.isArray(j.messages))setGroupMsgs(normalizeMessages<GroupMsg>(j.messages));
       }catch{}
     };
     if(!document.hidden)void pull();
@@ -398,7 +399,7 @@ export function Conversation({now,embedded=false}:{now:number;embedded?:boolean}
           notify("Group received the text only. Update Helper to send images. Draft kept.");
           return;
         }
-        if(j.state?.messages){pollVersion.current++;setGroupMsgs(j.state.messages)}
+        if(Array.isArray(j.state?.messages)){pollVersion.current++;setGroupMsgs(normalizeMessages<GroupMsg>(j.state.messages))}
       } else {
         const r=await fetch(HELPER_ORIGIN+"/lanes/press",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(pictures.press({kind:"say",target:activeId,text})),signal:AbortSignal.timeout(12000)});
         if(!r.ok||!(await r.json()).ok)throw Error();

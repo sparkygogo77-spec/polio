@@ -7,6 +7,7 @@ import { corps } from "./hotbar.ts";
  * `attack()` and `use()` for the mouse buttons and `slot()` for keys 1 to 0.
  */
 import * as THREE from "three";
+import { consumeAimMenu } from "./adsInput";
 import { GameArm, armRest } from "@/features/playtest/arm";
 import { faceRingOutward } from "../models/held/ringOrientation.ts";
 import { handScale } from "@/features/playtest/fov";
@@ -740,10 +741,17 @@ export class PlayKit {
     this.motion.swing();
     if (ctx) this.hitCreature(ctx);
   }
+  private aimMenu?: ReturnType<typeof consumeAimMenu>;
   /** Right button: places the held block. False when the hand holds nothing placeable (the cursor menu then opens). */
   use(body: { x: number; feet: number; z: number }): boolean {
     if (this.frozen || this.overriding) return true;
-    if (this.holdsGun()) { this.gun.aimDown(true); return true; }
+    if (this.holdsGun()) {
+      this.aimMenu?.clear();
+      const target = typeof document !== "undefined" ? (document.pointerLockElement ?? document.querySelector("[data-float-model] canvas")) : null;
+      if (target) this.aimMenu = consumeAimMenu(target);
+      this.gun.aimDown(true);
+      return true;
+    }
     if (this.holdsWorn()) { this.worn.raise(true); return true; }
     /* 🎭 DOOM_BEAM_LAB: right-click with the lift grips, implodes, throws (as its lab) */
     if (this.ability() === "lift") { this.lift?.engine.rightDown(); return true; }
@@ -753,7 +761,10 @@ export class PlayKit {
   }
 
   /** 🔫 GUN1911B: the right button let go (stops aiming down the sights). */
-  useUp() { if (this.holdsGun()) this.gun?.aimDown?.(false); else if (this.holdsWorn()) this.worn?.raise?.(false); }
+  useUp() {
+    this.aimMenu?.release();
+    if (this.holdsGun()) this.gun?.aimDown?.(false); else if (this.holdsWorn()) this.worn?.raise?.(false);
+  }
   /** 🔫 GUN1911B: R reloads, T inspects while a gun is in hand. True when the key was the gun's. */
   key(code: string): boolean {
     if (this.frozen || this.overriding) return this.holdsGun() || this.holdsWorn() || this.holdsPower();
@@ -962,6 +973,7 @@ export class PlayKit {
   }
 
   dispose() {
+    this.aimMenu?.clear();
     this.show(false);
     this.tablet?.dispose();
     this.blast?.mesh.dispose();

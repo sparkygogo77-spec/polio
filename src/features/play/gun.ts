@@ -35,6 +35,8 @@ import { GUN_CUES, isGun, thingOf } from "@/features/soundear/earRules";
 import { useTune, partWords, partOff, partValues } from "../models/anvil/tune";
 import { defaultAdsSize } from "../models/held/GunTune";
 import { SniperAds } from "./SniperAdsPanel";
+import { AN94, rifleDefaults } from "./rifleDefaults";
+import { ScopeLens, throughScope } from "../models/held/scope";
 import { postFeel } from "@/features/playtest/feel/bus";
 import { energyAt, shotMotion, shotPattern, shotProfile } from "./shotPattern";
 import type { Caliber } from "./momentumKnockback";
@@ -111,7 +113,7 @@ export function adsGunOf(name: string): AdsGun {
   if (/deagle|desert.?eagle|magnum|revolver|\.50/.test(n)) return "deagle";
   if (/ak.?74|74u|ak47|ak-47|kalash|\bak\b/.test(n)) return "ak74u";
   if (/mp5|mp7|mp40|smg|uzi|thompson|vector|peacekeeper/.test(n)) return "mp5";
-  if (/m16|m4a|ar.?15|carbine|rifle|galil|stg|krig|xm4|maddox/.test(n)) return "m16";
+  if (AN94.test(n) || /m16|m4a|ar.?15|carbine|rifle|galil|stg|krig|xm4|maddox/.test(n)) return "m16";
   return "m1911";
 }
 /** Momentum follows the weapon even when range or pellet splitting reduces damage. */
@@ -140,7 +142,7 @@ export function recoilWeaponOf(name: string): RecoilWeapon | null {
   if (/m16/.test(n)) return "m16_burst";
   if (/deagle|desert.?eagle|magnum|revolver|\.50/.test(n)) return "deagle";
   if (/ak.?74|74u|ak47|ak-47|kalash|\bak\b/.test(n)) return "ak74u";
-  if (/m4a|ar.?15|carbine|rifle|galil|stg|krig|xm4|maddox/.test(n)) return "rifle";
+  if (AN94.test(n) || /m4a|ar.?15|carbine|rifle|galil|stg|krig|xm4|maddox/.test(n)) return "rifle";
   if (/1911/.test(n)) return "m1911";
   if (/glock|p226|beretta|pistol/.test(n)) return "pistol";
   return null;
@@ -564,6 +566,10 @@ export class GunPlay {
   sight = sightEyeOffset(liveSightFor("", null));
   /** True when the equipped model has an optic/scope mesh (centers ADS on `g_scope` / `g_reticle`). */
   private hasOptic = false;
+  private lens?: ScopeLens;
+  private scoped() {
+    return throughScope(this.gunName(), this.aim, this.load, !this.over && this.hasOptic && this.ads.detected === "sniper_scope");
+  }
   /** 🔫 C117: runs `read` with every moving part where it rests. Right-clicking in the middle of a shot or a reload measured the
    *  sights off the moving slide, up to 10 cm out, and kept that until the next right-click: the B23R could not be aimed. */
   private atRest<T>(read: () => T): T {
@@ -855,12 +861,13 @@ export class GunPlay {
   private eyeAt = v3(FIT_1911.sight);
   /** 🔨 ANVILFORGE: the set from the anvil on this gun (again when he changes it). */
   wear() {
-    this.worn = this.atRest(() => wearSet(this.model, this.url));
-    const t = this.worn.tune, w = this.state.w, full = this.state.mag >= w.magazine;
+    this.worn = this.atRest(() => wearSet(this.model, this.url, this.gunName()));
+    const t = this.worn.tune, w = this.state.w, full = this.state.mag >= this.state.magLimit;
+    w.includesChamber = !!rifleDefaults(this.gunName());
     w.magazine = Math.round(t.rounds); w.reserve = w.magazine * 4; w.damage = t.damage; w.damage_min = Math.round(t.damage * 0.625); w.rpm_max = t.rate;
     w.falloff_start_blocks = GUN_1911.falloff_start_blocks * t.range;
     w.falloff_end_blocks = GUN_1911.falloff_end_blocks * t.range;
-    if (full || this.state.mag > w.magazine) this.state.mag = w.magazine;
+    if (full || this.state.mag > this.state.magLimit) this.state.mag = this.state.magLimit;
     this.lamp.set(this.fx, this.shown ? this.worn.light : null);
     this.syncSight();
     this.onChange?.();
@@ -1553,7 +1560,7 @@ export class GunPlay {
         this.holder.scale.multiplyScalar(effectiveScale);
         this.holder.position.sub(pivot).multiplyScalar(effectiveScale).add(pivot);
       }
-      const depth = adsEyeDistance(look.gun, this.fit.long);
+      const depth = AN94.test(this.gunName()) && !this.hasOptic ? .34 : adsEyeDistance(look.gun, this.fit.long);
       const adsDist = (gunTune.adsDist ?? 0) + adsPose.reach * 0.01;
       const adsX = (gunTune.adsX ?? 0) + adsPose.out * 0.005;
       const adsY = (gunTune.adsY ?? 0) - adsPose.down * 0.005;
@@ -1709,6 +1716,10 @@ export class GunPlay {
     }
     this.hudHost = renderer.domElement.parentElement;
     this.ads.attach(this.hudHost);
+    if (this.scoped()) {
+      (this.lens ??= new ScopeLens()).render(renderer);
+      return;
+    }
     this.handCam.aspect = camera.aspect;
     this.handCam.fov = HAND_FOV * (1 - 0.12 * this.aim);
     this.handCam.updateProjectionMatrix();
@@ -1731,7 +1742,10 @@ export class GunPlay {
     /* 🔫 C117: once, as it goes out of sight. Seen from outside (F5) this is called every frame, and it let go of the trigger and
        the sights every time: a burst was one round, Auto never ran and the gun never came up to the eye */
     if (away) { this.cancelFire(); this.aimWant = false; this.aim = 0; this.sprint = 0; this.eyeWas = null; this.pace.set(0, 0, 0); this.weight.reset(); this.tip = { x: 0, y: 0 }; }
-    if (this.hud) this.hud.style.display = on ? "" : "none";
+    if (this.hud) {
+      this.hud.style.display = on ? "" : "none";
+      if (!on) this.hud.removeAttribute("data-gun-ads");
+    }
   }
 
   private popDamage(n: number, zone?: string) {
@@ -1760,6 +1774,7 @@ export class GunPlay {
       this.hud = h;
     }
     const h = this.hud;
+    h.toggleAttribute("data-gun-ads", this.shown && !this.outside && this.aim > .01);
     h.style.display = this.shown ? "" : "none";
     const cross = h.querySelector<HTMLElement>("[data-gun-cross]");
     if (cross) {
@@ -1776,7 +1791,7 @@ export class GunPlay {
     /* 🔫 WAVE22: the custom sight's glow accent: a small square pip where its front lands, only as the sights come up */
     const pip = h.querySelector<HTMLElement>("[data-gun-sight-glow]");
     if (pip) {
-      const g = this.sight.glow, show = this.worn.dot ? 0 : g.intensity * Math.max(0, (this.aim - 0.55) / 0.45);
+      const g = this.sight.glow, show = this.worn.dot || this.scoped() ? 0 : g.intensity * Math.max(0, (this.aim - 0.55) / 0.45);
       pip.style.opacity = String(Math.round(show * 100) / 100);
       if (show > 0) { pip.style.background = g.color; pip.style.boxShadow = `0 0 ${Math.round(3 + 6 * g.intensity)}px ${g.color}`; }
     }
@@ -1809,6 +1824,7 @@ export class GunPlay {
   }
 
   dispose() {
+    this.lens?.dispose();
     this.ads.hide();
     this.unwear?.(); this.unwear = null; setGunInHand(null);
     for (const f of this.live) this.done(f);

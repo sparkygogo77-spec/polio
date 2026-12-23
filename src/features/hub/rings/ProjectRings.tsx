@@ -15,6 +15,7 @@
  */
 import * as React from "react";
 import * as THREE from "three";
+import { letGo, watchContext } from "../floor/contextCare";
 import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { clone as cloneRig } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { bodyBox } from "@/features/models/poseTile";
@@ -259,6 +260,7 @@ export function ProjectRings({ rings, sun, pruning = false, onPrune }: { rings: 
     /* ⚡ BUILDERFAST: also told when a page stands over Home (hidden by a style, which an observer alone does not see). */
     const unwatch = watchInFrame(el, (on) => { shown = on; wake(); });
     const unrest = onRest("calm", (r) => { if (!r) wake(); });
+    const care = watchContext(cv, { onRestored: () => { if (raf) { cancelAnimationFrame(raf); raf = 0; } wake(); } });
     el.__slots = slots;
     el.__rings = ringsOut;
     /* For the checks: where on screen a point of ring `i` is, at angle `a` (board turn included). */
@@ -271,7 +273,8 @@ export function ProjectRings({ rings, sun, pruning = false, onPrune }: { rings: 
       for (const m of mixers) m.stopAllAction();
       for (const g of geos) g.dispose();
       for (const m of mats) m.dispose();
-      renderer.dispose();
+      care.stop();
+      letGo(renderer);
     };
   }, [shape]);
 

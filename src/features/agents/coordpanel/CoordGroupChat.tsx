@@ -24,7 +24,7 @@ import { docId, readWhole, useDocs } from "@/features/docs/store";
 import {
   EFFORT_INFO, FEED_BOTTOM_PAD, HIGHLIGHT_CSS, HIGHLIGHT_EVENT, HIGHLIGHT_MS, MODEL_INFO, MODEL_KEYS, OPEN_PANEL_EVENT, SWATCHES,
   atBottom, bubbleColorFor, bubbleStyle, buildThreads, codeEntriesOf, detailLine, diffLines, docEntriesOf, effortOf, highlightDetail,
-  isShipped, loadBubbleColors, modelKeyOf, modelPills, previewExplain, previewTargetOf, promptDetail, saveBubbleColor, threadReplyBody,
+  isShipped, loadBubbleColors, modelKeyOf, modelPills, normalizeMessages, normalizeProfiles, previewExplain, previewTargetOf, promptDetail, saveBubbleColor, threadReplyBody,
   type ChatMessage, type ChatProfile, type ColorMap, type Effort, type HighlightDetail, type ModelKey, type Thread,
 } from "./groupChatModel";
 
@@ -499,8 +499,8 @@ export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef, fill
       /* Passed over for a send of his own: the next read must be whole again. */
       if (version !== pollVersion.current) { since.current.tag = ""; return; }
       pollVersion.current++;
-      if (Array.isArray(j.coordinators)) setCoords(j.coordinators);
-      if (Array.isArray(j.messages)) setMessages(j.messages);
+      if (Array.isArray(j.coordinators)) setCoords(normalizeProfiles<CoordProfile>(j.coordinators));
+      if (Array.isArray(j.messages)) setMessages(normalizeMessages<GroupMessage>(j.messages));
       if (j.layout) setLayout(j.layout);
     } catch { /* helper offline */ }
   }, [setCoords, setMessages]);
@@ -545,12 +545,12 @@ export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef, fill
         headers: { "content-type": "application/json" },
         body: JSON.stringify(body),
       });
-      const j = (await r.json().catch(() => null)) as { ok?: boolean; state?: { coordinators: CoordProfile[]; messages: GroupMessage[]; layout: LayoutKey }; error?: string } | null;
+      const j = (await r.json().catch(() => null)) as { ok?: boolean; state?: { coordinators?: unknown; messages?: unknown; layout?: LayoutKey }; error?: string } | null;
       if (r.ok && j?.ok && j.state) {
         pollVersion.current++;
-        setCoords(j.state.coordinators);
-        setMessages(j.state.messages);
-        setLayout(j.state.layout);
+        if (Array.isArray(j.state.coordinators)) setCoords(normalizeProfiles<CoordProfile>(j.state.coordinators));
+        if (Array.isArray(j.state.messages)) setMessages(normalizeMessages<GroupMessage>(j.state.messages));
+        if (j.state.layout) setLayout(j.state.layout);
         return true;
       }
       setStatus(j?.error ?? `Could not save (${r.status})`);

@@ -569,7 +569,7 @@ function PaneBody({ name, animals, swap, stage, onStep, sandbox }: PaneProps) {
         onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()}>
         {/* 🦖 MODELGRID job 2: drag its left or bottom edge; kept the moment the hand lets go. */}
         {sized.handles}
-        <div data-pane-scroll="" className="flex min-h-0 flex-1 flex-col gap-1.5" style={{ overflowY: "auto", overflowX: "hidden", padding: 8 }}>
+        <div data-pane-scroll="" className="flex min-h-0 flex-1 flex-col gap-1.5" style={{ overflowY: "auto", overflowX: "hidden", overscrollBehavior: "contain", padding: 8 }}>
         {sandbox && !icons ? <SandboxStrip onMainVersion={mainVersion} sb={sandbox} s={s} adding={adding} onAdd={() => { setAdding(!adding); setSwapping(null); setPicking(false); }}
           swapOpen={picking ? "main" : swapping} onTakes={(c) => setTakesOf(takesOf?.id === c.id ? null : c)} onSwap={(id) => { setAdding(false); if (id === "main") { if (s && swap) setPicking(!picking); } else setSwapping(swapping ? null : id); }} /> : null}
         {sandbox && !icons ? <ClipSummary sb={sandbox} stage={stage} /> : null}

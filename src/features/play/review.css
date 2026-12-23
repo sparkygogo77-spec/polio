@@ -1,0 +1,5 @@
+/* The floating shortcut and its separate caption belong to the world. */
+[data-float-model]:has([data-model-backdrop="void"], [data-gun-ads])
+  :is([data-sandui-placed="builtin-doom"], [data-sandui-placed="builtin-doom"] + span[aria-hidden]) {
+  display: none;
+}

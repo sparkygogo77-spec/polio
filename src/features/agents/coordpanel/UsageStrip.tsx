@@ -9,7 +9,7 @@ import { readSince, sinceStart } from "../since";
 import { useLive } from "../feed";
 import { useTokenStore, useTokensLive } from "../graph/useTokens";
 import { tok } from "../graph/tokenLay";
-import { aggregateUsage, recentUsage, usageIndex, type UsageFeed } from "../cpages/modelUsage";
+import { aggregateUsage, recentUsage, usageFeedOf, usageIndex, type UsageFeed } from "../cpages/modelUsage";
 import { compactModels, usageTop } from "./usageTop";
 
 const READ_MS = 4_000, RED = "#ff6b6b", INK = "#e9e4f5", DIM = "#8c85a0";
@@ -31,7 +31,7 @@ export function useUsageSnapshot() {
         fetching = true;
         requested = Date.now();
         pending = readSince<UsageFeed>(`${HELPER_ORIGIN}/lanes/usage`, since, { signal: AbortSignal.timeout(10000) })
-          .then(j => j === "same" ? latest : (latest = j ?? {})).catch(() => ({})).finally(() => { fetching = false; });
+          .then(j => j === "same" ? latest : (latest = usageFeedOf(j))).catch(() => ({})).finally(() => { fetching = false; });
       }
       const request = pending;
       const data = await request;
