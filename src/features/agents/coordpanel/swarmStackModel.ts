@@ -180,6 +180,9 @@ export function detectCoordinator(text: string, fallback = ""): string {
   if (m) return m[2] ? `${m[1]} ${m[2]}` : m[1]!;
   const named = /\bNeon\s+(Jet|Kite|Lynx|Mist|Nova|Onyx|Atlas|Blaze)\b/i.exec(hay);
   if (named) return `Neon ${named[1]}`;
+  /* A seat is handed on, so the name in front beats the seat's id below. */
+  const front = /^\s*Neon\s+(?!(?:High|Low|Med|Medium|Max)\b)([A-Z][a-z]+)\b/.exec(hay);
+  if (front) return `Neon ${front[1]}`;
   if (/\bantigravity-neon-1\b/i.test(hay)) return "C120 Jet";
   if (/\bantigravity-neon-2\b/i.test(hay)) return "C121 Kite";
   if (/\bantigravity-neon-3\b/i.test(hay)) return "C122 Lynx";
@@ -555,4 +558,183 @@ export function buildUnifiedStacks(
   }
 
   return stacks.sort((a, b) => a.latestMs - b.latestMs);
+}
+
+/* ── Coordinators on top, their waves inside ──────────────────────────────
+   J, 23 Dec 2026: "just have the coordinators as the groups and each has their waves that are active and completed collapsed one". */
+
+export type CoordinatorGroup = {
+  /** "C130"; a name when no code is known for it; "group" for what names nobody. */
+  key: string;
+  /** "Neon Torch (C130)", "Opus C129". */
+  label: string;
+  icon: string;
+  /** When the whole feed last spoke. */
+  newestMs: number;
+  /** Waves and swarms with something working, in review or blocked. */
+  active: UnifiedStack[];
+  /** Waves and swarms with nothing left to do, or quiet for QUIET_MS. */
+  completed: UnifiedStack[];
+  completedRollup: UnifiedStack | null;
+  /** Threads, turns and single messages that belong to no wave. */
+  loose: UnifiedStack[];
+  /** Everything above added up. */
+  rollup: UnifiedStack;
+};
+
+/** Names for a code whose own "Neon Torch (C130)" line has scrolled out of the feed. */
+const COORD_NAMES: Record<string, string> = {
+  C96: "Astra", C97: "Fable", C117: "Gale", C118: "Hawk", C120: "Jet", C121: "Kite", C122: "Lynx", C123: "Mist",
+  C124: "Nova", C125: "Onyx", C126: "Pulse", C127: "Quake", C128: "Ridge", C129: "Opus", C130: "Torch",
+};
+const SHARED = "group";
+const codeNumber = (key: string) => (/^C\d+$/.test(key) ? Number(key.slice(1)) : -1);
+
+function coordinatorNames(items: readonly UnifiedItem[]): Map<string, string> {
+  const names = new Map(Object.entries(COORD_NAMES));
+  const learn = (code: string, name: string) => { if (!names.has(code)) names.set(code, name); };
+  for (const it of items) {
+    const text = `${it.speaker} ${it.rawText}`;
+    for (const m of text.matchAll(/\bNeon\s+([A-Z][a-z]+)\s*\((C\d{2,3})\b/g)) learn(m[2]!, m[1]!);
+    for (const m of text.matchAll(/\b(C\d{2,3})\s+Neon\s+([A-Z][a-z]+)\b/g)) learn(m[1]!, m[2]!);
+    for (const m of text.matchAll(/\bOpus\s+(C\d{2,3})\b/g)) learn(m[1]!, "Opus");
+  }
+  return names;
+}
+
+function coordinatorLook(key: string, names: ReadonlyMap<string, string>): { label: string; icon: string } {
+  if (key === SHARED) return { label: "Everyone else", icon: "💬" };
+  const name = names.get(key);
+  if (!name) return { label: key, icon: "⚡" };
+  if (name === "Opus") return { label: `Opus ${key}`, icon: "🟡" };
+  if (name === "Astra" || name === "Fable") return { label: `${name} (${key})`, icon: MODEL_INFO[name === "Astra" ? "astra" : "fable"].icon };
+  return { label: `Neon ${name} (${key})`, icon: "⚡" };
+}
+
+const LANE_CODE = /(?:^|[^a-z0-9]|neon)c(\d{2,3})(?=[_-][a-z0-9]|$)/i;
+const LANE_WAVE = /(?:^|[^a-z0-9]|neon)c\d{2,3}[_-](?:w|wave)(\d+)(?!\d)/i;
+
+/** Whose an item is: who says so itself, then its lane, then its sender. A code it only mentions comes last. */
+function ownerOf(it: UnifiedItem, stackCode: string, codeByName: ReadonlyMap<string, string>): string {
+  const said = it.rawText.replace(/^\s*@[^—:>]*(?:—|:|->)\s*/, "");
+  const self = it.source === "message" && it.fromId !== "j" ? /^[^\p{L}@]*(?:Neon\s+\p{L}+\s*\((C\d{2,3})\b|(?:Neon\s+|Opus\s+)?(C\d{2,3})\b)/u.exec(said) : null;
+  if (self) return (self[1] ?? self[2])!;
+  const lane = LANE_CODE.exec(it.taskCode) ?? LANE_CODE.exec(it.id.replace(/^\w+:/, "")) ?? LANE_CODE.exec(it.fromId);
+  if (lane) return `C${lane[1]}`;
+  const byName = (s: string) => {
+    const m = /^(?:Neon\s+([A-Z][a-z]+)|Opus\s+(C\d{2,3}))\b/.exec(s);
+    return m ? m[2] ?? codeByName.get(m[1]!) : undefined;
+  };
+  const sender = byName(it.source === "message" ? it.speaker : it.coordinator);
+  if (sender) return sender;
+  if (stackCode) return stackCode;
+  const code = /\bC\d{2,3}\b/.exec(it.coordinator)?.[0];
+  if (code) return code;
+  return !it.coordinator || /^(?:Group|Coordinator)$/.test(it.coordinator) || it.coordinator === it.speaker ? SHARED : it.coordinator;
+}
+
+/** "C124 W3 Wave" and "C124 Nova · Wave 3" are both "Wave 3" once they stand under their coordinator. */
+export function waveTitleInGroup(title: string): string {
+  const bare = title.replace(/^(?:(?:Neon\s+[A-Z][a-z]+\s*(?:\(C\d{2,3}\))?|(?:Opus\s+)?C\d{2,3}(?:\s+(?!(?:Wave|CPANEL)\b(?!\s*·))[A-Z][a-z]+)?|Group)(?:\s*[·:—-]\s*|\s+))(?=\S)/, "");
+  const short = /^W(?:AVE)?\s*(\d+)(?:\s+Wave)?$/i.exec(bare);
+  if (short) return `Wave ${short[1]}`;
+  if (/^CPANEL(?: Wave)?$/i.test(bare)) return "C-Panel wave";
+  return bare ? bare[0]!.toUpperCase() + bare.slice(1) : title;
+}
+
+const FINISHED = /\b(?:done|completed?|shipped|merged|pushed(?: \w+)? live|retir(?:ed|ing))\b/i;
+const NOT_FINISHED = /\b(?:not|isn't|never|nearly|almost)\s+(?:yet\s+)?(?:done|completed?|shipped|merged)\b/i;
+const BEGUN = /\b(?:begun|started|starting|launched|launching|in progress|still running)\b/i;
+
+function itemNeedsWork(it: UnifiedItem): boolean {
+  const isOpen = (s: ItemStatus) => s === "running" || s === "review" || s === "blocked";
+  const open = isOpen(it.status);
+  /* A chat's own state, or one sent with the message, is a fact; the rest is guessed from its words. */
+  if (it.source === "pane") return open;
+  const told = inferStatus(it.originalMessage?.stats?.status ?? "");
+  if (told !== "idle") return isOpen(told);
+  const start = it.rawText.slice(0, 200);
+  if (BEGUN.test(start) && it.status !== "live") return true;
+  return open && !(FINISHED.test(start) && !NOT_FINISHED.test(start));
+}
+
+/** A message this much older than the feed's newest no longer says what goes on now. */
+export const QUIET_MS = 2 * 60 * 60_000;
+
+/**
+ * Something in it still works, waits or is stuck. Only the last word of each lane counts, a chat's own state
+ * beats its messages, and a message from hours before the feed's newest (`newestMs`) counts no more.
+ */
+export function stackIsActive(stack: Pick<UnifiedStack, "items">, newestMs = 0): boolean {
+  const last = new Map<string, UnifiedItem>();
+  for (const it of stack.items) {
+    if (it.fromId === "j") continue;
+    const lane = it.taskCode || it.fromId;
+    if (last.get(lane)?.source === "pane" && it.source === "message") continue;
+    last.set(lane, it);
+  }
+  return [...last.values()].some((it) => (it.source === "pane" || newestMs - it.atMs <= QUIET_MS) && itemNeedsWork(it));
+}
+
+function coordinatorGroup(key: string, look: { label: string; icon: string }, stacks: readonly UnifiedStack[], newestMs: number): CoordinatorGroup {
+  const byTime = [...stacks].sort((a, b) => a.latestMs - b.latestMs);
+  const waves = byTime.filter((s) => s.kind === "wave" || s.kind === "swarm");
+  const active = waves.filter((s) => stackIsActive(s, newestMs)), completed = waves.filter((s) => !active.includes(s));
+  const sum = (id: string, title: string, of: readonly UnifiedStack[]) => rollupStack(id, "wave", title, of.flatMap((s) => s.items));
+  return {
+    key, ...look, newestMs, active, completed,
+    completedRollup: completed.length ? sum(`completed:${key}`, `Completed waves (${completed.length})`, completed) : null,
+    loose: byTime.filter((s) => !waves.includes(s)),
+    rollup: sum(`coord:${key}`, look.label, byTime),
+  };
+}
+
+/** The same group with only the stacks that pass; null when none do. */
+export function filterCoordinatorGroup(g: CoordinatorGroup, keep: (s: UnifiedStack) => boolean): CoordinatorGroup | null {
+  const all = [...g.completed, ...g.active, ...g.loose], kept = all.filter(keep);
+  return kept.length === all.length ? g : kept.length ? coordinatorGroup(g.key, { label: g.label, icon: g.icon }, kept, g.newestMs) : null;
+}
+
+/**
+ * One group per coordinator, the newest last, each with its waves. A stack that mixes coordinators is split,
+ * and two stacks for one wave ("C124_W3" and "Wave 3") become one, so nothing is lost or shown twice.
+ */
+export function groupStacksByCoordinator(stacks: readonly UnifiedStack[]): CoordinatorGroup[] {
+  const names = coordinatorNames(stacks.flatMap((s) => s.items));
+  const newestMs = stacks.reduce((n, s) => s.items.reduce((k, it) => (it.source === "message" ? Math.max(k, it.atMs) : k), n), 0);
+  const codeByName = new Map([...names].filter(([, n]) => n !== "Opus").map(([c, n]) => [n, c]));
+  type Bucket = { owner: string; id: string; kind: StackKind; title: string; items: UnifiedItem[] };
+  const buckets = new Map<string, Bucket>();
+  for (const s of stacks) {
+    const isWave = s.kind === "wave" || s.kind === "swarm";
+    const digits = isWave ? /^(?:wave|swarm):c(\d{2,3})(?!\d)/i.exec(s.id)?.[1] : undefined;
+    const stackCode = digits ? `C${digits}` : "";
+    const root = s.kind === "thread" ? s.items.map((it) => ownerOf(it, "", codeByName)).find((o, i) => o !== SHARED && s.items[i]!.fromId !== "j") : undefined;
+    for (const it of s.items) {
+      const owner = s.kind === "thread" ? root ?? ownerOf(s.items[0]!, "", codeByName) : ownerOf(it, stackCode, codeByName);
+      /* A word about somebody else's wave is not a wave of the one who says it. */
+      const inWave = isWave && (!stackCode || stackCode === owner);
+      const title = inWave ? waveTitleInGroup(s.title) : "";
+      const wave = s.kind === "thread" || s.kind === "swarm" ? undefined
+        : inWave ? /^Wave (\d+)$/.exec(title)?.[1]
+        : isWave ? undefined
+        : (LANE_WAVE.exec(it.taskCode) ?? LANE_WAVE.exec(it.id.replace(/^\w+:/, "")))?.[1];
+      const next: Omit<Bucket, "items"> = wave ? { owner, id: `wave:${owner}:w${Number(wave)}`, kind: "wave", title: `Wave ${Number(wave)}` }
+        : inWave ? { owner, id: `${s.id}@${owner}`, kind: s.kind, title }
+        : { owner, id: `${s.id}@${owner}`, kind: isWave ? "turn" : s.kind, title: s.title };
+      const b = buckets.get(next.id);
+      if (b) b.items.push(it);
+      else buckets.set(next.id, { ...next, items: [it] });
+    }
+  }
+  const byOwner = new Map<string, UnifiedStack[]>();
+  for (const b of buckets.values()) {
+    const one = b.kind === "turn" && b.items.length === 1;
+    const title = one ? b.items[0]!.title : b.kind === "turn" ? `Turn (${b.items.length})` : b.title;
+    const list = byOwner.get(b.owner) ?? [];
+    list.push(rollupStack(b.id, one ? "single" : b.kind, title, b.items));
+    byOwner.set(b.owner, list);
+  }
+  return [...byOwner].map(([key, list]) => coordinatorGroup(key, coordinatorLook(key, names), list, newestMs))
+    .sort((a, b) => a.rollup.latestMs - b.rollup.latestMs || codeNumber(a.key) - codeNumber(b.key));
 }

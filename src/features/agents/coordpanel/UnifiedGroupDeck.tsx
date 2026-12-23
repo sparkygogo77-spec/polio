@@ -6,6 +6,8 @@
  * code diffs, status indicator boxes, and real per-(model × effort) token & relative $ costs
  * into ONE collapsible, stacked view.
  *
+ * - Coordinators are the groups. Each holds its active waves, its loose messages, and one
+ *   folded "Completed waves (N)" row.
  * - Swarms, waves, threads, and coordinator turns automatically stack & collapse together
  *   with combined status boxes, token/cost rollups, diff counts, and model×effort pills.
  * - Expanding a stack (or clicking "Expand all") reveals every individual pane/message
@@ -39,6 +41,9 @@ import {
 } from "./tokenCostModel";
 import {
   buildUnifiedStacks,
+  filterCoordinatorGroup,
+  groupStacksByCoordinator,
+  type CoordinatorGroup,
   type ItemStatus,
   type StackKind,
   type UnifiedItem,
@@ -581,13 +586,13 @@ function StackCard({
           gap: 5,
         }}
       >
-        {/* Row 1: Stack title + coordinator + live status indicator boxes */}
+        {/* Row 1: Stack title + live status indicator boxes */}
         <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
           <span style={{ fontWeight: 800, fontSize: 11.5 }}>
             {expanded ? "▾" : "▸"} {STACK_ICON[stack.kind]} {stack.title}
           </span>
           <span style={{ padding: "0 6px", borderRadius: 6, background: "rgba(255,255,255,.08)", color: "#cbd5e1", fontSize: 10, fontWeight: 700 }}>
-            {stack.coordinator} · {countWords(stack.counts.total, "item")}
+            {countWords(stack.counts.total, "item")}
           </span>
           {stack.mentionsJCount > 0 && <AtJBadge count={stack.mentionsJCount} />}
           {statuses.map((st) =>
@@ -670,6 +675,83 @@ function StackCard({
   );
 }
 
+const LOOSE_SHOWN = 4;
+const OPEN_GROUPS = 5;
+const HEAD_BUTTON: React.CSSProperties = { width: "100%", textAlign: "left", background: "transparent", border: 0, color: "#eef2ff", cursor: "pointer", display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 };
+
+function TokenCost({ of }: { of: UnifiedStack }) {
+  return (
+    <>
+      {of.tokens > 0 && <span className="tabular-nums" style={{ color: "#bae6fd", fontSize: 10, fontWeight: 800 }}>{fmtCompactTokens(of.tokens)} tok</span>}
+      {of.costUsd > 0 && <span className="tabular-nums" style={{ color: "#86efac", fontSize: 10, fontWeight: 800 }}>{fmtUsd(of.costUsd)}</span>}
+    </>
+  );
+}
+
+/** One coordinator: finished waves folded into one row on top, then what is going on, the newest last. */
+function CoordinatorCard({ group, open, isOpen, onToggle, showAll, card }: {
+  group: CoordinatorGroup;
+  open: boolean;
+  isOpen: (id: string, otherwise: boolean) => boolean;
+  onToggle: (id: string, open: boolean) => void;
+  /** A search or a filter is on: every match shows. */
+  showAll: boolean;
+  card: (s: UnifiedStack) => React.ReactNode;
+}) {
+  const [limit, setLimit] = React.useState(LOOSE_SHOWN);
+  const { rollup, active, completed, completedRollup, loose } = group;
+  const working = active.length > 0;
+  const newestLoose = new Set(showAll ? loose : loose.slice(-limit));
+  const looseShown = loose.filter((s) => newestLoose.has(s) || s.items.some((it) => it.source === "pane" && it.status === "running"));
+  const hidden = loose.length - looseShown.length;
+  const current = [...active, ...looseShown].sort((a, b) => a.latestMs - b.latestMs);
+  const doneOpen = !!completedRollup && isOpen(completedRollup.id, false);
+  const report = completedRollup?.items.findLast((it) => it.fullReport);
+
+  return (
+    <section data-coord-group={group.key} data-coord-open={open ? "1" : "0"} style={{ flexShrink: 0, borderRadius: 14, background: "rgba(8,13,26,.72)", border: `1px solid ${working ? "rgba(52,227,162,.45)" : "rgba(148,163,184,.28)"}` }}>
+      <button type="button" data-coord-head="" aria-expanded={open} onClick={() => onToggle(rollup.id, !open)} style={{ ...HEAD_BUTTON, padding: "8px 10px" }}>
+        <b data-coord-name="" style={{ fontSize: 12.5 }}><span aria-hidden>{open ? "▾" : "▸"}</span> {group.icon} {group.label}</b>
+        <span style={{ color: "#94a3b8", fontSize: 10, fontWeight: 700 }}>
+          {working ? `${countWords(active.length, "active wave")} ` : ""}· {countWords(rollup.counts.total, "item")}
+        </span>
+        {rollup.mentionsJCount > 0 && <AtJBadge count={rollup.mentionsJCount} />}
+        <TokenCost of={rollup} />
+        {!open && (
+          <span data-coord-headline="" style={{ flex: "1 0 100%", minWidth: 0, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden", fontSize: 11, lineHeight: 1.4, color: "#cbd5e1", overflowWrap: "anywhere" }}>
+            <MentionText text={rollup.headline.summary} />
+          </span>
+        )}
+      </button>
+      {open && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: "0 7px 7px" }}>
+          {completedRollup && (
+            <div data-completed-waves={group.key} data-completed-open={doneOpen ? "1" : "0"} style={{ borderRadius: 10, border: "1px solid rgba(148,163,184,.22)", background: "rgba(148,163,184,.07)" }}>
+              <button type="button" data-completed-toggle="" title="Finished, or quiet for over 2 hours" aria-expanded={doneOpen} onClick={() => onToggle(completedRollup.id, !doneOpen)} style={{ ...HEAD_BUTTON, padding: "6px 9px" }}>
+                <b style={{ fontSize: 11, color: "#cbd5e1" }}><span aria-hidden>{doneOpen ? "▾" : "▸"}</span> ✓ {completedRollup.title}</b>
+                {completedRollup.mentionsJCount > 0 && <AtJBadge count={completedRollup.mentionsJCount} />}
+                <TokenCost of={completedRollup} />
+              </button>
+              {!doneOpen && report ? (
+                <div data-stack-report="" style={{ padding: "0 9px 7px" }}>
+                  <FullReportDrawer key={report.id} text={report.fullReport} meta={[report.speaker, report.reportMeta].filter(Boolean).join(" · ")} />
+                </div>
+              ) : null}
+              {doneOpen && <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: "0 6px 6px" }}>{completed.map(card)}</div>}
+            </div>
+          )}
+          {hidden > 0 && (
+            <button type="button" data-earlier-loose="" onClick={() => setLimit((n) => n + 15)} style={{ alignSelf: "center", padding: "2px 9px", borderRadius: 999, border: "1px solid rgba(125,211,252,.3)", background: "transparent", color: "#bae6fd", fontSize: 10, fontWeight: 700, cursor: "pointer" }}>
+              ↑ Show earlier messages ({hidden} more)
+            </button>
+          )}
+          {current.map(card)}
+        </div>
+      )}
+    </section>
+  );
+}
+
 export function UnifiedGroupDeck({
   messages,
   panes,
@@ -705,48 +787,47 @@ export function UnifiedGroupDeck({
   const [coordFilter, setCoordFilter] = React.useState<string>("all");
   const [search, setSearch] = React.useState("");
   const [expandedMap, setExpandedMap] = React.useState<Record<string, boolean>>({});
-  const [allOpen, setAllOpen] = React.useState(false);
+  /** What Expand all / Collapse all last said; null until it is pressed. */
+  const [allOpen, setAllOpen] = React.useState<boolean | null>(null);
 
   const stacks = React.useMemo(
     () => (forJ ? buildUnifiedStacks(messagesForJ, [], profiles, feed) : buildUnifiedStacks(messages, panes, profiles, feed)),
     [forJ, messagesForJ, messages, panes, profiles, feed],
   );
 
-  const coordinators = React.useMemo(() => {
-    const set = new Set<string>();
-    for (const s of stacks) if (s.coordinator && s.coordinator !== "Group") set.add(s.coordinator);
-    return [...set].sort();
-  }, [stacks]);
+  const groups = React.useMemo(() => groupStacksByCoordinator(stacks), [stacks]);
+  const coordinators = React.useMemo(() => groups.filter((g) => g.key !== "group").sort((a, b) => a.key.localeCompare(b.key, undefined, { numeric: true })), [groups]);
 
-  const visibleStacks = React.useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return stacks.filter((st) => {
-      if (coordFilter !== "all" && st.coordinator !== coordFilter) return false;
-      if (modelFilter !== "all" && !st.items.some((it) => it.modelKey === modelFilter)) return false;
-      if (q && !`${st.title} ${st.coordinator} ${st.items.map((x) => x.summary + " " + x.speaker + " " + x.rawText + " " + x.fullReport).join(" ")}`.toLowerCase().includes(q)) {
-        return false;
-      }
-      return true;
-    });
-  }, [stacks, coordFilter, modelFilter, search]);
+  const q = search.trim().toLowerCase();
+  const visibleGroups = React.useMemo(() => groups.flatMap((g) => {
+    if (coordFilter !== "all" && g.key !== coordFilter) return [];
+    const kept = filterCoordinatorGroup(g, (st) =>
+      (modelFilter === "all" || st.items.some((it) => it.modelKey === modelFilter)) &&
+      (!q || `${st.title} ${g.label} ${st.items.map((x) => x.summary + " " + x.speaker + " " + x.coordinator + " " + x.taskCode + " " + x.rawText + " " + x.fullReport).join(" ")}`.toLowerCase().includes(q)));
+    return kept ? [kept] : [];
+  }), [groups, coordFilter, modelFilter, q]);
+  const stackCount = visibleGroups.reduce((n, g) => n + g.active.length + g.completed.length + g.loose.length, 0);
 
-  /* The newest stack stands last: the list opens there and follows it, until J scrolls up to read. */
-  const [stackLimit, setStackLimit] = React.useState(25);
-  const shownStacks = search.trim() ? visibleStacks : visibleStacks.slice(-stackLimit);
-  const hiddenCount = Math.max(0, visibleStacks.length - shownStacks.length);
+  /* A search or the @J filter opens what it finds; what was folded by hand before it starts afresh. */
+  const narrowed = forJ || !!q;
+  React.useEffect(() => { setAllOpen(null); setExpandedMap({}); }, [narrowed]);
+  const isOpen = (id: string, otherwise: boolean) => expandedMap[id] ?? allOpen ?? (narrowed || otherwise);
+  const setOpen = (id: string, open: boolean) => setExpandedMap((m) => ({ ...m, [id]: open }));
+
+  /* The newest coordinator stands last: the list opens there and follows it, until J scrolls up to read. */
+  const [groupLimit, setGroupLimit] = React.useState(12);
+  const shownGroups = q ? visibleGroups : visibleGroups.slice(-groupLimit);
+  const hiddenCount = visibleGroups.length - shownGroups.length;
   const list = React.useRef<HTMLDivElement>(null);
   const pinned = React.useRef(true);
-  const newest = `${messages.at(-1)?.id ?? ""}:${visibleStacks.length}:${forJ}`;
+  const newest = `${messages.at(-1)?.id ?? ""}:${stackCount}:${forJ}`;
   React.useLayoutEffect(() => {
     if (list.current && pinned.current) list.current.scrollTop = list.current.scrollHeight;
   }, [newest]);
 
   const toggleAll = () => {
-    const next = !allOpen;
-    setAllOpen(next);
-    const map: Record<string, boolean> = {};
-    for (const s of stacks) map[s.id] = next;
-    setExpandedMap(map);
+    setAllOpen(!allOpen);
+    setExpandedMap({});
   };
 
   return (
@@ -775,7 +856,7 @@ export function UnifiedGroupDeck({
             cursor: "pointer",
           }}
         >
-          {allOpen ? "Collapse all ▴" : `Expand all (${visibleStacks.length}) ▾`}
+          {allOpen ? "Collapse all ▴" : `Expand all (${stackCount}) ▾`}
         </button>
 
         <div data-coord-strip="" style={{ ...ONE_ROW, flex: "1 1 0%", gap: 5 }}>
@@ -799,22 +880,23 @@ export function UnifiedGroupDeck({
         </button>
         {coordinators.map((c) => (
           <button
-            key={c}
+            key={c.key}
             type="button"
-            aria-pressed={coordFilter === c}
-            onClick={() => setCoordFilter(coordFilter === c ? "all" : c)}
+            data-coord-pill={c.key}
+            aria-pressed={coordFilter === c.key}
+            onClick={() => setCoordFilter(coordFilter === c.key ? "all" : c.key)}
             style={{
               flex: "none",
               padding: "2px 7px",
               borderRadius: 999,
               border: "1px solid rgba(255,255,255,.16)",
-              background: coordFilter === c ? "rgba(96,165,250,.24)" : "transparent",
-              color: coordFilter === c ? "#bae6fd" : "#94a3b8",
+              background: coordFilter === c.key ? "rgba(96,165,250,.24)" : "transparent",
+              color: coordFilter === c.key ? "#bae6fd" : "#94a3b8",
               fontWeight: 700,
               cursor: "pointer",
             }}
           >
-            {c}
+            {c.label}
           </button>
         ))}
         </div>
@@ -840,36 +922,47 @@ export function UnifiedGroupDeck({
         />
       </div>
 
-      {/* Stacked Swarms / Waves / Turns / Threads stream */}
+      {/* Coordinators, the newest last */}
       <div ref={list} data-stack-list="" onScroll={(e) => { pinned.current = atBottom(e.currentTarget, FEED_BOTTOM_PAD); }} style={{ display: "flex", flexDirection: "column", gap: 7, overflowY: "auto", minHeight: 0, flex: "1 1 0%", paddingBottom: 76 }}>
         {hiddenCount > 0 && (
           <button
             type="button"
             data-earlier-stacks=""
-            onClick={() => setStackLimit((n) => n + 30)}
+            onClick={() => setGroupLimit((n) => n + 12)}
             style={{ alignSelf: "center", padding: "3px 10px", borderRadius: 999, border: "1px solid rgba(125,211,252,.35)", background: "rgba(15,23,42,.8)", color: "#bae6fd", fontSize: 10.5, fontWeight: 700, cursor: "pointer" }}
           >
-            ↑ Show earlier stacks ({hiddenCount} more)
+            ↑ Show earlier coordinators ({hiddenCount} more)
           </button>
         )}
-        {!visibleStacks.length && (
+        {!visibleGroups.length && (
           <div style={{ color: "#94a3b8", fontSize: 11, padding: 8 }}>{forJ && !messagesForJ.length ? "Nothing here says @J right now." : "No stacks match the current filters."}</div>
         )}
-        {shownStacks.map((st) => {
-          const isOpen = expandedMap[st.id] ?? (allOpen || forJ || st.counts.running > 0);
-          return (
-            <StackCard
-              key={st.id}
-              stack={st}
-              expanded={isOpen}
-              onToggle={() => setExpandedMap((m) => ({ ...m, [st.id]: !isOpen }))}
-              colors={colors}
-              onReply={onReply}
-              onOpenRef={onOpenRef}
-              findIdea={findIdea}
-            />
-          );
-        })}
+        {shownGroups.map((g, i) => (
+          <CoordinatorCard
+            key={g.key}
+            group={g}
+            open={isOpen(g.rollup.id, g.active.length > 0 || coordFilter === g.key || i >= shownGroups.length - OPEN_GROUPS)}
+            isOpen={isOpen}
+            onToggle={setOpen}
+            showAll={narrowed}
+            card={(st) => {
+              const wave = st.kind === "wave" || st.kind === "swarm";
+              const open = isOpen(st.id, wave ? g.active.includes(st) : st.counts.running > 0);
+              return (
+                <StackCard
+                  key={st.id}
+                  stack={st}
+                  expanded={open}
+                  onToggle={() => setOpen(st.id, !open)}
+                  colors={colors}
+                  onReply={onReply}
+                  onOpenRef={onOpenRef}
+                  findIdea={findIdea}
+                />
+              );
+            }}
+          />
+        ))}
       </div>
     </div>
   );
