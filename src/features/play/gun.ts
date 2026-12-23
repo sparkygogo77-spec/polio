@@ -296,10 +296,11 @@ function poseSlideGun(holder: THREE.Object3D, grip: THREE.Vector3, slide: SlideF
   const w = slide.blend * free;
   const { gunCantDeg, gunDrop, armExtend, leftHandDrop } = slide.cfg;
   const pivot = grip.clone().applyMatrix4(holder.matrix);
-  holder.rotateOnWorldAxis(viewZ, D(gunCantDeg * w));
+  holder.rotateOnWorldAxis(viewZ, D(gunCantDeg * w + slide.hopRollDeg * free));
+  if (slide.hopActive) holder.rotateOnWorldAxis(viewX, D(slide.hopPitchDeg * free));
   holder.updateMatrix();
   holder.position.add(pivot.sub(grip.applyMatrix4(holder.matrix)));
-  holder.position.y -= gunDrop * w;
+  holder.position.y += slide.hopLiftY * free - gunDrop * w;
   holder.position.z -= armExtend * w;
   holder.updateMatrix();
   // Release the support hand ahead of the extension and re-grip after the gun returns.

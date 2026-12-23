@@ -43,7 +43,7 @@ function headAt(from: P, tip: P): string {
 const boxHit = (a: GLabel, b: GLabel) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
 /** Lay out every node, arrow and label in a box `w` wide; the height follows from how many rows the lanes need. */
-export function chatGraph(all: GraphChat[], w: number): ChatGraph {
+export function chatGraph(all: GraphChat[], w: number, includeLabels = true): ChatGraph {
   const byId = new Map(all.map((c) => [c.id, c]));
   /* Who is on the graph: every chat that spent tokens, plus the coordinators and wakers they point at. */
   const keep = new Set(all.filter((c) => c.total > 0).map((c) => c.id));
@@ -123,9 +123,13 @@ export function chatGraph(all: GraphChat[], w: number): ChatGraph {
     });
   }
 
+  const graph: ChatGraph = { w, h, nodes, arrows, labels: [], lit: arrows.find(a => a.lit)?.key ?? null,
+    wakeTokens: arrows.reduce((sum, a) => sum + a.tokens, 0) };
+  if (!includeLabels) return graph;
+
   /* Labels: each node's name and total under it first, then each wake's tokens at its middle, biggest first, nudged
    * up or down until it sits clear of every other label; one that cannot is hidden (its arrow still names it on hover). */
-  const labels: GLabel[] = [];
+  const labels = graph.labels;
   /* The nodes themselves are kept clear too (as boxes that are never drawn). */
   const discs: GLabel[] = nodes.map((n) => ({ key: `d:${n.id}`, x: n.x - n.r, y: n.y - n.r, w: 2 * n.r, h: 2 * n.r, text: "", arrow: null, hidden: true }));
   const clear = (l: GLabel) => !labels.some((o) => !o.hidden && boxHit(o, l)) && !discs.some((o) => boxHit(o, l));
@@ -144,13 +148,20 @@ export function chatGraph(all: GraphChat[], w: number): ChatGraph {
     }
     if (!labels.some((o) => o.arrow === a.key)) labels.push(base);
   }
-  return { w, h, nodes, arrows, labels, lit: lit ? arrows.find((a) => a.lit)!.key : null, wakeTokens: arrows.filter((a) => a.type === "wake").reduce((s, a) => s + a.tokens, 0) };
+  return graph;
 }
 
 /** The arrow nearest a point, within `r` px of its curve; null when none is that close. */
 export function nearestArrow(g: ChatGraph, x: number, y: number, r = 8): GArrow | null {
   let best: GArrow | null = null, d = r * r;
-  for (const a of g.arrows) for (const p of a.pts) { const e = (p.x - x) ** 2 + (p.y - y) ** 2; if (e < d) { d = e; best = a; } }
+  // Measure along each segment so long curves have no dead spots between samples.
+  for (const a of g.arrows) for (let i = 1; i < a.pts.length; i++) {
+    const p = a.pts[i - 1]!, q = a.pts[i]!;
+    const dx = q.x - p.x, dy = q.y - p.y;
+    const t = Math.max(0, Math.min(1, ((x - p.x) * dx + (y - p.y) * dy) / (dx * dx + dy * dy || 1)));
+    const distance = (p.x + t * dx - x) ** 2 + (p.y + t * dy - y) ** 2;
+    if (distance < d) { d = distance; best = a; }
+  }
   return best;
 }
 
