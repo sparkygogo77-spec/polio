@@ -11,7 +11,7 @@ import { pollHelper, readSince, sinceStart } from "../since";
 import { saveSmall } from "@/core/keepSmall";
 import { FullReportDrawer } from "../coordpanel/FullReportDrawer";
 import { fullReportOf, hasJMention, ideaWordsFor, isOriginRef, mentionsJ, normalizeMessages, normalizeProfiles, originsOf, plainSummary, reportMeta, splitMentions, type ChatMessage, type Origin } from "../coordpanel/groupChatModel";
-import { chatName, isBareFamily, labelWithIcon, senderName } from "../coordpanel/senderName";
+import { chatFinder, chatName, isBareFamily, labelWithIcon, senderName, type SenderInput } from "../coordpanel/senderName";
 import { AT_J_GOLD, AtJFilter, OriginChips } from "../coordpanel/UnifiedGroupDeck";
 import { useLive, usePrivate } from "../feed";
 import { scrub } from "../privacy";
@@ -361,16 +361,8 @@ export function Conversation({now,embedded=false}:{now:number;embedded?:boolean}
       return true;
     },{every:2500});
   },[setProfiles,setGroupMsgs]);
-  const rows=React.useMemo(()=>{
-    /* Every chat of the feed names its messages, the archived ones too: they still sent them. */
-    const chatById=new Map<string,LaneChat>(), profileById=new Map(profiles.map(p=>[p.id,p]));
-    for(const c of feed?.coordinators?.flatMap(x=>x?.chats ?? []) ?? []){
-      if(!c?.id)continue;
-      chatById.set(c.id,c);
-      const code=c.code?.toLowerCase();
-      if(code&&!chatById.has(code))chatById.set(code,c);
-    }
-    const chatOf=(id:string)=>chatById.get(id)??chatById.get(id.toLowerCase());
+  /* The words of every message; the senders' names come after, so a chat going busy or idle does not redo all this. */
+  const unnamed=React.useMemo(()=>{
     const remote=groupMsgs.filter(m=>m?.id);
     const own=remote.filter(m=>(m.fromId||m.from)==="j");
     const aliases=new Map<string,string>();
@@ -384,19 +376,20 @@ export function Conversation({now,embedded=false}:{now:number;embedded?:boolean}
       const parent=sent.find(n=>n.replyNumber===a.n||n.at===a.at);
       const isNeon=/^⚡?\s*Neon\b/i.test(a.words ?? "")||(a.chats ?? []).some(c=>typeof c==="string" && !c.startsWith("neon:") && /neon/i.test(c));
       const words=(a.words ?? "").replace(/^(?:Astra(?: A\d+)?|⚡?\s*Neon) · /i,"");
-      const who=isNeon?"⚡ Neon":/^Astra\b/i.test(a.words)?"✦ "+astraName(a.words):badgeName(senderName({fromId:a.chats?.[0]||"Coordinator",profile:profileById.get(a.chats?.[0]??""),chat:chatOf(a.chats?.[0]??"")}));
+      const who=isNeon?"⚡ Neon":/^Astra\b/i.test(a.words)?"✦ "+astraName(a.words):"";
+      const asks:SenderInput|undefined=who?undefined:{fromId:a.chats?.[0]||"Coordinator"};
       const raw=clean(words), {said,shortened}=agentWords(raw);
-      return {note:undefined,id:"#"+a.n,raw,shortened,root:thread(words)||(parent&&(thread(parent.text)||parent.id))||"#"+a.n,
+      return {note:undefined,asks,id:"#"+a.n,raw,shortened,root:thread(words)||(parent&&(thread(parent.text)||parent.id))||"#"+a.n,
         sender:a.chats?.[0],at:parent?.at?new Date(Date.parse(parent.at)+500).toISOString():a.at,who,meta:"",neon:isNeon,text:said,from:parent?.id||ref(words),mark:"#"+a.n+(a.done?"  ✓":""),accent:isNeon?"#143558":"#233650"};
     });
     const gc=remote.filter(m=>(m.fromId||m.from)!=="j" || own.includes(m)).map(m=>{
       const sender=m.fromId || m.from || "";
-      const named=senderName({...m,fromId:sender,profile:profileById.get(sender),chat:chatOf(sender)}), who=badgeName(named), neon=named.family==="neon";
+      const asks:SenderInput|undefined=sender==="j"?undefined:{...m,fromId:sender};
       const id="gc:"+m.id;
       const raw=sender==="j"?"":clean(m.text??"");
       const {said,shortened}=raw?agentWords(raw):{said:sender==="j"?clean(m.text??""):"Status updated",shortened:false};
-      return {id,root:thread(m.text||"")||id,at:m.at,who,meta:named.meta,neon,sender:sender==="j"?undefined:sender,
-        raw,shortened,text:said,from:ref(m.text||""),mark:m.to && m.to!=="all"?"@"+m.to:"Group",accent:neon?"#143558":"#233650",remote:m};
+      return {id,root:thread(m.text||"")||id,at:m.at,who:asks?"":"You",meta:"",asks,sender:sender==="j"?undefined:sender,
+        raw,shortened,text:said,from:ref(m.text||""),mark:m.to && m.to!=="all"?"@"+m.to:"Group",accent:"#233650",remote:m};
     });
     let number=0;
     /* normalizeMessages gave every message its id, time and words. */
@@ -406,13 +399,25 @@ export function Conversation({now,embedded=false}:{now:number;embedded?:boolean}
       const remote="remote" in r?r.remote:undefined;
       const parent=remote?.replyTo ? "gc:"+remote.replyTo : r.from;
       const mine=r.who==="You", full=mine||!remote?undefined:{...remote,fromId:r.sender??"",text:r.raw} as ChatMessage;
-      return {...r,remote,full,neon:"neon" in r && r.neon,
+      return {...r,remote,full,asks:"asks" in r ? r.asks : undefined,neon:"neon" in r && r.neon,
         forJ:!mine && (full ? mentionsJ(full) : hasJMention(r.raw)),
         origins:full ? originsOf(full,byId) : [] as Origin[],
         from:parent?(aliases.get(parent)??parent):r.from,
         note:r.who==="You"?noteStyle(r.text.replace(chipPattern,"").trim(),++number,font):undefined};
     });
-  },[answers,sent,groupMsgs,font,profiles,feed]);
+  },[answers,sent,groupMsgs,font]);
+  /* Every chat of the feed names its messages, the archived ones too: they still sent them. */
+  const chatOf=React.useMemo(()=>chatFinder<LaneChat>(feed?.coordinators?.flatMap(x=>x?.chats ?? []) ?? []),[feed]);
+  const rows=React.useMemo(()=>{
+    const profileById=new Map(profiles.map(p=>[p.id,p]));
+    return unnamed.map(r=>{
+      if(!r.asks)return r;
+      const id=r.asks.fromId ?? "", named=senderName({...r.asks,profile:profileById.get(id),chat:chatOf(id)}), who=badgeName(named);
+      if(!r.remote)return {...r,who};
+      const neon=named.family==="neon";
+      return {...r,who,meta:named.meta,neon,accent:neon?"#143558":r.accent};
+    });
+  },[unnamed,profiles,chatOf]);
   const all=groupConsecutiveNotes(rows).filter(g=>g.rows.some(r=>
     (recipient==="all" || r.sender===recipient || r.remote?.to===recipient || r.remote?.to==="all") &&
     (!onlyJ || r.forJ) &&
@@ -506,8 +511,9 @@ export function Conversation({now,embedded=false}:{now:number;embedded?:boolean}
         return <article key={r.id} data-message-id={r.id} style={{alignSelf:mine?"flex-end":"flex-start",maxWidth:"91%",flexShrink:0,overflowWrap:"anywhere"}}>
           <small style={{display:"flex",alignItems:"center",gap:4,minWidth:0,whiteSpace:"nowrap",marginBottom:6,color:"#a8bbd4",fontSize:10,justifyContent:mine?"flex-end":"flex-start"}}>
             <b data-sender-name="" title={mine?undefined:scrub(priv,r.who)} className="min-w-0 truncate rounded-full bg-panel px-2 py-1 text-plain text-fg" style={{color:note?.color}}>{note && note.label+" · "}{scrub(priv,r.who)}</b>
-            {r.meta && <span data-sender-meta="" className="shrink-0" style={{fontSize:9,opacity:.7}}>{scrub(priv,r.meta)}</span>}
-            <span className="min-w-0 truncate" style={{flexShrink:3}}>· {clock(r.at)} · {scrub(priv,r.mark)}{r.sender && <SenderUsage id={r.sender}/>}</span>
+            {r.meta && <span data-sender-meta="" className="shrink-0" style={{fontSize:9,opacity:.85}}>{scrub(priv,r.meta)}</span>}
+            <span data-sender-time="" className="shrink-0">· {clock(r.at)}</span>
+            <span className="min-w-0 truncate" title={scrub(priv,r.mark)} style={{flexShrink:3}}>· {scrub(priv,r.mark)}{r.sender && <SenderUsage id={r.sender}/>}</span>
           </small>
           <div style={{background:note?.background ?? r.accent,borderRadius:mine?"16px 16px 4px 16px":"16px 16px 16px 4px",padding:"10px 13px",whiteSpace:"pre-wrap",boxShadow:r.forJ?"0 0 0 1.5px "+AT_J_GOLD:undefined,border:r.neon?"1px solid var(--accent)":undefined}}>
             {parent&&<div style={{borderLeft:"2px solid #70e1d4",marginBottom:5,paddingLeft:7,color:"#cfe1ec",fontSize:11}}>{scrub(priv,parent.who+" · "+parent.text.slice(0,90))}</div>}

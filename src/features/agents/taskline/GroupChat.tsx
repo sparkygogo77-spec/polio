@@ -11,7 +11,7 @@ import { useAnswers } from "../replies/NoteTicks";
 import { HELPER_ORIGIN } from "../context";
 import { keepSentNotes, loadSentNotes, useSentNotes } from "../coordpanel/sentNotes";
 import { saveSmall } from "@/core/keepSmall";
-import { chatName, senderName } from "../coordpanel/senderName";
+import { chatFinder, chatName, senderName } from "../coordpanel/senderName";
 import { EFFORT_INFO, MODEL_INFO, bubbleColorFor, effortOf, loadBubbleColors, modelKeyOfWords, type ColorMap } from "../coordpanel/groupChatModel";
 
 const key = "polio.group.style.v1";
@@ -29,6 +29,8 @@ function Effort({text}:{text:string}){
   const info=EFFORT_INFO[e];
   return <span data-effort-badge={e} title={info.words} style={{float:"right",marginLeft:6,padding:"0 5px",borderRadius:99,fontSize:9,fontWeight:900,textTransform:"uppercase",color:info.color,border:"1px solid "+info.color+"88"}}>{"▮".repeat(info.bars)} {info.label}</span>;
 }
+/** A chat's own icon stays with its name ("🏷 ICONS3"); a model's mark does not, since each row already draws one. */
+const ownIcon = (label:string,n:{icon:string;name:string}) => n.icon&&label.startsWith(n.icon)?n.icon+" "+n.name:n.name;
 export const astraName = (name?:string) => name?.match(/Astra A\d+/i)?.[0] ?? "Astra A1";
 
 export function GroupChat({guide,start="Chat"}:{guide?:(id:string)=>void;start?:string}={}){
@@ -93,17 +95,18 @@ export function GroupChat({guide,start="Chat"}:{guide?:(id:string)=>void;start?:
    }catch{notify("Delivery unconfirmed. Check the inbox before retrying.")}
    finally{sending.current=false;setBusy(false)}
  }
- const chatOf=(id?:string)=>id?feed?.coordinators.flatMap(c=>c.chats).find(c=>c.id===id||c.code?.toLowerCase()===id.toLowerCase()):undefined;
+ const chatOf=React.useMemo(()=>chatFinder(feed?.coordinators.flatMap(c=>c.chats)??[]),[feed]);
  const isNeon=(who:string)=>modelKeyOfWords(who)==="neon";
- const rows=[
+ /* Kept between renders: this view redraws on a 5 s tick and on every key typed into a reply. */
+ const rows=React.useMemo(()=>[
   ...events.map(e=>({id:"agent-"+e.index,thread:e.id,n:0,at:e.at,who:e.id,text:e.task+"\n"+e.detail,meta:e.model+" · "+e.state})),
   ...sent.map(n=>({id:n.id,thread:rootOf(n.text)||n.id,at:n.at,who:"You",text:n.text,meta:n.to?.label||"Sent",n:0})),
   ...(answers??[]).map(a=>{
-   const who=/^Astra\b/i.test(a.words)?astraName(a.words):/^Neon\b/i.test(a.words)||/\bneon\b/i.test(a.chats[0]??"")?chatName(chatOf(a.chats[0]))||"Neon":a.chats[0]?senderName({fromId:a.chats[0],chat:chatOf(a.chats[0])}).name:"Coordinator";
+   const who=/^Astra\b/i.test(a.words)?astraName(a.words):/^Neon\b/i.test(a.words)||/\bneon\b/i.test(a.chats[0]??"")?chatName(chatOf(a.chats[0]))||"Neon":a.chats[0]?ownIcon(a.chats[0],senderName({fromId:a.chats[0],chat:chatOf(a.chats[0])})):"Coordinator";
    const sentNote=sent.find(n=>n.replyNumber===a.n||n.at===a.at);
    return {id:"#"+a.n,n:a.n,thread:rootOf(a.words)||(sentNote&&(rootOf(sentNote.text)||sentNote.id))||"#"+a.n,at:a.at,who,text:a.words.replace(/^Astra(?: A\d+)? · /i,""),meta:"#"+a.n+(a.done?" · Done":" · Open")};
   })
- ].sort((a,b)=>Date.parse(b.at)-Date.parse(a.at));
+ ].sort((a,b)=>Date.parse(b.at)-Date.parse(a.at)),[events,sent,answers,chatOf]);
  const speakers=Array.from(new Set([name,"Neon",MODEL_INFO.opus.name,"You",...active.map(a=>a.name),...rows.map(r=>r.who)]));
  const [person,pick]=React.useState(name);
  /* A colour J saved for plain "Neon" still counts for a Neon that now reads by its own name. */

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import "./lib/ts-resolve.mjs";
-const { senderName, labelWithIcon, chatName, isBareFamily, shortRun } = await import("../src/features/agents/coordpanel/senderName.ts");
+const { chatFinder, senderName, labelWithIcon, chatName, isBareFamily, shortRun } = await import("../src/features/agents/coordpanel/senderName.ts");
 const { normalizeMessages, normalizeProfiles } = await import("../src/features/agents/coordpanel/groupChatModel.ts");
 
 const profiles = normalizeProfiles([
@@ -62,6 +62,36 @@ assert.equal(labelWithIcon("neon:alpha"), "✦ Astra · alpha");
 assert.equal(labelWithIcon(null, "⚡ Neon"), "⚡ Neon");
 assert.equal(labelWithIcon(undefined), "Agent");
 assert.deepEqual([shortRun("Fable 5.2", "xhigh"), shortRun("", "low")], ["F5.2XH", ""]);
+
+assert.deepEqual([shortRun("Gemini Helium", "medium"), shortRun("Gemini 4 Neon", "high"), shortRun("Claude Opus 5.6", "low"), shortRun("Gemini 3.1 Pro", "")], ["HeM", "N4H", "O5.6L", "G3.1"]);
+
+/* what the reply rows send: a label, or a raw chat id */
+const named = (fromId, chat) => { const n = senderName({ fromId, chat }); return [n.icon, n.name].filter(Boolean).join(" "); };
+for (const [id, want] of [
+  ["🏷 ICONS3", "🏷 ICONS3"], ["⚔ BOSSCOOP", "⚔ BOSSCOOP"], ["BOSSCOOP", "BOSSCOOP"], ["Astra A1", "✦ Astra A1"], ["Mob Review Lane", "Mob Review Lane"],
+  ["⚡ Neon Torch", "⚡ Neon Torch"], ["Coordinator", "Coordinator"], ["local_35258ff4-e412-4fa5-bc86-7e1e8e142857", "Chat 35258f"], ["35258ff4-e412-4fa5-bc86-7e1e8e142857", "Chat 35258f"],
+]) assert.equal(named(id), want);
+assert.equal(named("🏷 ICONS3", { id: "q1", code: "ICONS3", model: "Opus 5.5" }), "🏷 ICONS3", "a chat found in the feed keeps its own icon");
+const local = "local_35258ff4-e412-4fa5-bc86-7e1e8e142857";
+assert.deepEqual([labelWithIcon(local), labelWithIcon(local, local), labelWithIcon("x", local)], ["Chat 35258f", "Chat 35258f", "Chat 35258f"]);
+const find = chatFinder([{ id: "q0", code: "q1" }, { id: "q1", code: "ICONS3" }, { id: "q2", code: "icons3" }, null, { id: "q3" }]);
+assert.deepEqual(["q1", "🏷 ICONS3", "icons3", "Q3", "nobody", "", undefined].map((x) => find(x)?.id), ["q1", "q1", "q1", "q3", undefined, undefined, undefined]);
+
+/* the real replies and chats, when this PC has them */
+const [answersFile, lanesFile] = ["note-answers.json", "lanes.json"].map((f) => fileURLToPath(new URL("../../handovers/" + f, import.meta.url)));
+if (existsSync(answersFile) && existsSync(lanesFile)) {
+  const read = JSON.parse(readFileSync(answersFile, "utf8")), lanes = JSON.parse(readFileSync(lanesFile, "utf8"));
+  const list = Array.isArray(read) ? read : Object.values(read).find(Array.isArray), chats = (lanes.coordinators ?? []).flatMap((c) => c.chats ?? []);
+  const labels = list.map((x) => x.chats?.[0]).filter((x) => typeof x === "string" && x);
+  assert.ok(labels.length && chats.length, "the real files still have the shape this reads");
+  const findReal = chatFinder(chats), t0 = performance.now();
+  const names = labels.map((l) => [l, named(l), named(l, findReal(l))]), ms = performance.now() - t0;
+  const code = (s) => /[_:]|^\S*-\S*$/.test(s) || s === s.toLowerCase();
+  const worse = names.filter(([l, ...said]) => !code(l) && said.some((n) => n !== l && n.toLowerCase() === l.toLowerCase()));
+  console.log(`real replies: ${labels.length} labels, ${labels.filter((l) => findReal(l)).length} found in the feed, ${worse.length} changed only by case, ${ms.toFixed(1)} ms`);
+  if (process.env.SHOW) for (const l of new Set(names.map((x) => x.join(" | ")))) console.log(l);
+  assert.deepEqual(worse, []);
+}
 
 /* the real feed, when this PC has it */
 const file = process.env.GROUPCHAT_FILE ?? fileURLToPath(new URL("../../handovers/coord-groupchat.json", import.meta.url));

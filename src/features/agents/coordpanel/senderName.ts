@@ -17,7 +17,8 @@ const FAMILY = "Neon|Gemini|Opus|Fable|Astra|Sonnet|Haiku|Helium|Claude|Codex|Do
 const BARE = new RegExp(`^(?:${FAMILY}|Agent|Coordinator)$`, "i");
 const C_CODE = /^C\d{2,3}$/i;
 const LANE_CODE = /^[A-Z][A-Z0-9]*(?:[_-][A-Z0-9]+)+$/;
-const UUID = /^[0-9a-f]{8}-[0-9a-f-]{27}$/i;
+/** A raw chat id: bare, or "local_35258ff4-…" as this feed writes most of them. */
+const UUID = /^(?:local_)?[0-9a-f]{8}-[0-9a-f-]{27}$/i;
 /** "Opus 5.6 Low · " in front of a title: the meta says it, and it would push the real name off a narrow line. */
 const TITLE_MODEL = new RegExp(`^(?:${FAMILY})\\s+\\d+(?:\\.\\d+)?(?:\\s+(?:low|med|medium|high|x-?high|max))?(?:\\s*[·:—–-]+\\s*|\\s+)(?=\\S+\\s+\\S)`, "i");
 /** Words after "C109" that say what happened, not who speaks. */
@@ -34,18 +35,39 @@ export function familyIcon(family: ModelKey): string {
 
 /** A code or id as words, the way `plainLines` reads one: C126_W1_NM_REPAIR is "C126 nm repair", fable-c131 "Fable C131". */
 export function idWords(id: string): string {
-  if (UUID.test(id)) return `Chat ${id.slice(0, 6)}`;
+  if (UUID.test(id)) return `Chat ${id.replace(/^local_/i, "").slice(0, 6)}`;
   const all = id.trim().split(/[_\-:\s]+/).filter(Boolean), kept = all.filter((w) => !/^W\d+[A-Z]?$/.test(w));
   const words = (kept.length ? kept : all).map((w) => (C_CODE.test(w) ? w.toUpperCase() : w.toLowerCase())).join(" ");
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-/** "Opus 5.6" + "low" is "O5.6L": the rule of `shortModel` in panel/PanePolish.tsx, which is a component file. */
+/** What to show for a sender nothing else names: an id or code as words, a label somebody wrote ("🏷 ICONS3", "Astra A1") as it is. */
+function idOrLabel(id: string): string {
+  const s = id.trim();
+  return UUID.test(s) || (!/\s/.test(s) && (/[_:-]/.test(s) || s === s.toLowerCase())) ? idWords(s) : s;
+}
+
+/** Looks a chat up by id or code, also from a label with its icon in front ("🏷 ICONS3"). Build it once per feed, not per message. */
+export function chatFinder<T extends NamedChat>(chats: readonly (T | null | undefined)[]): (id?: string | null) => T | undefined {
+  const by = new Map<string, T>();
+  for (const c of chats) if (c?.id) by.set(c.id, c);
+  for (const c of chats) {
+    const code = c?.id ? c.code?.trim().toLowerCase() : "";
+    if (c && code && !by.has(code)) by.set(code, c);
+  }
+  return (id) => (id ? by.get(id) ?? by.get(id.toLowerCase()) ?? by.get(plainLabel(id).toLowerCase()) : undefined);
+}
+
+/** The maker in front of a model's own name: "Gemini Helium" is Helium, "Gemini 4 Neon" Neon. */
+const HOSTED = /^(?:Gemini|Codex|Claude|GPT)\b.*?\b(Neon|Opus|Fable|Astra|Sonnet|Haiku|Helium)\b/i;
+
+/** "Opus 5.6" + "low" is "O5.6L": the rule of `shortModel` in panel/PanePolish.tsx, but a hosted model goes by its own name ("HeM"). */
 export function shortRun(model = "", effort = ""): string {
   const m = model.trim(), e = effort.trim().toLowerCase();
   if (!m) return "";
-  const word = /[A-Za-z]+/.exec(m)?.[0] ?? "", n = /\d+(?:\.\d+)?/.exec(m)?.[0] ?? "";
-  return `${word.charAt(0).toUpperCase()}${n}${e === "xhigh" ? "XH" : e === "max" ? "MAX" : e.charAt(0).toUpperCase()}` || m;
+  const word = HOSTED.exec(m)?.[1] ?? /[A-Za-z]+/.exec(m)?.[0] ?? "", n = /\d+(?:\.\d+)?/.exec(m)?.[0] ?? "";
+  const letter = /^helium$/i.test(word) ? "He" : word.charAt(0).toUpperCase();
+  return `${letter}${n}${e === "xhigh" ? "XH" : e === "max" ? "MAX" : e.charAt(0).toUpperCase()}` || m;
 }
 
 const withCode = (name: string, code = "") => (C_CODE.test(code) && !name.toUpperCase().includes(code.toUpperCase()) ? `${name} (${code.toUpperCase()})` : name);
@@ -112,7 +134,9 @@ export function senderName(input: SenderInput): SenderName {
     const key = id.toLowerCase() as ModelKey;
     return out(speakerIn(input.text ?? "", key) || chatName(chat) || MODEL_INFO[key].name);
   }
-  return out(chatName(chat) || idWords(id) || "Agent");
+  /* A label that carries its chat's own icon ("🏷 ICONS3") keeps it: a crown on every Opus chat would tell them apart no better. */
+  const mark = /^\p{Extended_Pictographic}[^\p{L}\p{N}\s]*(?=\s)/u.exec(id)?.[0] ?? "";
+  return { ...out(chatName(chat) || idOrLabel(mark ? plainLabel(id) : id) || "Agent"), icon: mark || icon };
 }
 
 /** An icon and a chat's real label; the family word only when there is no label of its own. */
@@ -121,7 +145,7 @@ export function labelWithIcon(id?: string | null, label?: string | null, model?:
   const real = own && said !== safeId && !UUID.test(own) && !isBareFamily(own) ? said : "";
   if (safeId.startsWith("neon:")) return `✦ Astra · ${real || safeId.slice(5)}`;
   const family = (model ? modelKeyOfWords(model) : null) ?? modelKeyOfWords(`${safeId} ${said}`.replace(/_/g, " ")) ?? "other", icon = familyIcon(family);
-  if (family === "other") return real || said || (safeId ? idWords(safeId) : "Agent");
+  if (family === "other") return real || (UUID.test(own) ? idWords(own) : said) || (safeId ? idWords(safeId) : "Agent");
   const name = real ? own : /(?:^|[-_])c\d{2,3}(?:$|[-_])/i.test(safeId) && !C_CODE.test(safeId) ? idWords(safeId) : MODEL_INFO[family].name;
   return `${icon} ${name}`;
 }
