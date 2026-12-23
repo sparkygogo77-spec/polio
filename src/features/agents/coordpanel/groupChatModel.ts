@@ -23,6 +23,8 @@ export type ChatMessage = {
   model?: string; effort?: string; task?: string; tokens?: number; summary?: string; thumb?: string; images?: string[];
   target?: ChatTarget; code?: CodeEntry[]; doc?: DocEntry | DocEntry[];
   stats?: ChatStats; refs?: ChatRef[]; reactions?: { by: string; emoji: string }[];
+  /** The coordinator's whole report, in markdown (see `fullReportOf`). */
+  fullReport?: string;
 };
 /** 🧯 C117: the feed is a file many agents append to by hand, so a field is not always the shape above. 118 of its 250
  * messages carried `code` as a wave's name ("WAVE21_GUNS") instead of a list of files, and 101 say `from` and no `fromId`:
@@ -30,6 +32,9 @@ export type ChatMessage = {
  * drawn always has the shape the types say; a `code` that is a name becomes the message's task. */
 const listOf = <T,>(v: unknown, ok: (x: T) => boolean): T[] | undefined => (Array.isArray(v) ? (v as T[]).filter((x) => !!x && ok(x)) : undefined);
 const wordsOf = (v: unknown) => (typeof v === "string" ? v : typeof v === "number" ? String(v) : undefined);
+const countOf = (v: unknown) => { const n = typeof v === "string" && v.trim() ? Number(v) : v; return typeof n === "number" && Number.isFinite(n) && n >= 0 ? n : undefined; };
+/** The longest full report a message carries: the Helper's own limit (helper/server/groupchat.ts). */
+export const REPORT_MAX = 24_000;
 export function normalizeMessages<T = ChatMessage>(raw: unknown): T[] {
   if (!Array.isArray(raw)) return [];
   const out: T[] = [];
@@ -41,7 +46,9 @@ export function normalizeMessages<T = ChatMessage>(raw: unknown): T[] {
       ...m, id, at: wordsOf(m.at) ?? "", text: wordsOf(m.text) ?? "",
       fromId: wordsOf(m.fromId) || wordsOf(m.from) || "", to: wordsOf(m.to) || "all",
       replyTo: wordsOf(m.replyTo) ?? null,
-      model: wordsOf(m.model), summary: wordsOf(m.summary), thumb: wordsOf(m.thumb),
+      model: wordsOf(m.model), effort: wordsOf(m.effort), tokens: countOf(m.tokens),
+      fullReport: typeof m.fullReport === "string" ? m.fullReport.slice(0, REPORT_MAX) : undefined,
+      summary: wordsOf(m.summary), thumb: wordsOf(m.thumb),
       task: wordsOf(m.task)?.trim() || (typeof m.code === "string" ? m.code.trim() : undefined),
       code: codeListOf(m.code), doc,
       stats: m.stats && typeof m.stats === "object" && !Array.isArray(m.stats) ? m.stats : undefined,
@@ -355,6 +362,22 @@ export function buildThreads<T extends Pick<ChatMessage, "id" | "replyTo" | "fro
 export function threadReplyBody(root: Pick<ChatMessage, "id" | "fromId">, parentId: string, text: string, as = "j") {
   const to = root.fromId === as ? "all" : root.fromId;
   return { fromId: "j", to, replyTo: parentId, text: (as !== "j" ? `[Thread ${root.id}] @${as} ` : `[Thread ${root.id}] `) + text.trim() };
+}
+
+/* ------------------------------------------------------------ full reports */
+/** What "Expand full report" opens: the report the message carries, else an agent's own text when the bubble's one line
+ * leaves most of it out (three lines or more, or over 400 characters). Empty when there is nothing more to read. */
+export function fullReportOf(m: Pick<ChatMessage, "fromId" | "text" | "fullReport">): string {
+  const report = m.fullReport?.trim();
+  if (report) return report;
+  if (m.fromId === "j") return "";
+  const text = (m.text ?? "").trim();
+  return text.length > 400 || (text.length > 160 && text.split("\n").filter((l) => l.trim()).length >= 3) ? text : "";
+}
+/** The report's own line: "Opus 5.6 · High effort · C123_REPORTS · 42k tok". */
+export function reportMeta(m: ChatMessage, profile?: ChatProfile | null): string {
+  const effort = effortOf(m), tokens = tokensOf(m);
+  return [m.model || profile?.model, effort ? EFFORT_INFO[effort].words : "", taskOf(m), tokens ? fmtTokens(tokens) + " tok" : ""].filter(Boolean).join(" · ");
 }
 
 /* ------------------------------------------------------------ filter pills */

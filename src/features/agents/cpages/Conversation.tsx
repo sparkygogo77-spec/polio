@@ -8,7 +8,8 @@ import { LaneSwitch } from "../coordpanel/RedundantPruner";
 import * as React from "react";
 import { readSince, sinceStart } from "../since";
 import { saveSmall } from "@/core/keepSmall";
-import { normalizeMessages, normalizeProfiles } from "../coordpanel/groupChatModel";
+import { FullReportDrawer } from "../coordpanel/FullReportDrawer";
+import { fullReportOf, normalizeMessages, normalizeProfiles, reportMeta } from "../coordpanel/groupChatModel";
 import { useLive, usePrivate } from "../feed";
 import { scrub } from "../privacy";
 import { useTokenStore, useTokensLive } from "../graph/useTokens";
@@ -469,6 +470,7 @@ export function Conversation({now,embedded=false}:{now:number;embedded?:boolean}
             {!mine && r.remote && <StatusLineBadges stats={r.remote.stats} text={r.remote.text}/>}
             {chipsOf(r.text).map((chip,i)=><InspoWikiCard key={i} modelId={priv?"":chip}><span className="mr-1 inline-block rounded-full bg-accent-soft px-2 text-plain">{scrub(priv,chip.slice(1,-1))}</span></InspoWikiCard>)}
             <MessageWords mine={mine}><span data-cascade="" style={{fontFamily:CHAT_FONTS[font].family,color:note?.color}}>{scrub(priv,r.text.replace(chipPattern,"").trim())}</span></MessageWords>
+            {!mine && r.remote && <FullReportDrawer text={scrub(priv,fullReportOf({fromId:r.sender??"",text:clean(r.remote.text),fullReport:r.remote.fullReport}))} meta={scrub(priv,reportMeta({...r.remote,fromId:r.sender??""}))}/>}
             {!priv && previews[r.id]?.map((url,i)=><img key={i} src={url} alt={"Picture "+(i+1)} className="inline-block size-14 rounded object-cover"/>)}
             {r.remote?.refs?.map((ref,i)=>{
               const src=pictureUrl(HELPER_ORIGIN+"/lanes/file",ref.id.replace(/^handovers\//,""));

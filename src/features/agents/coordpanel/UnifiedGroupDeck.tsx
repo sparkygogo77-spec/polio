@@ -14,7 +14,9 @@
 import * as React from "react";
 import {
   EFFORT_INFO,
+  FEED_BOTTOM_PAD,
   MODEL_INFO,
+  atBottom,
   bubbleColorFor,
   diffLines,
   modelKeyOf,
@@ -40,6 +42,11 @@ import {
   type UnifiedStack,
 } from "./swarmStackModel";
 import { openDoc } from "./files/DocOver";
+import { FullReportDrawer } from "./FullReportDrawer";
+
+/** A row that never wraps: it scrolls sideways, so the stacks under it keep the height. */
+const ONE_ROW: React.CSSProperties = { display: "flex", flexWrap: "nowrap", alignItems: "center", minWidth: 0, overflowX: "auto", overflowY: "hidden", scrollbarWidth: "thin", whiteSpace: "nowrap" };
+const countWords = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
 const MONO = "ui-monospace, Menlo, Consolas, monospace";
 
@@ -133,23 +140,25 @@ function TokenCostStrip({
       style={{
         display: "flex",
         flexDirection: "column",
-        gap: 5,
-        padding: "6px 8px",
+        flexShrink: 0,
+        minWidth: 0,
+        gap: 4,
+        padding: "4px 8px",
         borderRadius: 10,
         background: "rgba(15,23,42,.88)",
         border: "1px solid rgba(96,165,250,.28)",
         fontSize: 10.5,
       }}
     >
-      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
-        <b style={{ color: "#e2e8f0" }}>🪙 Tokens & Relative Cost</b>
+      <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0, whiteSpace: "nowrap" }}>
+        <b title="Tokens & relative cost" style={{ color: "#e2e8f0" }}>🪙 Tokens</b>
         <span className="tabular-nums" style={{ color: "#93c5fd", fontWeight: 800 }}>
           {fmtCompactTokens(ledger.totalTokens)} tok
         </span>
         <span className="tabular-nums" style={{ color: "#34e3a2", fontWeight: 800 }}>
           {fmtUsd(ledger.totalUsd)} est
         </span>
-        <span style={{ color: "#94a3b8", fontSize: 10 }}>
+        <span className="truncate" title="1× is what Neon High costs per token" style={{ color: "#94a3b8", fontSize: 10, minWidth: 0 }}>
           ({ledger.activeRuns} live / {ledger.totalRuns} runs · baseline 1× = Neon High)
         </span>
         <button
@@ -159,6 +168,7 @@ function TokenCostStrip({
           onClick={() => setShowTable((v) => !v)}
           style={{
             marginLeft: "auto",
+            flex: "none",
             padding: "1px 7px",
             borderRadius: 6,
             border: "1px solid rgba(148,163,184,.32)",
@@ -169,12 +179,12 @@ function TokenCostStrip({
             cursor: "pointer",
           }}
         >
-          {showTable ? "Hide cost table ▴" : "Model × Effort costs ▾"}
+          {showTable ? "Hide costs ▴" : "Costs ▾"}
         </button>
       </div>
 
       {/* Compact per-(model × effort) token + relative cost pills */}
-      <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+      <div data-cost-pills="" style={{ ...ONE_ROW, gap: 4 }}>
         {ledger.buckets.slice(0, 10).map((b) => {
           const col = bubbleColorFor(b.modelKey, colors);
           const on = selectedModel === b.modelKey;
@@ -188,6 +198,7 @@ function TokenCostStrip({
               title={`${b.modelName} (${b.effort}): ${b.tokens.toLocaleString()} tok · ${fmtUsd(b.usd)} (${b.measuredRuns}/${b.runs} measured) · ${fmtRelWeight(b.relativeWeight)} vs Neon High`}
               style={{
                 display: "inline-flex",
+                flex: "none",
                 alignItems: "center",
                 gap: 4,
                 padding: "2px 7px",
@@ -212,7 +223,7 @@ function TokenCostStrip({
       </div>
 
       {showTable && (
-        <div style={{ overflowX: "auto", marginTop: 2 }}>
+        <div data-cost-table="" style={{ overflow: "auto", maxHeight: 150, marginTop: 2 }}>
           <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 10, fontFamily: MONO }}>
             <thead>
               <tr style={{ color: "#94a3b8", borderBottom: "1px solid rgba(148,163,184,.25)", textAlign: "left" }}>
@@ -279,6 +290,7 @@ function UnifiedItemCard({
         background: col + "12",
         border: `1px solid ${col}4a`,
         borderLeft: `3px solid ${col}`,
+        flexShrink: 0,
         display: "flex",
         flexDirection: "column",
         gap: 4,
@@ -318,6 +330,7 @@ function UnifiedItemCard({
       <div style={{ fontSize: 11.5, color: "#eef2ff", lineHeight: 1.4, overflowWrap: "anywhere" }}>
         {item.summary}
       </div>
+      <FullReportDrawer text={item.fullReport} meta={item.reportMeta} />
 
       {/* Inline metadata / sub-doc / diff / task toggles */}
       <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 5, fontSize: 10 }}>
@@ -460,6 +473,7 @@ function StackCard({
     return <UnifiedItemCard item={stack.items[0]!} colors={colors} onReply={onReply} onOpenRef={onOpenRef} />;
   }
 
+  const newestReport = stack.items.findLast((it) => it.fullReport);
   const statuses: ItemStatus[] = ["running", "blocked", "review", "live", "warm", "idle"];
 
   return (
@@ -472,6 +486,7 @@ function StackCard({
         background: "rgba(13,20,38,.92)",
         border: `1px solid ${stack.counts.running > 0 ? "rgba(52,227,162,.45)" : stack.counts.blocked > 0 ? "rgba(255,107,107,.5)" : "rgba(125,211,252,.3)"}`,
         overflow: "hidden",
+        flexShrink: 0,
       }}
     >
       <button
@@ -497,7 +512,7 @@ function StackCard({
             {expanded ? "▾" : "▸"} {STACK_ICON[stack.kind]} {stack.title}
           </span>
           <span style={{ padding: "0 6px", borderRadius: 6, background: "rgba(255,255,255,.08)", color: "#cbd5e1", fontSize: 10, fontWeight: 700 }}>
-            {stack.coordinator} · {stack.counts.total} items
+            {stack.coordinator} · {countWords(stack.counts.total, "item")}
           </span>
           {statuses.map((st) =>
             stack.counts[st] > 0 ? <StatusBox key={st} status={st} count={stack.counts[st]} /> : null,
@@ -521,7 +536,8 @@ function StackCard({
               +{stack.added} −{stack.removed} · {stack.files}f
             </span>
           )}
-          {stack.docsCount > 0 && <span style={{ color: "#c4b5fd" }}>📄 {stack.docsCount} docs</span>}
+          {stack.docsCount > 0 && <span style={{ color: "#c4b5fd" }}>📄 {countWords(stack.docsCount, "doc")}</span>}
+          {stack.reportsCount > 0 && <span style={{ color: "#bae6fd" }}>📋 {countWords(stack.reportsCount, "report")}</span>}
           {stack.tasksTotal > 0 && <span style={{ color: "#7dd3fc" }}>☑ {stack.tasksDone}/{stack.tasksTotal}</span>}
           {stack.modelPills.map((p) => (
             <span
@@ -541,6 +557,13 @@ function StackCard({
           ))}
         </div>
       </button>
+
+      {/* A folded stack still offers its newest report, so J reads it without opening the stack first. */}
+      {!expanded && newestReport ? (
+        <div data-stack-report="" style={{ padding: "0 10px 8px" }}>
+          <FullReportDrawer key={newestReport.id} text={newestReport.fullReport} meta={[newestReport.speaker, newestReport.reportMeta].filter(Boolean).join(" · ")} />
+        </div>
+      ) : null}
 
       {expanded && (
         <div
@@ -602,12 +625,23 @@ export function UnifiedGroupDeck({
     return stacks.filter((st) => {
       if (coordFilter !== "all" && st.coordinator !== coordFilter) return false;
       if (modelFilter !== "all" && !st.items.some((it) => it.modelKey === modelFilter)) return false;
-      if (q && !`${st.title} ${st.coordinator} ${st.items.map((x) => x.summary + " " + x.speaker).join(" ")}`.toLowerCase().includes(q)) {
+      if (q && !`${st.title} ${st.coordinator} ${st.items.map((x) => x.summary + " " + x.speaker + " " + x.fullReport).join(" ")}`.toLowerCase().includes(q)) {
         return false;
       }
       return true;
     });
   }, [stacks, coordFilter, modelFilter, search]);
+
+  /* The newest stack stands last: the list opens there and follows it, until J scrolls up to read. */
+  const [stackLimit, setStackLimit] = React.useState(25);
+  const shownStacks = search.trim() ? visibleStacks : visibleStacks.slice(-stackLimit);
+  const hiddenCount = Math.max(0, visibleStacks.length - shownStacks.length);
+  const list = React.useRef<HTMLDivElement>(null);
+  const pinned = React.useRef(true);
+  const newest = `${messages.at(-1)?.id ?? ""}:${visibleStacks.length}`;
+  React.useLayoutEffect(() => {
+    if (list.current && pinned.current) list.current.scrollTop = list.current.scrollHeight;
+  }, [newest]);
 
   const toggleAll = () => {
     const next = !allOpen;
@@ -618,7 +652,7 @@ export function UnifiedGroupDeck({
   };
 
   return (
-    <div data-unified-group-deck="" style={{ display: "flex", flexDirection: "column", gap: 8, minHeight: 0, flex: "1 1 auto" }}>
+    <div data-unified-group-deck="" style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 0, minHeight: 0, flex: "1 1 auto" }}>
       <TokenCostStrip
         sessions={usageSessions}
         colors={colors}
@@ -627,12 +661,13 @@ export function UnifiedGroupDeck({
       />
 
       {/* Stack controls: Coordinator pills, Expand/Collapse All, Search */}
-      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 5, fontSize: 10.5 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 5, minWidth: 0, flexShrink: 0, whiteSpace: "nowrap", fontSize: 10.5 }}>
         <button
           type="button"
           data-expand-all-stacks=""
           onClick={toggleAll}
           style={{
+            flex: "none",
             padding: "2px 8px",
             borderRadius: 999,
             border: "1px solid rgba(125,211,252,.45)",
@@ -642,13 +677,16 @@ export function UnifiedGroupDeck({
             cursor: "pointer",
           }}
         >
-          {allOpen ? "Collapse all stacks ▴" : `Expand all (${visibleStacks.length}) ▾`}
+          {allOpen ? "Collapse all ▴" : `Expand all (${visibleStacks.length}) ▾`}
         </button>
 
+        <div data-coord-strip="" style={{ ...ONE_ROW, flex: "1 1 0%", gap: 5 }}>
         <button
           type="button"
+          aria-pressed={coordFilter === "all"}
           onClick={() => setCoordFilter("all")}
           style={{
+            flex: "none",
             padding: "2px 7px",
             borderRadius: 999,
             border: "1px solid rgba(255,255,255,.16)",
@@ -664,8 +702,10 @@ export function UnifiedGroupDeck({
           <button
             key={c}
             type="button"
+            aria-pressed={coordFilter === c}
             onClick={() => setCoordFilter(coordFilter === c ? "all" : c)}
             style={{
+              flex: "none",
               padding: "2px 7px",
               borderRadius: 999,
               border: "1px solid rgba(255,255,255,.16)",
@@ -678,18 +718,19 @@ export function UnifiedGroupDeck({
             {c}
           </button>
         ))}
+        </div>
 
         <input
           type="search"
           aria-label="Filter unified stacks"
-          placeholder="Filter stacks, panes, docs…"
+          placeholder="Filter…"
+          title="Filter stacks, panes, reports and docs"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           onKeyDown={(e) => e.stopPropagation()}
           style={{
-            marginLeft: "auto",
-            minWidth: 120,
-            maxWidth: 180,
+            flex: "0 1 84px",
+            minWidth: 56,
             padding: "3px 8px",
             borderRadius: 999,
             border: "1px solid rgba(255,255,255,.18)",
@@ -701,11 +742,21 @@ export function UnifiedGroupDeck({
       </div>
 
       {/* Stacked Swarms / Waves / Turns / Threads stream */}
-      <div style={{ display: "flex", flexDirection: "column", gap: 7, overflowY: "auto", minHeight: 0, flex: "1 1 0%", paddingBottom: 16 }}>
+      <div ref={list} data-stack-list="" onScroll={(e) => { pinned.current = atBottom(e.currentTarget, FEED_BOTTOM_PAD); }} style={{ display: "flex", flexDirection: "column", gap: 7, overflowY: "auto", minHeight: 0, flex: "1 1 0%", paddingBottom: 76 }}>
+        {hiddenCount > 0 && (
+          <button
+            type="button"
+            data-earlier-stacks=""
+            onClick={() => setStackLimit((n) => n + 30)}
+            style={{ alignSelf: "center", padding: "3px 10px", borderRadius: 999, border: "1px solid rgba(125,211,252,.35)", background: "rgba(15,23,42,.8)", color: "#bae6fd", fontSize: 10.5, fontWeight: 700, cursor: "pointer" }}
+          >
+            ↑ Show earlier stacks ({hiddenCount} more)
+          </button>
+        )}
         {!visibleStacks.length && (
           <div style={{ color: "#94a3b8", fontSize: 11, padding: 8 }}>No stacks match the current filters.</div>
         )}
-        {visibleStacks.map((st) => {
+        {shownStacks.map((st) => {
           const isOpen = expandedMap[st.id] ?? (allOpen || st.counts.running > 0);
           return (
             <StackCard

@@ -15,6 +15,7 @@ import { questionCards, LaneStrip, badge } from "../cpages/Conversation";
 import { useLive } from "../feed";
 import { useTokenStore } from "../graph/useTokens";
 import { useUsageFeed } from "./UsageStrip";
+import { FullReportDrawer } from "./FullReportDrawer";
 import { UnifiedGroupDeck } from "./UnifiedGroupDeck";
 import type { UnifiedPaneInput } from "./swarmStackModel";
 import type { TokenCostInput } from "./tokenCostModel";
@@ -26,8 +27,8 @@ import { openDoc } from "./files/DocOver";
 import { docId, readWhole, useDocs } from "@/features/docs/store";
 import {
   EFFORT_INFO, FEED_BOTTOM_PAD, HIGHLIGHT_CSS, HIGHLIGHT_EVENT, HIGHLIGHT_MS, MODEL_INFO, MODEL_KEYS, OPEN_PANEL_EVENT, SWATCHES,
-  atBottom, bubbleColorFor, bubbleStyle, buildThreads, codeEntriesOf, detailLine, diffLines, docEntriesOf, effortOf, highlightDetail,
-  isShipped, loadBubbleColors, modelKeyOf, modelPills, normalizeMessages, normalizeProfiles, previewExplain, previewTargetOf, promptDetail, saveBubbleColor, threadReplyBody,
+  atBottom, bubbleColorFor, bubbleStyle, buildThreads, codeEntriesOf, detailLine, diffLines, docEntriesOf, effortOf, fullReportOf, highlightDetail,
+  isShipped, loadBubbleColors, modelKeyOf, modelPills, normalizeMessages, normalizeProfiles, previewExplain, previewTargetOf, promptDetail, reportMeta, saveBubbleColor, threadReplyBody,
   type ChatMessage, type ChatProfile, type ColorMap, type Effort, type HighlightDetail, type ModelKey, type Thread,
 } from "./groupChatModel";
 
@@ -69,7 +70,7 @@ export type GroupMessage = {
     images?: number; icons?: number; models?: number; effort?: string; workload?: string };
   refs: { kind: string; id: string; label: string }[];
   reactions: { by: string; emoji: string }[];
-} & Pick<ChatMessage, "model" | "effort" | "task" | "tokens" | "summary" | "thumb" | "images" | "target" | "code" | "doc">;
+} & Pick<ChatMessage, "model" | "effort" | "task" | "tokens" | "summary" | "thumb" | "images" | "target" | "code" | "doc" | "fullReport">;
 
 export function formatStatusLine(text: string) {
   const line = text
@@ -296,7 +297,7 @@ function EffortBadge({ effort }: { effort: Effort | null }) {
 
 function ColorSwapper({ colors, onPick }: { colors: ColorMap; onPick: (k: ModelKey, c: string | null) => void }) {
   return <details data-color-swapper="">
-    <summary style={{ listStyle: "none", cursor: "pointer", padding: "2px 7px", borderRadius: 7, fontSize: 10.5, fontWeight: 800, border: "1px solid rgba(255,255,255,.16)", color: "#cbd5e1" }}>🎨 Colors</summary>
+    <summary style={{ listStyle: "none", cursor: "pointer", padding: "2px 7px", borderRadius: 7, fontSize: 10.5, fontWeight: 800, whiteSpace: "nowrap", border: "1px solid rgba(255,255,255,.16)", color: "#cbd5e1" }}>🎨 Colors</summary>
     <div style={{ position: "absolute", right: 0, top: "calc(100% + 4px)", zIndex: 40, width: "min(236px, 100%)", maxHeight: "min(200px, 36dvh)", overflowY: "auto", padding: 8, borderRadius: 10, background: "#0b1222", border: "1px solid rgba(255,255,255,.18)", boxShadow: "0 12px 30px #000a", display: "grid", gap: 6 }}>
       {MODEL_KEYS.filter((k) => k !== "other").map((k) => {
         const cur = bubbleColorFor(k, colors);
@@ -444,6 +445,7 @@ function Bubble({ m, byId, colors, notes, messages, depth, onReply, onReact, onO
         <div>{formatStatusLine(m.text)}</div>
         {detail.summary && detail.direction === "return" ? <div data-gc-return="" style={{ marginTop: 4, fontSize: 10.5, color: "#cbd5e1", borderTop: "1px dashed rgba(255,255,255,.14)", paddingTop: 3 }}>↩ {detail.summary}</div> : null}
       </>}
+      <FullReportDrawer text={fullReportOf(m)} meta={reportMeta(m, sender)} />
       {m.refs?.length ? <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginTop: 5 }}>
         {m.refs.map((r, idx) => <InspoWikiCard key={idx} modelId={r.label + " " + r.id}><button type="button" onClick={() => onOpenRef?.(r)}
           style={{ padding: "1px 6px", borderRadius: 6, fontSize: 10, fontWeight: 700, cursor: "pointer", background: "rgba(0,0,0,.32)", color: "#8ec5ff", border: "1px solid rgba(142,197,255,.35)" }}>
@@ -733,7 +735,7 @@ export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef, fill
       {header.options && <div className="flex min-h-0 shrink-0 flex-col gap-1" style={header.compact ? { maxHeight: "30%", overflowY: "auto" } : undefined}>
         <div className="relative flex shrink-0 flex-wrap items-center gap-1">
           <button type="button" data-gc-grid-toggle="" aria-pressed={showGrid} onClick={() => setShowGrid((v) => !v)}
-            style={{ padding: "2px 7px", borderRadius: 6, fontSize: 10, fontWeight: 800, cursor: "pointer", border: `1px solid ${showGrid ? "#7dd3fc" : "rgba(255,255,255,.16)"}`, background: showGrid ? "rgba(125,211,252,.22)" : "rgba(255,255,255,.05)", color: showGrid ? "#7dd3fc" : "#cbd5e1" }}>
+            style={{ flex: "none", whiteSpace: "nowrap", padding: "2px 7px", borderRadius: 6, fontSize: 10, fontWeight: 800, cursor: "pointer", border: `1px solid ${showGrid ? "#7dd3fc" : "rgba(255,255,255,.16)"}`, background: showGrid ? "rgba(125,211,252,.22)" : "rgba(255,255,255,.05)", color: showGrid ? "#7dd3fc" : "#cbd5e1" }}>
             🖼️ Grid ({gridImages.length})
           </button>
           {(["pills", "kanban", "orbital", "ticker"] as LayoutKey[]).map((k) => (

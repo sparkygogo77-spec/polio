@@ -83,8 +83,8 @@ export function liveChecklist(lag: Lag | null, helper: string | null, working: r
   rows.push({ id: "working", tone: working.length ? "wait" : "ok", text: working.length ? `Working now: ${working.slice(0, 6).join(", ")}${working.length > 6 ? ` +${working.length - 6} more` : ""}` : "No agent is working" });
   return { badge: `${known ? waiting ? `${waiting} not live` : "Live" : "Live ?"} · ${working.length} working`, tone: pushed.tone, rows };
 }
-/** The least the chat box is ever given, in px. */
-const CHAT_MIN = 150;
+/** The least the chat box is ever given, in px: its head and writing line take about 130 of them. */
+const CHAT_MIN = 320;
 /** 📏 C120: is the panel round this narrow, or the window short? The same limits as `COMPACT_CSS`. */
 function useTight(ref: React.RefObject<HTMLElement | null>): boolean {
   const [tight, setTight] = React.useState(false);
@@ -372,6 +372,8 @@ export function AllInOneCoordPanel({ children }: { children?: React.ReactNode })
 
   return (
     <section ref={root} data-allinone-cpanel={mode} className="flex min-h-0 min-w-0 flex-col gap-2" style={{ font: "12px/1.4 Inter, system-ui, sans-serif", color: "#eef2ff", paddingBottom: 40, scrollPaddingBottom: 40 }}>
+      {/* An open full report gets room to read in; shut, the box is back at the height J gave it. */}
+      <style>{"[data-allinone-chatbox]:has([data-report-body]){min-height:640px!important;max-height:none!important}"}</style>
       {/* Layout switcher (A-D) + drag hint */}
       <div data-cp-top="" className="flex flex-wrap items-center gap-1" style={{ padding: "4px 6px", borderRadius: 10, background: "rgba(10,14,28,.85)", border: "1px solid rgba(255,255,255,.14)" }}>
         <div data-cp-title="" className="flex items-center gap-1" style={{ flexBasis: "100%" }}>
@@ -386,13 +388,14 @@ export function AllInOneCoordPanel({ children }: { children?: React.ReactNode })
             <span aria-hidden style={{ display: "inline-block", width: 14, fontWeight: 900, color: TONE[r.tone].colour }}>{TONE[r.tone].mark}</span>{r.text}
           </li>)}
         </ul>}
-        <LaneSwitch/>
         {!activeNow.length && !!inactiveChats.length && !showInactive && <Button size="xs" variant="ghost" onClick={()=>setShowInactive(true)}>Show idle ({inactiveChats.length})</Button>}
         {/* 📏 C120: with little room the layout controls fold behind ⚙; with room they stand open and ⚙ is away. */}
         <details data-cp-more="" open={!tight || more} style={{ flex: tight && !more ? "none" : "1 1 100%", minWidth: 0, marginLeft: tight && !more ? "auto" : undefined }}>
           <summary aria-label="Layout controls" title="Layout: zoom, A to D, box order, start cards" hidden={!tight} onClick={(e) => { e.preventDefault(); setMore((m) => !m); }}
             style={{ listStyle: "none", width: "fit-content", marginLeft: "auto", padding: "2px 7px", borderRadius: 7, border: "1px solid rgba(255,255,255,.18)", background: more ? "#2563eb" : "transparent", color: "#fff", fontSize: 12, lineHeight: "16px", cursor: "pointer" }}>⚙</summary>
           <div className="flex min-w-0 flex-wrap items-center gap-1" style={{ paddingTop: tight ? 4 : 0 }}>
+            {/* The page's one lanes switch: it stood on a row of its own above these keys as well as in the chat. */}
+            <LaneSwitch/>
             <LayoutControls/>
             {([
               ["deck", "A · Deck"],
@@ -417,6 +420,8 @@ export function AllInOneCoordPanel({ children }: { children?: React.ReactNode })
 
       {order.map(renderBox)}
       {showStartCards ? children : null}
+      {/* Room under the last box, so it scrolls clear of the line and keys floating over the panel's foot. */}
+      <div aria-hidden data-dock-clear="" style={{ flex: "none", height: "calc(16px + env(safe-area-inset-bottom, 0px))" }} />
     </section>
   );
 }

@@ -216,14 +216,19 @@ function HomeFloat({ things, over, canLeave, children }: { things: OpenThing[]; 
     const fit = () => {
       const r = el?.getBoundingClientRect() ?? { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
       const low = over ? 30 : parseFloat(getComputedStyle(el ?? document.documentElement).getPropertyValue("--console-h")) || 0;
-      const n = { l: Math.round(r.left), t: Math.round(r.top), w: Math.round(r.width), h: Math.max(200, Math.round(r.height - low)) };
+      /* C123: with a model up, its title and the tabs run along the top of the workspace: Home starts under them, where the view does. */
+      const view = over ? document.querySelector("[data-model-focus-stage] [data-split-host]")?.getBoundingClientRect() : null;
+      const head = view?.height ? Math.max(0, view.top - r.top) : 0;
+      const n = { l: Math.round(r.left), t: Math.round(r.top + head), w: Math.round(r.width), h: Math.max(200, Math.round(r.height - low - head)) };
       setBox((b) => (b.l === n.l && b.t === n.t && b.w === n.w && b.h === n.h ? b : n));
     };
     fit();
     const ro = new ResizeObserver(fit);
     if (el) ro.observe(el);
     window.addEventListener("resize", fit);
-    return () => { ro.disconnect(); window.removeEventListener("resize", fit); };
+    /* the view is put up, and moved down for the tabs, after Home is drawn */
+    const t = over ? window.setInterval(fit, 500) : 0;
+    return () => { ro.disconnect(); window.clearInterval(t); window.removeEventListener("resize", fit); };
   }, [over]);
   /* The orb folds itself when he goes back to the world. */
   React.useEffect(() => {

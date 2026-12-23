@@ -11,8 +11,9 @@
 import {
   codeEntriesOf,
   docEntriesOf,
+  fullReportOf,
   MODEL_INFO,
-  modelKeyOf,
+  reportMeta,
   taskOf,
   tokensOf,
   type ChatMessage,
@@ -76,6 +77,10 @@ export type UnifiedItem = {
   title: string;
   summary: string;
   rawText: string;
+  /** The whole report behind the summary, in markdown; empty when the summary is all there is. */
+  fullReport: string;
+  /** Who made that report and what it cost, in one line. */
+  reportMeta: string;
   taskCode: string;
   stackKey: string | null;
   stackKind: StackKind;
@@ -129,6 +134,7 @@ export type UnifiedStack = {
   tasksDone: number;
   tasksTotal: number;
   imagesCount: number;
+  reportsCount: number;
   modelPills: StackModelPill[];
   items: UnifiedItem[];
 };
@@ -248,6 +254,8 @@ export function messageToUnifiedItem(
     title: taskCode || (m.fromId === "j" ? "Note from You" : sender?.name || est.modelName),
     summary: m.fromId === "j" ? m.text : cleanStatusText(m.summary || m.text),
     rawText: m.text,
+    fullReport: fullReportOf(m),
+    reportMeta: reportMeta(m, sender),
     taskCode,
     stackKey: stack.key,
     stackKind: stack.kind,
@@ -320,6 +328,8 @@ export function paneToUnifiedItem(p: UnifiedPaneInput): UnifiedItem {
     title: p.code || p.name || p.id,
     summary,
     rawText: summary,
+    fullReport: "",
+    reportMeta: "",
     taskCode: p.code || "",
     stackKey: stack.key,
     stackKind: stack.kind,
@@ -429,6 +439,7 @@ function rollupStack(id: string, kind: StackKind, title: string, items: UnifiedI
     tasksDone,
     tasksTotal,
     imagesCount,
+    reportsCount: sorted.filter((it) => it.fullReport).length,
     modelPills: [...pillMap.values()].sort((a, b) => b.count - a.count || b.tokens - a.tokens),
     items: sorted,
   };
