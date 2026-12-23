@@ -70,6 +70,7 @@ export function stepTurn(this: ModelStage, now: number, elapsed: number) {
 
 /** Draws one frame: through the true light when floating. */
 export function drawStage(this: ModelStage) {
+  if (this.sizeDue) this.resize();
   this.prepare();
   this.playDress();
   this.counts.drawn++;
@@ -77,7 +78,8 @@ export function drawStage(this: ModelStage) {
   /* 🌪 PLAYFEEL2: motion comfort (Feel Calm halves it, Off stops it). */
   const shaking = this.shakeAmp > 0.001 && comfortAmount() > 0;
   if (shaking) {
-    const a = comfortAmount() * this.shakeAmp * 0.12 * Math.max(0.5, Math.min(4, this.camera.position.distanceTo(this.controls.target) / 10)), t = this.shakeT * 38;
+    const minimum = this.flyer?.on && this.flyer.play ? 1.8 : 0.5;
+    const a = comfortAmount() * this.shakeAmp * 0.12 * Math.max(minimum, Math.min(4, this.camera.position.distanceTo(this.controls.target) / 10)), t = this.shakeT * 38;
     this.shakeOff.set(Math.sin(t * 1.3) * a * 0.6, Math.sin(t * 1.9 + 1) * a, Math.sin(t * 1.1 + 2) * a * 0.6);
     this.camera.position.add(this.shakeOff);
   }

@@ -12,7 +12,7 @@
  */
 import { create } from "zustand";
 import { memberId } from "./herd";
-import { emptyScene, fileName, fromScene, getScene, listScenes, bindView, newSceneId, putScene, readScene, sameModel, sceneForView, toScene, type Scene, type SceneCamera, type SceneEntry, type StageCreature } from "./scenefile";
+import { emptyScene, fileName, fromScene, getScene, listScenes, bindView, newSceneId, oneSandbox, plainName, putScene, readScene, sameModel, sceneForView, toScene, type Scene, type SceneCamera, type SceneEntry, type StageCreature } from "./scenefile";
 
 export type Member = { id: string; name: string; url: string };
 /** What the stage holds for a scene (applied when a scene is bound, captured when J changes one). */
@@ -98,7 +98,7 @@ export const useSandbox = create<SandboxState>((set, get) => {
   };
   const load = (sc: Scene, view: string | null) => {
     const f = fromScene(sc);
-    set({ sceneId: sc.id, view, name: sc.name, main: sc.main, guests: f.guests, selected: f.selected, creatures: [],
+    set({ sceneId: sc.id, view, name: oneSandbox(sc.name), main: sc.main, guests: f.guests, selected: f.selected, creatures: [],
       picks: { seed: f.seed, place: f.place, worldSize: sc.world.size, tune: f.tune, shake: f.shake, senses: f.senses, camera: f.camera }, rev: get().rev + 1 });
   };
   return {
@@ -113,7 +113,7 @@ export const useSandbox = create<SandboxState>((set, get) => {
       if (!store) { load(emptyScene(newSceneId(), url, name), view); return; }
       let sc: Scene;
       try { sc = sceneForView(store, view, url, name); } catch { sc = emptyScene(newSceneId(), url, name); }
-      if (!sameModel(sc.main, url)) sc = { ...sc, main: url, mainName: name ?? fileName(url) };
+      if (!sameModel(sc.main, url)) sc = { ...sc, main: url, mainName: plainName(name ?? fileName(url)) };
       load(sc, view);
       const p = pending;
       if (p && sameModel(p.main, url)) {
@@ -168,12 +168,12 @@ export const useSandbox = create<SandboxState>((set, get) => {
       const { creatures, ...picks } = p;
       put({ picks: { ...get().picks, ...picks }, ...(creatures ? { creatures } : {}) });
     },
-    rename: (name) => { const n = name.trim().slice(0, 80); if (n) put({ name: n }); },
+    rename: (name) => { const n = oneSandbox(name).slice(0, 80); if (n) put({ name: n }); },
     saveAs: (name) => {
       const s = get(), store = kv();
       if (!s.sceneId || !s.main) return null;
       const id = newSceneId();
-      put({ sceneId: id, name: name.trim().slice(0, 80) || s.name });
+      put({ sceneId: id, name: oneSandbox(name).slice(0, 80) || s.name });
       const sc = sceneOf(get());
       if (store && s.view) try { bindView(store, s.view, id); } catch { /* this visit only */ }
       if (sc) sceneToHelper(sc);

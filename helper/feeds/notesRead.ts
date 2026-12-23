@@ -25,7 +25,9 @@ const KINDS = new Set(["say", "note", "markup", "markup-model", "new-chat"]);
 const AT = /\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z/g;
 
 /** A row's `routedTo` as a code word ("GODZILLA3 local_cc0815ee" → "GODZILLA3"). */
-const codeOf = (v: unknown) => (typeof v === "string" ? v.trim().match(/^[A-Z][A-Z0-9-]{1,23}\b/)?.[0] ?? "" : "");
+const codeOf = (v: unknown) => (typeof v === "string" ? v.trim().match(/^[A-Z][A-Z0-9_-]{1,31}(?![A-Za-z0-9_])/)?.[0] ?? "" : "");
+/** The chat a brief file is for: `doombeam-brief.md` or, as the Neon coordinators name them, `brief-c122-audit.md`. "" for any other file. */
+export const briefCode = (name: string): string => (/^(.+)-brief\.md$/i.exec(name)?.[1] ?? /^brief-(.+)\.md$/i.exec(name)?.[1] ?? "").toUpperCase();
 
 /** The notes of these press rows, oldest first, each with the code words of the briefs that quote its time. */
 export function notesOf(rows: readonly unknown[], briefs: ReadonlyMap<string, ReadonlySet<string>>, now: number): NoteRead[] {
@@ -45,7 +47,7 @@ export function notesOf(rows: readonly unknown[], briefs: ReadonlyMap<string, Re
 const LED_MAX = 300;
 /** A chat's closing words fit to show: one line, no markdown, no path on this PC. */
 export function ledWords(text: string): string {
-  const t = text.replace(/[A-Za-z]:[\\/][^\s"'`)]+/g, "a file").replace(/[*`#]+/g, "").replace(/\s+/g, " ").trim();
+  const t = text.replace(/(?<![A-Za-z])[A-Za-z]:[\\/][^\s"'`)]+/g, "a file").replace(/[*`#]+/g, "").replace(/\s+/g, " ").trim();
   return t.length <= LED_MAX ? t : `${t.slice(0, LED_MAX).replace(/\s+\S*$/, "")} …`;
 }
 /** The "You get" line of a handover, or "". */
@@ -82,7 +84,7 @@ function requestsOf(pleo: string): Map<string, NoteLed> {
 }
 const pages = new Map<string, { mtime: number; words: string }>();
 function pageOf(pleo: string, code: string): { words: string; doc: string; at: string } | null {
-  if (!/^[A-Z0-9-]{2,24}$/.test(code)) return null;
+  if (!/^[A-Z0-9_-]{2,32}$/.test(code)) return null;
   const doc = `${code.toLowerCase()}.md`, at = join(pleo, "handovers", "open", doc);
   try {
     const mtime = statSync(at).mtimeMs;
@@ -124,18 +126,49 @@ export function answerPicture(v: unknown): string {
   return p;
 }
 
-/** The answers of a note-answers.json body, numbered, oldest first; rows that are not answers are left out. */
-export function answersOf(raw: unknown): NoteAnswer[] {
-  const rows = Array.isArray((raw as { notes?: unknown })?.notes) ? (raw as { notes: unknown[] }).notes : [];
-  const out: NoteAnswer[] = [];
-  for (const x of rows) {
+const STAMP = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/;
+/**
+ * The rows of a note-answers.json body. 🧾 C122 (J, 23 Dec 2026: "some ideas are getting lost i want that to be found out
+ * aswell"): coordinators wrote answers three ways, and only the first was read: a row in `notes`; a row there without its
+ * number; and an answer put beside `notes` under the note's own time. All three are rows here; `n` is null for one without a number.
+ */
+function answerRows(raw: unknown): { r: Record<string, unknown>; at: string; n: number | null }[] {
+  const body = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const out: { r: Record<string, unknown>; at: string; n: number | null }[] = [];
+  for (const x of Array.isArray(body.notes) ? body.notes : []) {
     const r = (x ?? {}) as Record<string, unknown>;
+    if (typeof r.at !== "string") continue;
+    /* No number at all is a slip; a number that is not one is not an answer. */
+    if (r.n === undefined || r.n === null) { if (STAMP.test(r.at)) out.push({ r, at: r.at, n: null }); continue; }
     const n = Number(r.n);
-    if (!Number.isInteger(n) || n < 1 || typeof r.at !== "string") continue;
-    const words = typeof r.answer === "string" ? ledWords(r.answer) : "";
+    if (Number.isInteger(n) && n >= 1) out.push({ r, at: r.at, n });
+  }
+  for (const [k, v] of Object.entries(body)) {
+    if (!STAMP.test(k)) continue;
+    /* 🧾 C122 Fable: some coordinators put the answer there as bare words, not as a row. */
+    if (typeof v === "string") { if (v.trim()) out.push({ r: { answer: v }, at: k, n: null }); }
+    else if (v && typeof v === "object" && !Array.isArray(v)) out.push({ r: v as Record<string, unknown>, at: k, n: null });
+  }
+  return out;
+}
+/** An answer's words, under whichever name its coordinator gave them; a `done` that is a sentence says what was made. */
+const saidOf = (r: Record<string, unknown>): string => [typeof r.done === "string" ? r.done : "", r.answer, r.words, r.text, r.reply].find((v): v is string => typeof v === "string" && !!v.trim()) ?? "";
+const doneOf = (r: Record<string, unknown>): boolean => r.done === true || (typeof r.done === "string" && !!r.done.trim() && !/^(no|not|false|open|queued|pending)\b/i.test(r.done.trim())) || (typeof r.status === "string" && /^(done|shipped|live|fixed)$/i.test(r.status.trim()));
+
+/** The answers of a note-answers.json body, numbered, oldest first; rows that are not answers are left out. One answered
+ *  without a number gets the next free ones, in the order they were given. */
+export function answersOf(raw: unknown): NoteAnswer[] {
+  const rows = answerRows(raw), out: NoteAnswer[] = [];
+  let next = rows.reduce((m, x) => Math.max(m, x.n ?? 0), 0);
+  const when = (x: { r: Record<string, unknown>; at: string }) => String(x.r.answeredAt ?? (typeof x.r.at === "string" && x.r.at !== x.at ? x.r.at : x.at));
+  const loose = rows.filter((x) => x.n === null && saidOf(x.r)).sort((a, b) => when(a).localeCompare(when(b)) || a.at.localeCompare(b.at));
+  for (const x of loose) x.n = ++next;
+  for (const { r, at, n } of rows) {
+    if (n === null) continue;
+    const words = ledWords(saidOf(r));
     const picture = answerPicture(r.picture);
     out.push({
-      n, at: r.at, kind: String(r.kind ?? "note"), words, done: r.done === true,
+      n, at, kind: String(r.kind ?? "note"), words, done: doneOf(r),
       chats: Array.isArray(r.chats) ? r.chats.filter((c): c is string => typeof c === "string").slice(0, 8) : [],
       ...(typeof r.target === "string" && !r.target.startsWith("local_") ? { target: r.target } : {}),
       ...(typeof r.option === "string" && r.option ? { option: r.option } : {}),
@@ -145,13 +178,21 @@ export function answersOf(raw: unknown): NoteAnswer[] {
   return out.sort((a, b) => a.n - b.n);
 }
 
+/** The one answer to show for a note answered more than once: a finished one before an open one, then the newest. The Builder
+ *  shows the first it finds, so an early "queued" hid the "done" that came after it. Verdict rows stay as they are. */
+export function bestAnswers(list: readonly NoteAnswer[]): NoteAnswer[] {
+  const best = new Map<string, NoteAnswer>();
+  for (const a of list) { if (a.kind === "verdict") continue; const was = best.get(a.at); if (!was || Number(a.done) > Number(was.done) || (a.done === was.done && a.n > was.n && !!a.words)) best.set(a.at, a); }
+  return list.filter((a) => a.kind === "verdict" || best.get(a.at) === a);
+}
+
 let answers: { file: string; mtime: number; list: NoteAnswer[] } | null = null;
 /** Every answer under `pleo`; a missing or half-written file leaves the last good read. */
 export function readAnswers(pleo: string): NoteAnswer[] {
   const file = join(pleo, "handovers", "note-answers.json");
   try {
     const mtime = statSync(file).mtimeMs;
-    if (!answers || answers.file !== file || answers.mtime !== mtime) answers = { file, mtime, list: answersOf(JSON.parse(readFileSync(file, "utf8").replace(/^﻿/, ""))) };
+    if (!answers || answers.file !== file || answers.mtime !== mtime) answers = { file, mtime, list: bestAnswers(answersOf(JSON.parse(readFileSync(file, "utf8").replace(/^﻿/, "")))) };
   } catch { /* none yet, or half written */ }
   return answers?.file === file ? answers.list : [];
 }
@@ -174,14 +215,15 @@ export function readNotes(pleo: string, now = Date.now()): NoteRead[] {
   let names: string[] = [];
   try { names = readdirSync(open); } catch { /* no briefs: nothing taken yet */ }
   for (const n of names) {
-    if (!n.endsWith("-brief.md")) continue;
+    const code = briefCode(n);
+    if (!code) continue;
     const at = join(open, n);
     try {
       const mtime = statSync(at).mtimeMs;
       if (now - mtime > NOTES_KEEP_MS) continue;
       let kept = briefTimes.get(at);
       if (!kept || kept.mtime !== mtime) { kept = { mtime, times: new Set(readFileSync(at, "utf8").match(AT) ?? []) }; briefTimes.set(at, kept); }
-      if (kept.times.size) briefs.set(n.slice(0, -"-brief.md".length).toUpperCase(), kept.times);
+      if (kept.times.size) briefs.set(code, kept.times);
     } catch { /* taken away meanwhile */ }
   }
   return withLed(notesOf(presses.rows, briefs, now), pleo);

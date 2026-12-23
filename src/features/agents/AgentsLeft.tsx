@@ -48,6 +48,7 @@ import { useSeatPick } from "./limits/SeatSwitch";
 import { veilFeed } from "./lanes";
 import { badgeOf } from "./privacy";
 import { PartLookPanel } from "./panel/PartLookPanel";
+import { COMPACT_CSS } from "./panel/compact";
 import { OFF_WORDS, askWords, blockedWords, pressAllow, reachCase, rowsFromWords, rowsStale, useAllow } from "./panel/connect";
 import { NOT_PAIRED_WORDS, QuoteButton, QuoteComposer, canSend, hearPairing, needsPair, sendWords, startPairing, stopPairing, useConnect } from "./panel";
 
@@ -109,7 +110,7 @@ export function AgentsKey() {
   const helper = { state: helperState, paired: helperPaired, lastHeard };
   const feed = useLive((s) => s.lanes.feed);
   const now = useNow(30_000);
-  React.useEffect(() => { startLive(); warmManager(); }, []);
+  React.useEffect(() => { warmManager(); return startLive(); }, []);
   const first = cols[0] ?? null;
   const rest = cols.slice(1);
   const shownId = open ? (left && cols.some((c) => c.id === left) ? left : first?.id ?? "") : null;
@@ -147,16 +148,17 @@ export function AgentsKey() {
           </span>
         </button>
       </Tooltip>
-      {/* Picture 4: the other coordinators' tabs come out from under the key's right edge, each peeking 16 px in its
-          colour; a hover slides one further out, and the one whose panel shows stands out and glows. */}
+      {/* Picture 4: the other coordinators' tabs stand in a row at the key's right edge, each 20 px in its colour; the one
+          whose panel shows glows. 🧹 C117: each has its own pixels (they lay 12 px under the key, so a press on the edge of
+          NEON's opened Agents). */}
       {rest.map((c, i) => {
         const on = open && shownId === c.id;
         return (
           <Tooltip key={c.id} content={`${coordLabel(c)}${feed && paneCount(feed, c) ? ` · ${paneCount(feed, c)} waiting on you` : ""}. ${on ? "Press to give the site panel back." : "Press to open its panel on the left."}`}>
             <button type="button" data-agents-tab-coord={c.id} data-colour={c.colours.outer} aria-pressed={on} aria-label={`${coordLabel(c)}: its panel on the left`}
               onClick={() => { play("select"); pressCoordinator(c.id); }}
-              className="tactile relative flex h-6 shrink-0 items-center justify-end rounded-r-md pr-1 text-[9px] font-black transition-transform duration-200 ease-out hover:translate-x-1 focus-visible:translate-x-1"
-              style={{ width: 28, marginLeft: -12, zIndex: 9 - i, transform: on ? "translateX(5px)" : undefined, background: `linear-gradient(90deg, ${c.colours.fill}, ${c.colours.outer} 55%)`, border: `1px solid ${c.colours.inner}`, borderLeft: "none", color: "#04121c", boxShadow: on ? `0 0 0 1.5px ${ring}, 0 0 12px ${c.colours.outer}` : `0 0 0 1px ${ring}99` }}>
+              className="tactile relative flex h-6 shrink-0 items-center justify-center rounded-md text-[9px] font-black transition-[filter] duration-200 ease-out hover:brightness-125 focus-visible:brightness-125"
+              style={{ width: 20, marginLeft: i ? 4 : 6, background: `linear-gradient(90deg, ${c.colours.fill}, ${c.colours.outer} 55%)`, border: `1px solid ${c.colours.inner}`, color: "#04121c", boxShadow: on ? `0 0 0 1.5px ${ring}, 0 0 12px ${c.colours.outer}` : `0 0 0 1px ${ring}99` }}>
               <span aria-hidden className="leading-none">{c.n % 100}</span>
               {/* A question waits in that coordinator's column: a red dot on its tab, as the key carries its red count. */}
               {c.questions.length ? <span data-agents-tab-waiting={c.questions.length} aria-hidden className="absolute -top-1 right-0.5 size-2 rounded-full" style={{ background: "#ff4d4d", boxShadow: "0 0 4px #ff4d4d" }} /> : null}
@@ -184,21 +186,24 @@ export const clampLeft = (w: number) => Math.round(Math.min(leftMax(), Math.max(
 
 function useLeftWidth(): [number, (w: number) => void] {
   const [w, setW] = React.useState(LEFT_DEFAULT);
+  /* The width he asked for. A small window narrows what is drawn, never this, so widening the window brings it back. */
+  const wanted = React.useRef(LEFT_DEFAULT);
   React.useEffect(() => {
     try {
       let kept = Number(localStorage.getItem(LEFT_KEY));
       if (!(Number.isFinite(kept) && kept > 0)) {
         const before = Number(localStorage.getItem(LEFT_KEY_BEFORE));
-        if (Number.isFinite(before) && before > 0) { kept = clampLeft(before * PANEL_SHARE); localStorage.setItem(LEFT_KEY, String(kept)); }
+        if (Number.isFinite(before) && before > 0) { kept = Math.max(LEFT_MIN, Math.round(before * PANEL_SHARE)); localStorage.setItem(LEFT_KEY, String(kept)); }
       }
-      if (Number.isFinite(kept) && kept > 0) setW(clampLeft(kept));
+      if (Number.isFinite(kept) && kept > 0) { wanted.current = kept; setW(clampLeft(kept)); }
     } catch { /* the default stands */ }
-    const fit = () => setW((was) => clampLeft(was));
+    const fit = () => setW(clampLeft(wanted.current));
     window.addEventListener("resize", fit);
     return () => window.removeEventListener("resize", fit);
   }, []);
   const set = React.useCallback((next: number) => {
     const v = clampLeft(next);
+    wanted.current = v;
     setW(v);
     try { localStorage.setItem(LEFT_KEY, String(v)); } catch { /* kept for this visit only */ }
   }, []);
@@ -242,6 +247,7 @@ function StartHelper() {
   const bar = useHeadSlot("before");
   const pill = React.useRef<HTMLDivElement>(null);
   const spot = more && bar && pill.current ? pill.current.getBoundingClientRect() : null;
+  const dropW = spot ? Math.min(340, window.innerWidth - 16) : 0;
   /* The one main button fits the case: Chrome's Allow when Chrome has not allowed; Install for a browser that has
      never heard a Helper (nothing to start yet); Start the helper otherwise. The other one waits under "more". */
   const allow = ask && after !== "open-in-chrome";
@@ -270,7 +276,7 @@ function StartHelper() {
           className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md" style={{ border: "1px solid rgba(255,255,255,.3)" }}><ChevronDown className={cn("size-3.5 transition-transform", more ? "rotate-180" : "")} /></button>
       </span>
       {/* Behind the one "more" press; kept in the page so a link to a step still finds it. */}
-      <div data-agents-setup-rest="" hidden={!more} className="flex-col gap-1.5 pb-1 pt-1.5" style={{ display: more ? "flex" : "none", ...(spot ? { position: "fixed", zIndex: 90, left: Math.max(8, Math.min(spot.left, window.innerWidth - 348)), top: spot.bottom + 6, width: 340, maxHeight: "70vh", overflowY: "auto", whiteSpace: "normal", padding: 10, borderRadius: 10, background: "#16060b", border: "1px solid rgba(255,120,120,.45)" } : {}) }}>
+      <div data-agents-setup-rest="" hidden={!more} className="flex-col gap-1.5 pb-1 pt-1.5" style={{ display: more ? "flex" : "none", ...(spot ? { position: "fixed", zIndex: 90, left: Math.max(8, Math.min(spot.left, window.innerWidth - dropW - 8)), top: spot.bottom + 6, width: dropW, maxHeight: "70vh", overflowY: "auto", whiteSpace: "normal", padding: 10, borderRadius: 10, background: "#16060b", border: "1px solid rgba(255,120,120,.45)" } : {}) }}>
         <span className="flex flex-wrap items-center gap-2">
           {mainIs === "start" ? null : start(false)}
           {/* 🧰 HELPERKIT: the installer, wherever the Builder says the Helper is not connected. */}
@@ -325,6 +331,10 @@ const SLIM_CSS = `
 [data-agents-left][data-agents-stale="1"] [data-manager-orbs],
 [data-agents-left][data-agents-stale="1"] [data-manager-column-body]{opacity:.45;filter:saturate(.4);transition:opacity .2s,filter .2s}
 ${CALM_CSS}
+/* A phone-width window has no room for the board beside the panel: the panel takes all of it. */
+@media (max-width:480px){[data-agents-left]{width:100%!important}[data-agents-left]>[data-side-edge]{display:none}}
+/* A Stop key keeps its size in a tight row; the words beside it give way. */
+[data-agents-left] :is([data-pane-stop],[data-queue-stop],[data-running-stop],[data-running-stop-all],[data-pc-act="stop"],[data-pc-stop-idle]){flex-shrink:0}
 `;
 
 
@@ -418,7 +428,7 @@ export function AgentsLeftPanel({ settings, settingsOpen = false, onSettings }: 
   const lineKey = useSettingsDoor((s) => s.keys > 0);
   return (
     <aside ref={panel} data-agents-left="" data-agents-orbit={orbit ? "open" : "shut"} data-agents-stale={stale ? "1" : "0"} data-coord={col?.id ?? ""} data-colour={col?.colours.outer ?? ""} aria-label={`Agents · ${col ? coordLabel(col) : "coordinator"}`}
-      className="relative flex min-h-0 shrink-0 flex-col" style={{ width, background: "transparent" }}>
+      className="relative flex min-h-0 shrink-0 flex-col" style={{ width, background: "transparent", containerType: "inline-size", containerName: "cpanel" }}>
       <style data-agents-slim="">{SLIM_CSS}</style>
       <PartLookPanel />
       {/* 🪐 SKY (J, 18 Nov, edit 1): no section of its own: the board's nebula (mounted once under this panel and the
@@ -502,12 +512,14 @@ export function AgentsHost() {
   const manager = useAgents((s) => s.manager);
   const [here, setHere] = React.useState(false);
   /* Builds' agents entry opens the Builder with `?start=agents` (`builds/start.ts`): the panel opens with it. */
-  React.useEffect(() => { setHere(true); startLive(); if (startAsked("agents")) openDock(); }, []);
+  React.useEffect(() => { setHere(true); const leave = startLive(); if (startAsked("agents")) openDock(); return leave; }, []);
   if (!here) return null;
   return (
     <>
       {open && manager ? createPortal(<AgentsManager />, document.body) : null}
       <LayoutStyles/>
+      {/* 📏 C120: the small sizes of the docked panel and its floating twin, once for both. */}
+      <style data-cpanel-compact="">{COMPACT_CSS}</style>
       <AskChooser />
     </>
   );

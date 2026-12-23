@@ -155,10 +155,10 @@ export function ${name}() {
         loaded = (await new GLTFLoader().loadAsync(GLB)).scene;
       } catch {
         if (!stop) setFailed("shown as a still: the solid would not load");
-        renderer.dispose();
+        renderer.domElement.remove(); renderer.dispose(); renderer.forceContextLoss();
         return;
       }
-      if (stop || !loaded) { renderer.dispose(); return; }
+      if (stop || !loaded) { renderer.domElement.remove(); renderer.dispose(); renderer.forceContextLoss(); return; }
       const bounds = new THREE.Box3().setFromObject(loaded);
       const size = bounds.getSize(new THREE.Vector3());
       const middle = bounds.getCenter(new THREE.Vector3());
@@ -204,7 +204,9 @@ export function ${name}() {
         cancelAnimationFrame(frame);
         watch?.disconnect();
         renderer.domElement.remove();
+        /* dispose() frees what was drawn, not the 3D picture itself: a browser keeps about 16, so give this one back. */
         renderer.dispose();
+        renderer.forceContextLoss();
       };
     })();
     return () => { stop = true; cancelAnimationFrame(frame); cleanup(); };

@@ -10,7 +10,9 @@
  */
 
 /* ------------------------------------------------------------ messages as the Helper sends them */
-export type ChatRef = { kind: string; id: string; label: string };
+export type ChatRef = { kind: string; id: string; label: string; text?: string; quote?: string };
+/** A link to what J asked for: his words, an id, or both. */
+export type OriginLink = string | { kind?: string; id?: string; label?: string; text?: string; quote?: string };
 export type CodeEntry = { file: string; added?: number; removed?: number; diff?: string };
 export type DocEntry = { file: string; folder: string; text?: string; title?: string };
 export type ChatTarget = { panel: string; selector?: string; label?: string };
@@ -23,8 +25,225 @@ export type ChatMessage = {
   model?: string; effort?: string; task?: string; tokens?: number; summary?: string; thumb?: string; images?: string[];
   target?: ChatTarget; code?: CodeEntry[]; doc?: DocEntry | DocEntry[];
   stats?: ChatStats; refs?: ChatRef[]; reactions?: { by: string; emoji: string }[];
+  /** The coordinator's whole report, in markdown (see `fullReportOf`). */
+  fullReport?: string;
+  /** What J asked for that this answers (see `originsOf`). */
+  originRequest?: OriginLink; ideaRef?: OriginLink;
 };
+/** 🧯 C117: the feed is a file many agents append to by hand, so a field is not always the shape above. 118 of its 250
+ * messages carried `code` as a wave's name ("WAVE21_GUNS") instead of a list of files, and 101 say `from` and no `fromId`:
+ * one of those took the whole Start page down ("reduce is not a function"). Every reader goes through here, so what is
+ * drawn always has the shape the types say; a `code` that is a name becomes the message's task. */
+const listOf = <T,>(v: unknown, ok: (x: T) => boolean): T[] | undefined => (Array.isArray(v) ? (v as T[]).filter((x) => !!x && ok(x)) : undefined);
+const wordsOf = (v: unknown) => (typeof v === "string" ? v : typeof v === "number" ? String(v) : undefined);
+const countOf = (v: unknown) => { const n = typeof v === "string" && v.trim() ? Number(v) : v; return typeof n === "number" && Number.isFinite(n) && n >= 0 ? n : undefined; };
+/** The longest full report a message carries: the Helper's own limit (helper/server/groupchat.ts). */
+export const REPORT_MAX = 24_000;
+export function normalizeMessages<T = ChatMessage>(raw: unknown): T[] {
+  if (!Array.isArray(raw)) return [];
+  const out: T[] = [];
+  for (const m of raw as Record<string, unknown>[]) {
+    const id = wordsOf(m?.id);
+    if (!m || typeof m !== "object" || !id) continue;
+    const doc = typeof m.doc === "string" ? splitPath(m.doc) : m.doc && typeof m.doc === "object" ? m.doc : undefined;
+    out.push({
+      ...m, id, at: wordsOf(m.at) ?? "", text: wordsOf(m.text) ?? "",
+      fromId: wordsOf(m.fromId) || wordsOf(m.from) || "", to: wordsOf(m.to) || "all",
+      replyTo: wordsOf(m.replyTo) ?? null,
+      model: wordsOf(m.model), effort: wordsOf(m.effort), tokens: countOf(m.tokens),
+      fullReport: typeof m.fullReport === "string" ? m.fullReport.slice(0, REPORT_MAX) : undefined,
+      summary: wordsOf(m.summary), thumb: wordsOf(m.thumb),
+      task: wordsOf(m.task)?.trim() || (typeof m.code === "string" ? m.code.trim() : undefined),
+      code: codeListOf(m.code), doc,
+      stats: m.stats && typeof m.stats === "object" && !Array.isArray(m.stats) ? m.stats : undefined,
+      refs: listOf<ChatRef>(m.refs, (r) => typeof r.id === "string" && typeof r.kind === "string") ?? [],
+      reactions: listOf<{ by: string; emoji: string }>(m.reactions, (r) => typeof r.emoji === "string") ?? [],
+      images: listOf<string>(m.images, (x) => typeof x === "string"),
+    } as T);
+  }
+  return out;
+}
+/** The files a message carries; anything but a list of them is none. */
+export const codeListOf = (code: unknown): CodeEntry[] | undefined => listOf<CodeEntry>(code, (c) => typeof c.file === "string");
+/** The people in the feed, each with an id. */
+export const normalizeProfiles = <T extends { id: string } = ChatProfile>(raw: unknown): T[] => listOf<T>(raw, (c) => typeof c.id === "string" && !!c.id) ?? [];
+
 export type ChatProfile = { id: string; name?: string; model?: string; code?: string; icon?: string; colour?: string };
+
+/* ------------------------------------------------------------ plain-English card lines */
+/* J, 23 Dec 2026: "make the group chat messages make more sense". Workers post their job's name, model and effort again in
+ * front of what they did, then markdown, paths and commit numbers, cut off wherever the relay stopped. A card says what
+ * happened in a sentence or two; the whole text stays behind "Expand full report" (fullReportOf). */
+const MODEL_NAMES = "(?:Opus|Fable|Sonnet|Haiku|Helium|Neon|Astra|Claude|Codex|Gemini|GPT)", EFFORTS = "(?:low|med|medium|high|x-?high|max)";
+/** "BO2 Galil Sights (Opus 5.6 low, 300s): ": never reaches past the end of a sentence. */
+const ECHO = new RegExp(`^(?:(?!(?<!\\b(?:Dr|Mr|Mrs|St|vs|No))\\.\\s)[^\\n]){0,160}?\\([^()\\n]*\\b${MODEL_NAMES}\\b[^()\\n]*\\b${EFFORTS}\\b[^()\\n]*\\)\\s*:\\s*`, "i");
+/** "Opus 5.6 Low · Triage Fix: ", the newer relay's way of saying the same. */
+const ECHO_DOT = new RegExp(`^${MODEL_NAMES}\\b[\\s\\d.]*${EFFORTS}\\s*[·—][^\\n:]{1,140}:\\s+`, "i");
+const MODEL_LEAD = new RegExp(`^${MODEL_NAMES}\\b[\\s\\d.]*(?:${EFFORTS}\\b)?[\\s·:—–-]*`, "i");
+/** A short "(Opus Low, $0.73)": the card's own badges already say it. */
+const MODEL_ASIDE = new RegExp(`\\s*\\((?=[^()]{0,48}\\))[^()]*\\b${MODEL_NAMES}\\b[^()]*\\b${EFFORTS}\\b[^()]*\\)`, "gi");
+const LABEL = /^[\s*]*(?:verdict|summary|result|status|tl;?dr)\s*:[\s*]*/i;
+const TRUST_WARNING = /Ignoring \d+ permissions\.allow entr[^]*?(?:hasTrustDialogAccepted: true\.?|$)/gi;
+const COMMIT = String.raw`(?=[a-f]*\d)(?=\d*[a-f])[0-9a-f]{7,40}`;
+const HASHES = new RegExp(String.raw`(?:\s+(?:@|commit|at|as|to|on|in|from))*\s*\x60?\b(?:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|${COMMIT}(?:\.\.${COMMIT})?)\b\x60?`, "g");
+const PATHS = /https?:\/\/\S+|(["'\x60])[A-Za-z]:[\\/][^"'\x60\n]*\1|(?<![\w/])(?:[A-Za-z]:[\\/](?:[^\s,;"'\x60)]|(?<=[\\/]New) (?=folder\b))*|\/(?:Users|home|tmp)\/[^\s,;"'\x60)]*|(?:src|helper|tests|handovers|agents|docs|public|scripts|work-[\w-]+)[\\/][^\s,;"'\x60)]*|[\w.-]+(?:[\\/][\w.-]+)*[\\/][\w.-]+\.(?:tsx?|jsx|mjs|cjs|css|py|java|json|html|md|txt|log|glb|png|jar))/g;
+const baseName = (p: string) => {
+  if (/^https?:/.test(p)) return p;
+  const end = /[.:!?]*$/.exec(p)![0], bare = p.slice(0, p.length - end.length).replace(/["'\x60]/g, "").replace(/[\\/]+$/, "");
+  return bare.slice(Math.max(bare.lastIndexOf("/"), bare.lastIndexOf("\\")) + 1) + end;
+};
+/** Cuts at a word, never inside one, and never leaves a ":" or a comma hanging. */
+export function clipWords(text: string, max: number): string {
+  const s = text.replace(/\s+/g, " ").trim();
+  if (s.length <= max) return s;
+  return s.slice(0, max).replace(/\s+\S*$/, "").replace(/[\s.:,;·(–—-]+$/, "") + "…";
+}
+/** "@J & C122 Lynx / C123 Mist — Neon Pulse (C126) …" keeps J and drops the roll call of everyone else it went to. */
+export function dropRollCall(text: string): string {
+  return text.replace(/^\s*(?:[^\n.:@]{0,80}(?:->|→)\s*)?(@J)\s*(?:&|,|\+|and)\s*([^\n:—]{1,200}?)(?:\s*—\s*|:\s+)/i,
+    (all, _j: string, others: string) => (/\bC\d{2,3}\b|coord/i.test(others) ? "@J " : all));
+}
+const SYNC_LEAD = /^((?:@J\s+)?)(?:Neon\s+)?\w+\s*\(C\d{2,3}[^)\n]*\)\s*(?:final\s+)?(?:turn-(?:start|end)\s+)?sync\s*(?:\([^)\n]*\))?\s*[:.]\s+/i;
+
+/** The words of a message without its markup, one line per paragraph or bullet; headings only when nothing else is there. */
+function plainLines(text: string): string[] {
+  const lines = text.replace(/\r\n?/g, "\n").replace(/^(\x60{3,}|~{3,})[^]*?(?:^\1|(?![^]))/gm, "")
+    /* The relay flattens a report to one line: put its headings, bold section names, bullets and tables back on their own. */
+    .replace(/\s(#{2,6}\s)/g, "\n$1").replace(/\s\*\*([^*\n]{2,60})\*\*\s+(?=[-|]\s|\d+\.\s)/g, "\n## $1\n")
+    .replace(/\s((?:-|\d{1,2}\.)\s+\*\*)/g, "\n$1").replace(/\s\|\s[^\n]*\|[^\n]*/g, "")
+    .split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("|") && !/^[-*_=\s]{3,}$/.test(l));
+  const isHeading = (l: string) => /^#{1,6}\s/.test(l) && !LABEL.test(l.replace(/^#+\s*/, ""));
+  const prose = lines.filter((l) => !isHeading(l));
+  return (prose.length ? prose : lines).map((l) => l.replace(/^(?:#{1,6}|>|[-*+•]|\d{1,2}[.)])\s+/, "").replace(/^\[[ x]\]\s*/i, "").replace(LABEL, ""))
+    .map((l) => l.replace(/!?\[([^\]\n]*)\]\([^)\n]*\)/g, "$1").replace(PATHS, baseName).replace(/(\.[a-z]{2,4}):\d+(?::\d+)?\b/g, "$1")
+      .replace(HASHES, "").replace(MODEL_ASIDE, "").replace(/\s*\(~?\d+(?:\.\d+)?% ctx[^()]*\)/gi, "")
+      /* A lane code reads as words: C126_W1_NM_REPAIR is "C126 nm repair". One in code marks is a setting's name and stays. */
+      .replace(/(?<![\w\x60])[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+(?![\w\x60])/g, (c) => c.split("_").filter((w) => !/^W\d+[A-Z]?$/.test(w)).map((w) => (/^C\d+$/.test(w) ? w : w.toLowerCase())).join(" "))
+      .replace(/\x60|\*+|(?<!\w)__|__(?!\w)/g, "").replace(/\(\s*[+&,.;\s]*\)/g, "").replace(/\(\s*(?:[,;+]\s*)?/g, "(").replace(/\s+([,;:!?)]|\.(?=\s|$))/g, "$1").replace(/\s+/g, " ").trim())
+    .filter((l) => /[\p{L}\p{N}]/u.test(l));
+}
+const sentencesOf = (line: string) => line.split(/(?<=[.!?])\s+(?=[\p{Lu}\p{N}@"'(])/u);
+
+/** What a card says: a sentence or two of plain words. Empty words, or a run that ended with none, say so. */
+export function plainSummary(text: string, max = 180): string {
+  let s = (text ?? "").replace(/^\s*\[(?:Thread [^\]\n]*|return|done|result|status)\]\s*/i, "").replace(/^[\s⚡]+/u, "");
+  s = dropRollCall(s).replace(SYNC_LEAD, "$1");
+  let topic = "";
+  for (let i = 0; i < 3; i++) {
+    const head = ECHO.exec(s) ?? ECHO_DOT.exec(s);
+    if (!head || hasJMention(head[0])) break;
+    topic = head[0].replace(/\s*(?:\([^()]*\))?\s*:\s*$/, "").replace(MODEL_LEAD, "").trim() || topic;
+    s = s.slice(head[0].length);
+  }
+  const warned = s.length;
+  s = s.replace(TRUST_WARNING, "").trim();
+  const about = topic ? clipWords(plainLines(topic).join(" "), 90) + ": " : "";
+  const exit = /^Exit (null|-?\d+)\.?$/i.exec(s);
+  if (exit) {
+    const ended = exit[1] === "0" ? "finished without a report." : exit[1]!.toLowerCase() === "null" ? "stopped before it sent a report." : `stopped with an error (exit ${exit[1]}).`;
+    return about ? about + ended : ended[0]!.toUpperCase() + ended.slice(1);
+  }
+  if (!s) return about ? about + (warned ? "sent only a setup warning, no report." : "no report yet.") : warned ? "Sent only a setup warning, no report." : "Status updated";
+
+  const all = plainLines(s.slice(0, 6000)).flatMap(sentencesOf);
+  if (!all.length) return about ? about.slice(0, -2) : "Status updated";
+  /* The relay cuts long text where it likes: an unfinished last sentence is a scrap, unless it is all there is. */
+  const cut = s.length >= 200 && !/[.!?…)"'”\x60*|]$/.test(s);
+  if (cut && all.length > 1) all.pop();
+  let out = all[0]!;
+  if (out.length > max) out = clipWords(out, max);
+  else if (cut && all.length === 1) out = clipWords(out + " ", max).replace(/\s+\S*$/, "") + "…";
+  else for (const next of all.slice(1)) {
+    const fits = out.length + 2 + next.length <= max;
+    /* "Finishing round done." alone says too little: the start of what follows goes with it. */
+    if (!fits && out.length >= 60) break;
+    out += (/[.!?…]$/.test(out) ? " " : ". ") + (fits ? next : clipWords(next, max - out.length - 2));
+    if (!fits) break;
+  }
+  /* What it asks of J is never what gets left out. */
+  if (!hasJMention(out)) { const ask = all.find(hasJMention); if (ask) out = out.replace(/[\s:,;–—-]+$/, "").replace(/([^.!?…])$/, "$1.") + " " + clipWords(ask, max); }
+  return out.replace(/[\s:,;→–—-]+$/, "").replace(/^((?:@J\s+)?)([a-z])(?=[a-z]*[\s,])/, (_, j: string, c: string) => j + c.toUpperCase());
+}
+
+/* ------------------------------------------------------------ @J */
+/** "@J" or "@j" on its own: not an address (me@j.com), a longer name (@jo, @j-bot) or a domain (@j.dev). */
+const AT_J = /(?<![\w@.+-])@j(?![\w-]|\.\w)/gi;
+export const hasJMention = (text: string | null | undefined): boolean => !!text && text.search(AT_J) >= 0;
+/** Whether a message is waiting on J: it says @J in its text or summary, or it was sent to J. His own never are. */
+export function mentionsJ(m: Pick<ChatMessage, "fromId" | "to" | "text" | "summary">): boolean {
+  if (/^(j|you)$/i.test(m.fromId)) return false;
+  return /^@?j$/i.test(m.to ?? "") || hasJMention(m.text) || hasJMention(m.summary);
+}
+/** The text in pieces, each @J on its own, so a card can draw it as a pill. */
+export function splitMentions(text: string): { text: string; mention: boolean }[] {
+  const out: { text: string; mention: boolean }[] = [];
+  let from = 0;
+  for (const m of text.matchAll(AT_J)) {
+    if (m.index > from) out.push({ text: text.slice(from, m.index), mention: false });
+    out.push({ text: "@J", mention: true });
+    from = m.index + m[0].length;
+  }
+  if (from < text.length) out.push({ text: text.slice(from), mention: false });
+  return out;
+}
+
+/* ------------------------------------------------------------ where the work came from */
+/** J's own request behind a message. quote is his words when they came with it; ref is what onOpenRef can open. */
+export type Origin = { kind: string; id: string; label: string; quote: string; ref: ChatRef | null };
+const ORIGIN_KIND = /^(idea|note|request|ask|markup)$/i;
+export const isOriginRef = (r: Pick<ChatRef, "kind">) => ORIGIN_KIND.test(r.kind);
+function originFrom(v: unknown, kind: string): Origin | null {
+  if (typeof v === "string" || typeof v === "number") {
+    const s = String(v).trim();
+    if (!s) return null;
+    /* One word is an id, more are J's words. */
+    return /\s/.test(s) ? { kind, id: "", label: clipWords(s, 48), quote: s, ref: null } : { kind, id: s, label: s, quote: "", ref: { kind, id: s, label: s } };
+  }
+  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+  const o = v as Record<string, unknown>;
+  const id = (wordsOf(o.id) ?? "").trim(), quote = (wordsOf(o.quote) || wordsOf(o.text) || "").trim(), said = (wordsOf(o.label) ?? "").trim();
+  if (!id && !quote && !said) return null;
+  const k = wordsOf(o.kind) || kind, label = clipWords(said && said !== id ? said : quote || said || id, 48);
+  return { kind: k, id, label, quote, ref: id ? { kind: k, id, label: said || label } : null };
+}
+/** Every request a message links back to: its own fields, its refs, else the note from J it answers. */
+export function originsOf(m: ChatMessage, messages?: ReadonlyMap<string, ChatMessage>): Origin[] {
+  const out: Origin[] = [];
+  const add = (o: Origin | null) => {
+    if (!o) return;
+    const same = out.find((x) => (o.id && x.id === o.id) || (o.quote && x.quote === o.quote));
+    if (!same) { out.push(o); return; }
+    if (!same.quote && o.quote) same.quote = o.quote;
+    if (same.label === same.id && o.label !== o.id) same.label = o.label;
+  };
+  add(originFrom(m.ideaRef, "idea"));
+  for (const r of m.refs ?? []) if (isOriginRef(r)) add(originFrom(r, r.kind));
+  const asked = originFrom(m.originRequest, "request");
+  /* Words in one field and the link in another are one request. */
+  if (asked && !asked.id && out.length === 1 && !out[0]!.quote) {
+    out[0]!.quote = asked.quote;
+    if (out[0]!.label === out[0]!.id) out[0]!.label = asked.label;
+  } else add(asked);
+  if (!out.length && messages && m.fromId !== "j") {
+    let up = m.replyTo ? messages.get(m.replyTo) : undefined;
+    for (let hops = 0; up && hops < 64; hops++) {
+      if (up.fromId === "j") {
+        const said = up.text.replace(/^\s*\[Thread [^\]\n]*\]\s*/, "").trim();
+        if (said) add({ kind: "message", id: up.id, label: clipWords(said, 48), quote: said, ref: null });
+        break;
+      }
+      up = up.replyTo ? messages.get(up.replyTo) : undefined;
+    }
+  }
+  return out;
+}
+/** The note a link names, out of the Helper's ledger (/lanes/ideas): by the time it was sent or by its number, nothing looser.
+ * The ledger's lane is only who was handed the batch, so it says nothing about which note asked for the work. */
+export function ideaWordsFor(id: string, ideas: unknown): string {
+  const key = id.trim().replace(/^(?:idea|note)?[-:#\s]*(?=\d)/i, "");
+  const hit = listOf<{ at?: unknown; n?: unknown; words?: unknown }>(ideas, () => true)?.find((i) => i.at === key || (i.n != null && String(i.n) === key));
+  return typeof hit?.words === "string" ? hit.words : "";
+}
 
 /* ------------------------------------------------------------ which model sent it */
 export const MODEL_KEYS = ["neon", "opus", "astra", "helium", "fable", "dot", "j", "other"] as const;
@@ -171,7 +390,7 @@ export function promptDetail(m: ChatMessage, byId: Map<string, ChatProfile> = ne
   const direction = directionOf(m);
   const fromLabel = nameOf(m.fromId, byId), toLabel = nameOf(m.to ?? "all", byId);
   const st = m.stats ?? {};
-  const code = m.code ?? [];
+  const code = codeListOf(m.code) ?? [];
   const added = st.added ?? code.reduce((n, c) => n + (c.added ?? 0), 0);
   const removed = st.removed ?? code.reduce((n, c) => n + (c.removed ?? 0), 0);
   const files = st.files ?? code.length;
@@ -227,7 +446,7 @@ export function previewExplain(m: ChatMessage, byId: Map<string, ChatProfile> = 
   const d = promptDetail(m, byId), t = previewTargetOf(m);
   return {
     title: d.task || t.label, where: t.icon + " " + t.label, who: d.fromLabel,
-    what: d.summary || firstSentence(m.text), counts: detailLine(d),
+    what: plainSummary(m.summary || m.text), counts: detailLine(d),
     files: codeEntriesOf(m).map((c) => c.file).slice(0, 6),
   };
 }
@@ -262,7 +481,7 @@ function pathsIn(text: string) {
 }
 export function codeEntriesOf(m: ChatMessage): CodeEntry[] {
   const seen = new Map<string, CodeEntry>();
-  for (const c of m.code ?? []) if (c?.file) seen.set(c.file, c);
+  for (const c of codeListOf(m.code) ?? []) seen.set(c.file, c);
   for (const r of m.refs ?? []) if (/^(file|code|diff)$/i.test(r.kind) && !seen.has(r.id)) seen.set(r.id, { file: r.id });
   for (const p of pathsIn(m.text)) if (CODE_EXT.test(p) && !DOC_EXT.test(p) && !seen.has(p)) seen.set(p, { file: p });
   return [...seen.values()];
@@ -322,6 +541,22 @@ export function buildThreads<T extends Pick<ChatMessage, "id" | "replyTo" | "fro
 export function threadReplyBody(root: Pick<ChatMessage, "id" | "fromId">, parentId: string, text: string, as = "j") {
   const to = root.fromId === as ? "all" : root.fromId;
   return { fromId: "j", to, replyTo: parentId, text: (as !== "j" ? `[Thread ${root.id}] @${as} ` : `[Thread ${root.id}] `) + text.trim() };
+}
+
+/* ------------------------------------------------------------ full reports */
+/** What "Expand full report" opens: the report the message carries, else an agent's own text when the bubble's one line
+ * leaves some of it out (three lines or more, or longer than a card's line holds). Empty when there is nothing more to read. */
+export function fullReportOf(m: Pick<ChatMessage, "fromId" | "text" | "fullReport">): string {
+  const report = m.fullReport?.trim();
+  if (report) return report;
+  if (m.fromId === "j") return "";
+  const text = (m.text ?? "").trim();
+  return text.length > 180 || (text.length > 160 && text.split("\n").filter((l) => l.trim()).length >= 3) ? text : "";
+}
+/** The report's own line: "Opus 5.6 · High effort · C123_REPORTS · 42k tok". */
+export function reportMeta(m: ChatMessage, profile?: ChatProfile | null): string {
+  const effort = effortOf(m), tokens = tokensOf(m);
+  return [m.model || profile?.model, effort ? EFFORT_INFO[effort].words : "", taskOf(m), tokens ? fmtTokens(tokens) + " tok" : ""].filter(Boolean).join(" · ");
 }
 
 /* ------------------------------------------------------------ filter pills */

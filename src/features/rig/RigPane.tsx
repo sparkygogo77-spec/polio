@@ -6,11 +6,12 @@
  */
 import * as React from "react";
 import { settings, subscribe, type Setting } from "@/features/tune/registry";
+import { rigHint } from "./rigHint";
 import { paneWidth } from "@/features/hub/simRules";
 
 const INK = "#f6f1ff", DIM = "rgba(246,241,255,.62)", EDGE = "rgba(255,255,255,.14)", BG = "rgba(10,6,20,.9)";
 
-export function RigPane({ name }: { name: string }) {
+export function RigPane({ name, gun = false }: { name: string; gun?: boolean }) {
   const [, setTick] = React.useState(0);
   const tick = React.useCallback(() => setTick((n) => n + 1), []);
   React.useEffect(() => subscribe(tick), [tick]);
@@ -26,7 +27,7 @@ export function RigPane({ name }: { name: string }) {
       <button type="button" data-rig-pane-leave="" title="Leave Rig: the World, Place and creature settings come back here" className="tactile self-start rounded-md px-2"
         style={{ height: 24, color: INK, background: "rgba(127,212,255,.18)", border: "1px solid rgba(127,212,255,.5)", fontWeight: 600 }}
         onClick={(e) => e.currentTarget.closest("[data-float-model]")?.querySelector<HTMLElement>("[data-model-rig]")?.click()}>← Back to the world</button>
-      <span style={{ color: DIM }}>Hover a leg and turn the wheel: one notch, one section (down toward the foot, up toward the body).</span>
+      <span data-rig-pane-hint={gun ? "gun" : "body"} style={{ color: DIM }}>{rigHint(gun)}</span>
       {list.map((s) => {
         const v = s.get();
         return s.kind === "toggle" ? (

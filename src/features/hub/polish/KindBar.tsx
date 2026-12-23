@@ -1,24 +1,24 @@
 "use client";
 /**
- * 🏠 HUBPOLISH item 2: one icon per kind of thing in the project (lantern, ring, construct, forge, relic, creature),
+ * 🏠 HUBPOLISH item 2: one icon per kind of thing in the project (lantern, ring, construct, forge, relic, gun, creature, place, experiment),
  * a row of them above the model cards with their counts, and the same icon on each card. A press on either shows only
  * that kind; once a kind is chosen its colours come up (red lantern, green lantern …) to narrow it again. Simple icons
  * from the set we have; 🔣 ICONSETS draws the finals.
  */
 import * as React from "react";
-import { Anvil, Bug, CircleDot, Gem, Lamp, Shapes, Box, X } from "lucide-react";
+import { Anvil, Box, Bug, Building2, CircleDot, Crosshair, FlaskConical, Gem, Lamp, Shapes, X } from "lucide-react";
 import { create } from "zustand";
 import { COLOURS, KINDS, kindCounts, kindOf, type ThingKind } from "./kinds";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.16)";
 const SANS = "Inter, system-ui, sans-serif";
-export const KIND_ICON: Record<ThingKind, typeof Lamp> = { lantern: Lamp, ring: CircleDot, construct: Shapes, forge: Anvil, relic: Gem, creature: Bug, other: Box };
+export const KIND_ICON: Record<ThingKind, typeof Lamp> = { lantern: Lamp, ring: CircleDot, construct: Shapes, forge: Anvil, relic: Gem, gun: Crosshair, creature: Bug, place: Building2, pack: FlaskConical, other: Box };
 
 export const useKindPick = create<{ kind: ThingKind | null; colour: string | null }>(() => ({ kind: null, colour: null }));
 export const pickKind = (kind: ThingKind | null, colour: string | null = null) =>
   useKindPick.setState((s) => (s.kind === kind && s.colour === colour ? { kind: null, colour: null } : { kind, colour }));
 
-type Thing = { name: string; kind?: string; path?: string };
+type Thing = Parameters<typeof kindOf>[0];
 
 export function KindBar({ list, tint }: { list: readonly Thing[]; tint: string }) {
   const pick = useKindPick();

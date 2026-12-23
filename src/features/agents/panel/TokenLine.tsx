@@ -11,7 +11,7 @@ import { useTokenStore, useTokensLive } from "../graph/useTokens";
 import { toggleUsageOne } from "../../usage/UsageStrip";
 
 const KEY = "polio.tokenLook";
-const W = 64, H = 14;
+const W = 36, H = 14;
 
 export function readTokenLook(): Look {
   try { const v = localStorage.getItem(KEY); return isLook(v) ? v : "spark"; } catch { return "spark"; }
@@ -23,12 +23,12 @@ function useLook(): Look {
   return look;
 }
 
-export function TokenLine({ id, colour = "#c9b8ff", look: forced }: { id: string; colour?: string; look?: Look }) {
+export function TokenLine({ id, colour = "#c9b8ff", look: forced, showTotal = true }: { id: string; colour?: string; look?: Look; showTotal?: boolean }) {
   useTokensLive();
   const c = useTokenStore((s) => s.byId[id] ?? null);
-  const all = useTokenStore((s) => (s.read && s.read.ok ? s.read.chats.reduce((a, x) => a + x.total, 0) : 0));
   const picked = useLook();
   const look = forced ?? picked;
+  const all = useTokenStore((s) => (look === "ring" && s.read && s.read.ok ? s.read.chats.reduce((a, x) => a + x.total, 0) : 0));
   if (!c || !c.steps.length) return null;
   const last = c.steps.length - 1;
   const title = `${tok(c.total)} tokens in ${c.steps.length} steps over ${c.turns.length} turn${c.turns.length === 1 ? "" : "s"} · ${LOOK_WORDS[look]}\nLast step:\n${bumpWords(c, last)}\nPress: this chat's usage, right of the panel`;
@@ -37,7 +37,7 @@ export function TokenLine({ id, colour = "#c9b8ff", look: forced }: { id: string
       onClick={(e) => { e.stopPropagation(); toggleUsageOne(id); }}
       className="inline-flex shrink-0 items-center" style={{ gap: 4, height: 16, padding: 0, border: 0, background: "transparent", color: colour, cursor: "pointer", font: "inherit" }}>
       <Shape c={c} look={look} colour={colour} all={all} />
-      {look === "ring" || look === "pulse" || look === "turns" || look === "spark" || look === "strip" ? <span data-token-line-total="">{tok(c.total)}</span> : null}
+      {showTotal && <span data-token-line-total="">{tok(c.total)}</span>}
     </button>
   );
 }
@@ -68,5 +68,5 @@ function Shape({ c, look, colour, all }: { c: TokenChat; look: Look; colour: str
   }
   /* rate */
   const recent = spentWithin(c, Date.now());
-  return <span data-token-rate="" style={{ display: "inline-flex", gap: 4 }}><span>{tok(c.total)}</span><span style={{ opacity: 0.75 }}>{recent ? `+${tok(recent)}/10m` : "idle"}</span></span>;
+  return <span data-token-rate="" style={{ display: "inline-flex", gap: 4 }}><span style={{ opacity: 0.75 }}>{recent ? `+${tok(recent)}/10m` : "idle"}</span></span>;
 }

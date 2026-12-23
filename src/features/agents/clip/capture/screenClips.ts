@@ -26,7 +26,7 @@ const asBase64 = async (r: Response) => {
 };
 
 async function bringIn(c: ScreenClip) {
-  const r = await fetch(`${HELPER_ORIGIN}/clips/${encodeURIComponent(c.name)}.jpg`, { cache: "no-store" });
+  const r = await fetch(`${HELPER_ORIGIN}/clips/${encodeURIComponent(c.name)}.jpg`, { cache: "no-store", signal: AbortSignal.timeout(15_000) });
   if (!r.ok) return;
   const data = await asBase64(r);
   const pick: ClipPick = { id: pickIdOf(c.name), name: clipWords(c), w: c.w, h: c.h, pic: { mime: "image/jpeg", data }, state: "ready", ticked: true, missing: [] };
@@ -42,7 +42,7 @@ async function look() {
   timer = null;
   let next: number = SCREEN_CLIPS.awayMs;
   try {
-    const r = await fetch(`${HELPER_ORIGIN}/clips`, { cache: "no-store" });
+    const r = await fetch(`${HELPER_ORIGIN}/clips`, { cache: "no-store", signal: AbortSignal.timeout(10_000) });
     if (r.ok) {
       const j = (await r.json()) as { ok?: boolean; clips?: ScreenClip[] };
       if (j.ok && Array.isArray(j.clips)) {

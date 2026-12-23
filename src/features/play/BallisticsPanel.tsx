@@ -5,6 +5,7 @@ import { Button, Segmented, Slider } from "@/core/ui";
 import { ctxProps } from "@/core/context-menu/ctx";
 import { play } from "@/core/audio/engine";
 import { selection, useOneFocus } from "../models/float/oneFocus";
+import { drawnBoxes, gunSpot, modelBox } from "@/features/models/float/clear";
 import { cyclicRate, defaultsFor, deriveBallistics, useBallistics, type Ballistics, type FireMode } from "./ballistics";
 
 export type GunPanelData = { id: string; name: string; rate: number; damage: number; clip: number };
@@ -66,7 +67,9 @@ export function BallisticsPanel({ gun, label, children }: { children?: React.Rea
   }, [open,tab]);
   const panel = React.useRef<HTMLDivElement>(null);
   const drag = React.useRef<{ x: number; y: number; left: number; top: number } | null>(null);
-  const [pos, move] = React.useState({ left: 56, top: 48 });
+  /* `want`: where he put it. `pos`: there, or just clear of the Rounds bar while that lies on it. */
+  const [want, move] = React.useState({ left: 56, top: 48 });
+  const [pos, stand] = React.useState(want);
   React.useLayoutEffect(() => {
     const node = panel.current!, host = node.parentElement!;
     const resize = new ResizeObserver(() => move(p => ({
@@ -77,13 +80,27 @@ export function BallisticsPanel({ gun, label, children }: { children?: React.Rea
     resize.observe(node);
     return () => resize.disconnect();
   }, []);
+  React.useLayoutEffect(() => {
+    const fit = () => {
+      const node = panel.current, host = node?.parentElement, at = host?.getBoundingClientRect();
+      if (!node || !host || !at?.width || !at.height) return;
+      const kx = host.clientWidth / at.width, ky = host.clientHeight / at.height;
+      const bars = drawnBoxes(modelBox(host), "[data-sandrounds-bar],[data-sandrounds-unhide]").map(b =>
+        ({ left: (b.left - at.left) * kx, right: (b.right - at.left) * kx, top: (b.top - at.top) * ky, bottom: (b.bottom - at.top) * ky }));
+      const n = gunSpot(bars, { w: host.clientWidth, h: host.clientHeight }, node.offsetWidth, node.scrollHeight, want);
+      stand(o => o.left === n.left && o.top === n.top ? o : n);
+    };
+    fit();
+    const t = window.setInterval(fit, 300);
+    return () => window.clearInterval(t);
+  }, [want, open, tab]);
   const slider = (key: Exclude<keyof Ballistics, "mode">, title: string, max: number, min: number, step: number, unit: string) =>
     <div><div className="flex justify-between"><span className="text-fg-muted">{title}</span><b>{b[key]}{unit}</b></div>
       <Slider aria-label={title} value={[b[key]]} min={min} max={max} step={step} onValueChange={([value]) => patch({ [key]: value })} />
     </div>;
   return <div ref={panel} data-ballistics="" {...ctxProps("ballistics", id, name)}
     className="absolute z-10 max-w-full select-none overflow-auto overscroll-contain rounded-xl border border-border-strong bg-panel/95 text-plain text-fg shadow-lg backdrop-blur-md tabular-nums"
-    style={{ ...pos, width: open ? "23rem" : "auto", maxHeight: "calc(100% - 8px)" }}
+    style={{ ...pos, width: open ? "23rem" : "auto", maxHeight: "calc(100% - " + (pos.top > want.top ? pos.top + 8 : 8) + "px)" }}
     onWheel={e => e.stopPropagation()} onPointerDown={e => e.stopPropagation()}>
     <div className="sticky top-0 z-10 flex items-center gap-1 bg-panel p-1">
       <Button variant="ghost" size="xs" aria-label="Move ballistics panel" className="touch-none cursor-grab active:cursor-grabbing"
@@ -106,8 +123,8 @@ export function BallisticsPanel({ gun, label, children }: { children?: React.Rea
       {open && <Button size="iconXs" variant="ghost" aria-label="Reset this gun" title="Reset this gun" onClick={() => patch(defaultsFor(name))}><RotateCcw /></Button>}
     </div>
     {open && <div className="space-y-2 px-3 pb-3">
-      <div className="truncate text-fg-muted" title={label}>In hand ? {label}</div>
-      {rating && <div className="truncate text-accent" title={rating.name}>Rating ? {rating.name}</div>}
+      <div className="truncate text-fg-muted" title={label}>In hand: {label}</div>
+      {rating && <div className="truncate text-accent" title={rating.name}>Rating: {rating.name}</div>}
       <Segmented aria-label="Gun panel section" options={tabs} value={tab} onChange={setTab}
         className="w-full [&_button]:flex-1 [&_button]:justify-center [&_button[data-state=on]]:text-accent" />
       {tab === "Tuning & Finish" && children}

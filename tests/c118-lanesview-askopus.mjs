@@ -24,7 +24,7 @@ assert.equal(moon.phase, "returned");
 assert.equal(moon.tokens, 42);
 assert.equal(lineWords(moon).words, "Committed");
 assert.equal(phaseOf({ last: "Committed abcdef1" }, null, now), "returned");
-assert.equal(phaseOf({ last: "Running via Antigravity Neon" }, null, now), "active");
+assert.equal(phaseOf({ last: "Running via Antigravity Neon", lastAt: now }, null, now), "active");
 assert.equal(phaseOf({ state: "need", busy: true }, { status: "Open" }, now), "active");
 assert.equal(nextLane(rows, "moon", "active").id, "green");
 assert.equal(nextLane(rows, "green", "needs").id, "audit");

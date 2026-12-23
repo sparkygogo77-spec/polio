@@ -51,6 +51,7 @@ const session = { id: "neon", steps: [], live: { busy: true, doing: phase, doing
 const { TaskLine, Whole, Expanded, normalizeTasks } = compile(source("taskline/TaskLine") +
   "\nexport { Whole, Expanded, normalizeTasks };", {
   "./lineRules": rules, "../replies/coordLive": live, "../lanes": {}, "../manager": {}, "@/features/usage/UsageStrip": {},
+  "../coordpanel/peek/store": { loadOpen() {}, usePeekOpen: select => select({ work: {} }) },
   "../feed": { useLive: select => select({ lanes: {} }) },
   "../graph/useTokens": { useTokensLive() {}, useTokenStore: select => select({ byId: { neon: session } }) },
 });
@@ -65,7 +66,10 @@ const compact = status => render(TaskLine, { coord: { ...coord, status }, chats:
 const [a] = rules.lineAgents([{ ...coord, tasks: normalized, toolStatus: tool, busy: true, doing: phase }], [], [], now);
 const summary = compact(tool);
 const expanded = render(Expanded, { agents: [a] });
-for (const html of [summary, expanded, render(Whole, { a })]) {
+/* C117: the rolling line is one line, so its task list shows in the opened row (Whole) and the line says how many are done. */
+assert.doesNotMatch(summary, /<ul/);
+assert.match(summary, /data-task-line-done=""[^>]*>✓ 1\/2</);
+for (const html of [expanded, render(Whole, { a })]) {
   assert.match(html, /aria-label="Done".*Verify seat.*aria-label="Pending".*Launch lanes/s);
 }
 for (const html of [summary, expanded]) {

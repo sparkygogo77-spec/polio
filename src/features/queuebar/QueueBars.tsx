@@ -48,7 +48,7 @@ function useChats(): StageChat[] {
 
 export function QueueBars() {
   const [here, setHere] = React.useState(false);
-  React.useEffect(() => { loadPending(); startLive(); setHere(true); }, []);
+  React.useEffect(() => { loadPending(); setHere(true); return startLive(); }, []);
   /* The coordinator's file, read now and every few seconds (PendingMarks reads it too only while it has ghosts). */
   React.useEffect(() => {
     if (!here) return;

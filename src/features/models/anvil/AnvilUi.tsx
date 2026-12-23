@@ -21,6 +21,7 @@ import { bumpAnvil, openAnvil, useAnvil } from "./store";
 import { canInspectGun } from "@/features/hub/sandui/selection";
 import { gunTarget, stampRating } from "./gunRatings";
 import { actorsOf, focusActor, useOneFocus, targetName, takeKey } from "../float/oneFocus";
+import { barsRise } from "@/features/models/float/clear";
 import { useLive } from "@/features/agents/feed";
 import { roundOfTake, type DeskRound } from "@/features/models/roundmix";
 import { putVerdicts, sendVerdict, useVerdicts } from "@/features/verdict/verdictStore";
@@ -37,7 +38,7 @@ import { modelChips, NoteUpload } from "@/features/agents/cpages/ModelNote";
 import { noteRound } from "../deskstore";
 import { keepRates, ratesOf, useRates } from "@/features/rounds/rates";
 import { setPart as setPartScore } from "@/features/rounds/rateRules";
-import { attachmentName, listAttachments, CAMO_PART_ORDER, finishes, partsForCoverage, previewFinish, voxelBoxes, type CamoPart, type Finish } from "./gunParts";
+import { attachmentHighlight, attachmentName, listAttachments, CAMO_PART_ORDER, finishes, partsForCoverage, previewFinish, voxelBoxes, type CamoPart, type Finish } from "./gunParts";
 import { addStep, partAxes, sizeNow, workspaceAction } from "./blocks";
 import { meshesOf, PickLight } from "./shape";
 import { AttachmentRoundTuning } from "../held/GunTune";
@@ -86,8 +87,8 @@ export function AnvilUi({ stage, wrap, model, mark, marking, onMark, folder, rig
   React.useEffect(() => {
     if (!up) return;
     const fit = () => {
-      const el = wrap.current?.getBoundingClientRect(), f = wrap.current?.querySelector("[data-model-board-foot]")?.getBoundingClientRect();
-      if (el && f) setFoot(Math.round(el.bottom - f.top) + 8);
+      const box = wrap.current;
+      if (box) setFoot(barsRise(box, box.getBoundingClientRect().bottom, "[data-rig-timeline]") + 8);
     };
     fit();
     const t = window.setInterval(fit, 300);
@@ -340,7 +341,7 @@ export function AnvilUi({ stage, wrap, model, mark, marking, onMark, folder, rig
   return (
     <div data-anvil-ui="" style={{ position: "absolute", inset: 0, pointerEvents: "none", zIndex: 6 }}>
       {up && now && !marking ? (
-        <div style={{ position: "absolute", left: 60, right: right + 8, bottom: foot, display: "flex", justifyContent: "center" }}>
+        <div style={{ position: "absolute", left: 60, right: `max(${right + 8}px, var(--rate-low, 0px))`, bottom: foot, display: "flex", justifyContent: "center" }}>
           <div data-anvil-bar="" data-model={cleanGunName} data-part={partName} onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} title="Right drag pans, left drag orbits, left click edits · wheel over selection changes part size, elsewhere zooms · click a part · Esc or W A S D puts it down"
             className="flex flex-col items-center gap-1 rounded-lg px-2 py-1" style={{ pointerEvents: "auto", background: BG, border: `1px solid ${EDGE}`, color: INK, font: FONT, maxWidth: "100%" }}>
             <ForgeStrip stage={stage} wrap={wrap} hover={over} onHover={setOver}
@@ -420,10 +421,7 @@ export function AnvilUi({ stage, wrap, model, mark, marking, onMark, folder, rig
                         const st = stage();
                         if (!st) return;
                         const body = bodies(st, model).find(b => b.root === now.root);
-                        let hit: THREE.Mesh | undefined;
-                        now.root.traverseVisible(o => {
-                          if (!hit && o instanceof THREE.Mesh && attachmentName(o, now.root) === name) hit = o;
-                        });
+                        const hit = attachmentHighlight(now.root, name);
                         const rungs = body && hit ? anvilRungs(hit, { ...body, name: now.name.replace(/[_-]+/g, " ") }) : [];
                         setPart(rungs.length ? { rungs, at: 0 } : null);
                       }}>

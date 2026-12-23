@@ -31,6 +31,7 @@
  * no listeners, no library loaded at all.
  */
 import * as React from "react";
+import { letGo } from "@/features/hub/floor/contextCare";
 import { Fill } from "./primitives";
 import type { Theme } from "./theme";
 import { num, opt, type PartProps } from "./types";
@@ -193,7 +194,7 @@ export function Mesh({ id, label, w, h, theme: t, mode, mesh, options, emit }: P
       } catch {
         // No room to reflect: the lights alone still reach every side.
       }
-      if (stop) { scene.environment?.dispose(); renderer.domElement.remove(); renderer.dispose(); return; }
+      if (stop) { scene.environment?.dispose(); renderer.domElement.remove(); letGo(renderer); return; }
 
       const camera = new THREE.PerspectiveCamera(35, width / height, 0.05, 100);
       const pivot = new THREE.Group();
@@ -205,11 +206,11 @@ export function Mesh({ id, label, w, h, theme: t, mode, mesh, options, emit }: P
         loaded = gltf.scene;
       } catch {
         if (!stop) setFailed("shown as a still: the solid would not load");
-        scene.environment?.dispose(); renderer.domElement.remove(); renderer.dispose();
+        scene.environment?.dispose(); renderer.domElement.remove(); letGo(renderer);
         return;
       }
       if (stop || !loaded) {
-        scene.environment?.dispose(); renderer.domElement.remove(); renderer.dispose();
+        scene.environment?.dispose(); renderer.domElement.remove(); letGo(renderer);
         return;
       }
 
@@ -239,10 +240,10 @@ export function Mesh({ id, label, w, h, theme: t, mode, mesh, options, emit }: P
         ({ OrbitControls } = await import("three/examples/jsm/controls/OrbitControls.js"));
       } catch {
         if (!stop) setFailed("shown as a still: the 3D library did not load");
-        scene.environment?.dispose(); renderer.domElement.remove(); renderer.dispose();
+        scene.environment?.dispose(); renderer.domElement.remove(); letGo(renderer);
         return;
       }
-      if (stop) { scene.environment?.dispose(); renderer.domElement.remove(); renderer.dispose(); return; }
+      if (stop) { scene.environment?.dispose(); renderer.domElement.remove(); letGo(renderer); return; }
       const controls = new OrbitControls(camera, renderer.domElement);
       controls.enableDamping = true;
       controls.dampingFactor = 0.08;
@@ -298,7 +299,7 @@ export function Mesh({ id, label, w, h, theme: t, mode, mesh, options, emit }: P
         scene.environment?.dispose();
         watch?.disconnect();
         renderer.domElement.remove();
-        renderer.dispose();
+        letGo(renderer);
         /* A material's pictures are held on the GPU apart from the material: let go of both. */
         const dropMaterial = (mat: import("three").Material) => {
           const m = mat as unknown as Record<string, { isTexture?: boolean; dispose?: () => void } | undefined>;

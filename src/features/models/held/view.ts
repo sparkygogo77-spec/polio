@@ -16,6 +16,8 @@ import { prepare, applyAssembly, type Assembly } from "./magnum";
  * A small yard of grass with a straw target ten blocks off stands in for the world; walking, the yard goes by.
  */
 import * as THREE from "three";
+import { watchContext, type ContextCare } from "@/features/hub/floor/contextCare";
+import { ScopeLens, throughScope } from "./scope";
 import { posePreviewGun, sightFov } from "./place";
 import { onWorn } from "@/features/skins/worn";
 import { HandMotion } from "@/features/play/hand";
@@ -197,8 +199,11 @@ export class HeldStage {
   private offTune: () => void = () => {};
 
   private unbindSliders: () => void;
+  private care: ContextCare;
   constructor(canvas: HTMLCanvasElement) {
     this.r = new THREE.WebGLRenderer({ canvas, antialias: true });
+    /* Paused, it draws only when something changed: a picture the browser took and gave back stayed black until then. */
+    this.care = watchContext(canvas, { onRestored: () => { this.dirty = true; this.wake(); } });
     this.r.setScissorTest(true); this.r.autoClear = false; this.r.toneMapping = THREE.ACESFilmicToneMapping; this.r.toneMappingExposure = 1.05;
     this.r.shadowMap.enabled = true; this.r.shadowMap.type = THREE.PCFShadowMap;
     const y = this.yard; y.background = new THREE.Color(SKY); y.fog = new THREE.Fog(SKY, 18, 46);
@@ -638,7 +643,9 @@ export class HeldStage {
     this.dirty = true; this.wake();
   }
   zoom(p: Pane["id"], k: number) { const o = p === "third" ? this.orbit : p === "alone" ? this.look : null; if (!o) return false; o.far = Math.max(0.35, Math.min(2.2, o.far * k)); this.dirty = true; this.wake(); return true; }
-  size(w: number, h: number, panes: Pane[]) { this.panes = panes; this.r.setPixelRatio(Math.min(2, devicePixelRatio || 1)); /* 🔦 LABFIX: full sharpness */ this.r.setSize(w, h, false); this.dirty = true; this.wake(); }
+  /** Taken by the next draw: a new size empties the canvas, so set on its own it showed black until then. */
+  size(w: number, h: number, panes: Pane[]) { this.panes = panes; this.sizeDue = [w, h]; this.dirty = true; this.wake(); }
+  private sizeDue: [number, number] | null = null;
 
   wake() { if (!this.raf && !this.dead) { this.raf = requestAnimationFrame(this.frame); } }
   private frame = (ms: number) => {
@@ -646,7 +653,11 @@ export class HeldStage {
     if (this.dead) return;
     const dt = this.last ? Math.min(0.1, (ms - this.last) / 1000) : 0; this.last = ms;
     if (!this.paused) this.step(dt);
-    if (!this.paused || this.dirty) { this.dirty = false; this.draw(); }
+    if (!this.paused || this.dirty) {
+      this.dirty = false;
+      if (this.sizeDue) { this.r.setPixelRatio(Math.min(2, devicePixelRatio || 1)); /* 🔦 LABFIX: full sharpness */ this.r.setSize(...this.sizeDue, false); this.sizeDue = null; }
+      this.draw();
+    }
     if (!this.paused) this.wake(); else this.last = 0;
   };
   private pulsePart() {
@@ -737,6 +748,10 @@ export class HeldStage {
     this.fistLight.intensity = f ? ringLight(ringLevel(fp), clip) * FIST : 0;
     if (f) f.getWorldPosition(this.fistLight.position);
   }
+  private lensMask?: ScopeLens;
+  get scoped() {
+    return throughScope(this.named, this.aim, this.hands.load, this.model?.kind === "gun" && !this.worn?.dot && !partOff(this.model.url).includes("sight"));
+  }
   private draw() {
     const r = this.r, H = r.domElement.height / r.getPixelRatio();
     this.frames++;
@@ -768,6 +783,10 @@ export class HeldStage {
       } else if (p.id === "first") {
         this.placeEye(a);
         this.man.root.visible = false; r.render(this.yard, this.eye); this.man.root.visible = true;
+        if (this.scoped) {
+          (this.lensMask ??= new ScopeLens()).render(r);
+          continue;
+        }
         /* a narrow view shows less to the sides than a screen does: the hands keep their place by widening */
         const baseFov = a < 1.25 ? (2 * Math.atan(Math.tan((35 * Math.PI) / 180) * Math.min(1.5, 1.25 / a)) * 180) / Math.PI : 70;
         this.hand.render(r, a, this.model?.kind === "gun" ? sightFov(this.aim, p === this.panes[0] ? baseFov : Math.min(baseFov, 67)) : baseFov, () => { this.dirty = true; this.wake(); });
@@ -810,10 +829,12 @@ export class HeldStage {
   /** The parts of the gun in your hand that are off now. */
   private hiddenParts() { const out: string[] = []; this.hands.item?.root.traverse((o) => { const s = slotOf(o.name); if (s && !o.visible) out.push(groupOf(s.slot)); }); return [...new Set(out)]; }
   dispose() {
+    this.lensMask?.dispose();
     this.onChange = null; this.setLit(""); this.borrowed.clear();
     this.freeCoatings();
     this.board.root.removeFromParent(); this.board.dispose(); this.dead = true; if (this.model && gunInHand() === this.model.url) setGunInHand(null); this.unbindSliders(); this.offWorn(); this.offTune(); cancelAnimationFrame(this.raf); this.hands.dispose(); this.man.dispose(); this.alone?.dispose(); this.gen.dispose(); this.shade.geometry.dispose(); this.shade.material.dispose(); this.shellMat.dispose(); this.fillMat.dispose();
     this.yard.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); for (const x of [m.material].flat() as THREE.MeshLambertMaterial[]) { x?.map?.dispose(); x?.dispose(); } });
+    this.care.stop();
     this.r.dispose();
     /* The context goes with its canvas. While the canvas is still on the page the next stage draws on it (React mounts a
        view twice in development): a context lost here left that one black and "Opening…" for ever (⚡ GROUNDWORK). */

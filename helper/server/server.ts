@@ -87,6 +87,9 @@ import { DriveHub, driveGrantsFileFor, driveKey, driveKeyFileFor, handleDrive } 
 import type { SelfUpdate } from "./selfUpdate.ts";
 import type { LagStatus } from "./liveLag.ts";
 import { createServer, type IncomingMessage, type ServerResponse, type Server } from "node:http";
+import { timingSafeEqual } from "node:crypto";
+import { pcLaneControl } from "./pcLanes.ts";
+import type { Apply } from "../pcguard/control.ts";
 import { Reader } from "./reads/reader.ts";
 import type { JobName } from "./reads/jobs.ts";
 import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
@@ -99,6 +102,8 @@ import { describeCall, type BridgeLog } from "./bridgeLog.ts";
 import type { PhoneLink } from "./phone.ts";
 import type { FeedStatus } from "./feedSnapshot.ts";
 import { readRefs } from "./refs.ts";
+import { ideasAsk } from "../feeds/ideasLedger.ts";
+import { answerIdea, isIdeaAnswer } from "../feeds/ideasAnswer.ts";
 import { tuneAsksAfter, tuneDirFor, tuneReply } from "./tune.ts";
 import { answerPick, MOB_MAX_BODY, openPicks, resizeModel, startMob } from "./mobmaker.ts";
 import { answerLanes, archiveLanes, askLanes, costFor, downloadFileAt, downloadHeaders, lanesFileAt, lanesFileHeaders, nameLanes, pressLanes, readMarks, readVerdicts, type LanesFiles } from "./lanes.ts";
@@ -111,7 +116,7 @@ import { readScenes, saveScene, SCENE_MAX_BODY } from "./scenes.ts";
 import { readMobs, saveMobs } from "./mobs.ts";
 import { handlePack } from "../pack/route.ts";
 import { benchRoute } from "./bench.ts";
-import { limitsFileFor, readLimits, setLimit } from "./limits.ts";
+import { limitsFileFor, readLimits, readUsageLimits, setLimit } from "./limits.ts";
 import { KEEP_EVERY_MS, WatcherKeeper, chatsNowFileFor, freshen, readChatsNow, stopProgram, type Starter, type StopDeps } from "./chatsNow.ts";
 import type { Pairing } from "./pairing.ts";
 import type { LookRead } from "./looks.ts";
@@ -169,6 +174,7 @@ const PREVIEW_READ_EXACT = new Set([
   "/health",
   "/lanes",
   "/lanes/verdicts",
+  "/lanes/ideas",
   "/lanes/pc",
   "/lanes/marks",
   "/lanes/watch",
@@ -250,7 +256,9 @@ export async function startHelperServer(opts: {
   /** 🧹 SWEEP: `keep` has this Helper look every minute that the idle watch is running (main.ts sets it); the rest are a test's stand-ins. */
   chats?: { keep?: boolean; start?: Starter; stopper?: StopDeps };
   /** 🛡 PCGUARD: the Helper's own stopper and heavy-job line (helper/pcguard); /lanes/chats says it is on, /guard/* asks it. */
-  guard?: Pick<PcGuard, "check" | "view" | "queue"> & Partial<Pick<PcGuard, "load" | "liveChats" | "forget">>;
+  guard?: Pick<PcGuard, "check" | "view" | "queue"> & Partial<Pick<PcGuard, "load" | "liveChats" | "forget" | "scanLanes">>;
+  coordinatorToken?: string;
+  applyProcesses?: Apply;
   /** The PC reader behind "Everything Claude is doing" (helper/pc/watch.ts); without it /api/pc/* says so. */
   pc?: PcReader;
   /** Which Helper this is (helper/install/version.ts); GET /health says it, so an old one shows. */
@@ -281,6 +289,10 @@ export async function startHelperServer(opts: {
   const removeGate = new RemoveGate();
   let removing = false;
   const builder = opts.builderOrigin ?? BUILDER_ORIGIN;
+  const coordinatorToken = Buffer.from(opts.coordinatorToken ?? process.env.POLIO_COORDINATOR_TOKEN ?? "");
+  const pc = opts.lanes && opts.guard?.scanLanes && process.env.POLIO_HELPER_TRIAL !== "1"
+    ? pcLaneControl(opts.lanes.file, { scanLanes: () => opts.guard!.scanLanes!(), forget: (pid) => opts.guard!.forget?.(pid) }, opts.applyProcesses)
+    : null;
   let port = opts.port ?? HELPER_PORT;
   const extraOrigins = new Set((opts.extraBuilderOrigins ?? []).filter((o) => /^http:\/\/127\.0\.0\.1:\d{4,5}$/.test(o)));
   const testServersFile = opts.lanes ? join(dirname(opts.lanes.file), "sessions", "test-servers.json") : null;
@@ -382,6 +394,24 @@ export async function startHelperServer(opts: {
     const reqBuilder = isPage && typeof req.headers.origin === "string" ? req.headers.origin : builder;
     const path = new URL(req.url ?? "/", `http://127.0.0.1:${port}`).pathname;
     const method = req.method ?? "GET";
+    // No CORS or preview grants here. The dock uses its pairing, a local CLI uses a bearer without Origin.
+    if (path === "/lanes/all-pc" || path === "/lanes/all-pc/control") {
+      const site = req.headers["sec-fetch-site"];
+      if (req.socket.remoteAddress !== "127.0.0.1" || isPage || (site && site !== "same-origin" && site !== "none"))
+        return refuse(res, 403, "local coordinator or dock only");
+      const token = bearer(req);
+      const given = Buffer.from(token ?? "");
+      const local = who === "none" && given.length > 0 && given.length === coordinatorToken.length && timingSafeEqual(given, coordinatorToken);
+      if (!local && !opts.pairing.check(token)) return refuse(res, 401, "local authentication required");
+      const list = path === "/lanes/all-pc";
+      if (method !== (list ? "GET" : "POST")) return refuse(res, 405, list ? "GET" : "POST");
+      if (!pc) return refuse(res, 503, "PC lane control unavailable");
+      let input: unknown;
+      try { input = list ? { action: "list" } : await body(req, 4096); }
+      catch { return refuse(res, 400, "expected a small JSON object"); }
+      const result = await pc(input);
+      return send(res, result.ok ? 200 : result.status, result);
+    }
     if (who === "preview") {
       const previewCors = { "access-control-allow-origin": reqBuilder, vary: "Origin" };
       const allowedRead = (method === "GET" || method === "OPTIONS") && isPreviewReadPath(path);
@@ -391,6 +421,19 @@ export async function startHelperServer(opts: {
       }
     }
     const pageWho: "builder" | "dock" | "none" = who === "preview" ? "builder" : who;
+    // Images and frame navigations can omit Origin. Use the configured Builder
+    // in that case, and only echo an origin admitted by the checks above.
+    const dockPage = path === "/dock" || path === "/dock/";
+    const resource = dockPage || path.startsWith("/lanes/file/") || (isPage && path === "/projects/models");
+    if (resource && (method === "GET" || (isPage && method === "OPTIONS"))) {
+      res.setHeader("cross-origin-resource-policy", "cross-origin");
+      res.setHeader("access-control-allow-origin", reqBuilder);
+      res.setHeader("vary", "Origin");
+      if (method === "OPTIONS") {
+        res.writeHead(204, { "access-control-allow-methods": "GET", "access-control-allow-headers": "content-type", "access-control-max-age": "600" });
+        return res.end();
+      }
+    }
     /* Whatever was not a plain read may have changed a file: the next read is a new one, also once this is done. */
     if (method !== "GET" && method !== "OPTIONS") { reads.wrote(); res.once("finish", () => reads.wrote()); }
 
@@ -399,12 +442,26 @@ export async function startHelperServer(opts: {
     if (path === "/ext" || path.startsWith("/ext/")) return handleExt(req, res, { who: pageWho, builder: reqBuilder, method, path, url: new URL(req.url ?? "/", `http://127.0.0.1:${port}`), lanesFile: opts.lanes?.file ?? null, send, body: (r, max) => body(r, max), ...opts.ext }); // 🛰 EXTPANEL: the outside models (ext.ts)
     if (path === "/clips" || path.startsWith("/clips/")) return handleClips(req, res, { who: pageWho, builder: reqBuilder, method, path, clips: opts.clips, send }); // 🎥 CLIPCAP: the clip key (helper/clip/)
 
+    const missingPicture = (error: string) => {
+      res.setHeader("cross-origin-resource-policy", "cross-origin");
+      if (isPage) {
+        res.setHeader("access-control-allow-origin", reqBuilder);
+        res.setHeader("vary", "Origin");
+      }
+      // A no-cors image load cannot read JSON and browsers may block it as opaque.
+      if (req.headers["sec-fetch-mode"] === "no-cors") {
+        res.writeHead(404, { "cache-control": "no-store" });
+        return res.end();
+      }
+      return refuse(res, 404, error);
+    };
+
     // A decision's picture: read-only, for whoever may load it (an <img> or a frame sends no Origin).
     if (method === "GET" && path.startsWith("/lanes/file/")) {
       let rel = "";
       try { rel = path.slice("/lanes/file/".length).split("/").map(decodeURIComponent).join("/"); } catch { /* a broken escape: no such file */ }
       const at = opts.lanes ? lanesFileAt(dirname(opts.lanes.file), rel) : null;
-      if (!at) return refuse(res, 404, "no such picture");
+      if (!at) return missingPicture("no such picture");
       res.writeHead(200, { ...lanesFileHeaders(at.type, frameAncestors()), ...(isPage ? { "access-control-allow-origin": reqBuilder, vary: "Origin" } : {}) });
       return res.end(readFileSync(at.path));
     }
@@ -412,7 +469,7 @@ export async function startHelperServer(opts: {
     // 🎬 LIVE RENDERS: the newest frame a running modelling job wrote (renders.ts); an <img> sends no Origin.
     if (method === "GET" && /^\/lanes\/renders\/[^/]+\.png$/.test(path)) {
       const at = opts.lanes ? renderPictureAt(renderDirFor(opts.lanes.file), path.slice("/lanes/renders/".length, -4)) : null;
-      if (!at) return refuse(res, 404, "no live render for that chat");
+      if (!at) return missingPicture("no live render for that chat");
       res.writeHead(200, { ...lanesFileHeaders("image/png", frameAncestors()), "content-length": String(at.size), ...(isPage ? { "access-control-allow-origin": reqBuilder, vary: "Origin" } : {}) });
       return void createReadStream(at.file).on("error", () => res.destroy()).pipe(res);
     }
@@ -421,7 +478,7 @@ export async function startHelperServer(opts: {
     if (method === "GET" && /^\/lanes\/studio\/[^/]+\/(latest|\d{1,6})\.png$/.test(path)) {
       const [, , , lane = "", file = ""] = path.split("/");
       const at = opts.lanes ? studioPictureAt(renderDirFor(opts.lanes.file), lane, file.slice(0, -4)) : null;
-      if (!at) return refuse(res, 404, "no such picture");
+      if (!at) return missingPicture("no such picture");
       res.writeHead(200, { ...lanesFileHeaders("image/png", frameAncestors()), "content-length": String(at.size), ...(isPage ? { "access-control-allow-origin": reqBuilder, vary: "Origin" } : {}) });
       return void createReadStream(at.file).on("error", () => res.destroy()).pipe(res);
     }
@@ -456,15 +513,20 @@ export async function startHelperServer(opts: {
 
     // The Builder page may only ask whether a helper is here, read the lanes, and answer a question or ask for new options on it.
     // Registered local preview origins reach this block only for read-only GET/OPTIONS routes allowed by isPreviewReadPath().
-    if (isPage) {
+    if (isPage && !(dockPage && method === "GET")) {
       const cors = { "access-control-allow-origin": reqBuilder, vary: "Origin" };
-      if ((path === "/health" || path === "/lanes" || path === "/lanes/verdicts" || path === "/lanes/pc" || path === "/lanes/marks" || path === "/lanes/watch" || path === "/lanes/peek" || path === "/lanes/looks" || path === "/lanes/looks/pic" || path === "/lanes/live" || path === "/lanes/doc" || path === "/lanes/renders" || path === "/lanes/studio" || path === "/lanes/timeline" || path === "/lanes/usage" || path === "/lanes/tokens" || path === "/lanes/kits") && method === "OPTIONS") {
+      if ((path === "/health" || path === "/lanes" || path === "/lanes/verdicts" || path === "/lanes/ideas" || path === "/lanes/pc" || path === "/lanes/marks" || path === "/lanes/watch" || path === "/lanes/peek" || path === "/lanes/looks" || path === "/lanes/looks/pic" || path === "/lanes/live" || path === "/lanes/doc" || path === "/lanes/renders" || path === "/lanes/studio" || path === "/lanes/timeline" || path === "/lanes/usage" || path === "/lanes/tokens" || path === "/lanes/kits") && method === "OPTIONS") {
         res.writeHead(204, { ...cors, "access-control-allow-methods": "GET", "access-control-max-age": "600" });
         return res.end();
       }
       if (path === "/lanes/verdicts" && method === "GET") {
         if (!opts.lanes) return send(res, 404, { ok: false, error: "this helper has no lanes.json" }, cors);
         return send(res, 200, { ok: true, verdicts: readVerdicts(opts.lanes.file) }, cors);
+      }
+      /* 🧾 IDEAS: every note J sent and what became of it (feeds/ideasLedger.ts), read only, read off this thread. */
+      if (path === "/lanes/ideas" && method === "GET") {
+        if (!opts.lanes) return send(res, 404, { ok: false, error: "this helper has no lanes.json" }, cors);
+        return sendRead(res, "ideas", { file: opts.lanes.file, ...ideasAsk(req.url) }, cors);
       }
       if (path === "/lanes/groupchat") {
         if (method === "OPTIONS") { res.writeHead(204, { ...cors, "access-control-allow-methods": "GET, POST", "access-control-allow-headers": "content-type", "access-control-max-age": "600" }); return res.end(); }
@@ -498,6 +560,16 @@ export async function startHelperServer(opts: {
       if (opts.phone && path.startsWith("/phone/")) { if (method === "OPTIONS") { res.writeHead(204, { ...cors, "access-control-allow-methods": "GET, POST", "access-control-allow-headers": "content-type", "access-control-max-age": "600" }); return res.end(); } if (path.startsWith("/phone/pad/")) { if (!opts.phone.draw) return send(res, 403, { ok: false, error: "drawing from the phone is off" }, cors); if (await opts.phone.pad.builderRoute(path, method, req, res, cors)) return; } const r = await opts.phone.builderRoute(path, method, () => body(req)); if (r) return send(res, r.status, r.body, cors); }
       /* 📊 BENCH: what is using the PC, names and sums only, reading only (helper/server/bench.ts). */
       if (path === "/bench") return void benchRoute(method, opts.lanes ? chatsNowFileFor(opts.lanes.file) : null).then((r) => send(res, r.status, r.body, cors));
+      if (path === "/limits/usage") {
+        if (method === "OPTIONS") {
+          res.writeHead(204, { ...cors, "access-control-allow-methods": "GET", "access-control-allow-headers": "content-type" });
+          return res.end();
+        }
+        if (method !== "GET") return send(res, 405, { ok: false, error: "GET" }, cors);
+        if (!opts.lanes) return send(res, 404, { ok: false, error: "this helper has no lanes.json" }, cors);
+        const limits = readUsageLimits(opts.lanes.file);
+        return send(res, limits.ok ? 200 : 500, limits, cors);
+      }
       /* 🎚️ CHATS: the chat limit (chatSlots in agents/limits.json), read and set by the Builder's slider. */
       if (path === "/limits") {
         if (method === "OPTIONS") { res.writeHead(204, { ...cors, "access-control-allow-methods": "GET, POST", "access-control-allow-headers": "content-type", "access-control-max-age": "600" }); return res.end(); }
@@ -598,6 +670,8 @@ export async function startHelperServer(opts: {
           : path === "/lanes/scene" ? saveScene(dirname(opts.lanes.file), b)
           /* 📏 SIZECHART: the mobs' sizes and who kills whom, kept in handovers/mobs/ */
           : path === "/lanes/mobs" ? saveMobs(dirname(opts.lanes.file), b)
+          /* 🧾 IDEAS: `{at, answer, done}` answers one of J's own notes (note-answers.json); `{id, answer}` stays a question's. */
+          : path === "/lanes/answer" && isIdeaAnswer(b) ? answerIdea(dirname(opts.lanes.file), b)
           : answerLanes(opts.lanes.file, b);
         return send(res, r.ok ? 200 : r.status, r, cors);
       }

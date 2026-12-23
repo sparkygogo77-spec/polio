@@ -24,6 +24,7 @@
  * page ("Change 'X' to 'Y'"). The overlap with the Builder's own tools: handovers/open/markup-clip-overlap.md.
  */
 import { rememberRemoved } from "./RemovedMarks";
+import { shownInterval } from "@/core/lib/atRest";
 import * as React from "react";
 import { createPortal } from "react-dom";
 import { HELPER_ORIGIN } from "@/features/agents/context";
@@ -743,7 +744,7 @@ function Layer() {
   }, [zoomed]);
   React.useLayoutEffect(() => {
     look();
-    const t = setInterval(look, 150);
+    const t = shownInterval(look, 150);
     return () => clearInterval(t);
   }, [look]);
   /* The hole follows the form as the row and the list grow in it (once a frame after any commit, never in a loop), and as the panel is sized. */

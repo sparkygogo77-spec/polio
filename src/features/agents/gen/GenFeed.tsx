@@ -10,6 +10,7 @@
  */
 import * as React from "react";
 import { HELPER_ORIGIN } from "../context";
+import { pollHelper } from "../since";
 import { ITERATIONS, asksOf, costOf, dollars, laneOk, modelOf, requestPath, type GenAsk, type GenKind } from "./genCore";
 import { blobs, pump, useGen, type Sample } from "./genStore";
 import { MAP_WORD, mapFileName, type MapName } from "./falModels";
@@ -25,19 +26,12 @@ function useAsks(lane: string, origin: string): GenAsk[] {
   const [asks, setAsks] = React.useState<GenAsk[]>([]);
   React.useEffect(() => {
     if (!laneOk(lane)) return;
-    let gone = false, timer: ReturnType<typeof setTimeout> | null = null;
-    const look = async () => {
-      if (gone) return;
-      if (document.visibilityState !== "hidden") {
-        try {
-          const r = await fetch(`${origin}/lanes/file/${requestPath(lane)}`, { cache: "no-store" });
-          if (!gone) setAsks(r.ok ? asksOf(await r.json()) : []);
-        } catch { /* no Helper: keep what we had */ }
-      }
-      if (!gone) timer = setTimeout(look, LOOK_MS);
-    };
-    void look();
-    return () => { gone = true; if (timer) clearTimeout(timer); };
+    /* No Helper: keep what we had. */
+    return pollHelper(async (signal) => {
+      const r = await fetch(`${origin}/lanes/file/${requestPath(lane)}`, { cache: "no-store", signal });
+      const got = r.ok ? asksOf(await r.json()) : [];
+      if (!signal.aborted) setAsks(got);
+    }, { every: LOOK_MS });
   }, [lane, origin]);
   return asks;
 }

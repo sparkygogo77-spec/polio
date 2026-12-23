@@ -86,7 +86,7 @@ export function IdeaGrid({ rows }: { rows: ResearchRow[] }) {
     const kept = new Map<string, ResearchDoc>();
     const read = async () => {
       /* 🧺 SWEEPUP (NEONRESEARCH): a finished report is kept, not asked again every 15 s (shownInterval already skips hidden tabs). */
-      const got = await Promise.all(ids.split(" ").filter((id) => id && kept.get(id)?.status !== "done").map(fetchDoc));
+      const got = await Promise.all(ids.split(" ").filter((id) => id && kept.get(id)?.status !== "done").map((id) => fetchDoc(id)));
       for (const d of got) if (d) kept.set(d.id, d);
       if (live) setDocs(ids.split(" ").flatMap((id) => kept.get(id) ?? []));
     };

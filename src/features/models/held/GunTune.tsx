@@ -12,6 +12,8 @@ import { RotateCcw, X } from "lucide-react";
 import { settingsFor, type Values } from "@/features/models/anvil/forgeRules";
 import { dropValues, partValues, setValue, useTune } from "@/features/models/anvil/tune";
 import { boundStage } from "@/features/tune/stageSettings";
+import { rifleDefaults } from "@/features/play/rifleDefaults";
+import { defaultAdsSize } from "@/features/play/adsViewmodelRules";
 
 import { TEXTURES } from "../anvil/shape";
 import { Button, Segmented, Tabs, TabsContent, TabsList, TabsTrigger } from "@/core/ui";
@@ -23,7 +25,7 @@ const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.22)", CYAN = 
 
 export const ATTACHMENT_ROUND_SLIDERS = [
   { id: "damage", label: "Damage / FMJ", min: 5, max: 200, step: 1, fallback: 40, unit: "" },
-  { id: "rate", label: "Fire Rate (Rapid Switch)", min: 60, max: 1200, step: 10, fallback: 625, unit: " RPM" },
+  { id: "rate", label: "Fire Rate (Rapid Switch)", min: 60, max: 1200, step: 10, fallback: 630, unit: " RPM" },
   { id: "rounds", label: "Mag Size", min: 1, max: 100, step: 1, fallback: 8, unit: "" },
   { id: "reload", label: "Reload Speed", min: 0.4, max: 3, step: 0.05, fallback: 1, unit: "×" },
   { id: "range", label: "Barrel Range", min: 0.3, max: 2.5, step: 0.05, fallback: 1, unit: "×" },
@@ -63,7 +65,7 @@ export function AttachmentRoundTuning({ url, onChanged }: { url: string; onChang
           </Button>
         </div>
         {ATTACHMENT_ROUND_SLIDERS.map((s) => {
-          const now = v[s.id] ?? s.fallback;
+          const now = v[s.id] ?? (s.id === "rounds" ? rifleDefaults(url)?.rounds : undefined) ?? s.fallback;
           return (
             <label key={s.id} data-round-tune-row={s.id} className="flex flex-col gap-0.5 text-plain">
               <div className="flex items-center justify-between gap-2">
@@ -89,6 +91,7 @@ export function HandToggle() {
 export const ADS_TUNE_SLIDERS = [
   { id: "adsSize", label: "ADS Size", min: 0.4, max: 1.8, step: 0.01, fallback: 1, unit: "×" },
   { id: "adsDist", label: "Distance", min: -0.25, max: 0.35, step: 0.01, fallback: 0, unit: "m" },
+  { id: "adsPersp", label: "Rear shrink", min: -0.5, max: 1, step: 0.02, fallback: 0, unit: "" },
   { id: "adsX", label: "Left/Right", min: -0.08, max: 0.08, step: 0.002, fallback: 0, unit: "" },
   { id: "adsY", label: "Up/Down", min: -0.08, max: 0.08, step: 0.002, fallback: 0, unit: "" },
 ] as const;
@@ -100,12 +103,11 @@ export const SCALE_TUNE_SLIDERS = [
   { id: "tpWidth", label: "3P Thickness", min: 0.6, max: 1.6, step: 0.05, fallback: 1, unit: "×" },
 ] as const;
 
-/** The size a gun starts at when aimed (`name`: its name and file). The slider here and the gun in `play/gun.ts` both ask this. */
-export const defaultAdsSize = (name: string) => (/b23r/i.test(name) ? 0.72 : 1);
+export { defaultAdsSize };
 
 /* "All guns" is the shared aiming pose (`poseFor("ads")`), which `gun.ts` adds to each gun's own numbers. One pose step is
    `per` of the slider's unit there, so both scopes read in the same units. */
-const ALL_GUNS: Record<(typeof ADS_TUNE_SLIDERS)[number]["id"], { key: keyof HipPose; base: number; per: number }> = {
+const ALL_GUNS: Record<Exclude<(typeof ADS_TUNE_SLIDERS)[number]["id"], "adsPersp">, { key: keyof HipPose; base: number; per: number }> = {
   adsSize: { key: "size", base: 1, per: 0.01 },
   adsDist: { key: "reach", base: 0, per: 0.01 },
   adsX: { key: "out", base: 0, per: 0.005 },
@@ -143,11 +145,12 @@ export function GunTune({ url, name, onClose, style }: { url: string; name: stri
   const [hold, saveHold] = usePose(stance, redraw);
 
   const v: Values = partValues(url, "gun"), list = settingsFor("Gun");
+  const defaults: Values = rifleDefaults(name + " " + url) ?? {};
   const put = (id: string, n: number) => setValue(url, "gun", id, n);
   const setting = (id: string, label?: string) => {
     const s = list.find((x) => x.id === id);
     return s ? <Row key={id} {...{ [FINISH.includes(id) ? "data-gun-material-row" : "data-gun-tune-row"]: id }}
-      label={label ?? s.label} min={s.min} max={s.max} step={s.step} value={v[id] ?? s.value} unit={s.unit === "×" ? "×" : ""} onChange={(n) => put(id, n)} /> : null;
+      label={label ?? s.label} min={s.min} max={s.max} step={s.step} value={v[id] ?? defaults[id] ?? s.value} unit={s.unit === "×" ? "×" : ""} onChange={(n) => put(id, n)} /> : null;
   };
   /* only what the open tab shows goes back, so a reset here never wipes the other tabs */
   const reset = () => {
@@ -177,6 +180,7 @@ export function GunTune({ url, name, onClose, style }: { url: string; name: stri
           {ADS_TUNE_SLIDERS.map((s) => {
             if (scope === "this") return <Row key={s.id} data-gun-ads-row={s.id} data-gun-ads-scope="this" label={s.label} min={s.min} max={s.max} step={s.step} unit={s.unit}
               value={v[s.id] ?? (s.id === "adsSize" ? defaultAdsSize(`${name} ${url}`) : s.fallback)} onChange={(n) => put(s.id, n)} />;
+            if (s.id === "adsPersp") return null;
             const { key, base, per } = ALL_GUNS[s.id];
             return <Row key={s.id} data-gun-ads-row={s.id} data-gun-ads-scope="all" label={s.label} step={s.step} unit={s.unit}
               {...(s.id === "adsSize" ? ALL_SIZE : { min: s.min, max: s.max })}

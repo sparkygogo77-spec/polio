@@ -35,6 +35,7 @@ import * as React from "react";
 import { createPortal } from "react-dom";
 import { Cpu, X } from "lucide-react";
 import { HELPER_ORIGIN } from "../context";
+import { pollHelper, READ_WAIT_MS } from "../since";
 import { useLive } from "../feed";
 import {
   GONE_WORDS, NO_HELPER_WORDS, OLD_HELPER_WORDS, STOPPED_WORDS, TITLE, groupRunning, keyWords, mbWords, nameWords, readRunning, stopsWords,
@@ -55,10 +56,10 @@ type Can = "checking" | "yes" | "no-helper" | "old-helper";
 type Said = { words: string; bad: boolean };
 
 /** 📈 USAGEVIEW: the usage page reads the same list. */
-export async function readRunningNow(): Promise<RunningNow | null> { return read(); }
-async function read(): Promise<RunningNow | null> {
+export async function readRunningNow(signal?: AbortSignal): Promise<RunningNow | null> { return read(signal); }
+async function read(signal: AbortSignal = AbortSignal.timeout(READ_WAIT_MS)): Promise<RunningNow | null> {
   try {
-    const r = await fetch(`${HELPER_ORIGIN}/lanes/chats`, { cache: "no-store" });
+    const r = await fetch(`${HELPER_ORIGIN}/lanes/chats`, { cache: "no-store", signal });
     return r.ok ? readRunning(await r.json().catch(() => null)) : null;
   } catch { return null; }
 }
@@ -108,8 +109,8 @@ export function RunningOnPc({ who, priv = false, look = "icon", side = "left", k
       if (!k) return;
       const r = k.getBoundingClientRect(), width = Math.min(LIST_W, window.innerWidth - 2 * EDGE_GAP);
       const left = Math.max(EDGE_GAP, Math.min(side === "right" ? r.right - width : r.left, window.innerWidth - width - EDGE_GAP));
-      const top = Math.round(r.bottom + 4);
-      setPlace({ top, left: Math.round(left), width, maxHeight: Math.max(160, window.innerHeight - top - 12), font: getComputedStyle(k).fontFamily });
+      const top = Math.max(EDGE_GAP, Math.min(Math.round(r.bottom + 4), window.innerHeight - 12 - 300));
+      setPlace({ top, left: Math.round(left), width, maxHeight: window.innerHeight - top - 12, font: getComputedStyle(k).fontFamily });
     };
     put();
     window.addEventListener("resize", put);
@@ -119,28 +120,26 @@ export function RunningOnPc({ who, priv = false, look = "icon", side = "left", k
 
   const asked = React.useRef(0);
   React.useEffect(() => () => { asked.current = -1e9; }, []);
-  const readNow = React.useCallback(async () => {
-    if (helper === "checking") return;
-    if (helper === "off") { setCan("no-helper"); return; }
+  const readNow = React.useCallback(async (signal?: AbortSignal): Promise<boolean> => {
+    if (helper === "checking") return true;
+    if (helper === "off") { setCan("no-helper"); return true; }
     const mine = ++asked.current;
-    const r = await read();
+    const r = await read(signal);
     /* ⚡ GROUNDWORK: an answer that comes after a newer one, or after the list is gone, is dropped. */
-    if (mine !== asked.current) return;
+    if (mine !== asked.current) return true;
+    if (signal?.aborted) return false;
     setTick(Date.now());
     /* The Helper answers /health but not /lanes/chats: an older Helper refuses the path, so the read fails. */
-    if (!r) { setCan("old-helper"); return; }
+    if (!r) { setCan("old-helper"); return false; }
     setCan("yes"); setNow(r);
     /* A stopped row stays, saying so, until the watch's next write leaves it out. */
     const all = [...r.chats, ...r.servers, ...r.jobs];
     setSaid((s) => Object.fromEntries(Object.entries(s).filter(([p]) => all.some((x) => String(x.pid) === p))));
     setGone((g) => (g.size ? new Set([...g].filter((p) => all.some((x) => x.pid === p))) : g));
+    return true;
   }, [helper]);
 
-  React.useEffect(() => {
-    void readNow();
-    const t = setInterval(() => { if (document.visibilityState !== "hidden") void readNow(); }, open ? READ_OPEN_MS : READ_EVERY_MS);
-    return () => clearInterval(t);
-  }, [readNow, open]);
+  React.useEffect(() => pollHelper(readNow, { every: open ? READ_OPEN_MS : READ_EVERY_MS }), [readNow, open]);
 
   const press = async (pids: number[]) => {
     if (!pids.length) return;
@@ -188,17 +187,19 @@ export function RunningOnPc({ who, priv = false, look = "icon", side = "left", k
     const big = isBig(j), name = jobName(j, !under), what = namesWords(j.names);
     const Tag = under ? "div" : "li";
     return (
-      <Tag key={j.pid} data-running-row="job" data-running-kind={j.kind} data-running-pid={j.pid} data-running-orphan={j.orphan ? "1" : "0"} data-running-under-chat={under ? "1" : "0"} data-running-parts={j.parts} data-running-big={big ? "1" : "0"} className="flex items-start gap-2" style={under ? { paddingLeft: 18 } : undefined}>
-        <span aria-hidden className="mt-1 inline-block size-2 shrink-0 rounded-sm" style={{ background: big ? BIG : j.orphan ? AMBER : j.inUse ? "#3dffae" : "rgba(255,255,255,.3)" }} />
-        <span className="flex min-w-0 flex-1 flex-col" style={{ fontSize: under ? 11.5 : 12, lineHeight: 1.35 }}>
-          <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
-            <b data-running-name="" style={{ color: under ? SOFT : "#fff", fontWeight: under ? 600 : 700 }}>{name}</b>
-            <span data-running-state="" className="min-w-0" style={{ color: j.orphan || (j.stopsAt !== null && !j.inUse) ? AMBER : SOFT }}>{jobWords(j, tick)}</span>
-            {priv ? null : <span data-running-mem="" className="shrink-0 tabular-nums" style={{ color: big ? BIG : SOFT, fontWeight: big ? 800 : 400 }} title={j.parts > 1 ? `${j.parts} programs together` : undefined}>{mbWords(j.mb)}{big ? ` · ${BIG_WORDS}` : ""}</span>}
+      <Tag key={j.pid} data-running-row="job" data-running-kind={j.kind} data-running-pid={j.pid} data-running-orphan={j.orphan ? "1" : "0"} data-running-under-chat={under ? "1" : "0"} data-running-parts={j.parts} data-running-big={big ? "1" : "0"} className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2" style={under ? { paddingLeft: 10 } : undefined}>
+        <span className="flex min-w-0 items-start gap-1.5 [overflow-wrap:anywhere]">
+          <span aria-hidden className="mt-1 inline-block size-2 shrink-0 rounded-sm" style={{ background: big ? BIG : j.orphan ? AMBER : j.inUse ? "#3dffae" : "rgba(255,255,255,.3)" }} />
+          <span className="flex min-w-0 flex-1 flex-col" style={{ fontSize: under ? 11.5 : 12, lineHeight: 1.35 }}>
+            <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
+              <b data-running-name="" style={{ color: under ? SOFT : "#fff", fontWeight: under ? 600 : 700 }}>{name}</b>
+              <span data-running-state="" className="min-w-0" style={{ color: j.orphan || (j.stopsAt !== null && !j.inUse) ? AMBER : SOFT }}>{jobWords(j, tick)}</span>
+              {priv ? null : <span data-running-mem="" className="min-w-0 tabular-nums" style={{ color: big ? BIG : SOFT, fontWeight: big ? 800 : 400 }} title={j.parts > 1 ? `${j.parts} programs together` : undefined}>{mbWords(j.mb)}{big ? ` · ${BIG_WORDS}` : ""}</span>}
+            </span>
+            {what && !priv ? <span data-running-names="" style={{ fontSize: 10.5, color: "rgba(255,255,255,.5)" }}>{what}</span> : null}
+            {bar(j.mb, big ? BIG : "rgba(255,255,255,.35)")}
+            {said[j.pid]?.bad ? <span data-running-said={j.pid} role="status" style={{ fontSize: 11, color: "#ffc9c9" }}>{said[j.pid]?.words}</span> : null}
           </span>
-          {what && !priv ? <span data-running-names="" style={{ fontSize: 10.5, color: "rgba(255,255,255,.5)" }}>{what}</span> : null}
-          {bar(j.mb, big ? BIG : "rgba(255,255,255,.35)")}
-          {said[j.pid]?.bad ? <span data-running-said={j.pid} role="status" style={{ fontSize: 11, color: "#ffc9c9" }}>{said[j.pid]?.words}</span> : null}
         </span>
         {stopKey(j.pid, priv ? "this program" : jobName(j), "", JOB_STOP_WORDS)}
       </Tag>
@@ -213,7 +214,7 @@ export function RunningOnPc({ who, priv = false, look = "icon", side = "left", k
         {look === "head" ? <span>PC{known ? ` · ${keyWords(known)}` : ""}</span> : count !== null ? <span data-running-key-count="" style={{ fontSize: 10.5, fontWeight: 800 }}>{count}</span> : null}
       </button>
       {open && place ? createPortal(
-        <div data-running-list={count ?? 0} role="dialog" aria-label={TITLE} className="fixed flex flex-col overflow-hidden rounded-xl" onClick={(e) => e.stopPropagation()}
+        <div data-running-list={count ?? 0} role="dialog" aria-label={TITLE} className="fixed flex flex-col overflow-y-auto rounded-xl" onClick={(e) => e.stopPropagation()}
           style={{ top: place.top, left: place.left, width: place.width, maxHeight: place.maxHeight, zIndex: 200, fontFamily: place.font, background: "rgba(8,4,16,.97)", border: "1px solid rgba(255,255,255,.22)", boxShadow: "0 12px 34px rgba(0,0,0,.6)", color: INK, textShadow: "none", fontWeight: 400, whiteSpace: "normal" }}>
           <div className="flex items-center gap-2 px-3 py-1.5" style={{ borderBottom: "1px solid rgba(255,255,255,.12)" }}>
             <b style={{ fontSize: 12.5, color: "#fff" }}>{TITLE}</b>
@@ -222,27 +223,24 @@ export function RunningOnPc({ who, priv = false, look = "icon", side = "left", k
           </div>
           {why ? <p data-running-why="" className="m-0 px-3 py-2" style={{ fontSize: 12, color: SOFT }}>{why}</p> : null}
           {old ? <p data-running-old="" role="status" className="m-0 px-3 py-1.5" style={{ fontSize: 11.5, lineHeight: 1.35, color: AMBER, borderBottom: "1px solid rgba(255,255,255,.12)" }}>{old}</p> : null}
-          {idle.pids.length ? (
-            <div className="flex px-3 py-1.5" style={{ borderBottom: "1px solid rgba(255,255,255,.12)" }}>
-              <button type="button" data-running-stop-all={idle.pids.length} data-running-stop-all-mb={Math.round(idle.mb)} onClick={() => void press(idle.pids)}
-                title="Stops every chat that is done and has nothing running. Working chats, chats waiting on a command or server of their own, and coordinators are kept. Each chat stays in the sidebar and starts again when you type in it."
-                className="w-full rounded-md font-black" style={{ padding: "4px 10px", fontSize: 12, color: "#fff", background: "rgba(255,90,90,.34)", border: "1px solid rgba(255,120,120,.7)" }}>
-                {priv ? `Stop all ${idle.pids.length} idle` : stopAllWords(idle.pids.length, idle.mb)}
-              </button>
-            </div>
-          ) : null}
           {known ? (
-            <div data-running-free-wrap="" className="flex flex-col gap-1 px-3 py-1.5" style={{ borderBottom: "1px solid rgba(255,255,255,.12)" }}>
+            <div data-running-free-wrap="" className="flex shrink-0 gap-1.5 px-2 py-1" style={{ borderBottom: "1px solid rgba(255,255,255,.12)" }}>
+              {idle.pids.length ? (
+                <button type="button" data-running-stop-all={idle.pids.length} data-running-stop-all-mb={Math.round(idle.mb)} onClick={() => void press(idle.pids)}
+                  title="Stops every chat that is done and has nothing running. Working chats, chats waiting on a command or server of their own, and coordinators are kept. Each chat stays in the sidebar and starts again when you type in it."
+                  className="min-w-0 flex-1 rounded-md leading-tight font-black" style={{ padding: "4px 5px", fontSize: 12, color: "#fff", background: "rgba(255,90,90,.34)", border: "1px solid rgba(255,120,120,.7)" }}>
+                  {priv ? `Stop all ${idle.pids.length} idle` : stopAllWords(idle.pids.length, idle.mb)}
+                </button>
+              ) : null}
               <button type="button" data-running-free-ram={free.pids.length} data-running-free-mb={Math.round(free.mb)} disabled={!free.pids.length} onClick={() => void press(free.pids)}
-                title="Stops the chats the board finished or archived that sit idle, and every Gradle daemon no build is using. Working chats, coordinators and Minecraft are kept."
-                className="w-full rounded-md font-black" style={{ padding: "4px 10px", fontSize: 12, color: "#fff", background: free.pids.length ? "rgba(70,200,140,.3)" : "rgba(255,255,255,.06)", border: `1px solid ${free.pids.length ? "rgba(110,240,170,.7)" : "rgba(255,255,255,.18)"}`, opacity: free.pids.length ? 1 : 0.6 }}>
-                {free.pids.length ? (priv ? `Free RAM · ${free.pids.length}` : freeRamWords(free)) : "Free RAM · nothing finished is holding memory"}
+                title={"Stops the chats the board finished or archived that sit idle, and every Gradle daemon no build is using. Working chats, coordinators and Minecraft are kept. " + RAM_WHY}
+                className="min-w-0 flex-1 rounded-md leading-tight font-black" style={{ padding: "4px 5px", fontSize: 12, color: "#fff", background: free.pids.length ? "rgba(70,200,140,.3)" : "rgba(255,255,255,.06)", border: `1px solid ${free.pids.length ? "rgba(110,240,170,.7)" : "rgba(255,255,255,.18)"}`, opacity: free.pids.length ? 1 : 0.6 }}>
+                {free.pids.length ? (priv ? `Free RAM · ${free.pids.length}` : freeRamWords(free)) : "Free RAM"}
               </button>
-              <p data-running-ram-why="" className="m-0" style={{ fontSize: 10.5, lineHeight: 1.35, color: SOFT }}>{RAM_WHY}</p>
             </div>
           ) : null}
           {known ? (
-            <ul className="m-0 flex list-none flex-col gap-1.5 overflow-y-auto px-3 py-2">
+            <ul className="m-0 flex min-h-24 list-none flex-col gap-1.5 overflow-y-auto px-3 py-2">
               {ordered.map(({ chat: c, jobs, mb }, i) => {
                 const w = who(c.chat), name = nameWords(c, w, priv), stops = known!.live || known!.stale ? "" : stopsWords(c, tick), under = jobs.length ? "" : underWords(c.running);
                 const kept = keptWhy(c, w), rank = rankOf(c, w), prev = ordered[i - 1], head = !prev || rankOf(prev.chat, who(prev.chat.chat)) !== rank;

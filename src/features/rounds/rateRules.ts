@@ -55,10 +55,16 @@ export function kindCounts(kinds: readonly Kind[]): { kind: Kind; n: number }[] 
 /* -------------------------------------------------------------------------------------------------------- the groups */
 
 export interface Grouped { key: string; label: string; set?: string }
-/** An option's own name with its letter taken off the front: "K · Silencer · Long round can" → "Silencer · Long round can". */
+/** An option's own name with its letter taken off the front, however often and however it was written: "K · Silencer · Long
+ *  round can" → "Silencer · Long round can", "A A · Rail" and "A) Rail" → "Rail", "B screen" → "screen". */
 export function bareLabel(o: { key: string; label: string }): string {
   const esc = o.key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return o.label.replace(new RegExp(`^${esc}\\s*[·:-]\\s*`, "i"), "").trim() || o.label;
+  let t = o.label.trim();
+  const mark = new RegExp(`^\\(?${esc}\\)?(?:\\s*[·:-]\\s*|\\s*[.–—]\\s+|(?<=\\))\\s*|\\s+(?=${esc}\\s*[·:-]))`, "i");
+  for (let i = 0; i < 4 && mark.test(t); i++) t = t.replace(mark, "").trim();
+  /* A bare capital ("B screen"): one letter only, and never I, which is a word. */
+  if (/^[a-hj-z]$/i.test(o.key)) t = t.replace(new RegExp(`^${o.key.toUpperCase()}\\s+(?=\\S)`), "");
+  return t || o.label;
 }
 /** The type of thing the option is, off its label: "K · Silencer · Long round can" → "Silencer". "" when it names none. */
 export function typeOf(o: Grouped): string {

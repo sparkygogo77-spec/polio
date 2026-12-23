@@ -7,7 +7,7 @@
 import * as React from "react";
 import { Box, Clapperboard, Globe, Home, Image as ImageIcon, Minimize2, Mountain, X } from "lucide-react";
 import { createPortal } from "react-dom";
-import { asideCss, FORM_WORDS, formRect, HOME_FORMS, type HomeForm } from "./floatPlan";
+import { asideCss, FORM_WORDS, formRect, HOME_FORMS, wideRect, type HomeForm } from "./floatPlan";
 import { Pocket, usePockets, type PocketIcon } from "./pocket/Pocket";
 import { useActions } from "@/core/actions";
 import { useBuilds, kindOf, KIND_WORDS } from "@/features/builds/store";
@@ -187,6 +187,9 @@ const readForm = (): HomeForm => { try { const v = localStorage.getItem(FORM_KEY
 const TABS: { id: string; name: string; icon: PocketIcon }[] = [{ id: "models", name: "Models", icon: "box" }, { id: "projects", name: "Projects", icon: "star" }, { id: "open", name: "Open now", icon: "box" }, { id: "start", name: "Start", icon: "zap" }, { id: "pages", name: "Pages", icon: "archive" }];
 const small = (on: boolean): React.CSSProperties => ({ ...press, display: "grid", placeItems: "center", minWidth: 24, height: 24, padding: "0 6px", borderRadius: 7, border: `1px solid ${on ? "#ffcf6a" : EDGE}`, background: on ? "rgba(255,207,106,0.14)" : "transparent", color: on ? "#ffcf6a" : DIM, font: `700 11px ${SANS}` });
 
+/** 🧹 C117: the tab the address asks for (/home?tab=projects, from Builds), else Models. */
+const askedTab = () => { const t = new URLSearchParams(window.location.search).get("tab"); return TABS.some((x) => x.id === t) ? t! : "models"; };
+
 function StartPane() {
   const [at, setAt] = React.useState(KINDS[0]!.id);
   const k = KINDS.find((x) => x.id === at)!;
@@ -201,8 +204,10 @@ function StartPane() {
 
 function HomeFloat({ things, over, canLeave, children }: { things: OpenThing[]; over: boolean; canLeave: boolean; children: React.ReactNode }) {
   const [form, setForm] = React.useState<HomeForm>(readForm);
-  const [folded, setFolded] = React.useState(() => readForm() === "H4");
-  const [tab, setTab] = React.useState("models");
+  const [folded, setFolded] = React.useState(() => readForm() === "H4" && !/[?&]tab=/.test(window.location.search));
+  const [tab, setTab] = React.useState(askedTab);
+  /* An address that names a tab opens on it; the address then goes back to plain /home. */
+  React.useEffect(() => { if (/[?&]tab=/.test(window.location.search)) window.history.replaceState(window.history.state, "", window.location.pathname); }, []);
   const pockets = usePockets((s) => s.all);
   const [box, setBox] = React.useState({ l: 0, t: 0, w: 0, h: 0 });
   /* The workspace's own box (the board's column), less the console when it is drawn. */
@@ -211,14 +216,19 @@ function HomeFloat({ things, over, canLeave, children }: { things: OpenThing[]; 
     const fit = () => {
       const r = el?.getBoundingClientRect() ?? { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
       const low = over ? 30 : parseFloat(getComputedStyle(el ?? document.documentElement).getPropertyValue("--console-h")) || 0;
-      const n = { l: Math.round(r.left), t: Math.round(r.top), w: Math.round(r.width), h: Math.max(200, Math.round(r.height - low)) };
+      /* C123: with a model up, its title and the tabs run along the top of the workspace: Home starts under them, where the view does. */
+      const view = over ? document.querySelector("[data-model-focus-stage] [data-split-host]")?.getBoundingClientRect() : null;
+      const head = view?.height ? Math.max(0, view.top - r.top) : 0;
+      const n = { l: Math.round(r.left), t: Math.round(r.top + head), w: Math.round(r.width), h: Math.max(200, Math.round(r.height - low - head)) };
       setBox((b) => (b.l === n.l && b.t === n.t && b.w === n.w && b.h === n.h ? b : n));
     };
     fit();
     const ro = new ResizeObserver(fit);
     if (el) ro.observe(el);
     window.addEventListener("resize", fit);
-    return () => { ro.disconnect(); window.removeEventListener("resize", fit); };
+    /* the view is put up, and moved down for the tabs, after Home is drawn */
+    const t = over ? window.setInterval(fit, 500) : 0;
+    return () => { ro.disconnect(); window.clearInterval(t); window.removeEventListener("resize", fit); };
   }, [over]);
   /* The orb folds itself when he goes back to the world. */
   React.useEffect(() => {
@@ -228,7 +238,7 @@ function HomeFloat({ things, over, canLeave, children }: { things: OpenThing[]; 
     return () => window.removeEventListener("pointerdown", off, true);
   }, [form, folded, over]);
   if (!box.w) return null;
-  const r = formRect(form, box, folded);
+  const r = !folded && children ? wideRect(box) : formRect(form, box, folded);
   const pick = (f: HomeForm) => { setForm(f); setFolded(f === "H4"); try { localStorage.setItem(FORM_KEY, f); } catch { /* this visit */ } };
   const pane = (id: string) => (id === "models" ? <ModelsPane /> : id === "projects" ? <React.Suspense fallback={null}><ProjectsTier /></React.Suspense> : id === "start" ? <StartPane /> : id === "pages" ? <PagesPane />
     : <div style={{ display: "flex", flexWrap: "wrap", gap: 8, padding: 12 }}>{things.length ? things.slice(0, 12).map((t, i) => <OpenChip key={t.id} t={t} n={i + 1} />) : <span style={{ color: DIM, font: `500 12px ${SANS}` }}>Nothing is open yet.</span>}</div>);

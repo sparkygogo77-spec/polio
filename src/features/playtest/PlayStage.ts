@@ -8,6 +8,8 @@
  * Space jump · double-tap Space flight · left hold web swing · right hold web zip · E reel · Q flip · R again.
  */
 import * as THREE from "three";
+import { watchDpr } from "@/core/lib/lateSize";
+import { letGo, watchContext, type ContextCare } from "@/features/hub/floor/contextCare";
 import { blockMaterial } from "./blocks";
 import { WorldSky, keepLook, keptLook, WORLD_LOOKS, type WorldLookId } from "./world";
 import {
@@ -198,7 +200,10 @@ export class PlayStage {
     window.addEventListener("keydown", this.onKey, true);
     window.addEventListener("keyup", this.onKeyUp, true);
     window.addEventListener("blur", this.onBlur);
-    this.ro = new ResizeObserver(() => this.resize());
+    this.ro = new ResizeObserver(() => { this.sizeDue = true; }); // taken by the next frame, just before it draws
+    /* The picture given back by the browser: its shadows are drawn anew (three itself remakes the rest). */
+    this.care = watchContext(this.renderer.domElement, { onRestored: () => { this.shaders.stale = true; this.sizeDue = true; } });
+    this.unpixel = watchDpr((d) => { if (this.pace.limit(Math.min(2, d))) this.sizeDue = true; });
     this.ro.observe(host);
     this.resize();
     this.last = performance.now();
@@ -221,6 +226,7 @@ export class PlayStage {
       if (this.player.flightEnded && this.flyOn) this.flyOn = false;
       if (this.sprintOn && !this.script && (!this.keys.has("KeyW") || /wall/.test(this.player.note))) this.sprintOn = false;
       this.last = now;
+      if (this.sizeDue) this.resize();
       this.draw();
       this.raf = requestAnimationFrame(tick);
     };
@@ -747,9 +753,13 @@ export class PlayStage {
     mesh.lookAt(to);
   }
 
+  private sizeDue = false;
+  private care: ContextCare; private unpixel: () => void;
   private resize() {
+    this.sizeDue = false;
     const r = this.host.getBoundingClientRect();
     const w = Math.max(1, r.width), h = Math.max(1, r.height);
+    if (this.renderer.getPixelRatio() !== this.pace.ratio) this.renderer.setPixelRatio(this.pace.ratio);
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
@@ -837,7 +847,8 @@ export class PlayStage {
     this.dropTake();
     this.gameArm.dispose();
     this.bench.dispose();
-    this.renderer.dispose();
+    this.care.stop(); this.unpixel();
+    letGo(this.renderer);
     el.remove();
   }
 }

@@ -6,6 +6,7 @@
  */
 import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
 import * as THREE from "three";
+import { letGo } from "@/features/hub/floor/contextCare";
 import type { Frame, TestScript } from "./sim";
 import { poseFigure, zombieFigure, type Figure } from "@/features/zombies/figure";
 
@@ -113,7 +114,7 @@ export const View3D = forwardRef<View3DHandle, { script: TestScript; frame: Fram
       cv.removeEventListener("pointerdown", down); cv.removeEventListener("pointermove", move); cv.removeEventListener("pointerup", up); cv.removeEventListener("wheel", wheel);
       scene.traverse((o) => { const m = o as THREE.Mesh; if (m.geometry) m.geometry.dispose(); const mat = m.material as THREE.Material | THREE.Material[] | undefined; if (Array.isArray(mat)) mat.forEach((x) => x.dispose()); else mat?.dispose(); });
       geos.length = 0; mats.length = 0;
-      renderer.dispose();
+      letGo(renderer);
       cv.remove();
       st.current = null;
     };

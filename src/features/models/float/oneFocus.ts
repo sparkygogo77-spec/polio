@@ -11,6 +11,7 @@
  */
 import { create } from "zustand";
 import { useSandbox } from "@/features/creatures/sandbox";
+import { plainName } from "@/features/creatures/scenefile";
 import { boundStage } from "@/features/tune/stageSettings";
 import { baseName, onAnvil } from "../anvil/items";
 import { sameFile } from "../spawn";
@@ -34,10 +35,8 @@ export const useOneFocus = create<{ view: string | null; actor: string; pickedOv
 
 const kindOf = (name: string, url: string): OneActor["kind"] => (onAnvil(name, url) ? "item" : "creature");
 
-/** Older saved view titles may end halfway through another copy of the suffix. */
-export function targetName(name: string) {
-  return name.trim().replace(/(?:\s+sandbox)+(?:\s+(?:s|sa|san|sand|sandb|sandbo))?$/i, "");
-}
+/** The name a target is shown and rated by: never with "sandbox" on its end. */
+export const targetName = plainName;
 
 export const takeKey = (name: string) => ("take:" + targetName(name)).slice(0, 120);
 

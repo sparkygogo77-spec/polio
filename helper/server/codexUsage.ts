@@ -51,6 +51,31 @@ const cache = new Map<string, ParsedFile>();
 const LIVE_MS = 3 * 60_000;
 const DAYS_BACK = 7;
 
+export function labelCodexSession(id: string, matchedName: string, trigger: string, firstUserText: string, isSeat: boolean): Pick<CodexSession, "code" | "name"> {
+  if (isSeat) return { code: "C96", name: "Astra C96" };
+  const lane = matchedName || firstUserText.match(/\b(?:C\d+_[A-Z0-9_]{3,}|ASTRA_[A-Z0-9_]{3,})\b/)?.[0]
+    || firstUserText.match(/brief-([A-Za-z0-9_-]+)\.md/)?.[1];
+  if (lane) return { code: lane, name: lane };
+  const tail = id.slice(-6);
+  return { code: `CDX-${tail.toUpperCase()}`, name: `${trigger === "exec" ? "Astra Worker" : "Codex"} · ${tail}` };
+}
+
+function firstPrompt(lines: string[]): string {
+  for (const line of lines) {
+    if (!line.includes('"user"') && !line.includes('"user_message"')) continue;
+    try {
+      const { type, payload } = JSON.parse(line);
+      if (type === "event_msg" && payload?.type === "user_message" && typeof payload.message === "string") return payload.message;
+      if (type !== "response_item" || payload?.role !== "user") continue;
+      const text = typeof payload.content === "string" ? payload.content : Array.isArray(payload.content)
+        ? payload.content.map((part: { text?: string }) => part?.text ?? "").join("\n") : "";
+      // Codex can insert repository instructions and environment context before the prompt.
+      if (text && !/^\s*(?:# AGENTS\.md instructions|<environment_context>)/.test(text)) return text;
+    } catch { /* skip incomplete rows */ }
+  }
+  return "";
+}
+
 function parseSessionFile(file: string, seatIds: ReadonlySet<string>, promptNames: ReadonlyMap<string, string>, now: number): ParsedFile {
   const st = statSync(file);
   const stamp = `${st.size}:${Math.round(st.mtimeMs)}`;
@@ -71,10 +96,12 @@ function parseSessionFile(file: string, seatIds: ReadonlySet<string>, promptName
   let planMs = 0;
   let coordSignals = 0;
   let trigger = "";
+  let firstUserText = "";
 
   try {
     const raw = readFileSync(file, "utf8");
     const lines = raw.split(/\r?\n/);
+    firstUserText = firstPrompt(lines);
     // Read header metadata from first 8 lines
     for (let i = 0; i < Math.min(8, lines.length); i++) {
       const line = lines[i];
@@ -141,13 +168,11 @@ function parseSessionFile(file: string, seatIds: ReadonlySet<string>, promptName
   const isSeat = seatIds.has(id);
   const isCoord = isSeat || coordSignals >= 2;
   const matchedName = promptNames.get(id) || "";
-  const shortTag = isSeat ? "C96" : matchedName || `CDX-${id.slice(0, 6).toUpperCase()}`;
   const contextPct = contextEnd != null && contextWindow ? Math.min(100, Math.round((contextEnd / contextWindow) * 1000) / 10) : null;
 
   const session: CodexSession = {
     id,
-    code: shortTag,
-    name: isSeat ? "Astra C96" : matchedName || (trigger === "exec" ? `Astra Worker · ${id.slice(0, 6)}` : `Codex · ${id.slice(0, 6)}`),
+    ...labelCodexSession(id, matchedName, trigger, firstUserText, isSeat),
     kind: isCoord ? "coordinator" : "lane",
     model,
     live: now - st.mtimeMs < LIVE_MS,

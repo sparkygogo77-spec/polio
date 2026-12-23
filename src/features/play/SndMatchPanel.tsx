@@ -4,6 +4,9 @@ import * as React from "react";
 import { createPortal } from "react-dom";
 import { Crosshair, Download, GripVertical, MapPin, Minus, Plus, RotateCcw, X } from "lucide-react";
 import { Button, Input, Segmented, Slider, Switch, Tabs, TabsContent, TabsList, TabsTrigger } from "@/core/ui";
+import { useMobCtx } from "../hub/mob/mobCtx";
+import { createDefenseBuild } from "./defenseBuild";
+import { materialOf } from "./shred";
 import {
   DEFAULT_SND_RULES, SND_MAPS, createSndMatch, sndConfigError, stepSnd,
   type Point, type SndAction, type SndMapConfig, type SndMatch, type SndRules, type Team,
@@ -58,6 +61,63 @@ function Coordinates({ name, point, change }: { name: string; point: Point; chan
 }
 
 type MapKey = keyof typeof SND_MAPS | "custom";
+const defenseMaps = ["nuketown", "hijacked", "arena", "moon_crater"];
+const liveKit = () => useMobCtx.getState().c?.stage()?.playKit();
+
+function DefenseBuild({ initialMap }: { initialMap: MapKey }) {
+  const [preset, setPreset] = React.useState(initialMap === "hijacked" ? "hijacked" : "nuketown");
+  const kit = liveKit();
+  const budget = kit?.edits.defenseBudget;
+  const map = budget?.snapshot().map ?? preset;
+  const preview = React.useMemo(() => createDefenseBuild(map), [map]);
+  const stock = budget ?? preview;
+  const inventory = stock.inventory();
+  const remaining = inventory.reduce((sum, item) => sum + item.count, 0);
+  const [, refresh] = React.useReducer(n => n + 1, 0);
+  // Play owns the mutable stock, including while the lab is closed.
+  React.useEffect(() => {
+    const timer = window.setInterval(() => {
+      const current = liveKit();
+      if (current !== kit || current?.edits.defenseBudget !== budget ||
+        budget?.inventory().some((item, i) => item.count !== inventory[i]!.count)) refresh();
+    }, 250);
+    return () => window.clearInterval(timer);
+  }, [kit, budget, inventory]);
+
+  function apply(next: string, enabled: boolean) {
+    setPreset(next);
+    kit?.edits.setDefenseBudget(enabled ? createDefenseBuild(next) : undefined);
+    refresh();
+  }
+  return <section className={card} aria-label="Defense Build">
+    <div className={row}>
+      <h3 className={heading}>Defense Build</h3>
+      <label className="flex items-center gap-1.5">
+        {budget ? remaining + "/" + stock.cap + " left" : kit ? "Free build" : "Preview"}
+        <Switch size="sm" aria-label="Limit defense blocks" disabled={!kit} checked={!!budget}
+          onCheckedChange={enabled => apply(map, enabled)} />
+      </label>
+      <Button size="xs" variant="ghost" disabled={!budget} onClick={() => apply(map, true)}><RotateCcw />Reset</Button>
+    </div>
+    <Segmented aria-label="Defense map preset" size="xs" className="h-auto w-full flex-wrap justify-center"
+      options={defenseMaps.map(value => ({ value, label: label(value) }))} value={map}
+      onChange={next => apply(next, !!budget)} />
+    <p className="text-fg-muted">{budget ? "Choose a block to equip. Breaking it returns it to stock." :
+      kit ? "Turn on limits to use this stock." : "Enter Play to enable limited stock."}</p>
+    <div className="grid gap-0.5">
+      {inventory.map(({ block, count, limit, density }) => <Button key={block} size="xs" variant="ghost"
+        className="h-auto flex-wrap justify-between gap-1 py-1" disabled={!budget || !count}
+        onClick={() => kit?.equip({ id: block, label: label(block), kind: "block", colour: materialOf(block).colour })}>
+        <span className="flex-1 text-left">{label(block)}</span>
+        <span className="rounded bg-accent-soft px-1.5 text-small text-accent">
+          {density}{block === "planks" ? " · ¼ log" : block === "iron_block" ? " · Stops & embeds" : ""}
+        </span>
+        <span className="w-10 text-right tabular-nums">{count}/{limit}</span>
+      </Button>)}
+    </div>
+  </section>;
+}
+
 function MapEditor({ map, change }: { map: SndMapConfig; change: Change<SndMapConfig> }) {
   const [side, setSide] = React.useState<Team>("A");
   const [site, setSite] = React.useState(false);
@@ -294,7 +354,7 @@ function CombatLab({ rules: r, change, gunId, selectGun }: {
       </div>
       <p className="text-accent">{label(block)} · {fmt(through.hp)} HP through one block</p>
       <Tune name="Per block" {...percent} value={b.retention} change={retention => editBlock(block, { retention })} />
-      <Tune name="Max blocks" min={1} max={8} value={b.maxThickness} change={maxThickness => editBlock(block, { maxThickness })} />
+      <Tune name="Max blocks" min={1} max={8} step={0.5} value={b.maxThickness} change={maxThickness => editBlock(block, { maxThickness })} />
       <p className="text-fg-muted">Always stops bullets · {HARD_BLOCKS.map(label).join(", ")}</p>
     </section>
   </>;
@@ -327,6 +387,7 @@ export function SndMatchPanel({ onClose }: { onClose: () => void }) {
   if (typeof document === "undefined") return null;
   return createPortal(
     <aside aria-label="Search and Destroy lab" style={position ?? { right: "2vw", top: "6dvh" }}
+      onWheel={e => e.stopPropagation()}
       className="fixed z-[160] flex max-h-[88dvh] w-[min(26rem,96vw)] flex-col overflow-hidden rounded-xl border border-border bg-panel text-plain text-fg shadow-2xl">
       <header className="flex items-center gap-2 px-3 pt-3">
         <div className="flex flex-1 cursor-grab touch-none items-center gap-2 select-none"
@@ -357,6 +418,7 @@ export function SndMatchPanel({ onClose }: { onClose: () => void }) {
             options={[{ value: "nuketown", label: "Nuketown" }, { value: "hijacked", label: "BO2 Hijacked" }, { value: "custom", label: "Custom" }]} />
           {key === "custom" && <Input aria-label="Custom map ID" placeholder="Map ID" value={map.id}
             onChange={e => update({ ...map, id: e.target.value })} />}
+          <DefenseBuild initialMap={key} />
           <MapEditor key={key} map={map} change={update} />
           <RulesEditor rules={rules} change={setRules} />
           {!error && <MatchPreview key={JSON.stringify([map, rules])} rules={rules} map={map} />}

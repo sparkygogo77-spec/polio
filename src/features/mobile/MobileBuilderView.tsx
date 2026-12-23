@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type MutableRefObject } from "react";
+import { letGo } from "@/features/hub/floor/contextCare";
 import { Activity, ArrowLeftRight, Box, ChevronLeft, ChevronRight, Eye, EyeOff, Layers, Pause, Play, Radio, RotateCcw, Trophy } from "lucide-react";
 import { Button } from "@/core/ui/button";
 import { isOpen, pictureKind, pictureUrl, readFeed, type Decision, type PictureRound } from "../agents/lanes";
@@ -371,7 +372,7 @@ function Viewer({ model, sharedView }: { model: Model; sharedView?: MutableRefOb
       const el = canvas.current;
       if (!el || stop.signal.aborted) return;
       const renderer = new T.WebGLRenderer({ canvas: el, alpha: true, antialias: true });
-      cleanup.push(() => renderer.dispose());
+      cleanup.push(() => letGo(renderer));
       renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
       const response = await fetch(model.url, { signal: AbortSignal.any([stop.signal, AbortSignal.timeout(45000)]) });
       if (!response.ok) throw Error("Model unavailable");
@@ -420,6 +421,9 @@ function Viewer({ model, sharedView }: { model: Model; sharedView?: MutableRefOb
         renderer.setSize(w,h,false);
         camera.aspect = w / h;
         camera.updateProjectionMatrix();
+        /* 🧾 C122: a new size empties the canvas, and this runs after the frame was drawn: draw again now, or the phone
+           paints one empty picture for every step (the address bar sliding away while J scrolls). */
+        renderer.render(scene, camera);
       });
       observer.observe(el);
       cleanup.push(() => { observer.disconnect(); mixer.stopAllAction(); mixer.uncacheRoot(root); });

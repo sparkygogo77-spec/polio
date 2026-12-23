@@ -291,17 +291,32 @@ export class Bend {
 
 /** 🦶 GROUNDUP: the scene a clip was made for (🧰 MODELFIX's table: swims at the water, climbs on a trunk, a wall, a ceiling). */
 export type ClipScene = "land" | "water" | "tree" | "wall" | "ceiling";
-export function sceneOf(clip: string): ClipScene {
-  if (/ceiling|wake_pounce|hang/i.test(clip)) return "ceiling";
-  if (/wall/i.test(clip)) return "wall";
-  if (/climb|tree/i.test(clip)) return "tree";
+/** What a clip's name says it climbs, or null. Whole words only: a "swallow" is no wall, a "change" no hang, a "street" no tree. */
+export function climbOf(clip: string): "tree" | "wall" | "ceiling" | null {
+  if (/ceiling|wake_pounce|(?<!c)hang/i.test(clip)) return "ceiling";
+  if (/(?<!s)wall/i.test(clip)) return "wall";
+  if (/climb|(?<!s)tree/i.test(clip)) return "tree";
+  return null;
+}
+/** 🧍 C127: a move made up from the rig's parts (`clipshare.ts` MADE_NAME), not one the file was animated with. */
+const MADE = /^made_/i;
+/** 🧍 C127: people never climb a set piece: villagers, the Vesper Regent, player skins. */
+const PEOPLE = /villager|vesper|regent|player_?skin|humanoid|(^|[^a-z])(human|person|npc)([^a-z]|$)/i;
+/**
+ * 🧍 C127 (J, 23 Dec: a "giant brown vertical pillar standing on Boris"): `who` is the creature's name and file. Every
+ * file with no climb of its own is given `made_climb`, which read as a tree clip, so a trunk was put through a villager.
+ * Only a real climb, on a creature that is not a person, gets a trunk, a wall or a ceiling.
+ */
+export function sceneOf(clip: string, who = ""): ClipScene {
+  const climb = climbOf(clip);
+  if (climb && !MADE.test(clip) && !PEOPLE.test(who)) return climb;
   if (/swim|jet|drift|dive|breach|ink_retreat/i.test(clip)) return "water";
   return "land";
 }
 /**
  * 🦶 GROUNDUP (brief: "when one plays, the sandbox puts what it needs there (a tree to climb, a ceiling, a wall)"): while a
- * tree, wall or ceiling clip plays, a block set piece stands where the body reaches: a trunk under its middle up past its
- * top, a wall at its front, a ceiling just over it. Gone when the clip ends.
+ * tree, wall or ceiling clip plays, a block set piece stands where the body reaches: a trunk close beside it up past its
+ * top (never through its middle), a wall at its front, a ceiling just over it. Gone when the clip ends.
  */
 export class Scenery {
   private mesh: THREE.Mesh | null = null;
@@ -309,29 +324,33 @@ export class Scenery {
   show(kind: ClipScene, root: THREE.Object3D, body: THREE.Object3D, skip: readonly THREE.Object3D[], ground: Ground, heading: number) {
     this.kind = kind;
     const parent = root.parent;
-    if (kind === "land" || kind === "water" || !parent) { if (this.mesh) this.mesh.visible = false; return; }
+    if (kind === "land" || kind === "water" || !parent) { this.hide(); return; }
     if (!this.mesh) {
       this.mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ color: 0x6b6258, roughness: 0.95 }));
       this.mesh.name = "groundup_scenery"; this.mesh.castShadow = this.mesh.receiveShadow = true;
     }
     if (this.mesh.parent !== parent) parent.add(this.mesh);
-    const box = new THREE.Box3();
-    for (const b of partBoxes(root, body, skip)) box.union(b);
-    if (box.isEmpty()) return;
+    const box = new THREE.Box3(), f = new THREE.Vector3(Math.sin(heading), 0, Math.cos(heading));
+    /* how far its parts reach to its side (along f.z, -f.x): the trunk stands just past that */
+    let side = -Infinity;
+    for (const b of partBoxes(root, body, skip)) { box.union(b); side = Math.max(side, Math.max(b.min.x * f.z, b.max.x * f.z) + Math.max(-b.min.z * f.x, -b.max.z * f.x)); }
+    if (box.isEmpty()) { this.hide(); return; }
     const c = box.getCenter(new THREE.Vector3()), s = box.getSize(new THREE.Vector3()), g = ground(c.x, c.z) ?? box.min.y;
     const m = this.mesh, mat = m.material as THREE.MeshStandardMaterial;
     m.visible = true; m.rotation.set(0, heading, 0);
     if (kind === "tree") {
       const w = Math.max(0.8, Math.min(2.5, Math.min(s.x, s.z) * 0.35)), top = Math.max(box.max.y + 2, g + 4);
-      mat.color.setHex(0x5a3d22); m.scale.set(w, top - g, w); m.position.set(c.x, (top + g) / 2, c.z);
+      const off = side - (c.x * f.z - c.z * f.x) + w / 2, x = c.x + f.z * off, z = c.z - f.x * off, foot = Math.min(g, ground(x, z) ?? g);
+      mat.color.setHex(0x5a3d22); m.scale.set(w, top - foot, w); m.position.set(x, (top + foot) / 2, z);
     } else if (kind === "wall") {
-      const f = new THREE.Vector3(Math.sin(heading), 0, Math.cos(heading)), reach = Math.max(s.x, s.z) / 2 + 0.5, top = Math.max(box.max.y + 2, g + 6);
+      const reach = Math.max(s.x, s.z) / 2 + 0.5, top = Math.max(box.max.y + 2, g + 6);
       mat.color.setHex(0x7a746c); m.scale.set(Math.max(s.x, s.z) + 4, top - g, 1); m.position.set(c.x + f.x * reach, (top + g) / 2, c.z + f.z * reach);
     } else {
       mat.color.setHex(0x55504a); m.scale.set(s.x + 4, 1, s.z + 4); m.position.set(c.x, box.max.y + 0.5, c.z);
     }
   }
-  dispose() { this.mesh?.removeFromParent(); this.mesh?.geometry.dispose(); (this.mesh?.material as THREE.Material | undefined)?.dispose(); this.mesh = null; }
+  hide() { this.kind = "land"; if (this.mesh) this.mesh.visible = false; }
+  dispose() { this.kind = "land"; this.mesh?.removeFromParent(); this.mesh?.geometry.dispose(); (this.mesh?.material as THREE.Material | undefined)?.dispose(); this.mesh = null; }
 }
 
 /** A file's props (`<prefix>_prey|chunk|crab|splash|fish`): shown only while a clip moves them, as the first model's are. */
@@ -605,6 +624,7 @@ export class Guest {
     this.root = root;
     /* 🦖 BEHAVE: its behaviour sheet; one of the water (a reef crab: J, "shouldnt be able to leave water") is never let out of it. */
     this.sheet = sheetOf(name + " " + url);
+    try { this.who = name + " " + decodeURIComponent(url); } catch { this.who = name + " " + url; }
     /* 🌫 SANDREAL3: a lantern, a ring, an item: no mind of its own (`behave.ts` ITEM). */
     this.isCityScenery = isScenery(name, url) || taggedScenery(root);
     this.item = isItem(name, url) || this.isCityScenery;
@@ -636,7 +656,8 @@ export class Guest {
     const reach = Math.max(0.3, new THREE.Box3().setFromObject(body).getSize(new THREE.Vector3()).length() * 0.12);
     const facts: ClipFacts[] = clips.map((c) => {
       const f = factsOf(c, this.motion, san(body.name), propNames);
-      if ((f.rise ?? 0) > 1.5) this.climbs.add(c.name);
+      /* 🧍 C127: nor a climb it has nothing to climb on (a made one, or a person's): `made_climb` was sorted as a REST. */
+      if ((f.rise ?? 0) > 1.5 || (climbOf(c.name) && sceneOf(c.name, this.who) === "land")) this.climbs.add(c.name);
       /* 🎞 ANIMAUDIT: its stride along its own nose, and whether it ends where it starts. */
       return auditFacts(f, c, this.motion, reach);
     });
@@ -827,6 +848,7 @@ export class Guest {
     blendInto(next, (this.mixer as unknown as { _actions: THREE.AnimationAction[] })._actions.slice(), blendTime(this.radius, once ? clip.duration : undefined), once);
     this.action = next;
     this.baseName = name;
+    if (!climbOf(name)) this.scenery.hide();
   }
 
   private restNow(seconds?: number, name?: string) {
@@ -930,6 +952,7 @@ export class Guest {
 
   private die(push?: [number, number, number]) {
     this.state = "dead"; this.target = null; this.task = null; this.foe = null; this.fighter = null;
+    this.scenery.hide(); /* the ragdoll's frames never reach `keepFeetUp`, so its trunk stayed up */
     /* 🦖 BEHAVE (J: "I need proper dead physics"): it goes limp from the pose it died in and falls by physics (`ragdoll.ts`); its
        death clip only while the engine loads, or if it cannot. */
     if (this.groundFn && !this.ragging && !this.rag) {
@@ -1316,6 +1339,7 @@ export class Guest {
     this.groundFn = ground;
     if (this.block) { this.stillBlock(ground); return; }
     if (this.isCityScenery) {
+      this.scenery.hide();
       this.root.position.copy(this.base);
       if (this.floor) this.root.position.y += this.lift * this.size;
       this.root.rotation.y = this.heading - this.face;
@@ -1339,6 +1363,7 @@ export class Guest {
       this.mixer.timeScale = pace; this.bend.undo(); this.stitch.undo(); this.mixer.update(dt); this.knit(); if (!this.keepFeetUp(dt, ground)) this.root.updateMatrixWorld(true); this.underWater(); return;
     }
     if (this.state === "fall") {
+      this.scenery.hide();
       this.vy -= 32 * t; this.base.y += this.vy * t;
       const g = ground(this.base.x, this.base.z) ?? 0;
       if (this.base.y <= g) {
@@ -1466,12 +1491,12 @@ export class Guest {
    */
   private keepFeetUp(dt: number, ground: (x: number, z: number) => number | null): boolean {
     /* off the bed only while it really swims (a swim clip, or a fish of the sea on the move); a crab acting in water stands on the bed */
-    const swims = this.state !== "dead" && this.swims && (!this.water || this.inWater(ground)) && (sceneOf(this.baseName) === "water" || (this.water && this.state === "move" && (!this.floor || SWIM.test(this.baseName))));
-    if (!this.floor && !swims && !this.water) return false;
+    const swims = this.state !== "dead" && this.swims && (!this.water || this.inWater(ground)) && (sceneOf(this.baseName, this.who) === "water" || (this.water && this.state === "move" && (!this.floor || SWIM.test(this.baseName))));
+    if (!this.floor && !swims && !this.water) { this.scenery.hide(); return false; }
     /* a tree, wall or ceiling clip stands on the ground but keeps its climb (its set piece stands there) */
     /* 👁 SIGHT: in a fight it stands on the ground (no trunk, no climb onto the other's body); only a leap lifts it. */
     const fighting = !!this.fighter && this.task?.kind === "fight";
-    const scene = this.state === "dead" || fighting ? "land" : sceneOf(this.baseName);
+    const scene = this.state === "dead" || fighting ? "land" : sceneOf(this.baseName, this.who);
     this.scenery.show(scene, this.root, this.body, this.props, ground, this.heading);
     if (!swims && this.floor && scene === "land") this.bend.apply(this.root, ground, this.base);
     const up = swims || (this.fighter && this.fighter.y > 0.05) || scene === "tree" || scene === "wall" || scene === "ceiling";
@@ -1552,6 +1577,8 @@ export class Guest {
   /** 🦶 GROUNDUP: the clip you pressed (or spawned it on): kept even where the world would pick another move. */
   private pressed = "";
   private readonly scenery = new Scenery();
+  /** 🧍 C127: its name and file, as `sceneOf` reads them (is it a person?). */
+  private readonly who: string;
   /** A fish of the sea resting: it sinks to the bed instead of hanging in mid water. */
   private get settling() { return this.water && this.state === "rest" && !this.task && !this.fighter; }
 

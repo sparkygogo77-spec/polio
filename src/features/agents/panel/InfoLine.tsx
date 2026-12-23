@@ -264,12 +264,14 @@ export function InfoLine({ chat, picks, set, askedAt, lead, coordName, asked, on
   const folder = (picks.area || picks.folder) && lane ? <FolderKey key="folder-key" lane={lane} tint={inkOf(skillsOf(chat))?.a ?? "#7fd6ff"} chat={{ kit: chat.kit, area: chat.area, title: chat.title }} /> : null;
   /* 📟 TICKER items 1 to 3: no step counts, "wrote" is the token picture's, and the timers sit at the far right. */
   const shown = marks.filter((m) => m.key !== "area" && m.key !== "folder" && m.key !== "steps" && m.key !== "left" && m.key !== "wrote" && m.key !== "ran" && m.key !== "age" && !(depth && m.key === "spent" && (look === "b" || look === "e")));
+  const hasTotal = !!(depth && depth.reread !== null && (look === "b" || look === "e")) || shown.some(m => m.key === "spent");
   const toks = <TokensKey spent={mine?.spent ?? null} ctx={chat} label={chat.name} />;
   const timers = <Timers row={chat} now={now} />;
   if (!shown.length && !model && !lead && !depth && !folder && !end) return null;
   return (
     <div data-info-line="a" aria-label={shown.map((m) => m.words).join(" · ")} onClick={(e) => e.stopPropagation()} className="flex min-w-0 shrink-0 items-center overflow-hidden whitespace-nowrap"
-      style={{ font: `800 10.5px/1 ${SANS}`, fontVariantNumeric: "tabular-nums", textShadow: "none", letterSpacing: ".01em", height: 20, boxSizing: "border-box", gap: 8, padding: "0 2px" }}>
+      style={{ font: `800 10.5px/1 ${SANS}`, fontVariantNumeric: "tabular-nums", textShadow: "none", letterSpacing: ".01em", height: 20, boxSizing: "border-box", gap: 4, padding: "0 2px" }}>
+      <div className="flex min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:none]">
       {lead}{model}
       {depth ? <DepthMark d={depth} look={look} /> : null}
       {shown.map((m) => (
@@ -277,7 +279,8 @@ export function InfoLine({ chat, picks, set, askedAt, lead, coordName, asked, on
           <m.Icon aria-hidden style={{ width: 11, height: 11, opacity: 0.85 }} strokeWidth={2.4} /><span>{m.short}</span>
         </span></React.Fragment>
       ))}
-      {toks}{/* 📈 TOKENGRAPH: its token line, step by step, in the look J picks */}<TokenLine id={chat.id} colour={colourFor(chat.id, chat.colour)} />{folder}
+      {toks}{/* 📈 TOKENGRAPH: its token line, step by step, in the look J picks */}<TokenLine showTotal={!hasTotal} id={chat.id} colour={colourFor(chat.id, chat.colour)} />{folder}
+      </div>
       {/* 🧩 CPANELQ (J, 9 Dec: "put the button next to the 12h"): the stop square sits right after the newest-message time. */}
       <span data-info="end" className="inline-flex shrink-0 items-center" style={{ marginLeft: "auto", gap: 6 }}>{timers}{end}</span>
     </div>

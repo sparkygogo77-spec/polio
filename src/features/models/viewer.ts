@@ -106,6 +106,8 @@ export class ModelStage {
    * ⚙ ENGINE: it may have moved a part, so the sun's shadows are drawn again too (a camera turn alone never does).
    */
   isDirty = true;
+  /** The box changed size since the last draw (`drawStage` takes it). */
+  sizeDue = false;
   get dirty() { return this.isDirty; }
   /** Draw again without saying a body moved (the caller says when shadows are stale). */
   isDirtyNow() { this.isDirty = true; }
@@ -259,7 +261,9 @@ export class ModelStage {
     this.renderer.domElement.addEventListener("pointerup", this.onUp);
     this.renderer.domElement.addEventListener("pointermove", this.onMove);
     this.renderer.domElement.addEventListener("pointerleave", this.onLeave);
-    this.ro = new ResizeObserver(() => { this.canvasAt = null; this.resize(); });
+    /* A new size empties the canvas, and this runs after the frame was drawn: resized here, the browser painted black at
+       every step of a window drag (J, 22 Dec). The size is taken by the next draw instead; until then the last picture stretches. */
+    this.ro = new ResizeObserver(() => { this.canvasAt = null; this.sizeDue = true; this.dirty = true; });
     this.ro.observe(host);
     this.resize();
     this.frameAll(false);

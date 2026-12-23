@@ -17,6 +17,8 @@
  * ever a job here. A job J started himself (no label, its starter still alive, never under a chat) is shown, not stopped.
  */
 
+import { isChatProgram, nodeScript, type Program } from "./programs.ts";
+export { isChatProgram };
 export type Proc = { pid: number; ppid: number; name: string; path: string | null; cmd: string | null; mb: number; cpuMs: number; startMs: number };
 export type Sock = { port: number; state: string; pid: number };
 /** One chat program's status file (~/.claude/sessions/<pid>.json). */
@@ -47,7 +49,7 @@ export type Config = {
 };
 export const DEFAULTS: Config = { serverIdleMin: 5, orphanMin: 1, stillLooks: 2, busyCpuMs: 2000, memFloorMb: 3072, memBackMb: 1024, selfPid: 0 };
 
-export type JobKind = "server" | "build" | "gradle" | "browser" | "bash";
+export type JobKind = "server" | "build" | "gradle" | "java" | "browser" | "bash";
 export const HEAVY_KINDS: JobKind[] = ["server", "build", "gradle", "browser"];
 export type Job = {
   key: string; kind: JobKind; pid: number; pids: number[];
@@ -67,21 +69,22 @@ export const freshMemo = (): Memo => ({ jobs: {}, paused: false });
 
 export type Decision = { jobs: Job[]; stops: Stop[]; memo: Memo; paused: boolean; low: boolean };
 
-const SERVER_CMD = /\bnext\b.*\b(dev|start)\b|next[\\/]dist[\\/]server[\\/]lib[\\/]start-server/i;
-const BUILD_CMD = /\bnext(\.js|["'])?\s+build\b|next[\\/]dist[\\/]bin[\\/]next["']?\s+build\b|\bnext\b[^\n]*\bbuild\b/i;
 const STARTER_NAME = /^(cmd|powershell|pwsh|bash|sh|node)\.exe$/i;
 const STARTER_CMD = /\bnext\b|\bnpm\b|\bnpx\b|start-server|gradlew?\b/i;
-const BROWSER_NAME = /^(chrome|chromium|msedge|headless_shell|chrome-headless-shell)\.exe$/i;
+const BROWSER_NAME = /^(chrome|chromium|msedge|firefox|headless_shell|chrome-headless-shell)\.exe$/i;
 const portIn = (cmd: string | null) => Number(((cmd ?? "").match(/(?:-p|--port)[\s=]+(\d{2,5})\b/) || (cmd ?? "").match(/\bPORT=(\d{2,5})\b/) || [])[1]) || null;
 
-export const isChatProgram = (p: Proc) => /claude-code/i.test(p.path ?? "");
 /** The kind of heavy job one process is, or null. Pure; exported for the test. */
-export function kindOf(p: Proc): JobKind | null {
+export function kindOf(p: Program): JobKind | null {
   const n = p.name.toLowerCase(), c = p.cmd ?? "";
-  if (n === "node.exe" && SERVER_CMD.test(c)) return "server";
-  if (n === "node.exe" && BUILD_CMD.test(c)) return "build";
-  if (/^javaw?\.exe$/.test(n) && /gradle/i.test(c)) return "gradle";
-  if (BROWSER_NAME.test(p.name) && /--headless|headless[_-]shell/i.test(`${n} ${c}`)) return "browser";
+  const script = nodeScript(p);
+  if (script && /(?:^|[\\/])next[\\/]dist[\\/]server[\\/]lib[\\/]start-server(?:\.js)?$/i.test(script.path)) return "server";
+  if (script && /(?:^|[\\/])next(?:\.js)?$/i.test(script.path)) {
+    if (/^(dev|start)$/i.test(script.arg)) return "server";
+    if (/^build$/i.test(script.arg)) return "build";
+  }
+  if (/^javaw?\.exe$/.test(n)) return /gradle/i.test(c) ? "gradle" : "java";
+  if (BROWSER_NAME.test(n) && (/headless[_-]shell/.test(n) || /(?:^|\s)--?headless(?:=|\s|$)/i.test(c))) return "browser";
   if (n === "bash.exe" && /shell-snapshots/i.test(c)) return "bash";
   return null;
 }
@@ -127,7 +130,7 @@ export function findJobs(snap: Snapshot, selfPid = 0): Omit<Job, "lastUsed" | "s
     let root = top;
     if (climb) for (let q = parentOf(root), i = 0; q && i < 8 && !liveChats.has(q.pid) && !isChatProgram(q) && STARTER_NAME.test(q.name) && STARTER_CMD.test(q.cmd ?? "") && realKids(q).length <= 1; q = parentOf(q), i++) root = q;
     const all = tree(root);
-    if (all.some((p) => p.pid === selfPid)) return;
+    if (all.some((p) => p.pid === selfPid || liveChats.has(p.pid))) return;
     const pids = all.map((p) => p.pid);
     for (const p of pids) taken.add(p);
     const ports = new Set<number>();
@@ -143,6 +146,8 @@ export function findJobs(snap: Snapshot, selfPid = 0): Omit<Job, "lastUsed" | "s
     const keepUntil = Number(label?.keepUntil) || 0;
     const gone = parentGone(root);
     const underChat = up.some((q) => isChatProgram(q));
+    // A standalone JVM could be the user's game. Only lane-owned or labelled JVMs are jobs.
+    if (kind === "java" && !underChat && !label) return;
     out.push({
       key: `${kind}:${root.pid}@${root.startMs}`, kind, pid: root.pid, pids, up: up.map((q) => q.pid), port: [...ports].sort((a, b) => a - b)[0] ?? null,
       mb: Math.round(all.reduce((a, p) => a + p.mb, 0)), cpuMs: all.reduce((a, p) => a + p.cpuMs, 0), startMs: top.startMs,
@@ -190,7 +195,7 @@ export function decide(snap: Snapshot, memo: Memo, cfg: Config = DEFAULTS): Deci
   const stop = (j: Job, why: string) => { if (!stops.some((s) => s.key === j.key)) stops.push({ pid: j.pid, key: j.key, kind: j.kind, mb: j.mb, why }); };
   const unusedMin = (j: Job) => (now - j.lastUsed) / 60_000;
   for (const j of jobs) {
-    if (!j.managed || j.keep) continue;
+    if (!j.managed || j.keep || j.kind === "java") continue;
     if (j.kind === "server") {
       if (j.orphan && unusedMin(j) >= cfg.orphanMin) stop(j, `test server${j.port ? ` on port ${j.port}` : ""}: its chat is gone`);
       else if (unusedMin(j) >= cfg.serverIdleMin) stop(j, `test server${j.port ? ` on port ${j.port}` : ""}: no use for ${Math.floor(unusedMin(j))} min`);

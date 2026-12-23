@@ -5,9 +5,9 @@
  * Plugs directly into the existing C-Panel (no new floating interfaces).
  */
 import { InspoWikiCard } from "../inspo/InspoCard";
-import { LaneSwitch } from "../coordpanel/RedundantPruner";
 import * as React from "react";
-import { readSince, sinceStart } from "../since";
+import { createPortal } from "react-dom";
+import { pollHelper, readSince, sinceStart } from "../since";
 import { chooseIn, useSlides } from "@/features/hub/sandui/Questions";
 import { requestRound } from "@/features/previews/rounds";
 import { askRoundFor, wantRound } from "@/features/sandrounds/store";
@@ -15,6 +15,11 @@ import { QuestionInChat } from "./QuestionInChat";
 import { questionCards, LaneStrip, badge } from "../cpages/Conversation";
 import { useLive } from "../feed";
 import { useTokenStore } from "../graph/useTokens";
+import { useUsageFeed } from "./UsageStrip";
+import { FullReportDrawer } from "./FullReportDrawer";
+import { AtJBadge, AtJFilter, MentionText, OriginChips, UnifiedGroupDeck, atJRing, type FindIdea } from "./UnifiedGroupDeck";
+import type { UnifiedPaneInput } from "./swarmStackModel";
+import type { TokenCostInput } from "./tokenCostModel";
 import { Button } from "@/core/ui";
 import { VoicePromptButton } from "../park/VoicePromptButton";
 import { CHAT_FONTS, FONT_ORDER, NOTE_PALETTES, useChatText, loadChatText, setChatText, type ChatFont } from "../panel/textPrefs";
@@ -23,8 +28,8 @@ import { openDoc } from "./files/DocOver";
 import { docId, readWhole, useDocs } from "@/features/docs/store";
 import {
   EFFORT_INFO, FEED_BOTTOM_PAD, HIGHLIGHT_CSS, HIGHLIGHT_EVENT, HIGHLIGHT_MS, MODEL_INFO, MODEL_KEYS, OPEN_PANEL_EVENT, SWATCHES,
-  atBottom, bubbleColorFor, bubbleStyle, buildThreads, codeEntriesOf, detailLine, diffLines, docEntriesOf, effortOf, highlightDetail,
-  isShipped, loadBubbleColors, modelKeyOf, modelPills, previewExplain, previewTargetOf, promptDetail, saveBubbleColor, threadReplyBody,
+  atBottom, bubbleColorFor, bubbleStyle, buildThreads, clipWords, ideaWordsFor, isOriginRef, mentionsJ, originsOf, plainSummary, codeEntriesOf, detailLine, diffLines, docEntriesOf, effortOf, fullReportOf, highlightDetail,
+  isShipped, loadBubbleColors, modelKeyOf, modelPills, normalizeMessages, normalizeProfiles, previewExplain, previewTargetOf, promptDetail, reportMeta, saveBubbleColor, threadReplyBody,
   type ChatMessage, type ChatProfile, type ColorMap, type Effort, type HighlightDetail, type ModelKey, type Thread,
 } from "./groupChatModel";
 
@@ -66,20 +71,19 @@ export type GroupMessage = {
     images?: number; icons?: number; models?: number; effort?: string; workload?: string };
   refs: { kind: string; id: string; label: string }[];
   reactions: { by: string; emoji: string }[];
-} & Pick<ChatMessage, "model" | "effort" | "task" | "tokens" | "summary" | "thumb" | "images" | "target" | "code" | "doc">;
+} & Pick<ChatMessage, "model" | "effort" | "task" | "tokens" | "summary" | "thumb" | "images" | "target" | "code" | "doc" | "fullReport" | "originRequest" | "ideaRef">;
 
 export function formatStatusLine(text: string) {
   const line = text
     .replace(/"[A-Za-z]:[\\/][^"\n]*"/g, " ")
     .replace(/(?:[A-Za-z]:[\\/]|\b(?:src|helper|tests|handovers|agents|docs|public|scripts)[\\/]|\/(?:Users|home|tmp)\/)[^\s,;]*/g, " ")
-    .replace(/\b(?:commit\s+)?[0-9a-f]{7,40}\b/gi, " ")
-    .replace(/\b(?:neon:|lane\s+)?(?!UI\b|API\b|UX\b|CSS\b|HTML\b)[A-Z][A-Z0-9_-]{2,}\b/g, " ")
-    .replace(/[#＋+-]?\b\d+(?:[.,]\d+)*%?(?:\s+(?:files?|lines?|images?|icons?|models?))?/gi, " ")
+    .replace(/\b(?:commit\s+)?[0-9a-f]{10,40}\b/gi, " ")
+    .replace(/\b(?:neon:|lane\s+)?(?!UI\b|API\b|UX\b|CSS\b|HTML\b|ADS\b|FPS\b|GLB\b|MCP\b|C\d{2,3}\b)[A-Z][A-Z0-9_-]{3,}\b/g, " ")
     .replace(/[\x60*]|[([]\s*[\])]/g, "")
     .replace(/\s+/g, " ").replace(/^[\s:·|,;–—-]+|[\s:·|,;–—-]+$/g, "")
     .replace(/\s+(?:in|at|from|to|on|with)?\s*([.!?]|$)/gi, "$1")
     .split(/(?<=[.!?])\s+|[;|]\s+/)[0]?.trim() || "Status updated";
-  return line.length > 120 ? line.slice(0, 117).replace(/\s+\S*$/, "") + "…" : line;
+  return line.length > 140 ? line.slice(0, 137).replace(/\s+\S*$/, "") + "…" : line;
 }
 
 export function StatusLineBadges({ stats = {}, text = "" }: { stats?: GroupMessage["stats"]; text?: string }) {
@@ -154,6 +158,32 @@ export function filterStatusEvents<T extends Event>(steps: readonly T[], enabled
   return steps.filter(step=>active.has(category(step)));
 }
 
+// Measure the panel itself, including when docked inside a much larger window.
+export function useChatHeader(constrained = true) {
+  const ref = React.useRef<HTMLElement>(null);
+  const [compact, setCompact] = React.useState(true);
+  const [drawer, setDrawer] = React.useState<"options" | "live" | null>(null);
+  React.useEffect(() => {
+    const panel = ref.current;
+    if (!panel) return;
+    const short = window.matchMedia("(max-height: 520px)");
+    const measure = () => setCompact(short.matches || panel.clientWidth <= 480 ||
+      (constrained && panel.clientHeight <= 520));
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(panel);
+    short.addEventListener("change", measure);
+    return () => { observer.disconnect(); short.removeEventListener("change", measure); };
+  }, [constrained]);
+  const toggle = (key: "options" | "live", label: string) => compact && (
+    <Button size="xs" className="shrink-0" aria-expanded={drawer === key}
+      onClick={() => setDrawer(current => current === key ? null : key)}>{label}</Button>
+  );
+  return { ref, compact, toggle, options: !compact || drawer === "options", live: !compact || drawer === "live" };
+}
+
+// usePollRows retains the array reference until a snapshot changes. React.memo
+// can compare that reference without serializing the profiles on every keystroke.
 export const LiveDock=React.memo(function LiveDock({profiles = []}: {profiles?: Profile[]}) {
   const [enabled, setEnabled] = React.useState(triggers);
   React.useEffect(()=>{
@@ -176,7 +206,7 @@ export const LiveDock=React.memo(function LiveDock({profiles = []}: {profiles?: 
     </details>
       <LaneStrip profiles={profiles} enabled={enabled}/>
   </div>;
-},(a,b)=>JSON.stringify(a.profiles)===JSON.stringify(b.profiles));
+});
 
 export function StreamQuestions() {
   const { slides } = useSlides();
@@ -267,9 +297,28 @@ function EffortBadge({ effort }: { effort: Effort | null }) {
 }
 
 function ColorSwapper({ colors, onPick }: { colors: ColorMap; onPick: (k: ModelKey, c: string | null) => void }) {
-  return <details data-color-swapper="" style={{ position: "relative" }}>
-    <summary style={{ listStyle: "none", cursor: "pointer", padding: "2px 7px", borderRadius: 7, fontSize: 10.5, fontWeight: 800, border: "1px solid rgba(255,255,255,.16)", color: "#cbd5e1" }}>🎨 Colors</summary>
-    <div style={{ position: "absolute", right: 0, top: "calc(100% + 4px)", zIndex: 40, width: 236, padding: 8, borderRadius: 10, background: "#0b1222", border: "1px solid rgba(255,255,255,.18)", boxShadow: "0 12px 30px #000a", display: "grid", gap: 6 }}>
+  /* On the page itself, not in the options row: that row scrolls when the panel is small and cut the list off under Neon. */
+  const key = React.useRef<HTMLButtonElement>(null), menu = React.useRef<HTMLDivElement>(null);
+  const [at, setAt] = React.useState<React.CSSProperties | null>(null);
+  const place = React.useCallback(() => {
+    const r = key.current?.getBoundingClientRect();
+    if (!r || !r.width) return setAt(null);
+    const W = Math.min(236, window.innerWidth - 16), under = window.innerHeight - r.bottom - 12, over = r.top - 12, up = under < 300 && over > under;
+    setAt({ width: W, left: Math.max(8, Math.min(r.right - W, window.innerWidth - W - 8)), maxHeight: Math.min(440, Math.max(120, up ? over : under)), ...(up ? { bottom: window.innerHeight - r.top + 4 } : { top: r.bottom + 4 }) });
+  }, []);
+  const open = !!at;
+  React.useEffect(() => {
+    if (!open) return;
+    const off = (e: PointerEvent) => { const t = e.target as Node; if (!menu.current?.contains(t) && !key.current?.contains(t)) setAt(null); };
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); setAt(null); key.current?.focus(); } };
+    const moved = (e: globalThis.Event) => { if (!menu.current?.contains(e.target as Node)) place(); };
+    window.addEventListener("pointerdown", off, true); window.addEventListener("keydown", esc, true);
+    window.addEventListener("resize", place); window.addEventListener("scroll", moved, true);
+    return () => { window.removeEventListener("pointerdown", off, true); window.removeEventListener("keydown", esc, true); window.removeEventListener("resize", place); window.removeEventListener("scroll", moved, true); };
+  }, [open, place]);
+  return <span data-color-swapper="" style={{ flex: "none" }}>
+    <button ref={key} type="button" aria-haspopup="dialog" aria-expanded={open} onClick={() => (open ? setAt(null) : place())} style={{ cursor: "pointer", background: "transparent", padding: "2px 7px", borderRadius: 7, fontSize: 10.5, fontWeight: 800, whiteSpace: "nowrap", border: "1px solid rgba(255,255,255,.16)", color: "#cbd5e1" }}>🎨 Colors</button>
+    {at ? createPortal(<div ref={menu} data-color-menu="" role="dialog" aria-label="Bubble colours" onPointerDown={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()} style={{ ...at, position: "fixed", zIndex: 2147483000, boxSizing: "border-box", overflowY: "auto", overscrollBehavior: "contain", fontFamily: "Inter, system-ui, sans-serif", padding: 8, borderRadius: 10, background: "#0b1222", border: "1px solid rgba(255,255,255,.18)", boxShadow: "0 12px 30px #000a", display: "grid", gap: 6 }}>
       {MODEL_KEYS.filter((k) => k !== "other").map((k) => {
         const cur = bubbleColorFor(k, colors);
         return <div key={k} data-color-row={k} style={{ display: "grid", gap: 3 }}>
@@ -283,8 +332,8 @@ function ColorSwapper({ colors, onPick }: { colors: ColorMap; onPick: (k: ModelK
               style={{ width: 14, height: 14, borderRadius: 4, background: s, cursor: "pointer", border: s === cur ? "2px solid #fff" : "1px solid #0006" }} />)}</div>
         </div>;
       })}
-    </div>
-  </details>;
+    </div>, document.body) : null}
+  </span>;
 }
 
 function ShippedThumb({ m, byId, onOpen }: { m: GroupMessage; byId: Map<string, ChatProfile>; onOpen: (m: GroupMessage) => void }) {
@@ -292,7 +341,7 @@ function ShippedThumb({ m, byId, onOpen }: { m: GroupMessage; byId: Map<string, 
   const x = previewExplain(m, byId), t = previewTargetOf(m);
   return <div data-shipped-thumb={t.panel} style={{ position: "relative", marginTop: 6 }} onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)} onFocus={() => setHover(true)} onBlur={() => setHover(false)}>
     <button type="button" onClick={() => onOpen(m)} title={`Open ${t.label} and show what changed`}
-      style={{ display: "flex", alignItems: "center", gap: 7, width: "100%", maxWidth: 260, padding: 5, borderRadius: 9, cursor: "pointer", textAlign: "left", color: "#eef2ff", background: "rgba(52,227,162,.08)", border: "1px solid rgba(52,227,162,.45)" }}>
+      style={{ display: "flex", alignItems: "center", gap: 7, width: "100%", maxWidth: "min(260px, 100%)", padding: 5, borderRadius: 9, cursor: "pointer", textAlign: "left", color: "#eef2ff", background: "rgba(52,227,162,.08)", border: "1px solid rgba(52,227,162,.45)" }}>
       {m.thumb ? <img src={m.thumb} alt="" style={{ width: 44, height: 30, objectFit: "cover", borderRadius: 5 }} />
         : <span aria-hidden style={{ display: "grid", placeItems: "center", width: 44, height: 30, borderRadius: 5, fontSize: 16, background: "linear-gradient(135deg,#123,#1d3b35)" }}>{t.icon}</span>}
       <span style={{ minWidth: 0, display: "grid" }}>
@@ -301,7 +350,7 @@ function ShippedThumb({ m, byId, onOpen }: { m: GroupMessage; byId: Map<string, 
       </span>
       <span aria-hidden style={{ marginLeft: "auto", fontSize: 11, color: "#7dd3fc" }}>↗</span>
     </button>
-    {hover && <div role="tooltip" data-shipped-explain="" style={{ position: "absolute", left: 0, top: "calc(100% + 4px)", zIndex: 30, width: "min(320px, 80vw)", padding: 9, borderRadius: 10, background: "#0b1222f2", border: "1px solid rgba(125,211,252,.4)", boxShadow: "0 12px 28px #000b", fontSize: 11, lineHeight: 1.45, display: "grid", gap: 3 }}>
+    {hover && <div role="tooltip" data-shipped-explain="" style={{ position: "absolute", left: 0, top: "calc(100% + 4px)", zIndex: 30, width: "min(320px, 100%)", maxHeight: "35dvh", overflowY: "auto", overflowWrap: "anywhere", padding: 9, borderRadius: 10, background: "#0b1222f2", border: "1px solid rgba(125,211,252,.4)", boxShadow: "0 12px 28px #000b", fontSize: 11, lineHeight: 1.45, display: "grid", gap: 3 }}>
       <b style={{ color: "#7dd3fc" }}>{x.title}</b>
       <span>{x.what}</span>
       <span style={{ color: "#9aa3b8" }}>{x.where} · by {x.who}</span>
@@ -375,14 +424,14 @@ type BubbleProps = {
   m: GroupMessage; byId: Map<string, CoordProfile>; colors: ColorMap; notes: Map<string, ReturnType<typeof noteStyle>>;
   messages: GroupMessage[]; depth: number; onReply: (m: GroupMessage) => void; onReact: (m: GroupMessage) => void;
   onOpenRef?: (ref: { kind: string; id: string; label: string }) => void; onZoom?: (item: { src: string; title: string; subtitle: string }) => void;
-  thread?: Thread<GroupMessage>; threadOpen?: boolean; onThread?: () => void;
+  findIdea?: FindIdea; thread?: Thread<GroupMessage>; threadOpen?: boolean; onThread?: () => void;
 };
 function messageImagesOf(m: Pick<GroupMessage, "thumb" | "images">): string[] {
   const list = Array.isArray(m.images) ? m.images.filter((x): x is string => typeof x === "string" && x.length > 0) : [];
   if (!list.length && m.thumb) list.push(m.thumb);
   return list;
 }
-function Bubble({ m, byId, colors, notes, messages, depth, onReply, onReact, onOpenRef, onZoom, thread, threadOpen, onThread }: BubbleProps) {
+function Bubble({ m, byId, colors, notes, messages, depth, onReply, onReact, onOpenRef, findIdea, onZoom, thread, threadOpen, onThread }: BubbleProps) {
   const [tab, setTab] = React.useState<Tab>(null);
   const note = notes.get(m.id);
   const isJ = m.fromId === "j";
@@ -393,31 +442,43 @@ function Bubble({ m, byId, colors, notes, messages, depth, onReply, onReact, onO
   const effort = effortOf(m);
   const detail = promptDetail(m, byId);
   const quoted = depth === 0 && m.replyTo ? messages.find((x) => x.id === m.replyTo) : null;
+  const forJ = mentionsJ(m), said = plainSummary(m.text);
+  /* The return line only when it adds something: it used to say the bubble's own sentence again. */
+  const back = !isJ && detail.direction === "return" && m.summary ? plainSummary(m.summary) : "";
+  const origins = React.useMemo(() => originsOf(m, new Map(messages.map((x) => [x.id, x]))), [m, messages]);
+  const refs = m.refs?.filter((r) => !isOriginRef(r)) ?? [];
+  /* "Opus · Opus 5.6" is one name said twice. */
+  const model = m.model || sender?.model || "", name = sender?.name ?? MODEL_INFO[key].name;
+  const named = model.toLowerCase().includes(name.toLowerCase());
+  const line = detailLine(detail), did = line.startsWith(detail.fromLabel) ? line.slice(detail.fromLabel.length).replace(/^[\s·]+/, "") : line;
   const codes = codeEntriesOf(m).length, docs = docEntriesOf(m).length;
   const tabBtn = (t: Exclude<Tab, null>, label: string, n: number) => <button type="button" data-msg-tab={t} aria-pressed={tab === t} onClick={() => setTab(tab === t ? null : t)}
     style={{ fontSize: 10, padding: "1px 6px", borderRadius: 6, cursor: "pointer", border: `1px solid ${tab === t ? color : "rgba(255,255,255,.14)"}`, background: tab === t ? color + "26" : "transparent", color: tab === t ? color : "#8c96ad" }}>
     {label}{n ? " · " + n : ""}</button>;
-  return <div data-gc-message={m.id} data-gc-model={key} style={{ flexShrink: 0, display: "flex", flexDirection: "column", alignItems: isJ ? "flex-end" : "flex-start", gap: 2 }}>
+  return <div data-gc-message={m.id} data-gc-model={key} style={{ overflowWrap: "anywhere", flexShrink: 0, display: "flex", flexDirection: "column", alignItems: isJ ? "flex-end" : "flex-start", gap: 2 }}>
     <div style={{ fontSize: 10, color: "#9aa3b8", padding: "0 6px", maxWidth: "92%", overflowWrap: "anywhere" }}>
       {note ? <b style={{ color: note.color }}>{note.label} · You</b>
-        : <b style={{ color }}>{sender?.icon ?? MODEL_INFO[key].icon} {sender?.name ?? MODEL_INFO[key].name}</b>}
-      {!isJ && (m.model || sender?.model) ? <span style={{ color: "#64748b" }}> · {m.model || sender?.model}</span> : null}
-      {" · "}<span data-gc-detail={detail.direction} title={detail.summary || undefined}>{detailLine(detail)}</span>
+        : <b style={{ color }}>{sender?.icon ?? MODEL_INFO[key].icon} {named ? model : name}</b>}
+      {forJ ? <>{" "}<AtJBadge /></> : null}
+      {!isJ && model && !named ? <span style={{ color: "#64748b" }}> · {model}</span> : null}
+      {" · "}<span data-gc-detail={detail.direction} title={line}>{did}</span>
       {" · "}{new Date(m.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
     </div>
     {quoted ? <div style={{ maxWidth: "82%", fontSize: 10.5, color: "#9aa3b8", padding: "3px 8px", borderLeft: `2px solid ${bubbleColorFor(modelKeyOf(quoted, byId.get(quoted.fromId)), colors)}`, background: "rgba(255,255,255,.04)", borderRadius: 6 }}>
-      Replying to {byId.get(quoted.fromId)?.name ?? quoted.fromId}: {(quoted.fromId === "j" ? quoted.text : formatStatusLine(quoted.text)).slice(0, 75)}
+      Replying to {byId.get(quoted.fromId)?.name ?? quoted.fromId}: {clipWords(quoted.fromId === "j" ? quoted.text : plainSummary(quoted.text), 75)}
     </div> : null}
-    <div data-gc-bubble={key} style={{ position: "relative", maxWidth: "88%", padding: "8px 11px", borderRadius: isJ ? "14px 14px 4px 14px" : "14px 14px 14px 4px",
+    <div data-gc-bubble={key} data-for-j={forJ ? "" : undefined} style={{ ...atJRing(forJ), position: "relative", maxWidth: "88%", padding: "8px 11px", borderRadius: isJ ? "14px 14px 4px 14px" : "14px 14px 14px 4px",
       background: note ? note.background : look.background, border: note ? "1px solid " + note.color : look.border, borderLeft: isJ ? undefined : `3px solid ${look.stripe}`, lineHeight: 1.4 }}>
       <EffortBadge effort={effort} />
       {isJ ? <div>{m.text}</div> : <>
         <StatusLineBadges stats={m.stats} text={m.text} />
-        <div>{formatStatusLine(m.text)}</div>
-        {detail.summary && detail.direction === "return" ? <div data-gc-return="" style={{ marginTop: 4, fontSize: 10.5, color: "#cbd5e1", borderTop: "1px dashed rgba(255,255,255,.14)", paddingTop: 3 }}>↩ {detail.summary}</div> : null}
+        <div><MentionText text={said} /></div>
+        {back && back !== said ? <div data-gc-return="" style={{ marginTop: 4, fontSize: 10.5, color: "#cbd5e1", borderTop: "1px dashed rgba(255,255,255,.14)", paddingTop: 3 }}>↩ <MentionText text={back} /></div> : null}
       </>}
-      {m.refs?.length ? <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginTop: 5 }}>
-        {m.refs.map((r, idx) => <InspoWikiCard key={idx} modelId={r.label + " " + r.id}><button type="button" onClick={() => onOpenRef?.(r)}
+      {origins.length ? <div style={{ marginTop: 5 }}><OriginChips origins={origins} onOpenRef={onOpenRef} findIdea={findIdea} /></div> : null}
+      <FullReportDrawer text={fullReportOf(m)} meta={reportMeta(m, sender)} />
+      {refs.length ? <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginTop: 5 }}>
+        {refs.map((r, idx) => <InspoWikiCard key={idx} modelId={r.label + " " + r.id}><button type="button" onClick={() => onOpenRef?.(r)}
           style={{ padding: "1px 6px", borderRadius: 6, fontSize: 10, fontWeight: 700, cursor: "pointer", background: "rgba(0,0,0,.32)", color: "#8ec5ff", border: "1px solid rgba(142,197,255,.35)" }}>
           {r.kind}: {r.label}</button></InspoWikiCard>)}
       </div> : null}
@@ -461,7 +522,7 @@ function ThreadComposer({ root, parentId, coords, onPost }: { root: GroupMessage
   }
   return <form data-thread-composer={root.id} onSubmit={submit} style={{ display: "flex", gap: 4, alignItems: "center", marginTop: 2 }}>
     <select aria-label="Who answers next in this thread" value={as} onChange={(e) => setAs(e.target.value)}
-      style={{ fontSize: 10.5, borderRadius: 6, background: "#0b1222", color: "#e2e8f0", border: "1px solid rgba(255,255,255,.16)" }}>
+      style={{ minWidth: 0, maxWidth: 110, fontSize: 10.5, borderRadius: 6, background: "#0b1222", color: "#e2e8f0", border: "1px solid rgba(255,255,255,.16)" }}>
       <option value="j">You</option>
       {coords.filter((c) => c.id !== "j").map((c) => <option key={c.id} value={c.id}>Hand to {c.name}</option>)}
     </select>
@@ -471,12 +532,21 @@ function ThreadComposer({ root, parentId, coords, onPost }: { root: GroupMessage
   </form>;
 }
 
+/** J's words behind a note's id, from the Helper's ledger of every note he sent. Asked only when he presses the chip. */
+const findIdea: FindIdea = async (id) => {
+  const r = await fetch(`${HELPER_ORIGIN}/lanes/ideas?limit=1000`, { cache: "no-store" });
+  if (!r.ok) throw new Error("ideas " + r.status);
+  return ideaWordsFor(id, ((await r.json()) as { ideas?: unknown } | null)?.ideas);
+};
+
 export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef, fill = false }: { onOpenRef?: (ref: { kind: string; id: string; label: string }) => void; fill?: boolean }) {
+  const header = useChatHeader(fill);
   const [coords, setCoords] = usePollRows<CoordProfile>();
   const [messages, setMessages] = usePollRows<GroupMessage>();
   const [layout, setLayout] = React.useState<LayoutKey>("pills");
   const [target, setTarget] = React.useState<string>("all");
   const [modelFilter, setModelFilter] = React.useState<ModelKey | "all">("all");
+  const [onlyJ, setOnlyJ] = React.useState(false);
   const [replyTo, setReplyTo] = React.useState<GroupMessage | null>(null);
   const [openThreads, setOpenThreads] = React.useState<Record<string, boolean>>({});
   const [colors, setColors] = React.useState<ColorMap>({});
@@ -484,43 +554,44 @@ export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef, fill
   const [status, setStatus] = React.useState("");
   const [pinned, setPinned] = React.useState(true);
   const [showGrid, setShowGrid] = React.useState(false);
+  const [stackedView, setStackedView] = React.useState(true);
   const [zoomImg, setZoomImg] = React.useState<{ src: string; title: string; subtitle: string } | null>(null);
   const feedRef = React.useRef<HTMLDivElement>(null);
+  const lanesFeed = useLive((s) => s.lanes.feed);
+  const { index: usageById } = useUsageFeed();
   useHighlightListener();
   React.useEffect(() => setColors(loadBubbleColors(ls())), []);
   const pickColor = (k: ModelKey, c: string | null) => setColors((map) => saveBubbleColor(ls(), map, k, c));
 
   const pollVersion = React.useRef(0), since = React.useRef(sinceStart());
-  const load = React.useCallback(async () => {
+  const load = React.useCallback(async (signal: AbortSignal) => {
     const version = pollVersion.current;
-    try {
-      const j = await readSince<{ coordinators?: CoordProfile[]; messages?: GroupMessage[]; layout?: LayoutKey }>(`${HELPER_ORIGIN}/lanes/groupchat`, since.current);
-      if (!j || j === "same") return;
-      /* Passed over for a send of his own: the next read must be whole again. */
-      if (version !== pollVersion.current) { since.current.tag = ""; return; }
-      pollVersion.current++;
-      if (Array.isArray(j.coordinators)) setCoords(j.coordinators);
-      if (Array.isArray(j.messages)) setMessages(j.messages);
-      if (j.layout) setLayout(j.layout);
-    } catch { /* helper offline */ }
+    const j = await readSince<{ coordinators?: CoordProfile[]; messages?: GroupMessage[]; layout?: LayoutKey }>(`${HELPER_ORIGIN}/lanes/groupchat`, since.current, { signal });
+    if (!j) return false;
+    if (j === "same") return true;
+    /* Passed over for a send of his own: the next read must be whole again. */
+    if (version !== pollVersion.current) { since.current.tag = ""; return true; }
+    pollVersion.current++;
+    if (Array.isArray(j.coordinators)) setCoords(normalizeProfiles<CoordProfile>(j.coordinators));
+    if (Array.isArray(j.messages)) setMessages(normalizeMessages<GroupMessage>(j.messages));
+    if (j.layout) setLayout(j.layout);
+    return true;
   }, [setCoords, setMessages]);
 
-  React.useEffect(() => {
-    if (!document.hidden) void load();
-    const t = window.setInterval(() => { if (!document.hidden) void load(); }, 2500);
-    return () => window.clearInterval(t);
-  }, [load]);
+  React.useEffect(() => pollHelper(load, { every: 2500 }), [load]);
 
   const byId = React.useMemo(() => new Map(coords.map((c) => [c.id, c])), [coords]);
   const font = useChatText(s=>s.font);
   const notes = groupNotes(messages, font);
   const pills = React.useMemo(() => modelPills(messages, byId), [messages, byId]);
-  const shown = React.useMemo(
+  const picked = React.useMemo(
     () => messages.filter((m) =>
       (target === "all" || m.fromId === target || m.to === target || (m.to ?? "all") === "all") &&
       (modelFilter === "all" || modelKeyOf(m, byId.get(m.fromId)) === modelFilter)),
     [messages, target, modelFilter, byId],
   );
+  const forJ = React.useMemo(() => picked.filter(mentionsJ), [picked]);
+  const shown = onlyJ ? forJ : picked;
   /* Roots are worked out over every message, so a filtered reply keeps its thread; then only shown ones stay. */
   const threads = React.useMemo(() => {
     const keep = new Set(shown.map((m) => m.id));
@@ -545,12 +616,12 @@ export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef, fill
         headers: { "content-type": "application/json" },
         body: JSON.stringify(body),
       });
-      const j = (await r.json().catch(() => null)) as { ok?: boolean; state?: { coordinators: CoordProfile[]; messages: GroupMessage[]; layout: LayoutKey }; error?: string } | null;
+      const j = (await r.json().catch(() => null)) as { ok?: boolean; state?: { coordinators?: unknown; messages?: unknown; layout?: LayoutKey }; error?: string } | null;
       if (r.ok && j?.ok && j.state) {
         pollVersion.current++;
-        setCoords(j.state.coordinators);
-        setMessages(j.state.messages);
-        setLayout(j.state.layout);
+        if (Array.isArray(j.state.coordinators)) setCoords(normalizeProfiles<CoordProfile>(j.state.coordinators));
+        if (Array.isArray(j.state.messages)) setMessages(normalizeMessages<GroupMessage>(j.state.messages));
+        if (j.state.layout) setLayout(j.state.layout);
         return true;
       }
       setStatus(j?.error ?? `Could not save (${r.status})`);
@@ -574,83 +645,173 @@ export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef, fill
       const sender = byId.get(m.fromId);
       const k = modelKeyOf(m, sender);
       const col = bubbleColorFor(k, colors);
-      const eff = effortOf(m);
+      const eff = effortOf(m), ref = m.refs?.find((r) => !isOriginRef(r));
       for (let i = 0; i < imgs.length; i++) {
         out.push({
           id: `${m.id}-${i}`,
           src: imgs[i]!,
-          title: m.refs?.[0]?.label || m.summary || sender?.name || m.fromId,
+          title: ref?.label || m.summary || sender?.name || m.fromId,
           subtitle: `${m.model || sender?.name || MODEL_INFO[k].name}${eff ? " · " + eff : ""}${m.tokens ? " · " + Math.round(m.tokens / 1000) + "K tok" : ""}`,
           color: col,
-          ref: m.refs?.[0],
+          ref,
         });
       }
     }
     return out;
   }, [shown, byId, colors]);
 
+  const unifiedPanes = React.useMemo<UnifiedPaneInput[]>(() => {
+    const out: UnifiedPaneInput[] = [];
+    const seen = new Set<string>();
+    for (const grp of lanesFeed?.coordinators ?? []) {
+      for (const ch of grp.chats ?? []) {
+        if (!ch?.id || ch.archived || ch.hidden) continue;
+        seen.add(ch.id);
+        const u = usageById.get(ch.id);
+        out.push({
+          id: ch.id,
+          code: ch.code,
+          name: ch.name,
+          area: ch.area,
+          role: ch.note,
+          coordinator: grp.name || grp.id,
+          runBy: grp.id,
+          model: u?.model || ch.model,
+          effort: u?.effort || ch.effort,
+          state: ch.state,
+          status: ch.last || ch.note,
+          live: u?.live,
+          tokens: u?.total ?? u?.tokens ?? undefined,
+          contextPct: ch.contextPct ?? u?.contextPct ?? null,
+          lastSeen: ch.lastSeen,
+        });
+      }
+    }
+    for (const [id, u] of usageById) {
+      if (seen.has(id)) continue;
+      const isActive = u.live === true || (typeof u.live === "object" && !!u.live?.busy) || /^(active|work|working|running|busy)$/i.test(String(u.state || u.status || ""));
+      if (!isActive) continue;
+      out.push({
+        id,
+        code: id,
+        name: u.model || id,
+        model: u.model,
+        effort: u.effort,
+        state: u.state || "running",
+        status: u.status || "Active session",
+        live: u.live,
+        tokens: u.total ?? u.tokens ?? undefined,
+        contextPct: u.contextPct ?? null,
+      });
+    }
+    return out;
+  }, [lanesFeed, usageById]);
+
+  const usageSessions = React.useMemo<TokenCostInput[]>(
+    () => [...usageById.values()].map((u) => ({
+      id: u.id,
+      model: u.model,
+      effort: u.effort,
+      tokens: u.tokens,
+      total: u.total,
+      input: u.input,
+      cacheRead: u.cached,
+      out: u.out,
+      live: u.live,
+      state: u.state,
+      status: u.status,
+    })),
+    [usageById],
+  );
+
   const bubble = (m: GroupMessage, depth: number, t?: Thread<GroupMessage>) => <Bubble key={m.id} m={m} byId={byId} colors={colors} notes={notes} messages={messages} depth={depth}
-    onReply={setReplyTo} onReact={(x) => void post({ action: "react", messageId: x.id, emoji: "✅", by: "j" })} onOpenRef={onOpenRef} onZoom={setZoomImg}
+    onReply={setReplyTo} onReact={(x) => void post({ action: "react", messageId: x.id, emoji: "✅", by: "j" })} onOpenRef={onOpenRef} findIdea={findIdea} onZoom={setZoomImg}
     thread={t} threadOpen={t ? !!openThreads[t.root.id] : false} onThread={t ? () => setOpenThreads((o) => ({ ...o, [t.root.id]: !o[t.root.id] })) : undefined} />;
 
   return (
-    <section data-coord-groupchat={layout} className="min-h-0" onWheel={(e) => e.stopPropagation()} style={{ fontFamily:CHAT_FONTS[font].family, fontWeight:CHAT_FONTS[font].weight, display: "flex", flexDirection: "column", gap: 8, padding: 8, borderRadius: 12, background: "rgba(10,12,20,.72)", border: "1px solid rgba(255,255,255,.12)", color: "#edf1fa", fontSize: 12, minHeight: 0, ...(fill ? { flex: "1 1 auto", height: "100%" } : null) }}>
+    <section ref={header.ref} data-coord-groupchat={layout} className="min-h-0 min-w-0" onWheel={(e) => e.stopPropagation()} style={{ fontFamily:CHAT_FONTS[font].family, fontWeight:CHAT_FONTS[font].weight, display: "flex", flexDirection: "column", gap: header.compact ? 4 : 8, padding: 8, borderRadius: 12, background: "rgba(10,12,20,.72)", border: "1px solid rgba(255,255,255,.12)", color: "#edf1fa", fontSize: 12, minHeight: 0, ...(fill ? { flex: "1 1 auto", height: "100%" } : null) }}>
       {/* Named Coordinator Identity Bar (every coordinator names itself, in its model's colour) */}
-      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 5, justifyContent: "space-between", flexShrink: 0 }}>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
-          <button type="button" onClick={() => setTarget("all")}
-            style={{ padding: "3px 8px", borderRadius: 999, fontWeight: 800, fontSize: 11, cursor: "pointer", border: "1px solid rgba(255,255,255,.18)", background: target === "all" ? "#2f7bff" : "rgba(255,255,255,.06)", color: "#fff" }}>
-            💬 Group ({messages.length})
-          </button>
-          {coords.map((c) => {
-            const col = bubbleColorFor(modelKeyOf({ fromId: c.id, model: c.model }, c), colors);
-            return <button key={c.id} type="button" onClick={() => setTarget(c.id)} title={`${c.name} (${c.code}) — ${c.role} · ${c.model}`}
-              style={{ display: "inline-flex", alignItems: "center", gap: 4, padding: "3px 8px", borderRadius: 999, fontWeight: 700, fontSize: 11, cursor: "pointer",
-                border: `1px solid ${target === c.id ? col : "rgba(255,255,255,.14)"}`, background: target === c.id ? `${col}28` : "rgba(255,255,255,.04)", color: "#eef2ff" }}>
-              <span>{c.icon}</span>
-              <span>{c.name}</span>
-              <span style={{ opacity: 0.65, fontSize: 10 }}>{c.code}</span>
-              {c.questions > 0 ? <span style={{ padding: "0 4px", borderRadius: 99, background: col, color: "#05070d", fontSize: 9.5, fontWeight: 900 }}>{c.questions}</span> : null}
-            </button>;
-          })}
-        </div>
-        <div style={{ display: "flex", gap: 3, alignItems: "center" }}>
+      <div className="flex min-w-0 shrink-0 items-center gap-1">
+        {header.compact ? (
+          <select aria-label="Group recipient" className="min-w-0 flex-1 rounded bg-panel text-fg" value={target} onChange={e => setTarget(e.target.value)}>
+            <option value="all">Group ({messages.length})</option>
+            {coords.map(c => <option key={c.id} value={c.id}>{c.name} ({c.code}){c.questions ? " · " + c.questions + " questions" : ""}</option>)}
+          </select>
+        ) : (
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+            <button type="button" onClick={() => setTarget("all")}
+              style={{ padding: "3px 8px", borderRadius: 999, fontWeight: 800, fontSize: 11, cursor: "pointer", border: "1px solid rgba(255,255,255,.18)", background: target === "all" ? "#2f7bff" : "rgba(255,255,255,.06)", color: "#fff" }}>
+              💬 Group ({messages.length})
+            </button>
+            {coords.map((c) => {
+              const col = bubbleColorFor(modelKeyOf({ fromId: c.id, model: c.model }, c), colors);
+              return <button key={c.id} type="button" onClick={() => setTarget(c.id)} title={`${c.name} (${c.code}) — ${c.role} · ${c.model}`}
+                style={{ display: "inline-flex", alignItems: "center", gap: 4, padding: "3px 8px", borderRadius: 999, fontWeight: 700, fontSize: 11, cursor: "pointer",
+                  border: `1px solid ${target === c.id ? col : "rgba(255,255,255,.14)"}`, background: target === c.id ? `${col}28` : "rgba(255,255,255,.04)", color: "#eef2ff" }}>
+                <span>{c.icon}</span>
+                <span>{c.name}</span>
+                <span style={{ opacity: 0.65, fontSize: 10 }}>{c.code}</span>
+                {c.questions > 0 ? <span style={{ padding: "0 4px", borderRadius: 99, background: col, color: "#05070d", fontSize: 9.5, fontWeight: 900 }}>{c.questions}</span> : null}
+              </button>;
+            })}
+          </div>
+        )}
+        {header.toggle("options", onlyJ ? "@J" : modelFilter === "all" ? "Options" : MODEL_INFO[modelFilter].name)}
+        <button
+          type="button"
+          data-gc-stack-toggle=""
+          aria-pressed={stackedView}
+          onClick={() => { setShowGrid(false); setStackedView((v) => !v); }}
+          title="Switch between stacked Swarms/Waves/Turns + Token Cost view and classic flat bubbles"
+          style={{ padding: "2px 7px", borderRadius: 6, fontSize: 10, fontWeight: 800, cursor: "pointer", whiteSpace: "nowrap", border: `1px solid ${stackedView && !showGrid ? "#34e3a2" : "rgba(255,255,255,.16)"}`, background: stackedView && !showGrid ? "rgba(52,227,162,.2)" : "rgba(255,255,255,.05)", color: stackedView && !showGrid ? "#86efac" : "#cbd5e1" }}
+        >
+          {stackedView ? "🧩 Stacked" : "💬 Classic"}
+        </button>
+        {header.toggle("live", "Live")}
+      </div>
+      {header.options && <div className="flex min-h-0 shrink-0 flex-col gap-1" style={header.compact ? { maxHeight: "30%", overflowY: "auto" } : undefined}>
+        <div className="relative flex shrink-0 flex-wrap items-center gap-1">
           <button type="button" data-gc-grid-toggle="" aria-pressed={showGrid} onClick={() => setShowGrid((v) => !v)}
-            style={{ padding: "2px 7px", borderRadius: 6, fontSize: 10, fontWeight: 800, cursor: "pointer", border: `1px solid ${showGrid ? "#7dd3fc" : "rgba(255,255,255,.16)"}`, background: showGrid ? "rgba(125,211,252,.22)" : "rgba(255,255,255,.05)", color: showGrid ? "#7dd3fc" : "#cbd5e1" }}>
+            style={{ flex: "none", whiteSpace: "nowrap", padding: "2px 7px", borderRadius: 6, fontSize: 10, fontWeight: 800, cursor: "pointer", border: `1px solid ${showGrid ? "#7dd3fc" : "rgba(255,255,255,.16)"}`, background: showGrid ? "rgba(125,211,252,.22)" : "rgba(255,255,255,.05)", color: showGrid ? "#7dd3fc" : "#cbd5e1" }}>
             🖼️ Grid ({gridImages.length})
           </button>
           {(["pills", "kanban", "orbital", "ticker"] as LayoutKey[]).map((k) => (
-            <button key={k} type="button" onClick={() => void post({ action: "layout", layout: k })}
+            <button key={k} type="button" aria-pressed={layout === k} onClick={() => void post({ action: "layout", layout: k })}
               style={{ padding: "2px 6px", borderRadius: 6, fontSize: 10, fontWeight: 700, cursor: "pointer", border: "1px solid rgba(255,255,255,.14)", background: layout === k ? "rgba(77,163,255,.25)" : "transparent", color: layout === k ? "#8ec5ff" : "#9aa3b8" }}>
               {k}
             </button>
           ))}
           <ColorSwapper colors={colors} onPick={pickColor} />
         </div>
-      </div>
 
-      {/* Model filter pills: Neon, Opus and Astra always, then any other model that spoke */}
-      <div data-model-pills="" style={{ display: "flex", flexWrap: "wrap", gap: 4, flexShrink: 0 }}>
-        <button type="button" aria-pressed={modelFilter === "all"} onClick={() => setModelFilter("all")}
-          style={{ padding: "2px 8px", borderRadius: 999, fontSize: 10.5, fontWeight: 800, cursor: "pointer", border: "1px solid rgba(255,255,255,.18)", background: modelFilter === "all" ? "rgba(255,255,255,.16)" : "transparent", color: "#e2e8f0" }}>All models</button>
-        {pills.map((p) => {
-          const col = bubbleColorFor(p.key, colors), on = modelFilter === p.key;
-          return <button key={p.key} type="button" data-model-pill={p.key} aria-pressed={on} onClick={() => setModelFilter(on ? "all" : p.key)}
-            title={p.count ? `${p.count} ${p.name} messages` : `No ${p.name} messages logged yet`}
-            style={{ padding: "2px 8px", borderRadius: 999, fontSize: 10.5, fontWeight: 800, cursor: "pointer", border: `1px solid ${col}${on ? "" : "66"}`, background: on ? col + "30" : col + "0d", color: col, opacity: p.count ? 1 : 0.6 }}>
-            {p.icon} {p.name} · {p.count}
-          </button>;
-        })}
-      </div>
+        {/* Model filter pills: Neon, Opus and Astra always, then any other model that spoke */}
+        <div data-model-pills="" style={{ display: "flex", flexWrap: "wrap", gap: 4, flexShrink: 0 }}>
+          <button type="button" aria-pressed={modelFilter === "all"} onClick={() => setModelFilter("all")}
+            style={{ padding: "2px 8px", borderRadius: 999, fontSize: 10.5, fontWeight: 800, cursor: "pointer", border: "1px solid rgba(255,255,255,.18)", background: modelFilter === "all" ? "rgba(255,255,255,.16)" : "transparent", color: "#e2e8f0" }}>All models</button>
+          <AtJFilter count={forJ.length} on={onlyJ} onToggle={() => setOnlyJ((v) => !v)} />
+          {pills.map((p) => {
+            const col = bubbleColorFor(p.key, colors), on = modelFilter === p.key;
+            return <button key={p.key} type="button" data-model-pill={p.key} aria-pressed={on} onClick={() => setModelFilter(on ? "all" : p.key)}
+              title={p.count ? `${p.count} ${p.name} messages` : `No ${p.name} messages logged yet`}
+              style={{ padding: "2px 8px", borderRadius: 999, fontSize: 10.5, fontWeight: 800, cursor: "pointer", border: `1px solid ${col}${on ? "" : "66"}`, background: on ? col + "30" : col + "0d", color: col, opacity: p.count ? 1 : 0.6 }}>
+              {p.icon} {p.name} · {p.count}
+            </button>;
+          })}
+        </div>
 
-      <div style={{ flexShrink: 0 }}><FontPicker/><LaneSwitch/></div>
-      <div style={{ flexShrink: 0, maxHeight: "30%", overflowY: "auto", minHeight: 0 }}><LiveDock profiles={coords}/></div>
+        <div className="shrink-0"><FontPicker/></div>
+      </div>}
+      {header.live && (
+        <div className="min-h-0 shrink-0 overflow-y-auto overscroll-contain" style={{ maxHeight: fill ? "18%" : "18dvh" }}>
+          <LiveDock profiles={coords}/>
+        </div>
+      )}
       {showGrid ? (
-        <div data-gc-image-grid="" style={{ flex: fill ? "1 1 0%" : "0 1 auto", minHeight: fill ? 140 : 0, maxHeight: fill ? undefined : "min(56dvh, 460px)", overflowY: "auto", display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: 8, padding: "4px 2px 16px" }}>
+        <div data-gc-image-grid="" style={{ flex: fill ? "1 1 0%" : "0 1 auto", minHeight: "min(160px, 45%)", maxHeight: fill ? undefined : "min(56dvh, 460px)", overflowY: "auto", overscrollBehavior: "contain", display: "grid", gridAutoRows: "max-content", alignContent: "start", gridTemplateColumns: "repeat(auto-fill, minmax(min(220px, 100%), 1fr))", gap: 8, padding: "4px 2px 16px" }}>
           {!gridImages.length && <span style={{ color: "#9aa3b8", fontSize: 11 }}>No lane images posted yet.</span>}
           {gridImages.map((item) => (
-            <div key={item.id} style={{ display: "flex", flexDirection: "column", borderRadius: 10, overflow: "hidden", background: "rgba(15,20,34,.9)", border: `1px solid ${item.color}66` }}>
-              <button type="button" onClick={() => setZoomImg(item)} style={{ padding: 0, border: 0, background: "#05070d", cursor: "zoom-in" }}>
+            <div key={item.id} data-gc-grid-card="" style={{ display: "flex", flexDirection: "column", flexShrink: 0, borderRadius: 10, overflow: "hidden", background: "rgba(15,20,34,.9)", border: `1px solid ${item.color}66` }}>
+              <button type="button" onClick={() => setZoomImg(item)} style={{ display: "block", width: "100%", flexShrink: 0, padding: 0, border: 0, background: "#05070d", cursor: "zoom-in" }}>
                 <img src={item.src} alt={item.title} loading="lazy" style={{ display: "block", width: "100%", aspectRatio: "4/3", objectFit: "cover" }} />
               </button>
               <div style={{ padding: "6px 8px", display: "flex", flexDirection: "column", gap: 2 }}>
@@ -661,11 +822,25 @@ export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef, fill
             </div>
           ))}
         </div>
+      ) : stackedView ? (
+        <UnifiedGroupDeck
+          messages={picked}
+          feed={messages}
+          onlyJ={onlyJ}
+          onOnlyJ={setOnlyJ}
+          findIdea={findIdea}
+          panes={unifiedPanes}
+          profiles={coords}
+          usageSessions={usageSessions}
+          colors={colors}
+          onReply={(m) => setReplyTo(m as GroupMessage)}
+          onOpenRef={onOpenRef}
+        />
       ) : (
       /* iPhone-style feed: fills the box and scrolls all the way to the last question */
-      <div style={{ position: "relative", flex: fill ? "1 1 0%" : "0 1 auto", minHeight: fill ? 120 : 0, display: "flex", flexDirection: "column" }}>
-        <div ref={feedRef} data-gc-feed="" role="log" aria-label="Messages and questions" onScroll={(e) => setPinned(atBottom(e.currentTarget))} onWheel={(e) => e.stopPropagation()} style={{ display: "flex", flexDirection: "column", gap: 9, flex: "1 1 0%", minHeight: 0, ...(fill ? null : { maxHeight: "min(56dvh, 460px)" }), overscrollBehavior: "contain", touchAction: "pan-y", overflowY: "auto", padding: `8px 2px ${FEED_BOTTOM_PAD}px`, scrollPaddingBottom: FEED_BOTTOM_PAD }}>
-          {!shown.length && <span style={{ color: "#9aa3b8", fontSize: 11 }}>{modelFilter === "all" ? "No messages yet." : `No ${MODEL_INFO[modelFilter].name} messages logged yet.`}</span>}
+      <div style={{ position: "relative", flex: fill ? "1 1 0%" : "0 1 auto", minHeight: 0, display: "flex", flexDirection: "column" }}>
+        <div ref={feedRef} data-gc-feed="" role="log" aria-label="Messages and questions" onScroll={(e) => setPinned(atBottom(e.currentTarget))} onWheel={(e) => e.stopPropagation()} style={{ display: "flex", flexDirection: "column", gap: 9, flex: "1 1 0%", minHeight: 0, ...(fill ? null : { maxHeight: "min(56dvh, 460px)" }), overscrollBehavior: "contain", touchAction: "pan-y", overflowY: "auto", padding: header.compact ? "4px 2px 8px" : `8px 2px ${FEED_BOTTOM_PAD}px`, scrollPaddingBottom: FEED_BOTTOM_PAD }}>
+          {!shown.length && <span style={{ color: "#9aa3b8", fontSize: 11 }}>{onlyJ ? "Nothing here says @J right now." : modelFilter === "all" ? "No messages yet." : `No ${MODEL_INFO[modelFilter].name} messages logged yet.`}</span>}
           {threads.map((t) => {
             const open = !!openThreads[t.root.id];
             const showReplies = open || t.replies.length > 0;
@@ -678,7 +853,7 @@ export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef, fill
               </div> : null}
             </div>;
           })}
-          {target === "all" && modelFilter === "all" && <div data-gc-questions="" style={{ flexShrink: 0 }}><StreamQuestions/></div>}
+          {target === "all" && modelFilter === "all" && !onlyJ && <div data-gc-questions="" style={{ flexShrink: 0 }}><StreamQuestions/></div>}
           <div aria-hidden style={{ flexShrink: 0, height: 1 }} />
         </div>
         {!pinned && <button type="button" data-gc-to-bottom="" onClick={toBottom}
@@ -696,14 +871,14 @@ export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef, fill
       <form onSubmit={onSend} style={{ display: "flex", flexDirection: "column", gap: 4, flexShrink: 0 }}>
         {replyTo ? (
           <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10.5, color: "#8ec5ff", padding: "2px 6px", background: "rgba(77,163,255,.12)", borderRadius: 6 }}>
-            <span>Replying to {byId.get(replyTo.fromId)?.name ?? replyTo.fromId}: {(replyTo.fromId === "j" ? replyTo.text : formatStatusLine(replyTo.text)).slice(0, 60)}</span>
+            <span className="truncate">Replying to {byId.get(replyTo.fromId)?.name ?? replyTo.fromId}: {clipWords(replyTo.fromId === "j" ? replyTo.text : plainSummary(replyTo.text), 60)}</span>
             <button type="button" onClick={() => setReplyTo(null)} style={{ background: "none", border: 0, color: "#fff", cursor: "pointer" }}>✕</button>
           </div>
         ) : null}
         <VoicePromptButton draft={draft} setDraft={setDraft} />
         <div style={{ display: "flex", gap: 5 }}>
           <input value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => e.stopPropagation()} placeholder={target === "all" ? "Message all coordinators in group chat…" : `Message @${target}…`}
-            style={{ flex: 1, padding: "6px 10px", borderRadius: 999, border: "1px solid rgba(255,255,255,.18)", background: "rgba(0,0,0,.35)", color: "#fff", fontSize: 12 }} />
+            style={{ flex: 1, minWidth: 0, padding: "6px 10px", borderRadius: 999, border: "1px solid rgba(255,255,255,.18)", background: "rgba(0,0,0,.35)", color: "#fff", fontSize: 12 }} />
           <button type="submit" style={{ padding: "6px 12px", borderRadius: 999, border: 0, background: "#2563eb", color: "#fff", fontWeight: 800, fontSize: 11.5, cursor: "pointer" }}>Send</button>
         </div>
         {status ? <div style={{ fontSize: 10.5, color: "#ff9b9b" }}>{status}</div> : null}

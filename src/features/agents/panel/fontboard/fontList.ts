@@ -30,4 +30,9 @@ export function familyIn(stack: string | undefined): { name: string; kind: FontK
   const m = /^\s*['"]?([^'",]+)['"]?/.exec(stack ?? "");
   return m ? FONT_LIST.find((f) => f.name === m[1]!.trim()) ?? null : null;
 }
+/**
+ * The families Google serves over the whole 100 to 900 range (each asked on 23 Dec 2026; tests/huefont-fonts.mjs's list). Asking
+ * for that range of any other gets a 400 error page, which Chrome reports as net::ERR_BLOCKED_BY_ORB, so they are never asked for it.
+ */
+export const RANGED: ReadonlySet<string> = new Set("Albert Sans|Aleo|Archivo|Asap|Azeret Mono|Big Shoulders Display|Bitter|Catamaran|Chivo|Chivo Mono|Commissioner|DM Sans|Encode Sans|Epilogue|Exo|Exo 2|Fraunces|Geist Mono|Genos|Hahmlet|Hanken Grotesk|Heebo|Inter|Jost|Lexend|Lexend Deca|Lexend Zetta|Libre Franklin|Montserrat|Murecho|Noto Sans|Noto Sans Display|Noto Sans JP|Noto Sans KR|Noto Sans Mono|Noto Serif|Noto Serif Display|Onest|Outfit|Overpass|Petrona|Public Sans|Raleway|Roboto|Roboto Slab|Rokkitt|Saira|Urbanist|Work Sans".split("|"));
 export const fontCssUrl = (name: string) => `https://fonts.googleapis.com/css2?family=${encodeURIComponent(name).replace(/%20/g, "+")}&display=swap`;

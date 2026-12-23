@@ -23,6 +23,8 @@ import { useAgents } from "./store";
 export type FloatBox = { x: number; y: number; w: number; h: number };
 const KEY = "polio.agents.float.v1";
 const MIN_W = 300, MIN_H = 260;
+/** A window this narrow keeps the whole panel in view: there is no room to park it half off the edge. */
+const NARROW_VW = 480;
 
 function read(): { on: boolean; box: FloatBox | null } {
   try {
@@ -58,11 +60,13 @@ function firstBox(): FloatBox {
   return { x: Math.round(l + pw - w - 24), y: Math.round(t + 24), w, h };
 }
 
-/** Kept on screen: at least its head stays reachable, whatever the window did since. */
+/** Kept on screen: at least its head stays reachable, whatever the window did since. A window smaller than the
+ *  smallest panel wins over that smallest size. */
 function onScreen(b: FloatBox): FloatBox {
   const vw = window.innerWidth, vh = window.innerHeight;
-  const w = Math.max(MIN_W, Math.min(b.w, vw - 16)), h = Math.max(MIN_H, Math.min(b.h, vh - 16));
-  return { w, h, x: Math.round(Math.max(8 - w + 120, Math.min(b.x, vw - 120))), y: Math.round(Math.max(8, Math.min(b.y, vh - 40))) };
+  const w = Math.min(Math.max(MIN_W, b.w), vw - 16), h = Math.min(Math.max(MIN_H, b.h), vh - 16);
+  const [minX, maxX] = vw <= NARROW_VW ? [8, vw - w - 8] : [8 - w + 120, vw - 120];
+  return { w, h, x: Math.round(Math.max(minX, Math.min(b.x, maxX))), y: Math.round(Math.max(8, Math.min(b.y, vh - 40))) };
 }
 
 /** The floating twin. Mounted by the board (`DesktopCanvas`); draws nothing until it is floated. */
@@ -73,6 +77,9 @@ export function FloatPanel() {
   const left = useAgents((s) => s.left);
   React.useEffect(() => { if (!useFloat.getState().loaded) useFloat.setState({ ...read(), loaded: true }); }, []);
   React.useEffect(() => { if (on && !box) { useFloat.setState({ box: firstBox() }); save(); } }, [on, box]);
+  /* The window changed size: draw again, so `onScreen` fits the panel to it. */
+  const [, redraw] = React.useReducer((n: number) => n + 1, 0);
+  React.useEffect(() => { if (!on) return; window.addEventListener("resize", redraw); return () => window.removeEventListener("resize", redraw); }, [on]);
   const drag = React.useRef<{ kind: "move" | "size"; px: number; py: number; from: FloatBox } | null>(null);
   const start = (kind: "move" | "size") => (e: React.PointerEvent) => {
     if (e.button !== 0 || !box) return;
@@ -123,7 +130,7 @@ export function FloatPanel() {
           <X className="size-3.5" />
         </button>
       </div>
-      <div data-float-body="" className="relative flex min-h-0 flex-1 flex-col">
+      <div data-float-body="" className="relative flex min-h-0 min-w-0 flex-1 flex-col" style={{ containerType: "inline-size", containerName: "cpanel" }}>
         <AgentsManager docked={left} twin />
       </div>
       <div

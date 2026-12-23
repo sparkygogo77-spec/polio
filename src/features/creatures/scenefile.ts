@@ -88,9 +88,25 @@ export function sizeKeyOf(url: string): string {
   return decodeURIComponent(path.split(/[?#]/)[0]!.split("/").pop() ?? path).replace(/\.(glb|gltf|blend)$/i, "").toLowerCase();
 }
 
+/**
+ * 🏷 C117: a model's name without "sandbox" on its end. A kept sandbox ("DSR-50 sandbox") opened again as a model gave its
+ * whole name to the next one, so the title grew by one "sandbox" each visit. Older saved names may also end halfway
+ * through another copy (they were cut at 60 or 80 letters); C128: a cut "s" was then written as an option letter, "· S".
+ * Any other short ending ("· B") is the model's own and stays.
+ */
+export function plainName(name: string): string {
+  return name.trim().replace(/(?:\s+sandbox(?:\s+\(kept\))?)+(?:\s+(?:·\s*)?(?:s|sa|san|sand|sandb|sandbo))?(\s+·\s*[a-z0-9]{1,3})?(?:\s+\(kept\))?$/i, (_all, end?: string) => end ?? "");
+}
+/** What a model's sandbox is called: the word once, whatever the name came in with. */
+export const sandboxTitle = (name: string): string => oneSandbox(`${plainName(name.replace(/\s*\(kept\)\s*$/i, "")) || "My"} sandbox`);
+/** A saved title read back: a run of "sandbox sandbox …" is one; a title J typed himself is left as it is. */
+export const oneSandbox = (title: string): string =>
+  title.trim().replace(/(^|\s)\s*(sandbox)(?:(?:\s+\(kept\))?\s+sandbox)+(?:\s+(?:·\s*)?(?:s|sa|san|sand|sandb|sandbo))?(\s+·\s*[a-z0-9]{1,3})?(\s+\(kept\))?$/i,
+    (_all, gap: string, word: string, end?: string, kept?: string) => `${gap}${word}${end ?? ""}${kept ?? ""}`);
+
 /** A new sandbox: only the model J opened, the default world and fight settings. */
 export function emptyScene(id: string, main: string, mainName = fileName(main), now = Date.now()): Scene {
-  return { v: 1, id, name: `${mainName} sandbox`, at: now, main, mainName, creatures: [], selected: "main", world: { seed: DEFAULT_SEED, place: null }, fight: { tune: {}, shake: DEFAULT_SHAKE }, senses: {}, camera: null };
+  return { v: 1, id, name: sandboxTitle(mainName), at: now, main, mainName: plainName(mainName), creatures: [], selected: "main", world: { seed: DEFAULT_SEED, place: null }, fight: { tune: {}, shake: DEFAULT_SHAKE }, senses: {}, camera: null };
 }
 
 /** The scene of a sandbox now: the store's members plus what the stage says about each one. */
@@ -108,7 +124,7 @@ export function toScene(s: StageState): Scene {
   };
   const mainOwn = own("main");
   return {
-    v: 1, id: s.id, name: s.name, at: s.now ?? Date.now(), main: s.main, mainName: s.mainName ?? fileName(s.main),
+    v: 1, id: s.id, name: oneSandbox(s.name), at: s.now ?? Date.now(), main: s.main, mainName: s.mainName ?? fileName(s.main),
     ...(Object.keys(mainOwn).length ? { mainOwn } : {}),
     creatures: s.guests.map((g) => ({ id: g.id, name: g.name, url: g.url, ...own(g.id) })),
     selected: s.selected === "main" || s.guests.some((g) => g.id === s.selected) ? s.selected : "main",
@@ -147,8 +163,8 @@ export function readScene(v: unknown): Scene | null {
   if (mo) { if (num(mo.size)) mainOwn.size = mo.size; const at = vec(mo.at); if (at) mainOwn.at = at; if (num(mo.heading)) mainOwn.heading = mo.heading; const sn = nums(mo.senses); if (Object.keys(sn).length) mainOwn.senses = sn; }
   const selected = typeof o.selected === "string" && (o.selected === "main" || creatures.some((c) => c.id === o.selected)) ? o.selected : "main";
   return {
-    v: 1, id: o.id, name: typeof o.name === "string" && o.name.trim() ? o.name.trim().slice(0, 80) : `${fileName(o.main)} sandbox`, at: num(o.at) ? o.at : 0,
-    main: o.main, mainName: typeof o.mainName === "string" ? o.mainName : fileName(o.main), ...(Object.keys(mainOwn).length ? { mainOwn } : {}),
+    v: 1, id: o.id, name: typeof o.name === "string" && o.name.trim() ? oneSandbox(o.name).slice(0, 80) : sandboxTitle(fileName(o.main)), at: num(o.at) ? o.at : 0,
+    main: o.main, mainName: typeof o.mainName === "string" ? plainName(o.mainName) : fileName(o.main), ...(Object.keys(mainOwn).length ? { mainOwn } : {}),
     creatures, selected,
     world: { seed: typeof world.seed === "string" && world.seed ? world.seed : DEFAULT_SEED, place: typeof world.place === "string" ? world.place : null, ...(num(world.size) ? { size: world.size } : {}) },
     fight: { tune: nums(fight.tune), shake: typeof fight.shake === "string" ? fight.shake : DEFAULT_SHAKE },
@@ -199,7 +215,7 @@ export function indexWith(list: readonly SceneEntry[], sc: Pick<Scene, "id" | "n
 }
 export function readIndex(v: unknown): SceneEntry[] {
   return (Array.isArray(v) ? v : []).map((e) => (e ?? {}) as Record<string, unknown>).filter((e) => validSceneId(e.id) && typeof e.main === "string")
-    .map((e) => ({ id: e.id as string, name: typeof e.name === "string" ? e.name : String(e.id), at: num(e.at) ? e.at : 0, main: e.main as string })).sort((a, b) => b.at - a.at);
+    .map((e) => ({ id: e.id as string, name: typeof e.name === "string" ? oneSandbox(e.name) : String(e.id), at: num(e.at) ? e.at : 0, main: e.main as string })).sort((a, b) => b.at - a.at);
 }
 
 /** A storage like localStorage (a Map stands in for it in the tests). */
@@ -237,7 +253,7 @@ export function sceneForView(kv: KV, view: string, url: string, name?: string, n
     const m = migrate(old, makeId(), now);
     if (m) {
       const folded = m;
-      folded.name = `${folded.mainName} sandbox (kept)`;
+      folded.name = `${sandboxTitle(folded.mainName)} (kept)`;
       putScene(kv, folded);
       if (sameModel(folded.main, url)) { bindView(kv, view, folded.id); return folded; }
     }

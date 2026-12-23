@@ -11,7 +11,7 @@ import { FeelSwitch } from "@/features/playtest/feel/FeelSwitch";
 
 type ClipLite = { id: string; name: string; item: string; takes: { id: string; label: string }[] };
 export const FP_CLIPS: ClipLite[] = [lanternCharge as unknown as ClipLite, ringConstruct as unknown as ClipLite];
-export const fpHref = (clip: string) => `/fplab?clip=${encodeURIComponent(clip)}`;
+export const fpHref = (clip: string, take?: string) => `/fplab?clip=${encodeURIComponent(clip)}${take ? `&take=${encodeURIComponent(take)}` : ""}`;
 /** The lab clips that belong to an item model ("dark_lantern", "ring"…), matched by its name. */
 export const fpClipsFor = (itemName: string) => {
   const k = itemName.toLowerCase().replace(/[^a-z]/g, "");

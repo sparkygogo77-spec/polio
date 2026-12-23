@@ -25,6 +25,9 @@ export function formRect(form: HomeForm, box: { w: number; h: number }, folded: 
   if (form === "H4") return { x: M, y: M, w: Math.min(460, half - M), h: Math.min(500, box.h - 2 * M) };
   return { x: M, y: M, w: half - M, h: box.h - 2 * M };
 }
+export function wideRect(box: { w: number; h: number }): Rect {
+  return { x: M, y: M, w: Math.max(200, box.w - 2 * M), h: Math.max(200, box.h - 2 * M) };
+}
 export const coversCentre = (r: Rect, box: { w: number; h: number }) => r.x <= box.w / 2 && r.x + r.w >= box.w / 2 && r.y <= box.h / 2 && r.y + r.h >= box.h / 2;
 
 /** The sandbox's panels that stand where Home does: they move aside, or tuck away when there is no room beside it. */

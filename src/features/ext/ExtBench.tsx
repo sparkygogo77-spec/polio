@@ -6,6 +6,7 @@
  */
 import * as React from "react";
 import { HELPER_ORIGIN } from "../agents/context";
+import { pollHelper } from "../agents/since";
 import { money, picUrl, readBench, secs, useExt, type BenchRow } from "./extData";
 
 const INK = "#f6f1ff", SOFT = "#d9d0ee", DIM = "#a9b6c8";
@@ -24,7 +25,7 @@ export function ExtBench({ onClose }: { onClose?: () => void }) {
   const bench = useExt((s) => s.bench);
   const [picked, setPicked] = React.useState<Record<string, string>>({});
   const [said, setSaid] = React.useState("");
-  React.useEffect(() => { void readBench(); const t = setInterval(() => { if (document.visibilityState !== "hidden") void readBench(); }, 15_000); return () => clearInterval(t); }, []);
+  React.useEffect(() => pollHelper((signal) => readBench(HELPER_ORIGIN, signal), { every: 15_000 }), []);
   const rows = bench?.rows ?? [];
   const verdict = async (r: BenchRow, v: string) => {
     let option = `${r.name}: ${v}`;

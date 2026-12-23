@@ -6,6 +6,7 @@ import { Button, Segmented, Slider } from "@/core/ui";
 import { boundStage } from "../tune/stageSettings";
 import { useSounds } from "../sound/store";
 import { keptFov } from "../playtest/fov";
+import { throughScope } from "../models/held/scope";
 import { TICK, TUNE, VANILLA } from "../playtest/physics";
 import { advanceAds, controls, preset, restoreProfile, sampleAds, sights, sniperSight, type Profile, type Sight } from "./sniperAds";
 
@@ -177,11 +178,14 @@ export class SniperAds {
     this.root.render(<SniperAdsPanel ads={this} />);
     this.paint();
   }
-  private paint() {
+  private paint(lens = false) {
     const edge = this.edge, s = this.sample;
     if (!edge) return;
-    edge.hidden = !s?.aim;
-    if (s?.aim) {
+    edge.hidden = !s?.aim || lens;
+    if (lens) {
+      edge.style.background = "none";
+      edge.style.backdropFilter = "none";
+    } else if (s?.aim) {
       edge.style.background = `rgb(0 0 0 / ${s.vignette})`;
       edge.style.backdropFilter = s.blur ? `blur(${s.blur}px)` : "none";
     }
@@ -225,7 +229,10 @@ export class SniperAds {
       try { this.sounds = bodySounds(); } catch { /* audio unavailable */ }
     }
     this.sounds?.mix(audible ? s.heartbeat : 0, audible ? s.breath : 0);
-    this.paint();
+    // The gun applies this frame's aim after frame() returns.
+    const optic = gun as { gunName?(): string; load?: number; over?: boolean; hasOptic?: boolean };
+    this.paint(throughScope(optic.gunName?.() ?? "", s.aim, optic.load ?? 0,
+      !optic.over && !!optic.hasOptic && this.detected === "sniper_scope"));
     this.undoPending();
     const player = active?.player;
     if (!s.aim || !player || player.mode !== "walk") return s;

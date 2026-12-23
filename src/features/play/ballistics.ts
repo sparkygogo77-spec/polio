@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { gunKick } from "./shotPattern.ts";
+import { AN94, rifleDefaults } from "./rifleDefaults.ts";
 import type { GunState } from "./gunRules.ts";
 
 export type FireMode = "Semi" | "Burst" | "Auto";
@@ -29,14 +30,21 @@ export function defaultsFor(name: string): LoadedBallistics {
     shotgun: [18.5, 2], sniper: [12.7, 4], railgun: [20, 5],
   };
   const [bulletMm, power] = sizes[gunClass(name)] ?? [9, 1];
-  return { ...tuningDefaults, mode: "Semi", burstCount: 3, gapMs: 120, rpm: 1200, bulletMm, power };
+  const burst = AN94.test(name);
+  return { ...tuningDefaults, mode: burst ? "Burst" : "Semi", burstCount: burst ? 2 : 3,
+    gapMs: burst ? 100 : 120, rpm: rifleDefaults(name)?.rate ?? 1200, bulletMm: burst ? 5.45 : bulletMm, power };
+}
+
+/** One penetration unit for a standard 9 mm shot. */
+export function penetrationPower(b: Pick<Ballistics, "bulletMm" | "power">) {
+  return b.power * b.bulletMm / 9;
 }
 
 /** Game units. A standard 9 mm at 1× keeps the Anvil's damage and one unit of impact.
  * Velocity drives tracer travel. Damage is for the whole shot before distance and armour. */
 export function deriveBallistics(name: string, b: Ballistics, baseDamage = 40, pellets = gunKick(name).count) {
   const kind = gunClass(name);
-  const impact = b.power * b.bulletMm / 9;
+  const impact = penetrationPower(b);
   const strength = b.power * (b.bulletMm / 10) * (b.chipScale ?? 1);
   const eligible = kind !== "pistol" && ((b.bulletMm >= 11.5 && b.power >= 3) || (kind === "shotgun" && pellets >= 4));
   return {
@@ -88,7 +96,7 @@ function validated(name: string, input: Partial<Ballistics>): LoadedBallistics {
   return {
     kickScale: read("kickScale", .2, 3), flashScale: read("flashScale", 0, 3), chipScale: read("chipScale", .2, 3),
     handX: read("handX", -.25, .25), handY: read("handY", -.25, .25), handZ: read("handZ", -.25, .25),
-    mode: input.mode === "Auto" || input.mode === "Burst" ? input.mode : "Semi",
+    mode: input.mode === "Auto" || input.mode === "Burst" || input.mode === "Semi" ? input.mode : d.mode,
     burstCount: Math.round(read("burstCount", 2, 5)), gapMs: Math.round(read("gapMs", 0, 1000)),
     rpm: Math.round(read("rpm", 60, 1200)), bulletMm: read("bulletMm", 4, 25), power: read("power", 0.5, 6),
   };

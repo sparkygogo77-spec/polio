@@ -6,6 +6,8 @@
 import * as THREE from "three";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 import type { GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { lateSize } from "@/core/lib/lateSize";
+import { letGo } from "@/features/hub/floor/contextCare";
 import { makeVillager, noisy, pixelBox } from "@/features/models/anvil/pixels";
 import { wearJSpider } from "@/features/creatures/looks";
 import { standing } from "./measure";
@@ -118,10 +120,13 @@ export class Lineup {
   get tallest() { return Math.max(1, ...this.figures.map((f) => f.came.h * f.k)); }
   size(w: number, h: number) {
     this.width = Math.max(1, w); this.height = Math.max(1, h);
+    this.late.mark();
+  }
+  /* The canvas takes the new size in the frame that draws it (lateSize.ts), so it is never seen empty. */
+  private late = lateSize(() => {
     this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
     this.renderer.setSize(this.width, this.height, false);
-    this.draw();
-  }
+  }, () => this.draw());
   /** Everyone in view. */
   fit(pad = 14, left = 0) {
     const room = this.width - left - pad * 2;
@@ -158,12 +163,13 @@ export class Lineup {
     const c = this.cam, p = this.view.ppb;
     c.left = this.view.x; c.right = this.view.x + this.width / p; c.bottom = -GROUND / p; c.top = (this.height - GROUND) / p;
     c.updateProjectionMatrix();
+    this.late.settle();
     this.renderer.render(this.scene, c);
     this.frames++;
     this.onFrame?.();
     if (moving) this.draw();
   }
-  dispose() { this.gone = true; cancelAnimationFrame(this.raf); this.renderer.dispose(); }
+  dispose() { this.gone = true; cancelAnimationFrame(this.raf); letGo(this.renderer); }
 }
 /** Steps for the ruler: 1, 2, 5, 10 … blocks, at least `gap` pixels apart. */
 export function rulerStep(ppb: number, gap = 34): number {

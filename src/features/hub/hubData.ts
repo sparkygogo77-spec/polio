@@ -4,9 +4,11 @@
  * projects"; "A NEW option (decorate freely) -> a page to create … not limited to these"; "i feel like im missing some
  * options").
  *
- * Plain data, no imports, so `tests/hub-projects.mjs` loads it in Node. Every project is one tier: there is no size or
+ * Plain data (the shelf rule its only import), so `tests/hub-projects.mjs` loads it in Node. Every project is one tier: there is no size or
  * rank field, and the order is mods, then sites (newest first), then the three interfaces of Polio itself.
  */
+
+import { SHELF_WORD, shelfOf, type Shelf } from "./polish/shelf.ts";
 
 export type ProjectWhat = "Mod" | "Site" | "Interface";
 /** `icon` names the picture `Projects.tsx` draws (one per project, J: "an icon per project"). */
@@ -75,7 +77,12 @@ export type LibFile = { name: string; path: string; ext: "blend" | "glb"; at: nu
 export type LibGroup = { name: string; models: LibFile[] };
 /** A set of takes: a folder of one creature (its looks, its hill climb) or a move (webswing, super jump). `open` is the file a press opens. */
 export type AnimSet = { id: string; name: string; count: number; at: number; open: LibFile | null; files: LibFile[] };
-export type LibModel = { id: string; name: string; kind: "Creature" | "Item"; count: number; at: number; cover: LibFile | null; anims: AnimSet[]; /** 🏮 LANTERNWALL: the glow files folded into this model (Dark Lantern Glow is the Dark Lantern's). */ glow?: LibFile[] };
+export type LibModel = { id: string; name: string; /** Creature: one living thing. Item: everything else (a folder of guns, rings, cities or try-outs says which in `shelf`). */ kind: "Creature" | "Item"; shelf?: Shelf; count: number; at: number; cover: LibFile | null; anims: AnimSet[]; /** 🏮 LANTERNWALL: the glow files folded into this model (Dark Lantern Glow is the Dark Lantern's). */ glow?: LibFile[] };
+
+/** The word a card shows for a model: "Gun" for Gunrefine2, never "Creature". */
+export const kindWord = (m: Pick<LibModel, "kind" | "shelf">): string => (m.shelf ? SHELF_WORD[m.shelf] : m.kind);
+/** Can it go on the floor's bench? A city or a folder of try-outs is no one item. */
+export const onBench = (m: Pick<LibModel, "kind" | "shelf">): boolean => m.kind === "Item" && m.shelf !== "place" && m.shelf !== "pack";
 
 /** "dark_lantern_glow" → "dark_lantern": the model a glow file belongs to, or null when it is not a glow. */
 export const glowOwner = (key: string): string | null => { const m = /^(.+?)[\s_-]*glow$/i.exec(key.trim()); return m ? m[1]!.toLowerCase() : null; };
@@ -98,6 +105,9 @@ function setOf(id: string, name: string, files: LibFile[]): AnimSet {
 }
 
 /**
+ * SHELF: not every folder in `creatures/` is alive (the model chats save guns, rings, cities and try-outs there); those
+ * are kind "Item" with their shelf. Their ids stay `creature:<folder>`: the Trash, Finish and J's folders are kept by id.
+ *
  * Models: each creature folder is ONE model (J: "the spider is ONE model with many animations"), its sub-folders its
  * animation sets; each item file is one model. Animations: the move folders, plus every creature's sets. Unfinished
  * models (not in `done`) come first, then the newest.
@@ -105,20 +115,22 @@ function setOf(id: string, name: string, files: LibFile[]): AnimSet {
 export function modLibrary(groups: readonly LibGroup[], done: readonly string[] = []): { models: LibModel[]; animations: AnimSet[] } {
   const models: LibModel[] = [];
   const creatures = new Map<string, LibFile[]>();
+  const folder = new Map<string, string>();
   for (const c of WANTED_CREATURES) creatures.set(c, []);
   for (const g of groups) {
     if (g.name.toLowerCase() !== CREATURE_AREA) continue;
     for (const f of g.models) {
       /* 📡 FEEDIN 2 (J, 1 Dec: two crab tiles): "spider_crab", "Spider Crab" and "spidercrab" are one creature. */
       const c = f.path.split("/")[1]?.toLowerCase().replace(/[^a-z0-9]/g, "");
-      if (c && f.path.split("/").length >= 3 && !/^env_/i.test(f.name)) (creatures.get(c) ?? creatures.set(c, []).get(c)!).push(f);
+      if (c && f.path.split("/").length >= 3 && !/^env_/i.test(f.name)) (folder.has(c) || folder.set(c, f.path.split("/")[1]!), creatures.get(c) ?? creatures.set(c, []).get(c)!).push(f);
     }
   }
   for (const [c, files] of creatures) {
     const sets = new Map<string, LibFile[]>();
     for (const f of files) { const p = f.path.split("/"); const s = p.length >= 4 ? p[2]! : "takes"; (sets.get(s) ?? sets.set(s, []).get(s)!).push(f); }
+    const shelf = shelfOf(folder.get(c) ?? c, files.map((f) => f.name));
     const anims = [...sets].map(([s, fs]) => setOf(`${c}/${s}`, words(s), fs)).sort((a, b) => b.at - a.at);
-    models.push({ id: `creature:${c}`, name: CREATURE_NAMES[c] ?? words(c), kind: "Creature", count: files.length, at: Math.max(0, ...files.map((f) => f.at)), cover: pickOpen(files), anims });
+    models.push({ id: `creature:${c}`, name: CREATURE_NAMES[c] ?? words(c), ...(shelf === "mob" ? { kind: "Creature" as const } : { kind: "Item" as const, shelf }), count: files.length, at: Math.max(0, ...files.map((f) => f.at)), cover: pickOpen(files), anims });
   }
   const items = new Map<string, LibFile[]>();
   for (const g of groups) {

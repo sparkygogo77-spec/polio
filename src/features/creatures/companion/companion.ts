@@ -109,7 +109,6 @@ export class Companion {
    *  seconds since he fell (null: up), the shove and the jolt a hit gives him. He gets up again after `DOWN_FOR`. */
   hp = 20;
   downT: number | null = null;
-  shove(v: THREE.Vector3) { this.knock.x += v.x; this.knock.z += v.z; }
   private knock = new THREE.Vector3();
   private jolt = 0;
   private readonly recoil = new ImpactPose();

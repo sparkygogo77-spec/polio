@@ -714,8 +714,8 @@ export class RigView {
     this.group.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); const mat = m.material as THREE.PointsMaterial | undefined; mat?.map?.dispose(); mat?.dispose?.(); });
     this.paintMat.dispose();
     this.rig.onChange = () => {};
-    this.st.controls.enabled = true;
-    this.st.paused = this.wasPaused;
+    /* 🧹 C117: left by Hold it, Play or Fly: the flight has the camera and the clock now, so Rig hands neither back */
+    if (!this.st.flyer?.on) { this.st.controls.enabled = true; this.st.paused = this.wasPaused; }
     this.wake();
   }
 }

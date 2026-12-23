@@ -17,6 +17,7 @@ import { createPortal } from "react-dom";
 import { AppWindow, Camera, ChevronLeft, ChevronRight, Circle, GripHorizontal, Palette, PenLine, Plus, Square, X } from "lucide-react";
 import { FrameMeter } from "../FrameMeter";
 import { CONSOLE_CSS, CONSOLE_LOOK, consolePlace, foldOnEntry } from "./consoleLook";
+import { drawnBoxes, rateSpot } from "./clear";
 import { closeMarkup, openMarkup, useIterations, useMarkup, withIterations, type Iterations } from "@/features/markup/store";
 import { IterPick } from "./IterPick";
 import { SelectChips, SelectTool, type SelectMode } from "../select/SelectTool";
@@ -56,7 +57,9 @@ import type { ModelStage } from "../viewer";
 import type { Mark3d } from "@/features/markup/model/session";
 import type { Adhere } from "@/features/markup/model/correction";
 import { SplitStage } from "../split/SplitStage";
+import { FocusBanner } from "./FocusBanner";
 import { takePending } from "./open";
+import { wheelIsPanels } from "./panelWheel";
 import { BlenderTools } from "./BlenderTools";
 import { ChangeBoxes, RateDrawer, useRatingModel, type RatingToolbarProps } from "./RateDrawer";
 import { Button, Slider, VirtualList } from "@/core/ui";
@@ -68,6 +71,7 @@ import { BehaviourPane, type Sandbox } from "@/features/hub/BehaviourPane";
 import { useLayout } from "@/features/hub/pane/PaneLayout";
 import { usePanels } from "@/features/hub/pane/panels";
 import { RigPane } from "@/features/rig/RigPane";
+import { heldKind } from "@/features/models/held/fit";
 import { useSandbox } from "@/features/creatures/sandbox";
 import { PhoneHand } from "@/features/phone/pen/PhoneHand";
 import { fileName as sceneFileName } from "@/features/creatures/scenefile";
@@ -76,7 +80,7 @@ import { simFor } from "@/features/hub/hubData";
 import { pathOf } from "@/features/hub/simStudio";
 import { glowUrl } from "@/features/hub/glow";
 import { linkStep, shareFrames, trioStep, useCompare } from "../split/compare";
-import { addFloating, bringToCentre, centreOf, focusOf, readCameraWith, takeCarried, loadFloating, moveFloating, registerSink, removeFloating, replaceFloatingSource, selectFloating, setStageBg, settleFloating, keepView, readView, keepMarks, readMarks, takePendingView, useLostView, STAGE_BGS, bgFill, sourceOf, stepModel, stepHooks, useFloatModels, viewModel, type FloatModel, type FloatSource } from "./store";
+import { addFloating, bringToCentre, centreOf, focusOf, readCameraWith, takeCarried, loadFloating, moveFloating, registerSink, removeFloating, replaceFloatingSource, selectFloating, setStageBg, settleFloating, keepView, readView, keepMarks, readMarks, takePendingView, useLostView, STAGE_BGS, bgFill, sourceOf, stepModel, stepHooks, quietly, useFloatModels, viewModel, type FloatModel, type FloatSource } from "./store";
 import { boardHooks } from "./hooks/board";
 import { marksHooks } from "./hooks/marks";
 import { flyHooks } from "./hooks/fly";
@@ -89,12 +93,11 @@ import { useDraft, usePromptPictures } from "@/features/agents/park/promptPictur
 import { useChartLive } from "@/features/sizechart/live";
 import { takeRound, wildlife, type Round } from "@/features/previews/rounds";
 import { startWoundPlay } from "./woundRound";
-import { TUNE as movement } from "../../playtest/physics";
-import { sandboxSlams } from "../../play/powerSlam";
 import * as THREE from "three";
 import { attachmentName } from "../anvil/gunParts";
 import { layoutPartLabels, spreadAttachmentPulls, type Vec3 } from "@/features/play/adsViewmodelRules";
 import { useAnvil } from "../anvil/store";
+import { an94Name } from "../modelGrid";
 import { addStep, CycleDriver, cycleFrame, defaultCycle, loadCycle, MAX_SECONDS, MIN_SECONDS, moveStep, removeStep, saveCycle, setSeconds, STEP_KINDS, STEP_LABELS, type CycleAnvil, type CycleConfig, type CycleStage, type StepKind } from "./previewCycle";
 
 type Live = { stage: ModelStage; mark: Mark3d };
@@ -376,11 +379,8 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
   const bg = useFloatModels((s) => s.bg);
   const getStage = React.useCallback(() => live.get(m.id)?.stage ?? null, [m.id]);
   React.useEffect(() => {
-    const stage = getStage();
-    if (!ctrl || !stage || !session) return;
-    const slams = sandboxSlams(stage, () => movement.slamPitch);
-    const stop = frameLoop(() => { syncRatingHand(m.id); slams.frame(); });
-    return () => { stop(); slams.dispose(); };
+    if (!ctrl || !getStage() || !session) return;
+    return frameLoop(() => syncRatingHand(m.id));
   }, [ctrl, session, getStage, m.id]);
   /* 🌌 W23 VOID: a place (neighbourhood, city, house, map, terrain) opens in a clean void; Void / Sandbox swaps it in one
      press (kept per model). A swap builds the view again with or without the world, and Ctrl+Z puts it back. */
@@ -574,6 +574,8 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
     const wheel = (e: WheelEvent) => {
       if (e.target instanceof Element && e.target.closest("[data-gallery-rating], [data-preview-cycle-panel]")) return;
       if ((e.ctrlKey || e.metaKey) && !focused) return;
+      /* 🖱 C117: over a panel (Add a model, the Animation map) the wheel scrolls it; a pinch still zooms the model. */
+      if (!e.ctrlKey && !e.metaKey && wheelIsPanels(e.target, el)) return;
       e.preventDefault();
       e.stopPropagation();
       const d = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
@@ -879,7 +881,7 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
       <AttachmentLabels getStage={getStage} host={wrap} />
       {gallery.card}
       {/* 🎬 SIMONE (J: "too many views we need to merge"): ONE right-hand pane for every model in view: picker, source, verdict, controls, behaviour. */}
-      {paneOn && rigOn ? <RigPane name={m.name} /> : null /* 🖼 SANDFRAME: its "Back to the world" gives the World pane back */}
+      {paneOn && rigOn ? <RigPane name={m.name} gun={heldKind(m.name, m.url ?? "") === "gun"} /> : null /* 🖼 SANDFRAME: its "Back to the world" gives the World pane back */}
       {paneOn && !rigOn ? <BehaviourPane name={m.name} stage={getStage} onStep={stepRound} animals={m.url && simFor(m.url) ? [{ sim: simFor(m.url)!, stage: getStage }] : []} swap={m.url && (simFor(m.url) || /^creatures\//i.test(pathOf(m.url))) ? { url: m.url, to: (src) => { if (inSandbox) useSandbox.getState().setMain(src.url); stepModel(m.id, { ...src, project: m.project }, pageNow()); } } : undefined} sandbox={sandbox} /> : null}
       {/* 🗺 MINIMAP (J, 3 Dec): who rules the area, in the sandbox's corner; it also keeps the faint status rims on the models. */}
       {/* 🧰 SANDPANELS: right of the panel icons, and out of the way while a big tool is pulled over the sandbox */}
@@ -1084,7 +1086,7 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
         onPointerCancel={end}
       >
         <GripHorizontal className="size-3.5 opacity-70" />
-        <span className="truncate">{m.name}</span>
+        <span className="truncate" title={m.name}>{an94Name(m.name, m.url) ?? m.name}</span>
         {marks.count ? <AdhereChips value={marks.adhere} set={(v) => live.get(m.id)?.mark.setAdhere(v)} /> : null}
         {m.takes > 1 ? <span data-float-take-code="" className="shrink-0 rounded px-1 text-[10px]" style={{ background: "rgba(160,140,255,.22)" }}>{m.take}/{m.takes}</span> : null}
         {/* 🧊 ONESANDBOX (J, 7 Dec: "I need one button deletes for these"): one press takes it off the board. */}
@@ -1104,12 +1106,35 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
       </>}
     </div>
     {ctrl && m.url ? (
-      <div className="pointer-events-none absolute inset-x-0 top-10 bottom-14 z-10 flex flex-col items-end gap-2 px-2 [&>*:not([data-round-diff-overlay])]:w-full [&>*:not([data-round-diff-overlay])]:max-w-80"
-        style={{ paddingRight: reservePane ? `min(${paneWidth + 16}px, max(8px, 100% - 336px))` : 8 }}>
+      <RateCorner model={wrap} right={reservePane ? paneWidth + 16 : 8}>
         <RateDrawer key={m.id} name={focusName} viewId={m.id} open={drawerOpen} setOpen={setDrawerOpen} onVersion={openVersion} Toolbar={RatingToolbar} stage={getStage} />
-      </div>
+      </RateCorner>
     ) : null}
     </>
+  );
+}
+
+/** 🧹 C117: the rating keys' corner. It keeps under (or beside) the Rounds bar and Rig's tools: Restore Notes lay on both. */
+function RateCorner({ model, right, children }: { model: React.RefObject<HTMLDivElement | null>; right: number; children: React.ReactNode }) {
+  const me = React.useRef<HTMLDivElement>(null);
+  const [at, setAt] = React.useState({ top: 40, right });
+  React.useEffect(() => {
+    const fit = () => {
+      const host = me.current?.offsetParent?.getBoundingClientRect(), root = model.current;
+      if (!host?.width || !root) return;
+      const obstacles = drawnBoxes(root, "[data-sandrounds-bar],[data-sandrounds-unhide],[data-rig-tools],[data-rig-empty],[data-charge-pane],[data-ballistics]");
+      const toolbar = me.current?.querySelector("[data-highlight-target=rating]");
+      const n = rateSpot(obstacles, host, Math.min(right, Math.max(8, host.width - 336)),
+        toolbar?.getBoundingClientRect().width || 320, toolbar?.getBoundingClientRect().height || 40);
+      setAt((o) => (o.top === n.top && o.right === n.right ? o : n));
+    };
+    fit();
+    const t = viewInterval(fit, 300);
+    return () => window.clearInterval(t);
+  }, [model, right]);
+  return (
+    <div ref={me} data-rate-corner="" className="pointer-events-none absolute inset-x-0 bottom-14 z-10 flex flex-col items-end gap-2 px-2 [&>*:not([data-round-diff-overlay])]:w-full [&>*:not([data-round-diff-overlay])]:max-w-80"
+      style={{ top: at.top, paddingRight: at.right }}>{children}</div>
   );
 }
 
@@ -1225,13 +1250,13 @@ function RatingToolbar({ stage, focus, open, onOpen, notesVisible, onNotes, mode
         {!open && <Button size="xs" data-rate-drawer-open="" onClick={onOpen}>Rate</Button>}
         {models && <Button size="xs" aria-expanded={showModels} variant={showModels ? "subtle" : "default"}
           onClick={() => setModels(!showModels)}>Models here</Button>}
-        {open && <Button size="xs" aria-expanded={customize} variant={customize ? "subtle" : "default"}
-          onClick={() => setCustomize(!customize)}>Customize</Button>}
+        <Button size="xs" aria-expanded={customize} variant={customize ? "subtle" : "default"}
+          onClick={() => setCustomize(!customize)}>Customize</Button>
         <Button size="xs" className="ml-auto rounded-full" data-rate-notes={notes.action} aria-expanded={notesVisible}
           onClick={onNotes}>{notes.label}</Button>
       </div>
       {showModels && models && <div className="max-h-[14vh] overflow-y-auto">{models}</div>}
-      <Customize stage={stage} key={model + ":" + focus.id} model={model} focus={focus} partIds={partIds} enabled={open && customize} />
+      <Customize stage={stage} key={model + ":" + focus.id} model={model} focus={focus} partIds={partIds} enabled={customize} />
     </div>
   );
 }
@@ -1417,7 +1442,7 @@ export function FloatModels({ zoom, page }: { zoom: number; page: Box }) {
   React.useEffect(() => {
     /* 🧭 ONEBAR: a model pressed while the workspace was off screen (or an old /models address) opens here. */
     void loadFloating().then(() => {
-      for (const src of takePending()) viewModel(src, pageRef.current);
+      for (const { behind, ...src } of takePending()) { if (behind) quietly(() => viewModel(src, pageRef.current)); else viewModel(src, pageRef.current); }
       if (startedWild.current || new URLSearchParams(location.search).get("sandbox") !== "wild") return;
       startedWild.current = true;
       const models = ["spider_orb", "mammoth_r3_t1", "croc_r1_t1", "titanoboa_r1_t1", "crab2_spidercrab"]
@@ -1504,6 +1529,7 @@ export function FloatModels({ zoom, page }: { zoom: number; page: Box }) {
     <>
       {lost ? createPortal(<p data-model-view-lost="" role="status" className="fixed left-1/2 top-16 m-0 -translate-x-1/2 rounded-md px-3 py-1.5 text-[12.5px] text-white" style={{ zIndex: 60, background: "rgba(10,6,20,.92)", border: "1px solid rgba(255,146,56,.6)" }}>{lost} could not come back: its file is gone. Open it again from Files.</p>, document.body) : null}
       {stage ? createPortal(<SplitStage onHost={onHost} />, stage) : null}
+      <FocusBanner hosts={hosts} />
       <div ref={anchor} data-float-anchor="" aria-hidden className="pointer-events-none absolute left-0 top-0" style={{ width: 0, height: 0 }} />
       {strip && sandboxUp && markingBuilder ? <BuilderMarkStrip strip={strip} /> : null}
       {models.length ? (

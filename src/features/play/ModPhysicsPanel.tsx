@@ -5,7 +5,9 @@ import { GripVertical, Orbit, X } from "lucide-react";
 import { Button, Kbd, Segmented, Slider, Switch } from "@/core/ui";
 import { ctxProps } from "@/core/context-menu/ctx";
 import type { ModelStage } from "../models/viewer";
+import type { Player } from "../world/player";
 import { bindModPhysics, slideFov, slideRanges, useModPhysics, type SlideSettings } from "./modPhysics";
+import { WALL_JUMP_RANGES, useWallJump, type CameraFlipMode, type GunFlipStyle } from "./wallJump";
 import { bindPortalReflect, usePortalReflect } from "./portalReflect";
 import { bindTreePhysics } from "./treePhysics";
 import { usePowerSlam } from "./powerSlam";
@@ -40,6 +42,97 @@ function SlideCurve({ cfg }: { cfg: SlideSettings }) {
     <polyline points={points} fill="none" stroke="currentColor" strokeWidth="2" />
     {[0, peak, 1].map(u => <circle key={u} cx={x(u)} cy={y(u)} r="3" fill="currentColor" />)}
   </svg>;
+}
+
+const cameraFlipModes: { value: CameraFlipMode; label: string }[] = [
+  { value: "quick_whip", label: "Quick Whip" },
+  { value: "full_flip", label: "360° Flip" },
+  { value: "gun_only", label: "Level Cam" },
+];
+const gunFlipStyles: { value: GunFlipStyle; label: string }[] = [
+  { value: "invert", label: "180° Invert" },
+  { value: "barrel360", label: "360° Spin" },
+  { value: "whip", label: "Cant" },
+];
+
+function WallJumpControls({ player }: { player?: Player }) {
+  const w = useWallJump();
+  const [showTune, setShowTune] = React.useState(false);
+  const num = (
+    key: keyof typeof WALL_JUMP_RANGES,
+    label: string,
+    unit: string,
+    factor = 1,
+    step = 1,
+  ) => {
+    const [min, max] = WALL_JUMP_RANGES[key];
+    const value = Math.round(w[key] * factor * 100) / 100;
+    return <div>
+      <div className="flex justify-between gap-1 text-fg-muted">{label}
+        <b className="shrink-0 text-fg">{value}{unit}</b>
+      </div>
+      <Slider aria-label={label} min={min * factor} max={max * factor} step={step} value={[value]}
+        onValueChange={([v]) => w.update({ [key]: v! / factor })} />
+    </div>;
+  };
+  return <section className="space-y-1.5 border-t border-border pt-2" data-walljump-controls="">
+    <div className="flex flex-wrap items-center justify-between gap-1">
+      <h3 className="font-medium">Wall-Jump &amp; Gun Flip</h3>
+      <Button size="xs" variant="subtle" onClick={w.reset} title="Reset wall-jump defaults">Reset</Button>
+    </div>
+    <label className="flex items-center justify-between gap-2 font-medium">
+      Wall-Jump Physics
+      <Switch size="sm" aria-label="Wall-Jump Physics" checked={w.enabled}
+        onCheckedChange={enabled => w.update({ enabled })} />
+    </label>
+    <p className="text-small text-fg-muted">Press <Kbd>Space</Kbd> in mid-air next to any wall to kick off higher with momentum.</p>
+    <div className="space-y-1">
+      <div className="flex justify-between text-small text-fg-muted">Camera Flip Mode</div>
+      <Segmented size="xs" aria-label="Camera Flip Mode" value={w.cameraMode}
+        onChange={v => w.update({ cameraMode: v as CameraFlipMode })} options={cameraFlipModes} />
+    </div>
+    <div className="space-y-1">
+      <div className="flex justify-between text-small text-fg-muted">Gun Flip Style (FOV-scaled)</div>
+      <Segmented size="xs" aria-label="Gun Flip Style" value={w.gunStyle}
+        onChange={v => w.update({ gunStyle: v as GunFlipStyle })} options={gunFlipStyles} />
+    </div>
+    <div className="space-y-1">
+      <div className="flex justify-between text-small text-fg-muted">Wall Chains<b className="text-fg">{w.maxChains}×</b></div>
+      <Segmented size="xs" aria-label="Wall Chains" value={String(w.maxChains)}
+        onChange={v => w.update({ maxChains: Number(v) })}
+        options={[{ value: "1", label: "Single" }, { value: "2", label: "Double" }, { value: "3", label: "Chain 3×" }]} />
+    </div>
+    <label className="flex items-center justify-between gap-2 text-small">
+      <span>Survival Mode (No Double-Space Fly)</span>
+      <Switch size="sm" aria-label="Survival Mode (No Double-Space Fly)" checked={w.survivalNoFly}
+        onCheckedChange={survivalNoFly => {
+          w.update({ survivalNoFly });
+          if (survivalNoFly && player?.mode === "fly") player.setMode("walk");
+        }} />
+    </label>
+    <label className="flex items-center justify-between gap-2 text-small">
+      <span>Centered ADS Invert Flip</span>
+      <Switch size="sm" aria-label="Centered ADS Invert Flip" checked={w.adsFlipEnabled}
+        onCheckedChange={adsFlipEnabled => w.update({ adsFlipEnabled })} />
+    </label>
+    <label className="flex items-center justify-between gap-2 text-small">
+      <span>Reverse Flip Roll Direction</span>
+      <Switch size="sm" aria-label="Reverse Flip Roll Direction" checked={w.reverseRoll}
+        onCheckedChange={reverseRoll => w.update({ reverseRoll })} />
+    </label>
+    <Button size="xs" variant="ghost" aria-expanded={showTune} onClick={() => setShowTune(!showTune)}>
+      {showTune ? "Hide wall-jump tuning" : `Tune boost & speed · ${w.upBoost.toFixed(1)} up / ${Math.round(w.flipDuration * 1000)}ms`}
+    </Button>
+    {showTune && <div className="space-y-1.5 pt-1">
+      {num("flipDuration", "Gun flip time", " ms", 1000, 10)}
+      {num("cameraDuration", "Cam flip time", " ms", 1000, 10)}
+      {w.cameraMode === "quick_whip" && num("cameraWhipDeg", "Cam whip angle", "°", 1, 1)}
+      {num("upBoost", "Jump up boost", " b/s", 1, 0.5)}
+      {num("forwardBoost", "Momentum boost", " b/s", 1, 0.5)}
+      {num("kickAway", "Wall kick push", " b/s", 1, 0.5)}
+      {num("wallSlideCap", "Wall slide grip", " b/s", 1, 0.2)}
+    </div>}
+  </section>;
 }
 
 function SlideControls() {
@@ -180,6 +273,13 @@ export function ModPhysicsPanel({ stage, hidden, speed, superSpeed, openPanels, 
       if (changes && changes.height && (changes.left-rect.left)*scale < left+rail.offsetWidth+6)
         left = Math.max(left,(changes.right-rect.left)*scale+6);
       let top = (box.clientHeight - rail.offsetHeight) / 2;
+      /* Never on the map (it stood in the middle of it): under it, or beside it when the window is too short. */
+      const map = root.querySelector("[data-minimap]")?.getBoundingClientRect();
+      if (map && map.height > 48 && (map.left - rect.left) * scale < left + rail.offsetWidth) {
+        const under = (map.bottom - rect.top) * scale + 6;
+        if (under + rail.offsetHeight <= box.clientHeight - 40) top = Math.max(top, under);
+        else left = Math.max(left, (map.right - rect.left) * scale + 6);
+      }
       let right = box.clientWidth;
       if (gun) {
         const edge = gun.offsetLeft + gun.offsetWidth + 6;
@@ -209,7 +309,7 @@ export function ModPhysicsPanel({ stage, hidden, speed, superSpeed, openPanels, 
     resize.observe(host);
     resize.observe(rail);
     for (const panel of stack.children) resize.observe(panel);
-    for (const neighbour of [bar, gun, root.querySelector("[data-sandbox-panels]"), root.querySelector("[data-change-boxes]"), root.querySelector("[data-sandrounds-bar]")]) {
+    for (const neighbour of [bar, gun, root.querySelector("[data-minimap]"), root.querySelector("[data-sandbox-panels]"), root.querySelector("[data-change-boxes]"), root.querySelector("[data-sandrounds-bar]")]) {
       if (!neighbour) continue;
       resize.observe(neighbour);
       moved.observe(neighbour, { attributes: true, attributeFilter: ["style"], childList: true });
@@ -234,7 +334,8 @@ export function ModPhysicsPanel({ stage, hidden, speed, superSpeed, openPanels, 
   const contents = {
     Move: (
       <>
-        <section className="space-y-1">
+        <WallJumpControls player={player} />
+        <section className="space-y-1 border-t border-border pt-2">
           {toggle("slideEnabled", "Titanfall Slide & Slide-Hop")}
           <div className="flex justify-between text-small text-fg-muted">Crouch while sprinting<b className="text-accent">{speed.toFixed(1)} blocks/s</b></div>
         </section>

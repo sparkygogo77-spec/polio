@@ -15,6 +15,7 @@
  * new options goes to `POST /lanes/ask`.
  */
 import * as React from "react";
+import { bareLabel } from "@/features/rounds/rateRules";
 import { sendPicturesAfter, useDraft, usePromptPictures } from "@/features/agents/park/promptPictures";
 import { ANSWER_URL, ASK_URL } from "../Decisions";
 import { STATE_COLOUR, ageOf, carriedWords, isMultiSet, pictureKind, pictureUrl, whenOf, type Decision, type PictureRound } from "../lanes";
@@ -48,7 +49,7 @@ async function send(url: string, body: Record<string, string>): Promise<Reply> {
 }
 
 const card: React.CSSProperties = { boxSizing: "border-box", display: "flex", flexDirection: "column", gap: 8, padding: "12px 13px", borderRadius: 14, background: "#161126", border: "1px solid rgba(255,255,255,.2)", color: INK, fontFamily: mono };
-const field: React.CSSProperties = { boxSizing: "border-box", minWidth: 0, flex: 1, height: 28, padding: "0 10px", borderRadius: 8, border: "1px solid rgba(255,255,255,.28)", background: "rgba(0,0,0,.5)", color: "#fff", font: `12px ${mono}` };
+const field: React.CSSProperties = { boxSizing: "border-box", flex: 1, height: 28, padding: "0 10px", borderRadius: 8, border: "1px solid rgba(255,255,255,.28)", background: "rgba(0,0,0,.5)", color: "#fff", font: `12px ${mono}` };
 const small: React.CSSProperties = { height: 28, padding: "0 12px", borderRadius: 8, fontSize: 11.5, fontWeight: 700, color: INK, background: "rgba(255,255,255,.14)", border: "1px solid rgba(255,255,255,.3)" };
 
 /** The first part of every message: what landed since J's last message, newest first; what he was told folds under it. */
@@ -238,7 +239,7 @@ export function QuestionCard({ d, who, colour, now, onAnswered, base = "", onPic
               </button>
             ) : null}
             <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <span title={o.label} style={{ fontSize: z.fs(12.5), lineHeight: Math.min(z.line, 1.35), color: "#fff", ...clamp2 }}><b>{o.key.toUpperCase()}</b> {o.label}{o.pick ? <span data-inbox-pick="" data-label="Pick mark" className="ml-1.5 rounded-full px-1.5 font-bold" style={{ fontSize: 10, color: "#04140b", background: STATE_COLOUR.done }}>pick</span> : null}</span>
+              <span title={o.label} style={{ fontSize: z.fs(12.5), lineHeight: Math.min(z.line, 1.35), color: "#fff", ...clamp2 }}><b>{o.key.toUpperCase()}</b> {bareLabel(o)}{o.pick ? <span data-inbox-pick="" data-label="Pick mark" className="ml-1.5 rounded-full px-1.5 font-bold" style={{ fontSize: 10, color: "#04140b", background: STATE_COLOUR.done }}>pick</span> : null}</span>
               {o.desc && full ? <span data-inbox-gives="" data-label="What it gives" title={o.desc} style={{ fontSize: z.fs(11), lineHeight: z.line, color: SOFT, ...clamp2 }}>{o.desc}</span> : null}
             </span>
             <VerdictButtons question={d.id} option={o.key} words={!d.options.some((x) => !!(x.picture || x.glb))} disabled={busy} subject={`${d.question} ${o.label}`} />
@@ -246,7 +247,7 @@ export function QuestionCard({ d, who, colour, now, onAnswered, base = "", onPic
         ); })}
         <SendRound id={d.id} title={d.question} several={multi} onPicks={async (p, n) => { const said = Object.values(p).flat().join(", "), a = n ? `${said}: ${n}` : said, r = await send(ANSWER_URL, { id: d.id, answer: a }); if (!r.ok) return /^Not/.test(r.says) ? r.says : `Not sent: ${r.says}`; onAnswered(d, a); return ""; }} />
       </div>
-      {pick ? (
+      {pick && (look.density !== "compact" || !shown.includes("options")) ? (
         <p
           data-inbox-part="pick"
           data-label="The coordinator's pick"
@@ -259,11 +260,11 @@ export function QuestionCard({ d, who, colour, now, onAnswered, base = "", onPic
       <form
         data-inbox-part="reply"
         data-label="Type an answer"
-        className="flex gap-1.5"
+        className="flex flex-wrap gap-1.5"
         style={at("reply")}
         onSubmit={(e) => { e.preventDefault(); void press(text); }}
       >
-        <input data-inbox-type={d.id} aria-label={tweak ? "New options, because" : `Or type an answer to: ${d.question}`} placeholder={tweak ? "New options, because…" : "Or type an answer"} value={text} onChange={(e) => setText(e.target.value)} style={field} {...pp.field} />
+        <input className="min-w-[120px]" data-inbox-type={d.id} aria-label={tweak ? "New options, because" : `Or type an answer to: ${d.question}`} placeholder={tweak ? "New options, because…" : "Or type an answer"} value={text} onChange={(e) => setText(e.target.value)} style={field} {...pp.field} />
         <button type="submit" data-inbox-send={d.id} data-label="Send" disabled={busy || !text.trim()} style={{ ...small, flex: "none", opacity: busy || !text.trim() ? 0.5 : 1 }}>{tweak ? "Ask" : "Send"}</button>
         <button type="button" data-inbox-tweak={tweak ? "on" : "off"} aria-pressed={tweak} title="Ask the coordinator for new options instead of answering" style={{ ...small, flex: "none", whiteSpace: "nowrap", background: tweak ? BLUE : small.background, color: tweak ? "#04121c" : INK }} onClick={() => setTweak((t) => !t)}>New options</button>
         <button type="button" data-inbox-delete={d.id} title="Delete this question: Undo for a few seconds, then the coordinator closes it" style={{ ...small, flex: "none", color: "#ffc9c9" }}

@@ -4,7 +4,7 @@
  *   node --import ./tests/lib/ts-resolve.mjs tests/taskline.mjs
  */
 import assert from "node:assert/strict";
-import { parseWork, lineAgents, phaseOf, steerMarks, rollAt, rollable, lineWords, span, xAt, ticks, lookOf, tally, modelWords, tokWords, QUIET_MS, LOST_MS, groupLanes, jobWords, modelChip, plainLast, verdictOf } from "../src/features/agents/taskline/lineRules.ts";
+import { parseWork, lineAgents, phaseOf, steerMarks, rollAt, rollable, lineWords, span, xAt, ticks, lookOf, tally, modelWords, tokWords, QUIET_MS, QUIET_WORDS, isExitLine, keepAgent, LOST_MS, groupLanes, jobWords, modelChip, plainLast, verdictOf } from "../src/features/agents/taskline/lineRules.ts";
 
 let n = 0;
 const t = (name, fn) => { fn(); n++; console.log("ok", name); };
@@ -137,6 +137,44 @@ t("a lane's words: the job without the model, a short model chip, plain last wor
   assert.equal(plainLast({ last: "READY FOR NEON REVIEW · **Fixed** `x`" }), "Fixed x");
   assert.equal(plainLast({ last: "Exit null" }), "Cut off before it reported back");
   assert.equal(verdictOf({ last: "## Verdict: **PASS** for the zombie changes" }), "PASS"); assert.equal(verdictOf({ last: "tests PASS" }), null);
+});
+
+t("a run that went quiet needs a look, and folds once the same job started again", () => {
+  const co = { id: "n1", code: "NEON", label: "Neon (C114)", emoji: "", colour: "#0f0", kind: "coordinator" };
+  const run = (code, min, title) => ({ id: code, code, label: code, emoji: "", colour: "#fff", kind: "lane", state: "work", title, last: "Running Opus via Antigravity Neon...", seen: now - min * 60_000, lastAt: now - min * 60_000 });
+  const [g] = groupLanes(lineAgents([co, run("C114_A", 20, "Job A"), run("C114_B", 60, "Job B"), run("C114_B2", 1, "Job B")], [], [], now), now);
+  assert.deepEqual([g.running, g.look, g.later].map((r) => r.map((x) => x.code)), [["C114_B2"], ["C114_A"], []]);
+  assert.equal(g.again.get("C114_B"), "C114_B2"); assert.equal(g.look[0].phase, "waiting");
+});
+
+t("C128: a dead run is never \"Saved, not started\", and leaves once it is old", () => {
+  for (const s of ["Exit null", "exit code 1", "Exited with code 137", "Process exited with exit code 1."]) assert.ok(isExitLine(s), s);
+  for (const s of ["Exit 0", "All done, but the gate fails: exit code 1, 19 errors", "Exit door model built", "", undefined]) assert.ok(!isExitLine(s), String(s));
+  const min = (m) => now - m * 60_000, none = new Set();
+  assert.equal(phaseOf({ last: "Exit null", lastAt: min(1) }, null, now), "open");
+  assert.equal(phaseOf({ last: "Exit null", lastAt: min(60) }, null, now), "returned");
+  assert.equal(phaseOf({ last: "Exit null", lastAt: min(60), busy: true }, null, now), "active");
+  const chat = (last, minAgo, more = {}) => ({ id: "neon:X", name: "X", code: "C112_MOON", runBy: "C128", last, lastSeen: iso(minAgo), ...more });
+  const keep = (x, codes = none, used) => keepAgent(x, codes, "C128", now, used);
+  assert.equal(keep(chat("Exit null", 60)), false);
+  assert.equal(keep(chat("Exit null", 60, { runBy: "other" })), false);
+  assert.equal(keep(chat("Exit null", 5)), true, "a fresh failure still shows");
+  assert.equal(keep(chat("Exit null", 60), none, { busy: true }), true, "a live turn");
+  assert.equal(keep(chat("Exit null", 60), none, { tokens: 9 }), true, "tokens");
+  assert.equal(keep(chat("Exit null", 60), new Set(["C112_MOON"])), true, "a Work line");
+  assert.equal(keep(chat("Exit null", 60, { history: [{ at: iso(2) }] })), true, "heard from since");
+  for (const f of ["archived", "hidden"]) assert.equal(keep(chat("Running", 1, { [f]: true })), false);
+  for (const x of [chat("Three builds done", 600), chat("", 600), chat("Exit null", 5000, { last: "queued" })]) assert.equal(keep(x), true);
+  const row = (code, last, minAgo, more = {}) => ({ id: code, code, label: code, emoji: "", colour: "", kind: "lane", last, lastAt: min(minAgo), ...more });
+  const rows = lineAgents([row("OLD", "Exit null", 60), row("NEW", "Exit null", 2), row("OK", "Builds done", 60)], [], [], now);
+  assert.deepEqual(rollable(rows, now).map((r) => r.code).sort(), ["NEW", "OK"]);
+});
+
+t("C128: \"Running …\" is active while fresh, and waiting in other words once quiet", () => {
+  const run = (minAgo, more = {}) => lineAgents([{ id: "m", code: "C112_MAMMOTH_OLOW", label: "m", emoji: "", colour: "", kind: "lane", last: "Running Opus 5.6 (low) via Antigravity Neon...", lastAt: now - minAgo * 60_000, ...more }], [], [], now)[0];
+  assert.equal(run(3).phase, "active"); assert.match(run(3).last, /^Running/);
+  assert.equal(run(60).phase, "waiting"); assert.equal(lineWords(run(60)).words, QUIET_WORDS);
+  assert.equal(run(60, { busy: true }).phase, "active"); assert.match(run(60, { busy: true }).last, /^Running/);
 });
 
 const { publicHistory } = await import("../helper/server/lanes.ts");

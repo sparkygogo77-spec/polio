@@ -7,12 +7,14 @@ import { corps } from "./hotbar.ts";
  * `attack()` and `use()` for the mouse buttons and `slot()` for keys 1 to 0.
  */
 import * as THREE from "three";
+import { consumeAimMenu } from "./adsInput";
 import { GameArm, armRest } from "@/features/playtest/arm";
 import { faceRingOutward } from "../models/held/ringOrientation.ts";
 import { handScale } from "@/features/playtest/fov";
 import type { World } from "../world/world.ts";
 import { HandMotion, type HandPose } from "./hand.ts";
 import { slideDefaults, type SlideFrame } from "./modPhysics.ts";
+import type { WallJumpFrame } from "./wallJump.ts";
 import { comfortAmount } from "../playtest/feel/comfort";
 import { NightPack, type Egg } from "./nightMobs";
 import { Hotbar, type HeldItem } from "./hotbar.ts";
@@ -209,6 +211,7 @@ export type PlayCtx = {
   eye: THREE.Vector3;
   onGround: boolean;
   slide?: SlideFrame;
+  wallJump?: WallJumpFrame;
   flying?: boolean;
   creatures: () => Creature[];
   /** 🏃 ONESTEP: the landing shake now (degrees) and the body's clock (seconds), as Play shows it. */
@@ -216,6 +219,7 @@ export type PlayCtx = {
 };
 
 export class PlayKit {
+  onTogglePartRate?: () => void;
   /** On the camera: sways and bobs. */
   readonly hand = new THREE.Group();
   readonly arm = new GameArm(true);
@@ -740,10 +744,16 @@ export class PlayKit {
     this.motion.swing();
     if (ctx) this.hitCreature(ctx);
   }
+  private aimMenu?: ReturnType<typeof consumeAimMenu>;
   /** Right button: places the held block. False when the hand holds nothing placeable (the cursor menu then opens). */
   use(body: { x: number; feet: number; z: number }): boolean {
     if (this.frozen || this.overriding) return true;
-    if (this.holdsGun()) { this.gun.aimDown(true); return true; }
+    if (this.holdsGun()) {
+      this.aimMenu?.clear();
+      if (typeof document !== "undefined") this.aimMenu = consumeAimMenu(document.documentElement);
+      this.gun.aimDown(true);
+      return true;
+    }
     if (this.holdsWorn()) { this.worn.raise(true); return true; }
     /* 🎭 DOOM_BEAM_LAB: right-click with the lift grips, implodes, throws (as its lab) */
     if (this.ability() === "lift") { this.lift?.engine.rightDown(); return true; }
@@ -753,13 +763,17 @@ export class PlayKit {
   }
 
   /** 🔫 GUN1911B: the right button let go (stops aiming down the sights). */
-  useUp() { if (this.holdsGun()) this.gun?.aimDown?.(false); else if (this.holdsWorn()) this.worn?.raise?.(false); }
+  useUp() {
+    this.aimMenu?.release();
+    if (this.holdsGun()) this.gun?.aimDown?.(false); else if (this.holdsWorn()) this.worn?.raise?.(false);
+  }
   /** 🔫 GUN1911B: R reloads, T inspects while a gun is in hand. True when the key was the gun's. */
   key(code: string): boolean {
     if (this.frozen || this.overriding) return this.holdsGun() || this.holdsWorn() || this.holdsPower();
     if (this.holdsPower()) { if (code === "KeyV") { this.doom.nextFeel(); return true; } if (code !== "KeyR" && code !== "KeyT") return false; this.hotbar.nextPower(); this.setItem(this.hotbar.held); return true; }
     if (this.holdsWorn()) return this.worn.key(code);
     if (!this.holdsGun()) return false;
+    if (code === "KeyU" && this.onTogglePartRate) { this.onTogglePartRate(); return true; }
     if (code === "KeyR") { this.gun.reload(); return true; }
     if (code === "KeyT") { this.gun.inspect(); return true; }
     /* 💥 BLAST96 (J: "same with explosions for everything"): G throws a charge where you look */
@@ -792,7 +806,7 @@ export class PlayKit {
       dt: ctx.dt, camera: ctx.camera, scene: ctx.scene, worldRoot: ctx.worldRoot, extraRoots: [this.edits.group],
       heightAt: (x: number, z: number) => ctx.world.heightAt(x, z), creatures: ctx.creatures,
       sway: (p ? [p.sway[0], p.sway[1]] : [0, 0]) as [number, number], bob: p ? { x: p.bob.x, y: p.bob.y } : { x: 0, y: 0 },
-      moving: !!ctx.slide?.active || this.motion.bob > .02, flying: ctx.flying, slide: ctx.slide,
+      moving: !!ctx.slide?.active || this.motion.bob > .02, flying: ctx.flying, slide: ctx.slide, wallJump: ctx.wallJump,
       /* 💥 BLAST96: rounds and blasts break the blocks they reach */
       world: ctx.world, blocks: this.edits,
     };
@@ -891,8 +905,18 @@ export class PlayKit {
       const raise = (g: THREE.Group, side: 1 | -1, e: number) => { g.scale.set(side, 1, 1); g.position.set(side * -inward * e, up * e + buzz, -out * e); g.rotation.set(0.12 * e, 0, side * 0.12 * e); };
       raise(this.arm.group, 1, k); raise(this.other.group, -1, kind === "gauntlet" ? 0 : k);
     }
-    this.hand.position.set(p.bob.x, p.bob.y, 0);
-    this.hand.rotation.set(-p.sway[0] + p.bob.rx + p.aim[1], -p.sway[1] + p.aim[0], p.bob.rz, "ZXY");
+    const wj = !gun && ctx.wallJump?.active ? ctx.wallJump : null;
+    this.hand.position.set(
+      p.bob.x + (wj ? wj.orbitX * 0.7 : 0),
+      p.bob.y + (wj ? wj.orbitY * 0.85 : 0),
+      wj ? wj.orbitZ : 0,
+    );
+    this.hand.rotation.set(
+      -p.sway[0] + p.bob.rx + p.aim[1] + (wj ? D(wj.gunPitchDeg * 0.55) : 0),
+      -p.sway[1] + p.aim[0] + (wj ? D(wj.gunYawDeg * 0.55) : 0),
+      p.bob.rz + (wj ? D(wj.gunRollDeg * 0.65) : 0),
+      "ZXY",
+    );
     const head = new THREE.Matrix4().makeTranslation(0.64000005 + p.arm.x, -0.6 + p.arm.y, -0.71999997 + p.arm.z)
       .multiply(new THREE.Matrix4().makeRotationY(D(45) + p.arm.ry))
       .multiply(new THREE.Matrix4().makeRotationZ(p.arm.rz));
@@ -962,6 +986,7 @@ export class PlayKit {
   }
 
   dispose() {
+    this.aimMenu?.clear();
     this.show(false);
     this.tablet?.dispose();
     this.blast?.mesh.dispose();

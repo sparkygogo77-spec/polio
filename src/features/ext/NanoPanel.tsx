@@ -19,6 +19,7 @@
  */
 import * as React from "react";
 import { HELPER_ORIGIN } from "../agents/context";
+import { pollHelper } from "../agents/since";
 import { NanoModels } from "./NanoModels";
 import { GeminiWaiting, type Held } from "./GeminiWaiting";
 import { NeonPanel } from "./NeonPanel";
@@ -72,11 +73,11 @@ function SavedPictures({ runs, show }: { runs: Run[]; show: (path: string) => vo
   </section>;
 }
 
-async function call(path: string, body?: unknown, waitMs = 20_000): Promise<Record<string, unknown> & { ok?: boolean; error?: string }> {
+async function call(path: string, body?: unknown, waitMs = 20_000, page?: AbortSignal): Promise<Record<string, unknown> & { ok?: boolean; error?: string }> {
   const stop = new AbortController();
   const t = setTimeout(() => stop.abort(), waitMs);
   try {
-    const r = await fetch(`${HELPER_ORIGIN}/ext/nano${path}`, body ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), cache: "no-store", signal: stop.signal } : { cache: "no-store", signal: stop.signal });
+    const r = await fetch(`${HELPER_ORIGIN}/ext/nano${path}`, body ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), cache: "no-store", signal: stop.signal } : { cache: "no-store", signal: page ? AbortSignal.any([page, stop.signal]) : stop.signal });
     const j = await r.json().catch(() => null);
     if (!j) return { ok: false, error: r.status === 404 ? "the Helper on your PC is older than this Builder: press Update Polio Helper" : `the Helper answered ${r.status}` };
     return j;
@@ -106,14 +107,15 @@ export function NanoPanel({ onClose }: { onClose: () => void }) {
   const [preparing, setPreparing] = React.useState(false);
   const fileRef = React.useRef<HTMLInputElement>(null);
 
-  const read = React.useCallback(async (check = false) => {
-    const j = await call(check ? "?check=1" : "");
+  const read = React.useCallback(async (check = false, page?: AbortSignal) => {
+    const j = await call(check ? "?check=1" : "", undefined, 20_000, page);
+    if (page?.aborted) return false;
     if (j.ok) setSt(j as unknown as NanoState); else { setSt(null); setSaid(`Not reached: ${j.error}.`); }
+    return !!j.ok;
   }, []);
   React.useEffect(() => {
-    void read(true);
-    const t = setInterval(() => void read(), 2000);
-    return () => clearInterval(t);
+    let first = true;
+    return pollHelper((signal) => { const check = first; first = false; return read(check, signal); }, { every: 2000, max: 15_000, wait: 25_000 });
   }, [read]);
 
   const add = async (files: FileList | File[] | null) => {

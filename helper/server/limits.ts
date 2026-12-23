@@ -33,10 +33,22 @@ export type LimitsResult = { ok: true; chatSlots: number; min: number; max: numb
 /** `<Pleo>/agents/limits.json`, from `<Pleo>/handovers/lanes.json`. */
 export const limitsFileFor = (lanesFile: string) => join(dirname(dirname(lanesFile)), "agents", "limits.json");
 
+/** Only the numeric values used by the Builder's chat size controls. */
+export function readUsageLimits(lanesFile: string) {
+  const raw = readRaw(join(dirname(limitsFileFor(lanesFile)), "usage-limits.json"));
+  if (!raw) return { ok: false, error: "usage limits are unreadable" };
+  const values: Record<string, number> = {};
+  for (const key of ["warnTokens", "handoverTokens", "coordinatorWarnTokens", "coordinatorHandoverTokens", "baselineTokens"]) {
+    const value = raw[key];
+    if (typeof value === "number" && Number.isSafeInteger(value) && value > 0) values[key] = value;
+  }
+  return { ok: true, ...values };
+}
+
 function readRaw(file: string): Record<string, unknown> | null {
   if (!existsSync(file)) return {};
   try {
-    const v = JSON.parse(readFileSync(file, "utf8")) as unknown;
+    const v = JSON.parse(readFileSync(file, "utf8").replace(/^\uFEFF/, "")) as unknown;
     return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
   } catch { return null; }
 }

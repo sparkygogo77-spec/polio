@@ -14,7 +14,8 @@ type Bit = { on: boolean; p: THREE.Vector3; v: THREE.Vector3; r: THREE.Euler; w:
 type Struck = { id: string; root: THREE.Object3D; name?: string; alive?: () => boolean };
 type Gone = { root: THREE.Object3D; undo: () => void; alive?: () => boolean; died: boolean; t: number; limb?: THREE.Group; velocity?: THREE.Vector3; spin?: THREE.Vector3 };
 type Patient = { injury: Injury; alive?: Struck["alive"]; age: number; falling?: Ragdoll | ReturnType<typeof standInFall>; started?: boolean };
-export type Wound = { zone: Zone; stopped: boolean; burst: boolean; bones?: ReturnType<SkeletonRig["hit"]> };
+/** `jaw`: it struck the jaw. `zone` still says "head" then, so the gun pays a headshot for it. */
+export type Wound = { zone: Exclude<Zone, "jaw">; jaw?: boolean; stopped: boolean; burst: boolean; bones?: ReturnType<SkeletonRig["hit"]> };
 const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), V = new THREE.Vector3(), C = new THREE.Color();
 const UNIT = new THREE.BoxGeometry(1, 1, 1);
 
@@ -102,7 +103,8 @@ export class Wounds {
   private mats = new Map<string, THREE.MeshLambertMaterial>();
   private holeMats = new Map<string, THREE.MeshBasicMaterial>();
   private heads = new Map<string, number>();
-  private damage = new WeakMap<THREE.Object3D, number>();
+  /** Jaws knocked loose, with how they hung before. */
+  private jaws = new Map<THREE.Object3D, { root: THREE.Object3D; was: number; alive?: Struck["alive"]; died: boolean }>();
   private gone: Gone[] = [];
   private patients = new Map<THREE.Object3D, Patient>();
 
@@ -141,8 +143,10 @@ export class Wounds {
     const width = round.hole * Math.min(3, Math.max(1, Math.sqrt(tall/2.2)));
     const bone = boneAt(hit), names: string[] = [];
     for (let o: THREE.Object3D | null = bone; o && o !== c.root; o = o.parent) names.push(o.name);
-    const zone = zoneOf(names, share, tall > Math.max(box.max.x - box.min.x, box.max.z - box.min.z) * 1.1), inside = matterOf(zone, stuff);
+    const struck = zoneOf(names, share, tall > Math.max(box.max.x - box.min.x, box.max.z - box.min.z) * 1.1), jaw = struck === "jaw", zone = struck === "jaw" ? "head" : struck, inside = matterOf(zone, stuff);
     const n = surfaceNormal(hit,dir);
+    // A head or limb is thin: its holes are held to a share of the part, so none eats the part itself.
+    const thin = zone === "head" || zone === "limb" ? boneMinAxis(hit, tall) : undefined;
     if (zone === "tusk") {
       // Pure dry ivory/bone chipping (zero blood): scales with bullet size & power, shortens/snaps on heavy rounds
       const chip = Math.min(0.48, 0.085 * round.force);
@@ -154,7 +158,7 @@ export class Wounds {
       return { zone, stopped: false, burst: false };
     }
     /* the hide stops a weak round: a dent and dust, as in the game */
-    if (round.force < hideOf(tall, stuff)) { this.stopped++; this.hole(bone, hit.point, n, width * 0.7, ["#3a3632"], true); this.spray(hit.point, n, 3, 0.05, ["#8d857a"], 1.6); return { zone, stopped: true, burst: false }; }
+    if (round.force < hideOf(tall, stuff)) { this.stopped++; this.hole(bone, hit.point, n, width * 0.7, ["#3a3632"], true, undefined, thin); this.spray(hit.point, n, 3, 0.05, ["#8d857a"], 1.6); return { zone, jaw, stopped: true, burst: false }; }
     const kind = classifyMobKind(name);
     const weaponKind = round.weaponKind ?? "bullet";
     const scenario = zone === "head" && weaponKind === "bullet" ? "headshot" : weaponKind;
@@ -165,7 +169,7 @@ export class Wounds {
     if (kind === "skeleton") {
       this.spray(hit.point,n,5,.045,matterOf(zone,"bone"),2.8);
       this.made++;
-      if (corpse) return { zone, stopped:false, burst:false };
+      if (corpse) return { zone, jaw, stopped:false, burst:false };
       const rig = injuries.get(c.root)?.rig ?? new SkeletonRig(c.root,this.group);
       strike.hitZone = round.hitZone ?? skeletonContact(hit,names,zone,c.root);
       const bones = rig.hit(strike);
@@ -180,7 +184,9 @@ export class Wounds {
       this.remember(c,{kind,scenario,hit:strike});
     }
     const crater = zone === "body" && blood && hit.object instanceof THREE.Mesh ? hit.object : undefined;
-    this.hole(bone, hit.point, n, width, blood ? [blood, ...inside.slice(1)] : inside, false, crater);
+    // A zombie's jaw has no room for a hole: it is knocked further open and chips fly.
+    if (jaw && kind === "zombie") this.dropJaw(c, bone, round.force);
+    else this.hole(bone, hit.point, n, width, blood ? [blood, ...inside.slice(1)] : inside, false, crater, thin);
     this.made++;
     this.spray(hit.point, n, crater ? 12 : 5, crater ? .075 : .06, blood ? [blood, ...inside] : inside, crater ? 3.6 : 2.4);
     // Trace back from beyond the struck mesh. A gap or open surface has no invented exit.
@@ -190,7 +196,7 @@ export class Wounds {
       const exit = new THREE.Raycaster(hit.point.clone().addScaledVector(dir,depth),back,0,depth-.01)
         .intersectObject(hit.object,false).find(x=>surfaceNormal(x,back).dot(dir)>.02);
       if (exit && hit.point.distanceTo(exit.point) <= round.force * .7) {
-        this.hole(boneAt(exit),exit.point,surfaceNormal(exit,back),width*1.6,blood?[blood,...inside]:inside,false);
+        this.hole(boneAt(exit),exit.point,surfaceNormal(exit,back),width*1.6,blood?[blood,...inside]:inside,false,undefined,thin);
         this.spray(exit.point,dir,8,.07,inside,4);
       }
     }
@@ -203,29 +209,40 @@ export class Wounds {
           if (kind === joint) cut = o;
           else if (kind || /body|torso|chest|robe/i.test(o.name)) break;
         }
-        if (cut?.visible) {
-          const total = (this.damage.get(cut) ?? 0) + round.force;
-          this.damage.set(cut, total);
-          if (allowsLimbSever(round) || total >= 3) this.sever(c, cut, hit, dir, inside, round.force);
-        }
+        if (cut?.visible && allowsLimbSever(round)) this.sever(c, cut, hit, dir, inside, round.force);
       }
     }
-    if (zone !== "head" || !strike.canBurstHead) return { zone, stopped: false, burst: false };
+    if (zone !== "head" || !strike.canBurstHead) return { zone, jaw, stopped: false, burst: false };
     if (kind === "zombie") {
       const plan = solveMobDeath(kind,scenario,strike);
-      if (plan.motion !== "limp" || !plan.burst) return { zone, stopped:false, burst:false };
+      if (plan.motion !== "limp" || !plan.burst) return { zone, jaw, stopped:false, burst:false };
     }
     const head = headOf(c.root, bone, hit), hb = head ? head.box : new THREE.Box3().setFromCenterAndSize(hit.point.clone().addScaledVector(dir, tall * 0.07), V.setScalar(tall * 0.2)), size = hb.getSize(new THREE.Vector3());
     const shots = (this.heads.get(c.id) ?? 0) + 1; this.heads.set(c.id, shots);
-    if (!head || shots < headShots(round.force, Math.max(size.x, size.z))) return { zone, stopped: false, burst: false };
+    if (!head || shots < headShots(round.force, Math.max(size.x, size.z))) return { zone, jaw, stopped: false, burst: false };
     this.burst(c, head, hb, size, dir, inside, hit, round);
-    return { zone, stopped: false, burst: true };
+    return { zone, jaw, stopped: false, burst: true };
+  }
+
+  /** The jaw knocked further open, more for a harder round, and left hanging. What poses the model each frame reads how far
+   *  from the jaw's `userData.jawDrop` (`zombies/figure.ts`, `nightMobs.ts`); a model nothing poses is turned here. */
+  private dropJaw(c: Struck, part: THREE.Object3D, force: number) {
+    let jaw: THREE.Object3D | null = null;
+    for (let o: THREE.Object3D | null = part; o && o !== c.root; o = o.parent) if (zoneOf([o.name], 1, true) === "jaw") jaw = o;
+    if (!jaw) return;
+    if (!this.jaws.has(jaw)) this.jaws.set(jaw, { root: c.root, was: jaw.rotation.x, alive: c.alive, died: false });
+    const had = Number(jaw.userData.jawDrop) || 0, drop = Math.min(0.45, had + 0.16 * Math.min(2.5, Math.max(0.5, force)));
+    jaw.userData.jawDrop = drop;
+    jaw.rotation.x += drop - had;
+  }
+  private healJaw(jaw: THREE.Object3D) {
+    const j = this.jaws.get(jaw); if (!j) return;
+    jaw.rotation.x = j.was; delete jaw.userData.jawDrop; this.jaws.delete(jaw);
   }
 
   private sever(c: Struck, cut: THREE.Object3D, hit: THREE.Intersection, dir: THREE.Vector3, inside: string[], force: number) {
     const part = subtree(c.root, cut);
     if (!part) return;
-    this.damage.delete(cut);
     const limb = new THREE.Group(), size = part.box.getSize(new THREE.Vector3());
     limb.name = "severed_limb";
     part.box.getCenter(limb.position);
@@ -373,16 +390,17 @@ export class Wounds {
     return m;
   }
   /** 3D stepped recessed bloody dark voxel indent (replaces flat 2D sticker holes with real 3D bullet depth!). */
-  private hole(on: THREE.Object3D, at: THREE.Vector3, n: THREE.Vector3, s: number, colours: string[], dent: boolean, crater?: THREE.Mesh) {
+  private hole(on: THREE.Object3D, at: THREE.Vector3, n: THREE.Vector3, s: number, colours: string[], dent: boolean, crater?: THREE.Mesh, thin?: number) {
     const g = new THREE.Group(); g.name = "wound_hole";
-    const w = crater ? Math.min(s * 2.3, .38) : Math.min(s * 1.35, 0.22);
-    const depth = dent ? w * 0.14 : w * 0.34;
+    const w = crater ? Math.min(s * 2.3, .38) : Math.min(s, 0.22, thin === undefined ? Infinity : Math.min(0.085, thin * 0.28));
+    const depth = Math.min(dent ? w * 0.14 : w * 0.34, (thin ?? Infinity) * 0.18);
     const outerCol = dent ? (colours[0] ?? "#3a3632") : (colours[0] ?? "#7a1010");
     const midCol = dent ? "#24211e" : (colours[1] ?? "#4a0808");
     const coreCol = dent ? "#181614" : "#120202";
     const variant = this.holes.length % 4;
     // Outer flush jagged pixel-art splatter lip
-    const decal = new THREE.Mesh(new THREE.PlaneGeometry(w * 1.15, w * 1.15), this.holeMat(colours, dent, variant));
+    const lip = crater ? w * 1.15 : w;
+    const decal = new THREE.Mesh(new THREE.PlaneGeometry(lip, lip), this.holeMat(colours, dent, variant));
     decal.position.z = 0.003;
     g.add(decal);
     // 3D stepped recessed collar walls (4 crisp voxel slabs forming an indented pocket into the surface)
@@ -495,6 +513,11 @@ export class Wounds {
         }
       }
     }
+    for (const [jaw, j] of this.jaws) {
+      const alive = j.alive?.() ?? true; if (!alive) j.died = true;
+      if (!j.root.parent) this.jaws.delete(jaw);
+      else if (j.died && alive) { this.healJaw(jaw); moving = true; }
+    }
     if (dt <= 0) return false;
     for (let i = 0; i < LOOSE; i++) {
       const b = this.bits[i]!; if (!b.on) continue;
@@ -521,6 +544,7 @@ export class Wounds {
       }
     }
     this.patients.clear();
+    for (const jaw of [...this.jaws.keys()]) this.healJaw(jaw);
     for (const g of this.gone) g.undo(); this.gone = []; for (const h of this.holes) h.removeFromParent(); this.holes = []; this.group.removeFromParent(); this.mesh.material.dispose(); this.mesh.dispose(); for (const m of this.mats.values()) m.dispose(); for (const m of this.holeMats.values()) { m.map?.dispose(); m.dispose(); } this.holeMats.clear(); }
 }
 
@@ -556,6 +580,15 @@ function skeletonContact(hit: THREE.Intersection, names: string[], zone: Zone, r
 function surfaceNormal(hit: THREE.Intersection, dir: THREE.Vector3) {
   const n = hit.face ? hit.face.normal.clone().applyNormalMatrix(new THREE.Matrix3().getNormalMatrix(hit.object.matrixWorld)) : dir.clone().negate();
   return n.dot(dir)>0 ? n.negate() : n;
+}
+
+/** The struck part's thinnest side, in blocks. A skin has no box of its own per bone: a tenth of the creature's height. */
+function boneMinAxis(hit: THREE.Intersection, tall: number) {
+  const m = hit.object;
+  if (!(m instanceof THREE.Mesh) || m instanceof THREE.SkinnedMesh) return tall * .1;
+  if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
+  const size = m.geometry.boundingBox!.getSize(new THREE.Vector3()).multiply(m.getWorldScale(new THREE.Vector3()));
+  return Math.min(Math.abs(size.x), Math.abs(size.y), Math.abs(size.z)) || tall * .1;
 }
 
 function visibleBody(root: THREE.Object3D) {

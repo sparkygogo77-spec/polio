@@ -11,6 +11,7 @@ import { readWatch, watchDirsFor } from "../watch.ts";
 import { readLook, readLooks } from "../looks.ts";
 import { readPeek, readPeekAgent } from "../peek.ts";
 import { readTokens } from "../../feeds/tokens.ts";
+import { readIdeas, type IdeasAsk } from "../../feeds/ideasLedger.ts";
 import { buildSnapshot } from "../feedSnapshot.ts";
 import { listProjects, type ModelProject } from "../projects.ts";
 
@@ -19,6 +20,8 @@ export const JOBS = {
   /** ⚡ ROWSONLY: the same read, only the rows that changed since `have`; text already. */
   lanesSince: (a: { file: string; beats: string; have: string }) => lanesText({ file: a.file, beats: a.beats }, a.have),
   kits: (file: string) => readKitsFor(file),
+  /** 🧾 IDEAS: J's notes and what became of each. */
+  ideas: (a: { file: string } & IdeasAsk) => readIdeas(dirname(a.file), a),
   usage: (file: string) => readUsage(dirname(file)),
   watch: (file: string) => readWatch(watchDirsFor(file)),
   tokens: (file: string) => readTokens(watchDirsFor(file)),

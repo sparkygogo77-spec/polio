@@ -6,6 +6,7 @@
  * instead of shrinking. A list of options is laid out with `sameSizeGrid`, so every card in it is as tall as the tallest.
  */
 import * as React from "react";
+import { bareLabel } from "../rounds/rateRules";
 
 export const OPTION_ASPECT = "16 / 10";
 
@@ -27,7 +28,7 @@ export function PlainOption({ optionKey, label, desc, w, h, style, attrs }: { op
       style={{ boxSizing: "border-box", width: w ?? "100%", height: h, ...(h ? null : { aspectRatio: OPTION_ASPECT }), padding: "8px 12px", gap: 6, overflow: "hidden",
         background: "linear-gradient(160deg, rgba(120,110,255,.16), rgba(0,0,0,.5))", border: "1px solid rgba(255,255,255,.12)", color: "#fff", ...style }}>
       <span style={{ fontSize: big, lineHeight: 1.2, fontWeight: 800, overflow: "hidden", display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical" }}>
-        {optionKey ? <b style={{ marginRight: 6, opacity: 0.75 }}>{optionKey.toUpperCase()}</b> : null}{label}
+        {optionKey ? <b style={{ marginRight: 6, opacity: 0.75 }}>{optionKey.toUpperCase()}</b> : null}{optionKey ? bareLabel({ key: optionKey, label }) : label}
       </span>
       {desc ? <span style={{ fontSize: Math.max(11, big - 6), lineHeight: 1.3, color: "rgba(255,255,255,.72)", overflow: "hidden", display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical" }}>{desc}</span> : null}
     </span>

@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { lateSize } from "@/core/lib/lateSize";
 import type { Part } from "./format";
 
 const toneColour = (tone: number, l = 0.62) =>
@@ -74,7 +75,8 @@ export function ObjectView({ parts, picked, onPick }: { parts: Part[]; picked: s
 
     // Drawn only when something changes: a still paper costs nothing.
     let frame = 0;
-    const draw = () => { if (!frame) frame = requestAnimationFrame(() => { frame = 0; renderer.render(scene, camera); }); };
+    const late = lateSize(() => size(), () => draw());
+    const draw = () => { if (!frame) frame = requestAnimationFrame(() => { frame = 0; late.settle(); renderer.render(scene, camera); }); };
     orbit.addEventListener("change", draw);
     orbit.update();
 
@@ -84,11 +86,10 @@ export function ObjectView({ parts, picked, onPick }: { parts: Part[]; picked: s
       renderer.setSize(w, h, false);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
-      draw();
     };
-    const watch = new ResizeObserver(size);
+    const watch = new ResizeObserver(late.mark);
     watch.observe(el);
-    size();
+    late.mark();
 
     const ray = new THREE.Raycaster();
     const under = (e: PointerEvent): Part | null => {

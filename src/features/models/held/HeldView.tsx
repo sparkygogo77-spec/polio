@@ -1,5 +1,6 @@
 "use client";
 import { LayoutChoice, useReviewLayout } from "../../sandrounds/ReviewLayout";
+import { viewInterval } from "@/core/lib/atRest";
 import { magnumId, series, caption, designs as modelSets, finishes, savedAssembly, storeAssembly, stock } from "./magnum";
 /**
  * 🎭 SKINFIT (J, 12 Dec 2026: "just asking is this meant to go on the hand of someone? i want to see items like these that are
@@ -195,7 +196,7 @@ export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords
   /* 🎛 SANDGUN2: a silencer made into the gun (no part of its own) is known by its option's words */
   React.useEffect(() => { stage.current?.setCanWords(`${label} ${desc}`); }, [label, desc, busy]);
   /* the part boxes follow the gun as it is turned */
-  React.useEffect(() => { if (!rating) return; const t = window.setInterval(again, 60); return () => window.clearInterval(t); }, [rating]);
+  React.useEffect(() => { if (!rating) return; const t = viewInterval(again, 60); return () => window.clearInterval(t); }, [rating]);
   React.useEffect(() => { if (!rating) { setOpenTag(""); stage.current?.setLit(""); } }, [rating]);
   const s = stage.current, skins = looks(), big = list[0], gun = s?.model?.kind === "gun";
   /* a pane under the pointer: the corner boxes first, they sit on the big one */
@@ -421,12 +422,12 @@ export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords
           </>}
         </div> : null}
         {/* the reticle: from the hip, and aimed too unless it is set to the hip only */}
-        {big?.id === "first" && gun && !(reticle.hipOnly && (s?.aim ?? 0) > 0.5) ? <div data-held-reticle={design.id} style={{ position: "absolute", left: big.w / 2 - reticle.size / 2, top: big.h / 2 - reticle.size / 2, pointerEvents: "none" }}><ReticleSvg design={design} set={reticle} px={reticle.size} /></div> : null}
+        {big?.id === "first" && gun && !s?.scoped && !(reticle.hipOnly && (s?.aim ?? 0) > 0.5) ? <div data-held-reticle={design.id} style={{ position: "absolute", left: big.w / 2 - reticle.size / 2, top: big.h / 2 - reticle.size / 2, pointerEvents: "none" }}><ReticleSvg design={design} set={reticle} px={reticle.size} /></div> : null}
         {list.slice(1).map((p) => (
           <div key={p.id} data-held-pane={p.id} data-held-corner="" data-oneview-preview={p.id} style={{ position: "absolute", left: p.x, top: p.y, width: p.w, height: p.h, pointerEvents: "none", borderRadius: 8, boxShadow: "0 4px 18px rgba(0,0,0,.45)" }}>
-            <span style={{ position: "absolute", left: 6, top: 5, padding: "1px 6px", borderRadius: 6, background: GLASS }}>{mag && p.id!=="alone" ? p.id==="first"?"1P":"3P" : NAMES[p.id]}</span>
+            <span data-held-pane-name={p.id} style={{ position: "absolute", left: 6, top: 5, maxWidth: p.h < 58 ? `calc(100% - ${p.id === "third" ? 140 : 40}px)` : "calc(100% - 12px)", boxSizing: "border-box", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", padding: "1px 6px", borderRadius: 6, background: GLASS }}>{mag && p.id!=="alone" ? p.id==="first"?"1P":"3P" : NAMES[p.id]}</span>
             <button type="button" data-held-corner-move={p.id} title="Move this box to another corner" onClick={() => moveCorner(p.id === "third" ? "third" : "alone")} className="tactile" style={{ ...key, position: "absolute", right: 5, bottom: 5, height: 22, minWidth: 22, padding: "0 5px", pointerEvents: "auto", background: GLASS }}>⇄</button>
-            {p.id === "third" ? <button type="button" data-held-side={s?.side ?? "front"} title="Film you from the other side" onClick={() => s?.setSide(SIDES[(SIDES.indexOf(s.side) + 1) % SIDES.length]!)} className="tactile" style={{ ...key, position: "absolute", right: 5, top: 4, height: 22, padding: "0 7px", pointerEvents: "auto", background: GLASS }}>{SIDE_WORDS[s?.side ?? "front"]}</button> : null}
+            {p.id === "third" ? <button type="button" data-held-side={s?.side ?? "front"} title="Film you from the other side" onClick={() => s?.setSide(SIDES[(SIDES.indexOf(s.side) + 1) % SIDES.length]!)} className="tactile" style={{ ...key, position: "absolute", /* its own row under the name; in a box too low for two rows, beside ⇄ with the name kept short of it */ ...(p.h < 58 ? { right: 33, maxWidth: 96 } : { left: 5, maxWidth: "calc(100% - 38px)" }), bottom: 5, display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", height: 22, padding: "0 7px", pointerEvents: "auto", background: GLASS }}>{SIDE_WORDS[s?.side ?? "front"]}</button> : null}
           </div>
         ))}
         {big ? <div data-held-pane={big.id} data-held-big="" style={{ position: "absolute", left: 0, top: 0, width: big.w, height: big.h, pointerEvents: "none" }} /> : null}

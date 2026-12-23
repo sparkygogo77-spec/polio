@@ -4,49 +4,52 @@
  * use with when each resets, and Neon (Gemini) working or out. Red at 90%+. Read from the Helper every four seconds while shown.
  */
 import * as React from "react";
+import { Button } from "@/core/ui";
 import { HELPER_ORIGIN } from "../context";
-import { readSince, sinceStart } from "../since";
+import { pollHelper, readSince, sinceStart } from "../since";
 import { useLive } from "../feed";
 import { useTokenStore, useTokensLive } from "../graph/useTokens";
 import { tok } from "../graph/tokenLay";
-import { aggregateUsage, recentUsage, usageIndex, type UsageFeed } from "../cpages/modelUsage";
+import { aggregateUsage, recentUsage, usageFeedOf, usageIndex, type UsageFeed } from "../cpages/modelUsage";
 import { compactModels, usageTop } from "./usageTop";
 
 const READ_MS = 4_000, RED = "#ff6b6b", INK = "#e9e4f5", DIM = "#8c85a0";
 
 // Multiple open coordinator panels share a single Helper request.
-let pending: Promise<UsageFeed> | undefined;
+const drawers = new Set<(data: UsageFeed) => void>();
+let stop: (() => void) | null = null;
 /* ⚡ ROWSONLY: 609 KB every 4 s was nearly always the same list: the Helper says so in a few bytes, and the last one stands. */
 const since = sinceStart();
 let latest: UsageFeed = {};
-let requested = 0, fetching = false;
+let latestAt = 0;
+async function readUsage(signal: AbortSignal): Promise<boolean> {
+  const j = await readSince<UsageFeed>(`${HELPER_ORIGIN}/lanes/usage`, since, { signal });
+  if (!j) return false;
+  if (j !== "same") latest = usageFeedOf(j);
+  latestAt = Date.now();
+  if (Object.keys(latest).length) for (const draw of [...drawers]) draw(latest);
+  return true;
+}
+/** The first strip starts the reads; the last one to leave stops them and drops the one on its way. */
+function watchUsage(draw: (data: UsageFeed) => void): () => void {
+  drawers.add(draw);
+  if (Date.now() - latestAt < 2 * READ_MS && Object.keys(latest).length) draw(latest);
+  stop ??= pollHelper(readUsage, { every: READ_MS, wait: 10_000 });
+  return () => { drawers.delete(draw); if (!drawers.size) { stop?.(); stop = null; } };
+}
 export function useUsageSnapshot() {
   const [raw, setRaw] = React.useState<UsageFeed>({});
   React.useEffect(() => {
-    let on = true, snapshot: UsageFeed = {}, drawn: UsageFeed | null = null;
+    let snapshot: UsageFeed = {}, drawn: UsageFeed | null = null;
     const seen = new Map<string, number>();
-    const read = async () => {
-      if (document.hidden) return;
-      if (!pending || (!fetching && Date.now() - requested >= READ_MS - 1000)) {
-        fetching = true;
-        requested = Date.now();
-        pending = readSince<UsageFeed>(`${HELPER_ORIGIN}/lanes/usage`, since, { signal: AbortSignal.timeout(10000) })
-          .then(j => j === "same" ? latest : (latest = j ?? {})).catch(() => ({})).finally(() => { fetching = false; });
-      }
-      const request = pending;
-      const data = await request;
-      if (on && request === pending && Object.keys(data).length) {
-        const now = Date.now();
-        /* The very list drawn already: its rows were seen again just now, and nothing draws. */
-        if (data === drawn) { for (const id of seen.keys()) seen.set(id, now); return; }
-        drawn = data;
-        snapshot = recentUsage(snapshot, data, seen, now);
-        setRaw(snapshot);
-      }
-    };
-    void read();
-    const t = window.setInterval(() => void read(), READ_MS);
-    return () => { on = false; window.clearInterval(t); };
+    return watchUsage((data) => {
+      const now = Date.now();
+      /* The very list drawn already: its rows were seen again just now, and nothing draws. */
+      if (data === drawn) { for (const id of seen.keys()) seen.set(id, now); return; }
+      drawn = data;
+      snapshot = recentUsage(snapshot, data, seen, now);
+      setRaw(snapshot);
+    });
   }, []);
   return raw;
 }
@@ -90,33 +93,47 @@ export function UsageStrip({ tone }: { tone: string }) {
   const recent = React.useMemo(() => (runs ?? []).filter(run => Number.isFinite(run.tokens) && run.tokens >= 0)
     .sort((a,b) => Date.parse(a.completedAt) - Date.parse(b.completedAt)).slice(-16), [runs]);
   const peak = Math.max(1, ...recent.map(run => run.tokens));
+  const [expanded, setExpanded] = React.useState(false);
   if (!top && !rows.length && !totals) return null;
   return (
-    <div data-void-usage="" className="max-h-[35vh] min-w-0 shrink-0 overflow-auto" data-stale={top?.stale ? "1" : undefined} style={{ position: "relative", zIndex: 2, display: "flex", flexWrap: "wrap", alignItems: "center", gap: "2px 10px", padding: "3px 12px", fontSize: 10.5, fontWeight: 700, color: INK, background: "rgba(0,0,0,.7)", borderBottom: `1px solid ${tone}33` }}>
-      {rows.map(r => (
-        <span key={r.key} className="whitespace-normal tabular-nums" style={{ color: r.colour }}
-          title={`${r.active} active · ${r.idle} idle · ${r.returned} returned · ${r.total.toLocaleString()} tokens`}>
-          {r.icon} {r.name} <b>{tok(r.total)}</b>{r.average !== null && (r.key === "medium" || r.key === "high") && <> · {Math.round(r.average)}% ctx</>}{r.weekly !== null ? ` · ${Math.round(r.weekly)}% wk` : r.active ? " · live" : ""}
+    <div data-void-usage="" className="relative z-[2] min-w-0 shrink-0 text-small font-bold" data-stale={top?.stale ? "1" : undefined}
+      style={{ color: INK, background: "rgba(0,0,0,.7)", boxShadow: `inset 0 -1px ${tone}33` }}>
+      <Button size="xs" variant="ghost" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}
+        className="flex w-full min-w-0 justify-start gap-2 px-2 tabular-nums" style={{ height: 24, minHeight: 24 }}>
+        <span className="shrink-0" style={{ color: top?.stale ? "var(--warn)" : tone }}>Usage{top?.stale ? " (old)" : ""}</span>
+        <span className="min-w-0 flex-1 truncate text-left">
+          {top?.wins.map(w => <span key={w.label} className="mr-2" style={{ color: w.hot ? RED : INK }}>{w.short} {w.pct}%</span>)}
+          {!top?.wins.length && (rows.length ? rows.map(r => r.name + " " + tok(r.total)).join(" · ") : totals && tok(totals.totalTokens) + " tokens")}
         </span>
-      ))}
-      {totals && <span className="whitespace-normal text-fg-muted tabular-nums"
-        title={["Astra history", totals.totalTokens.toLocaleString() + " tokens", totals.sweetSpot + " sweet", totals.tooHeavy + " heavy", totals.tooLight + " light"].join(" · ")}>
-        ✦ Astra history · {totals.runs} runs · {tok(totals.totalTokens)} tokens
-        {!!recent.length && <span role="img" aria-label="Tokens per completed run, newest on the right"
-          className="ml-1 inline-flex h-3 items-end gap-px align-middle">
-          {recent.map(run => <span key={run.id} title={[run.effort, run.tokens.toLocaleString() + " tokens",
-            run.contextPct != null && run.contextPct + "% context", run.workloadClass].filter(Boolean).join(" · ")}
-            className="w-1 rounded-sm bg-current" style={{height: Math.max(8, run.tokens / peak * 100) + "%",
-              color: /heavy/i.test(run.workloadClass) ? "var(--down)" : /sweet/i.test(run.workloadClass) ? "var(--up)" : "var(--accent)"}}/>)}
+        {top?.neon && <span className="shrink-0" style={{ color: top.neon.out ? RED : "var(--up)" }}>Neon {top.neon.out ? "out" : "on"}</span>}
+        <span aria-hidden>{expanded ? "▴" : "▾"}</span>
+      </Button>
+      {expanded && <div className="flex max-h-[22dvh] flex-wrap items-center gap-x-2 gap-y-1 overflow-y-auto overscroll-contain px-2 py-1 [overflow-wrap:anywhere]">
+        {rows.map(r => (
+          <span key={r.key} className="whitespace-normal tabular-nums" style={{ color: r.colour }}
+            title={`${r.active} active · ${r.idle} idle · ${r.returned} returned · ${r.total.toLocaleString()} tokens`}>
+            {r.icon} {r.name} <b>{tok(r.total)}</b>{r.average !== null && (r.key === "medium" || r.key === "high") && <> · {Math.round(r.average)}% ctx</>}{r.weekly !== null ? ` · ${Math.round(r.weekly)}% wk` : r.active ? " · live" : ""}
+          </span>
+        ))}
+        {totals && <span className="whitespace-normal text-fg-muted tabular-nums"
+          title={["Astra history", totals.totalTokens.toLocaleString() + " tokens", totals.sweetSpot + " sweet", totals.tooHeavy + " heavy", totals.tooLight + " light"].join(" · ")}>
+          ✦ Astra history · {totals.runs} runs · {tok(totals.totalTokens)} tokens
+          {!!recent.length && <span role="img" aria-label="Tokens per completed run, newest on the right"
+            className="ml-1 inline-flex h-3 items-end gap-px align-middle">
+            {recent.map(run => <span key={run.id} title={[run.effort, run.tokens.toLocaleString() + " tokens",
+              run.contextPct != null && run.contextPct + "% context", run.workloadClass].filter(Boolean).join(" · ")}
+              className="w-1 rounded-sm bg-current" style={{height: Math.max(8, run.tokens / peak * 100) + "%",
+                color: /heavy/i.test(run.workloadClass) ? "var(--down)" : /sweet/i.test(run.workloadClass) ? "var(--up)" : "var(--accent)"}}/>)}
+          </span>}
         </span>}
-      </span>}
-      {top?.wins.map((w) => (
-        <span key={w.label} data-usage-win={w.short} data-hot={w.hot ? "1" : undefined} title={`${w.label}: ${w.pct}% used${w.resets ? `, resets ${w.resets}` : ""}`} style={{ color: w.hot ? RED : INK, whiteSpace: "nowrap" }}>
-          {w.short} <b style={{ fontWeight: 900 }}>{w.pct}%</b>{w.resets ? <span style={{ color: w.hot ? RED : DIM, fontWeight: 600 }}> · {w.resets}</span> : null}
-        </span>
-      ))}
-      {top?.neon ? <span data-usage-neon={top?.neon.out ? "out" : "ok"} title={top?.neon.why} style={{ color: top?.neon.out ? RED : "#7dffb0", whiteSpace: "nowrap" }}>{top?.neon.words}</span> : null}
-      {top?.age ? <span data-usage-age="" style={{ marginLeft: "auto", color: top?.stale ? "#ffc46b" : DIM, fontWeight: 600, whiteSpace: "nowrap" }}>{top?.age}</span> : null}
+        {top?.wins.map((w) => (
+          <span key={w.label} data-usage-win={w.short} data-hot={w.hot ? "1" : undefined} title={`${w.label}: ${w.pct}% used${w.resets ? `, resets ${w.resets}` : ""}`} style={{ color: w.hot ? RED : INK, whiteSpace: "normal" }}>
+            {w.short} <b style={{ fontWeight: 900 }}>{w.pct}%</b>{w.resets ? <span style={{ color: w.hot ? RED : DIM, fontWeight: 600 }}> · {w.resets}</span> : null}
+          </span>
+        ))}
+        {top?.neon ? <span data-usage-neon={top?.neon.out ? "out" : "ok"} title={top?.neon.why} style={{ color: top?.neon.out ? RED : "#7dffb0", whiteSpace: "normal" }}>{top?.neon.words}</span> : null}
+        {top?.age ? <span data-usage-age="" style={{ marginLeft: "auto", color: top?.stale ? "#ffc46b" : DIM, fontWeight: 600, whiteSpace: "normal" }}>{top?.age}</span> : null}
+      </div>}
     </div>
   );
 }

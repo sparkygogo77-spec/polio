@@ -7,6 +7,7 @@
  * laid on from where the leg began. So backing up shows exactly the frame that was there.
  */
 import * as THREE from "three";
+import { letGo, watchContext, type ContextCare } from "@/features/hub/floor/contextCare";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { loadModel } from "@/features/hub/stage/body";
 import { bodyBox } from "@/features/models/poseTile";
@@ -72,8 +73,11 @@ export class CourseStage {
   /** The camera round the body: degrees round (0 = from ahead of where it first faces), degrees up, and how far (×). */
   turn = { az: 38, el: 16, zoom: 1 };
 
+  private care: ContextCare;
+
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
+    this.care = watchContext(canvas, { onRestored: () => { this.dirty = true; } });
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: "low-power" });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.localClippingEnabled = true;
@@ -378,7 +382,7 @@ export class CourseStage {
 
   /** Draws if anything changed since the last picture. True when it drew. */
   render(force = false): boolean {
-    if (this.gone || (!this.dirty && !force) || !this.root || this.w < 8) return false;
+    if (this.gone || this.care.lost() || (!this.dirty && !force) || !this.root || this.w < 8) return false;
     this.aim();
     this.renderer.render(this.scene, this.cam);
     this.dirty = false;
@@ -404,8 +408,9 @@ export class CourseStage {
     this.gone = true;
     this.mixer?.stopAllAction();
     this.land.traverse((x) => { const me = x as THREE.Mesh; me.geometry?.dispose(); const mt = me.material as THREE.Material | THREE.Material[] | undefined; for (const k of Array.isArray(mt) ? mt : mt ? [mt] : []) k.dispose(); });
-    /* The canvas's context is left alive: React mounts a panel twice in development, and the second stage draws on the
-       same canvas (a context forced lost never comes back for it). */
-    this.renderer.dispose();
+    /* 🧯 C117: the 3D picture goes back to the browser once the canvas is off the page. React mounts a panel twice in
+       development and the second stage draws on the same canvas, so `letGo` looks a tick later. */
+    this.care.stop();
+    letGo(this.renderer);
   }
 }

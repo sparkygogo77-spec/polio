@@ -1,6 +1,7 @@
 "use client";
 /** Floating rating and model controls. Drafts belong to their model even when the hotbar changes. */
 import { lowScore, nextReview } from "@/features/verdict/reviewOrder";
+import { viewInterval } from "@/core/lib/atRest";
 import * as React from "react";
 import * as THREE from "three";
 import { ChevronDown, ChevronLeft, ChevronRight, GitCompare, LayoutGrid, Sparkles, Star, X } from "lucide-react";
@@ -36,6 +37,7 @@ import { RoundDiffBar, type RoundDiffBarProps } from "../RoundDiffBar";
 import type { ModelVersion } from "../roundDiff";
 import { post } from "@/features/agents/panel/MessageVoid";
 import { groupByModel, pickFamily, stepVersion } from "./modelVersionNav";
+import { an94Name } from "../modelGrid";
 
 /* 🔁 ROUNDDIFF (J [419] "let me scrap whole rounds at once for retry from other inspo", [366] "differences in updates in
    floating boxes off to the sides", [688] "see what each version improved over the other, track my highest rated pieces").
@@ -122,7 +124,7 @@ function useRail(): { question: string; option: string } | null {
       const next = el ? { question: el.dataset.rateRailFor ?? "", option: el.dataset.rateRail ?? "" } : null;
       setRail((r) => (r?.question === next?.question && r?.option === next?.option ? r : next));
     };
-    read(); const t = window.setInterval(read, 500);
+    read(); const t = viewInterval(read, 500);
     return () => window.clearInterval(t);
   }, []);
   return rail;
@@ -383,11 +385,11 @@ export function RateDrawer({ Toolbar, stage, name, open, setOpen: setOpenRaw, on
 
 // The Play kit changes slots outside React. Its held object is stable between changes.
 function watchHand(read: () => void) {
-  const timer = window.setInterval(read, 50);
+  const timer = viewInterval(read, 50);
   return () => window.clearInterval(timer);
 }
 
-interface Focus { url: string; id: string; name: string; guest: string | null; held: HeldItem | null; inSandbox: boolean; members: { id: string; name: string }[] }
+interface Focus { url: string; id: string; name: string; guest: string | null; held: HeldItem | null; inSandbox: boolean; members: { id: string; name: string; url?: string }[] }
 function useFocus(name: string, viewId?: string): Focus {
   const inSandbox = useSandbox((s) => !!viewId && s.view === viewId);
   useSandbox(s => s.guests);
@@ -398,7 +400,7 @@ function useFocus(name: string, viewId?: string): Focus {
   // real main and all the other actors together from the OneView selection.
   const { actors, focus, held = null } = selection(viewId ?? null, hand);
   const inventory = hand && !(hand.url && actors.some(a => sameFile(a.url, hand.url!)))
-    ? { id: "held", name: hand.label } : null;
+    ? { id: "held", name: hand.label, url: hand.url } : null;
   const members = inventory ? [...actors, inventory] : actors;
   const id = focus?.id ?? "main";
   return { url: focus?.url ?? "", id, name: focus?.name ?? targetName(name), guest: id === "main" || held ? null : id, held, inSandbox, members };
@@ -421,12 +423,12 @@ function ModelsHere({ stage, focus, onAll }: { stage: () => ModelStage | null; f
       <div role="radiogroup" aria-label="Which model this panel rates" className="flex flex-wrap gap-1"
         onKeyDown={(e) => { if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return; e.preventDefault(); const i = focus.members.findIndex((m) => m.id === focus.id), n = focus.members[(i + (e.key === "ArrowRight" ? 1 : focus.members.length - 1)) % focus.members.length]!; select(n.id); }}>
         {focus.members.map((m) => {
-          const on = m.id === focus.id;
+          const on = m.id === focus.id, shown = an94Name(m.name, m.url) ?? m.name;
           return (
             <span key={m.id} className="inline-flex max-w-full items-center rounded-md" style={{ background: on ? "rgba(128,112,255,.3)" : "rgba(255,255,255,.05)", border: `1px solid ${on ? "rgba(190,175,255,.8)" : "rgba(255,255,255,.12)"}` }}>
-              <button type="button" role="radio" aria-checked={on} tabIndex={on ? 0 : -1} data-one-panel-model={m.id} onClick={() => select(m.id)} title={on ? "This panel rates it" : "Rate this one instead"}
-                className="tactile min-w-0 truncate px-1.5 text-left text-[11px] font-semibold" style={{ height: 24, maxWidth: 200, color: INK }}>{m.name}</button>
-              {m.id !== "main" && m.id !== "held" ? <button type="button" data-one-panel-remove={m.id} aria-label={`Take ${m.name} out of the sandbox`} title="Take it out of the sandbox" onClick={() => sb().remove(m.id)}
+              <button type="button" role="radio" aria-checked={on} tabIndex={on ? 0 : -1} data-one-panel-model={m.id} onClick={() => select(m.id)} title={`${shown}: ${on ? "this panel rates it" : "rate this one instead"}`}
+                className="tactile min-w-0 truncate px-1.5 text-left text-[11px] font-semibold" style={{ height: 24, maxWidth: 200, color: INK }}>{shown}</button>
+              {m.id !== "main" && m.id !== "held" ? <button type="button" data-one-panel-remove={m.id} aria-label={`Take ${shown} out of the sandbox`} title="Take it out of the sandbox" onClick={() => sb().remove(m.id)}
                 className="tactile inline-flex size-5 items-center justify-center rounded" style={{ color: DIM }}><X className="size-3" /></button> : null}
             </span>
           );
@@ -531,7 +533,7 @@ export function useRatingModel(stage: () => ModelStage | null, focus: Focus, sca
       setModel(old => old?.root === next?.root ? old : next);
     };
     read();
-    const timer = window.setInterval(read, 300);
+    const timer = viewInterval(read, 300);
     return () => window.clearInterval(timer);
   }, [stage, focus.id, focus.url, focus.held]);
   React.useEffect(() => { model?.resize(scale); }, [model, scale]);

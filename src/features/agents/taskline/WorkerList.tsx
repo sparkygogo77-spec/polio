@@ -17,11 +17,15 @@ export function WorkerList({events,priv,now,onGuide}:{
   {rows.map(r=>{
     const color=r.busy?"#ffcf84":r.status==="Done"?"#83e3c3":r.status==="Blocked"||r.status==="Failed"?"#ffa2a7":"#bcc8d8";
     return <details key={r.id} data-worker={r.id} style={{borderLeft:"3px solid "+color,background:"#192a40",borderRadius:6,marginBottom:5,overflowWrap:"anywhere"}}>
-     <summary style={{cursor:"pointer",padding:"6px 9px"}}>
-      <span style={{float:"right",marginLeft:6,color,fontWeight:650}}>{r.busy?"● ":r.status==="Done"?"✓ ":""}{r.status}</span>
-      <strong style={{color:"#eef6ff"}}>{r.id}</strong>
-      <span style={{marginLeft:6,fontSize:11,color:"#bbccde"}}>{priv?(/opus/i.test(r.model)?"Opus worker":/claude/i.test(r.model)?"Claude worker":/neon/i.test(r.model)?"Neon coordinator":"Codex worker"):r.model}</span>
-      <span style={{display:"block",color:"#d0e1ef",paddingLeft:11}}>{scrub(priv,r.task)}</span>
+     <summary style={{cursor:"pointer",listStylePosition:"outside",marginLeft:20,padding:"6px 9px 6px 0"}}>
+      <span style={{display:"flex",justifyContent:"space-between",gap:6}}>
+       <span style={{minWidth:0}}>
+        <strong style={{color:"#eef6ff"}}>{r.id}</strong>
+        <span style={{marginLeft:6,fontSize:11,color:"#bbccde"}}>{priv?(/opus/i.test(r.model)?"Opus worker":/claude/i.test(r.model)?"Claude worker":/neon/i.test(r.model)?"Neon coordinator":"Codex worker"):r.model}</span>
+       </span>
+       <span style={{flex:"none",color,fontWeight:650}}>{r.busy?"● ":r.status==="Done"?"✓ ":""}{r.status}</span>
+      </span>
+      <span style={{display:"block",color:"#d0e1ef"}}>{scrub(priv,r.task)}</span>
      </summary>
      <div style={{padding:"0 10px 10px 19px"}}>
       <button type="button" data-worker-guide={r.id} onClick={()=>onGuide(r.id)}>Guide through Astra</button>

@@ -32,6 +32,9 @@ export const adsPresets = {
 };
 export type Gun = keyof typeof adsPresets;
 
+/** Per-model size multiplier shared by the tuning slider and the Play hand pass. */
+export const defaultAdsSize = (name: string) => (/b23r/i.test(name) ? 0.72 : /1911/i.test(name) ? 0.6 : 1);
+
 /** Camera to rear sight in view metres. Short SMGs can measure under 50 cm. */
 export function adsEyeDistance(gun: Gun, long: boolean) {
   if (gun === "awm") return .24;
@@ -39,10 +42,30 @@ export function adsEyeDistance(gun: Gun, long: boolean) {
   return .62;
 }
 
+/** Move the rear sight away twice as fast as focal length grows, so it shrinks on screen. */
+export function solveAdsPerspective(baseFov: number, eyeDist: number, persp: number, aimBlend: number) {
+  const base = clampTo(baseFov, 1, 179, 70);
+  const amount = clampTo(persp, -0.5, 1, 0) * unit(aimBlend);
+  if (!amount) return { fov: base, extraDist: 0 };
+  const halfAngle = base * Math.PI / 360;
+  const fov = Math.atan(Math.tan(halfAngle) / (1 + 0.4 * amount)) * 360 / Math.PI;
+  return { fov, extraDist: clampTo(eyeDist, 0.02, 2, 0.2) * 0.8 * amount };
+}
+
 /** Frame-independent ease out. Snap the tail so a resting sight stops drifting. */
 export function stepAim(aim: number, target: number, dt: number) {
   const remaining = (aim - target) * Math.exp(-Math.max(0, dt) * (target ? 21 : 17));
   return Math.abs(remaining) < .004 ? target : target + remaining;
+}
+
+/**
+ * 🔫 C117: the breath down the sights, as degrees on the camera itself: the sights, the reticle and the round all go with it, so
+ * what you see is where it lands. Up and down with the breath, across at half its pace (a slow figure of eight); running about
+ * doubles it; none from the hip. A sniper's is the one you feel (`GUN_FEEL`), a pistol's you barely see.
+ */
+export function aimBreath(seconds: number, aim: number, b: { deg: number; hz: number }, moving = false) {
+  const k = b.deg * ease(aim) * (moving ? 1.9 : 1), t = seconds * Math.PI * 2 * b.hz;
+  return { pitch: k * (Math.sin(t) + 0.18 * Math.sin(t * 2.7 + 1)), yaw: k * 0.7 * Math.sin(t / 2 + 0.6) };
 }
 
 /** One rearward stroke and a softer return, in model metres. */

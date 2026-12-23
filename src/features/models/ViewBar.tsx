@@ -17,12 +17,14 @@ import { addRef, removeRef, smallJpeg, useRefs, type ModelRef } from "./refs";
 import { createPortal } from "react-dom";
 import { FOV_MAX, FOV_MIN, keptFov } from "@/features/playtest/fov";
 import { FeelSwitch } from "@/features/playtest/feel/FeelSwitch";
+import { chargeSettings, setCharge, type ChargeView } from "@/features/play/charge";
 import { PlayHotbar } from "@/features/play/PlayBar";
 import { ChargePane } from "./hub/pane/charge";
 import { ResearchLink } from "@/features/modelpipe/ResearchLink";
 import { NewModels } from "@/features/modelpipe/Models";
 import { useMarkup } from "@/features/markup/store";
 
+const playViews = { "1P": "fp", "3P-BACK": "shoulder", "3P-FRONT": "front" } satisfies Record<FollowCode, ChargeView>;
 const ON = "rgba(63,182,255,.38)";
 /** 🎮 PLAYTEST: the playable web swing, loaded only when Play is pressed. */
 
@@ -68,6 +70,8 @@ export function ViewBar({ stage, model, style, onRig }: { stage: () => ModelStag
   const [shaded, setShaded] = React.useState(true);
   const [rigging, setRigging] = React.useState(false);
   const endRig = React.useCallback(() => setRigging(false), []);
+  const rigNow = React.useRef(false);
+  rigNow.current = rigging;
   /* 🦀 RIGSCROLL: the sandbox hears when Rig opens and closes (its right pane shows only the rig, the ground takes no pings). */
   React.useEffect(() => { onRig?.(rigging); }, [rigging, onRig]);
   React.useEffect(() => () => onRig?.(false), [onRig]);
@@ -91,11 +95,14 @@ export function ViewBar({ stage, model, style, onRig }: { stage: () => ModelStag
     let last = "";
     const read = () => {
       const st = stage();
+      /* 🧹 C117: Hold it, Play and Fly take the view, wherever they were pressed: Rig's bones, bar and tips go with it. */
+      if (rigNow.current && st?.flyer?.on) { rigNow.current = false; setRigging(false); }
       const fl = st?.flyer?.on ? st.flyer.mode : null;
       const lk = st?.flyer?.on ? st.flyer.lookNow() : null, pl = !!st?.flyer?.on && st.flyer.play, mn = !!st?.flyer?.on && st.flyer.menu;
       const hd = !!(st?.flyer?.on && st.flyer.hand);
-      const k = `${st?.follow ?? ""}|${st?.ownCameras().join(",") ?? ""}|${fl ?? ""}|${lk ?? ""}|${pl}|${hd}|${mn}|${!!st?.holding}|${st?.playKit()?.hotbar.held.kind ?? ""}`;
-      if (k !== last) { last = k; setFollowState(st?.follow ?? null); setOwn(st?.ownCameras() ?? []); setFlying(fl); setPlay({ on: pl, look: lk }); setRings(!!st?.playRings); setHand(hd); setPlayMenu(mn); setHolding(!!st?.holding); setLantern((st?.playKit()?.hotbar.held.kind ?? "lantern") === "lantern"); }
+      const camera = pl ? FOLLOWS.find(f => playViews[f.code] === chargeSettings().view)?.code : st?.follow;
+      const k = `${camera ?? ""}|${st?.ownCameras().join(",") ?? ""}|${fl ?? ""}|${lk ?? ""}|${pl}|${hd}|${mn}|${!!st?.holding}|${st?.playKit()?.hotbar.held.kind ?? ""}`;
+      if (k !== last) { last = k; setFollowState(camera ?? null); setOwn(st?.ownCameras() ?? []); setFlying(fl); setPlay({ on: pl, look: lk }); setRings(!!st?.playRings); setHand(hd); setPlayMenu(mn); setHolding(!!st?.holding); setLantern((st?.playKit()?.hotbar.held.kind ?? "lantern") === "lantern"); }
     };
     const changed = (e: Event) => { if (e.target === stage()?.renderer.domElement) read(); };
     window.addEventListener("builder-flight-change", changed);
@@ -106,6 +113,13 @@ export function ViewBar({ stage, model, style, onRig }: { stage: () => ModelStag
      weilding the gun"): 1st on an item is you, with it in your hand, at the anvil. */
   const pickFollow = (c: FollowCode | null) => {
     const st = stage();
+    // Viewer follow ends flight. Change the live player's rig instead.
+    if (st?.flyer?.on && st.flyer.play) {
+      if (c) setCharge({ view: playViews[c] });
+      else st.land();
+      setFollowState(c);
+      return;
+    }
     if (c === "1P" && st?.holding) { st.land(); return; }
     if (c === "1P" && st?.holdItem()) return;
     st?.setFollow(c); setFollowState(c);
@@ -114,7 +128,7 @@ export function ViewBar({ stage, model, style, onRig }: { stage: () => ModelStag
   /* 🪟 SANDFACE (J, 13 Dec: "condense or slim down the bottom console"; "some can be within others for sure"): the four
      cameras are one key and Play, Held, Fly and Back another; a press opens the rest in the bar, a choice folds it again. */
   const [fold, setFold] = React.useState<"cams" | "play" | null>(null);
-  const camNow = holding ? "1P" : follow, camWord = camNow ? FOLLOWS.find((f) => f.code === camNow)?.label ?? "Free" : "Free";
+  const camNow = !play.on && holding ? "1P" : follow, camWord = camNow ? FOLLOWS.find((f) => f.code === camNow)?.label ?? "Free" : "Free";
   const [lantern, setLantern] = React.useState(true);
   /* 🦅 PLAYIN (J, 2 Dec 2026: "pop out like im flying looking at the landscape from the same view im watching now"):
      Fly takes the camera from exactly here; F (with the pointer over this view) flies and lands. */
@@ -166,16 +180,16 @@ export function ViewBar({ stage, model, style, onRig }: { stage: () => ModelStag
   return (
     <div data-model-viewbar="" role="group" aria-label="Cameras and stills" className="relative flex min-w-0 flex-wrap items-center gap-1" style={{ fontFamily: "Inter, system-ui, sans-serif", ...style }}
       onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()}>
-      <button type="button" data-model-cams={camNow ?? "free"} aria-expanded={fold === "cams"} title="Camera: free, 1st person, behind, in front" className="tactile inline-flex items-center gap-1" style={{ ...key, background: ON }} onClick={() => setFold(fold === "cams" ? null : "cams")}><Orbit style={{ width: 12, height: 12 }} />{camWord}</button>
+      <button type="button" data-model-cams={camNow ?? "free"} aria-expanded={fold === "cams"} title="Camera: free, 1st person, behind, in front" className="tactile inline-flex items-center gap-1" style={{ ...key, background: ON }} onClick={() => setFold(fold === "cams" ? null : "cams")}><Orbit style={{ width: 12, height: 12 }} />{fold === "cams" ? null : camWord}</button>
       <span data-model-cams-open={fold === "cams" ? "" : undefined} className="items-center gap-1" style={{ display: fold === "cams" ? "inline-flex" : "none" }} onClick={() => setFold(null)}>
-      <button type="button" data-model-follow="free" aria-pressed={!follow && !holding} title="Free: drag to orbit round the model" className="tactile inline-flex items-center gap-1"
-        style={{ ...key, background: !follow && !holding ? ON : "rgba(255,255,255,.08)" }} onClick={() => pickFollow(null)}><Orbit style={{ width: 12, height: 12 }} />Free</button>
+      <button type="button" data-model-follow="free" aria-pressed={!camNow} title="Free: drag to orbit round the model" className="tactile inline-flex items-center gap-1"
+        style={{ ...key, background: !camNow ? ON : "rgba(255,255,255,.08)" }} onClick={() => pickFollow(null)}><Orbit style={{ width: 12, height: 12 }} />Free</button>
       {FOLLOWS.map((f) => (
-        <button key={f.code} type="button" data-model-follow={f.code} data-own={own.includes(f.code) ? "" : undefined} aria-pressed={follow === f.code || (holding && f.code === "1P")}
-          title={`${f.title}${own.includes(f.code) ? " (the file's own camera)" : ""}`} className="tactile relative inline-flex items-center"
-          style={{ ...key, background: follow === f.code || (holding && f.code === "1P") ? ON : "rgba(255,255,255,.08)" }} onClick={() => pickFollow(f.code)}>
+        <button key={f.code} type="button" data-model-follow={f.code} data-own={!play.on && own.includes(f.code) ? "" : undefined} aria-pressed={camNow === f.code}
+          title={play.on ? f.label : `${f.title}${!play.on && own.includes(f.code) ? " (the file's own camera)" : ""}`} className="tactile relative inline-flex items-center"
+          style={{ ...key, background: camNow === f.code ? ON : "rgba(255,255,255,.08)" }} onClick={() => pickFollow(f.code)}>
           {f.label}
-          {own.includes(f.code) ? <span aria-hidden style={{ position: "absolute", top: 2, right: 2, width: 4, height: 4, borderRadius: 4, background: "#ff9238" }} /> : null}
+          {!play.on && own.includes(f.code) ? <span aria-hidden style={{ position: "absolute", top: 2, right: 2, width: 4, height: 4, borderRadius: 4, background: "#ff9238" }} /> : null}
         </button>
       ))}
       </span>

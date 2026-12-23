@@ -1,6 +1,5 @@
 /**
- * 🧹 SWEEP (J, 25 Nov: "i need these to be always identifiable in my builder … these processes should always be
- * managed by the helper or atleast identified"): every Claude chat program on this PC, for the Builder.
+ * Running chat programs, dispatchers and jobs on this PC, for the Builder.
  *
  * Pleo's idle watch (`agents/idle-watch.mjs`, outside this repo) stops a chat program idle 10 minutes and writes what
  * it sees to `agents/running/chats-now.json` every minute. This file is the Helper's three parts of that:
@@ -11,7 +10,7 @@
  *     look() just reports "on" or "rest"). The file older than three minutes means the watch is not running, so it starts it
  *     (hidden, detached; the script itself exits if another copy is alive). At most one start every two minutes.
  *   · stopProgram: J's Stop on one row (POST /lanes/chats/stop {pid}). The pid has to be on the list AND still be a
- *     Claude Code program (or, for a server row, a `next` server) when looked at now: a pid that has moved on to
+ *     matching lane or job when looked at now: a pid that has moved on to
  *     something else is refused. The whole tree under it stops, as the watch does, and the stop goes in its log.
  *
  * The Pleo folder is found from the lanes file the Helper already knows (`<Pleo>/handovers/lanes.json`).
@@ -20,6 +19,9 @@ import { execFile, spawn } from "node:child_process";
 import { appendFileSync, existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { stopTree } from "../pcguard/stopTree.ts";
+import { CHAT_NAMES, chatKind, isChatProgram, isCoordinatorName, readSeats, type ChatKind } from "../pcguard/programs.ts";
+import { kindOf, type JobKind } from "../pcguard/decide.ts";
+export { isChatProgram, isCoordinatorName, type JobKind };
 
 /** Older than this, the watch is taken as not running. */
 export const STALE_MS = 3 * 60_000;
@@ -39,7 +41,7 @@ export const watcherLogFor = (lanesFile: string) => join(pleoOf(lanesFile), "age
  */
 export type ChatProgram = { pid: number; chat: string | null; name: string; status: string; idleMin: number; mb: number; running: string[]; startedAt: string | null; stopsAt: string | null; since?: string | null; coord?: boolean;
   /** 📊 USAGELINES: what an idle chat still has going ("shell", "test server", "helper"): it is waiting on it, not done. */
-  background?: string[] };
+  background?: string[]; kind?: ChatKind };
 /**
  * 🧹 SWEEP3: one test server = one tree (its starter, the server and its build workers), `pid` its top, `mb` all of it.
  * `owner` is the chat program's pid when the watch knows whose it is; `stopsAt` when the watch will stop it.
@@ -48,7 +50,6 @@ export type ChatProgram = { pid: number; chat: string | null; name: string; stat
  * 🖥 PROCVIEW: one job the guard found (any kind: test server, build, Gradle, test browser, chat shell), its whole tree
  * as one row: `owner` the chat program's pid, `names` the image names in it. Stoppable even under a working chat.
  */
-export type JobKind = "server" | "build" | "gradle" | "browser" | "bash";
 export type ChatJob = { pid: number; kind: JobKind; port: number | null; mb: number; parts: number; owner: number | null; orphan: boolean; inUse: boolean; ageMin: number; names: string[] };
 export type TestServer = { pid: number; port: number | null; ageMin: number; orphan: boolean; mb: number; parts: number; owner: number | null; session: string | null; inUse: boolean; unusedMin: number; keep: boolean; stopsAt: string | null };
 /** "rest": the Helper does not keep the watch (🪶 HELPERLIGHT, J 8 Dec: "i dont want it running with the polio helper") and its file is old. */
@@ -67,19 +68,17 @@ export type ChatsNow = {
 
 /* ------------------------------------------------------------ 🛑 RUNSTOP: the chats as they are now */
 
-/** A coordinator's program: never stopped from the list (J, 9 Dec: "the active and busy chats are protected"). */
-export const isCoordinatorName = (name: string) => /🧭|\bcoordinator\b/i.test(name);
 /** Only an idle chat may be stopped from the list; a busy or waiting one is working. */
 export const isWorking = (status: string) => status !== "idle";
 /** One chat program's own status file, as the guard reads it (helper/pcguard/guard.ts readSessions). */
-export type LiveSession = { pid: number; chat: string | null; name: string; status: string; since: number; /** 📊 USAGELINES: helpers (subagents) still writing. */ helpers?: number };
+export type LiveSession = { pid: number; chat: string | null; name: string; status: string; since: number; kind?: ChatKind; coord?: boolean; helpers?: number };
 /**
  * 📊 USAGELINES (J, 12 Dec 2026: "stop all idle stopped all my running chats and failed their background commands"): a chat
  * program says "idle" the moment its turn ends, also while a command it left running is about to wake it. So an idle chat
  * with a job, a shell or a helper of its own is waiting on that work, and "Stop all idle" leaves it. Its other children
  * (its tools' node programs, the console's own little reads) come and go on their own and are not its work.
  */
-const JOB_WORD: Record<JobKind, string> = { server: "test server", build: "build", gradle: "Minecraft build", browser: "test browser", bash: "shell" };
+const JOB_WORD: Record<JobKind, string> = { server: "test server", build: "build", gradle: "Minecraft build", java: "Java", browser: "test browser", bash: "shell" };
 export function backgroundOf(c: { pid: number; running: string[] }, jobs: Pick<ChatJob, "kind" | "owner">[] = [], servers: Pick<TestServer, "owner">[] = [], helpers = 0): string[] {
   const out = new Set<string>(jobs.filter((j) => j.owner === c.pid).map((j) => JOB_WORD[j.kind]));
   if (servers.some((s) => s.owner === c.pid)) out.add(JOB_WORD.server);
@@ -116,7 +115,7 @@ export function freshen(base: ChatsNow, live: LiveChats, now = base.now): ChatsN
       pid: s.pid, chat: s.chat && /^[\w-]{1,80}$/.test(s.chat) ? s.chat : row?.chat ?? null, name: words(s.name, 200) || row?.name || "(unnamed)", status,
       idleMin: status === "idle" && s.since ? Math.max(0, Math.floor((now - s.since) / 60_000)) : 0,
       mb: row?.mb ?? 0, running: row?.running ?? [], startedAt: row?.startedAt ?? null, stopsAt: null,
-      since: s.since ? new Date(s.since).toISOString() : null, coord: isCoordinatorName(s.name),
+      since: s.since ? new Date(s.since).toISOString() : null, coord: !!(s.coord || row?.coord || isCoordinatorName(s.name)), kind: s.kind ?? row?.kind,
       background: backgroundOf({ pid: s.pid, running: row?.running ?? [] }, (base.jobs ?? []).filter((j) => !live.gone.has(j.pid)), base.servers.filter((x) => !live.gone.has(x.pid)), s.helpers ?? 0),
     });
   }
@@ -132,7 +131,7 @@ const when = (v: unknown) => (typeof v === "string" && Number.isFinite(Date.pars
 const image = (v: unknown) => words(v, 60).split(/[\\/]/).pop()!.trim();
 
 type Raw = { updated: string | null; idleLimitMin: number; idleWithWorkLimitMin: number; chats: ChatProgram[]; servers: TestServer[]; jobs?: ChatJob[] };
-const KINDS: JobKind[] = ["server", "build", "gradle", "browser", "bash"];
+const KINDS: JobKind[] = ["server", "build", "gradle", "java", "browser", "bash"];
 
 function readRaw(file: string): Raw | null {
   let r: Record<string, unknown>;
@@ -140,13 +139,16 @@ function readRaw(file: string): Raw | null {
   if (!r || typeof r !== "object") return null;
   const rows = (v: unknown) => (Array.isArray(v) ? (v.filter((x) => x && typeof x === "object") as Record<string, unknown>[]) : []);
   const chats: ChatProgram[] = [];
+  const seats = readSeats(join(dirname(dirname(dirname(file))), "handovers", "seats.json"));
   for (const x of rows(r.chats)) {
     const pid = pidOf(x.pid), status = words(x.status, 20) || "unknown";
     if (pid === null || status === "stopped") continue;
     chats.push({
       pid, chat: /^[\w-]{1,80}$/.test(words(x.chat, 81)) ? words(x.chat, 80) : null, name: words(x.name, 200) || "(unnamed)", status,
       idleMin: num(x.idleMin), mb: num(x.mb), running: Array.isArray(x.running) ? x.running.map(image).filter(Boolean).slice(0, 12) : [],
-      startedAt: when(x.startedAt), stopsAt: when(x.stopsAt), coord: isCoordinatorName(words(x.name, 200)),
+      startedAt: when(x.startedAt), stopsAt: when(x.stopsAt),
+      kind: typeof x.kind === "string" && Object.hasOwn(CHAT_NAMES, x.kind) ? x.kind as ChatKind : undefined,
+      coord: x.coord === true || seats.matches({ pid, name: words(x.name, 200), chat: words(x.chat, 80) }),
     });
   }
   const servers: TestServer[] = [];
@@ -244,13 +246,19 @@ export type StopResult =
   | { ok: true; many: true; results: OneStop[]; stopped: number }
   | { ok: false; status: number; error: string };
 
-/** The same two tests the idle watch uses. */
-export const isChatProgram = (p: NonNullable<Looked>) => /claude-code/i.test(p.path ?? "");
-export const isNextServer = (p: NonNullable<Looked>) => /^node(\.exe)?$/i.test(p.name) && /\bnext\b.*\b(dev|start)\b|next[\\/]dist[\\/]server[\\/]lib[\\/]start-server/i.test(p.cmd ?? "");
+export const isNextServer = (p: NonNullable<Looked>) => kindOf(p) === "server";
 /** 🧹 SWEEP3: the top of a server tree may be what started it: a shell or npm whose command names next or npm. */
 /** 🖥 PROCVIEW: what a job's top may be (the guard's kinds and their starters); never a chat program. */
-export const isJobProgram = (p: NonNullable<Looked>) => !isChatProgram(p) && /^(node|bash|sh|cmd|powershell|pwsh|javaw?|chrome|chromium|msedge|headless_shell|chrome-headless-shell)(.exe)?$/i.test(p.name);
-export const isServerStarter = (p: NonNullable<Looked>) => /^(cmd|powershell|pwsh|bash|sh|node)(\.exe)?$/i.test(p.name) && /\bnext\b|\bnpm\b|\bnpx\b|start-server/i.test(p.cmd ?? "");
+export const isJobProgram = (p: NonNullable<Looked>, kind?: JobKind) => {
+  if (isChatProgram(p)) return false;
+  const actual = kindOf(p);
+  if (actual && actual !== "bash") return !kind || actual === kind;
+  if (kind === "bash") return /^bash\.exe$/i.test(p.name) && (!p.cmd || actual === "bash");
+  return /^(cmd|powershell|pwsh|bash|sh|node)(\.exe)?$/i.test(p.name) &&
+    (kind === "gradle" ? /\bgradlew?\b/i : kind === "build" ? /\b(?:next|npm|npx)\b.*\bbuild\b/i : /\b(?:next|npm|npx)\b.*\b(?:dev|start)\b/i).test(p.cmd ?? "") &&
+    (!kind || ["gradle", "build", "server"].includes(kind));
+};
+export const isServerStarter = (p: NonNullable<Looked>) => isJobProgram(p, "server");
 
 const lookNow =(pid: number) => new Promise<Looked>((done) => {
   if (process.platform !== "win32") return done(null);
@@ -322,6 +330,8 @@ export async function stopProgram(lanesFile: string, body: unknown, deps: StopDe
   const asked = many ? [...new Set((b!.pids as unknown[]).map(pidOf))] : [pidOf(b?.pid)];
   if (!asked.length || asked.length > 64) return { ok: false, status: 400, error: "pids must be 1 to 64 whole numbers" };
   const rows = list ?? readRaw(chatsNowFileFor(lanesFile));
+  const seats = readSeats(join(dirname(lanesFile), "seats.json"));
+  if (!seats.readable) return { ok: false, status: 503, error: "cannot verify coordinator seats" };
   const ok = asked.filter((p): p is number => p !== null);
   const chatPids = many ? ok.filter((p) => rows?.chats.some((c) => c.pid === p)) : [];
   const [looked, working] = await Promise.all([many && deps.lookMany ? deps.lookMany(ok) : null, chatPids.length && deps.working ? deps.working(chatPids) : new Set<number>()]);
@@ -330,7 +340,8 @@ export async function stopProgram(lanesFile: string, body: unknown, deps: StopDe
     if (pid === process.pid || pid === process.ppid) return { ok: false, pid, status: 409, error: "that is the Helper itself: not stopped" };
     const chat = rows?.chats.find((c) => c.pid === pid), server = rows?.servers.find((s) => s.pid === pid), job = chat || server ? undefined : rows?.jobs?.find((j) => j.pid === pid);
     if (!chat && !server && !job) return { ok: false, pid, status: 404, error: "that program isn't on the list" };
-    if (chat && (chat.coord || isCoordinatorName(chat.name))) return { ok: false, pid, status: 409, error: COORDINATOR_WORDS };
+    const owner = rows?.chats.find((c) => c.pid === (server ?? job)?.owner);
+    if (chat?.coord || seats.matches(chat ?? { pid }) || owner?.coord || (owner && seats.matches(owner))) return { ok: false, pid, status: 409, error: COORDINATOR_WORDS };
     if (chat && isWorking(chat.status)) return { ok: false, pid, status: 409, error: WORKING_WORDS };
     /* Only J's press on that one row stops a chat that waits on its own work; "all idle" never does. */
     if (many && chat && (working.has(pid) || (chat.background ?? backgroundOf(chat, rows?.jobs, rows?.servers)).length)) return { ok: false, pid, status: 409, error: BACKGROUND_WORDS };
@@ -338,7 +349,8 @@ export async function stopProgram(lanesFile: string, body: unknown, deps: StopDe
     const kind = chat ? "chat" as const : server ? "server" as const : "job" as const;
     const p = looked ? looked.get(pid) ?? null : await deps.look(pid);
     if (!p) { onStopped?.(pid); return { ok: true, pid, kind, stopped: false, gone: true }; }
-    if (!(kind === "chat" ? isChatProgram(p) : kind === "server" ? isNextServer(p) || isServerStarter(p) : isJobProgram(p))) return { ok: false, pid, status: 409, error: "that number now belongs to another program: not stopped" };
+    if (seats.matches({ pid, cmd: p.cmd })) return { ok: false, pid, status: 409, error: COORDINATOR_WORDS };
+    if (!(chat ? chatKind(p) === (chat.kind ?? "claude") : server ? isServerStarter(p) : isJobProgram(p, job!.kind))) return { ok: false, pid, status: 409, error: "that number now belongs to another program: not stopped" };
     const stopped = await deps.stop(pid);
     const what = chat ? `chat "${chat.name}" (${chat.chat ?? "no id"}), ${chat.status}, ${chat.mb} MB` : job ? `${job.kind} job${job.port ? ` on port ${job.port}` : ""} of chat pid ${job.owner ?? "none"}, ${job.parts} programs, ${job.mb} MB` : `test server${server!.port ? ` on port ${server!.port}` : ""}${server!.session ? ` (${server!.session})` : ""}, ${server!.parts} programs, ${server!.mb} MB`;
     try { appendFileSync(watcherLogFor(lanesFile), `${new Date().toISOString()} ${stopped ? "STOPPED" : "FAILED"} ${pid} ${what}: J pressed ${many ? "Stop all idle" : "Stop"} in the Builder\n`); } catch { /* no log folder: the stop still stands */ }

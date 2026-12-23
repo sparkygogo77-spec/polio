@@ -76,6 +76,8 @@ export function slideFov(u: number, cfg = slideDefaults) {
     : mix(cfg.slideFovPeak, cfg.slideFovEnd, smooth((u - at) / (1 - at)));
 }
 
+const hopDuration = .34;
+
 /** Per Play session. The body has no fixed slide timer. Estimate its flat-ground
  * lifetime from entry speed and friction so downhill gains never rewind the curve. */
 export class SlideMotion {
@@ -87,10 +89,25 @@ export class SlideMotion {
   private from = 0;
   private offset = 0;
   private active = false;
+  private hopTime = hopDuration;
+  private launchPhase = 0;
 
   step(dt: number, slide: (Slide & { dir: readonly [number, number, number] }) | null, yaw: number, cfg = slideDefaults) {
     const entry = .16, exit = .26;
     const active = slide?.state === "slide";
+    if (this.active && slide?.state === "carry") {
+      this.hopTime = 0;
+      this.launchPhase = Math.max(.01, this.phase);
+    }
+    this.hopTime = Math.min(hopDuration, this.hopTime + dt);
+    const hopActive = this.hopTime < hopDuration;
+    const hop = hopActive ? this.hopTime / hopDuration : 0;
+    // Cross neutral halfway through the slide exit, then damp the return swing.
+    const t = this.hopTime;
+    const envelope = smooth(t / .05) * (1 - .8 * smooth((t - .07) / .1)) * (1 - smooth((t - .19) / .15));
+    const spring = Math.sin(2 * Math.PI * t / exit) * envelope;
+    // Keep the lens boost positive through the rebound.
+    const launch = smooth(hop / .26) - smooth((hop - .26) / .4);
     if (active !== this.active) {
       this.elapsed = 0;
       this.from = this.offset;
@@ -100,6 +117,8 @@ export class SlideMotion {
     }
     this.elapsed += dt;
     this.phase = clamp(this.phase + dt * (active ? 1 / entry : -1 / exit), 0, 1);
+    // The hand pass runs only while blended. Ease the last bit of cant through the rebound.
+    if (hopActive && !active) this.phase = Math.max(this.phase, this.launchPhase * (1 - hop) ** 3);
     const blend = smooth(this.phase);
     if (active) {
       // A straight slide banks slightly right. Ease through centre when steering across the view.
@@ -119,7 +138,11 @@ export class SlideMotion {
       this.offset = mix(this.from, this.end, smooth(2 * t)) * (1 - smooth(2 * t - 1));
       if (!blend) this.lean = 0;
     }
-    return { active, blend, roll: this.lean * cfg.cameraRollDeg * blend, fov: this.offset, cfg };
+    return {
+      active, blend, roll: this.lean * cfg.cameraRollDeg * blend, fov: this.offset, cfg,
+      hop, hopActive, hopLiftY: .095 * spring, hopRollDeg: spring ? -12 * spring : 0,
+      hopPitchDeg: 9 * spring, hopFovDeg: 5 * launch, hopCamPitchDeg: 1.8 * spring,
+    };
   }
 }
 export type SlideFrame = ReturnType<SlideMotion["step"]>;

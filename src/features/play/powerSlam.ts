@@ -1,8 +1,6 @@
 import * as THREE from "three";
 import { create } from "zustand";
-import { plasmaSplash, playSound } from "./specialWeaponsAudio.ts";
-import type { ModelStage } from "../models/viewer";
-import type { LandingImpact, Player, Vec3 } from "../playtest/physics.ts";
+import type { Vec3 } from "../playtest/physics.ts";
 
 // PowerLandings.java. Movement is in blocks/s, effect timings in game ticks.
 export const STOP = 0, DISSOLVE = 1, PLOUGH = 2;
@@ -176,70 +174,6 @@ export function computeSlamShockwave<T extends Point | { position: Point }>(
     hits, launchTick: 1, radius: WAVE, mesh, update,
     dispose() { mesh.removeFromParent(); geometry.dispose(); material.dispose(); },
   };
-}
-
-/** The shared player replaces its body on flight changes and respawn. */
-export function sandboxSlams(stage: ModelStage, divePitch: () => number) {
-  let body: Player | undefined;
-  let wave: ReturnType<typeof computeSlamShockwave> | undefined;
-  let start = 0;
-  function impact({ pos, speed }: LandingImpact) {
-    const kit = stage.playKit();
-    if (!kit || !stage.flyer?.play || body?.landing?.kind !== "slam") return;
-    const [x, y, z] = pos;
-    kit.edits.dropCrater(stage.oneWorld(), [Math.floor(x), Math.ceil(y - .001) - 1, Math.floor(z)],
-      { radius: 3, depth: 2, rim: false, layers: false, debris: 8 });
-    const targets = stage.guests.filter(g => !g.isCityScenery && !g.status.dead)
-      .map(g => ({ position: g.base, push(v: THREE.Vector3) {
-        // Zero-damage hits are discarded by takeHit. Apply momentum without changing HP.
-        if (g.fighter) {
-          g.fighter.vx += v.x; g.fighter.vy += v.y; g.fighter.vz += v.z;
-        } else {
-          // Same quarter-second travel as a non-fighting guest's normal knockback.
-          g.base.x += v.x * .25; g.base.z += v.z * .25;
-        }
-      }}));
-    if (stage.world && !stage.mainIsItem() && !stage.mainIsScenery() && !stage.status.dead)
-      targets.push({ position: stage.world.base, push(v) {
-        stage.mainKnock[0] += v.x; stage.mainKnock[1] += v.z;
-      } });
-    const person = stage.person;
-    if (person?.person.visible) targets.push({ position: person.person.position, push: v => person.shove(v) });
-    wave?.dispose();
-    const effect = computeSlamShockwave(pos, speed, targets);
-    for (const { target, impulse } of effect.hits) target.push(impulse);
-    stage.scene.add(effect.mesh);
-    wave = effect;
-    start = performance.now();
-    stage.wakeFights();
-    playSound(plasmaSplash());
-  }
-  function dispose() {
-    if (body?.onLandingImpact === impact) body.onLandingImpact = undefined;
-    body = undefined;
-    wave?.dispose(); wave = undefined;
-  }
-  function frame() {
-    const f = stage.flyer;
-    if (!f?.on || !f.play || stage.disposed) { dispose(); return; }
-    const player = f.player;
-    // Creative flight bypasses the walking physics. Dive with Shift while looking down.
-    if (f.mode === "fly" && player.input().crouch && player.pitch <= -Math.PI * divePitch() / 180 &&
-        player.body.pos[1] > stage.oneWorld().heightAt(player.x, player.z) + .01) {
-      f.setMode("walk");
-      player.body.seen.crouch = true;
-    }
-    if (body !== player.body) {
-      dispose();
-      body = player.body;
-      body.onLandingImpact = impact;
-    }
-    if (wave) {
-      if (wave.update((performance.now() - start) / 1000) >= wave.radius) { wave.dispose(); wave = undefined; }
-      stage.dirty = true;
-    }
-  }
-  return { frame, dispose };
 }
 
 function hardLight() {

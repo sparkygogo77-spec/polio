@@ -22,6 +22,68 @@ export const weapons = {
   pistol: profile("Pistol", 2, 1.8, 170, .1, -.05),
 };
 export type Weapon = keyof typeof weapons;
+
+/**
+ * 🔫 C117 (J: "super good gun firing realistic feeling recoil and muzzle and gun movement"): how each class of gun answers a
+ * shot, on top of its own seeded kick above. One table: the springs, what a string leaves behind, the flash, smoke and brass at
+ * the gun, the breath down the sights and how the gun's weight trails your body.
+ */
+export type GunClass = "pistol" | "smg" | "rifle" | "shotgun" | "sniper" | "special";
+export type GunFeel = {
+  weight: number; shove: number; damping: number;
+  climbDeg: number; climbMax: number; driftDeg: number; side: number; hold: number; recover: number;
+  /** How much of the string's climb tips the camera (pistols: a hint, and always under J's pistol shake limit). */
+  climbView: number;
+  flash: { size: number; ms: number; light: number };
+  /** Puffs a shot, and how much one shot heats the barrel (1: it smokes on its own after the string). */
+  smoke: number; heat: number;
+  /** Down the sights: how far the point of aim breathes (degrees) and breaths a second. */
+  breath: { deg: number; hz: number };
+  /** The gun trails the hands: how fast it catches up (a second), how far it lags your run and jumps, how far it leans in a strafe. */
+  inertia: { follow: number; drag: number; lean: number };
+};
+const feel = (f: GunFeel) => f;
+export const GUN_FEEL: Record<GunClass, GunFeel> = {
+  pistol: feel({ weight: 1.12, shove: 1.1, damping: 0.72, climbDeg: 0.32, climbMax: 1.5, driftDeg: 0.1, side: 0.15, hold: 0.09, recover: 9, climbView: 0.12,
+    flash: { size: 1, ms: 42, light: 1 }, smoke: 2, heat: 0.09, breath: { deg: 0.02, hz: 0.24 }, inertia: { follow: 26, drag: 0.55, lean: 0.7 } }),
+  smg: feel({ weight: 1.18, shove: 1.2, damping: 0.74, climbDeg: 0.3, climbMax: 2.4, driftDeg: 0.16, side: -0.2, hold: 0.1, recover: 7, climbView: 0.3,
+    flash: { size: 0.9, ms: 36, light: 0.9 }, smoke: 2, heat: 0.07, breath: { deg: 0.024, hz: 0.24 }, inertia: { follow: 22, drag: 0.75, lean: 0.85 } }),
+  rifle: feel({ weight: 0.96, shove: 1, damping: 0.7, climbDeg: 0.42, climbMax: 3, driftDeg: 0.2, side: 0.3, hold: 0.11, recover: 6, climbView: 0.32,
+    flash: { size: 1.15, ms: 45, light: 1.2 }, smoke: 3, heat: 0.09, breath: { deg: 0.028, hz: 0.22 }, inertia: { follow: 17, drag: 1, lean: 1 } }),
+  shotgun: feel({ weight: 0.68, shove: 0.72, damping: 0.66, climbDeg: 1.1, climbMax: 2.8, driftDeg: 0.25, side: 0.1, hold: 0.14, recover: 4.5, climbView: 0.35,
+    flash: { size: 1.55, ms: 60, light: 1.7 }, smoke: 5, heat: 0.34, breath: { deg: 0.03, hz: 0.22 }, inertia: { follow: 15, drag: 1.1, lean: 1.05 } }),
+  sniper: feel({ weight: 0.62, shove: 0.7, damping: 0.76, climbDeg: 0.9, climbMax: 1.8, driftDeg: 0.12, side: 0, hold: 0.16, recover: 3.6, climbView: 0.4,
+    flash: { size: 1.45, ms: 55, light: 1.6 }, smoke: 4, heat: 0.3, breath: { deg: 0.075, hz: 0.2 }, inertia: { follow: 12, drag: 1.3, lean: 1.15 } }),
+  special: feel({ weight: 0.9, shove: 0.85, damping: 0.7, climbDeg: 0.4, climbMax: 1.8, driftDeg: 0.1, side: 0, hold: 0.1, recover: 6, climbView: 0.25,
+    flash: { size: 1, ms: 50, light: 1.2 }, smoke: 1, heat: 0.05, breath: { deg: 0.024, hz: 0.24 }, inertia: { follow: 20, drag: 0.8, lean: 0.85 } }),
+};
+/** The class a gun's name (take and file) and its recoil profile put it in. */
+export function gunClassOf(name: string, weapon: Weapon | null = null): GunClass {
+  const n = name.toLowerCase();
+  if (weapon === "raygun" || weapon === "rpg" || /wunder|rail[ _-]?gun|plasma/.test(n)) return "special";
+  if (weapon === "awm" || /ballista|dsr|sniper|locus|precision|barrett|m82|m107|kar98/.test(n)) return "sniper";
+  if (weapon === "olympia" || weapon === "trench" || /olympia|spas|shotgun|trench|r870|remington|krm/.test(n)) return "shotgun";
+  if (weapon === "b23r" || weapon === "m1911" || weapon === "pistol" || weapon === "deagle") return "pistol";
+  if (weapon === "ak74u" && /74u|aks/.test(n)) return "smg";
+  if (/mp5|mp7|mp40|smg|uzi|thompson|vector|peacekeeper/.test(n)) return "smg";
+  if (weapon === "m16_burst" || weapon === "ak74u" || weapon === "rifle" || /an[-_ ]?94|m14|m16|scar|famas|garand|galil|xm4|maddox|krig|stg/.test(n)) return "rifle";
+  return "pistol";
+}
+/** A class's feel leaning the way this weapon's own profile pulls (an AK walks right, an Olympia too). */
+export function gunFeel(name: string, weapon: Weapon | null = null): GunFeel & { kind: GunClass } {
+  const kind = gunClassOf(name, weapon), base = GUN_FEEL[kind];
+  return { ...base, kind, side: weapon ? Math.max(-1, Math.min(1, base.side * 0.4 + weapons[weapon].bias * 2)) : base.side };
+}
+/**
+ * When and how a gun throws its brass: seconds after the shot (the slide has to be back first; a pump or a bolt throws it when
+ * the hand works it, `backAt` from the gun's own clip), or only in the reload (a double barrel, a revolver), or never (plasma).
+ */
+export function brassPlan(name: string, kind: GunClass, backAt: number | null): { when: "shot"; delay: number } | { when: "reload"; count: number } | { when: "never" } {
+  if (kind === "special") return { when: "never" };
+  if (/olympia|double.?barrel/i.test(name)) return { when: "reload", count: 2 };
+  if (/revolver|python|magnum(?!.*(eagle|deagle))/i.test(name)) return { when: "reload", count: 6 };
+  return { when: "shot", delay: Math.max(0.008, Math.min(1.2, backAt ?? (kind === "shotgun" ? 0.03 : 0.018))) };
+}
 export const KICK_COUNT = 32;
 export const CELL_CM = 5;
 const CHIP_PERCENT = 10;

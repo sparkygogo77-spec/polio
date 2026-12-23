@@ -24,6 +24,7 @@
  * where there is no part) boxes any area to do the same with. Done keeps it in the chip.
  */
 import * as React from "react";
+import { shownInterval } from "@/core/lib/atRest";
 import { createPortal } from "react-dom";
 import { Check, Circle, Copy, Eraser, Minus, Move, MoveUpRight, Pencil, Redo2, Square, Trash2, Type, Undo2, X } from "lucide-react";
 import { LAYERS } from "@/core/layers";
@@ -123,7 +124,7 @@ export function PastePic() {
     if (!open) return;
     const look = () => setRoom((was) => { const r = roomNow(); return was && was.left === r.left && was.top === r.top && was.width === r.width && was.height === r.height ? was : r; });
     look();
-    const t = window.setInterval(look, 300);
+    const t = shownInterval(look, 300);
     window.addEventListener("resize", look);
     return () => { window.clearInterval(t); window.removeEventListener("resize", look); };
   }, [open]);

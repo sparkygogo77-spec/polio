@@ -35,7 +35,7 @@ import { chooseIn, sameUrl, useSlides } from "@/features/hub/sandui/Questions";
 import { useAnvil } from "@/features/models/anvil/store";
 import { QUALITIES, hasQuality, mixed, pageOf, partName, roundNote, sayQuality, shortNew, wrap as turn, type Feel, type Mix, type Quality } from "./rules";
 import type { StandItem } from "./stand";
-import { KINDS, KIND, groupOf, groupsOf, type Kind } from "@/features/rounds/rateRules";
+import { KINDS, KIND, bareLabel, groupOf, groupsOf, type Kind } from "@/features/rounds/rateRules";
 import { setRoundAbout } from "@/features/rounds/rates";
 import { RAIL_W, SHEET_W, RateRail } from "@/features/rounds/RateRail";
 import { TypeTabs } from "@/features/rounds/TypeTabs";
@@ -46,6 +46,7 @@ import { closeRound, keepMarksOf, met, markKey, openCards, pressMix, setThree, s
 import { setCharge } from "@/features/play/charge";
 import { HeldView } from "@/features/models/held/HeldViewLazy";
 import { GunTune } from "@/features/models/held/GunTune";
+import { InHandPartRateOverlay, useInHandParts } from "@/features/play/InHandPartRateOverlay";
 import { carried, keepCarried, usePartRates } from "@/features/models/held/partRates";
 import { keepRates, ratesOf, useRates } from "@/features/rounds/rates";
 import { setPart } from "@/features/rounds/rateRules";
@@ -54,7 +55,7 @@ import { useVerdicts } from "@/features/verdict/verdictStore";
 import { SlidersHorizontal } from "lucide-react";
 import { heldKind, isHeldRound, partFile } from "@/features/models/held/fit";
 import { equipInSandbox, modelItem } from "@/features/play/inventory";
-import { frameLoop } from "@/core/lib/atRest";
+import { frameLoop, viewInterval } from "@/core/lib/atRest";
 import { heldTarget } from "./heldRate";
 import { shouldAutoGreet } from "@/features/creatures/giant";
 import { useFloatModels } from "@/features/models/float/store";
@@ -78,7 +79,7 @@ function itemsOf(s: Slide): StandItem[] {
     return t ? [{ key: o.key, label: o.label, name: t.name, url: t.url, words, why: r?.why ?? o.desc, ...(r?.feel ? { feel: r.feel } : {}), ...(o.clip ? { clip: o.clip } : {}), ...(r?.sound ? { sound: r.sound } : {}) }] : [];
   });
 }
-const plain = (label: string, k: string) => label.replace(new RegExp(`^${k}\\s*[·:-]\\s*`, "i"), "");
+const plain = (label: string, key: string) => bareLabel({ key, label });
 
 /* ------------------------------------------------------------------------------------------------ the little pictures */
 
@@ -107,6 +108,19 @@ function Pic({ q, n, f }: { q: Quality; n: number; f: Feel }) {
 const amount = (q: Quality, f: Feel) => (q === "flash" ? f.flash : q === "slide" ? f.slide : q === "shell" ? f.shell : q === "bullet" ? f.bullet : q === "hammer" ? f.hammer : q === "kick" ? f.kick : q === "reach" ? f.reach : q === "volume" ? Math.max(0, f.volume - 120) : 1);
 
 /* ------------------------------------------------------------------------------------------------------------ the page */
+
+type Edges = { left: number; right: number; top: number; bottom: number };
+/** The bar's least useful width: with less than this beside the view's own top-right keys, it goes under them. */
+const BAR_MIN = 240;
+/** Where the Rounds bar may stand so it never covers the keys at the view's top right (Void | Sandbox and the background's
+ * dots): before them on their line, or under them in a narrow view. `side`: what is taken at the right, `left` at the left. */
+export function roundsBarSpot(el: Edges, keys: readonly (Edges | null | undefined)[], side: number, left: number): { top: number; right: number } {
+  const own = Math.max(8, side), up = keys.filter((k): k is Edges => !!k && k.right - k.left > 4 && k.left < el.right && k.right > el.left && k.top < el.top + 60);
+  if (!up.length) return { top: 8, right: own };
+  const beside = Math.max(own, Math.round(el.right - Math.min(...up.map((k) => k.left)) + 8));
+  if (beside === own || el.right - el.left - left - beside - 8 >= BAR_MIN) return { top: 8, right: beside };
+  return { top: Math.round(Math.max(...up.map((k) => k.bottom)) - el.top + 6), right: own };
+}
 
 type Free = { left: number; right: number; top: number; bottom: number; w: number; h: number };
 
@@ -438,16 +452,17 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
   /* ---- its own pixels: right of the map and the icons, left of the pane, over the bars at the bottom ---- */
   /* 🪟 SANDFACE (J, 13 Dec: "this thing flew down and under the whole screen"): the bar took its top from Play's line while that
      line took its top from this bar (--rounds-foot), so each pushed the other down. The bar stays at the top; the line follows. */
-  const bar = React.useRef<HTMLDivElement>(null), barTop = 8;
-  const [dots, setDots] = React.useState(0);
+  const bar = React.useRef<HTMLDivElement>(null), taken = React.useRef({ side: right, left });
+  const [spot, setSpot] = React.useState({ top: 8, right: 8 });
   const [free, setFree] = React.useState<Free>({ left, right, top: 90, bottom: 120, w: 1200, h: 800 });
   React.useEffect(() => {
     const host = wrap.current;
     const fit = () => {
       const el = wrap.current?.getBoundingClientRect(); if (!el) return;
       const box = (s: string) => { const b = wrap.current?.querySelector(s)?.getBoundingClientRect(); return b && b.width > 4 && b.height > 4 ? b : null; };
-      /* 🔊 SOUNDEAR: the background's colour dots stand at the top right: the bar ends before them */
-      const bg = (document.querySelector("[data-model-bg-picker]") as HTMLElement | null)?.getBoundingClientRect(); setDots(bg && bg.width > 4 && bg.left > el.left + el.width / 2 && bg.left < el.right ? Math.round(el.right - bg.left + 8) : 0);
+      /* 🔊 SOUNDEAR: the background's colour dots and Void | Sandbox stand at the top right: the bar keeps clear of both */
+      const at = roundsBarSpot(el, [box("[data-model-bg-picker]"), box("[data-model-backdrop]")], taken.current.side, taken.current.left);
+      setSpot((s) => (s.top === at.top && s.right === at.right ? s : at));
       const hotbar = box("[data-play-hotbar]"), map = box("[data-minimap]"), foot = box("[data-model-board-foot]"), anvil = box("[data-anvil-bar]"), marks = box("[data-model-board-markup]") ?? box("[data-model-round-desk]"), head = box("[data-float-focus-head]"), charge = box("[data-charge-pane]"), me = bar.current?.getBoundingClientRect();
       /* Mark models is a bar along the bottom on most widths, a pane on the right on others */
       const beside = !!marks && marks.left > el.left + el.width * 0.5, panel = beside ? marks : null, under = beside ? null : marks;
@@ -458,7 +473,7 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
       host?.style.setProperty("--sandrounds-bottom", n.top + "px");
       setFree((f) => (Object.keys(n) as (keyof Free)[]).some((k) => Math.abs(f[k] - n[k]) > 1) ? n : f);
     };
-    fit(); const t = window.setInterval(fit, 300), see = new ResizeObserver(fit); if (bar.current) see.observe(bar.current);
+    fit(); const t = viewInterval(fit, 300), see = new ResizeObserver(fit); if (bar.current) see.observe(bar.current);
     return () => { window.clearInterval(t); see.disconnect(); host?.style.removeProperty("--sandrounds-bottom"); };
   }, [left, right, wrap]);
   /* ⭐ RATEPLUS: the rating's own pixels, right of the cards; its sheet takes the right cards' place while it is open */
@@ -482,6 +497,8 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
     : open && held0 && !heldKey ? heldTarget(held0, null) : null;
   const railOn = (!!open && view === "one" && !!items[oi] && (!held0 || heldKey === at)) || !!handOn;
   const edge = free.right + (railOn ? RAIL_W + 8 : 0);
+  taken.current = { side: edge, left: free.left };
+  const barRight = Math.max(8, edge, spot.right);
   /* the hand panel keeps to the left of the rating (no overlap) */
   React.useEffect(() => { const r = document.documentElement; if (railOn) r.style.setProperty("--rate-w", `${RAIL_W + 8}px`); else r.style.removeProperty("--rate-w"); return () => { r.style.removeProperty("--rate-w"); }; }, [railOn]);
   React.useEffect(() => { stage()?.rounds?.fit({ left: free.left, right: edge, top: free.top, bottom: free.bottom }); }, [free, edge, stage, open, view]);
@@ -566,6 +583,8 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
   const item = items[oi] ?? null;
   const drafts = useDrafts((x) => x.all), verdicts = useVerdicts((x) => x.all);
   const [tuneOpen, setTuneOpen] = React.useState(false);
+  const gunKit = held0?.kind === "gun" ? fl0?.kit : null;
+  const parts = useInHandParts(fl0, gunKit, !away && !marking, setTuneOpen);
   const loaded = stand?.cells.filter((c) => c.root || c.bad).length ?? 0, count = stand?.cells.length ?? 0;
   const partQ = now && item ? rateKey(now.s, optionsOf(now.s).find((x) => x.key === item.key) ?? {}) : "";
   const partRates = useRates((x) => (partQ && item ? ratesOf(x.all, partQ, item.key) : null)), crossed = usePartRates((x) => x.all);
@@ -691,9 +710,15 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
           style={{ zIndex: 6, top: free.top, bottom: free.bottom, right: free.right }} />
       ) : null}
 
+      {parts.open && gunKit && (
+        <InHandPartRateOverlay kit={gunKit} onClose={parts.close} left={free.left} top={free.top}
+          round={held0?.review ?? (open && heldKey && now ? {
+            question: rateKey(now.s, optionsOf(now.s).find(o => o.key === heldKey) ?? {}), option: heldKey,
+          } : null)} />
+      )}
       {(() => {
         const heldGun = stage()?.holding;
-        const gunTarget = heldGun?.kind === "gun" && heldGun.url
+        const gunTarget = gunKit ? gunKit.itemNow() : heldGun?.kind === "gun" && heldGun.url
           ? { url: heldGun.url, name: heldGun.take || "Gun" }
           : stand?.shown?.item.url ? { url: stand.shown.item.url, name: stand.shown.item.name } : null;
         return tuneOpen && gunTarget && !views
@@ -737,11 +762,11 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
 
       {stowed && !away ? (
         <button type="button" data-sandrounds-unhide="" title="Bring the Rounds bar back" {...stop} onClick={() => putAway(false)} className="tactile"
-          style={{ ...key, position: "absolute", top: barTop, right: Math.max(8, edge, dots), zIndex: 7, pointerEvents: "auto", height: 24, padding: "0 8px", borderRadius: 12, background: BG }}><LayoutGrid size={13} color={NEW} />Rounds</button>
+          style={{ ...key, position: "absolute", top: spot.top, right: barRight, zIndex: 7, pointerEvents: "auto", height: 24, padding: "0 8px", borderRadius: 12, background: BG }}><LayoutGrid size={13} color={NEW} />Rounds</button>
       ) : null}
       <div ref={bar} data-sandrounds-bar="" data-markup-pass="" data-away={away ? "1" : undefined} data-stowed={stowed ? "1" : undefined} hidden={away || stowed} {...stop}
-        style={{display:away || stowed ? "none" : undefined, position:"absolute", top:barTop, right:Math.max(8,edge,dots), zIndex:7, pointerEvents:"auto",
-          width:collapsed?"fit-content":360, maxWidth:Math.max(120,free.w-free.left-Math.max(8,edge,dots)-8),
+        style={{display:away || stowed ? "none" : undefined, position:"absolute", top:spot.top, right:barRight, zIndex:7, pointerEvents:"auto",
+          width:collapsed?"fit-content":360, maxWidth:Math.max(120,free.w-free.left-barRight-8),
           background:BG, border:`1px solid ${EDGE}`, borderRadius:14, boxShadow:"0 8px 24px var(--bg)", color:INK, font:FONT}}>
         <span className="flex min-w-0 items-center" style={{ gap: 2, paddingRight: 4 }}>
           <Button type="button" variant="ghost" size="sm" aria-expanded={!collapsed} onClick={()=>collapse(!collapsed)}
@@ -806,7 +831,8 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
             <button type="button" data-sandrounds-close="" aria-label="Put the round away" title="Put the round away" style={key} onClick={shut1}><X size={14} /></button>
           </> : null}
           {/* 🎛 SANDGUN3 (J, 16 Dec, note 170: "get rid of the opal thing"): no pet strip in the bar; Q still gives what is in your hand */}
-          {(stage()?.holding?.kind === "gun" && stage()?.holding?.url) || (!held0 && item && shoots && stand?.shown?.item.url) ? <button type="button" data-sandrounds-tune={tuneOpen ? "1" : "0"} aria-pressed={tuneOpen} title="Gun & ADS tuning: ADS size, distance, position, damage, bullets, reload, fire rate, kick" style={{ ...key, background: tuneOpen ? "rgba(70,230,255,.3)" : key.background }} onClick={() => setTuneOpen(!tuneOpen)}><SlidersHorizontal size={14} /></button> : null}
+          {gunKit || (stage()?.holding?.kind === "gun" && stage()?.holding?.url) || (!held0 && item && shoots && stand?.shown?.item.url) ? <button type="button" data-sandrounds-tune={tuneOpen ? "1" : "0"} aria-pressed={tuneOpen} title="Gun & ADS tuning: ADS size, distance, position, damage, bullets, reload, fire rate, kick" style={{ ...key, background: tuneOpen ? "rgba(70,230,255,.3)" : key.background }} onClick={() => setTuneOpen(!tuneOpen)}><SlidersHorizontal size={14} /></button> : null}
+          {gunKit && <Button size="xs" className="rounded-full" data-sandrounds-parts="" shortcut="u" aria-expanded={parts.open} onClick={() => gunKit.key("KeyU")}>Parts</Button>}
           {said ? <span role="status" data-sandrounds-said="" style={{ color: "#b8f5c8" }}>{said}</span> : null}
         </div>
       </div>

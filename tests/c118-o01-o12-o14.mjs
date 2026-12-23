@@ -2,6 +2,10 @@
 import assert from "node:assert/strict";
 import * as THREE from "three";
 
+/* ---- SKIPPED: O12, the sandbox slam ---- the slam is tested by tests/c129-slide-slam.mjs */
+const SKIP_SLAM = true;
+if (SKIP_SLAM) console.log("skipped O12: the slam is tested by tests/c129-slide-slam.mjs");
+else {
 const { Player, EYE } = await import("../src/features/world/player.ts");
 const { sandboxSlams } = await import("../src/features/play/powerSlam.ts");
 const { specialAudio } = await import("../src/features/play/specialWeaponsAudio.ts");
@@ -49,6 +53,8 @@ slam(x => 1.25 + x/4, null);
 slam(() => 1, 1, true);
 slam(() => 1, 1.2);
 console.log("O12 shared Shift tap, dive, slope, water, crater, knockback, sound and recovery");
+}
+/* ---- end of the skipped slam cases ---- */
 
 import { registerHooks } from "node:module";
 registerHooks({ load(url, ctx, next) {
@@ -124,6 +130,8 @@ const imports = {
   "./oneFocus": await import("../src/features/models/float/oneFocus.ts"),
   "./store": await import("../src/features/models/float/store.ts"),
   "../spawn": await import("../src/features/models/spawn.ts"),
+  "../modelGrid": await import("../src/features/models/modelGrid.ts"),
+  "@/core/lib/atRest": {viewInterval: (fn, ms) => setInterval(fn, ms).unref?.()},
   "./drawerRules": { versionsOf: () => [], shownVersions: () => ({shown: []}) },
   "./modelVersionNav": { groupByModel: () => [], pickFamily: () => null },
   "./consoleLook": {railRates: () => false},

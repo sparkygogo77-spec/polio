@@ -3,6 +3,7 @@ import * as React from "react";
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { lateSize } from "@/core/lib/lateSize";
 import { Key, MADE, Row, SANS, Slide } from "./ui";
 
 const big = (s: string) => s[0]!.toUpperCase() + s.slice(1);
@@ -23,12 +24,13 @@ export function Model() {
     const sun = new THREE.DirectionalLight(0xfff1d6, 2.2); sun.position.set(-14, 26, 22); scene.add(sun);
     const lamp = new THREE.PointLight(0xffb45a, 60, 14); lamp.position.set(-1.5, 4.9, 6.6); scene.add(lamp);
     const orbit = new OrbitControls(cam, r.domElement); orbit.enableZoom = false; // the wheel stays the page's; pinch and the keys still work
-    const draw = () => { raf = 0; r.render(scene, cam); };
+    const draw = () => { raf = 0; late.settle(); r.render(scene, cam); };
     const ask = () => { if (!raf && !dead) raf = requestAnimationFrame(draw); };
     const home = () => { cam.position.set(-9, 17, 41); orbit.target.set(0, 5, 0); orbit.update(); ask(); };
     orbit.addEventListener("change", ask);
     el.appendChild(r.domElement); r.domElement.style.display = "block";
-    const size = new ResizeObserver(() => { const w = el.clientWidth, h = el.clientHeight; if (!w || !h) return; r.setPixelRatio(Math.min(2, devicePixelRatio)); r.setSize(w, h); cam.aspect = w / h; cam.updateProjectionMatrix(); ask(); });
+    const late = lateSize(() => { const w = el.clientWidth, h = el.clientHeight; if (!w || !h) return; r.setPixelRatio(Math.min(2, devicePixelRatio)); r.setSize(w, h); cam.aspect = w / h; cam.updateProjectionMatrix(); }, ask);
+    const size = new ResizeObserver(late.mark);
     size.observe(el); home();
     let root: THREE.Object3D | null = null;
     new GLTFLoader().load("/samples/village.glb", (g) => {

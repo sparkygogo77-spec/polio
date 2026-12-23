@@ -145,12 +145,38 @@ export function RigBench({ stage, onClose }: { stage: () => ModelStage | null; o
   });
   /* 🖼 SANDFRAME (🧫 SIMTEST bug 13): the key timeline stands above the sandbox's bars and left of the right pane, never under them. */
   const [rise, setRise] = React.useState(0);
-  React.useEffect(() => {
-    const look = () => { const h = stage()?.host; if (!h) return; const v = barsRise(modelBox(h), h.getBoundingClientRect().bottom); setRise((o) => (Math.abs(o - v) > 2 ? v : o)); };
+  /* 🧹 C117: the first-run line stands under the tools, never on Rest and Test; the tools wrap to more rows in a narrow view. */
+  const tools = React.useRef<HTMLDivElement>(null), [under, setUnder] = React.useState(92);
+  const [guide, setGuide] = React.useState({ left: 230, width: 340, drop: 0 });
+  React.useLayoutEffect(() => {
+    const h = stage()?.host;
+    if (!h) return;
+    const root = modelBox(h);
+    // RateCorner is a sibling of the model. Its full-width wrapper is
+    // transparent, so only reserve the actual drawer's column.
+    const drawer = h.closest("[data-float-model]")?.nextElementSibling?.querySelector("[data-rate-drawer]");
+    const look = () => {
+      const host = h.getBoundingClientRect(), u = (tools.current?.offsetHeight ?? 76) + 16;
+      setUnder(u);
+      setRise(barsRise(root, host.bottom, "[data-model-play],[data-model-play-scrub]"));
+      const panel = drawer?.getBoundingClientRect();
+      const start = 230; // bone list plus its gutters
+      const end = panel?.width ? Math.min(host.right, panel.left) - host.left - 8 : host.width - 8;
+      const below = panel && end - start < 200;
+      const right = below ? host.width - 8 : end;
+      const width = Math.min(340, Math.max(0, right - start));
+      const left = Math.max(start, Math.min((host.width - width) / 2, right - width));
+      const drop = below ? Math.max(0, panel.bottom - host.top + 8 - u) : 0;
+      setGuide(g => g.left === left && g.width === width && g.drop === drop ? g : { left, width, drop });
+    };
     look();
+    const sizes = new ResizeObserver(look);
+    sizes.observe(h);
+    if (tools.current) sizes.observe(tools.current);
+    if (drawer) sizes.observe(drawer);
     const t = window.setInterval(look, 400);
-    return () => window.clearInterval(t);
-  }, [stage]);
+    return () => { sizes.disconnect(); window.clearInterval(t); };
+  }, [stage, view]);
   const endGuide = () => { setStep(-1); try { localStorage.setItem(GUIDE_KEY, "1"); } catch { /* this tab only */ } };
 
   const host = stage()?.host ?? null;
@@ -182,7 +208,7 @@ export function RigBench({ stage, onClose }: { stage: () => ModelStage | null; o
   return createPortal(
     <div data-rig="" data-rig-tool={view.tool} style={{ position: "absolute", inset: 0, zIndex: 6, pointerEvents: "none", fontFamily: "Inter, system-ui, sans-serif" }}>
       {/* The tools, top left; a one-line hint under them. */}
-      <div {...stop} style={{ ...card, position: "absolute", left: 8, top: 8, padding: 5, maxWidth: "calc(100% - 16px)" }}>
+      <div ref={tools} data-rig-tools="" {...stop} style={{ ...card, position: "absolute", left: 8, top: 8, padding: 5, maxWidth: "calc(100% - 16px)" }}>
         <div role="group" aria-label="Rig tools" className="flex flex-wrap items-center gap-1">
           {TOOLS.filter((t) => t.id !== "weights" || r.meshes.length > 0).map((t) => (
             <button key={t.id} type="button" data-rig-tool-key={t.id} aria-pressed={view.tool === t.id} title={t.hint} className="tactile inline-flex items-center gap-1" style={{ ...key, background: view.tool === t.id ? ON : key.background }} onClick={() => view.setTool(t.id)}>{t.icon}{t.label}</button>
@@ -226,7 +252,7 @@ export function RigBench({ stage, onClose }: { stage: () => ModelStage | null; o
 
       {/* The first run: one line at a time, moved on by doing. */}
       {step >= 0 ? (
-        <div data-rig-guide={step + 1} {...stop} style={{ ...card, position: "absolute", left: "50%", top: 8, transform: "translateX(-50%)", padding: "6px 8px", fontSize: 12, maxWidth: 340, border: "1px solid rgba(93,255,168,.6)" }} className="flex items-center gap-2">
+        <div data-rig-guide={step + 1} {...stop} style={{ ...card, position: "absolute", left: Math.max(236, guide.left), top: under + guide.drop, width: guide.width, padding: "6px 8px", fontSize: 12, maxWidth: 340, border: "1px solid rgba(93,255,168,.6)" }} className="flex items-center gap-2">
           <b style={{ color: "#5dffa8", whiteSpace: "nowrap" }}>{step + 1} of {STEPS.length}</b>
           <span>{STEPS[step]}</span>
           <button type="button" data-rig-guide-skip="" aria-label="Close the guide" title="Close the guide (it will not come back)" className="tactile inline-flex shrink-0 items-center" style={key} onClick={endGuide}><X style={{ width: 12, height: 12 }} /></button>
@@ -234,7 +260,7 @@ export function RigBench({ stage, onClose }: { stage: () => ModelStage | null; o
       ) : null}
 
       {/* The picked bone, right. */}
-      <div {...stop} data-rig-bone={sel >= 0 ? r.name(sel) : ""} style={{ ...card, position: "absolute", left: 8, top: 92, width: 214, padding: 6, fontSize: 11, maxHeight: `calc(100% - ${150 + rise}px)`, overflowY: "auto" }}>
+      <div {...stop} data-rig-bone={sel >= 0 ? r.name(sel) : ""} style={{ ...card, position: "absolute", left: 8, top: Math.max(92, under), width: 214, padding: 6, fontSize: 11, maxHeight: `calc(100% - ${Math.max(92, under) + 58 + rise}px)`, overflowY: "auto" }}>
         {sel >= 0 ? (
           <>
             <div className="flex items-center gap-1">
@@ -290,7 +316,7 @@ export function RigBench({ stage, onClose }: { stage: () => ModelStage | null; o
       </div>
 
       {/* The keys: a pose kept at a time. Two or more make a clip. */}
-      <div {...stop} data-rig-timeline="" data-keys={r.keys.length} style={{ ...card, position: "absolute", left: 8, right: "var(--pane-right, 8px)", bottom: rise + 8, padding: 5, fontSize: 11 }} className="flex items-center gap-1.5">
+      <div {...stop} data-rig-timeline="" data-keys={r.keys.length} style={{ ...card, position: "absolute", left: 8, right: "max(var(--pane-right, 8px), var(--rate-low, 0px))", bottom: rise + 8, padding: 5, fontSize: 11 }} className="flex items-center gap-1.5">
         <button type="button" data-rig-key="" title="Key: keep the pose as it is now at this time. Two keys or more make a clip." className="tactile inline-flex items-center gap-1" style={{ ...key, background: "rgba(255,214,120,.2)", border: "1px solid rgba(255,214,120,.55)" }} onClick={() => view.key()}><Diamond style={{ width: 11, height: 11 }} />Key</button>
         <button type="button" data-rig-play={view.playing ? "on" : "off"} disabled={r.keys.length < 2} title={r.keys.length < 2 ? "Play needs two keys" : view.playing ? "Stop" : "Play your clip, round and round"} aria-label={view.playing ? "Stop" : "Play"} className="tactile inline-flex items-center" style={{ ...key, opacity: r.keys.length < 2 ? 0.4 : 1, background: view.playing ? ON : key.background }} onClick={() => view.play()}>{view.playing ? <Pause style={{ width: 12, height: 12 }} /> : <Play style={{ width: 12, height: 12 }} />}</button>
         <div className="relative min-w-0 flex-1" style={{ height: 22 }}>

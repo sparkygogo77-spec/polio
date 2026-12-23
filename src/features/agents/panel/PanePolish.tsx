@@ -15,6 +15,7 @@
  * Shown only: nothing here is written into the site, an export or a request.
  */
 import * as React from "react";
+import { bareLabel } from "@/features/rounds/rateRules";
 import { createPortal } from "react-dom";
 import type { LaneChat } from "../lanes";
 import { SafePicture } from "../RoundSwap";
@@ -217,7 +218,7 @@ export function PicturePeek({ peek }: { peek: PeekPictures | null }) {
         {peek.pictures.map((p) => (
           <figure key={p.key} data-manager-peek-picture={p.key} className="m-0 flex flex-col gap-0.5">
             <SafePicture src={p.src} alt={p.label} style={{ display: "block", width: "100%", aspectRatio: "3 / 2", objectFit: "contain", borderRadius: 4, background: "#000" }} />
-            <figcaption className="truncate" style={{ fontSize: 10, color: "#d9d0ee" }}>{p.key.toUpperCase()} · {p.label}</figcaption>
+            <figcaption className="truncate" style={{ fontSize: 10, color: "#d9d0ee" }}>{p.key.toUpperCase()} · {bareLabel(p)}</figcaption>
           </figure>
         ))}
       </div>

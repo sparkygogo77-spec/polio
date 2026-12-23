@@ -46,13 +46,14 @@ import { paneWidth } from "./simRules";
 import { groupClips } from "@/features/models/clipGroups";
 import { SpeciesPicker, speciesWords, useSpecies } from "./SpeciesPicker";
 import { clipSources } from "@/features/creatures/clipshare";
-import { ModelGrid, useBoxResize } from "./ModelGridAdd";
+import { ModelGrid, useBoxResize, type Row } from "./ModelGridAdd";
+import { ROW_OF, shelfOfPath } from "./polish/shelf";
 import { usePanels } from "./pane/panels";
 import { GUNS, ITEMS } from "@/features/play/hotbar";
 import { itemKind } from "@/features/models/anvil/items";
 import { UPDATES } from "@/features/version/updates";
 import { versionOf } from "@/features/version/version";
-import { plainName, withoutTwins, type Kind } from "@/features/models/modelGrid";
+import { plainName, withoutTwins } from "@/features/models/modelGrid";
 import { useDraft, usePromptPictures } from "@/features/agents/park/promptPictures";
 import { iconOf, mentionLines, promptKey, useMentions } from "./sandui/mentions";
 
@@ -125,7 +126,8 @@ function untwinned(all: SwapCreature[]): SwapCreature[] {
 }
 /** The game's own lanterns and guns. */
 const GAME_ITEMS = [...ITEMS.filter((i) => i.kind === "lantern"), ...GUNS].filter((i) => i.url).map((i) => ({ id: `game:${i.id}`, name: i.label, url: i.url! }));
-const kindOf = (x: { name: string; path: string }): Kind => { const own = x.path.split("/")[1] ?? "", k = itemKind(x.name, x.path) ?? itemKind(own); return k === "gun" ? "Guns" : k ? "Items" : "Mobs"; };
+/* SHELF: the folder says what it holds (the model chats keep guns, rings, cities and try-outs under creatures/ too); any other file goes by its name. */
+const kindOf = (x: { name: string; path: string }): Row => { const shelf = shelfOfPath(x.path); if (shelf && shelf !== "mob") return ROW_OF[shelf]; const own = x.path.split("/")[1] ?? "", k = itemKind(x.name, x.path) ?? itemKind(own); return k === "gun" ? "Guns" : k ? "Items" : "Mobs"; };
 
 function useSwapList(swap?: Swap, anyUrl?: string) {
   const list = useModelList((s) => s.list);
@@ -569,7 +571,7 @@ function PaneBody({ name, animals, swap, stage, onStep, sandbox }: PaneProps) {
         onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()}>
         {/* 🦖 MODELGRID job 2: drag its left or bottom edge; kept the moment the hand lets go. */}
         {sized.handles}
-        <div data-pane-scroll="" className="flex min-h-0 flex-1 flex-col gap-1.5" style={{ overflowY: "auto", overflowX: "hidden", padding: 8 }}>
+        <div data-pane-scroll="" className="flex min-h-0 flex-1 flex-col gap-1.5" style={{ overflowY: "auto", overflowX: "hidden", overscrollBehavior: "contain", padding: 8 }}>
         {sandbox && !icons ? <SandboxStrip onMainVersion={mainVersion} sb={sandbox} s={s} adding={adding} onAdd={() => { setAdding(!adding); setSwapping(null); setPicking(false); }}
           swapOpen={picking ? "main" : swapping} onTakes={(c) => setTakesOf(takesOf?.id === c.id ? null : c)} onSwap={(id) => { setAdding(false); if (id === "main") { if (s && swap) setPicking(!picking); } else setSwapping(swapping ? null : id); }} /> : null}
         {sandbox && !icons ? <ClipSummary sb={sandbox} stage={stage} /> : null}

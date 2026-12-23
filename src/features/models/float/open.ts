@@ -9,7 +9,7 @@
 
 import { leaveHome, useHome } from "@/features/home/store";
 
-export type OpenModel = { name: string; url: string; project?: { id: string; name: string; colour: string }; ext?: "blend" | "glb" };
+export type OpenModel = { name: string; url: string; project?: { id: string; name: string; colour: string }; ext?: "blend" | "glb"; /** It comes up behind Home, which stays (`boardShows.ts`, sandboxBehind). */ behind?: boolean };
 
 type FloatHook = { view?: (src: OpenModel) => string | null; add?: (list: OpenModel[]) => string[] };
 const hook = () => (typeof window === "undefined" ? null : ((window as unknown as { __floatModels?: FloatHook }).__floatModels ?? null));

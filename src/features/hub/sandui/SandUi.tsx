@@ -17,6 +17,8 @@
  * 4. New models from the chats come in by themselves, each built from its feet up (`beam.ts`; the stage beams every
  *    model that joins).
  */
+import { bindSandboxMenu } from "./sandboxMenu";
+import { viewInterval } from "@/core/lib/atRest";
 import { equipInSandbox } from "../../play/inventory";
 import type { HeldItem } from "../../play/hotbar";
 import * as React from "react";
@@ -31,6 +33,7 @@ import { openPartMenu } from "@/features/models/anvil/ForgeUi";
 import { openAnvil } from "@/features/models/anvil/store";
 import { sizeWords } from "@/features/models/select/things";
 import { useSandbox } from "@/features/creatures/sandbox";
+import { drawnBoxes, FOOT_BARS, keepRateLow, liftOver, modelBox } from "@/features/models/float/clear";
 import { readModelList, modelUrl, useModelList } from "@/features/agents/coordpanel/files/data";
 import { takesOf } from "@/features/playtest/takes";
 import { postPress } from "@/features/markup/MarkupLayer";
@@ -48,9 +51,6 @@ import { buttonNote, fitWindow, opening, pinKey, layoutKey, placeNew, type Layou
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.2)", BG = "rgba(10,8,26,0.95)";
 const FONT = "500 12px Inter, system-ui, sans-serif";
-/** what in the sandbox's box is a control (its own right-click, if any, is the Builder's): never the world */
-const CONTROL = "button, a, input, textarea, select, label, [role], aside, [data-model-bar], [data-model-board-markup], [data-behaviour-pane], [data-minimap], [data-markup-press], [data-sandui]";
-
 type Menu = { x: number; y: number; cx: number; cy: number; found: Found | null; at: number };
 
 export function SandUi({ stage, wrap, model, mainUrl, right }: { stage: () => ModelStage | null; wrap: React.RefObject<HTMLDivElement | null>; model: string; mainUrl: string; /** the px the right-hand panels take */ right: number }) {
@@ -76,6 +76,9 @@ export function SandUi({ stage, wrap, model, mainUrl, right }: { stage: () => Mo
     ro.observe(el);
     return () => ro.disconnect();
   }, [wrap]);
+
+  /* the tools docked at the bottom end where the rating column starts (`clear.ts`) */
+  React.useEffect(() => (wrap.current ? keepRateLow(wrap.current) : undefined), [wrap]);
 
   const [opacity, setOpacity] = React.useState(readOpacity);
   const bindMember = React.useCallback((id?: string) => {
@@ -137,24 +140,6 @@ export function SandUi({ stage, wrap, model, mainUrl, right }: { stage: () => Mo
   React.useEffect(() => {
     const el = wrap.current;
     if (!el) return;
-    let down: PointerEvent | null = null, moved = false, pending: MouseEvent | null = null;
-    const onWorld = (e: MouseEvent) => {
-      const st = stage();
-      if (!st) return false;
-      const t = e.target as Element | null, canvas = st.renderer.domElement;
-      if (t === canvas) return true;
-      if (!t || !el.contains(t) || t.closest(CONTROL)) return false;
-      const r = canvas.getBoundingClientRect();
-      return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
-    };
-    const pdown = (e: PointerEvent) => {
-      down = e.button === 2 && onWorld(e) ? e : null;
-      moved = false;
-      pending = null;
-    };
-    const track = (e: PointerEvent) => {
-      if (down?.pointerId === e.pointerId && Math.hypot(e.clientX - down.clientX, e.clientY - down.clientY) > 4) moved = true;
-    };
     const showMenu = (e: MouseEvent) => {
       const st = stage();
       const r = el.getBoundingClientRect();
@@ -162,37 +147,13 @@ export function SandUi({ stage, wrap, model, mainUrl, right }: { stage: () => Mo
       if (st && onTheAnvil(st, e.clientX, e.clientY)) { openAnvil({ x: e.clientX - r.left + 4, y: e.clientY - r.top + 4 }); return; }
       /* 🔨 ANVILFORGE: on the lifted gun or a part of it: that part's settings (Shift: this menu) */
       if (st && openPartMenu(st, e, r.left, r.top)) return;
+      // The first click must reach the wheel, even if Play had the pointer.
+      if (st?.flyer?.on && document.pointerLockElement === st.renderer.domElement) st.flyer.freeMouse();
       const found = st ? findAt(st, model, e.clientX, e.clientY) : null;
       setPicking(false);
       setMenu({ x: e.clientX - r.left, y: e.clientY - r.top, cx: e.clientX, cy: e.clientY, found, at: 0 });
     };
-    const ctx = (e: MouseEvent) => {
-      if (!onWorld(e)) return;
-      e.preventDefault();
-      e.stopPropagation();
-      // contextmenu can arrive on press or release. Wait for the entire drag.
-      if (down) pending = e;
-      else if (!moved || e.button !== 2) showMenu(e);
-    };
-    const finish = (e: PointerEvent) => {
-      if (down?.pointerId !== e.pointerId) return;
-      track(e);
-      if (e.type === "pointercancel") moved = true;
-      if (pending && !moved) showMenu(pending);
-      pending = down = null;
-    };
-    window.addEventListener("pointermove", track, true);
-    window.addEventListener("pointerup", finish, true);
-    window.addEventListener("pointercancel", finish, true);
-    el.addEventListener("pointerdown", pdown, true);
-    el.addEventListener("contextmenu", ctx, true);
-    return () => {
-      window.removeEventListener("pointermove", track, true);
-      window.removeEventListener("pointerup", finish, true);
-      window.removeEventListener("pointercancel", finish, true);
-      el.removeEventListener("pointerdown", pdown, true);
-      el.removeEventListener("contextmenu", ctx, true);
-    };
+    return bindSandboxMenu(el, stage, showMenu);
   }, [wrap, stage, model]);
 
   /* Escape shuts the menu, the picker, then the selection */
@@ -593,8 +554,29 @@ function Launcher({ box, placeAt, clearPlaceAt, say }: { box: { w: number; h: nu
   const hidden = useSandUi(s => s.hidden);
   const buttons = useSandUi(s => s.buttons);
   const layouts = useSandUi(s => s.layouts);
+  /* 🧹 C117: it stood on World, Light and Interfaces, and on Rig's keys: it keeps above whatever is along the bottom, in its own column. */
+  const me = React.useRef<HTMLElement | null>(null), [lift, setLift] = React.useState(8);
+  React.useLayoutEffect(() => {
+    const el = me.current, host = el?.offsetParent;
+    if (!el || !host) return;
+    const root = modelBox(el);
+    const fit = () => {
+      const r = el.getBoundingClientRect(), floor = host.getBoundingClientRect().bottom;
+      if (!r.width) return;
+      // A wrapped or overflowing animation row can extend past its bar.
+      const bars = drawnBoxes(root, FOOT_BARS + ",[data-model-play],[data-model-play-scrub],[data-sandrounds-seek],[data-rig-time]");
+      setLift(liftOver(bars, r, r.height, floor));
+    };
+    fit();
+    const sizes = new ResizeObserver(fit);
+    sizes.observe(el);
+    sizes.observe(host);
+    root.querySelectorAll(FOOT_BARS).forEach(b => sizes.observe(b));
+    const t = viewInterval(fit, 400);
+    return () => { sizes.disconnect(); window.clearInterval(t); };
+  }, [open]);
   if (!open) return (
-    <Button data-sandui-edit-folder="" aria-expanded={false} size="xs" className="max-w-24 rounded-full" style={{ position: "absolute", bottom: 8, left: 48, pointerEvents: "auto", zIndex: 30 }}
+    <Button ref={el => { me.current = el; }} data-sandui-edit-folder="" aria-expanded={false} size="xs" className="max-w-24 rounded-full" style={{ position: "absolute", bottom: lift, left: 48, pointerEvents: "auto", zIndex: 30 }}
       onPointerDown={e => e.stopPropagation()} onClick={() => ui().setLauncher(true)}>Test Folder</Button>
   );
   const duplicateDoom = to === "doom" && buttons.some(b => b.to === to);
@@ -612,8 +594,8 @@ function Launcher({ box, placeAt, clearPlaceAt, say }: { box: { w: number; h: nu
     if (!r) ui().told(b.id); else say(`📌 Placed and kept here; the coordinator was not told yet: ${r}`);
   };
   return (
-    <div data-sandui-edit-folder="" data-sandui-launcher="" onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}
-      style={{ position: "absolute", left: 48, bottom: 8, width: 290, maxWidth: "calc(100% - 56px)", maxHeight: box.h - 16, overflowY: "auto", zIndex: 30, pointerEvents: "auto", background: BG, border: `1px solid ${EDGE}`, borderRadius: 10, padding: 8, color: INK, font: FONT, boxShadow: "0 10px 30px rgba(0,0,0,.5)" }}>
+    <div ref={el => { me.current = el; }} data-sandui-edit-folder="" data-sandui-launcher="" onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}
+      style={{ position: "absolute", left: 48, bottom: lift, width: 290, maxWidth: "calc(100% - 56px)", maxHeight: box.h - lift - 8, overflowY: "auto", zIndex: 30, pointerEvents: "auto", background: BG, border: `1px solid ${EDGE}`, borderRadius: 10, padding: 8, color: INK, font: FONT, boxShadow: "0 10px 30px rgba(0,0,0,.5)" }}>
       <div className="flex items-center gap-2" style={{ marginBottom: 6 }}>
         <Button size="sm" aria-expanded onClick={() => ui().setLauncher(false)}>📂 Test Folder</Button>
         <button type="button" aria-label="Shut" data-sandui-launcher-close="" onClick={() => ui().setLauncher(false)} className="tactile ml-auto grid place-items-center rounded-md" style={{ width: 24, height: 24, color: DIM, background: "transparent", border: `1px solid ${EDGE}` }}><X className="size-3.5" /></button>
@@ -730,15 +712,15 @@ function PlacedButtons({ box, say }: { box: { w: number; h: number }; say: (t: s
   if (!box.w) return null;
   const { occupied, visible } = buttonSlots(buttons, box);
   const items = visible.map(({ b, pos }) => {
-    return <PlacedButton key={b.id} b={b} pos={pos} occupied={occupied} box={box} say={say} setDrag={setDrag}
+    return <PlacedButton key={b.id} b={b} pos={pos} occupied={occupied} box={box} say={say} setDrag={setDrag} dragging={drag?.b.id === b.id}
       menu={menuFor === b.id} setMenu={on => setMenuFor(on ? b.id : null)} />;
   });
   const snap = drag && snapMagneticEdge(drag, box, drag.neighbors);
   return (
     <div data-sandui-dock="">
       {items}
-      {snap?.docked && <div data-sandui-snap={snap.edge} className="absolute size-10 rounded-full" style={{ left: snap.left, top: snap.top, border: "2px dashed var(--accent)" }} />}
-      {drag && <div className="absolute grid size-10 place-items-center rounded-full" style={{ pointerEvents: "none", zIndex: 999,
+      {snap?.docked && <div data-sandui-snap={snap.edge} className="absolute rounded-full" style={{ left: snap.left, top: snap.top, width: BUTTON_SIZE, height: BUTTON_SIZE, boxSizing: "border-box", pointerEvents: "none", border: "2px dashed var(--accent)" }} />}
+      {drag && <div data-sandui-drag={drag.b.id} className="absolute grid place-items-center rounded-full" style={{ pointerEvents: "none", zIndex: 999, width: BUTTON_SIZE, height: BUTTON_SIZE,
         top: drag.top, left: drag.left, background: drag.b.colour, opacity: 0.75 }}>{drag.b.icon}</div>}
     </div>
   );
@@ -747,7 +729,7 @@ function PlacedButtons({ box, say }: { box: { w: number; h: number }; say: (t: s
 type Slot = { left: number; top: number };
 type ButtonDrag = { neighbors: Slot[]; b: Placed; left: number; top: number };
 
-function PlacedButton({ b, pos, occupied, box, say, menu, setMenu, setDrag }: { pos: Slot; occupied: Slot[]; b: Placed; box: { w: number; h: number }; say: (t: string) => void; menu: boolean; setMenu: (on: boolean) => void; setDrag: (drag: ButtonDrag | null) => void }) {
+function PlacedButton({ b, pos, occupied, box, say, menu, setMenu, setDrag, dragging }: { /** its copy is under the pointer: only that one shows */ dragging: boolean; pos: Slot; occupied: Slot[]; b: Placed; box: { w: number; h: number }; say: (t: string) => void; menu: boolean; setMenu: (on: boolean) => void; setDrag: (drag: ButtonDrag | null) => void }) {
   const ui = useSandUi.getState;
   const f = ifaceOf(b.to);
   const S = BUTTON_SIZE;
@@ -791,10 +773,10 @@ function PlacedButton({ b, pos, occupied, box, say, menu, setMenu, setDrag }: { 
     <>
       <Button size="icon" type="button" data-sandui-placed={b.id} data-edge={b.edge} onClick={e => { if (!e.detail && f) openIface(f, box); }} data-placed-to={b.to} data-told={b.told ? "" : undefined} title={`${b.label}: opens ${f?.name ?? b.to} · drag to move · right-click for more${b.told ? "" : " · the coordinator is not told yet"}`} aria-label={b.label}
         onPointerDown={down} onPointerUp={(e) => e.stopPropagation()} onContextMenu={(e) => { setAnchor(menuAnchor(e)); setMenu(!menu); }}
-        className="tactile grid place-items-center rounded-full" style={{ position: "absolute", left, top, width: S, height: S, zIndex: b.docked ? 9 : 6, pointerEvents: "auto", fontSize: 18, background: b.colour, border: "2px solid rgba(255,255,255,.85)", boxShadow: `0 0 12px ${b.colour}aa, 0 3px 8px rgba(0,0,0,.45)`, cursor: "pointer", touchAction: "none" }}>
+        className="tactile grid place-items-center rounded-full" style={{ position: "absolute", left, top, width: S, height: S, zIndex: b.docked ? 9 : 6, pointerEvents: "auto", fontSize: 18, background: b.colour, border: "2px solid rgba(255,255,255,.85)", boxShadow: `0 0 12px ${b.colour}aa, 0 3px 8px rgba(0,0,0,.45)`, cursor: "pointer", touchAction: "none", ...(dragging ? { opacity: 0 } : {}) }}>
         <span aria-hidden>{b.icon}</span>
       </Button>
-      {!b.docked && <span aria-hidden style={{ position: "absolute", left: left - 30, top: top + S + 2, width: S + 60, textAlign: "center", zIndex: 6, pointerEvents: "none", font: "700 10.5px Inter, system-ui, sans-serif", color: "#fff", textShadow: "0 1px 3px #000" }}>{b.label}</span>}
+      {!b.docked && !dragging && <span aria-hidden style={{ position: "absolute", left: left - 30, top: top + S + 2, width: S + 60, textAlign: "center", zIndex: 6, pointerEvents: "none", font: "700 10.5px Inter, system-ui, sans-serif", color: "#fff", textShadow: "0 1px 3px #000" }}>{b.label}</span>}
       {menu ? (
         <Actions id={b.id} anchor={anchor} close={() => setMenu(false)} rating={b.rating} rate={rating => ui().editButton(b.id, { rating })}>
           <Button size="sm" onClick={() => { setMenu(false); ui().editButton(b.id, { inFolder: true }); }}>Put in Test Folder</Button>
