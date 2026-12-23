@@ -209,6 +209,9 @@ export function estimateTokenCost(item: TokenCostInput): TokenCostResult {
       ? "fable"
       : /\b(o5\.\d|opus)\b/i.test(hay)
         ? "opus"
+        /* A `local_…` id is a Claude desktop session: with no model logged it is Opus, never "Agent". */
+        : !rawModel.trim() && [item.id, item.fromId].some((x) => /^local_/i.test(x ?? ""))
+          ? "opus"
         : modelKeyOf({ fromId: rawId, model: rawModel || undefined });
   const effort = inferEffort(item, modelKey);
   const rate = MODEL_RATES[modelKey] ?? MODEL_RATES.other;

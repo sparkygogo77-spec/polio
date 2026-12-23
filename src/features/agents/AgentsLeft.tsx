@@ -328,6 +328,10 @@ const SLIM_CSS = `
 [data-agents-left][data-agents-stale="1"] [data-manager-orbs],
 [data-agents-left][data-agents-stale="1"] [data-manager-column-body]{opacity:.45;filter:saturate(.4);transition:opacity .2s,filter .2s}
 ${CALM_CSS}
+/* A phone-width window has no room for the board beside the panel: the panel takes all of it. */
+@media (max-width:480px){[data-agents-left]{width:100%!important}[data-agents-left]>[data-side-edge]{display:none}}
+/* A Stop key keeps its size in a tight row; the words beside it give way. */
+[data-agents-left] :is([data-pane-stop],[data-queue-stop],[data-running-stop],[data-running-stop-all],[data-pc-act="stop"],[data-pc-stop-idle]){flex-shrink:0}
 `;
 
 

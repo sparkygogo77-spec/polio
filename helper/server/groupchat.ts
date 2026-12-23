@@ -32,6 +32,12 @@ export type GroupMessage = {
   text: string;
   refs: CoordRef[];
   reactions: CoordReaction[];
+  /** The coordinator's whole report, in markdown: the C-Panel opens it under the one-line message. */
+  fullReport?: string;
+  model?: string;
+  effort?: string;
+  task?: string;
+  tokens?: number;
 };
 export type GroupChatState = {
   version: number;
@@ -40,6 +46,11 @@ export type GroupChatState = {
   coordinators: CoordProfile[];
   messages: GroupMessage[];
 };
+
+/** The longest full report a message can carry. */
+export const REPORT_MAX = 24_000;
+const plainText = (v: unknown) => (typeof v === "string" ? v.replace(/\r\n?/g, "\n").replace(/\0/g, "").trim() : "");
+const shortText = (v: unknown, max: number) => plainText(v).replace(/\s+/g, " ").slice(0, max);
 
 const VALID_LAYOUTS = new Set(["pills", "kanban", "orbital", "ticker"]);
 
@@ -133,9 +144,13 @@ export function postGroupChat(
     return { ok: true, state: cur };
   }
 
-  const text = typeof b.text === "string" ? b.text.replace(/\r\n?/g, "\n").replace(/\0/g, "").trim() : "";
+  const text = plainText(b.text);
   if (!text) return { ok: false, status: 400, error: "message text is required" };
   if (text.length > 1600) return { ok: false, status: 400, error: "message is at most 1600 characters" };
+  const fullReport = plainText(b.fullReport);
+  if (fullReport.length > REPORT_MAX) return { ok: false, status: 400, error: `fullReport is at most ${REPORT_MAX} characters` };
+  const model = shortText(b.model, 60), effort = shortText(b.effort, 20), task = shortText(b.task, 80);
+  const tokens = typeof b.tokens === "number" && Number.isFinite(b.tokens) && b.tokens >= 0 ? Math.round(b.tokens) : null;
 
   const fromId = typeof b.fromId === "string" && b.fromId.trim() ? b.fromId.trim().toLowerCase().slice(0, 24) : "j";
   const to = typeof b.to === "string" && b.to.trim() ? b.to.trim().toLowerCase().slice(0, 24) : "all";
@@ -163,6 +178,11 @@ export function postGroupChat(
     text,
     refs,
     reactions: [],
+    ...(fullReport ? { fullReport } : {}),
+    ...(model ? { model } : {}),
+    ...(effort ? { effort } : {}),
+    ...(task ? { task } : {}),
+    ...(tokens !== null ? { tokens } : {}),
   };
   // Keep binary data out of the chat history. Coordinators can open the relative paths directly.
   if (pictures.length) {
