@@ -161,14 +161,15 @@ export class Player {
     this.body.flying = this.body.wasFly = m === "fly";
   }
 
-  /** A key went down at `now` (ms). Space twice within 300 ms toggles flight; near a wall in mid-air it wall-jumps instead. */
+  /** A key went down at `now` (ms). Space twice within 300 ms toggles flight (unless Survival No-Fly is on); near a wall in mid-air it wall-jumps instead. */
   press(code: string, now: number, repeat = false): void {
     if (code === "Space" && !repeat && !this.keys.has(code)) {
+      const noFly = useWallJump.getState().survivalNoFly;
       if (this.mode === "walk" && !this.onGround && this.body.wallReady) {
         this.lastSpace = -Infinity;
         this.jumpQueued = true;
         this.wallJumpQueued = true;
-      } else if (now - this.lastSpace < DOUBLE_SPACE_MS) {
+      } else if (!noFly && now - this.lastSpace < DOUBLE_SPACE_MS) {
         this.setMode(this.mode === "fly" ? "walk" : "fly");
       } else {
         this.lastSpace = now;
