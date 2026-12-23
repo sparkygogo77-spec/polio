@@ -15,6 +15,7 @@
 import { closeSync, fstatSync, openSync, readdirSync, readFileSync, readSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join, sep } from "node:path";
+import { pathToFileURL } from "node:url";
 import { toolWords } from "../feeds/tokens.ts";
 import { watchDirsFor } from "./watch.ts";
 
@@ -61,7 +62,9 @@ export function chatDirsFor(lanesFile: string): ChatDirs {
 
 const HID = "•••";
 const KEYS = [
-  /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g,
+  /* With its END line, all of it; without one, the BEGIN line and the key-like lines under it, so a message that only names one keeps its words. */
+  /-----BEGIN [A-Z ]{0,40}PRIVATE KEY(?: BLOCK)?-----(?:[\s\S]{0,8000}?-----END [A-Z ]{0,40}PRIVATE KEY(?: BLOCK)?-----|(?:(?:\r?\n|\\n)[ \t>]*(?:[A-Za-z0-9+/=]{16,}|[A-Za-z-]{1,40}: [^\n]*)?)*)/g,
+  /\btskey-[\w-]{10,}/g,
   /\b(?:sk|pk|rk)[-_][A-Za-z0-9_-]{16,}/g,
   /\b(?:gh[pousr]_|github_pat_|glpat-|npm_|hf_|whsec_|vcp_|vck_|vercel_blob_rw_|xox[abeoprs]-|ya29\.|sbp_|dop_v1_)[A-Za-z0-9_.-]{10,}/g,
   /\bAIza[\w-]{30,}/g, /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g,
@@ -78,6 +81,8 @@ const NAMED = new RegExp(`(${SECRET}${MARKS}\\s{0,20}(?:=|:)(?:\\*{1,2}|_{1,2})?
 /** A table row: `| Password | x |`. Passwords and secrets only: "Token" heads many a table of counts. */
 const CELL = new RegExp(`(\\|[^|\\n]{0,60}(?:pass(?:word|wd|phrase|code)|pwd|secret|api[-_ ]?key)[^|\\n]{0,30}\\|\\s{0,20})([^|\\n]{3,300}?)(?=\\s{0,20}\\|)`, "gi");
 const FLAG = new RegExp(`(--[\\w-]{0,40}?(?:${SECRET}|key)(?:\\s{1,20}|=))("[^"\\n]+"|'[^'\\n]+'|[^\\s"'-][^\\s"']*)`, "gi");
+/** `STRIPE_KEY=x`, `DB_PASS=x`, `GITHUB_TOKEN_VALUE=x`: a setting in capitals. */
+const SETTING = /(_(?:KEY|PASS|PASSWD|PW|SIG|SIGNATURE|TOKEN|SECRET)(?:_[A-Z0-9]{1,20}){0,3}\s{0,5}=\s{0,5})(\S{3,})/g;
 export function maskKeys(s: string): string {
   let t = s;
   for (const k of KEYS) t = t.replace(k, HID);
@@ -85,6 +90,9 @@ export function maskKeys(s: string): string {
     .replace(/(\b[a-z][a-z0-9+.-]{0,20}:\/\/[^\s:/@]{0,200}:)[^\s/@]{1,500}(?=@)/gi, `$1${HID}`)
     .replace(/(\b(?:Bearer|Basic)\s+)[A-Za-z0-9._~+/=-]{12,}/g, `$1${HID}`)
     .replace(NAMED, (all, name: string, v: string) => (/^["'`]?[\d.,]+["'`]?$/.test(v) && !/pass|pwd|secret/i.test(name) ? all : `${name}${HID}`))
+    .replace(SETTING, (all, name: string, v: string) => (v.startsWith(HID) || (/^\d+$/.test(v) && !name.startsWith("_PASS")) ? all : `${name}${HID}`))
+    .replace(/(\b(?:Set-)?Cookie:\s{0,5}[^\s=;]{1,100}=)[^\n]+/g, `$1${HID}`)
+    .replace(/([?&](?:sig|signature|token|key)=)[^&\s"'<>)]{6,}/gi, `$1${HID}`)
     .replace(CELL, (all, name: string, v: string) => (/^[-: ]+$/.test(v) ? all : `${name}${HID}`))
     .replace(FLAG, `$1${HID}`);
 }
@@ -202,7 +210,8 @@ const headOf = (b: Buffer) => b.toString("latin1", 0, Math.min(b.length, 200));
 
 type Ending = "over" | "open" | "failed" | "stopped" | "";
 interface Head { startedAt: number; cwd: string; entry: string; prompt: string; custom: string }
-interface Tail { custom: string; model: string; effort: string; ending: Ending }
+/** `at`: when something last happened in the chat. The app touches old files for its own notes, so the file's time says too much. */
+interface Tail { custom: string; model: string; effort: string; ending: Ending; at: number }
 interface Facts extends Head, Tail { key: string; size: number; at: number }
 const facts = new Map<string, Facts>(), endings = new Map<string, { key: string; ending: Ending }>();
 function kept<V>(map: Map<string, V>, key: string, v: V, max: number): V {
@@ -230,22 +239,32 @@ function readHead(fd: number, size: number): Head {
   return h;
 }
 function readTail(fd: number, size: number): Tail {
-  let t: Tail = { custom: "", model: "", effort: "", ending: "" };
+  let t: Tail = { custom: "", model: "", effort: "", ending: "", at: 0 };
   for (const want of TAILS) {
     const from = Math.max(0, size - want), lines = part(fd, from, size - from).toString("utf8").split("\n");
     if (from) lines.shift();
-    t = { custom: "", model: "", effort: "", ending: "" };
+    t = { custom: "", model: "", effort: "", ending: "", at: 0 };
+    let printed = false;
     for (let k = lines.length - 1; k >= 0 && !(t.custom && t.model && t.ending); k--) {
       const l = lines[k]!;
       if (!t.custom && l.startsWith('{"type":"custom-title"')) { t.custom = str(parse(l)?.customTitle); continue; }
-      if (!claudeLine(l) || (t.model && t.ending)) continue;
+      if (!claudeLine(l)) { if (!t.at && !l.startsWith('{"type":"system"')) t.at = time(l.slice(0, 400).match(/"timestamp":"([^"]{10,40})"/)?.[1]); continue; }
+      if (t.model && t.ending) continue;
       const row = parse(l), m = obj(row?.message);
+      if (row && row.type !== "system") t.at ||= time(row.timestamp);
       if (!row || row.isSidechain === true) continue;
       if (row.type === "assistant") {
         const model = str(m?.model);
         if (!t.model && model && model !== "<synthetic>") { t.model = model; t.effort = str(row.effort); }
         t.ending ||= row.isApiErrorMessage === true ? "failed" : m?.stop_reason === "end_turn" || m?.stop_reason === "stop_sequence" ? "over" : "open";
-      } else if (row.type === "user" && row.isMeta !== true) t.ending ||= blocks(row).some((b) => /^\[Request interrupted by user/.test(str(b.text))) ? "stopped" : "open";
+      } else if (row.type === "user" && row.isMeta !== true && !t.ending) {
+        const bs = blocks(row), said = str(bs.find((b) => b.type === "text")?.text).trim();
+        if (bs.some((b) => /^\[Request interrupted by user/.test(str(b.text)))) { t.ending = "stopped"; continue; }
+        /* The app's own notes are no new step: a summary, a background job's word, a local command's print and the command that printed it. */
+        if (!bs.some((b) => b.type === "tool_result") && !promptOf(row)) { printed ||= said.startsWith("<local-command-"); continue; }
+        if (printed && /^<command-(?:name|message)>/.test(said)) { printed = false; continue; }
+        t.ending = "open";
+      }
     }
     if ((t.model && t.ending) || !from) break;
   }
@@ -262,7 +281,7 @@ function factsOf(file: string): Facts | null {
     /* A transcript only grows, so a head that was whole once stays right. */
     const head = had && st.size >= had.size && had.prompt && had.entry ? { startedAt: had.startedAt, cwd: had.cwd, entry: had.entry, prompt: had.prompt, custom: had.custom } : readHead(fd, st.size);
     const tail = readTail(fd, st.size);
-    return kept(facts, file, { ...head, ...tail, custom: tail.custom || head.custom, key, size: st.size, at: Math.round(st.mtimeMs), startedAt: head.startedAt || Math.round(st.birthtimeMs) }, 4000);
+    return kept(facts, file, { ...head, ...tail, custom: tail.custom || head.custom, key, size: st.size, at: Math.round(tail.at ? Math.min(tail.at, st.mtimeMs) : st.mtimeMs), startedAt: head.startedAt || Math.round(st.birthtimeMs) }, 4000);
   } catch { return had ?? null; } finally { if (fd !== null) closeSync(fd); }
 }
 
@@ -287,8 +306,13 @@ function desktopChats(roots: string[], since: number): Map<string, Desk> {
     }
     if (d?.cli && (by.get(d.cli)?.at ?? -1) < d.at) by.set(d.cli, d);
   }
+  deskHad = { roots: roots.join("|"), madeAt: Date.now(), since, by };
   return by;
 }
+/** For one chat's page, asked every few seconds: the last walk of those hundreds of files serves for ten, when it reached back far enough. */
+let deskHad: { roots: string; madeAt: number; since: number; by: Map<string, Desk> } | null = null;
+const deskNear = (roots: string[], since: number): Map<string, Desk> =>
+  deskHad && deskHad.roots === roots.join("|") && Date.now() - deskHad.madeAt < 10_000 && deskHad.since <= since ? deskHad.by : desktopChats(roots, since);
 
 interface Neon { at: number; ended: number; code: string; role: string; state: string; session: string; start: string }
 let neonHad: { key: string; items: Neon[] } = { key: "", items: [] };
@@ -327,19 +351,26 @@ function claudeChat(session: string, f: Facts, desk: Desk | undefined, neon: Neo
   return {
     id: `claude:${session}`, app: "claude", title: named(app || fromNeon) || firstWords(f.prompt) || "Untitled chat", titleFrom: app ? "app" : fromNeon ? "neon" : "words",
     desktopId: desk?.id || null, startedBy: hidden ? "neon" : desk || f.entry === "claude-desktop" ? "app" : f.entry === "cli" ? "terminal" : "unknown",
-    code: n?.code || null, role: n?.role || null, model: f.model || null, effort: f.effort || desk?.effort || null, state, startedAt: f.startedAt, at: f.at, folder: last(f.cwd), readable: true, sessionId: session,
+    code: named(n?.code ?? "") || null, role: named(n?.role ?? "") || null, model: f.model || null, effort: f.effort || desk?.effort || null, state, startedAt: f.startedAt, at: f.at, folder: last(f.cwd), readable: true, sessionId: session,
   };
 }
 
 /* ------------------------------------------------------------ Codex and Antigravity: their own databases, read only */
 
+/** A write-ahead database (byte 18 of its header) with no -wal beside it: its app is shut and nothing holds it. Any other kind keeps its locks in the file itself. */
+function atRest(file: string): boolean {
+  if (stat(`${file}-wal`)) return false;
+  const fd = openSync(file, "r");
+  try { const b = Buffer.alloc(20); return readSync(fd, b, 0, 20, 0) === 20 && b[18] === 2; } finally { closeSync(fd); }
+}
 /** Rows, or none: a missing, locked or changed file only leaves its chats out. */
 function rows(file: string, sql: string, ...args: (string | number)[]): Obj[] {
   if (!stat(file)) return [];
   let db: { close(): void } | null = null;
   try {
     const { DatabaseSync } = process.getBuiltinModule("node:sqlite");
-    const d = new DatabaseSync(file, { readOnly: true, timeout: 150 });
+    /* With its app shut, a plain read-only open leaves two new files beside the database; "immutable" leaves none. */
+    const d = new DatabaseSync(atRest(file) ? `${pathToFileURL(file).href}?immutable=1` : file, { readOnly: true, timeout: 150 });
     db = d;
     return d.prepare(sql).all(...args) as Obj[];
   } catch { return []; } finally { try { db?.close(); } catch { /* already shut */ } }
@@ -377,7 +408,7 @@ function codexChat(dirs: ChatDirs, r: Obj, neon: Neon[], now: number): AgentChat
   const own = str(r.name).trim() || (title && !oneLine(prompt).startsWith(oneLine(title).slice(0, 60)) ? title : ""), fromNeon = n ? neonName(n) : "";
   return {
     id: `codex:${session}`, app: "codex", title: named(own || fromNeon) || firstWords(prompt || title) || "Untitled chat", titleFrom: own ? "app" : fromNeon ? "neon" : "words", desktopId: null,
-    startedBy: hidden ? "neon" : source === "cli" ? "terminal" : source ? "app" : "unknown", code: n?.code || null, role: n?.role || null, model: str(r.model) || null, effort: str(r.reasoning_effort) || null,
+    startedBy: hidden ? "neon" : source === "cli" ? "terminal" : source ? "app" : "unknown", code: named(n?.code ?? "") || null, role: named(n?.role ?? "") || null, model: str(r.model) || null, effort: str(r.reasoning_effort) || null,
     state: file ? stateOf(codexEnding(file), at, now) : "unknown", startedAt, at, folder: last(str(r.cwd)), readable: !!file, sessionId: session,
   };
 }
@@ -450,7 +481,7 @@ export function readAgentChat(dirs: ChatDirs, ask: { id: string; limit?: unknown
     for (const d of names(dirs.projects)) { const file = join(dirs.projects, d, `${session}.jsonl`), at = stat(file)?.mtimeMs ?? 0; if (at > (best?.at ?? 0)) best = { file, at }; }
     const f = best && basename(best.file) === `${session}.jsonl` ? factsOf(best.file) : null;
     if (!best || !f) return { ok: false, error: "No such chat on this PC." };
-    const chat = claudeChat(session, f, desktopChats(dirs.desktop, f.at).get(session), neon, now);
+    const chat = claudeChat(session, f, deskNear(dirs.desktop, f.at).get(session), neon, now);
     return { ok: true, id: `claude:${session}`, title: chat?.title ?? "Untitled chat", at: f.at, ...page(best.file, limit, before, claudeLine, claudeItems) };
   } catch { return { ok: false, error: "This chat could not be read just now. Try again in a moment." }; }
 }

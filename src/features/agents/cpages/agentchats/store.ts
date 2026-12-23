@@ -15,23 +15,26 @@ export const useAgentChats = create<Kept>()(() => ({ chats: null, trouble: null,
 
 /** One GET: the status (0 when nothing answered, -1 when it took too long) and what it said. No answer at all: the shared watch
  * looks again at once (`up`), so a Helper that is off is never called old. */
-export async function ask(url: string, stop: AbortSignal): Promise<{ status: number; body: unknown; up: boolean }> {
-  const late = AbortSignal.timeout(READ_WAIT_MS - 3_000);
+export async function ask(url: string, stop: AbortSignal): Promise<{ status: number; body: unknown; up: boolean; door: boolean | null }> {
+  const late = AbortSignal.timeout(READ_WAIT_MS - 3_000), door = () => { const d = useHelperWatch.getState().doors; return d && d.includes("lanes/agent-chats"); };
   try {
     const r = await fetch(url, { cache: "no-store", signal: AbortSignal.any([stop, late]) });
-    return { status: r.status, body: await r.json(), up: true };
+    const body: unknown = await r.json();
+    /* Refused: does this Helper have the door at all? Asked anew, so an update just made counts at once. */
+    if (r.status === 403) await lookAtHelper();
+    return { status: r.status, body, up: true, door: door() };
   } catch (e) {
-    if (e instanceof SyntaxError) return { status: 404, body: null, up: true };
-    if (stop.aborted || late.aborted) return { status: -1, body: null, up: true };
+    if (e instanceof SyntaxError) return { status: 404, body: null, up: true, door: door() };
+    if (stop.aborted || late.aborted) return { status: -1, body: null, up: true, door: door() };
     const answered = await lookAtHelper(), s = useHelperWatch.getState().s;
-    return { status: 0, body: null, up: answered && !!s && s.k !== "none" && s.k !== "updating" };
+    return { status: 0, body: null, up: answered && !!s && s.k !== "none" && s.k !== "updating", door: door() };
   }
 }
 
 async function readList(signal: AbortSignal): Promise<boolean> {
-  const { status, body, up } = await ask(LIST, signal);
+  const { status, body, up, door } = await ask(LIST, signal);
   if (signal.aborted) return false;
-  const trouble = troubleOf(status, body, up, (b) => Array.isArray(b.chats));
+  const trouble = troubleOf(status, body, up, (b) => Array.isArray(b.chats), door);
   if (trouble) { useAgentChats.setState({ trouble }); return false; }
   const chats = readChats((body as { chats: unknown }).chats), titles = deskTitles(chats), was = useAgentChats.getState();
   useAgentChats.setState({
@@ -44,24 +47,16 @@ async function readList(signal: AbortSignal): Promise<boolean> {
 }
 
 /** Read on and on while the page is open. */
-export function useChatsLive(): void {
+export function useChatsLive(shown: boolean): void {
   React.useEffect(() => {
+    if (!shown) return;
     const rest = watchHelper(), stop = pollHelper(readList, { every: LIST_EVERY_MS });
     return () => { stop(); rest(); };
-  }, []);
+  }, [shown]);
 }
 
-/* The titles for the panel's other pages: one read when the panel opens and one when a chat it did not know joins, never a poll. */
-let once: Promise<unknown> | null = null, asked = "";
-function readOnce(ids: string, tries = 3): void {
-  if (once || ids === asked) return;
-  asked = ids;
-  once = readList(AbortSignal.timeout(READ_WAIT_MS)).catch(() => false).then((ok) => {
-    once = null;
-    /* A slow or missed first read would leave the old names up until the chat list changed: ask again a few times. */
-    if (ok === false && tries > 0) window.setTimeout(() => { if (asked === ids) { asked = ""; readOnce(ids, tries - 1); } }, 15_000);
-  });
-}
+/** The titles for the panel's other pages, and the number on this page's key, while the page itself is shut. */
+const TITLES_EVERY_MS = 150_000;
 type Titled = LaneChat & { deskTitle?: string };
 export const deskTitleOf = (x: object): string => (x as { deskTitle?: string }).deskTitle ?? "";
 
@@ -69,7 +64,7 @@ export const deskTitleOf = (x: object): string => (x as { deskTitle?: string }).
 export function useDesktopTitles(feed: LanesFeed | null, off: boolean): LanesFeed | null {
   const titles = useAgentChats((s) => s.titles);
   const ids = React.useMemo(() => (feed?.coordinators ?? []).flatMap((c) => c.chats).filter((x) => !x.archived && !x.id.startsWith("pending:")).map((x) => x.id).sort().join(), [feed]);
-  React.useEffect(() => { if (ids && !off) readOnce(ids); }, [ids, off]);
+  React.useEffect(() => { if (ids && !off) return pollHelper(readList, { every: TITLES_EVERY_MS, max: TITLES_EVERY_MS }); }, [ids, off]);
   return React.useMemo(() => {
     if (!feed || off || !Object.keys(titles).length) return feed;
     return { ...feed, coordinators: feed.coordinators.map((c) => ({ ...c, chats: c.chats.map((x): Titled => { const t = deskTitleFor(x, titles); return t ? { ...x, deskTitle: t } : x; }) })) };

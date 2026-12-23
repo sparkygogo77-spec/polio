@@ -64,7 +64,7 @@ export const passes = (c: AgentChat, f: Filter): boolean =>
 
 /** Every word typed must be somewhere on the row, in any order. */
 export function finds(c: AgentChat, search: string, name = c.title): boolean {
-  const hay = [name, c.title, c.code, c.role, c.model, c.effort, c.folder, starterWords(c), STATE_WORD[c.state]].filter(Boolean).join(" ").toLowerCase();
+  const hay = [name, c.title, c.code, c.role, c.model, modelWords(c.model, c.effort), c.effort, c.folder, starterWords(c), STATE_WORD[c.state]].filter(Boolean).join(" ").toLowerCase();
   return search.toLowerCase().split(/\s+/).filter(Boolean).every((w) => hay.includes(w));
 }
 
@@ -108,12 +108,16 @@ export function withoutEmoji(title: string, emoji: string | undefined): string {
 
 /* ------------------------------------------------------------ what the Helper said */
 export type Trouble = { k: "off" } | { k: "old" } | { k: "says"; words: string };
-/** One answer, sorted. `status` 0: nothing answered, -1: too slow; `up`: the shared watch asked the Helper again and it answered. */
-export function troubleOf(status: number, body: unknown, up: boolean, has: (b: Record<string, unknown>) => boolean): Trouble | null {
+/** One answer, sorted. `status` 0: nothing answered, -1: too slow; `up`: the shared watch asked the Helper again and it answered;
+ * `door`: whether that Helper says it has this page's door (null: not known). An older one refuses in words meant for others. */
+export function troubleOf(status: number, body: unknown, up: boolean, has: (b: Record<string, unknown>) => boolean, door: boolean | null = null): Trouble | null {
   if (status < 0) return { k: "says", words: "The Helper is slow to answer. It tries again by itself." };
-  if (!status) return up ? { k: "old" } : { k: "off" };
+  if (!status) return !up ? { k: "off" } : door ? { k: "says", words: "The Helper did not answer. It tries again by itself." } : { k: "old" };
   const b = body && typeof body === "object" ? (body as Record<string, unknown>) : null;
   if (b?.ok === true && has(b)) return null;
+  if (words(b?.error) === "not from the phone") return { k: "says", words: "All chats can only be read at your PC." };
+  if (door === false) return { k: "old" };
+  if (words(b?.error) === "Open Builder for this action.") return { k: "says", words: "This panel window is older than the Helper. Close it and open it again." };
   if (status === 404 || !b || b.ok === true || !words(b.error)) return status >= 500 ? { k: "says", words: "The Helper had a problem reading the chats. It tries again by itself." } : { k: "old" };
   return { k: "says", words: words(b.error) };
 }
@@ -121,10 +125,10 @@ export const troubleWords = (t: Trouble): string =>
   t.k === "off" ? "The Polio Helper on your PC is off, so no chats can be read. Start it and they come back by themselves."
     : t.k === "old" ? "Your Polio Helper is too old for this page: double-click Update Polio Helper on your desktop." : t.words;
 /** A chat's own read: a 404 with a reason is about that chat, not about the Helper's age. */
-export function readTrouble(status: number, body: unknown, up: boolean): Trouble | null {
+export function readTrouble(status: number, body: unknown, up: boolean, door: boolean | null = null): Trouble | null {
   const e = words((body as { error?: unknown } | null)?.error);
   if (status === 404 && e && !/no such (door|route|path)|not found/i.test(e)) return { k: "says", words: e };
-  return troubleOf(status, body, up, (b) => Array.isArray(b.items));
+  return troubleOf(status, body, up, (b) => Array.isArray(b.items), door);
 }
 
 /** Why the list is empty, in plain words. */

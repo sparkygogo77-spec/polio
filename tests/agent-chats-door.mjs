@@ -7,7 +7,7 @@
  * Covers: helper/server/agentChats.ts, its two routes in helper/server/server.ts, the read list in helper/desktop/host.mjs, the phone door's no
  */
 import assert from "node:assert/strict";
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -56,7 +56,7 @@ try {
     { at: iso(now - 9 * 3_600_000), code: "Just", role: "Hours before", prompt: "Just some words", state: "done" },
   ] }));
 
-  check("missing databases leave only Claude's chats, newest first", () => assert.deepEqual(list().map((c) => c.sessionId), [1, 2, 3, 7, 5].map(id)));
+  check("missing databases leave only Claude's chats, newest first", () => assert.deepEqual(list().map((c) => c.sessionId), [7, 2, 3, 1, 5].map(id)));
   check("Neon's chat, named by its session", () => { const c = chat(1); assert.equal(c.title, "NEON_ONE: Fixes the panel"); assert.deepEqual([c.titleFrom, c.startedBy, c.code, c.role, c.state, c.model, c.effort, c.folder, c.readable, c.desktopId], ["neon", "neon", "NEON_ONE", "Fixes the panel", "done", "claude-opus-5-6", "low", "work-one", true, null]); });
   check("the desktop app's own name wins", () => { const c = chat(2); assert.deepEqual([c.title, c.titleFrom, c.desktopId, c.startedBy, c.state], ["🚪 The app's name", "app", "local_desk", "app", "working"]); });
   check("Neon's chat, named by code and start time", () => assert.deepEqual([chat(3).title, chat(3).state], ["NEON_THREE: Third job", "working"]));
@@ -64,6 +64,22 @@ try {
   check("else the first words; quiet for hours is stopped", () => assert.deepEqual([chat(5).title, chat(5).titleFrom, chat(5).state], ["Just some words more", "words", "stopped"]));
   check("hours widens the list, helpers are never on it", () => { assert.equal(list(72).length, 6); assert.ok(!list(72).some((c) => c.sessionId === id(99))); });
 
+  check("a chat's time is its last words, not the last touch of its file", () => {
+    put(20, J(user("claude-desktop", now - 30 * 3_600_000, "long over"), says("claude-desktop", now - 29 * 3_600_000, [{ type: "tool_use", id: "z", name: "Read", input: {} }])) + J({ type: "cost-state", cost: 1 }, { ...base("claude-desktop", now), type: "system", subtype: "x" }));
+    const c = chat(20); assert.deepEqual([c.at, c.state], [now - 29 * 3_600_000, "stopped"]);
+    put(20, J(user("cli", now - 90 * 3_600_000, "older still"), says("cli", now - 90 * 3_600_000, text("bye"), "end_turn"))); assert.equal(chat(20), undefined);
+    put(21, J(user("cli", now - 3_600_000, "long step"), says("cli", now - 3_500_000, text("on it"))) + J({ type: "api-request", timestamp: iso(now - 5000) })); assert.equal(chat(21).state, "working");
+  });
+  check("the app's own notes after the end leave a chat done", () => {
+    const end = [user("cli", now - 9000, "go"), says("cli", now - 8000, text("done"), "end_turn")];
+    const state = (...more) => { put(22, J(...end, ...more)); return chat(22).state; };
+    const cmd = user("cli", now - 6000, "<command-name>/cost</command-name>"), out = user("cli", now - 5000, "<local-command-stdout>1</local-command-stdout>");
+    assert.equal(state(user("cli", now - 7000, "Caveat", { isMeta: true }), cmd, out), "done");
+    assert.equal(state(user("cli", now - 5000, "<task-notification>x</task-notification>")), "done");
+    assert.equal(state(user("cli", now - 5000, "summary", { isCompactSummary: true })), "done");
+    assert.equal(state(cmd), "working"); assert.equal(state(user("cli", now - 5000, "more please")), "working");
+    for (const k of [20, 21, 22]) rmSync(join(proj, `${id(k)}.jsonl`));
+  });
   check("a page: prompts, words whole, one line a tool, nothing else", () => {
     const p = read(1), said = JSON.stringify(p);
     assert.deepEqual(p.items.map((i) => i.who), ["prompt", "agent", "tool", "prompt", "agent"]);
@@ -109,6 +125,18 @@ try {
       const blob = unit.repeat(Math.ceil(100_000 / unit.length)), t0 = performance.now(); maskKeys(blob);
       assert.ok(performance.now() - t0 < 500, `${JSON.stringify(unit)} took ${Math.round(performance.now() - t0)} ms`);
     }
+    for (const [a, z] of [["DB_PASS=", ""], ["STRIPE_KEY=", ""], ["GITHUB_TOKEN_VALUE=", ""], ["Cookie: session=", ""], ["https://x.test/a?sig=", "&b=1"], ["tskey-auth-", ""]]) gone(a, pw + "abc", z);
+    const B = ["-----BEGIN", "PRIVATE KEY-----"].join(" "), body = "QUJD".repeat(12);
+    assert.ok(maskKeys(`It starts with ${B} and then
+plain words follow.`).includes("plain words follow."));
+    assert.ok(!maskKeys(`${B}
+${body}
+${body}`).includes(body)); assert.ok(!maskKeys(`${B}
+${body}
+${B.replace("BEGIN", "END")}`).includes(body));
+    { const blob = `${B}
+`.repeat(3500), t0 = performance.now(); maskKeys(blob); assert.ok(performance.now() - t0 < 1500, "many BEGIN lines"); }
+    for (const same of ["MAX_TOKENS=94425", "cache_key = abc", "Cookie: the banner", "pass: yes"]) assert.equal(maskKeys(same), same);
     for (const same of ["| Token | Count |", "| Password | --- |", "tokens: 94,425"]) assert.equal(maskKeys(same), same);
     for (const same of ["The password is needed.", "token: 4500", "commit 9302ceb19", id(1), "src/features/agents/cpages/Conversation.tsx", "C123_OPUS_WAVE5_NOTES_HUD"]) assert.equal(maskKeys(same), same);
   });
@@ -136,6 +164,13 @@ try {
   });
   check("a Codex record outside Codex's folder is never opened", () => { assert.equal(chat(12, "codex").readable, false); assert.equal(read(12, {}, "codex").ok, false); });
   check("Antigravity's names, listed but not readable", () => { const c = chat(21, "antigravity"); assert.deepEqual([c.title, c.state, c.folder, c.readable, c.at], ["⚡ Neon Ridge", "done", "New folder", false, now]); assert.equal(read(21, {}, "antigravity").ok, false); });
+  check("a database whose app is shut is read without leaving a file beside it", () => {
+    const w = new DatabaseSync(dirs.codexDb); w.exec("PRAGMA journal_mode=WAL");
+    w.prepare("UPDATE threads SET name = ? WHERE id = ?").run("Still in the log", id(11)); assert.ok(existsSync(dirs.codexDb + "-wal")); assert.equal(chat(11, "codex").title, "Still in the log");
+    w.close(); assert.ok(!existsSync(dirs.codexDb + "-wal")); assert.equal(chat(11, "codex").title, "Still in the log");
+    for (const x of ["-wal", "-shm"]) assert.ok(!existsSync(dirs.codexDb + x), x);
+    const back = new DatabaseSync(dirs.codexDb); back.exec("PRAGMA journal_mode=DELETE"); back.close();
+  });
   check("a locked, broken or changed database only leaves its rows out", () => {
     const lock = new DatabaseSync(dirs.codexDb); lock.exec("BEGIN EXCLUSIVE"); assert.equal(chat(11, "codex"), undefined); assert.ok(chat(21, "antigravity")); lock.exec("ROLLBACK");
     lock.exec("ALTER TABLE threads RENAME COLUMN title TO heading"); lock.close(); assert.equal(chat(11, "codex"), undefined);

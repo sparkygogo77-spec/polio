@@ -70,6 +70,12 @@ assert.equal(R.troubleOf(0, null, true, has).k, "old");
 assert.equal(R.troubleOf(404, { ok: false, error: "no such door" }, true, has).k, "old");
 assert.equal(R.troubleOf(200, { ok: false }, true, has).k, "old");
 assert.equal(R.troubleOf(-1, null, true, has).k, "says");
+/* What a Helper from before this page really says: a refusal meant for others. Only its own list of doors tells its age. */
+for (const error of ["local preview origins may only read or save Builder ratings/notes", "the Builder page can't drive the helper: the dock does", "Open Builder for this action."]) assert.equal(R.troubleOf(403, { ok: false, error }, true, has, false).k, "old");
+assert.match(R.troubleOf(403, { ok: false, error: "Open Builder for this action." }, true, has, true).words, /Close it and open it again/);
+for (const door of [true, false]) assert.match(R.troubleOf(403, { ok: false, error: "not from the phone" }, true, has, door).words, /at your PC/);
+assert.equal(R.troubleOf(0, null, true, has, true).k, "says");
+assert.ok(R.finds({ ...by("3"), model: "claude-opus-5-6", effort: "low" }, "opus 5.6 low"), "found by the model as the row shows it");
 assert.match(R.troubleWords({ k: "old" }), /double-click Update Polio Helper/);
 assert.deepEqual(R.readTrouble(404, { ok: false, error: "That chat is gone." }, true), { k: "says", words: "That chat is gone." });
 assert.equal(R.readTrouble(404, { ok: false, error: "no such door" }, true).k, "old");
@@ -113,11 +119,11 @@ if (BASE) {
     const u = new URL(r.request().url()), cors = { "access-control-allow-origin": origin }, json = (b, status = 200) => r.fulfill({ status, contentType: "application/json", headers: cors, body: JSON.stringify(b) });
     if (mode === "off") return r.abort("connectionrefused");
     if (r.request().method() === "OPTIONS") return r.fulfill({ status: 204, headers: { ...cors, "access-control-allow-methods": "GET, POST", "access-control-allow-headers": "content-type" } });
-    if (u.pathname === "/health") return json({ helper: true, paired: true, commit: "x", doors: [] });
+    if (u.pathname === "/health") return json({ helper: true, paired: true, commit: "x", doors: mode === "old" ? [] : ["lanes/agent-chats"] });
     if (u.pathname === "/lanes") return json({ feed: FEED, beats: [], now: Date.now() });
     if (u.pathname.startsWith("/lanes/agent-chats")) {
       reads++;
-      if (mode === "old") return json({ ok: false, error: "no such door" }, 404);
+      if (mode === "old") return json({ ok: false, error: "local preview origins may only read or save Builder ratings/notes" }, 403);
       if (u.pathname === "/lanes/agent-chats") return json({ ok: true, now: Date.now(), chats: LIST });
       const end = u.searchParams.has("before") ? Number(u.searchParams.get("before")) : talk.length, from = Math.max(0, end - 40);
       return json({ ok: true, id: u.searchParams.get("id"), title: "", at: t0, items: talk.slice(from, end), older: from ? String(from) : null });

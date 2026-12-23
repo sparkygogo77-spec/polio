@@ -139,9 +139,9 @@ async function inTheBuilder(BASE, SHOTS) {
     await el('[data-cplook-move="usage:left"]').click();
     await page.keyboard.press("Enter");
     const order = await keys();
-    check("a page moves, and the keyboard stays on its arrow", order === "chats,notes,usage,questions,start", order);
+    check("a page moves, and the keyboard stays on its arrow", order === "chats,agents,notes,usage,questions,start", order);
     await el('[data-cplook-turn="notes"]').click();
-    check("a page turns off", (await keys()) === "chats,usage,questions,start");
+    check("a page turns off", (await keys()) === "chats,agents,usage,questions,start");
     await el('[data-cplook-way="tools:hide"]').click();
     check("tool lines hide", (await page.locator(L + '[data-cplook-sample] [data-cp-item="tool"]').isVisible()) === false);
     await el('[data-cplook-way="tools:fold"]').click();
@@ -156,7 +156,7 @@ async function inTheBuilder(BASE, SHOTS) {
     await ready();
     await open();
     const s2 = await size();
-    check("size, order and pages survive a reload", s2.fixed === 1.5 && (await keys()) === "chats,usage,questions,start", `${s2.fixed} ${await keys()}`);
+    check("size, order and pages survive a reload", s2.fixed === 1.5 && (await keys()) === "chats,agents,usage,questions,start", `${s2.fixed} ${await keys()}`);
     check("the saved look survives too", await el('[data-cplook-own="Mine"]').isVisible());
 
     const raw = () => page.evaluate(() => localStorage.getItem("polio.cpanel.look.v1") + localStorage.getItem("polio.cpanel.pages.v1"));
@@ -167,9 +167,9 @@ async function inTheBuilder(BASE, SHOTS) {
     check("a bad paste is refused in words and changes nothing", (await el("[data-cplook-said]").innerText()).includes("Nothing changed") && (await raw()) === before, await el("[data-cplook-said]").innerText());
     await el("[data-cplook-text]").fill(`Polio C-Panel look 1\n${JSON.stringify({ ...DEFAULTS, font: 16, hidden: ["start"] })}`);
     await el("[data-cplook-use]").click();
-    check("a good paste is worn", (await size()).root === "16px" && (await keys()) === "chats,notes,questions,usage", await keys());
+    check("a good paste is worn", (await size()).root === "16px" && (await keys()) === "chats,agents,notes,questions,usage", await keys());
     await el("[data-cplook-undo]").click();
-    check("one undo puts size and pages back", (await size()).root === "21px" && (await keys()) === "chats,usage,questions,start", await keys());
+    check("one undo puts size and pages back", (await size()).root === "21px" && (await keys()) === "chats,agents,usage,questions,start", await keys());
 
     /* No two of these share pixels, at every width and at the biggest text. */
     const PARTS = [["page keys", L + "[data-cpage-key-box]"], ["more", L + "[data-cpage-more]"], ["Customise key", L + "[data-cplook-key]"], ["Customise", L + "[data-cplook]"], ["page", L + "[data-cpage-body]"]];

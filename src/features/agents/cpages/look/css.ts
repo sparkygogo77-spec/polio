@@ -1,8 +1,8 @@
 /**
  * 🎛 KNOBS: folding and hiding the messages a page marks `data-cp-item`, and the Customise panel's own layout. A folded
- * message opens with a press (`data-cp-open`, set by `foldPress`) or when something inside it has the keyboard.
+ * message (one that is a <details> already folds itself, and is left alone) opens with a press (`data-cp-open`, set by `foldPress`) or when something inside it has the keyboard.
  */
-const folded = (kind: "tool" | "prompt", attr: string) => `[data-cpages][${attr}="fold"] [data-cp-item="${kind}"]:not([data-cp-open]):not(:focus-within)`;
+const folded = (kind: "tool" | "prompt", attr: string) => `[data-cpages][${attr}="fold"] [data-cp-item="${kind}"]:not(details):not([data-cp-open]):not(:focus-within)`;
 export const LOOK_CSS = `
 [data-cpages][data-cp-tools="hide"] [data-cp-item="tool"]{display:none!important}
 ${folded("tool", "data-cp-tools")}{max-height:calc(var(--cp-font,14px)*var(--cp-line,1.5) + 8px)}
@@ -34,9 +34,10 @@ ${folded("tool", "data-cp-tools")},${folded("prompt", "data-cp-prompts")}{overfl
 [data-cplook-sample]>div{max-width:var(--cp-width);display:flex;flex-direction:column;gap:var(--cp-gap);font-size:var(--cp-font);line-height:var(--cp-line)}
 @container cplook (max-width:430px){[data-cplook-row]{grid-template-columns:104px minmax(0,1fr) 42px 24px;gap:6px}}
 @container cpanel (max-width:500px){
-[data-cpage-keys][data-tall]{flex-wrap:wrap}
-[data-cpage-keys][data-tall] [data-cplook-key]{flex:1 0 100%!important;height:24px!important;flex-direction:row!important}
-}`;
+:is([data-cpage-keys][data-tall],[data-cpages="line"]>[data-cpage-keys]){flex-wrap:wrap}
+:is([data-cpage-keys][data-tall],[data-cpages="line"]>[data-cpage-keys]) [data-cplook-key]{flex:1 0 100%!important;height:24px!important;flex-direction:row!important}
+}
+@container cpanel (max-width:360px){[data-cpages="side"]>[data-cpage-keys] [data-cplook-key]{width:auto!important;flex:none!important}}`;
 
 /** A press on a folded message opens it in place, and shuts it again; a press on a key or link inside, or a drag over words, is left alone. */
 export function foldPress(e: { target: EventTarget }) {

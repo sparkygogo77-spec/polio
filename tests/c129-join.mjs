@@ -1,13 +1,15 @@
 /**
  * All chats, its Helper door and Customise working together, on this PC's own chats (read only; nothing of them is printed).
- *   PW_DEV=3937 node --import <shared>/pw-args.mjs tests/c129-join.mjs http://localhost:3937 [shots folder]
+ *   PW_DEV=3937 node --import <shared>/pw-args.mjs tests/c129-join.mjs http://localhost:3937 [shots folder] [handovers/lanes.json]
+ * It needs this PC's own chats, so it is not part of the full run.
  */
 import { mkdirSync } from "node:fs";
-import { homedir } from "node:os";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { chromium } from "playwright-core";
 import { openBoard } from "./lib/board.mjs";
 import { chatDirsFor, readAgentChat, readAgentChats } from "../helper/server/agentChats.ts";
-const BASE = process.argv[2].replace(/\/$/, ""), SHOTS = process.argv[3], LANES = process.argv[4];
+const BASE = process.argv[2].replace(/\/$/, ""), SHOTS = process.argv[3], LANES = process.argv[4] ?? join(tmpdir(), "none", "handovers", "lanes.json");
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 const dirs = chatDirsFor(LANES), iso = new Date().toISOString();
 const C = { id: "local_c", name: "Coordinator 129", code: "C129", lane: "coordinator-129", state: "work", kind: "coordinator", lastSeen: iso, turns: 1, emoji: "🟡" };

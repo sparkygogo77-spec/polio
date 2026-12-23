@@ -62,8 +62,9 @@ const Row = React.memo(function Row({ c, name, on, now, onOpen }: { c: AgentChat
 });
 
 /** `typed`: the names J typed in the panel. `priv`: a private screen, where no title or word is shown. */
-export function AgentChatsPage({ typed, priv, now }: { typed: readonly PanelName[]; priv: boolean; now: number }) {
-  useChatsLive();
+/** `shown`: false while something else lies over the page; it keeps its place and stops asking the Helper. */
+export function AgentChatsPage({ typed, priv, now, shown }: { typed: readonly PanelName[]; priv: boolean; now: number; shown: boolean }) {
+  useChatsLive(shown);
   const { chats, trouble, open, filter, working, search } = useAgentChats();
   const [most, setMost] = React.useState(FIRST);
   const all = chats ?? [];
@@ -96,7 +97,7 @@ export function AgentChatsPage({ typed, priv, now }: { typed: readonly PanelName
         </div>
         {!found ? <div data-ac-pick=""><p className="m-0" style={{ padding: 12, fontSize: 14, color: SOFT }}>Press a chat to read it here.</p></div>
           : priv ? <section data-ac-reader={found.id}><button type="button" data-ac-back="" onClick={() => useAgentChats.setState({ open: null })} style={{ ...smallKey(tone), alignSelf: "flex-start" }}>◂ Back</button><p className="m-0" style={{ fontSize: 14, color: SOFT }}>This screen is private, so the words stay hidden.</p></section>
-            : <ChatReader key={found.id} chat={found} name={show(found)} now={now} onBack={() => useAgentChats.setState({ open: null })} />}
+            : <ChatReader key={found.id} chat={found} name={show(found)} now={now} shown={shown} onBack={() => useAgentChats.setState({ open: null })} />}
       </div>
     </div>
   );

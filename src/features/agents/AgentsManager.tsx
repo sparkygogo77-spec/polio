@@ -2503,7 +2503,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                       onChoose={async (rid, key) => { const round = feed.rounds?.find((x) => x.id === rid), one = round ? await chooseInSet(round, key) : null; if (one) return one.says || "All chosen: saved for the coordinator."; const r = await post(`${HELPER_ORIGIN}/lanes/press`, { kind: "choose", target: rid, option: key }, true); if (r.ok) notePlainPick(rid, key); if (r.ok) setTimeout(() => void readLanes(), 300); return r.ok ? "" : r.says; }} onDelete={deleteItem} />
                   ) : cpage ? (
                     /* 🧯 C117: a page that throws shows a card here and is forgotten, so the panel still opens next time. */
-                    <PanelGuard key={cpage} id={cpage}>{cpage === "agents" ? <AgentChatsPage priv={priv} now={now} typed={typedNames} />
+                    <PanelGuard key={cpage} id={cpage}>{cpage === "agents" ? <AgentChatsPage priv={priv} now={now} typed={typedNames} shown={!(isDocked && (products || filesOpen || settingsHere || mapHere || termOpen))} />
                       : cpage === "notes" ? <NotesPage lastAt={pageLast} now={now} />
                       : cpage === "questions" ? <QuestionsPage asks={pageAsks} now={now} onRound={(id) => openQuestionHere(id)} onAnswered={() => setTimeout(() => void readLanes(), 300)}
                         decisionOf={(id) => { for (const list of cubes.values()) for (const a of list) if (a.kind === "question" && a.id === id) return a.d; return undefined; }} />

@@ -14,8 +14,8 @@ const urlOf = (id: string, before?: string | null) => `${HELPER_ORIGIN}/lanes/ag
 
 type Got = { page: ReadPage } | { trouble: Trouble };
 async function readPage(id: string, before: string | null, signal: AbortSignal): Promise<Got> {
-  const { status, body, up } = await ask(urlOf(id, before), signal);
-  const trouble = readTrouble(status, body, up);
+  const { status, body, up, door } = await ask(urlOf(id, before), signal);
+  const trouble = readTrouble(status, body, up, door);
   if (trouble) return { trouble };
   const b = body as { items: unknown; older?: unknown };
   return { page: { items: readItems(b.items), older: typeof b.older === "string" && b.older ? b.older : null } };
@@ -50,7 +50,7 @@ function CopyResume({ words, folder }: { words: string; folder: string }) {
   </div>;
 }
 
-export function ChatReader({ chat, name, now, onBack }: { chat: AgentChat; name: string; now: number; onBack: () => void }) {
+export function ChatReader({ chat, name, now, shown, onBack }: { chat: AgentChat; name: string; now: number; shown: boolean; onBack: () => void }) {
   const [page, setPage] = React.useState<ReadPage | null>(null);
   const [trouble, setTrouble] = React.useState<Trouble | null>(null);
   const [older, setOlder] = React.useState<"" | "busy" | "failed">("");
@@ -63,7 +63,7 @@ export function ChatReader({ chat, name, now, onBack }: { chat: AgentChat; name:
 
   React.useEffect(() => { const c = new AbortController(); road.current = c; return () => c.abort(); }, []);
   React.useEffect(() => {
-    if (!readable) return;
+    if (!readable || !shown) return;
     return pollHelper(async (signal) => {
       const got = await readPage(id, null, signal);
       if (signal.aborted) return false;
@@ -81,7 +81,7 @@ export function ChatReader({ chat, name, now, onBack }: { chat: AgentChat; name:
       show(join.page);
       return true;
     }, { every: working ? WORKING_MS : RESTING_MS });
-  }, [id, readable, working, show]);
+  }, [id, readable, working, shown, show]);
 
   const loadOlder = async () => {
     const from = held.current?.older, stop = road.current;
@@ -131,7 +131,8 @@ export function ChatReader({ chat, name, now, onBack }: { chat: AgentChat; name:
       </div>
       <div ref={box} data-ac-scroll="" tabIndex={0} role="log" aria-live="off" aria-label="The chat"
         onScroll={(e) => { const el = e.currentTarget; if (!el.clientHeight) return; follow.current = atBottom(el.scrollTop, el.clientHeight, el.scrollHeight); if (follow.current) setBelow(false); }}>
-        <div ref={inner} data-ac-inner="">
+        {/* Opening a step or a folded prompt makes the page longer: the place he pressed stays, it does not jump to the end. */}
+        <div ref={inner} data-ac-inner="" onClickCapture={(e) => { const t = e.target as Element; if (t.closest("summary") || (t.closest('[data-cp-item="prompt"]') && t.closest('[data-cp-prompts="fold"]'))) follow.current = false; }}>
           {page?.older ? <button type="button" data-ac-older="" disabled={older === "busy"} onClick={() => void loadOlder()} style={{ ...smallKey("#a78bfa"), alignSelf: "center" }}>{older === "busy" ? "Loading…" : older === "failed" ? "Older words did not load. Try again" : "Older"}</button> : null}
           {none ? <p data-ac-none="" className="m-0" style={{ fontSize: 14, lineHeight: 1.5, color: SOFT }}>{none}</p> : null}
           {page?.items.map((it) => <Message key={it.key} it={it} agent={agent} asker={chat.startedBy === "neon" ? "Neon asked" : "Asked"} />)}
