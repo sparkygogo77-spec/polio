@@ -50,7 +50,7 @@ const phase = "Planning next action", tool = "Preparing tool calls (1)";
 const session = { id: "neon", steps: [], live: { busy: true, doing: phase, doingAt: now, turnAt: now } };
 const { TaskLine, Whole, Expanded, normalizeTasks } = compile(source("taskline/TaskLine") +
   "\nexport { Whole, Expanded, normalizeTasks };", {
-  "./lineRules": rules, "../replies/coordLive": live, "../lanes": {}, "@/features/usage/UsageStrip": {},
+  "./lineRules": rules, "../replies/coordLive": live, "../lanes": {}, "../manager": {}, "@/features/usage/UsageStrip": {},
   "../coordpanel/peek/store": { loadOpen() {}, usePeekOpen: select => select({ work: {} }) },
   "../feed": { useLive: select => select({ lanes: {} }) },
   "../graph/useTokens": { useTokensLive() {}, useTokenStore: select => select({ byId: { neon: session } }) },

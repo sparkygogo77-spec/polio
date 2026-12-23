@@ -4,6 +4,7 @@ import { ChevronDown, ChevronUp, Crosshair, GripVertical, RotateCcw } from "luci
 import { Button, Segmented, Slider } from "@/core/ui";
 import { ctxProps } from "@/core/context-menu/ctx";
 import { play } from "@/core/audio/engine";
+import { selection, useOneFocus } from "../models/float/oneFocus";
 import { drawnBoxes, gunSpot, modelBox } from "@/features/models/float/clear";
 import { cyclicRate, defaultsFor, deriveBallistics, useBallistics, type Ballistics, type FireMode } from "./ballistics";
 
@@ -46,6 +47,8 @@ function RateGraph({ rpm, limit, change }: { rpm: number; limit: number; change:
 
 export function BallisticsPanel({ gun, label, children }: { children?: React.ReactNode; gun: GunPanelData; label: string }) {
   const { id, name, rate, damage, clip } = gun;
+  useOneFocus();
+  const rating = selection().focus;
   const b = useBallistics(s => s.guns[id]) ?? defaultsFor(name);
   const patch = (p: Partial<Ballistics>) => useBallistics.getState().update(id, name, p);
   const stats = deriveBallistics(name, b, damage);
@@ -120,7 +123,8 @@ export function BallisticsPanel({ gun, label, children }: { children?: React.Rea
       {open && <Button size="iconXs" variant="ghost" aria-label="Reset this gun" title="Reset this gun" onClick={() => patch(defaultsFor(name))}><RotateCcw /></Button>}
     </div>
     {open && <div className="space-y-2 px-3 pb-3">
-      <div className="truncate text-fg-muted" title={label}>{label}</div>
+      <div className="truncate text-fg-muted" title={label}>In hand: {label}</div>
+      {rating && <div className="truncate text-accent" title={rating.name}>Rating: {rating.name}</div>}
       <Segmented aria-label="Gun panel section" options={tabs} value={tab} onChange={setTab}
         className="w-full [&_button]:flex-1 [&_button]:justify-center [&_button[data-state=on]]:text-accent" />
       {tab === "Tuning & Finish" && children}

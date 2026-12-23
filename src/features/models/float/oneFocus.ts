@@ -27,10 +27,11 @@ export type OneSelection = {
   focus: OneActor | null;
   /** Always the focus's id: there is never a second rating target. */
   rateTarget: string | null;
+  held: ReturnType<typeof heldInView>;
 };
 
 /** The focused actor of the view in control ("main" or a sandbox guest id). */
-export const useOneFocus = create<{ view: string | null; actor: string }>(() => ({ view: null, actor: "main" }));
+export const useOneFocus = create<{ view: string | null; actor: string; pickedOver?: ReturnType<typeof heldInView> }>(() => ({ view: null, actor: "main" }));
 
 const kindOf = (name: string, url: string): OneActor["kind"] => (onAnvil(name, url) ? "item" : "creature");
 
@@ -50,6 +51,19 @@ export function heldInView(view: string | null) {
   return item && item.kind !== "hand" ? item : null;
 }
 
+/** Forget explicit overrides on a slot change, including a return to the old slot. */
+export function syncRatingHand(view: string | null) {
+  const f = useOneFocus.getState();
+  if (f.view === view && f.pickedOver && f.pickedOver !== heldInView(view))
+    useOneFocus.setState({ pickedOver: null });
+}
+
+export function ratingIsCurrent(view: string, shown: { id: string; url: string; name: string; held: ReturnType<typeof heldInView> }) {
+  const { focus, held } = selection(view);
+  return useFloatModels.getState().focused === view && focus?.id === shown.id &&
+    focus.url === shown.url && focus.name === shown.name && held === shown.held;
+}
+
 /** The actors of the view in control, from the float store and the sandbox (pure read). */
 export function actorsOf(view: string | null = useSandbox.getState().view): OneActor[] {
   const m = view ? useFloatModels.getState().models.find((x) => x.id === view) : undefined;
@@ -67,12 +81,15 @@ export function selection(view = useFloatModels.getState().focused, held = heldI
   const actors = actorsOf(view);
   const f = useOneFocus.getState();
   let focus = (f.view === view ? actors.find((a) => a.id === f.actor) : undefined) ?? actors[0] ?? null;
+  // An explicit model pick wins for this slot only. A swap restores hotbar focus.
+  if (held && f.view === view && f.pickedOver === held && focus?.id === f.actor &&
+      !(held.url && sameFile(focus.url, held.url))) held = null;
   if (held && actors.length) {
     const match = held.url && actors.find(a => sameFile(a.url, held.url!));
     // Inventory items need not have a sandbox actor. Never substitute the host mob.
     focus = match || { id: "held", name: targetName(held.url ? baseName(held.url) : held.label), url: held.url ?? "", kind: "item" };
   }
-  return { view, actors, focus, rateTarget: focus?.id ?? null };
+  return { view, actors, focus, held, rateTarget: focus?.id ?? null };
 }
 
 /**
@@ -83,7 +100,7 @@ export function focusActor(id: string) {
   const sb = useSandbox.getState();
   const a = actorsOf(sb.view).find((x) => x.id === id);
   if (!a) return false;
-  useOneFocus.setState({ view: sb.view, actor: id });
+  useOneFocus.setState({ view: sb.view, actor: id, pickedOver: heldInView(sb.view) });
   if (a.kind === "creature" && sb.selected !== id) sb.select(id);
   return true;
 }
@@ -104,7 +121,7 @@ export function joined(id: string, before: BeforeJoin) {
   // Assign focus last so a previously selected guest cannot reclaim it.
   const keep = a.kind === "item" ? a : before.focus?.kind === "item" ? before.focus : null;
   if (keep && sb.selected !== before.selected) sb.select(before.selected);
-  useOneFocus.setState({ view: sb.view, actor: keep?.id ?? id });
+  useOneFocus.setState({ view: sb.view, actor: keep?.id ?? id, pickedOver: null });
 }
 
 /** A model pressed while a world is in view joins it (or, already there, takes the focus). */
@@ -123,7 +140,7 @@ export function joinWorld(src: { name: string; url: string }) {
 if (typeof window !== "undefined") {
   useSandbox.subscribe((s, prev) => {
     if (s.view !== prev.view || s.main !== prev.main || s.sceneId !== prev.sceneId) {
-      useOneFocus.setState({ view: s.view, actor: "main" });
+      useOneFocus.setState({ view: s.view, actor: "main", pickedOver: null });
       return;
     }
     if (s.selected === prev.selected) return;
@@ -132,7 +149,7 @@ if (typeof window !== "undefined") {
     const f = useOneFocus.getState();
     const cur = f.view === s.view ? actors.find((x) => x.id === f.actor) : undefined;
     /* an item keeps the focus when the sandbox only falls back to its main (a guest closed) */
-    if (a && !(cur?.kind === "item" && s.selected === "main" && cur.id !== "main")) useOneFocus.setState({ view: s.view, actor: a.id });
+    if (a && !(cur?.kind === "item" && s.selected === "main" && cur.id !== "main")) useOneFocus.setState({ view: s.view, actor: a.id, pickedOver: heldInView(s.view) });
   });
 }
 

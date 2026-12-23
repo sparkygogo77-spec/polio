@@ -50,6 +50,31 @@ export class Companion {
   private think = 0;
   private tree: Tree | null = null;
   private trees: Tree[] = [];
+  // The ground sampler excludes trunks. Keep rendered columns separate from chop targets
+  // (a short trunk or one the villager gave up chopping still occupies space).
+  private trunks = new Map<string, Tree>();
+  private inTrunk(x: number, y: number, z: number) {
+    for (let i = Math.floor(x - .6); i <= Math.floor(x + .6); i++)
+      for (let j = Math.floor(z - .6); j <= Math.floor(z + .6); j++) {
+        const tree = this.trunks.get(i + "," + j);
+        if (tree?.logs.some(l => l.y + .5 > y && l.y - .5 < y + 2 &&
+            l.mesh.visible && l.mesh.instanceMatrix.array[l.i * 16 + 5] !== 0)) return true;
+      }
+    return false;
+  }
+
+  private clearTrunk() {
+    const p = this.person.position;
+    if (!this.inTrunk(p.x, p.y, p.z)) return;
+    for (const radius of [.5, 1, 1.5, 2, 2.5, 3]) for (let i = 0; i < 8; i++) {
+      const x = p.x + radius * Math.cos(i * Math.PI / 4), z = p.z + radius * Math.sin(i * Math.PI / 4);
+      const y = this.st.groundAt(x, z);
+      if (y == null || Math.abs(y - p.y) > 1.25 || (this.st.gen?.waterAt(x, z) ?? -Infinity) > y ||
+          this.inTrunk(x, y, z) || this.wallAt(x, y + .5, z)) continue;
+      p.set(x, y, z);
+      return;
+    }
+  }
   private plant: { x: number; z: number; mesh: THREE.InstancedMesh; i: number } | null = null;
   private seen = 0;
   private cut = new Set<string>();
@@ -214,9 +239,9 @@ export class Companion {
   /** The trees and plants near him, as they are drawn (read again every few seconds: the world is built as you go). */
   private look() {
     const gen = this.st.gen, me = this.person.position;
-    this.trees = []; this.plant = null;
+    this.trunks.clear(); this.trees = []; this.plant = null;
     if (!gen) return;
-    const cols = new Map<string, Tree>();
+    const cols = this.trunks;
     let best = 30 * 30;
     gen.group.traverse((o) => {
       const im = o as THREE.InstancedMesh;
@@ -325,6 +350,7 @@ export class Companion {
     /* round the anvil and a cliff or water ahead: try turning a little more each way */
     const ok = (x: number, z: number) => {
       const y = this.st.groundAt(x, z); if (y === null || y - me.y > 1.25 || me.y - y > 3.2) return false;
+      if (this.inTrunk(x, y, z)) return false;
       const w = this.st.gen?.waterAt(x, z); if (w != null && w > y + 0.9) return false;
       const a = this.st.anvil?.group.position; if (a && Math.max(Math.abs(x - a.x), Math.abs(z - a.z)) < 0.8) return false;
       /* round his house; caught inside its walls, any step outward will do */
@@ -379,6 +405,7 @@ export class Companion {
     const scare = this.view === null ? this.scare : null;
     if (scare) { this.scared = true; this.go = scare.still ? null : { x: scare.x, z: scare.z, near: 0.5 }; }
     else if (this.scared) { this.scared = false; this.go = null; this.think = 0; }
+    this.clearTrunk();
     const there = this.walk(dt);
     let reach: THREE.Vector3 | null = null, swing = 0;
     const ray = new THREE.Vector3();

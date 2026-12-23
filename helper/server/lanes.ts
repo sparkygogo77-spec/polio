@@ -196,7 +196,7 @@ export function publicHistory(raw: unknown): { at: unknown; text: unknown }[] {
 export const STEP_KEYS = ["steps", "budget", "contextTokens", "contextPct"] as const;
 const plainNumber = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null);
 /** What a chat shows the Builder. Since piece G its note and latest line too; since VOID (15 Nov) its log, each line as its time, words and kind only; anything else on it (a pid) stays here. */
-const CHAT_KEYS = ["id", "name", "lane", "code", "emoji", "state", "sentAt", "lastSeen", "helper", "note", "last", "kind", "runBy", "turns", "model", "effort", "hidden", "archived", "archivedAt", "report", "messages", "area", "log", "naming", "badge", "namedAt", "colour", "seat", "products", "kit", "stuck", "statusAt", "title", "after", "toMerge", "assume", "alt", "veered", "veer", "prompt", ...STEP_KEYS]; // 🌉 HELPER2: statusAt (MCPANEL3), title / after / toMerge (STARTER's queue line). ⏭ NEXTCARDS: assume / alt (the task card). 🚨 STUCK: what stops the chat (Pleo hooks, lib.markStuck). 🌳 SKILLTREE: kit. 🪑 SEAT (28 Nov): the green seat makes a coordinator current in the Builder (manager.ts columnsOf)
+const CHAT_KEYS = ["id", "name", "lane", "code", "emoji", "state", "sentAt", "lastSeen", "helper", "note", "last", "kind", "runBy", "turns", "model", "effort", "hidden", "archived", "archivedAt", "report", "messages", "area", "log", "naming", "badge", "namedAt", "colour", "seat", "products", "kit", "stuck", "statusAt", "title", "after", "toMerge", "assume", "alt", "veered", "veer", "prompt", "started", ...STEP_KEYS]; // 🌉 HELPER2: statusAt (MCPANEL3), title / after / toMerge (STARTER's queue line). ⏭ NEXTCARDS: assume / alt (the task card). 🚨 STUCK: what stops the chat (Pleo hooks, lib.markStuck). 🌳 SKILLTREE: kit. 🪑 SEAT (28 Nov): the green seat makes a coordinator current in the Builder (manager.ts columnsOf)
 /** A chat's log (ECHO writes one short line per step): each line as its time, words and kind, nothing else. */
 export function logLines(raw: unknown): { at: unknown; text: unknown; kind: unknown }[] {
   if (!Array.isArray(raw)) return [];
@@ -242,6 +242,23 @@ export function blankKeys<T>(v: T): T {
   return v;
 }
 
+/** Keep task text and progress, never arbitrary task metadata or process details. */
+function workFields(x: Record<string, unknown>) {
+  const fields: Record<string, unknown> = {};
+  for (const key of ["status", "statusLine", "toolStatus"]) {
+    if (typeof x[key] === "string") fields[key] = x[key].slice(0, 4096).replace(/\bExit\s+null\b/gi, "").trim();
+  }
+  if (Array.isArray(x.tasks)) fields.tasks = x.tasks.flatMap(t => {
+    const title = typeof t === "string" ? t : t?.title ?? t?.content;
+    return typeof title === "string" && title.trim()
+      ? [{ title: title.slice(0, 2048), done: t.done === true || ["completed", "done"].includes(t.status) }] : [];
+  });
+  const commit = [x.commit, x.sha, x.commitSha].find(v => typeof v === "string" && /^[a-f0-9]{7,40}$/i.test(v));
+  if (commit || x.committed === true) fields.committed = true;
+  /* `last` goes out as written: the Builder hides an old dead run by its raw exit line (isZombie), and cleans the words itself. */
+  return fields;
+}
+
 /** The feed as the Builder gets it (piece G): coordinators with name, note and retired; chats with CHAT_KEYS and their whole timeline; the questions as they are; keys blanked. */
 export function forBuilder(raw: unknown): unknown {
   const r = raw as { updated?: unknown; decisions?: unknown; coordinators?: unknown } | null;
@@ -257,7 +274,7 @@ export function forBuilder(raw: unknown): unknown {
     coordinators: (r.coordinators as unknown[]).map((c) => {
       if (!c || typeof c !== "object") return c;
       const k = c as Record<string, unknown>;
-      return { ...pick(k, ["id", "name", "note", "retired", "seat", "colour", "kind", "model"]), chats: Array.isArray(k.chats) ? k.chats.map((x) => (x && typeof x === "object" ? { ...pick(x as Record<string, unknown>, CHAT_KEYS), ...Object.fromEntries(STEP_KEYS.filter((s) => s in x).map((s) => [s, plainNumber((x as Record<string, unknown>)[s])])), ...("history" in x ? { history: allHistory((x as { history?: unknown }).history) } : {}), ...("log" in x ? { log: logLines((x as { log?: unknown }).log) } : {}), ...("files" in x ? { files: filesOf((x as { files?: unknown }).files) } : {}), ...withStatusAt(x as Record<string, unknown>) } : x)) : k.chats };
+      return { ...pick(k, ["id", "name", "note", "retired", "seat", "colour", "kind", "model", "lastSeen"]), chats: Array.isArray(k.chats) ? k.chats.map((x) => (x && typeof x === "object" ? { ...pick(x as Record<string, unknown>, CHAT_KEYS), ...workFields(x as Record<string, unknown>), ...Object.fromEntries(STEP_KEYS.filter((s) => s in x).map((s) => [s, plainNumber((x as Record<string, unknown>)[s])])), ...("history" in x ? { history: allHistory((x as { history?: unknown }).history) } : {}), ...("log" in x ? { log: logLines((x as { log?: unknown }).log) } : {}), ...("files" in x ? { files: filesOf((x as { files?: unknown }).files) } : {}), ...withStatusAt(x as Record<string, unknown>) } : x)) : k.chats };
     }),
   };
 }

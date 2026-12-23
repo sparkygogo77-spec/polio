@@ -138,7 +138,7 @@ await ok("4. the rolling line is one line however much there is to say, and fold
   const long = "Rebuilding the whole gun rack with every attachment ".repeat(8).trim();
   let work = {};
   const { TaskLine, ROLL_H, DOTS_H } = compile(src("agents/taskline/TaskLine.tsx"), {
-    "./lineRules": rules, "../replies/coordLive": live, "../lanes": {}, "@/features/usage/UsageStrip": {},
+    "./lineRules": rules, "../replies/coordLive": live, "../lanes": {}, "../manager": {}, "@/features/usage/UsageStrip": {},
     "../coordpanel/peek/store": { loadOpen() {}, usePeekOpen: (f) => f({ work }) },
     "../feed": { useLive: (f) => f({ lanes: {} }) }, "../graph/useTokens": { useTokensLive() {}, useTokenStore: (f) => f({ byId: {} }) },
   });
@@ -147,7 +147,7 @@ await ok("4. the rolling line is one line however much there is to say, and fold
   const html = draw();
   assert.match(html, /data-one-line="" title="[^"]+" style="[^"]*white-space:nowrap;overflow:hidden;text-overflow:ellipsis/);
   assert.doesNotMatch(html, /<ul/, "the task list waits in the opened row"); assert.match(html, />✓ 1\/2</);
-  assert.ok(ROLL_H + DOTS_H <= 56); assert.match(html, new RegExp(`data-task-line-roll\\] \\{height:${ROLL_H}px`));
+  assert.ok(ROLL_H + DOTS_H <= 56); assert.match(html, new RegExp(`data-task-line-roll\\] \\{[^}]*height:${ROLL_H}px`));
   work = { coordinator: false }; assert.equal(draw(), "");
   work = { coordinator: true }; assert.notEqual(draw(), "");
 });

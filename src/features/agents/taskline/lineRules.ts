@@ -12,6 +12,14 @@
  * - The three looks (compact, expanded, timeline) and the arithmetic each one draws with.
  */
 
+/**
+ * The one switch for Ask Opus (the panel's line, Alt+I and the door in helper/claude/local.ts). Off, C131, 23 Dec 2026: the door
+ * starts a paid Claude run for the Builder page without the pairing token. Before this is true, move the route into the
+ * Helper behind the pairing-token check, count it against the daily token cap, log it, add a cooldown, find claude.exe
+ * with helper/agents/find-claude.ts, and run it in an empty temp folder with no setting sources.
+ */
+export const ASK_OPUS_ON: boolean = false;
+
 export type WorkStatus = "Working" | "Test" | "Ready" | "Open";
 export const WORK_STATUSES: readonly WorkStatus[] = ["Working", "Test", "Ready", "Open"];
 export interface WorkEvent { at: number; iso: string; area: string; code: string; emoji: string; status: WorkStatus; detail: string }
@@ -25,17 +33,18 @@ export function parseWork(history: readonly { at: string; text: string; public?:
     const at = Date.parse(h.at);
     if (!m || !Number.isFinite(at)) continue;
     const area = m[1]!.trim(), parts = area.split(/\s+/), last = parts[parts.length - 1]!;
-    const coded = parts.length > 1 && /^[A-Z][A-Z0-9-]{1,23}$/.test(last);
-    out.push({ at, iso: h.at, area, code: coded ? last : area, emoji: coded ? parts.slice(0, -1).join(" ") : "", status: m[2] as WorkStatus, detail: m[3]!.trim() });
+    const coded = parts.length > 1 && /^[A-Z][A-Z0-9_-]{1,47}$/.test(last);
+    out.push({ at, iso: h.at, area, code: coded ? last : area, emoji: coded ? parts.slice(0, -1).join(" ") : "", status: m[2] as WorkStatus, detail: cleanStatus(m[3]!.trim()) || m[2]! });
   }
   return out.sort((a, b) => a.at - b.at);
 }
 
 /** What an agent is doing about its brief, as the pane draws it. */
-export type Phase = "queued" | "saved" | "active" | "waiting" | "test" | "returned" | "open";
-export const PHASES: readonly Phase[] = ["active", "test", "waiting", "open", "queued", "saved", "returned"];
+export type Phase = "queued" | "saved" | "active" | "waiting" | "test" | "returned" | "open" | "stopped" | "check";
+export const PHASES: readonly Phase[] = ["active", "test", "waiting", "open", "stopped", "check", "queued", "saved", "returned"];
 export const PHASE_WORD: Record<Phase, string> = {
-  queued: "Queued", saved: "Saved, not started", active: "Active", waiting: "Waiting", test: "Testing", returned: "Returned", open: "Open: needs an answer",
+  queued: "Queued", saved: "Saved, not started", active: "Active", waiting: "Waiting", test: "Testing", returned: "Finished", open: "Open: needs an answer",
+  stopped: "Stopped early", check: "Ready to check",
 };
 /** A Working line older than this with nothing live behind it is waiting, not running. */
 export const QUIET_MS = 15 * 60_000;
@@ -50,6 +59,9 @@ export interface AgentIn {
   tokens?: number; out?: number;
   /** Its latest line from the lanes feed, when it has no Work line. */
   last?: string; lastAt?: number;
+  /** Its row in the lanes feed: the state its coordinator wrote, when it was last heard, when it began, its job, who runs it. */
+  tasks?: { title: string; done: boolean }[]; toolStatus?: string; status?: string;
+  committed?: boolean; state?: string; seen?: number; started?: number; title?: string; runBy?: string;
 }
 
 /** RELAY96's direction file, as Astra96/relay/steer.mjs writes it. */
@@ -79,6 +91,33 @@ export function steerMarks(dirs: readonly Direction[] | undefined, code: string)
 
 export interface LineAgent extends AgentIn { phase: Phase; events: WorkEvent[]; latest: WorkEvent | null; steer: Steer[]; at: number }
 
+export function cleanStatus(text = "") {
+  return text.replace(/\bExit\s+null\b/gi, "").trim();
+}
+
+export function hasCommit(text = "") {
+  return /\b(?:committed|commit(?: sha)?[: ]+[` ]*[a-f0-9]{7,40})\b/i.test(text) && !/(?:\b(?:not|never|nothing|isn['’]t|aren['’]t|wasn['’]t|hasn['’]t|haven['’]t)(?: been| yet| been yet| yet been)?|\bun-?) ?committed\b/i.test(text);
+}
+
+/** A lane marked working with no word for this long has stopped: every worker is cut off at 20 minutes. */
+export const LOST_MS = 25 * 60_000;
+const STOPPED_LINE = /^(Exit \S+$|Stopped before reporting|NEEDS ATTENTION)/;
+const DONE_STATE = /^(done|merge|finished|completed?|committed)$/i, WORK_STATE = /^(work|running|working|busy)$/i;
+/** What the row's own state says. A commit does not finish a lane that is asking something. Null when it says nothing the line can use (then the Work lines and the live turn do). */
+export function statePhase(a: Pick<AgentIn, "state" | "last" | "seen" | "committed" | "status">, now: number): Phase | null {
+  const last = a.last ?? "";
+  if (DONE_STATE.test(a.state ?? "")) return "returned";
+  const working = WORK_STATE.test(a.state ?? "");
+  if (working && (!a.seen || now - a.seen <= LOST_MS)) return "active";
+  if (a.state === "need" && /^READY FOR/i.test(last)) return "check";
+  const asks = a.state === "need" && (last.includes("?") || (!!cleanStatus(last) && !hasCommit(last) && !STOPPED_LINE.test(last)));
+  if (!asks && (a.committed || hasCommit(last) || hasCommit(a.status))) return "returned";
+  if (working) return "stopped";
+  if (a.state === "need") return STOPPED_LINE.test(last) ? "stopped" : "open";
+  if (a.state === "park" || a.state === "rest") return "waiting";
+  return null;
+}
+
 /** 🧟 C128: a line that is only a dead run's exit ("Exit null", "exited with code 1"). A report that mentions an exit code is a report. */
 const EXIT_LINE = /^\W*(?:(?:error|failed|process|command)\b[\s:,]*)?exit(?:ed)?(?:\s+with)?(?:\s+(?:exit\s+)?(?:code|status))?[\s:]*(?:null|undefined|-?[1-9]\d*)\W*$/i;
 export const isExitLine = (last: string | undefined): boolean => EXIT_LINE.test(last ?? "");
@@ -86,6 +125,9 @@ export const isExitLine = (last: string | undefined): boolean => EXIT_LINE.test(
 export const isRunningLine = (last: string | undefined): boolean => /^\W*Running\b/i.test(last ?? "");
 /** Nothing runs and nothing was heard for QUIET_MS (a line with no time counts as old). */
 export const isQuiet = (a: Pick<AgentIn, "busy" | "lastAt">, now: number): boolean => !a.busy && now - (a.lastAt ?? 0) >= QUIET_MS;
+/** The same for a "Running …" line: a row marked working gets LOST_MS, as its run writes nothing until it ends. */
+export const isRunQuiet = (a: Pick<AgentIn, "busy" | "lastAt" | "state">, now: number): boolean =>
+  !a.busy && now - (a.lastAt ?? 0) >= (WORK_STATE.test(a.state ?? "") ? LOST_MS : QUIET_MS);
 /** A dead run with nothing to show for it: an old exit line, no turn, no tokens, no Work line. */
 export const isZombie = (a: Pick<AgentIn, "busy" | "last" | "lastAt" | "tokens">, hasWork: boolean, now: number): boolean =>
   !hasWork && !((a.tokens ?? 0) > 0) && isExitLine(a.last) && isQuiet(a, now);
@@ -93,37 +135,47 @@ export const isZombie = (a: Pick<AgentIn, "busy" | "last" | "lastAt" | "tokens">
 export const QUIET_WORDS = "No update for a while; it may have stopped";
 
 /** A chat as the lanes feed has it, the parts `keepAgent` reads. */
-export interface ChatIn { id: string; name: string; code?: string; runBy?: string; archived?: boolean; hidden?: boolean; last?: string; lastSeen?: string; history?: readonly { at: string }[] }
+export interface ChatIn { id: string; name: string; code?: string; runBy?: string; archived?: boolean; hidden?: boolean; last?: string; lastSeen?: string; state?: string; history?: readonly { at: string }[] }
 /** When a chat was last heard from: its newest step or its last-seen time (a dispatched run has only that). */
 export function heardAt(x: Pick<ChatIn, "lastSeen" | "history">): number | undefined {
   return Math.max(Date.parse(x.history?.at(-1)?.at ?? "") || 0, Date.parse(x.lastSeen ?? "") || 0) || undefined;
 }
-/** Which chats the line lists: the coordinator's own, any its Work lines name, and any other heard from in the last 12 hours; never a zombie. */
+/** Which chats the line lists: the coordinator's own unfinished ones, any its Work lines name, and any other heard from in the last 12 hours; never a zombie. */
 export function keepAgent(x: ChatIn, codes: ReadonlySet<string>, runBy: string, now: number, used: Pick<AgentIn, "busy" | "tokens"> = {}): boolean {
   if (x.archived || x.hidden) return false;
   const named = codes.has((x.code || x.name).toUpperCase());
   if (isZombie({ ...used, last: x.last, lastAt: heardAt(x) }, named, now)) return false;
-  if (x.runBy === runBy || named) return true;
+  if ((x.runBy === runBy && x.state !== "done") || named) return true;
   const seen = Date.parse(x.lastSeen ?? "");
   return Number.isFinite(seen) && now - seen < 12 * 3600_000;
 }
 
-export function phaseOf(a: Pick<AgentIn, "pending" | "busy" | "last" | "lastAt" | "tokens">, latest: WorkEvent | null, now: number): Phase {
-  if (a.pending) return "queued";
+export function phaseOf(a: Pick<AgentIn, "pending" | "busy" | "last" | "lastAt" | "tokens" | "state" | "seen" | "started" | "committed" | "status" | "toolStatus" | "tasks">, latest: WorkEvent | null, now: number): Phase {
+  if (a.busy) return latest?.status === "Test" ? "test" : "active";
+  const phase = statePhase(a, now);
+  if (phase === "returned" && (!latest || DONE_STATE.test(a.state ?? ""))) return phase;
+  if (a.pending && !a.started && !a.tokens) return "queued";
+  /* A "Running …" line nobody has touched since is not running, whatever its row says. */
+  if ((!latest || (a.seen ?? 0) >= latest.at) && isRunningLine(a.last) && isRunQuiet(a, now)) return "waiting";
+  /* Its newest Work line asks something: a commit does not answer it. */
+  if (latest?.status === "Open" && phase === "returned") return "open";
+  if (latest?.status === "Test" && phase === "returned" && now - latest.at < QUIET_MS) return "test";
+  if (phase && (!latest || (a.seen ?? 0) >= latest.at)) return phase;
   if (!latest) {
-    if (a.busy) return "active";
     if (isExitLine(a.last)) return isQuiet(a, now) ? "returned" : "open";
-    if (isRunningLine(a.last)) return isQuiet(a, now) ? "waiting" : "active";
-    if (a.last && (/\b(READY FOR|complete|merged|finished|done)\b/i.test(a.last) || (a.tokens ?? 0) > 0)) return "returned";
-    return "saved";
+    const text = a.status || a.last || "";
+    if (/\b(READY FOR|completed?|merged|finished|done)\b/i.test(text)) return "returned";
+    if (/^(running|working|active|testing)\b/i.test(text) || isRunningLine(text) || cleanStatus(a.toolStatus)) return "active";
+    if (/^exit\s/i.test(text)) return "stopped";
+    return a.tokens || a.started || a.status || a.tasks?.some(t => t.done) ? "waiting" : "saved";
   }
-  if (latest.status === "Ready") return a.busy ? "active" : "returned";
+  if (latest.status === "Ready") return "returned";
   if (latest.status === "Open") return "open";
-  if (a.busy || now - latest.at < QUIET_MS) return latest.status === "Test" ? "test" : "active";
-  return "waiting";
+  if (now - latest.at < QUIET_MS) return latest.status === "Test" ? "test" : "active";
+  return phase === "returned" ? phase : "waiting";
 }
 
-const RANK: Record<Phase, number> = { active: 0, test: 1, open: 2, waiting: 3, queued: 4, saved: 5, returned: 6 };
+const RANK: Record<Phase, number> = { active: 0, test: 1, open: 2, stopped: 3, check: 4, waiting: 5, queued: 6, saved: 7, returned: 8 };
 
 /**
  * Every agent once: the ones the panel lists, and any the Work lines name that it does not (a code with no chat yet).
@@ -134,12 +186,14 @@ export function lineAgents(agents: readonly AgentIn[], events: readonly WorkEven
   for (const e of events) { const k = e.code.toUpperCase(); (byCode.get(k) ?? byCode.set(k, []).get(k)!).push(e); }
   const seen = new Set<string>();
   const out: LineAgent[] = [];
-  for (const a of agents) {
+  for (const x of agents) {
+    /* Every Neon coordinator's row carries the one code NEON: its number is its code here, or only the first would be kept. */
+    const no = x.kind === "coordinator" && x.code === "NEON" ? coordNo(x) : null, a = no === null ? x : { ...x, code: `C${no}` };
     const k = a.code.toUpperCase();
     if (seen.has(k)) continue;
     seen.add(k);
     const ev = byCode.get(k) ?? [], latest = ev[ev.length - 1] ?? null;
-    out.push({ ...a, last: isRunningLine(a.last) && isQuiet(a, now) ? QUIET_WORDS : a.last, phase: phaseOf(a, latest, now), events: ev, latest, steer: steerMarks(dirs, a.code), at: Math.max(latest?.at ?? 0, a.lastAt ?? 0, a.busy ? a.since ?? 0 : 0) });
+    out.push({ ...a, last: isRunningLine(a.last) && isRunQuiet(a, now) ? QUIET_WORDS : a.last, phase: phaseOf(a, latest, now), events: ev, latest, steer: steerMarks(dirs, a.code), at: Math.max(latest?.at ?? 0, a.lastAt ?? 0, a.seen ?? 0, a.busy ? a.since ?? 0 : 0) });
   }
   for (const [k, ev] of byCode) {
     if (seen.has(k)) continue;
@@ -154,11 +208,90 @@ export function tally(agents: readonly LineAgent[]): { phase: Phase; n: number }
   return PHASES.map((phase) => ({ phase, n: agents.filter((a) => a.phase === phase).length })).filter((x) => x.n > 0);
 }
 
+/* ------------------------------------------------------------ lanes under their coordinators */
+
+/** "⚡ Neon Drift (C114)" → 114. */
+export function coordNo(a: Pick<AgentIn, "code" | "label">): number | null {
+  const m = /^C(\d+)$/i.exec(a.code) ?? /\bC(\d+)\b/.exec(a.label);
+  return m ? Number(m[1]) : null;
+}
+/** Whose lane it is: its code's own number first (every Neon worker is filed under one row), then who the row says runs it. */
+export function laneNo(a: Pick<AgentIn, "code" | "runBy">): number | null {
+  const m = /^C(\d+)[_-]/i.exec(a.code) ?? /^C(\d+)$/i.exec(a.runBy ?? "");
+  return m ? Number(m[1]) : null;
+}
+/** "Opus 5.6 Low — Final Sign-Off" → "Final Sign-Off": the model has its own chip. */
+export function jobWords(a: Pick<AgentIn, "title" | "code">): string {
+  const t = (a.title ?? "").replace(/^Neon → .*$/, "").replace(/^(Opus|Sonnet|Haiku|Fable|Astra)\s*[\d.]*\s*((Extra\/)?(Low|Med(ium)?|X?High|Max)\b)?\s*[—–:-]*\s*/i, "").replace(/\s*\(\d{6,}\)$/, "").trim();
+  return t || a.code.replace(/^C\d+[_-]/, "").replace(/_/g, " ").toLowerCase().replace(/^./, (c) => c.toUpperCase());
+}
+/** "O5.6L": the model's letter, its version, its effort's letter. */
+export function modelChip(a: Pick<AgentIn, "model" | "effort" | "title">): string {
+  const m = /(Opus|Sonnet|Haiku|Fable|Astra|Helium|Neon)\D{0,3}([\d.]*)/i.exec((a.model ?? "").replace(/^claude-([a-z]+)-(\d+)-(\d+).*/i, "$1 $2.$3"));
+  if (!m) return "";
+  const v = m[2] || /([\d.]+)\s+Astra/i.exec(a.model ?? "")?.[1] || "";
+  const e = a.effort || /\b(Low|Medium|Med|XHigh|High|Max)\b/i.exec(a.title ?? "")?.[1] || "";
+  return `${m[1]![0]!.toUpperCase()}${v}${/^xhigh/i.test(e) ? "XH" : /^max/i.test(e) ? "Max" : e ? e[0]!.toUpperCase() : ""}`;
+}
+/** Its last words as plain text: no marks, none of the relay's own wording. */
+export function plainLast(a: Pick<AgentIn, "last">): string {
+  const s = (a.last ?? "").replace(/^(READY FOR NEON REVIEW|NEEDS ATTENTION) · /, "").replace(/[*`#]+/g, "").replace(/\s+/g, " ").trim();
+  return /^Exit \S+$/.test(s) ? "Cut off before it reported back" : /^Running .* via Antigravity Neon/.test(s) ? "" : s;
+}
+/** The verdict an audit ended on, when it gave one. */
+export function verdictOf(a: Pick<AgentIn, "last">): "PASS" | "BLOCK" | null {
+  return (/\bVerdict:?\W{0,6}(PASS|BLOCK)\b/i.exec(a.last ?? "")?.[1]?.toUpperCase() as "PASS" | "BLOCK" | undefined) ?? null;
+}
+
+export interface LaneGroup {
+  key: string; no: number | null; coord: LineAgent | null;
+  running: LineAgent[]; look: LineAgent[]; later: LineAgent[]; done: LineAgent[];
+  /** A stopped lane whose same job was started again: the newer lane's code. */
+  again: Map<string, string>;
+  heard: number;
+}
+/** A coordinator with nothing on and no word for this long is not running now. */
+export const GONE_MS = 24 * 3600_000;
+/** Finished lanes older than this leave the view. */
+export const DONE_MS = 12 * 3600_000;
+/** Every live coordinator with its own lanes, the busiest first; lanes of coordinators no longer here come last, together. */
+export function groupLanes(agents: readonly LineAgent[], now: number): LaneGroup[] {
+  const make = (key: string, no: number | null, coord: LineAgent | null): LaneGroup => ({ key, no, coord, running: [], look: [], later: [], done: [], again: new Map(), heard: coord?.at ?? 0 });
+  const groups = agents.filter((a) => a.kind === "coordinator").map((a) => make(a.id, coordNo(a), a));
+  const rest = make("earlier", null, null);
+  const of = new Map<LaneGroup, LineAgent[]>();
+  for (const a of agents) {
+    if (a.kind === "coordinator") continue;
+    const no = laneNo(a);
+    const g = (no !== null ? groups.find((x) => x.no === no) : groups.find((x) => x.key === a.runBy && !!a.runBy && !/^antigravity-/.test(a.runBy))) ?? rest;
+    (of.get(g) ?? of.set(g, []).get(g)!).push(a);
+  }
+  for (const [g, rows] of of) {
+    for (const a of rows) {
+      g.heard = Math.max(g.heard, a.at);
+      const begun = (x: LineAgent) => x.started ?? x.at;
+      const quiet = a.phase === "waiting" && a.last === QUIET_WORDS;
+      const next = (a.phase === "stopped" || quiet) && a.title ? rows.filter((x) => x !== a && x.title === a.title && begun(x) > begun(a)).sort((x, y) => begun(y) - begun(x))[0] : undefined;
+      if (next) g.again.set(a.id, next.code);
+      if (a.phase === "active" || a.phase === "test") g.running.push(a);
+      else if (a.phase === "returned" || next) { if (now - a.at < DONE_MS) g.done.push(a); }
+      else if (a.phase === "stopped" || a.phase === "check" || a.phase === "open" || quiet) g.look.push(a);
+      else g.later.push(a);
+    }
+    for (const k of ["look", "later", "done"] as const) g[k].sort((x, y) => y.at - x.at);
+    g.running.sort((x, y) => (y.started ?? y.at) - (x.started ?? x.at));
+  }
+  const here = groups.filter((g) => g.running.length + g.look.length + g.later.length + g.done.length > 0 || !g.heard || now - g.heard < GONE_MS);
+  if (here.length) groups.splice(0, groups.length, ...here);
+  groups.sort((a, b) => b.running.length - a.running.length || b.heard - a.heard);
+  return of.has(rest) && rest.running.length + rest.look.length + rest.later.length + rest.done.length ? [...groups, rest] : groups;
+}
+
 /* ------------------------------------------------------------ the three looks */
 
 export type Look = "compact" | "expanded" | "timeline";
 export const LOOKS: readonly Look[] = ["compact", "expanded", "timeline"];
-export const LOOK_WORD: Record<Look, string> = { compact: "One rolling line", expanded: "Every agent, a row each", timeline: "Timeline" };
+export const LOOK_WORD: Record<Look, string> = { compact: "One rolling line", expanded: "Lanes under each coordinator", timeline: "Timeline" };
 export const LOOK_KEY = "polio.taskline.look";
 export const lookOf = (v: string | null | undefined): Look => (LOOKS.includes(v as Look) ? (v as Look) : "compact");
 
@@ -172,10 +305,11 @@ export function rollAt(n: number, now: number, every = ROLL_MS): number {
 }
 
 /** The words a row shows: live words while a turn runs, else its newest Work line, else its last line. */
-export function lineWords(a: Pick<LineAgent, "busy" | "doing" | "latest" | "last">): { words: string; live: boolean } {
-  if (a.busy && a.doing) return { words: a.doing, live: true };
-  if (a.latest) return { words: a.latest.detail, live: false };
-  return { words: a.last ?? "", live: false };
+export function lineWords(a: Pick<LineAgent, "busy" | "doing" | "latest" | "last" | "seen" | "lastAt">): { words: string; live: boolean } {
+  if (a.busy && a.doing) return { words: cleanStatus(a.doing), live: true };
+  const last = cleanStatus(a.last);
+  const newer = Math.max(a.seen ?? 0, a.lastAt ?? 0);
+  return { words: a.latest && (!last || a.latest.at > newer) ? cleanStatus(a.latest.detail) : last, live: false };
 }
 
 /** Timeline: the span it draws (at least `min`, ending now) and where a moment falls across `w`. */
@@ -204,4 +338,21 @@ export function modelWords(model?: string, effort?: string): string {
   if (!model && !effort) return "";
   const m = model ? (/^claude-([a-z]+)-(\d+)-(\d+)/i.exec(model) ? model.replace(/^claude-([a-z]+)-(\d+)-(\d+).*/i, (_, a: string, b: string, c: string) => `${a[0]!.toUpperCase()}${a.slice(1)} ${b}.${c}`) : model) : "";
   return [m, effort].filter(Boolean).join(" · ");
+}
+
+const PANE_KEYS = { KeyJ: "next", KeyK: "previous", KeyA: "active", KeyN: "needs", KeyI: "input", KeyT: "toggle" } as const;
+export function paneKey(e: Pick<KeyboardEvent, "altKey" | "ctrlKey" | "metaKey" | "shiftKey" | "code" | "repeat" | "defaultPrevented">, target: HTMLElement) {
+  if (e.defaultPrevented || e.repeat || !e.altKey || e.ctrlKey || e.metaKey || e.shiftKey ||
+      target.isContentEditable || target.closest("input,textarea,select,[contenteditable],[role=textbox],[role=slider],video,audio,canvas,[data-play],[data-play-controls],[data-play-hotbar],[data-play-inventory]")) return;
+  return PANE_KEYS[e.code as keyof typeof PANE_KEYS];
+}
+
+export function nextLane(rows: LineAgent[], id: string | undefined, action: "next" | "previous" | "active" | "needs") {
+  const lanes = rows.filter(a => a.kind === "lane");
+  const at = lanes.findIndex(a => a.id === id);
+  const order = [...lanes.slice(at + 1), ...lanes.slice(0, at + 1)];
+  if (action === "previous") return lanes[(at <= 0 ? lanes.length : at) - 1];
+  if (action === "active") return order.find(a => ["active", "test"].includes(a.phase));
+  if (action === "needs") return order.find(a => ["open", "check", "stopped"].includes(a.phase));
+  return order[0];
 }
