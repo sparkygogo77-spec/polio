@@ -373,11 +373,15 @@ function SandboxStrip({ sb, s, adding, onAdd, swapOpen, onSwap, onTakes, onMainV
   const times = useLive((x) => x.lanes.feed?.roundTimes) ?? NO_TIMES;
   return (
     <div data-sandbox-strip={sb.members.length} data-adding={adding ? "" : undefined} className="flex flex-col gap-1" style={{ padding: "2px 2px 4px" }}>
-      <div className="flex items-start gap-1">
+      <div className="flex min-w-0 items-start gap-2 [&_[data-scene-name]]:flex-1 [&_[data-scene-name]]:whitespace-normal [&_[data-scene-name]]:[overflow-wrap:anywhere] [&_[data-scene-menu]]:shrink-0"
+        onPointerOver={(e) => {
+          const target = e.target;
+          if (target instanceof HTMLButtonElement && target.dataset.sceneName) target.title = `${target.dataset.sceneName} · Press to rename`;
+        }}>
         {/* 💾 SCENEFILE: the sandbox's name (press to rename) and its Save as / Open / Send menu. */}
         <SceneHead count={sb.members.length} snap={sb.snap} />
-        <button type="button" data-sandbox-add="" aria-expanded={adding} onClick={onAdd} title="Put any model (any animal, any round) into this sandbox"
-          className="tactile ml-auto inline-flex items-center gap-1 rounded-md px-1.5" style={{ height: 22, color: INK, background: adding ? "rgba(127,212,255,.16)" : "rgba(255,255,255,.08)", border: `1px solid ${adding ? "rgba(127,212,255,.6)" : EDGE}`, font: "inherit" }}>{adding ? <X className="size-3.5" /> : <Plus className="size-3.5" />}{adding ? "Done" : "Add a model"}</button>
+        <button type="button" data-sandbox-add="" aria-expanded={adding} onClick={onAdd} title={adding ? "Finish adding models" : "Put any model (any animal, any round) into this sandbox"}
+          className="tactile ml-auto inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-1.5" style={{ height: 22, color: INK, background: adding ? "rgba(127,212,255,.16)" : "rgba(255,255,255,.08)", border: `1px solid ${adding ? "rgba(127,212,255,.6)" : EDGE}`, font: "inherit" }}>{adding ? <X className="size-3.5" /> : <Plus className="size-3.5" />}{adding ? "Done" : "Add a model"}</button>
       </div>
       {/* 🦖 MODELGRID job 1: free tiles, a row of icons under each (close, clone, settings), each its own glyph; Add turns
          the grid into the models the sandbox does not have yet, in place (no picker on the left). */}
