@@ -11,10 +11,12 @@
 
 /* ───────────────────────── The numbers (the sliders change these) ───────────────────────── */
 
-import { SLIDE, canWaterRun, stepTitanfallSlide, useModPhysics } from "../play/modPhysics.ts";
+import { GROUND_REST, SLIDE, canWaterRun, slideTier, stepTitanfallSlide, useModPhysics } from "../play/modPhysics.ts";
 import { aboveLandingThreshold, usePowerSlam } from "../play/powerSlam.ts";
 import { canWallJump, createWallJumpState, detectWall, useWallJump, wallJumpVelocity, type WallJumpState } from "../play/wallJump.ts";
 export { SLIDE };
+/** The body's note from the moment a dive turns into a slam until it touches down. */
+export const SLAM_NOTE = "flight slam (H6)";
 import { jumpGate, jumped, newJumpGate, type JumpGate } from "./controls.ts";
 
 export const DEFAULTS = {
@@ -314,7 +316,9 @@ export type Player = {
   /** Highest point since leaving the ground (the drop sizes the crater). */
   peak: number;
   /** A landing under way (E1 crater, DISSOLVE slide, D0 stop, L4 soft, H6 slam): seconds still held, crater radius. */
-  landing: { kind: "crater" | "slide" | "stop" | "soft" | "slam"; left: number; crater: number; at: Vec3; dig?: number } | null;
+  landing: { kind: "crater" | "slide" | "stop" | "soft" | "slam"; left: number; crater: number; at: Vec3; dig?: number;
+    /** Out of a super jump or a slam: it throws what stands near. */
+    power?: boolean } | null;
   /** The L4 soft landing's drop while it runs. */
   soft: { left: number; down: number; carry: Vec3 } | null;
   /** The S2A take-off's spring while it runs: the height it settles at. */
@@ -338,7 +342,9 @@ export type Player = {
   /** 🫨 FEELPACK: gravity this tick as a part of home's (0.16 on the moon); the feel lands by height × this. */
   gScale: number;
   /** 🛝 The mod's Titanfall slide: sliding, or carried through the air after it (ticks left), its way and speed a tick. */
-  slide: { state: "slide" | "carry"; dir: Vec3; speed: number; carry: number } | null;
+  slide: { state: "slide" | "carry"; dir: Vec3; speed: number; carry: number; keep?: number } | null;
+  /** Ticks since the last slide along the ground (the default slide's push needs a rest). */
+  sinceSlide?: number;
   wasShift: boolean; wasSprint: boolean;
   /** How far the last tick moved the feet. */
   moved: Vec3;
@@ -649,7 +655,7 @@ function tick(world: World, p: Player, input: Input) {
   const wet = depth > 0.001;
   const under = top !== null && p.pos[1] + eyeHeightOf(p) - WATER.eyeDip < top;
   p.inWater = wet; p.eyesUnder = under;
-  if (wet) { p.peak = p.pos[1]; p.superAir = false; p.slide = null; if (p.landing) { p.landing = null; p.note = ""; } }
+  if (wet) { p.peak = p.pos[1]; p.superAir = false; p.slide = null; if (p.landing || p.note === SLAM_NOTE) { p.landing = null; p.note = ""; } }
   else p.swimming = false;
   /* 🏃 ONESTEP: the landing's note goes with it (it stayed on screen, "landing slide 3.8 blocks", standing still). */
   if (p.landing) { p.landing.left -= dt; if (p.landing.left <= 0) { if (/^(landing slide|super landing|flight slam|soft landing)/.test(p.note)) p.note = ""; p.landing = null; } }
@@ -730,7 +736,7 @@ function tick(world: World, p: Player, input: Input) {
     /* H6 flight slam: a steep, fast dive this near the ground ends the flight in a slam. */
     const sp = length(v);
     if (!p.onMoon && sp >= T.slamSpeed && v[1] < 0 && -v[1] / sp >= Math.sin((T.slamPitch * Math.PI) / 180) && raycast(world, p.pos, [0, -1, 0], T.slamHeight)) {
-      p.flightEnded = true; p.flying = false; p.peak = Math.max(p.peak, p.pos[1] + 28); p.note = "flight slam (H6)";
+      p.flightEnded = true; p.flying = false; p.peak = Math.max(p.peak, p.pos[1] + 28); p.note = SLAM_NOTE;
     }
     dm = scale(v, dt);
     gravityOn = false; keepY = 1;
@@ -819,7 +825,7 @@ function tick(world: World, p: Player, input: Input) {
       p.jumpDelay = 4;
       p.charge = 0;
       p.note = p.wallJump.chainsUsed > 1 ? `wall jump ×${p.wallJump.chainsUsed}` : "wall jump";
-    } else if (!p.onGround && p.wallReady && wallContact && dm[1] < -wallCfg.wallSlideCap * dt) {
+    } else if (!p.onGround && p.note !== SLAM_NOTE && p.wallReady && wallContact && dm[1] < -wallCfg.wallSlideCap * dt) {
       /* Gentle foot-plant wall friction while falling next to a jumpable wall. */
       dm = [dm[0], -wallCfg.wallSlideCap * dt, dm[2]];
     }
@@ -939,12 +945,14 @@ function tick(world: World, p: Player, input: Input) {
   const free = slideEnabled && !p.flying && !p.landing && !p.onMoon && !wet;
   const stride = Math.hypot(moved[0], moved[2]), last = Math.hypot(p.moved[0], p.moved[2]);
   const way = !prev && last > stride ? p.moved : moved;
+  const tier = slideTier(settings);
   const next = free && (prev || (!p.wasShift && (p.wasSprint || input.sprint || Math.max(last, stride) >= SLIDE.start)))
     ? stepTitanfallSlide(prev, {
       grounded: p.onGround, crouch: shift, sprint: p.wasSprint || (!!input.sprint && stride > 0 && !!input.forward),
       jump: !p.onGround && dm[1] > .2, blocked: hitSide, onLine,
-      speed: prev ? stride : Math.max(last, stride),
-    }, moved[1], dt) : null;
+      speed: prev ? stride : Math.max(last, stride), rested: (p.sinceSlide ?? GROUND_REST) >= GROUND_REST,
+    }, moved[1], dt, tier) : null;
+  p.sinceSlide = next?.state === "slide" ? 0 : (p.sinceSlide ?? GROUND_REST) + 1;
   if (!next) p.slide = null;
   else {
     let dir: Vec3 = prev?.dir ?? unit([way[0], 0, way[2]]);
@@ -957,7 +965,8 @@ function tick(world: World, p: Player, input: Input) {
       dir = unit([dir[0] * cs - dir[2] * sn, 0, dir[0] * sn + dir[2] * cs]);
     }
     p.slide = { ...next, dir };
-    dm = [dir[0] * next.speed, dm[1], dir[2] * next.speed];
+    // Without Frost Walker the game's own air has you after the jump out.
+    if (tier.frost || next.state === "slide" || prev?.state !== "carry") dm = [dir[0] * next.speed, dm[1], dir[2] * next.speed];
   }
   p.wasShift = shift;
   p.wasSprint = p.sprinting;
@@ -971,6 +980,7 @@ function tick(world: World, p: Player, input: Input) {
     const superJump = p.superAir && !p.soft && !p.flying;
     land(p, vBefore);
     const dive = p.landing !== previous && p.landing?.kind === "slam";
+    if (p.landing && p.landing !== previous && (superJump || dive)) p.landing.power = true;
     if (p.landing && (p.landing.kind === "crater" || p.landing.kind === "slam" || p.landing.kind === "stop")) p.dm = [0, 0, 0];
     if (!p.onMoon && (superJump || dive) && p.onLandingImpact && aboveLandingThreshold(stride / dt, usePowerSlam.getState().mode)) {
       const dirXZ: [number, number] = stride ? [moved[0] / stride, moved[2] / stride] : [0, 0];
@@ -1007,7 +1017,7 @@ function land(p: Player, v: Vec3) {
   const T = TUNE, fall = -v[1], along = Math.hypot(v[0], v[2]);
   const drop = p.peak - p.pos[1];
   const crater = T.craterRadius * Math.max(0.7, Math.min(1.5, drop / 28));
-  if (p.soft || p.note === "flight slam (H6)" && p.flightEnded) {
+  if (p.soft || p.note === SLAM_NOTE && p.flightEnded) {
     const slam = !p.soft;
     p.soft = null;
     p.landing = { kind: slam ? "slam" : "soft", left: slam ? T.slamLock : 0.35, crater: slam ? 3.5 : 0, at: [...p.pos] as Vec3 };
