@@ -49,6 +49,13 @@ assert.equal(R.nameOf(by("1"), [{ id: "neon:X", code: undefined, name: "no" }]),
 assert.equal(R.withoutEmoji("🧭 Coordinator C129", "🧭"), "Coordinator C129");
 assert.equal(R.withoutEmoji("Plain", "🧭"), "Plain");
 
+const bare = (x) => R.readChats([raw(7, { titleFrom: "app", desktopId: "local_z", ...x })])[0];
+assert.equal(bare({ title: "local_1b2c3d4e-0000-4000-8000-000000000000", code: "WAVE7" }).title, "WAVE7", "a raw id is never a name");
+assert.equal(bare({ title: `${S}7` }).title, R.NO_NAME);
+assert.deepEqual(R.deskTitles([bare({ title: "local_abc" })]), {});
+assert.equal(R.nameOf(by("1"), [{ id: "local_one", name: "local_one" }]), "🧭 Coordinator C129");
+assert.ok(!R.isRawId("local maps fix") && !R.isRawId("Bow draw"));
+
 /* ---- Neon's own */
 assert.equal(R.neonWords(by("3")), "Neon ran this in the background, so the Claude app doesn't list it");
 assert.equal(R.resumeWords(by("3")), `claude --resume ${S}3`);
@@ -90,7 +97,7 @@ if (BASE) {
   const t0 = Date.now(), iso = (m) => new Date(t0 - m * 60_000).toISOString();
   const row = (id, code, x = {}) => ({ id, name: code, code, lane: code.toLowerCase(), state: "work", kind: "lane", lastSeen: iso(2), turns: 1, ...x });
   const C = row("local_c", "C129", { kind: "coordinator", emoji: "🧭", name: "Coordinator 129", lane: "coordinator-129" });
-  const FEED = { checks: [], iterations: [], questions: [], decisions: [], merges: [], coordinators: [{ id: C.id, name: C.name, chats: [C, row("local_one", "DOOR", { emoji: "🚪", runBy: C.id }), row("local_two", "MYNAME", { emoji: "⭐", runBy: C.id, namedAt: iso(9) })] }] };
+  const FEED = { checks: [], iterations: [], questions: [], decisions: [], merges: [], coordinators: [{ id: C.id, name: C.name, chats: [C, row("local_one", "DOOR", { emoji: "🚪", runBy: C.id }), row("local_three", "", { name: "local_three", runBy: C.id }), row("local_two", "MYNAME", { emoji: "⭐", runBy: C.id, namedAt: iso(9) })] }] };
   const WORDS = "## What I fixed\n\nThe notes tab now keeps its place. It was **drawn twice**, so the second copy pushed the first one down.\n\n- The list scrolls by itself\n- A long name wraps, `never` cut\n\n### Checked\n\n| Page | Before | After |\n|---|---|---|\n| Notes | jumped | still |\n| Usage | empty | full |\n\n```ts\nconst place = keepPlace(was, box.scrollHeight);\n```\n\n1. Open the panel\n2. Press Notes";
   const LIST = [
     raw(1, { title: "Door for every chat on this PC", titleFrom: "app", desktopId: "local_one", state: "working" }), raw(2, { title: "The app's title", titleFrom: "app", desktopId: "local_two" }),
@@ -143,6 +150,7 @@ if (BASE) {
     const pane = (id) => at(`[data-manager-pane="${id}"] [data-manager-name-words]`).first().innerText();
     check("the Chats page wears the desktop title", (await pane("local_one")) === "Door for every chat on this PC", await pane("local_one"));
     check("a name J typed wins", /MYNAME/.test(await pane("local_two")), await pane("local_two"));
+    check("a row with no name never shows its id", !/local_/.test(await pane("local_three")), await pane("local_three"));
     await shot("chats-1100"); const was = reads; await page.waitForTimeout(7000);
     check("nothing is read again while the page is shut", reads === was, `${was} → ${reads}`);
 
@@ -160,6 +168,8 @@ if (BASE) {
     check("headings, lists, tables and code are drawn", await page.evaluate(() => ["[role=heading]", "ul", "table", "pre", "strong"].every((s) => document.querySelector(`[data-agents-left] [data-ac-words] ${s}`))));
     await at("[data-ac-resume]").click(); await page.waitForTimeout(200);
     check("copies the resume words", (await page.evaluate(() => navigator.clipboard.readText())) === `claude --resume ${S}3`);
+    const tiny = await page.evaluate(() => [...document.querySelectorAll("[data-agents-left] [data-ac-root], [data-agents-left] [data-ac-root] *")].filter((e) => [...e.childNodes].some((n) => n.nodeType === 3 && n.data.trim()) && e.tagName !== "STYLE" && parseFloat(getComputedStyle(e).fontSize) < 11).length);
+    check("no text under 11 px on the page", tiny === 0, tiny);
     await apart(1100); await shot("reader-1100");
 
     talk = [...talk, { key: "new1", at: Date.now(), who: "agent", text: `Newest one\n\n${WORDS}`, tool: null, failed: false }];
