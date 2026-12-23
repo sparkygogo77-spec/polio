@@ -36,6 +36,7 @@ import { RoundDiffBar, type RoundDiffBarProps } from "../RoundDiffBar";
 import type { ModelVersion } from "../roundDiff";
 import { post } from "@/features/agents/panel/MessageVoid";
 import { groupByModel, pickFamily, stepVersion } from "./modelVersionNav";
+import { an94Name } from "../modelGrid";
 
 /* 🔁 ROUNDDIFF (J [419] "let me scrap whole rounds at once for retry from other inspo", [366] "differences in updates in
    floating boxes off to the sides", [688] "see what each version improved over the other, track my highest rated pieces").
@@ -383,7 +384,7 @@ function watchHand(read: () => void) {
   return () => window.clearInterval(timer);
 }
 
-interface Focus { url: string; id: string; name: string; guest: string | null; held: HeldItem | null; inSandbox: boolean; members: { id: string; name: string }[] }
+interface Focus { url: string; id: string; name: string; guest: string | null; held: HeldItem | null; inSandbox: boolean; members: { id: string; name: string; url?: string }[] }
 function useFocus(name: string, viewId?: string): Focus {
   const inSandbox = useSandbox((s) => !!viewId && s.view === viewId);
   useSandbox(s => s.guests);
@@ -413,12 +414,12 @@ function ModelsHere({ stage, focus, onAll }: { stage: () => ModelStage | null; f
       <div role="radiogroup" aria-label="Which model this panel rates" className="flex flex-wrap gap-1"
         onKeyDown={(e) => { if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return; e.preventDefault(); const i = focus.members.findIndex((m) => m.id === focus.id), n = focus.members[(i + (e.key === "ArrowRight" ? 1 : focus.members.length - 1)) % focus.members.length]!; select(n.id); }}>
         {focus.members.map((m) => {
-          const on = m.id === focus.id;
+          const on = m.id === focus.id, shown = an94Name(m.name, m.url) ?? m.name;
           return (
             <span key={m.id} className="inline-flex max-w-full items-center rounded-md" style={{ background: on ? "rgba(128,112,255,.3)" : "rgba(255,255,255,.05)", border: `1px solid ${on ? "rgba(190,175,255,.8)" : "rgba(255,255,255,.12)"}` }}>
-              <button type="button" role="radio" aria-checked={on} tabIndex={on ? 0 : -1} data-one-panel-model={m.id} onClick={() => select(m.id)} title={on ? "This panel rates it" : "Rate this one instead"}
-                className="tactile min-w-0 truncate px-1.5 text-left text-[11px] font-semibold" style={{ height: 24, maxWidth: 200, color: INK }}>{m.name}</button>
-              {m.id !== "main" ? <button type="button" data-one-panel-remove={m.id} aria-label={`Take ${m.name} out of the sandbox`} title="Take it out of the sandbox" onClick={() => sb().remove(m.id)}
+              <button type="button" role="radio" aria-checked={on} tabIndex={on ? 0 : -1} data-one-panel-model={m.id} onClick={() => select(m.id)} title={`${shown}: ${on ? "this panel rates it" : "rate this one instead"}`}
+                className="tactile min-w-0 truncate px-1.5 text-left text-[11px] font-semibold" style={{ height: 24, maxWidth: 200, color: INK }}>{shown}</button>
+              {m.id !== "main" ? <button type="button" data-one-panel-remove={m.id} aria-label={`Take ${shown} out of the sandbox`} title="Take it out of the sandbox" onClick={() => sb().remove(m.id)}
                 className="tactile inline-flex size-5 items-center justify-center rounded" style={{ color: DIM }}><X className="size-3" /></button> : null}
             </span>
           );

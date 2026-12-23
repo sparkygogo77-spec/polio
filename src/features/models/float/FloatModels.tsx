@@ -97,6 +97,7 @@ import * as THREE from "three";
 import { attachmentName } from "../anvil/gunParts";
 import { layoutPartLabels, spreadAttachmentPulls, type Vec3 } from "@/features/play/adsViewmodelRules";
 import { useAnvil } from "../anvil/store";
+import { an94Name } from "../modelGrid";
 import { addStep, CycleDriver, cycleFrame, defaultCycle, loadCycle, MAX_SECONDS, MIN_SECONDS, moveStep, removeStep, saveCycle, setSeconds, STEP_KINDS, STEP_LABELS, type CycleAnvil, type CycleConfig, type CycleStage, type StepKind } from "./previewCycle";
 
 type Live = { stage: ModelStage; mark: Mark3d };
@@ -1081,7 +1082,7 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
         onPointerCancel={end}
       >
         <GripHorizontal className="size-3.5 opacity-70" />
-        <span className="truncate">{m.name}</span>
+        <span className="truncate" title={m.name}>{an94Name(m.name, m.url) ?? m.name}</span>
         {marks.count ? <AdhereChips value={marks.adhere} set={(v) => live.get(m.id)?.mark.setAdhere(v)} /> : null}
         {m.takes > 1 ? <span data-float-take-code="" className="shrink-0 rounded px-1 text-[10px]" style={{ background: "rgba(160,140,255,.22)" }}>{m.take}/{m.takes}</span> : null}
         {/* 🧊 ONESANDBOX (J, 7 Dec: "I need one button deletes for these"): one press takes it off the board. */}

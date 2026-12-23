@@ -47,8 +47,40 @@ export function sorted<T extends { id: string }>(all: readonly T[], s: Sorting, 
 }
 
 const PLAIN: [RegExp, string][] = [[/(^| )arsenal (?=\w)/i, " "], [/(^| )an ?94(?= |$)/i, " AN-94"], [/(^| )((rn|gr) )?deagle/i, " Desert Eagle"], [/gundepth/i, "Pistol"], [/gun ?1911b?/i, "1911"], [/(^| )rn (?=\w)/i, " "]];
+/**
+ * C127 (J: "This gun is also NOT the AN94 we need our names fixed"): the ~500-box three-way try-outs have an94 in their
+ * file names but are not the real 1,850-box BO2 AN-94. Each set says which it is. Null for every other model.
+ * `path` (a file path or a Helper address) decides when the name alone does not.
+ */
+const DRAFT = "Old 500b AR", NOT_REAL = "(not BO2 AN-94)", REAL = "BO2 AN-94 (1850b";
+const AN94_MAKER: Record<string, string> = { solo: "Solo", s56low: "S56 Low", s56med: "S56 Med", hx: "Helium", nmed: "Neon Med", olow: "Opus Low", to: "→" };
+/** The file path in a Helper address (its `path=`), or the path itself; no query or # tail. */
+function filePath(s: string): string {
+  const raw = /[?&]path=([^&#]*)/i.exec(s)?.[1] ?? s.split(/[&#?]/)[0]!;
+  try { return decodeURIComponent(raw); } catch { return raw; /* a lone %: read it as it is */ }
+}
+export function an94Name(name: string, path = ""): string | null {
+  if (name.startsWith(DRAFT) || name.startsWith(REAL)) return name;
+  const file = filePath(name), where = filePath(path);
+  const bare = (s: string) => (s.split(/[\\/]/).pop() ?? "").replace(/\.(glb|gltf|blend)$/i, "").replace(/[_. -]baked$/i, "").replace(/[_\s-]+/g, " ").trim().toLowerCase();
+  const names = [bare(file), bare(where)];
+  const real = names.map((n) => /^(?:neon )?gun an ?94 1850(?: (.*))?$/.exec(n)).find(Boolean);
+  if (real) {
+    const says = (real[1] ?? "").split(" ").filter(Boolean).map((w) => AN94_MAKER[w] ?? (/^[a-z]$/.test(w) ? w.toUpperCase() : w)).join(" ");
+    return `${REAL}${says ? ` · ${says}` : ""})`;
+  }
+  const isDraft = (n: string) => /^exp (?:solo|s56(?:low|med)) (?:.* )?an ?94(?: |$)/.test(n);
+  if (!names.some(isDraft) && !/(?:^|[\\/=&])exp[ _-]?3way[ _-]?an94(?:[\\/]|$)/i.test(`${file}/${where}`)) return null;
+  const own = names.find(isDraft) ?? names[1] ?? "";
+  const says = [AN94_MAKER[/^exp (solo|s56low|s56med)\b/.exec(own)?.[1] ?? ""], /(?:^| )(v\d+)(?: |$)/.exec(own)?.[1], / ([a-z])$/.exec(own)?.[1]?.toUpperCase()].filter(Boolean).join(" ");
+  /* who made it comes first, so a narrow chip that cuts the end still tells them apart */
+  return `${DRAFT}${says ? ` · ${says}` : ""} ${NOT_REAL}`;
+}
+
 /** A name he can read: "rn_deagle_2_C" → "Desert Eagle 2 · C"; a single last letter is the option. */
 export function plainName(name: string): string {
+  const an94 = an94Name(name);
+  if (an94) return an94;
   let s = name.replace(/\.(glb|gltf|blend)$/i, "").replace(/([_. -])baked$/i, "").replace(/[_-]+/g, " ").trim();
   s = s.replace(/^(?:(?:arch|rn|gr|exp solo|opus56|neon|astra|helium) +)+(?=\S)/i, "");
   for (const [a, b] of PLAIN) s = s.replace(a, b);
@@ -64,6 +96,9 @@ export function isLegacyFolder(name: string): boolean {
 export function modelDisplayName(folder: string, path: string): string {
   const parts = path.split(/[\\/]/);
   const file = parts.at(-1);
+  /* only a folder that is itself an AN-94 one: a mixed folder keeps its own name whatever its newest take is */
+  const an94 = /\ban[ _-]?94\b/i.test(`${folder}/${filePath(path).split(/[\\/]/).slice(0, -1).join("/")}`.replace(/_/g, " ")) ? an94Name(folder, path) : null;
+  if (an94) return an94;
   if (isLegacyFolder(folder) && file) return plainName(file);
   // simStudio compacts folder IDs. Recover the word boundaries from the original path.
   const raw = parts[1];
