@@ -43,6 +43,36 @@ export class ChipVolume {
   remaining = this.cut.length;
   get collapsed() { return this.remaining / this.cut.length <= 0.10; }
 
+  /** Walk cell boundaries exactly. Entry and distance are in sixteenths, like carve. */
+  traceHole(entry: THREE.Vector3, dir: THREE.Vector3) {
+    if (!dir.lengthSq()) return null;
+    const d = dir.clone().normalize();
+    const cell = entry.clone().clampScalar(0, 16).addScaledVector(d, 1e-9).floor();
+    const normal = new THREE.Vector3();
+    const next = new THREE.Vector3();
+    const axes = ["x", "y", "z"] as const;
+    for (const a of axes) {
+      if ((entry[a] <= 1e-9 && d[a] > 0) || (entry[a] >= 16 - 1e-9 && d[a] < 0))
+        normal[a] = -Math.sign(d[a]);
+      next[a] = d[a] ? (cell[a] + Number(d[a] > 0) - entry[a]) / d[a] : Infinity;
+    }
+    if (!normal.lengthSq()) normal.copy(d).negate();
+    let distance = 0;
+    while (axes.every(a => cell[a] >= 0 && cell[a] < 16)) {
+      if (!this.cut[cell.x + cell.y * 16 + cell.z * 256])
+        return { entry: entry.clone().addScaledVector(d, distance), normal: normal.normalize(), distance };
+      distance = Math.min(next.x, next.y, next.z);
+      normal.setScalar(0);
+      // Cross tied planes together so a corner touch cannot stop the round.
+      for (const a of axes) if (next[a] <= distance + 1e-10) {
+        cell[a] += Math.sign(d[a]);
+        next[a] += Math.abs(1 / d[a]);
+        normal[a] = -Math.sign(d[a]);
+      }
+    }
+    return null;
+  }
+
   carve(entry: THREE.Vector3, dir: THREE.Vector3, energy: number, damage: number, mat: Material) {
     const coarse = mat.name === "stone" || mat.name === "ore";
     const step = Math.min(4, (energy < 1.2 ? 1 : energy < 2.5 ? 2 : 4) * (coarse ? 2 : 1));
