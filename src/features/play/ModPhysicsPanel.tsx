@@ -426,7 +426,7 @@ export function ModPhysicsPanel({ stage, hidden, speed, superSpeed, openPanels, 
       <Button className="w-full" size="sm" disabled={!player} onClick={s.dropBlackHole}><Orbit />Drop Black Hole</Button>
       <section className="space-y-1 border-t border-border pt-2">
         <h3 className="font-medium">Power Landing Mode</h3>
-        <p className="text-small text-fg-muted">Slam: fly, then dive with <Kbd>Ctrl</Kbd> + <Kbd>Shift</Kbd>. Or hold <Kbd>Shift</Kbd>, then <Kbd>Space</Kbd> for a super jump.</p>
+        <p className="text-small text-fg-muted">Slam: fly, then dive with <Kbd>Ctrl</Kbd> + <Kbd>Shift</Kbd>. In a fall, look down and tap <Kbd>Shift</Kbd>. Or hold <Kbd>Shift</Kbd>, then <Kbd>Space</Kbd> for a super jump.</p>
         <Segmented size="xs" aria-label="Power Landing Mode" value={mode} onChange={selectLanding}
           options={landingModes.map(value => ({ value, label: value[0]!.toUpperCase() + value.slice(1) }))} />
       </section>

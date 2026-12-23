@@ -4,6 +4,7 @@ import type { ModelStage } from "../models/viewer";
 import type { Player } from "../world/player";
 import type { Standins } from "../creatures/standins";
 import { SLAM_NOTE, TUNE, type LandingImpact, type Vec3 } from "../playtest/physics.ts";
+import { plasmaSplash, playSound } from "./specialWeaponsAudio.ts";
 import { computePowerLanding, computeSlamCrater, computeSlamShockwave, createLandingEffect, usePowerSlam } from "./powerSlam.ts";
 
 const V = THREE.Vector3;
@@ -504,6 +505,7 @@ function bindSlam(st: ModelStage, player: Player, toss: (root: THREE.Object3D, v
     b.dm = [v[0] / HZ, v[1] / HZ, v[2] / HZ];
     b.peak += 28;
     b.flightEnded = true;
+    b.slamArmed = true;
     b.note = SLAM_NOTE;
   }
 
@@ -528,7 +530,8 @@ function bindSlam(st: ModelStage, player: Player, toss: (root: THREE.Object3D, v
     }
     if (!l.power) return;
     say("");
-    const targets = actors(st).map(a => ({ root: a.root, position: a.base }));
+    playSound(plasmaSplash());
+    const targets = actors(st).filter(a => a.root !== st.root || !st.mainIsScenery()).map(a => ({ root: a.root, position: a.base }));
     const wave = computeSlamShockwave(at, arrival?.speed ?? 28, targets);
     for (const { target, impulse } of wave.hits) toss(target.root, impulse, target.position.y);
     st.scene.add(wave.mesh);
@@ -547,7 +550,7 @@ function bindSlam(st: ModelStage, player: Player, toss: (root: THREE.Object3D, v
         if (landed) hit(landed);
         else if (b.onGround && !b.landing && !b.inWater) {
           if (wasSuper) say("Too low to slam: hold Shift longer, then Space");
-          else if (tried && fall > 10) say("Too low to slam: fall further, or fly and dive");
+          else if (tried && fall > 10) say("Too low to slam: be 3 blocks up, or fly and dive");
         }
         if (b.onGround || b.inWater) { wasSuper = tried = false; fall = 0; }
         else {

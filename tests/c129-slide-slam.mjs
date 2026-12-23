@@ -58,9 +58,9 @@ assert.ok(plan.cells.every(c => c.at[1] === 0 && c.cleared > c.lit));
 function arena() {
   const gone = new Set(), mob = { root: new Group(), base: new Vector3(3, 1, 0), pace: 1, status: { dead: false } };
   const world = { heightAt: () => 1, waterAt: () => null, solid: (x, y, z) => y < 1 && !gone.has([x, y, z].map(Math.floor).join()) };
-  const edits = { drops: [], index() {}, world: w => w, solid: (w, x, y, z) => w.solid(x + .5, y + .5, z + .5), dropCrater: (_, at) => { gone.add(at.join()); return 1; } };
+  const edits = { drops: [], index() {}, world: w => w, solid: (w, x, y, z) => w.solid(x + .5, y + .5, z + .5), stats: {}, dropCrater: (_, at) => { gone.add(at.join()); return 1; } };
   const kit = { edits, gun: { debris: { pieces: [] }, live: [] }, doom: { shots: [] } };
-  const st = { guests: [mob], loose: [], scene: new Scene(), groundAt: () => 1, playKit: () => kit, oneWorld: () => world, loop: { running: true } };
+  const st = { guests: [mob], loose: [], scene: new Scene(), groundAt: () => 1, root: null, mainIsScenery: () => false, playKit: () => kit, oneWorld: () => world, loop: { running: true } };
   const p = new Player(); p.setMode("fly"); p.place(.5, 14, .5, 0, -1.2);
   const bound = bindModPhysics(st, p);
   const run = (n, h = 1 / 60) => { for (let i = 0; i < n; i++) p.step(h, world); };
@@ -102,10 +102,28 @@ const dug = [.6, 2.5].map(charge => {
   return c.gone.size;
 });
 assert.ok(dug[0] > 0 && dug[1] > dug[0], `${dug}`);
-const low = arena(); low.p.setMode("walk"); low.p.place(.5, 6.62, .5, 0, -1.2);
+const low = arena(); low.p.setMode("walk"); low.p.place(.5, 5.12, .5, 0, -1.2);
 low.p.held.add("ShiftLeft"); low.run(120);
 assert.equal(low.gone.size, 0); assert.match(usePowerSlam.getState().note, /Too low/);
 low.bound.dispose();
+
+// Shift tapped in the air (from C118's c6cf47170): looking down and 3 blocks up it slams, on blocks, slopes and never in water.
+function tap({ up = 5, pitch = -1.2, held = false, world = {} } = {}) {
+  const c = arena(); Object.assign(c.st.oneWorld(), world);
+  c.p.setMode("walk"); c.p.place(.5, 1 + up + 1.62, .5, 0, pitch);
+  if (held) c.p.body.wasShift = true;
+  c.p.held.add("ShiftLeft"); c.run(2); c.p.held.clear();
+  let armed = false; const seen = new Set();
+  for (let i = 0; i < 90; i++) { c.run(1); armed ||= !!c.p.body.slamArmed; if (c.p.body.landing) seen.add(c.p.body.landing); }
+  c.bound.dispose();
+  return { armed, slams: [...seen].filter(l => l.kind === "slam").length, dug: c.gone.size };
+}
+assert.deepEqual(tap(), { armed: true, slams: 1, dug: 48 });
+assert.equal(tap({ up: 2.5 }).armed, false, "a jump's height never slams");
+assert.equal(tap({ pitch: 0 }).armed, false, "pressing Shift to land in a slide never slams");
+assert.equal(tap({ held: true }).armed, false, "a crouch already held never slams");
+assert.equal(tap({ world: { heightAt: x => 1.25 + x / 4, solid: (x, y) => y < 1.25 + x / 4 } }).slams, 1, "smooth slopes count as ground");
+assert.deepEqual(tap({ world: { waterAt: () => 1.2 } }), { armed: true, slams: 0, dug: 0 });
 console.log("ok  slide tiers, sliders, crater, throw and refusals");
 
 /* ── the real sandbox, with real keys ── */
@@ -169,13 +187,14 @@ if (process.env.BASE) {
     const dug = () => S(st => st.playKit().edits.stats.broken);
 
     await place("fly", spot.run, 12, -1.2); await reset();
-    await page.keyboard.down("ShiftLeft"); await page.waitForFunction(() => window.__c129.notes.length, null, { timeout: 10_000 }).catch(() => {}); await shot("too-slow"); await page.keyboard.up("ShiftLeft");
+    await page.keyboard.down("ShiftLeft"); await page.waitForFunction(() => window.__c129.notes.length, null, { timeout: 10_000 }).catch(() => {});
     // The note has its own pixels: nothing else with words or a press lies under it.
     const under = await page.evaluate(() => {
       const n = document.querySelector("[data-slam-note] span"); if (!n) return "no note";
       const a = n.getBoundingClientRect(), own = n.closest("[data-slam-note]");
       return [...document.querySelectorAll("button, [data-play-hotbar], [data-mod-physics], [data-physics-panel], [data-minimap], label, span")].filter(e => !own.contains(e) && !e.contains(own) && e.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && e.closest("[data-float-model]")).filter(e => { const b = e.getBoundingClientRect(); return b.width && b.left < a.right && b.right > a.left && b.top < a.bottom && b.bottom > a.top; }).map(e => e.outerHTML.slice(0, 120)).join(" | ");
     });
+    await shot("too-slow"); await page.keyboard.up("ShiftLeft");
     assert.equal(under, "");
     const slow = await log(); 
     assert.ok(spot.run, "a flat, dry run");
@@ -197,6 +216,12 @@ if (process.env.BASE) {
     console.log("slam:", JSON.stringify({ kind: slam.kind, hole, away: await S(st => { const p = st.flyer.player, m = st.guests[0].root.position; return Math.hypot(m.x - p.x, m.z - p.z); }), threw: slam.threw, tilt: slam.tilt }));
     assert.equal(slam.kind, "slam"); assert.deepEqual(await page.locator("[data-slam-note] span").allTextContents(), [], "no old refusal over a slam that worked"); assert.ok(hole >= 30, `dug ${hole}`); assert.ok(slam.threw > .5, "a mob goes up"); assert.ok(slam.tilt > .002, "the view shakes");
 
+    await S(st => st.playKit().edits.resetTerrain());
+    await place("walk", spot.run, 8, -1.2); await reset(); const was = await dug();
+    await page.keyboard.press("ShiftLeft", { delay: 80 });
+    await page.waitForFunction(() => window.__c129.kind, null, { timeout: 8_000 }); await page.waitForTimeout(1500);
+    const tapped = await log(), tapHole = await dug() - was;
+    console.log("tap Shift:", tapped.kind, tapHole); assert.equal(tapped.kind, "slam"); assert.ok(tapHole >= 30);
     await S(st => st.playKit().edits.resetTerrain());
     const clear = () => S((st, [x, y, z]) => { const g = st.guests[0]; g.base.set(x - 15, y, z + 25); g.root.position.copy(g.base); }, spot.run);
     const slideFor = async () => {
