@@ -25,7 +25,7 @@ const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.22)", CYAN = 
 
 export const ATTACHMENT_ROUND_SLIDERS = [
   { id: "damage", label: "Damage / FMJ", min: 5, max: 200, step: 1, fallback: 40, unit: "" },
-  { id: "rate", label: "Fire Rate (Rapid Switch)", min: 60, max: 1200, step: 10, fallback: 625, unit: " RPM" },
+  { id: "rate", label: "Fire Rate (Rapid Switch)", min: 60, max: 1200, step: 10, fallback: 630, unit: " RPM" },
   { id: "rounds", label: "Mag Size", min: 1, max: 100, step: 1, fallback: 8, unit: "" },
   { id: "reload", label: "Reload Speed", min: 0.4, max: 3, step: 0.05, fallback: 1, unit: "×" },
   { id: "range", label: "Barrel Range", min: 0.3, max: 2.5, step: 0.05, fallback: 1, unit: "×" },
