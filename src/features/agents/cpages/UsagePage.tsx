@@ -19,6 +19,18 @@ import { List, Quiet, rowLook, SOFT } from "./parts";
 
 export interface UsageChat { id: string; label: string; emoji: string; colour: string }
 
+const PICTURE = String.raw`(?:\p{RI}{2}|[\p{Extended_Pictographic}✦✸●](?:\uFE0F|\p{EMod})?(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|\p{EMod})?)*)`;
+const LEAD = new RegExp(`^(?:${PICTURE}\\s*)+`, "u"), FIRST = new RegExp(PICTURE, "u");
+/** One icon a row: a chat's name often starts with the same emoji its icon is, and the icon itself can come doubled. */
+export function oneIcon<T extends UsageChat>(c: T): T {
+  const lead = LEAD.exec(c.label)?.[0] ?? "", emoji = FIRST.exec(c.emoji)?.[0] ?? (c.emoji.trim() || FIRST.exec(lead)?.[0] || "");
+  return { ...c, emoji, label: c.label.slice(lead.length).trim() || c.id };
+}
+/** A row's facts as whole phrases, so none of them splits: "3 turns", "19.3k a turn", "quiet". */
+export function usageFacts(f: { turns: number; total: number; recent: number }): { turns: string; average: string; status: string } {
+  return { turns: `${f.turns} ${f.turns === 1 ? "turn" : "turns"}`, average: `${tok(f.turns ? f.total / f.turns : 0)} a turn`, status: f.recent ? `+${tok(f.recent)} in 10m` : "quiet" };
+}
+
 export function mergeUsageChats(
   chats: readonly UsageChat[], index: ReadonlyMap<string, Session>,
   byId: Record<string, TokenChat>, now: number,
@@ -91,7 +103,7 @@ export function UsagePage({ chats, tone, now }: { chats: readonly UsageChat[]; t
   const [period, setPeriod] = useState<UsageWindow>("1h");
   const [filter, setFilter] = useState<Filter>("All");
   const { raw, index } = useUsageFeed();
-  const all = mergeUsageChats(chats, index, byId, now);
+  const all = mergeUsageChats(chats, index, byId, now).map(r => ({ ...r, c: oneIcon(r.c) }));
   const data = aggregateUsage(all.map(r => r.session), now, raw.providers, period);
   const rows = all.filter(r => matchesFilter(classifyModel(r.session), filter))
     .sort((a, b) => (byId[b.c.id]?.steps.at(-1)?.at ?? 0) - (byId[a.c.id]?.steps.at(-1)?.at ?? 0) || a.c.id.localeCompare(b.c.id));
@@ -115,10 +127,15 @@ export function UsagePage({ chats, tone, now }: { chats: readonly UsageChat[]; t
         <ColumnGraph chats={rows.map(r => r.c)} tone={tone} />
       </div>
       {read && !read.ok ? <Quiet>Start the Polio Helper on this PC to see each chat&apos;s tokens.</Quiet> : null}
-      <VirtualList className="h-auto max-h-[55vh]" items={rows} getKey={r => r.c.id} renderItem={({ c, f, tokens }) => (
+      <VirtualList className="h-auto max-h-[55vh]" items={rows} getKey={r => r.c.id} renderItem={({ c, f, tokens }) => {
+        const facts = usageFacts(f);
+        return (
         <TokenBar key={c.id} chat={{ ...c, tokens, steps: byId[c.id]?.steps ?? null }} most={most} press={c.id} title={`${c.label}: open its whole card`} onCard={() => openUsage(c.id)}
-          info={f.has ? <>{f.turns} turn{f.turns === 1 ? "" : "s"} · {tok(f.turns ? f.total / f.turns : 0)} a turn · <span style={{ color: f.spiking ? "#ff9a7d" : undefined }}>{f.recent ? `+${tok(f.recent)} in 10m` : "quiet"}</span></> : tokens ? "No step detail" : "no step in the last day"} />
-      )} />
+          info={<span data-usage-facts="" style={{ paddingRight: 8 }}>{f.has
+            ? <>{`${facts.turns} · ${facts.average} · `}<span style={{ color: f.spiking ? "#ff9a7d" : undefined }}>{facts.status}</span></>
+            : tokens ? "No step detail" : "no step in the last day"}{" "}</span>} />
+        );
+      }} />
       {!rows.length ? <Quiet>{filter === "All" ? "No chat in this panel." : `No ${filter} chats in this panel.`}</Quiet> : null}
     </List>
   );

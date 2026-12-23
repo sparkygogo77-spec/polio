@@ -109,6 +109,19 @@ const amount = (q: Quality, f: Feel) => (q === "flash" ? f.flash : q === "slide"
 
 /* ------------------------------------------------------------------------------------------------------------ the page */
 
+type Edges = { left: number; right: number; top: number; bottom: number };
+/** The bar's least useful width: with less than this beside the view's own top-right keys, it goes under them. */
+const BAR_MIN = 240;
+/** Where the Rounds bar may stand so it never covers the keys at the view's top right (Void | Sandbox and the background's
+ * dots): before them on their line, or under them in a narrow view. `side`: what is taken at the right, `left` at the left. */
+export function roundsBarSpot(el: Edges, keys: readonly (Edges | null | undefined)[], side: number, left: number): { top: number; right: number } {
+  const own = Math.max(8, side), up = keys.filter((k): k is Edges => !!k && k.right - k.left > 4 && k.left < el.right && k.right > el.left && k.top < el.top + 60);
+  if (!up.length) return { top: 8, right: own };
+  const beside = Math.max(own, Math.round(el.right - Math.min(...up.map((k) => k.left)) + 8));
+  if (beside === own || el.right - el.left - left - beside - 8 >= BAR_MIN) return { top: 8, right: beside };
+  return { top: Math.round(Math.max(...up.map((k) => k.bottom)) - el.top + 6), right: own };
+}
+
 type Free = { left: number; right: number; top: number; bottom: number; w: number; h: number };
 
 export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, left }: {
@@ -439,16 +452,17 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
   /* ---- its own pixels: right of the map and the icons, left of the pane, over the bars at the bottom ---- */
   /* 🪟 SANDFACE (J, 13 Dec: "this thing flew down and under the whole screen"): the bar took its top from Play's line while that
      line took its top from this bar (--rounds-foot), so each pushed the other down. The bar stays at the top; the line follows. */
-  const bar = React.useRef<HTMLDivElement>(null), barTop = 8;
-  const [dots, setDots] = React.useState(0);
+  const bar = React.useRef<HTMLDivElement>(null), taken = React.useRef({ side: right, left });
+  const [spot, setSpot] = React.useState({ top: 8, right: 8 });
   const [free, setFree] = React.useState<Free>({ left, right, top: 90, bottom: 120, w: 1200, h: 800 });
   React.useEffect(() => {
     const host = wrap.current;
     const fit = () => {
       const el = wrap.current?.getBoundingClientRect(); if (!el) return;
       const box = (s: string) => { const b = wrap.current?.querySelector(s)?.getBoundingClientRect(); return b && b.width > 4 && b.height > 4 ? b : null; };
-      /* 🔊 SOUNDEAR: the background's colour dots stand at the top right: the bar ends before them */
-      const bg = (document.querySelector("[data-model-bg-picker]") as HTMLElement | null)?.getBoundingClientRect(); setDots(bg && bg.width > 4 && bg.left > el.left + el.width / 2 && bg.left < el.right ? Math.round(el.right - bg.left + 8) : 0);
+      /* 🔊 SOUNDEAR: the background's colour dots and Void | Sandbox stand at the top right: the bar keeps clear of both */
+      const at = roundsBarSpot(el, [box("[data-model-bg-picker]"), box("[data-model-backdrop]")], taken.current.side, taken.current.left);
+      setSpot((s) => (s.top === at.top && s.right === at.right ? s : at));
       const hotbar = box("[data-play-hotbar]"), map = box("[data-minimap]"), foot = box("[data-model-board-foot]"), anvil = box("[data-anvil-bar]"), marks = box("[data-model-board-markup]") ?? box("[data-model-round-desk]"), head = box("[data-float-focus-head]"), charge = box("[data-charge-pane]"), me = bar.current?.getBoundingClientRect();
       /* Mark models is a bar along the bottom on most widths, a pane on the right on others */
       const beside = !!marks && marks.left > el.left + el.width * 0.5, panel = beside ? marks : null, under = beside ? null : marks;
@@ -483,6 +497,8 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
     : open && held0 && !heldKey ? heldTarget(held0, null) : null;
   const railOn = (!!open && view === "one" && !!items[oi] && (!held0 || heldKey === at)) || !!handOn;
   const edge = free.right + (railOn ? RAIL_W + 8 : 0);
+  taken.current = { side: edge, left: free.left };
+  const barRight = Math.max(8, edge, spot.right);
   /* the hand panel keeps to the left of the rating (no overlap) */
   React.useEffect(() => { const r = document.documentElement; if (railOn) r.style.setProperty("--rate-w", `${RAIL_W + 8}px`); else r.style.removeProperty("--rate-w"); return () => { r.style.removeProperty("--rate-w"); }; }, [railOn]);
   React.useEffect(() => { stage()?.rounds?.fit({ left: free.left, right: edge, top: free.top, bottom: free.bottom }); }, [free, edge, stage, open, view]);
@@ -746,11 +762,11 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
 
       {stowed && !away ? (
         <button type="button" data-sandrounds-unhide="" title="Bring the Rounds bar back" {...stop} onClick={() => putAway(false)} className="tactile"
-          style={{ ...key, position: "absolute", top: barTop, right: Math.max(8, edge, dots), zIndex: 7, pointerEvents: "auto", height: 24, padding: "0 8px", borderRadius: 12, background: BG }}><LayoutGrid size={13} color={NEW} />Rounds</button>
+          style={{ ...key, position: "absolute", top: spot.top, right: barRight, zIndex: 7, pointerEvents: "auto", height: 24, padding: "0 8px", borderRadius: 12, background: BG }}><LayoutGrid size={13} color={NEW} />Rounds</button>
       ) : null}
       <div ref={bar} data-sandrounds-bar="" data-markup-pass="" data-away={away ? "1" : undefined} data-stowed={stowed ? "1" : undefined} hidden={away || stowed} {...stop}
-        style={{display:away || stowed ? "none" : undefined, position:"absolute", top:barTop, right:Math.max(8,edge,dots), zIndex:7, pointerEvents:"auto",
-          width:collapsed?"fit-content":360, maxWidth:Math.max(120,free.w-free.left-Math.max(8,edge,dots)-8),
+        style={{display:away || stowed ? "none" : undefined, position:"absolute", top:spot.top, right:barRight, zIndex:7, pointerEvents:"auto",
+          width:collapsed?"fit-content":360, maxWidth:Math.max(120,free.w-free.left-barRight-8),
           background:BG, border:`1px solid ${EDGE}`, borderRadius:14, boxShadow:"0 8px 24px var(--bg)", color:INK, font:FONT}}>
         <span className="flex min-w-0 items-center" style={{ gap: 2, paddingRight: 4 }}>
           <Button type="button" variant="ghost" size="sm" aria-expanded={!collapsed} onClick={()=>collapse(!collapsed)}

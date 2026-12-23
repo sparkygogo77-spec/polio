@@ -10,7 +10,8 @@ import { bareLabel } from "@/features/rounds/rateRules";
 import { pollHelper, readSince, sinceStart } from "../since";
 import { saveSmall } from "@/core/keepSmall";
 import { FullReportDrawer } from "../coordpanel/FullReportDrawer";
-import { fullReportOf, normalizeMessages, normalizeProfiles, reportMeta } from "../coordpanel/groupChatModel";
+import { fullReportOf, hasJMention, ideaWordsFor, isOriginRef, mentionsJ, normalizeMessages, normalizeProfiles, originsOf, plainSummary, reportMeta, splitMentions, type ChatMessage, type Origin } from "../coordpanel/groupChatModel";
+import { AT_J_GOLD, AtJFilter, OriginChips } from "../coordpanel/UnifiedGroupDeck";
 import { useLive, usePrivate } from "../feed";
 import { scrub } from "../privacy";
 import { useTokenStore, useTokensLive } from "../graph/useTokens";
@@ -20,7 +21,7 @@ import { chatsAbout, isOpen, pictureUrl, type LanesFeed } from "../lanes";
 import type { Slide } from "../manager";
 import { chooseIn, useSlides } from "@/features/hub/sandui/Questions";
 import { CompactQuestion } from "../coordpanel/QuestionInChat";
-import { useChatHeader, usePollRows, StatusLineBadges, formatStatusLine, LiveDock, noteStyle, FontPicker, filterStatusEvents, triggers, type Trigger, type Profile, type GroupMessage } from "../coordpanel/CoordGroupChat";
+import { useChatHeader, usePollRows, StatusLineBadges, LiveDock, noteStyle, FontPicker, filterStatusEvents, triggers, type Trigger, type Profile, type GroupMessage } from "../coordpanel/CoordGroupChat";
 import { askRoundFor, wantRound } from "@/features/sandrounds/store";
 import { Button } from "@/core/ui";
 import { CHAT_FONTS, useChatText } from "../panel/textPrefs";
@@ -75,9 +76,12 @@ export function SenderUsage({id}:{id?:string|null}) {
   if (!chat) return null;
   const status = laneStatus(chat,Date.now(),lane?.contextPct);
   return <span className="text-plain tabular-nums"> · {tok(status.tokens)} tok{status.pct!=null && " · "+status.pct+"% ctx"}
-    {status.running && <span className="animate-pulse rounded-full bg-up/10 px-1.5 text-up"> ● Running</span>}
+    {status.running && <>{" "}<span className="inline-flex items-center whitespace-nowrap animate-pulse rounded-full bg-up/10 px-1.5 text-up">● Running</span></>}
   </span>;
 }
+
+/** A pane's recent activity in plain words; nothing at all stays nothing. */
+export const laneLine = (words: string, max = 140) => words.trim() ? plainSummary(words,max) : "";
 
 export function LaneStrip({profiles=[],enabled=triggers}:{profiles?:Profile[];enabled?:Trigger[]} = {}) {
   useTokensLive();
@@ -102,13 +106,13 @@ export function LaneStrip({profiles=[],enabled=triggers}:{profiles?:Profile[];en
       ?? chat?.live?.turnAt ?? chat?.turns?.[0]?.at ?? chat?.steps[0]?.at ?? live?.since ?? chat?.at ?? 0;
     const since = typeof start==="number" ? start : Date.parse(start) || 0;
     const steps = filterStatusEvents(chat?.steps ?? [],enabled);
-    const log = chat ? stepsOf({...chat,steps},since,12).map(s=>s.words) : [];
+    const log = chat ? stepsOf({...chat,steps},since,12).map(s=>laneLine(s.words,240)).filter(Boolean) : [];
     const latest=chat?.steps.at(-1);
     const current = filterStatusEvents([
       {kind:chat?.live ? "tool" : latest?.kind, what:chat?.live?.doing ?? latest?.what, text:live?.doing},
       {text:live?.said}, {text:profile?.statusLine},
     ],enabled).map(e=>e.text).filter(Boolean);
-    const line = [...new Set([...current, log.at(-1)])].filter(Boolean).join(" · ");
+    const line = laneLine([...new Set([...current, log.at(-1)])].filter(Boolean).join(" · "));
     const dots = dotsOf(chat,[],now).filter(d=>!d.merge);
     return [{id, since, name:badge(id,profile?.name || person?.code || person?.name), running, dots, line, log,
       tokens:chat?.total, pct:chat?.contextPct ?? person?.contextPct}];
@@ -123,7 +127,7 @@ export function LaneStrip({profiles=[],enabled=triggers}:{profiles?:Profile[];en
     {visible.map(l => <div key={l.id} data-live-lane={l.id} className="w-full min-w-0 rounded-xl border border-border bg-panel px-2 py-1 text-fg">
       <div className="flex flex-wrap items-center gap-2">
         <b className="truncate">{scrub(priv,l.name)}</b>
-        <span className={l.running?"text-up":"text-fg-muted"}><span className={l.running?"animate-pulse":""}>●</span> {l.running?"Running":"Idle"}</span>
+        <span className={"inline-flex items-center gap-1 whitespace-nowrap "+(l.running?"text-up":"text-fg-muted")}><span className={l.running?"animate-pulse":""}>●</span> {l.running?"Running":"Idle"}</span>
         <span className="rounded-full bg-accent-soft px-2 tabular-nums text-fg-muted">{l.tokens==null?"—":tok(l.tokens)} tok{l.pct != null && " · "+l.pct+"% ctx"}</span>
       </div>
       {l.line && <details>
@@ -210,6 +214,29 @@ const thread = (s:string) => /^\[Thread ([\w#:-]+)\]/.exec(s)?.[1];
 const ref = (s:string) => /^\[Thread [\w#:-]+\]\s*\[Reply ([\w#:-]+)\]/.exec(s)?.[1];
 const clock = (s:string) => new Date(s).toLocaleString(undefined,{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});
 
+const chipPattern = /\[(?:Model|Part|Panel|Action|View|Held): [^\]]+\]/gi;
+function chipsOf(text:string) { return text.match(chipPattern) ?? []; }
+
+/** What an agent's bubble says, and whether that leaves any of its words out (then its full report always opens). */
+export function agentWords(raw:string) {
+  const letters=(s:string)=>s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu,"");
+  const words=raw.replace(chipPattern,"").trim();
+  const said=plainSummary(words);
+  return {said, shortened:!!words && letters(said)!==letters(words)};
+}
+/** The words with each @J as a gold pill. */
+function Mentions({text}:{text:string}) {
+  return <>{splitMentions(text).map((p,i)=>p.mention
+    ? <mark key={i} data-at-j="" className="inline-block whitespace-nowrap rounded-full px-1.5 font-black" style={{background:AT_J_GOLD,color:"#1c1300",fontSize:"0.92em",lineHeight:1.35}}>@J</mark>
+    : p.text)}</>;
+}
+/** J's words behind a note's id, from the Helper. Asked only when he presses an Origin chip. */
+async function findIdea(id:string) {
+  const r=await fetch(HELPER_ORIGIN+"/lanes/ideas?limit=1000",{cache:"no-store"});
+  if(!r.ok)throw new Error("ideas "+r.status);
+  return ideaWordsFor(id,((await r.json()) as {ideas?:unknown}|null)?.ideas);
+}
+
 type TimedRow = {at:string; note?:unknown; fromId?:string; who?:string; quick?:boolean};
 export function groupConsecutiveNotes<T extends TimedRow>(rows: readonly T[]) {
   const groups: {at:string; rows:T[]}[] = [];
@@ -254,8 +281,9 @@ function useCascade(pane:React.RefObject<HTMLDivElement|null>, messages:GroupMsg
     const article=el.querySelector('[data-message-id="gc:'+CSS.escape(newest.id)+'"]');
     if (!article) return;
     const nodes=Array.from(article.querySelectorAll("[data-cascade]")).flatMap(span=>{
-      const node=span.firstChild;
-      return !span.closest("[inert]") && node instanceof Text ? [node] : [];
+      if (span.closest("[inert]")) return [];
+      /* An @J pill splits the words into several text nodes. */
+      return Array.from(span.childNodes).map(n=>n instanceof Text ? n : n.firstChild).filter(n=>n instanceof Text);
     });
     const lengths=nodes.map(n=>n.length);
     const ranges=nodes.map(n=>{const range=new Range();range.selectNodeContents(n);return range});
@@ -274,8 +302,6 @@ function useCascade(pane:React.RefObject<HTMLDivElement|null>, messages:GroupMsg
   return key;
 }
 
-const chipPattern = /\[(?:Model|Part|Panel|Action|View|Held): [^\]]+\]/gi;
-function chipsOf(text:string) { return text.match(chipPattern) ?? []; }
 export function Conversation({now,embedded=false}:{now:number;embedded?:boolean}) {
   const header = useChatHeader();
   const font=useChatText(s=>s.font);
@@ -307,6 +333,7 @@ export function Conversation({now,embedded=false}:{now:number;embedded?:boolean}
   const [draft,write]=React.useState(""),[quote,reply]=React.useState<Reply|null>(null),[search,find]=React.useState("");
   const [limit,more]=React.useState(40),[busy,pending]=React.useState(false),[notice,notify]=React.useState("");
   const pictures = usePromptPictures(draft, write, sessionKey);
+  const [onlyJ,setOnlyJ]=React.useState(false);
   const [loaded,ready]=React.useState(false);
   const pane=React.useRef<HTMLDivElement>(null),field=React.useRef<HTMLTextAreaElement>(null);
   const pollVersion=React.useRef(0);
@@ -347,38 +374,49 @@ export function Conversation({now,embedded=false}:{now:number;embedded?:boolean}
       const match=own.findIndex(m=>(!n.to || (m.to||"all")===n.to.id) && m.text?.replace(/\n/g," ")===n.text && Math.abs(Date.parse(m.at)-Date.parse(n.at))<30000);
       const m=match<0?undefined:own.splice(match,1)[0];
       if(m) aliases.set("gc:"+m.id,n.id);
-      return {id:n.id,sender:undefined,root:thread(n.text)||n.id,at:m?.at??n.at,who:"You",text:clean(m?.text??n.text),from:ref(n.text),mark:n.to?.label||"Saved",accent:"",remote:m};
+      return {id:n.id,sender:undefined,root:thread(n.text)||n.id,at:m?.at??n.at,who:"You",raw:"",shortened:false,text:clean(m?.text??n.text),from:ref(n.text),mark:n.to?.label||"Saved",accent:"",remote:m};
     });
     const replies=(answers??[]).map(a=>{
       const parent=sent.find(n=>n.replyNumber===a.n||n.at===a.at);
       const isNeon=/^⚡?\s*Neon\b/i.test(a.words ?? "")||(a.chats ?? []).some(c=>typeof c==="string" && !c.startsWith("neon:") && /neon/i.test(c));
       const words=(a.words ?? "").replace(/^(?:Astra(?: A\d+)?|⚡?\s*Neon) · /i,"");
       const who=isNeon?"⚡ Neon":/^Astra\b/i.test(a.words)?"✦ "+astraName(a.words):badge(a.chats?.[0]||"Coordinator");
-      return {note:undefined,id:"#"+a.n,root:thread(words)||(parent&&(thread(parent.text)||parent.id))||"#"+a.n,
-        sender:a.chats?.[0],at:parent?.at?new Date(Date.parse(parent.at)+500).toISOString():a.at,who,text:clean(words),from:parent?.id||ref(words),mark:"#"+a.n+(a.done?"  ✓":""),accent:isNeon?"#143558":"#233650"};
+      const raw=clean(words), {said,shortened}=agentWords(raw);
+      return {note:undefined,id:"#"+a.n,raw,shortened,root:thread(words)||(parent&&(thread(parent.text)||parent.id))||"#"+a.n,
+        sender:a.chats?.[0],at:parent?.at?new Date(Date.parse(parent.at)+500).toISOString():a.at,who,text:said,from:parent?.id||ref(words),mark:"#"+a.n+(a.done?"  ✓":""),accent:isNeon?"#143558":"#233650"};
     });
     const gc=remote.filter(m=>(m.fromId||m.from)!=="j" || own.includes(m)).map(m=>{
       const sender=m.fromId || m.from || "";
       const who=sender==="j"?"You":sender.startsWith("neon:")?"✦ Astra":badge(sender);
       const id="gc:"+m.id;
+      const raw=sender==="j"?"":clean(m.text??"");
+      const {said,shortened}=raw?agentWords(raw):{said:sender==="j"?clean(m.text??""):"Status updated",shortened:false};
       return {id,root:thread(m.text||"")||id,at:m.at,who,sender:sender==="j"?undefined:sender,
-        text:sender==="j" ? clean(m.text??"") : formatStatusLine(clean(m.text??"")),from:ref(m.text||""),mark:m.to && m.to!=="all"?"@"+m.to:"Group",accent:who.includes("Neon")?"#143558":"#233650",remote:m};
+        raw,shortened,text:said,from:ref(m.text||""),mark:m.to && m.to!=="all"?"@"+m.to:"Group",accent:who.includes("Neon")?"#143558":"#233650",remote:m};
     });
     let number=0;
+    /* normalizeMessages gave every message its id, time and words. */
+    const byId=new Map(remote.map(m=>[m.id,m as ChatMessage]));
     const combined=[...mine,...replies,...gc].sort((a,b)=>Date.parse(a.at)-Date.parse(b.at));
     return combined.map(r=>{
       const remote="remote" in r?r.remote:undefined;
       const parent=remote?.replyTo ? "gc:"+remote.replyTo : r.from;
-      return {...r,remote,from:parent?(aliases.get(parent)??parent):r.from,
+      const mine=r.who==="You", full=mine||!remote?undefined:{...remote,fromId:r.sender??"",text:r.raw} as ChatMessage;
+      return {...r,remote,full,
+        forJ:!mine && (full ? mentionsJ(full) : hasJMention(r.raw)),
+        origins:full ? originsOf(full,byId) : [] as Origin[],
+        from:parent?(aliases.get(parent)??parent):r.from,
         note:r.who==="You"?noteStyle(r.text.replace(chipPattern,"").trim(),++number,font):undefined};
     });
   },[answers,sent,groupMsgs,font]);
   const all=groupConsecutiveNotes(rows).filter(g=>g.rows.some(r=>
     (recipient==="all" || r.sender===recipient || r.remote?.to===recipient || r.remote?.to==="all") &&
-    (!search||(r.text+" "+r.who+" "+r.mark).toLowerCase().includes(search.toLowerCase()))));
+    (!onlyJ || r.forJ) &&
+    (!search||(r.text+" "+r.raw+" "+r.who+" "+r.mark).toLowerCase().includes(search.toLowerCase()))));
+  const forJ=rows.filter(r=>r.forJ && (recipient==="all" || r.sender===recipient || r.remote?.to===recipient || r.remote?.to==="all")).length;
   const shown=all.slice(-limit);
   const newestId=shown.at(-1)?.rows.at(-1)?.id;
-  const cascade=useCascade(pane,groupMsgs,whoTo==="group" && !search,stick);
+  const cascade=useCascade(pane,groupMsgs,whoTo==="group" && !search && !onlyJ,stick);
   function beginReply(q:Reply){reply(q);notify("");field.current?.focus()}
   React.useLayoutEffect(()=>{
     const el=pane.current;
@@ -442,6 +480,7 @@ export function Conversation({now,embedded=false}:{now:number;embedded?:boolean}
       {embedded && whoTo==="group" && profiles.length>0 && <select aria-label="Group recipient" className="min-w-0 max-w-[35%] rounded-full border border-accent/40 bg-panel px-2 py-1 font-mono text-plain text-accent" value={recipient} onChange={e=>target(e.target.value)}>
         <option value="all">All</option>{profiles.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}
       </select>}
+      <AtJFilter count={forJ} on={onlyJ} onToggle={()=>{stick.current=true;setOnlyJ(!onlyJ)}}/>
       {header.toggle("options", search ? "Filtered" : "Options")}
       {whoTo==="group" && header.toggle("live", "Live")}
     </header>
@@ -455,21 +494,23 @@ export function Conversation({now,embedded=false}:{now:number;embedded?:boolean}
     {header.live && whoTo==="group" && <div className="max-h-[18%] min-h-0 shrink-0 overflow-y-auto overscroll-contain"><LiveDock profiles={profiles}/></div>}
     <div ref={pane} role="log" aria-label="Messages" onWheel={(e) => e.stopPropagation()} onScroll={e=>{const t=e.currentTarget;stick.current=t.scrollHeight-t.scrollTop-t.clientHeight<=1}} style={{flex: "1 1 0%", minHeight: 0, overflowY: "auto", touchAction: "pan-y",display:"flex",flexDirection:"column",gap:10,paddingRight:4,overscrollBehavior: "contain"}}>
       {all.length>limit&&<button type="button" onClick={()=>{const el=pane.current,old=el?.scrollHeight??0;more(limit+40);requestAnimationFrame(()=>{if(el)el.scrollTop+=el.scrollHeight-old})}}>Earlier messages</button>}
-      {!shown.length&&whoTo!=="group"&&<span>{search?"No matches":"Messages will appear here."}</span>}
+      {!shown.length&&(onlyJ||whoTo!=="group")&&<span>{onlyJ?"Nothing here says @J right now.":search?"No matches":"Messages will appear here."}</span>}
       {shown.map((group,index)=>{
         const first=group.rows[0]!, last=group.rows.at(-1)!;
         const articles=group.rows.map(r=>{
         const note=r.note, mine=!!note,parent=r.from&&rows.find(x=>x.id===r.from);
         return <article key={r.id} data-message-id={r.id} style={{alignSelf:mine?"flex-end":"flex-start",maxWidth:"91%",flexShrink:0,overflowWrap:"anywhere"}}>
           <small style={{display:"block",marginBottom:6,color:"#a8bbd4",fontSize:10,textAlign:mine?"right":"left"}}><b className="rounded-full bg-panel px-2 py-1 text-plain text-fg" style={{color:note?.color}}>{note && note.label+" · "}{scrub(priv,r.who)}</b> · {clock(r.at)} · {scrub(priv,r.mark)}{r.sender && <SenderUsage id={r.sender}/>}</small>
-          <div style={{background:note?.background ?? r.accent,borderRadius:mine?"16px 16px 4px 16px":"16px 16px 16px 4px",padding:"10px 13px",whiteSpace:"pre-wrap",border:r.who==="⚡ Neon"?"1px solid var(--accent)":undefined}}>
+          <div style={{background:note?.background ?? r.accent,borderRadius:mine?"16px 16px 4px 16px":"16px 16px 16px 4px",padding:"10px 13px",whiteSpace:"pre-wrap",boxShadow:r.forJ?"0 0 0 1.5px "+AT_J_GOLD:undefined,border:r.who==="⚡ Neon"?"1px solid var(--accent)":undefined}}>
             {parent&&<div style={{borderLeft:"2px solid #70e1d4",marginBottom:5,paddingLeft:7,color:"#cfe1ec",fontSize:11}}>{scrub(priv,parent.who+" · "+parent.text.slice(0,90))}</div>}
             {!mine && r.remote && <StatusLineBadges stats={r.remote.stats} text={r.remote.text}/>}
-            {chipsOf(r.text).map((chip,i)=><InspoWikiCard key={i} modelId={priv?"":chip}><span className="mr-1 inline-block rounded-full bg-accent-soft px-2 text-plain">{scrub(priv,chip.slice(1,-1))}</span></InspoWikiCard>)}
-            <MessageWords mine={mine}><span data-cascade="" style={{fontFamily:CHAT_FONTS[font].family,color:note?.color}}>{scrub(priv,r.text.replace(chipPattern,"").trim())}</span></MessageWords>
-            {!mine && r.remote && <FullReportDrawer text={scrub(priv,fullReportOf({fromId:r.sender??"",text:clean(r.remote.text),fullReport:r.remote.fullReport}))} meta={scrub(priv,reportMeta({...r.remote,fromId:r.sender??""}))}/>}
+            {chipsOf(mine?r.text:r.raw).map((chip,i)=><InspoWikiCard key={i} modelId={priv?"":chip}><span className="mr-1 inline-block rounded-full bg-accent-soft px-2 text-plain">{scrub(priv,chip.slice(1,-1))}</span></InspoWikiCard>)}
+            <MessageWords mine={mine}><span data-cascade="" style={{fontFamily:CHAT_FONTS[font].family,color:note?.color}}>{mine ? scrub(priv,r.text.replace(chipPattern,"").trim()) : <Mentions text={scrub(priv,r.text)}/>}</span></MessageWords>
+            {!!r.origins.length && <div className="mt-1 whitespace-normal"><OriginChips findIdea={id=>findIdea(id).then(w=>scrub(priv,w))}
+              origins={priv ? r.origins.map(o=>({...o,label:scrub(priv,o.label),quote:scrub(priv,o.quote)})) : r.origins}/></div>}
+            {!mine && <FullReportDrawer text={scrub(priv,fullReportOf({fromId:r.sender??"",text:r.raw,fullReport:r.remote?.fullReport}) || (r.shortened?r.raw:""))} meta={r.full ? scrub(priv,reportMeta(r.full)) : ""}/>}
             {!priv && previews[r.id]?.map((url,i)=><img key={i} src={url} alt={"Picture "+(i+1)} className="inline-block size-14 rounded object-cover"/>)}
-            {r.remote?.refs?.map((ref,i)=>{
+            {r.remote?.refs?.filter(ref=>mine||!isOriginRef(ref)).map((ref,i)=>{
               const src=pictureUrl(HELPER_ORIGIN+"/lanes/file",ref.id.replace(/^handovers\//,""));
               return ref.kind==="picture" && !priv ? <a key={i} href={src} target="_blank" rel="noreferrer" className="inline-block p-1">
                 <img alt={ref.label} src={src} loading="lazy" className="size-14 rounded object-cover"/>
@@ -484,7 +525,7 @@ export function Conversation({now,embedded=false}:{now:number;embedded?:boolean}
         const summary=first.note.label+(single?" · "+scrub(priv,first.text):"–"+last.note?.label+" · "+group.rows.length+" notes · "+clock(group.at)+" · click to expand");
         return <NoteFold key={first.id+single} summary={summary} initial={single && index===shown.length-1 || !!search}>{articles}</NoteFold>;
       })}
-      {whoTo==="group" && <GroupQuestions search={search} onReply={beginReply}/>}
+      {whoTo==="group" && !onlyJ && <GroupQuestions search={search} onReply={beginReply}/>}
     </div>
     {quote&&<div data-quoted-note="" className="max-h-[12%] overflow-y-auto" style={{borderLeft:"3px solid #7be7d3",paddingLeft:8,fontSize:11,overflowWrap:"anywhere"}}><button aria-label="Cancel reply" type="button" disabled={busy} onClick={()=>reply(null)} style={{float:"right"}}>✕</button>{scrub(priv,quote.who+" · "+quote.text)}</div>}
     {context && <div className="flex min-h-0 shrink-0 overflow-x-auto whitespace-nowrap gap-1">{chipsOf(context).map(c=>
