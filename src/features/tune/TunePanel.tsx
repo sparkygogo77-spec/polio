@@ -1,6 +1,6 @@
 "use client";
 /**
- * 🎛 LIVETUNE: the Tune button in the sandbox's control row and the panel it opens. Every registered setting
+ * 🎛 LIVETUNE: the World button (settings of the whole sandbox) in the sandbox's control row and the panel it opens. Every registered setting
  * (`registry.ts`), searchable, folded by group; a change moves the sandbox at once; a changed setting is lit green with
  * its own reset; Undo / Redo / Reset all at the top; the last changes with who made them (J or a chat) at the foot.
  *
@@ -49,8 +49,8 @@ export function TuneButton({ stage, id }: { stage: () => ModelStage | null; id: 
   const n = changed().length;
   return (
     <div ref={box} data-tune-root={open ? "open" : "shut"} className="relative shrink-0">
-      <button type="button" data-tune-toggle="" aria-expanded={open} title="Tune: every setting of this sandbox, live, undoable" className="tactile" style={on(open)} onClick={() => setOpen((v) => !v)}>
-        <SlidersHorizontal className="size-3.5" />Tune{n ? <b data-tune-count={n} style={{ color: GREEN }}>{n}</b> : null}
+      <button type="button" data-tune-toggle="" aria-expanded={open} title="World: settings for the whole sandbox, live, undoable" className="tactile" style={on(open)} onClick={() => setOpen((v) => !v)}>
+        <SlidersHorizontal className="size-3.5" />World{n ? <b data-tune-count={n} style={{ color: GREEN }}>{n}</b> : null}
       </button>
       {open ? <TunePanel /> : null}
     </div>
@@ -67,8 +67,11 @@ export function TunePanel() {
   const say = (r: { ok: boolean; error?: string } | null) => setSaid(r && !r.ok && "error" in r ? String(r.error) : "");
   const last = history().slice(-4).reverse();
   return (
-    <div role="dialog" aria-label="Tune this sandbox" data-tune-panel="" className="absolute flex flex-col gap-2 rounded-lg p-2"
-      style={{ bottom: 32, left: 0, width: 330, maxHeight: "min(70vh, 560px)", zIndex: 31, background: "rgba(10,6,20,.95)", border: "1px solid rgba(255,255,255,.2)", boxShadow: "0 0 18px rgba(63,182,255,.18)", color: "#fff", fontFamily: "Inter, system-ui, sans-serif", fontSize: 12 }}>
+    <div role="dialog" aria-labelledby="tune-world-heading" data-tune-panel="" className="absolute flex flex-col gap-2 rounded-lg p-2"
+      style={{ bottom: 32, left: 0, width: 330, maxHeight: "min(70vh, 560px)", zIndex: 31, background: "rgba(10,6,20,.95)", border: "1px solid rgba(255,255,255,.2)", color: "#fff", fontFamily: "Inter, system-ui, sans-serif", fontSize: 12 }}>
+      <h3 id="tune-world-heading" className="flex items-baseline gap-2 font-bold" style={{ margin: 0, fontSize: 13 }}>
+        World<span style={{ color: "#a9b6c8", fontSize: 11, fontWeight: 500 }}>Applies to the whole sandbox</span>
+      </h3>
       <div className="flex items-center gap-1">
         <input data-tune-search="" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a setting" aria-label="Find a setting"
           className="min-w-0 flex-1 rounded-md px-2 outline-none" style={{ height: 24, background: "rgba(255,255,255,.06)", border: "1px solid rgba(255,255,255,.2)", color: "#fff" }} />

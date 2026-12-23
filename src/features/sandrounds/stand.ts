@@ -50,6 +50,23 @@ function small(t: THREE.Texture | null): THREE.Texture | null {
   return s;
 }
 
+/** The grid's plain copies for one model. Parts that share a material share its copy, and materials that share a picture
+ * share its small one: a model of 59 parts made 59 materials and 59 pictures here. */
+function liteCopies() {
+  const mats = new Map<THREE.Material, THREE.Material>(), pics = new Map<THREE.Texture, THREE.Texture | null>();
+  const pic = (t: THREE.Texture | null) => { if (!t) return t; let s = pics.get(t); if (s === undefined) pics.set(t, (s = small(t))); return s; };
+  return (f: THREE.MeshStandardMaterial) => {
+    let l = mats.get(f) as THREE.MeshStandardMaterial | undefined;
+    if (!l) {
+      l = f.clone(); l.map = pic(f.map); l.metalnessMap = l.roughnessMap = l.normalMap = null;
+      if (f.metalnessMap) { l.metalness = 0.45; l.roughness = 0.4; }
+      l.emissiveMap = pic(f.emissiveMap);
+      mats.set(f, l);
+    }
+    return l;
+  };
+}
+
 export class RoundStand {
   readonly group = new THREE.Group();
   cells: Cell[] = [];
@@ -183,7 +200,7 @@ export class RoundStand {
     c.feel = feelOf(c.item, c.shot.measured);
     c.shot.own = c.feel; c.shot.want = c.feel;
     root.updateMatrixWorld(true);
-    const box = new THREE.Box3(), lites: Lite[] = [];
+    const box = new THREE.Box3(), lites: Lite[] = [], liteOf = liteCopies();
     root.traverse((o) => {
       const m = o as THREE.Mesh;
       if (!m.isMesh) return;
@@ -192,7 +209,7 @@ export class RoundStand {
       const p = partName(m.name), was = c.shape[p];
       if (!was) c.shape[p] = [m.geometry.attributes.position?.count ?? 0, s.x, s.y, s.z];
       const mats = (Array.isArray(m.material) ? m.material : [m.material]) as THREE.MeshStandardMaterial[];
-      const lite = mats.map((f) => { const l = f.clone(); l.map = small(f.map); l.metalnessMap = l.roughnessMap = l.normalMap = null; if (f.metalnessMap) { l.metalness = 0.45; l.roughness = 0.4; } l.emissiveMap = small(f.emissiveMap); return l; });
+      const lite = mats.map(liteOf);
       const L = { mesh: m, full: m.material, lite: Array.isArray(m.material) ? lite : lite[0]! };
       m.material = L.lite; lites.push(L);
     });

@@ -11,7 +11,9 @@
  *                ways to hold it first (J: "wont be rating some of the guns … until i have them in proper first person view")
  *   the kind     which kind of question it is; a press shows only the next kind. A round of several types shows one at a time
  */
-import { lowScore, nextReview } from "@/features/verdict/reviewOrder";
+import { nextReview } from "@/features/verdict/reviewOrder";
+import { isScore, levelOfScore, scoreColour } from "@/features/verdict/verdictRules";
+import { publish } from "@/core/toasts/store";
 import * as React from "react";
 import { Button } from "@/core/ui";
 import { useSandUi } from "@/features/hub/sandui/sandStore";
@@ -57,6 +59,10 @@ import { heldTarget } from "./heldRate";
 import { shouldAutoGreet } from "@/features/creatures/giant";
 import { useFloatModels } from "@/features/models/float/store";
 
+/** Low is 4 and under, the anvil's rule (a "bad" score). */
+const lowScore = (n?: number) => isScore(n) && levelOfScore(n) === "bad";
+/** The ask already told about, so a feed read every few seconds says it once. */
+let toldWant = 0;
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.22)", BG = "rgba(10,8,26,0.94)", NEW = "#46e6ff", MIXED = "#ffd166";
 const FONT = "600 11.5px Inter, system-ui, sans-serif";
 const NO_MIX: Mix = {};
@@ -236,12 +242,17 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
       collapse(true);
       return;
     }
-    if (!every.length) return;
+    const missing = () => {
+      if (toldWant === want.at) return;
+      toldWant = want.at;
+      publish({ key: "rounds:want", source: "rounds", level: "warn", title: "That model's round is closed", body: "So it isn't on the anvil to rate.", toast: { durationMs: 10_000 } });
+    };
+    if (!every.length) { if (useLive.getState().lanes.feed) missing(); return; }
     const has = (r: { items: StandItem[] }, u: string) => r.items.some((x) => sameUrl(x.url, u));
     /* the round that holds most of the takes asked for (two rounds may show the same file) */
     const named = want.id ? every.find((r) => r.s.id === want.id) : undefined;
     const best = named ? { r: named, n: 1 } : every.map((r) => ({ r, n: want.urls.filter((u) => has(r, u)).length / Math.max(r.items.length, want.urls.length) })).sort((a, b) => b.n - a.n)[0];
-    if (!best?.n) return;
+    if (!best?.n) { missing(); return; }
     const first = best.r.items.find((x) => x.key === want.key) ?? best.r.items.find((x) => sameUrl(x.url, want.urls[0]!)) ?? best.r.items[0]!;
     let n = 0;
     const t = window.setInterval(() => {
@@ -569,7 +580,7 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
   advance.current = () => {
     if (!now || !item || inHand || view !== "one") return;
     setRevealLow(false);
-    const next = nextReview(items, oi, 1, x => x.key === item.key ? 1 : scoreFor(now.s, x.key));
+    const next = nextReview(items, oi, 1, x => x.key === item.key || lowScore(scoreFor(now.s, x.key)) ? 1 : undefined);
     if (next) { show(next.key, "one"); return; }
     const other = whole.find(x => x.key !== item.key && !lowScore(scoreFor(now.s, x.key)));
     if (other) { goTo(now.id, other.key, "one"); return; }
@@ -629,7 +640,7 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
   const scoreRow = (c: Card) => {
     if (c.id === "new" || !partQ || !item) return null;
     const word = partWord(c.part), sig = stand?.sigOfPart(c.part) ?? "", own = partRates?.parts[word], from = own == null ? carried(crossed, word, sig) : null, n = own ?? from;
-    const colour = n == null ? DIM : n >= 7 ? "#4ff08f" : n >= 4 ? "#ffd479" : "#ff7b7b";
+    const colour = n == null ? DIM : scoreColour(n);
     return (<span style={{ display: "flex", alignItems: "center", gap: 2, marginTop: 2, flexWrap: "wrap" }}>
       <button type="button" data-sandrounds-part-score={c.part} data-carried={from != null ? String(from) : ""} title={`Score the ${word.toLowerCase()}${from != null ? ` (your ${from} from another option)` : ""}`} onClick={(e) => { e.stopPropagation(); setScoring(scoring === c.id ? "" : c.id); }} style={{ ...small, minWidth: 36, color: colour, fontStyle: from != null ? "italic" : "normal" }}>{word.slice(0, 7)} {n ?? "–"}</button>
       {scoring === c.id ? Array.from({ length: 10 }, (_, i) => i + 1).map((k) => <button key={k} type="button" data-sandrounds-part-n={k} aria-pressed={n === k} onClick={(e) => { e.stopPropagation(); markPart(c,k); }} style={{ ...small, minWidth: 14, padding: 0, background: n === k ? "#3d8bff" : (small as React.CSSProperties).background }}>{k}</button>) : null}
@@ -725,7 +736,7 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
       ) : null}
 
       {stowed && !away ? (
-        <button type="button" data-sandrounds-unhide="" title="Bring the Sandrounds bar back" {...stop} onClick={() => putAway(false)} className="tactile"
+        <button type="button" data-sandrounds-unhide="" title="Bring the Rounds bar back" {...stop} onClick={() => putAway(false)} className="tactile"
           style={{ ...key, position: "absolute", top: barTop, right: Math.max(8, edge, dots), zIndex: 7, pointerEvents: "auto", height: 24, padding: "0 8px", borderRadius: 12, background: BG }}><LayoutGrid size={13} color={NEW} />Rounds</button>
       ) : null}
       <div ref={bar} data-sandrounds-bar="" data-markup-pass="" data-away={away ? "1" : undefined} data-stowed={stowed ? "1" : undefined} hidden={away || stowed} {...stop}
@@ -735,11 +746,11 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
         <span className="flex min-w-0 items-center" style={{ gap: 2, paddingRight: 4 }}>
           <Button type="button" variant="ghost" size="sm" aria-expanded={!collapsed} onClick={()=>collapse(!collapsed)}
             className="min-w-0 flex-1 justify-between gap-2 px-3 text-plain" style={{color:INK}}>
-            <LayoutGrid size={14} color={NEW}/> Sandrounds
+            <LayoutGrid size={14} color={NEW}/> Rounds
             <span className="min-w-0 flex-1 truncate text-left" style={{color:DIM}}>{now?.title || slides.length+" open"}</span>
             {collapsed ? "＋" : "−"}
           </Button>
-          <button type="button" data-sandrounds-hide="" aria-label="Put the Sandrounds bar away" title="Put the Sandrounds bar away (a small Rounds tab brings it back)" onClick={() => putAway(true)} className="tactile opacity-60 hover:opacity-100" style={{ ...key, flex: "none", width: 22, height: 22, padding: 0, justifyContent: "center", background: "transparent", border: 0 }}><X size={13} /></button>
+          <button type="button" data-sandrounds-hide="" aria-label="Put the Rounds bar away" title="Put the Rounds bar away (a small Rounds tab brings it back)" onClick={() => putAway(true)} className="tactile opacity-60 hover:opacity-100" style={{ ...key, flex: "none", width: 22, height: 22, padding: 0, justifyContent: "center", background: "transparent", border: 0 }}><X size={13} /></button>
         </span>
         <div style={{display:collapsed?"none":"flex", flexWrap:"wrap", alignItems:"center", gap:6, padding:8,
           maxHeight:"min(32vh, 240px)", overflow:"auto", overscrollBehavior:"contain", borderTop:`1px solid ${EDGE}`}}>
@@ -774,9 +785,9 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
               <button type="button" data-sandrounds-step="-1" aria-label="The option before" title="The option before (←)" style={key} onClick={() => live.current.step(-1)}><ChevronLeft size={14} /></button>
               {/* 🎛 SANDGUN3 (J, 16 Dec, note 170: "give me the abcd options up here"): one chip each, edged in the colour of its score */}
               {tucked > 0 && <button type="button" data-review-hidden={tucked} aria-pressed={revealLow} style={key}
-                title="Show or hide versions rated 1–3 in this round" onClick={() => setRevealLow(v => !v)}>{revealLow ? "Hide 1–3" : "+" + tucked + " low"}</button>}
+                title="Show or hide versions rated 1–4 in this round" onClick={() => setRevealLow(v => !v)}>{revealLow ? "Hide 1–4" : "+" + tucked + " low"}</button>}
               <span data-sandrounds-chips={items.length} className="flex items-center" style={{ gap: 2, maxWidth: slim ? 150 : 260, overflowX: "auto", scrollbarWidth: "none" }}>
-                {(revealLow ? items : visibleItems).map((x) => { const qx = now ? rateKey(now.s, optionsOf(now.s).find((y) => y.key === x.key) ?? {}) : "", n = drafts[qx]?.[x.key]?.score ?? verdicts[qx]?.[x.key]?.score, c = n == null ? "rgba(255,255,255,.28)" : n >= 7 ? "#4ff08f" : n >= 4 ? "#ffd479" : "#ff7b7b", here = x.key === at;
+                {(revealLow ? items : visibleItems).map((x) => { const qx = now ? rateKey(now.s, optionsOf(now.s).find((y) => y.key === x.key) ?? {}) : "", n = drafts[qx]?.[x.key]?.score ?? verdicts[qx]?.[x.key]?.score, c = n == null ? "rgba(255,255,255,.28)" : scoreColour(n), here = x.key === at;
                   return <button key={x.key} type="button" data-sandrounds-chip={x.key} aria-pressed={here} title={`${x.key} ${plain(x.label, x.key)}${n != null ? ` · you gave it ${n}` : ""}`} onClick={() => show(x.key, view)} style={{ ...key, flex: "none", minWidth: 24, padding: "0 5px", fontWeight: 800, color: here ? "#0c0a1c" : "#fff", background: here ? c : "rgba(10,8,26,.6)", borderColor: c }}>{x.key}</button>; })}
               </span>
               <b data-sandrounds-name={item.key} title={item.label} className="truncate" style={{ maxWidth: slim ? 80 : 150, padding: "0 3px" }}>{plain(item.label, item.key)}</b>
@@ -786,7 +797,6 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
             </span>
             <button type="button" data-sandrounds-grid="" aria-pressed={view === "grid"} title={view === "grid" ? "One at a time, on the anvil" : "All of them, in the grid"} style={{ ...key, background: view === "grid" ? "rgba(70,230,255,.3)" : key.background }} onClick={() => show(at, view === "grid" ? "one" : "grid")}><Grid3x3 size={14} />{loaded < count ? `${loaded}/${count}` : null}</button>
             {handOn ? null : <SendRound id={now!.s.id} title={now!.title} several={now!.s.kind === "round" || now!.s.d.multi !== false} onPicks={onPicks} style={{ maxWidth: slim ? 260 : 420 }} />}
-            {heldRound && !item1?.sound && view === "one" && !inHand ? <button type="button" data-sandrounds-three={three ? "1" : "0"} aria-pressed={three} title={three ? "On the anvil, with its cards" : "By itself, in your hands and on you, side by side"} style={{ ...key, background: three ? "rgba(70,230,255,.3)" : key.background }} onClick={() => setThree(!three)}><Columns3 size={14} /></button> : null}
             {versions.length > 1 ? <span data-sandrounds-version={open} className="flex items-center" style={{ gap: 3 }} role="group" aria-label="Versions">
               <button type="button" data-sandrounds-ver="-1" aria-label="The version before" title="The version before" style={key} onClick={() => { const r = versions[turn(vi - 1, versions.length)]!; goTo(r.s.id, r.items.some((x) => x.key === at) ? at : r.items[0]!.key, view, -1); }}><ChevronLeft size={14} /></button>
               <span style={{ color: DIM }}>v{/\d+$/.exec(open)?.[0] ?? vi + 1}</span>
@@ -797,7 +807,6 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
           </> : null}
           {/* 🎛 SANDGUN3 (J, 16 Dec, note 170: "get rid of the opal thing"): no pet strip in the bar; Q still gives what is in your hand */}
           {(stage()?.holding?.kind === "gun" && stage()?.holding?.url) || (!held0 && item && shoots && stand?.shown?.item.url) ? <button type="button" data-sandrounds-tune={tuneOpen ? "1" : "0"} aria-pressed={tuneOpen} title="Gun & ADS tuning: ADS size, distance, position, damage, bullets, reload, fire rate, kick" style={{ ...key, background: tuneOpen ? "rgba(70,230,255,.3)" : key.background }} onClick={() => setTuneOpen(!tuneOpen)}><SlidersHorizontal size={14} /></button> : null}
-          {open && !slim ? <span data-sandrounds-how="" style={{ flexBasis: "100%", textAlign: "center", color: DIM, fontSize: 10.5, fontWeight: 500 }}>How to use: 1-10 on the right rates what you see or hold · ← → options · Space pauses · Mark up draws on it</span> : null}
           {said ? <span role="status" data-sandrounds-said="" style={{ color: "#b8f5c8" }}>{said}</span> : null}
         </div>
       </div>

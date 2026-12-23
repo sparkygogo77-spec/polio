@@ -296,6 +296,8 @@ export class PlayKit {
   liveKillView: KillCamView = { phase: "live" };
   private clock = 0;
   private actors: Actor[] = [];
+  /** When the kill cam next needs the actors' places: it keeps 25 a second, so finding every creature on every frame was wasted. */
+  private recordAt = 0;
   private rival?: Actor;
   private death?: Death;
   private bodies?: LabBoxes;
@@ -468,6 +470,8 @@ export class PlayKit {
   triggerLiveKillCam(input: Death | Pick<Death, "zone"> = { zone: "Chest" }, settings: Partial<KillCamSettings> = {}) {
     const ctx = this.ctx;
     if (!ctx || !this.shown || this.death) return false;
+    /* where everyone is at the fatal moment, not at the last sample */
+    this.recordActors(ctx);
     if ("killer" in input) this.death = input;
     else {
       const victim = this.actors[0]!;
@@ -581,6 +585,7 @@ export class PlayKit {
       this.setTabletState(false);
       this.skipLiveKillCam();
       this.liveKillCam.recorder.clear();
+      this.recordAt = 0;
       this.rival = undefined;
       this.ctx = null;
     }
@@ -843,7 +848,11 @@ export class PlayKit {
     /* Aim and dig. */
     this.edits.index(ctx.worldRoot, ctx.eye);
     this.clock += dt;
-    if (!this.death || this.clock <= this.death.time + .29) this.recordActors(ctx);
+    /* the quarter second after a death is kept frame by frame; before one, only as often as the recorder samples */
+    if (this.death ? this.clock <= this.death.time + .29 : this.clock + 1e-6 >= this.recordAt) {
+      this.recordAt = Math.max(this.recordAt + 1/25, this.clock);
+      this.recordActors(ctx);
+    }
     this.blastFrame(ctx);
     if (this.overriding) {
       this.edits.step(dt, ctx.eye, ctx.world);
@@ -906,7 +915,7 @@ export class PlayKit {
     if (this.frozen || this.lookOver) this.gun.cancelFire();
     const gunBusy = gun ? this.gun.frame(this.gunCtx(ctx)!) : this.holdsWorn() ? this.worn.frame({ dt, sway: p.sway, bob: p.bob }) : false;
     /* ⚡ SPECIAL_WEAPONS_FX: each new shot of a special gun adds its bolt, splash or chain and its sound */
-    const specialBusy = this.special.frame({ dt, camera, scene: ctx.scene, roots: [ctx.worldRoot, this.edits.group], creatures: ctx.creatures, shots: gun && this.special.special ? this.gun.info().shots : 0, firstPerson: this.hand.visible });
+    const specialBusy = this.special.frame({ dt, camera, scene: ctx.scene, roots: [ctx.worldRoot, this.edits.group], creatures: ctx.creatures, shots: gun && this.special.special ? this.gun.state.shots : 0, firstPerson: this.hand.visible });
     /* 🎭 DOOMTEN: the light leaves your palms, after the view is where it will be. */
     let doomBusy = false;
     if (power || this.doomOn) {

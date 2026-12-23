@@ -33,6 +33,7 @@ import { HandLamp, wearSet, type Worn } from "./gunSet.ts";
 import { hear, loadThing, shoot } from "@/features/soundear/ear";
 import { GUN_CUES, isGun, thingOf } from "@/features/soundear/earRules";
 import { useTune, partWords, partOff, partValues } from "../models/anvil/tune";
+import { defaultAdsSize } from "../models/held/GunTune";
 import { SniperAds } from "./SniperAdsPanel";
 import { postFeel } from "@/features/playtest/feel/bus";
 import { energyAt, shotMotion, shotPattern, shotProfile } from "./shotPattern";
@@ -52,6 +53,9 @@ import type { World } from "../world/world.ts";
 import { reloadShakeOffset } from "../models/held/handling";
 import { CLIP_S, GUN_1911, GunState, Recoil, damageAt, spreadDeg, type GunAct } from "./gunRules.ts";
 import type { SlideFrame } from "./modPhysics.ts";
+
+/** The size a gun starts at when aimed: one rule for the Gun panel's slider and the gun drawn here. */
+export { defaultAdsSize };
 
 const D = THREE.MathUtils.degToRad;
 const BLAST_STATS = () => ({ shots: 0, pellets: 0, cells: 0, blocks: 0, broke: 0, chipped: 0, through: 0, plants: 0, blasts: 0, energy: [] as number[], lastBlast: null as null | { broke: number; reached: number; hurt: number; radius: number } });
@@ -1312,9 +1316,7 @@ export class GunPlay {
     const gunTune = this.url ? partValues(this.url, "gun") : {};
     scaleFirstPersonGun(this.holder, this.fit, e, this.eyeAt, gunTune.fpScale, gunTune.fpWidth);
     const adsPose = poseFor("ads");
-    const isB23R = recoilWeaponOf(this.gunName()) === "b23r";
-    const defaultAdsSize = isB23R ? 0.72 : 1;
-    const userAdsScale = Math.max(0.35, Math.min(2.2, (gunTune.adsSize ?? defaultAdsSize) * (1 + adsPose.size / 100)));
+    const userAdsScale = Math.max(0.35, Math.min(2.2, (gunTune.adsSize ?? defaultAdsSize(this.gunName())) * (1 + adsPose.size / 100)));
     const effectiveScale = 1 + (look.scale * userAdsScale - 1) * adsBlend;
     this.adsScale = effectiveScale;
     if (effectiveScale !== 1 || adsBlend > 0) {
@@ -1432,6 +1434,7 @@ export class GunPlay {
   show(on: boolean) {
     /* put away after it was out: the lock goes with it (it is set before the gun is in the hand) */
     if (this.shown && !on) { this.locked = false; this.ads.hide(); }
+    this.ads.setHeld(on);
     if (this.shown !== on) this.lamp.set(this.fx, on ? this.worn.light : null);
     this.shown = on;
     this.fx.visible = on;

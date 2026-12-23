@@ -15,7 +15,7 @@ const CSS = `
 .lb-tip{position:relative}
 .lb-tip>.lb-pop{display:none;position:absolute;left:0;top:calc(100% + 4px);z-index:30;width:280px;padding:8px 10px;border-radius:8px;border:1px solid var(--border-strong);background:var(--elevated);color:var(--fg);font-size:12px;line-height:1.45;font-weight:400;white-space:normal;text-align:left;box-shadow:var(--shadow-panel)}
 .lb-tip:hover>.lb-pop,.lb-tip:focus-within>.lb-pop{display:block}
-.lb-row{display:grid;grid-template-columns:20px minmax(0,1fr);gap:8px;padding:8px 8px 8px 9px;border-left:3px solid;border-radius:4px}
+.lb-row{display:grid;grid-template-columns:20px minmax(0,1fr);gap:8px;padding:8px;border-radius:4px}
 .lb-row[data-lit=true]{background:var(--accent-soft)}
 .lb-meta{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:11px;color:var(--fg-muted);margin-top:3px}
 .lb-back{position:fixed;inset:0;z-index:80;background:rgba(4,2,12,.6);display:grid;place-items:center;padding:24px}
@@ -45,7 +45,7 @@ function Row({ s, n, lit }: { s: Source; n: number; lit: boolean }) {
   const ago = daysAgo(s.published);
   const title = <a href={s.url || undefined} target="_blank" rel="noreferrer noopener" style={{ color: "var(--fg)", textDecoration: "none", fontSize: 13, fontWeight: 600 }}>{s.title}</a>;
   return (
-    <div className="lb-row" data-source={s.id} data-lit={lit} data-stance={s.stance ?? "none"} style={{ borderLeftColor: st.colour }}>
+    <div className="lb-row" data-source={s.id} data-lit={lit} data-stance={s.stance ?? "none"}>
       <SiteIcon s={s} />
       <div style={{ minWidth: 0 }}>
         <span style={{ fontSize: 11, color: "var(--fg-faint)", marginRight: 6 }}>{n}</span>
@@ -133,7 +133,7 @@ function ExcerptPop({ s, claims, close }: { s: Source; claims?: string[]; close:
           <button type="button" className="rs-btn" autoFocus onClick={close} style={{ alignSelf: "start" }}>Close</button>
         </div>
         {(cited.length ? cited : all).map((x) => (
-          <figure key={x.id} style={{ margin: "14px 0 0", borderLeft: "3px solid var(--accent)", paddingLeft: 12 }}>
+          <figure key={x.id} style={{ margin: "14px 0 0" }}>
             <blockquote style={{ margin: 0, lineHeight: 1.65 }}>{x.text}</blockquote>
             <figcaption style={{ fontSize: 12, color: "var(--fg-muted)", marginTop: 6 }}>
               {x.where || "place not recorded"}
@@ -193,7 +193,7 @@ export function Models() {
   const model = doc.models.find((m) => m.id === picked);
   return (
     <section className="rs-pane" data-models style={{ padding: 16 }}>
-      <h2 className="rs-h" style={{ fontSize: 15, margin: "0 0 8px" }}>Models</h2>
+      <h2 className="rs-h" style={{ fontSize: 15, margin: "0 0 8px" }}>AI benchmarks</h2>
       <label style={{ fontSize: 12, color: "var(--fg-muted)", display: "flex", gap: 6, alignItems: "center", marginBottom: 10 }}>Test
         <select data-bench value={on} onChange={(e) => setBench(e.target.value)} className="rs-btn" style={{ background: "var(--elevated)", color: "var(--fg)", minWidth: 0, maxWidth: "100%" }}>
           {ranked.map((b) => <option key={b} value={b}>{b} · {count(b)} model{count(b) === 1 ? "" : "s"}</option>)}

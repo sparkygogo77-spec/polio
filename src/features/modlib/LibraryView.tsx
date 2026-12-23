@@ -26,6 +26,24 @@ export const LIB_COLOUR = "#31e3d2";
 const BLEND = "#ff9238", GLB = "#3fb6ff", OLD = "#8a7f9c";
 const SANS = "Inter, system-ui, sans-serif";
 
+/* The shelf, sort, Current / All / Old and folder last used, so the Library reopens where it was left. */
+const VIEW_KEY = "polio.library-view.v1";
+type Kept = { tab: "models" | "icons"; by: SortBy; show: Show; at: string };
+function readKept(): Kept {
+  let raw: Partial<Kept> | null = null;
+  try { raw = JSON.parse(localStorage.getItem(VIEW_KEY) ?? "null") as Partial<Kept> | null; } catch { /* none kept */ }
+  return {
+    tab: raw?.tab === "icons" ? "icons" : "models",
+    by: raw?.by === "name" || raw?.by === "oldest" ? raw.by : "newest",
+    show: raw?.show === "all" || raw?.show === "old" ? raw.show : "current",
+    at: typeof raw?.at === "string" ? raw.at : "",
+  };
+}
+function keep(part: Partial<Kept>) {
+  try { localStorage.setItem(VIEW_KEY, JSON.stringify({ ...readKept(), ...part })); } catch { /* this visit */ }
+}
+const hasBranch = (list: Branch[], key: string): boolean => list.some((b) => b.key === key || hasBranch(b.kids, key));
+
 /* ♊ NEONFIX2: the tree is one of the library's own icons now (Library → Icons → Library); drawn in `agents/icons`. */
 export { LibraryIcon } from "@/features/agents/icons";
 
@@ -74,10 +92,15 @@ function RepoStrip({ project, name }: { project: string; name: string }) {
       {link ? (
         <>
           <span title={link.dir} style={{ fontWeight: 800 }}>{link.url ? link.url.replace("https://github.com/", "") : link.dir.split(/[\\/]/).pop()}</span>
-          {link.git ? <span style={{ color: DIM }} data-lib-repo-where="">{link.branch} · {link.last ? `${ageOf(link.last.at)} · ${link.last.words}` : "no commits"}{link.behind ? ` · ${link.behind} behind` : ""}{link.changed ? ` · ${link.changed} changed here` : ""}</span> : <span style={{ color: DIM }}>a folder (not git)</span>}
+          {link.git ? <span style={{ display: "inline-flex", flexWrap: "wrap", columnGap: 10, color: DIM }} data-lib-repo-where="">
+            <b>{link.branch}</b>
+            {link.last ? <><span>{ageOf(link.last.at)}</span><span>{link.last.words}</span></> : <span>no commits</span>}
+            {link.behind ? <span>{link.behind} behind</span> : null}
+            {link.changed ? <span>{link.changed} changed here</span> : null}
+          </span> : <span style={{ color: DIM }}>a folder (not git)</span>}
           {link.git ? <button type="button" data-lib-pull="" disabled={!!busy} style={pill(LIB_COLOUR)} onClick={() => void act("pull", "/repos/pull", { project })}><GitPullRequestArrow size={13} />{busy === "pull" ? "Pulling…" : "Pull latest"}</button> : null}
           {link.built
-            ? <button type="button" data-lib-mod="" disabled={!!busy} onClick={async () => { setBusy("mod"); setSaid((await saveFrom(`${HELPER_ORIGIN}/repos/download?project=${encodeURIComponent(project)}`, "mod.jar")) || "Saved to your Downloads"); setBusy(""); }} style={pill(BLEND)} title={`${link.built.file.split(/[\\/]/).pop()} · built ${ageOf(link.built.at)}`}><Download size={13} />{busy === "mod" ? "Saving…" : `Mod · ${kb(link.built.size)}`}</button>
+            ? <button type="button" data-lib-mod="" disabled={!!busy} onClick={async () => { setBusy("mod"); setSaid((await saveFrom(`${HELPER_ORIGIN}/repos/download?project=${encodeURIComponent(project)}`, "mod.jar")) || "Saved to your Downloads"); setBusy(""); }} style={pill(BLEND)} title={`${link.built.file.split(/[\\/]/).pop()}, built ${ageOf(link.built.at)}`}><Download size={13} />{busy === "mod" ? "Saving…" : <>Mod<span style={{ color: DIM, fontWeight: 600 }}>{kb(link.built.size)}</span></>}</button>
             : <span data-lib-mod="none" style={{ color: DIM }}>no built mod yet</span>}
           <button type="button" data-lib-forget="" title="Let this repo go (the folder stays)" aria-label="Let this repo go" disabled={!!busy} style={{ ...pill(OLD), padding: "0 7px" }} onClick={() => void act("forget", "/repos/forget", { project })}><Unlink size={13} /></button>
         </>
@@ -97,7 +120,7 @@ function RepoStrip({ project, name }: { project: string; name: string }) {
 
 /* ---- the tree ---- */
 
-function Tree({ list, at, setAt, depth = 0 }: { list: Branch[]; at: string; setAt: (k: string) => void; depth?: number }) {
+function Tree({ list, at, show, setAt, depth = 0 }: { list: Branch[]; at: string; show: Show; setAt: (k: string) => void; depth?: number }) {
   return (
     <ul style={{ listStyle: "none", margin: 0, paddingLeft: depth ? 10 : 0 }}>
       {list.map((b) => {
@@ -107,9 +130,9 @@ function Tree({ list, at, setAt, depth = 0 }: { list: Branch[]; at: string; setA
             <button type="button" data-lib-folder={b.name} data-depth={depth} aria-pressed={on} onClick={() => setAt(on && depth ? b.key.split("\u0000").slice(0, -1).join("\u0000") : b.key)}
               style={{ display: "flex", width: "100%", alignItems: "baseline", gap: 6, padding: "3px 6px", border: 0, borderRadius: 6, background: on ? `${LIB_COLOUR}2e` : "transparent", color: on ? "#fff" : INK, cursor: "pointer", textAlign: "left", fontFamily: SANS, fontSize: depth < 2 ? 12.5 : 12, fontWeight: depth < 2 ? 800 : 600, textTransform: depth === 1 ? "uppercase" : undefined, letterSpacing: depth === 1 ? ".04em" : undefined }}>
               <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{b.name}</span>
-              <span style={{ fontSize: 11, color: DIM }}>{b.count}{b.old ? <span style={{ color: OLD }}> · {b.old} old</span> : null}</span>
+              <span style={{ fontSize: 11, color: DIM }}>{show === "all" ? b.count : show === "old" ? b.old : b.count - b.old}</span>
             </button>
-            {inside && b.kids.length && depth < 3 ? <Tree list={b.kids} at={at} setAt={setAt} depth={depth + 1} /> : null}
+            {inside && b.kids.length && depth < 3 ? <Tree list={b.kids} at={at} show={show} setAt={setAt} depth={depth + 1} /> : null}
           </li>
         );
       })}
@@ -158,16 +181,16 @@ function openModel(m: LibModel) {
 function Tile({ m }: { m: LibModel }) {
   const ext = m.both || m.ext === "blend" ? "blend" : "glb";
   return (
-    <div data-lib-tile={m.name} data-old={m.old ? "" : undefined} title={m.old ? `Old: ${m.old}` : `${m.area} · ${m.action}`} role="button" tabIndex={0}
-      onClick={() => openModel(m)} onKeyDown={(e) => { if (e.key === "Enter") openModel(m); }}
-      style={{ position: "relative", display: "flex", flexDirection: "column", borderRadius: 10, border: `1px solid ${m.old ? `${OLD}66` : `${LIB_COLOUR}55`}`, background: "rgba(8,6,18,.6)", cursor: "pointer", overflow: "hidden", opacity: m.old ? .55 : 1 }}>
+    <div data-lib-tile={m.name} data-old={m.old ? "" : undefined} title={`${m.area}, ${m.action}`} role="button" tabIndex={0}
+      onClick={() => openModel(m)} onKeyDown={(e) => { if (e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== " ")) return; e.preventDefault(); openModel(m); }}
+      style={{ position: "relative", display: "flex", flexDirection: "column", borderRadius: 10, border: `1px solid ${LIB_COLOUR}55`, background: "rgba(8,6,18,.6)", cursor: "pointer", overflow: "hidden" }}>
       <div style={{ aspectRatio: "1 / 1", display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(0,0,0,.35)" }}><Picture m={m} /></div>
       <button type="button" data-lib-blend="" onClick={(e) => { e.stopPropagation(); void saveFrom(blendUrl(m.project, m.blendPath), `${m.name}.blend`); }} aria-label={`${m.name}: save as .blend`} title="Save as .blend"
         style={{ position: "absolute", top: 6, right: 6, display: "inline-flex", width: 24, height: 22, alignItems: "center", justifyContent: "center", borderRadius: 6, background: "rgba(0,0,0,.6)", border: "1px solid rgba(255,255,255,.25)", color: INK, cursor: "pointer" }}><Download size={13} /></button>
-      {m.old ? <span data-lib-old="" style={{ position: "absolute", top: 6, left: 6, padding: "1px 6px", borderRadius: 999, background: "rgba(0,0,0,.7)", color: "#d8cfe8", fontSize: 10.5, fontWeight: 800 }}>old</span> : null}
+      {m.old ? <span data-lib-old="" title={m.old} style={{ position: "absolute", top: 6, left: 6, padding: "1px 6px", borderRadius: 999, background: "rgba(0,0,0,.7)", color: "#d8cfe8", fontSize: 10.5, fontWeight: 800 }}>Old</span> : null}
       <div style={{ padding: "6px 8px 7px", fontFamily: SANS }}>
         <div style={{ fontSize: 12.5, fontWeight: 800, color: "#fff", overflowWrap: "anywhere", lineHeight: 1.2 }}>{m.name}</div>
-        <div style={{ fontSize: 11, color: DIM }}><b style={{ color: ext === "blend" ? BLEND : GLB }}>.{ext}</b> · {ageOf(m.at)}</div>
+        <div style={{ display: "flex", gap: 8, fontSize: 11, color: DIM }}><b style={{ color: ext === "blend" ? BLEND : GLB }}>.{ext}</b><span>{ageOf(m.at)}</span></div>
       </div>
     </div>
   );
@@ -182,11 +205,11 @@ const BY: { k: SortBy; w: string }[] = [{ k: "newest", w: "Newest" }, { k: "name
  * each at its top. Icons needs no Helper, so its tab is there even when the model folders cannot be read.
  */
 export function LibraryView() {
-  const [tab, setTab] = React.useState<"models" | "icons">("models");
+  const [tab, setTab] = React.useState<Kept["tab"]>(() => readKept().tab);
   return (
     <div data-lib-tabs={tab} className="flex min-h-0 flex-1 flex-col">
       <div role="tablist" aria-label="Library" style={{ display: "flex", gap: 6, padding: "10px 10px 0", fontFamily: SANS }}>
-        {(["models", "icons"] as const).map((t) => <button key={t} type="button" role="tab" data-lib-tab={t} aria-selected={tab === t} style={pill(LIB_COLOUR, tab === t)} onClick={() => setTab(t)}>{t === "models" ? "Models" : "Icons"}</button>)}
+        {(["models", "icons"] as const).map((t) => <button key={t} type="button" role="tab" data-lib-tab={t} aria-selected={tab === t} style={pill(LIB_COLOUR, tab === t)} onClick={() => { setTab(t); keep({ tab: t }); }}>{t === "models" ? "Models" : "Icons"}</button>)}
       </div>
       {tab === "icons" ? <div className="flex min-h-0 flex-1 flex-col" style={{ padding: 10 }}><IconShelf /></div> : <ModelShelf />}
     </div>
@@ -198,18 +221,18 @@ function ModelShelf() {
   const all = React.useMemo(() => libraryOf(list), [list]);
   const names = React.useMemo(() => Object.fromEntries((list?.projects ?? []).map((p) => [p.id, p.name])), [list]);
   const [q, setQ] = React.useState("");
-  const [by, setBy] = React.useState<SortBy>("newest");
-  const [show, setShow] = React.useState<Show>("current");
-  const [at, setAt] = React.useState("");
+  const [by, setBy] = React.useState<SortBy>(() => readKept().by);
+  const [show, setShow] = React.useState<Show>(() => readKept().show);
+  const [at, setAt] = React.useState(() => readKept().at);
   const tree = React.useMemo(() => treeOf(all, names), [all, names]);
-  const atKey = at || tree[0]?.key || "";
+  /* A kept folder that has since gone falls back to the first project. */
+  const atKey = (at && hasBranch(tree, at) ? at : tree[0]?.key) || "";
   const path = atKey ? atKey.split("\u0000") : [];
   const project = path[0] ?? "";
   /* 🧭 WORKSPACE3: the C-Panel's Files follow the project open here. */
   React.useEffect(() => { setLibraryAt(project); }, [project]);
   const models = React.useMemo(() => pick(all, { q, by, show, at: path }), [all, q, by, show, atKey]); // eslint-disable-line react-hooks/exhaustive-deps
-  const oldCount = React.useMemo(() => pick(all, { show: "old", at: path, q }).length, [all, atKey, q]); // eslint-disable-line react-hooks/exhaustive-deps
-  const SHOW: { k: Show; w: string }[] = [{ k: "current", w: "Current" }, { k: "all", w: "All" }, { k: "old", w: `Old · ${oldCount}` }];
+  const SHOW: { k: Show; w: string }[] = [{ k: "current", w: "Current" }, { k: "all", w: "All" }, { k: "old", w: "Old" }];
 
   if (state === "off" || state === "old") return <div data-lib="" data-lib-state={state} style={{ padding: 16, color: DIM, fontFamily: SANS }}>{state === "off" ? "The Polio Helper isn't running on this PC: start it to see your model folders." : "Update Polio Helper to see your model folders here."}</div>;
   if (!list) return <div data-lib="" data-lib-state="reading" style={{ padding: 16, color: DIM, fontFamily: SANS }}>Reading your model folders…</div>;
@@ -221,12 +244,12 @@ function ModelShelf() {
           <Search size={13} color={LIB_COLOUR} aria-hidden />
           <input data-lib-search="" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Name" aria-label="Search models by name" style={{ width: 150, border: 0, outline: 0, background: "transparent", color: INK, fontSize: 12 }} />
         </label>
-        <span role="group" aria-label="Sort" style={{ display: "inline-flex", gap: 4 }}>{BY.map((b) => <button key={b.k} type="button" data-lib-sort={b.k} aria-pressed={by === b.k} style={pill(LIB_COLOUR, by === b.k)} onClick={() => setBy(b.k)}>{b.w}</button>)}</span>
-        <span role="group" aria-label="Show" style={{ display: "inline-flex", gap: 4 }}>{SHOW.map((s) => <button key={s.k} type="button" data-lib-show={s.k} aria-pressed={show === s.k} style={pill(s.k === "old" ? OLD : LIB_COLOUR, show === s.k)} onClick={() => setShow(s.k)}>{s.w}</button>)}</span>
+        <span role="group" aria-label="Sort" style={{ display: "inline-flex", gap: 4 }}>{BY.map((b) => <button key={b.k} type="button" data-lib-sort={b.k} aria-pressed={by === b.k} style={pill(LIB_COLOUR, by === b.k)} onClick={() => { setBy(b.k); keep({ by: b.k }); }}>{b.w}</button>)}</span>
+        <span role="group" aria-label="Show" style={{ display: "inline-flex", gap: 4 }}>{SHOW.map((s) => <button key={s.k} type="button" data-lib-show={s.k} aria-pressed={show === s.k} style={pill(s.k === "old" ? OLD : LIB_COLOUR, show === s.k)} onClick={() => { setShow(s.k); keep({ show: s.k }); }}>{s.w}</button>)}</span>
       </div>
       <div className="flex min-h-0 flex-1" style={{ gap: 8 }}>
         <nav data-lib-tree="" aria-label="Folders" style={{ width: 210, flexShrink: 0, overflowY: "auto", paddingRight: 4, borderRight: "1px solid rgba(255,255,255,.12)" }}>
-          <Tree list={tree} at={atKey} setAt={setAt} />
+          <Tree list={tree} at={atKey} show={show} setAt={(k) => { setAt(k); keep({ at: k }); }} />
         </nav>
         <div data-lib-grid="" style={{ flex: 1, minWidth: 0, overflowY: "auto", display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(190px, 1fr))", gridAutoRows: "max-content", gap: 6, alignContent: "start" }}>
           {models.length ? models.map((m) => <Tile key={`${m.project}/${m.path}`} m={m} />) : <div data-lib-empty="" style={{ color: DIM, fontSize: 12.5 }}>{q ? `No model here has "${q}" in its name.` : show === "old" ? "Nothing old here." : "Nothing here."}</div>}

@@ -133,6 +133,8 @@ function FolderTile({ mod, f, n, tint, round, pics }: { mod: string; f: Folder; 
   React.useEffect(() => () => window.clearTimeout(wait.current), []);
   return (
     <div data-files-folder={f.id} data-count={n} data-auto={f.auto ? "" : undefined} data-over={d.over ? "" : undefined} {...d.props}
+      role="button" tabIndex={0} aria-label={`Open the folder ${f.name}, ${n} model${n === 1 ? "" : "s"}`}
+      onKeyDown={(e) => { if (e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== " ")) return; e.preventDefault(); openFolder(mod, f.id); }}
       draggable={!typing} onDragStart={(e) => { e.dataTransfer.setData(FOLDER_DRAG, f.id); e.dataTransfer.effectAllowed = "move"; }}
       onDoubleClick={(e) => { if (!(e.target as Element).closest("[data-files-name]")) return; window.clearTimeout(wait.current); useRename.setState({ id: f.id }); }}
       title={`${f.name}: ${n} model${n === 1 ? "" : "s"}. Press to open, double-press the name to rename, drop cards here to move them in`}

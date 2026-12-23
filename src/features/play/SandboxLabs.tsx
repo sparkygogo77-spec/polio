@@ -28,6 +28,7 @@ import { yields, type Crater } from "./craterSim";
 import { corps, type Corps } from "./hotbar";
 import { controls, powers, importRing, exportRing, initialRing, type Ring } from "./ringLab";
 import type { PlayKit } from "./kit";
+import { sniperSight } from "./sniperAds";
 import { MountainLiftPanel } from "./MountainLiftPanel";
 import { HIGHLIGHT_CSS, HIGHLIGHT_EVENT, HIGHLIGHT_MS, type HighlightDetail } from "../agents/coordpanel/groupChatModel";
 
@@ -57,6 +58,12 @@ const labs = {
 };
 type LabId = keyof typeof labs;
 type DockId = LabId | "fps";
+
+/** Sniper controls show only with a sniper in hand (or when this sandbox cannot say what is held). */
+function sniperInHand(kit?: PlayKit | null): boolean {
+  const held = kit?.hotbar?.held;
+  return !held || (held.kind === "gun" && !!sniperSight(`${held.label} ${held.id} ${held.url ?? ""}`, "", false));
+}
 
 /* 🗄 LAB DOCK (J, 20 Dec 2026: "panels and UI optimization to save space"): short chips in collapsible groups that flow on
    one wrapping line, a search, and pinned favourites. The full name is each chip's tooltip and spoken name. */
@@ -144,7 +151,7 @@ function listenForTrace(dock: HTMLElement, show: (id: DockId) => void) {
   return () => { window.removeEventListener(HIGHLIGHT_EVENT, on, true); quiet(); };
 }
 
-function LabDock({ on, disabled, press, show }: { on: (id: DockId) => boolean; disabled: (id: DockId) => boolean; press: (id: DockId) => void; show: (id: DockId) => void }) {
+function LabDock({ on, hidden, disabled, press, show }: { on: (id: DockId) => boolean; hidden: (id: DockId) => boolean; disabled: (id: DockId) => boolean; press: (id: DockId) => void; show: (id: DockId) => void }) {
   /* One ref callback for the dock's life (`show` only sets state, so the first one stays right). */
   const [dockRef] = React.useState(() => (el: HTMLDivElement | null) => (el ? listenForTrace(el, show) : undefined));
   const [prefs, setPrefs] = React.useState<DockPrefs>(readDock);
@@ -159,7 +166,7 @@ function LabDock({ on, disabled, press, show }: { on: (id: DockId) => boolean; d
   const q = query.trim().toLowerCase();
   const found = (id: DockId, group: string) => !q || `${fullName(id)} ${short[id]} ${group}`.toLowerCase().includes(q);
   const shown: [string, DockId[]][] = [["Pinned", prefs.pins], ...groups.map(([name, ids]): [string, DockId[]] => [name, ids.filter(id => !prefs.pins.includes(id))])]
-    .map(([name, ids]): [string, DockId[]] => [name as string, (ids as DockId[]).filter(id => found(id, name as string))])
+    .map(([name, ids]): [string, DockId[]] => [name as string, (ids as DockId[]).filter(id => !hidden(id) && found(id, name as string))])
     .filter(([, ids]) => ids.length);
   const chip = (id: DockId) => <Button key={id} size="xs" data-lab={id} data-lab-pinned={prefs.pins.includes(id) ? "" : undefined}
     className="px-1.5" variant={on(id) ? "subtle" : "default"} title={`${fullName(id)}${prefs.pins.includes(id) ? " · pinned" : ""} · right-click to ${prefs.pins.includes(id) ? "unpin" : "pin"}`}
@@ -202,13 +209,22 @@ function SandboxLabs({ kit }: Props) {
   const [active, setActive] = React.useState<LabId | null>(null);
   const [studioDoc, setStudioDoc] = React.useState<UiLayoutDoc | null>(null);
   const [fpsOn, setFpsOn] = React.useState(false);
+  const [, redraw] = React.useState(0);
+  const sniper = sniperInHand(kit);
+  /* The hotbar is plain data, so look now and then for a swap to or from a sniper while the dock is open. */
+  const watchHand = (el: HTMLElement | null) => {
+    if (!el || !kit) return;
+    const t = window.setInterval(() => { if (sniperInHand(kit) !== sniper) redraw(n => n + 1); }, 400);
+    return () => window.clearInterval(t);
+  };
   const close = () => setActive(null);
   const openInStudio = (doc: UiLayoutDoc) => {
     setStudioDoc(doc);
     setActive("uiStudio");
   };
   return <>
-    <LabDock on={id => (id === "fps" ? fpsOn : active === id)} disabled={id => !kit && (id === "mobs" || id === "sniper")}
+    <span hidden ref={watchHand}/>
+    <LabDock on={id => (id === "fps" ? fpsOn : active === id)} hidden={id => id === "sniper" && !sniper} disabled={id => !kit && (id === "mobs" || id === "sniper")}
       press={id => (id === "fps" ? setFpsOn(v => !v) : setActive(active === id ? null : id))}
       show={id => (id === "fps" ? setFpsOn(true) : setActive(id))}/>
     {fpsOn && <FpsStutterHud />}
@@ -231,7 +247,7 @@ function SandboxLabs({ kit }: Props) {
     {active === "unrealBundle" && <UnrealBundlePanel onClose={close}/>}
     {active === "uiStudio" && <UniversalUiPanel key={studioDoc?.id ?? "default"} initialDoc={studioDoc} onClose={close}/>}
     {active === "spellTrainer" && <SpellTrainerPanel onClose={close} onOpenInStudio={openInStudio}/>}
-    {(active === "anatomy" || (active === "sniper" && kit)) && createPortal(
+    {(active === "anatomy" || (active === "sniper" && kit && sniper)) && createPortal(
       <section aria-label={labs[active]} onKeyDown={e => e.stopPropagation()}
         className="pointer-events-auto fixed right-4 top-14 z-[60] max-h-[80vh] w-88 max-w-[95vw] overflow-auto overscroll-contain rounded-xl border border-border bg-panel p-2 text-plain text-fg shadow-xl">
         <header className="mb-2 flex items-center justify-between">
@@ -268,7 +284,7 @@ export function CraterSimulator({kit}: Props) {
     <SandboxLabs kit={kit}/>
     {/* 🌋 DOOM_MOUNTAIN_SIM: the Doom Mountain Lift lab floats over this same sandbox */}
     <Button size="xs" variant={mountain?"subtle":"ghost"} aria-pressed={mountain} className="w-full" onClick={()=>setMountain(m=>!m)}>
-      {"\u26f0 Doom Mountain Lift"}{mountain?" \u00b7 open":""}</Button>
+      Doom Mountain Lift</Button>
     {mountain && <MountainLiftPanel kit={kit} onClose={()=>setMountain(false)}/>}
   </section>;
 }
@@ -290,7 +306,7 @@ export function RingLab({kit}: Props) {
     <div className="grid grid-cols-3 gap-1">{(Object.keys(corps) as Corps[]).map(c =>
       <Button size="xs" key={c} variant={c===r.corps?"subtle":"ghost"} aria-pressed={c===r.corps}
         className="h-auto flex-col whitespace-normal px-1 text-small" onClick={()=>apply({...r,corps:c})}>
-        <span className="size-3 rounded-full" style={{background:corps[c],boxShadow:"0 0 6px "+corps[c]}}/>{c}</Button>)}</div>
+        <span className="size-3 rounded-full" style={{background:corps[c]}}/>{c}</Button>)}</div>
     <div className="grid grid-cols-4 gap-1">{powers.map(power =>
       <Button size="xs" className="px-0 text-small" key={power} aria-pressed={power===r.power}
         variant={power===r.power?"subtle":"ghost"} onClick={()=>apply(importRing({...kit?.profile,lab:kit?.profile?.lab??{},builderRing:{...r,power}},r))}>{power}</Button>)}</div>

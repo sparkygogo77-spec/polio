@@ -8,6 +8,7 @@ import { settleBy } from "./herd";
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { loadBody } from "./light";
+import { flashPart, unflashPart } from "./oneBody";
 import { actAfter, auditFacts, factsOf, inPlaceTravel, kindOf, pick, strideOf, restFor, rng, sortClips, turnTo, wanderTo, type ClipFacts } from "./life";
 import { actBy, deathClip, fastMove, freshStatus, hit, moveFor, restBy, revive, speedBy, type Mood, type Status } from "./status";
 import { FALL_FROM, bodyParts, clipFor, fallDamage, groundClip, inPart, type Scene } from "./scenes";
@@ -530,7 +531,7 @@ export class Guest {
   private fallFrom = 0;
   private vy = 0;
   private topple = 0;
-  private reds: { mesh: THREE.Mesh; was: THREE.Material | THREE.Material[] }[] = [];
+  private reds: THREE.Mesh[] = [];
   private redLeft = 0;
   private climbs = new Set<string>();
   private then: string | null = null;
@@ -920,12 +921,12 @@ export class Guest {
       const m = o as THREE.Mesh;
       if (!m.isMesh) return;
       if (part) { let on = false; for (let p: THREE.Object3D | null = m; p && p !== this.root; p = p.parent) if (inPart(p.name, part)) { on = true; break; } if (!on) return; }
-      this.reds.push({ mesh: m, was: m.material });
-      m.material = red;
+      this.reds.push(m);
+      flashPart(m, red);
     });
     this.redLeft = 0.45;
   }
-  private unflash() { for (const r of this.reds) r.mesh.material = r.was; this.reds = []; }
+  private unflash() { for (const m of this.reds) unflashPart(m); this.reds = []; }
 
   private die(push?: [number, number, number]) {
     this.state = "dead"; this.target = null; this.task = null; this.foe = null; this.fighter = null;

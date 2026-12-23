@@ -40,6 +40,9 @@ export function SniperAdsPanel({ ads, embedded = false }: { ads: SniperAds; embe
     return () => ads.showInLab(false);
   }, [ads, embedded]);
   const state = useSyncExternalStore(ads.subscribe, ads.snapshot);
+  const sniper = useSyncExternalStore(ads.subscribe, ads.holdsSniper);
+  // The lab can stay open while guns change: these sliders do nothing for any other gun.
+  if (!sniper) return embedded ? <p role="status" data-sniper-ads-off="" className="px-1 pb-1 text-fg-muted">Hold a sniper to tune its scope.</p> : null;
   const sight = state.selected[ads.detected] ?? ads.detected;
   const profile = state.profiles[sight];
   const replace = (p: Profile) => ads.save({ ...state, profiles: { ...state.profiles, [sight]: p } });
@@ -113,6 +116,14 @@ function bodySounds() {
 export class SniperAds {
   detected: Sight = "sniper_scope";
   private enabled = false;
+  private held = false;
+  /** A sniper is the gun in hand now (in first or third person). */
+  holdsSniper = () => this.enabled && this.held;
+  setHeld(on: boolean) {
+    if (this.held === on) return;
+    this.held = on;
+    this.listeners.forEach(fn => fn());
+  }
   private state?: Settings;
   private root?: Root;
   private mount?: HTMLElement;
@@ -141,7 +152,9 @@ export class SniperAds {
   }
   equip(name: string, optic: string, dot: boolean) {
     const sight = sniperSight(name, optic, dot);
+    const was = this.enabled;
     this.enabled = !!sight;
+    if (was !== this.enabled) this.listeners.forEach(fn => fn());
     if (!sight) return this.hide();
     if (this.detected !== sight) {
       this.detected = sight;

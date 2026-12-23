@@ -92,7 +92,7 @@ function aim() {
   frames(18);
   assert.ok(gun.aim > .94);
   frames(60);
-  const rear = gun.holder.localToWorld(new THREE.Vector3(...gun.fit.sight));
+  const rear = gun.holder.localToWorld(gun.eyeAt.clone());
   assert.ok(Math.hypot(rear.x, rear.y) < .0001, rear.toArray().join(","));
   return -rear.z;
 }

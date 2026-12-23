@@ -362,7 +362,7 @@ export function AnvilUi({ stage, wrap, model, mark, marking, onMark, folder, rig
                   })}
                   {gunScore ? <span style={{ fontSize: 10.5, fontWeight: 800, color: scoreColour(gunScore) }}>{gunScore}/10 ✓</span> : null}
                 </div>
-                {/* Row 2: Clickable gun chips + Float Attachments + Parts + What's New */}
+                {/* Row 2: Clickable gun chips + Float Attachments + Parts */}
                 <div className="flex flex-wrap items-center justify-center gap-1">
                   <Button type="button" size="xs" data-anvil-hide-low="" aria-pressed={hideLow}
                     variant={hideLow ? "subtle" : "ghost"} onClick={() => setHideLow(!hideLow)}>
@@ -407,10 +407,6 @@ export function AnvilUi({ stage, wrap, model, mark, marking, onMark, folder, rig
                       {a?.previewPause}s pauses
                     </Button>
                   </>}
-                  <button type="button" data-anvil-whatsnew="" style={{ ...btn, height: 22, background: "rgba(52,227,162,.2)", color: "#a7f3d0" }}
-                    title="Replay What's New updates" onClick={() => { window.dispatchEvent(new Event("polio:whats-new-replay")); setGunNotice("Gun Rating + Exploded Attachments + Clean Rings live!"); }}>
-                    ✨ What&apos;s New
-                  </button>
                   {gunNotice ? <span style={{ fontSize: 10.5, color: "#7fe8ff" }}>{gunNotice}</span> : null}
                 </div>
                 <div className="flex flex-wrap items-center justify-center gap-1">
@@ -608,7 +604,7 @@ function GunControls({ root, stage, model, part, boxes, url, picker, picked }: {
       onSubmit={event => { event.preventDefault(); void queue(); }}>
       {stage()?.playKit()?.hotbar.slots.some(item => item?.kind === "ring" || item?.id === "lab-ring") &&
         <Popover side="top" align="start" content={<RingLab kit={stage()?.playKit()} />}>
-          <Button type="button" size="xs" aria-label="Ring abilities">💍</Button>
+          <Button type="button" size="xs" title="Ring abilities">Ring</Button>
         </Popover>}
       <Popover side="top" align="center" className="max-h-[70vh] w-80 max-w-[95vw] overflow-y-auto overscroll-contain p-3" content={
         <div data-finish-palette="" role="group" aria-label="Gun camo and part coverage" className="flex flex-col gap-1.5">

@@ -70,6 +70,7 @@ export class Companion {
   private built = 0;
   private target: THREE.Group | null = null;
   private aim = new THREE.Vector3();
+  /** His lantern's light: in the scene only while it shines (a lamp at 0 still costs every lit surface). */
   private glow = new THREE.PointLight(0x7dffa0, 0, 12, 1.6);
   private apple = pixelBox(4, 4, 4, [0, -2, 0], (c, w, h, f) => { noisy("#c8322c", 0.12, 61)(c, w, h, f); if (f === "top") { c.fillStyle = "#5b3a1c"; c.fillRect(1, 1, 2, 2); } });
   private loads = new Map<string, Promise<{ scene: THREE.Object3D; animations: THREE.AnimationClip[] }>>();
@@ -97,8 +98,13 @@ export class Companion {
     this.body = person.userData.body as PersonBody;
     this.needs.left = this.plan.length;
     this.apple.visible = false; this.body.right.fist.add(this.apple);
-    this.body.upper.add(this.glow); this.glow.position.set(-0.4, 1.4, 0.5);
+    this.glow.position.set(-0.4, 1.4, 0.5);
     this.heading = person.rotation.y;
+  }
+  private shine(to: number, k: number) {
+    const g = this.glow, on = to > 0 || g.intensity > 0.02;
+    g.intensity = on ? g.intensity + (to - g.intensity) * k : 0;
+    if (on && !g.parent) this.body.upper.add(g); else if (!on && g.parent) g.removeFromParent();
   }
   get hasHouse() { return this.laid.size > 0; }
 
@@ -201,7 +207,7 @@ export class Companion {
     this.kept = [d.gift.name, ...this.kept.filter((x) => x !== d.gift.name)].slice(0, 9);
     this.onChange?.();
   }
-  private letGo() { const h = this.held; if (!h) return; h.shot?.dispose(); h.root.removeFromParent(); h.pivot.removeFromParent(); this.held = null; this.glow.intensity = 0; this.putTarget(null); }
+  private letGo() { const h = this.held; if (!h) return; h.shot?.dispose(); h.root.removeFromParent(); h.pivot.removeFromParent(); this.held = null; this.shine(0, 1); this.putTarget(null); }
 
   /* ---- the world he reads ---- */
 
@@ -500,7 +506,7 @@ export class Companion {
         for (let i = 0; i < 12 && L.distanceTo(sh) > 0.65; i++) L.lerp(R, 0.12);
         b.left.reach(L, 1);
       } else b.rest(k, "left");
-      this.glow.intensity += ((h.kind === "lantern" ? (using ? 9 : 4) : 0) - this.glow.intensity) * k;
+      this.shine(h.kind === "lantern" ? (using ? 9 : 4) : 0, k);
     } else {
       b.upper.rotation.y *= 1 - k;
       if (reach) {
@@ -512,7 +518,7 @@ export class Companion {
       } else if (this.apple.visible) { b.right.reach(new THREE.Vector3(-0.06, 1.48 + Math.sin(this.clock * 20) * 0.02, 0.42), k); b.rest(k, "left"); }
       else if ((h?.kind === "glove" || h?.kind === "ring") && using) { b.right.reach(new THREE.Vector3(-0.24, 1.46, 0.46), k); b.rest(k, "left"); }
       else b.rest(k);
-      this.glow.intensity *= 1 - k;
+      this.shine(0, k);
     }
     /* his head: at what he does; at you only now and then, and only when you are close (🌍 SANDWORLD, note 92: "these dudes
        are still looking at me"): a glance of two seconds in ten, within four blocks, as the game's villagers do */

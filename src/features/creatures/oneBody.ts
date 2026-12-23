@@ -22,6 +22,21 @@ let drawing = false;
 // shells on their respective meshes for inspection and per-part editing.
 const outlines = new WeakMap<THREE.Mesh, THREE.Mesh>();
 export function registerOutline(part: THREE.Mesh, shell: THREE.Mesh) { outlines.set(part, shell); }
+/** A hit's flash: what each part wears for a moment, and what it wore before. The one body wears the flash too, whole:
+ * without this a hit took every part off the body and drew each by itself for the flash (209 draws, twice with shadows). */
+const flashes = new WeakMap<THREE.Mesh, { red: THREE.Material; was: THREE.Material | THREE.Material[] }>();
+export function flashPart(mesh: THREE.Mesh, red: THREE.Material) {
+  flashes.set(mesh, { red, was: flashes.get(mesh)?.was ?? mesh.material });
+  mesh.material = red;
+}
+export function unflashPart(mesh: THREE.Mesh) {
+  const f = flashes.get(mesh);
+  if (!f) return;
+  mesh.material = f.was;
+  flashes.delete(mesh);
+}
+/** What a part wears once its flash is over. */
+const wornBy = (m: THREE.Mesh) => { const f = flashes.get(m); return f && f.red === m.material ? f.was : m.material; };
 const GONE = { matrixWorld: new THREE.Matrix4().set(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0) } as unknown as THREE.Bone;
 const sphere = new THREE.Sphere(), at = new THREE.Vector3();
 /** A part's squares may grow to this many screen dots before the full body is drawn again. */
@@ -36,8 +51,8 @@ class BodyLayers extends THREE.Layers { override test(l: THREE.Layers) { return 
 
 /** Joins the parts' faces: one geometry, a group for each material, on each corner the number of its part. */
 export function joinParts(meshes: THREE.Mesh[]): { geometry: THREE.BufferGeometry; materials: THREE.Material[] } {
-  const order = [...new Set(meshes.map((m) => m.material as THREE.Material))];
-  const sorted = order.map((mat) => meshes.map((m, i) => [m, i] as const).filter(([m]) => m.material === mat));
+  const order = [...new Set(meshes.map((m) => wornBy(m) as THREE.Material))];
+  const sorted = order.map((mat) => meshes.map((m, i) => [m, i] as const).filter(([m]) => wornBy(m) === mat));
   const count = meshes.reduce((n, m) => n + m.geometry.attributes.position!.count, 0);
   const has = (k: string) => meshes.some((m) => !!m.geometry.attributes[k]);
   const pos = new Float32Array(count * 3), nor = new Float32Array(count * 3), uv = has("uv") ? new Float32Array(count * 2) : null, col = has("color") ? new Float32Array(count * 3).fill(1) : null;
@@ -78,8 +93,11 @@ export function joinParts(meshes: THREE.Mesh[]): { geometry: THREE.BufferGeometr
 }
 
 /** A part that can be drawn with the others: a plain mesh with one plain material. */
-const joins = (m: THREE.Mesh) => m.isMesh && !(m as THREE.SkinnedMesh).isSkinnedMesh && !(m as unknown as THREE.InstancedMesh).isInstancedMesh && !Array.isArray(m.material) && !!m.material
-  && !m.material.transparent && !m.material.clippingPlanes?.length && !m.geometry.morphAttributes.position && !!m.geometry.attributes.position?.count ;
+const joins = (m: THREE.Mesh) => {
+  const mat = wornBy(m);
+  return m.isMesh && !(m as THREE.SkinnedMesh).isSkinnedMesh && !(m as unknown as THREE.InstancedMesh).isInstancedMesh && !Array.isArray(mat) && !!mat
+    && !mat.transparent && !mat.clippingPlanes?.length && !m.geometry.morphAttributes.position && !!m.geometry.attributes.position?.count;
+};
 
 /** ⚡ ROWSONLY: how long a new look must stay before the body is made again (ms). A hit's red flash is 450 ms, and making a
  * big mob again takes up to 30 ms, twice a hit. */
@@ -98,6 +116,9 @@ export class OneBody {
   private mats: Set<THREE.Material>;
   /** Meshes it could not take when it was made (cloaked, half beamed in). */
   private others: THREE.Mesh[] = [];
+  /** Its own materials, put back when a flash ends. */
+  private readonly plain: THREE.Material | THREE.Material[];
+  private readonly there: boolean[] = [];
   private changed = 0;
   private changedAt = 0;
   private rim: THREE.SkinnedMesh | null = null;
@@ -111,7 +132,7 @@ export class OneBody {
   private constructor(root: THREE.Object3D, meshes: THREE.Mesh[], farOf: Far | null) {
     this.root = root; this.farOf = farOf;
     for (const mesh of meshes) {
-      const part: Part = { mesh, mat: mesh.material as THREE.Material, layers: mesh.layers, own: false };
+      const part: Part = { mesh, mat: wornBy(mesh) as THREE.Material, layers: mesh.layers, own: false };
       mesh.layers = new PartLayers(() => part.own, part.layers);
       this.parts.push(part);
     }
@@ -119,7 +140,8 @@ export class OneBody {
     const { geometry, materials } = joinParts(meshes);
     this.mats = new Set(materials);
     this.bones = meshes.map((m) => m as unknown as THREE.Bone);
-    this.near = this.body(geometry, materials.length === 1 ? materials[0]! : materials, this.bones);
+    this.plain = materials.length === 1 ? materials[0]! : materials;
+    this.near = this.body(geometry, this.plain, this.bones);
     if (farOf) {
       const byName = new Map(meshes.map((m, i) => [m.name, i] as const));
       this.farPart = farOf.names.map((n) => byName.get(n) ?? byName.get(THREE.PropertyBinding.sanitizeNodeName(n)) ?? -1);
@@ -158,15 +180,23 @@ export class OneBody {
     s.makeEmpty();
     let seen = true;
     for (let o: THREE.Object3D | null = this.root; o; o = o.parent) if (!o.visible) seen = false;
+    /* most of what shows is flashing: the whole body wears the flash, in one draw. A flash on one part: that part by itself. */
+    let red: THREE.Material | null = null, lit = 0, calm = 0;
     this.parts.forEach((p, i) => {
       let there = seen && p.mesh.visible, o: THREE.Object3D | null = p.mesh.parent;
       while (there && o && o !== this.root) { there = o.visible; o = o.parent; }
-      if (o !== this.root) there = false;
-      const plain = p.mesh.material === p.mat;
+      const on = o === this.root;
+      this.there[i] = there && on;
+      const plain = wornBy(p.mesh) === p.mat, flashing = plain && p.mesh.material !== p.mat;
       /* off the body, painted or cloaked: it draws by itself, as any mesh */
-      p.own = !plain || o !== this.root;
+      p.own = !plain || !on;
       if (p.own) painted++;
-      const use = there && plain;
+      else if (this.there[i]) { if (flashing) { lit++; red = p.mesh.material as THREE.Material; } else calm++; }
+    });
+    const flash = lit > calm ? red : null, mixed = lit > 0 && calm > 0;
+    this.parts.forEach((p, i) => {
+      if (!p.own && (p.mesh.material !== p.mat) !== !!flash) p.own = true;
+      const use = this.there[i]! && !p.own;
       this.bones[i] = this.near.skeleton.bones[i] = use ? (p.mesh as unknown as THREE.Bone) : GONE;
       if (!use) return;
       drawn++;
@@ -180,7 +210,9 @@ export class OneBody {
     if (!s.isEmpty()) s.radius = s.radius * 1.1 + 0.5;
     const size = at.setFromMatrixScale(this.root.matrixWorld).x;
     const away = Math.max(0.01, camera.distanceTo(s.center) - s.radius);
-    const useFar = !!this.far && !painted && drawn > 0 && [...this.mats].every((m) => (this.farOf!.looks.get(m) ?? lookOf(m)) === lookOf(m)) && this.farOf!.cell * size * dots <= FAR_DOTS * away * (this.shown === "far" ? 1.08 : 1);
+    this.near.material = flash ?? this.plain;
+    if (this.far) this.far.material = flash ?? this.farOf!.material;
+    const useFar = !!this.far && !painted && !mixed && drawn > 0 && [...this.mats].every((m) => (this.farOf!.looks.get(m) ?? lookOf(m)) === lookOf(m)) && this.farOf!.cell * size * dots <= FAR_DOTS * away * (this.shown === "far" ? 1.08 : 1);
     if (useFar) {
       this.farPart.forEach((p, i) => { this.far!.skeleton.bones[i] = p >= 0 ? this.bones[p]! : GONE; });
       this.far!.boundingSphere!.copy(s);

@@ -5,7 +5,7 @@
  * Home and shows it, already drawn. One look: J's pick, take C3 of layout C.
  */
 import * as React from "react";
-import { Box, Clapperboard, Globe, Home, Image as ImageIcon, Minimize2, Mountain, Sparkles, X } from "lucide-react";
+import { Box, Clapperboard, Globe, Home, Image as ImageIcon, Minimize2, Mountain, X } from "lucide-react";
 import { createPortal } from "react-dom";
 import { asideCss, FORM_WORDS, formRect, HOME_FORMS, type HomeForm } from "./floatPlan";
 import { Pocket, usePockets, type PocketIcon } from "./pocket/Pocket";
@@ -28,7 +28,7 @@ import { ModelsPane } from "./ModelsPane";
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.16)";
 const SANS = "Inter, system-ui, sans-serif";
 const ICONS: Record<string, React.ReactNode> = {
-  graphics: <ImageIcon size={22} />, sites: <Globe size={22} />, models: <Box size={22} />, animations: <Clapperboard size={22} />, anything: <Sparkles size={22} />,
+  graphics: <ImageIcon size={22} />, sites: <Globe size={22} />, models: <Box size={22} />, animations: <Clapperboard size={22} />,
 };
 const BOARD = "#38d6ff", MODEL = "#ffb454", PAGE = "#b28cff";
 
@@ -94,7 +94,7 @@ function OpenChip({ t, n, big, tile }: { t: OpenThing; n: number; big?: boolean;
 const Title = ({ children }: { children: React.ReactNode }) => <div style={{ color: DIM, font: `700 11px ${SANS}`, letterSpacing: 1.2, textTransform: "uppercase" }}>{children}</div>;
 const KindHead = ({ k }: { k: Kind }) => (
   <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-    <span style={{ color: k.colour, display: "grid" }}>{ICONS[k.id]}</span>
+    {ICONS[k.id] ? <span style={{ color: k.colour, display: "grid" }}>{ICONS[k.id]}</span> : null}
     <span style={{ display: "flex", flexDirection: "column" }}><span style={{ color: INK, font: `800 16px ${SANS}` }}>{k.label}</span><span style={{ color: DIM, font: `500 11px ${SANS}` }}>{k.summary}</span></span>
   </div>
 );
