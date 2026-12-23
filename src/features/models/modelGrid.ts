@@ -50,9 +50,34 @@ const PLAIN: [RegExp, string][] = [[/(^| )arsenal (?=\w)/i, " "], [/(^| )an ?94(
 /** A name he can read: "rn_deagle_2_C" → "Desert Eagle 2 · C"; a single last letter is the option. */
 export function plainName(name: string): string {
   let s = name.replace(/\.(glb|gltf|blend)$/i, "").replace(/([_. -])baked$/i, "").replace(/[_-]+/g, " ").trim();
+  s = s.replace(/^(?:(?:arch|rn|gr|exp solo|opus56|neon|astra|helium) +)+(?=\S)/i, "");
   for (const [a, b] of PLAIN) s = s.replace(a, b);
   s = s.trim().replace(/ ([A-Za-z])$/, (_, l: string) => ` · ${l.toUpperCase()}`).replace(/ (\d{1,2}) (\d{1,2})$/, " $1 · $2");
   return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+/** Match whole batch folders only. A model called "Foundry96 Dragon" is still current. */
+export function isLegacyFolder(name: string): boolean {
+  return /^(?:foundry96|motion96|magnum96|armory96|astra96gun|abilities96|ringredo|ringten)$/i.test(name.replace(/[ _-]/g, ""));
+}
+
+export function modelDisplayName(folder: string, path: string): string {
+  const parts = path.split(/[\\/]/);
+  const file = parts.at(-1);
+  if (isLegacyFolder(folder) && file) return plainName(file);
+  // simStudio compacts folder IDs. Recover the word boundaries from the original path.
+  const raw = parts[1];
+  if (parts[0]?.toLowerCase() === "creatures" && raw && /[_-]/.test(raw)
+    && raw.replace(/[_-]/g, "").toLowerCase() === folder.toLowerCase()) return plainName(raw);
+  return plainName(folder);
+}
+
+export function modelSections<T extends { name: string; at: number }>(items: readonly T[]) {
+  const current: T[] = [], legacy: T[] = [];
+  for (const item of [...items].sort((a, b) => b.at - a.at)) {
+    (isLegacyFolder(item.name) ? legacy : current).push(item);
+  }
+  return { current, legacy };
 }
 
 /** Baked twins leave the lists (the files stay): "x.baked" goes when "x" is there. */
@@ -129,9 +154,9 @@ export function saveBox(id: string, b: BoxSize, store?: { setItem(k: string, v: 
 /**
  * 🪟 SANDFACE2 (J, 13 Dec 22:09: "no need to put them into boxes ... maybe we have a domino type size view within it and i
  * can scroll and select"): four looks of the Models here strip, round sandface2-domino-1.
- *   tall    A: as SANDFACE made it, tall dominoes, the name under the picture, rows scrolled sideways.
+ *   tall    A: tall dominoes, the name under the picture.
  *   small   B: half-size dominoes, pictures only (the name on hover), twice as many in view.
- *   side    C: lying dominoes, the picture with its name beside it, rows scrolled sideways.
+ *   side    C: lying dominoes, the picture with its name beside it.
  *   wrap    D: tall dominoes that wrap onto more lines, no sideways scroll: every model in view at once.
  */
 export const DOMINO_LOOKS = ["tall", "small", "side", "wrap"] as const;
@@ -140,8 +165,8 @@ export const DOMINO: Record<DominoLook, { name: string; w: number; h: number; pi
   tall: { name: "Tall dominoes, named", w: 62, h: 104, pic: 60, named: true, row: false, wrap: false },
   small: { name: "Small dominoes, pictures only", w: 44, h: 50, pic: 44, named: false, row: false, wrap: false },
   side: { name: "Lying dominoes, name beside", w: 128, h: 48, pic: 44, named: true, row: true, wrap: false },
-  wrap: { name: "Tall dominoes on several lines", w: 62, h: 96, pic: 56, named: true, row: false, wrap: true },
+  wrap: { name: "Tall dominoes on several lines", w: 72, h: 84, pic: 56, named: true, row: false, wrap: true },
 };
-export const DOMINO_PICK: DominoLook = "tall";
+export const DOMINO_PICK: DominoLook = "wrap";
 export const DOMINO_KEY = "polio.models.dominoLook";
 export const readDominoLook = (raw: string | null | undefined): DominoLook => ((DOMINO_LOOKS as readonly string[]).includes(raw ?? "") ? (raw as DominoLook) : DOMINO_PICK);
