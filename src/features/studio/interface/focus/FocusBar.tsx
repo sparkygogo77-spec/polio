@@ -65,8 +65,12 @@ export function FocusBar() {
     useFocus.getState().load(iface ? activeId : null);
     if (!iface) return;
     const first = () => focusOwnSized(useStudio.getState().nodes);
-    const stop = useStudio.persist.hasHydrated() ? (window.setTimeout(first, 500), () => {}) : useStudio.persist.onFinishHydration(() => window.setTimeout(first, 500));
-    return () => stop();
+    let timer = 0;
+    let alive = true;
+    const schedule = () => { if (!alive) return; window.clearTimeout(timer); timer = window.setTimeout(() => { if (alive) first(); }, 500); };
+    let stop = () => {};
+    if (useStudio.persist.hasHydrated()) schedule(); else stop = useStudio.persist.onFinishHydration(schedule);
+    return () => { alive = false; window.clearTimeout(timer); stop(); };
   }, [iface, activeId]);
 
   /* Only pieces still on the board are on the wheel (one deleted, or undone away, steps off). */

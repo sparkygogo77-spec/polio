@@ -227,7 +227,7 @@ function Mentions({text}:{text:string}) {
 }
 /** J's words behind a note's id, from the Helper. Asked only when he presses an Origin chip. */
 async function findIdea(id:string) {
-  const r=await fetch(HELPER_ORIGIN+"/lanes/ideas?limit=1000",{cache:"no-store"});
+  const r=await fetch(HELPER_ORIGIN+"/lanes/ideas?limit=1000",{cache:"no-store",signal:AbortSignal.timeout(10_000)});
   if(!r.ok)throw new Error("ideas "+r.status);
   return ideaWordsFor(id,((await r.json()) as {ideas?:unknown}|null)?.ideas);
 }
@@ -340,9 +340,12 @@ export function Conversation({now,embedded=false}:{now:number;embedded?:boolean}
       if(old.quote&&typeof old.quote.id==="string"&&typeof old.quote.text==="string")reply(old.quote);
       if (old.draft || old.quote) {
         const target = old.target ?? localStorage.getItem("polio.notes.target.v1");
-        if (target==="neon" || target==="astra") setWhoTo(target);
+        if (target==="neon" || target==="astra" || target==="group") setWhoTo(target);
       }
-    }catch{}
+    }catch{
+      /* A saved note that cannot be read is dropped, so it does not fail again on every open. */
+      try{localStorage.removeItem(sessionKey)}catch{/* storage is shut */}
+    }
     ready(true);
   },[]);
   React.useEffect(()=>{if(loaded)saveSmall(sessionKey,JSON.stringify({draft,quote,target:whoTo}))},[draft,quote,whoTo,loaded]);
@@ -438,8 +441,9 @@ export function Conversation({now,embedded=false}:{now:number;embedded?:boolean}
     try {
       if(whoTo==="group"){
         const r=await fetch(HELPER_ORIGIN+"/lanes/groupchat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({fromId:"j",to:recipient,replyTo:quote?.id.startsWith("gc:")?quote.id.slice(3):null,text,pictures:picturesBody(pictures.pics)}),signal:AbortSignal.timeout(12000)});
-        const j=(await r.json()) as {ok?:boolean;state?:{messages?:GroupMsg[]};message?:{refs?:{kind:string}[]}};
-        if(!r.ok||!j.ok)throw Error();
+        if(!r.ok)throw Error();
+        const j=(await r.json().catch(()=>null)) as {ok?:boolean;state?:{messages?:GroupMsg[]};message?:{refs?:{kind:string}[]}}|null;
+        if(!j?.ok)throw Error();
         if(pictures.count && j.message?.refs?.filter(ref => ref.kind==="picture").length !== pictures.count) {
           notify("Group received the text only. Update Helper to send images. Draft kept.");
           return;

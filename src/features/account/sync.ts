@@ -103,6 +103,36 @@ export function reasonOf(b: { says?: string; todo?: string } | null | undefined,
   return `The server refused this (${status}). Try again in a moment.`;
 }
 
+const READ_MS = 20_000;
+const PUT_MS = 60_000;
+
+/**
+ * `fetch` that gives up after `ms` without a sign of life, so a dead connection never holds the sync (`running`) for good.
+ * The answer is read to its end in here, because a connection can also die halfway through it. Each piece that arrives
+ * restarts the clock: a big site on a slow line is slow, not dead. 408 is "about the moment", so no picture is marked refused.
+ */
+async function fetchWithTimeout(input: string, init: RequestInit, ms: number): Promise<Response> {
+  const ctl = new AbortController();
+  const giveUp = () => ctl.abort(new AccountError("The account took too long to answer. Try again in a moment.", 408, "timeout"));
+  let timer = setTimeout(giveUp, ms);
+  try {
+    const res = await fetch(input, { ...init, signal: ctl.signal });
+    if (!res.body) return res;
+    const chunks: BlobPart[] = [];
+    const reader = res.body.getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      clearTimeout(timer);
+      timer = setTimeout(giveUp, ms);
+    }
+    return new Response(new Blob(chunks), { status: res.status, statusText: res.statusText, headers: res.headers });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export function api(key: string) {
   const auth = { authorization: `Bearer ${key}` };
   const fail = async (res: Response) => {
@@ -111,20 +141,20 @@ export function api(key: string) {
   };
   return {
     async manifest(): Promise<Map<string, { etag: string; size: number }>> {
-      const res = await fetch("/api/account/data", { headers: auth, cache: "no-store" });
+      const res = await fetchWithTimeout("/api/account/data", { headers: auth, cache: "no-store" }, READ_MS);
       if (!res.ok) throw await fail(res);
       const b = (await res.json()) as { items: { path: string; etag: string; size: number }[] };
       return new Map(b.items.map((i) => [i.path, { etag: i.etag, size: i.size }]));
     },
     async get(path: string): Promise<Blob | null> {
-      const res = await fetch(`/api/account/data?path=${encodeURIComponent(path)}`, { headers: auth, cache: "no-store" });
+      const res = await fetchWithTimeout(`/api/account/data?path=${encodeURIComponent(path)}`, { headers: auth, cache: "no-store" }, READ_MS);
       if (res.status === 404) return null;
       if (!res.ok) throw await fail(res);
       return res.blob();
     },
     async put(path: string, body: Blob, type: string): Promise<string> {
       if (body.size <= PUT_MAX) {
-        const res = await fetch(`/api/account/data?path=${encodeURIComponent(path)}`, { method: "PUT", headers: { ...auth, "content-type": type }, body });
+        const res = await fetchWithTimeout(`/api/account/data?path=${encodeURIComponent(path)}`, { method: "PUT", headers: { ...auth, "content-type": type }, body }, PUT_MS);
         /* A picture is written once; already there is as good as saved. */
         if (res.status === 409 && path.startsWith("data/pictures/")) return "";
         if (!res.ok) throw await fail(res);
@@ -157,7 +187,9 @@ interface Prefs { kind: "polio-account-prefs"; version: 1; textures: { key: stri
 async function syncPrefs(a: Api, man: Map<string, { etag: string }>): Promise<void> {
   let theirs: Prefs | null = null;
   if (man.has("data/prefs.json")) {
-    try { theirs = JSON.parse(await (await a.get("data/prefs.json"))!.text()) as Prefs; } catch { theirs = null; }
+    /* A read that fails stops the sync: carrying on as if the account had none would save over what it holds. */
+    const prefsBlob = await a.get("data/prefs.json");
+    try { if (prefsBlob) theirs = JSON.parse(await prefsBlob.text()) as Prefs; } catch { theirs = null; }
   }
   let mine: { key: string }[] = [];
   try { const v = JSON.parse(localStorage.getItem(TEXTURES_KEY) ?? "[]"); if (Array.isArray(v)) mine = v; } catch { /* none here */ }

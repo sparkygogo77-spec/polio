@@ -19,7 +19,16 @@ export function SearchBox({ id, content, options, theme: t, mode, onNavigate, em
   const showList = mode === "live" && open && query.length > 0;
   const listId = React.useId();
 
+  // The list closes a beat after blur; a stale timer must not close it once focus is back.
+  const blurTimerRef = React.useRef<number | null>(null);
+  const clearBlurTimer = () => {
+    if (blurTimerRef.current !== null) window.clearTimeout(blurTimerRef.current);
+    blurTimerRef.current = null;
+  };
+  React.useEffect(() => clearBlurTimer, []);
+
   const choose = (hit: string) => {
+    clearBlurTimer();
     setQ(hit);
     setOpen(false);
     if (onNavigate) onNavigate({ kind: "page", target: hit });
@@ -49,8 +58,14 @@ export function SearchBox({ id, content, options, theme: t, mode, onNavigate, em
           placeholder={`Search ${scope.join(", ")}…`}
           value={q}
           onChange={(e) => { setQ(e.target.value); setOpen(true); }}
-          onFocus={() => setOpen(true)}
-          onBlur={() => window.setTimeout(() => setOpen(false), 120)}
+          onFocus={() => { clearBlurTimer(); setOpen(true); }}
+          onBlur={() => {
+            clearBlurTimer();
+            blurTimerRef.current = window.setTimeout(() => {
+              blurTimerRef.current = null;
+              setOpen(false);
+            }, 120);
+          }}
           onKeyDown={(e) => { if (e.key === "Enter" && hits[0]) choose(hits[0]); if (e.key === "Escape") setOpen(false); }}
           style={{
             flex: 1, minWidth: 0, background: "transparent", border: "none", outline: "none", color: t.text,

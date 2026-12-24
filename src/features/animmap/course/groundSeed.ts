@@ -34,11 +34,11 @@ export async function askGroundSeed(): Promise<void> {
   if (Date.now() - last < 20_000 && useGroundSeed.getState().asked) return;
   last = Date.now();
   if (!useGroundSeed.getState().asked) useGroundSeed.setState({ seed: visitSeed(), from: "visit", at: null, asked: true });
+  const stop = new AbortController(), timer = window.setTimeout(() => stop.abort(), 2500);
   try {
-    const stop = new AbortController(), timer = window.setTimeout(() => stop.abort(), 2500);
     const r = await fetch(`${HELPER_ORIGIN}/health`, { cache: "no-store", signal: stop.signal });
-    window.clearTimeout(timer);
+    if (!r.ok) return;
     const j = (await r.json()) as { started?: unknown };
     if (typeof j.started === "number" && j.started > 0) useGroundSeed.setState({ seed: Math.floor(j.started / 1000), from: "helper", at: j.started, asked: true });
-  } catch { /* no Helper here: the visit's seed stays */ }
+  } catch { /* no Helper here: the visit's seed stays */ } finally { window.clearTimeout(timer); }
 }

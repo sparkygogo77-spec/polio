@@ -215,7 +215,7 @@ function useBuiltCommit(): string | null {
   const [commit, setCommit] = React.useState<string | null>(null);
   React.useEffect(() => {
     let on = true;
-    fetch("/api/version", { cache: "no-store" }).then((r) => r.json()).then((v: { commit?: unknown }) => { if (on && typeof v.commit === "string") setCommit(v.commit); }).catch(() => {});
+    fetch("/api/version", { cache: "no-store", signal: AbortSignal.timeout(8_000) }).then((r) => (r.ok ? r.json() : null)).then((v: { commit?: unknown } | null) => { if (on && typeof v?.commit === "string") setCommit(v.commit); }).catch(() => {});
     return () => { on = false; };
   }, []);
   return commit;

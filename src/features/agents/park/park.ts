@@ -347,12 +347,16 @@ export function unpark(ids: readonly string[]) {
 export async function readPicture(file: Blob, max = 1400): Promise<Pic | null> {
   try {
     const bmp = await createImageBitmap(file);
-    const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
-    const c = document.createElement("canvas");
-    c.width = Math.max(1, Math.round(bmp.width * k)); c.height = Math.max(1, Math.round(bmp.height * k));
-    c.getContext("2d")!.drawImage(bmp, 0, 0, c.width, c.height);
-    const m = /^data:(image\/(?:webp|png|jpeg));base64,(.+)$/.exec(c.toDataURL("image/webp", 0.82));
-    return m ? { mime: m[1]!, data: m[2]! } : null;
+    try {
+      const c = document.createElement("canvas");
+      const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
+      c.width = Math.max(1, Math.round(bmp.width * k)); c.height = Math.max(1, Math.round(bmp.height * k));
+      const g = c.getContext("2d");
+      if (!g) return null;
+      g.drawImage(bmp, 0, 0, c.width, c.height);
+      const m = /^data:(image\/(?:webp|png|jpeg));base64,(.+)$/.exec(c.toDataURL("image/webp", 0.82));
+      return m ? { mime: m[1]!, data: m[2]! } : null;
+    } finally { bmp.close(); }
   } catch { return null; }
 }
 export const picSrc = (p: Pic) => `data:${p.mime};base64,${p.data}`;

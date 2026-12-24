@@ -44,11 +44,18 @@ export function setEmbed(nodeId: string, src: string) {
   else st.updateNode(nodeId, { embed: { ...node.embed!, src, was: node.embed!.was ?? node.embed!.src } });
 }
 
-const checked = new Map<string, Promise<{ refuses: boolean | null; says?: string }>>();
+type PageAnswer = { refuses: boolean | null; says?: string };
+/** What each page answered. Only real answers stay: a check that failed is dropped, so the next look asks again. */
+const checked = new Map<string, Promise<PageAnswer>>();
 function askPage(src: string) {
   let p = checked.get(src);
   if (!p) {
-    p = fetch(`/api/studio/embed-check?url=${encodeURIComponent(src)}`).then((r) => r.json()).catch(() => ({ refuses: null }));
+    p = fetch(`/api/studio/embed-check?url=${encodeURIComponent(src)}`, { signal: AbortSignal.timeout(8_000) })
+      .then((r) => {
+        if (!r.ok) throw new Error(`embed-check answered ${r.status}`);
+        return r.json() as Promise<PageAnswer>;
+      })
+      .catch((): PageAnswer => { checked.delete(src); return { refuses: null }; });
     checked.set(src, p);
   }
   return p;

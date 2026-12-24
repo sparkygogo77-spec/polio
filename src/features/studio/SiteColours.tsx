@@ -312,11 +312,16 @@ async function samplePicture(pic: Picture): Promise<void> {
     const blob = await bytesFor(pic);
     if (!blob) { pictureCache.set(pic.id, []); return; }
     const bmp = await createImageBitmap(blob);
-    const c = document.createElement("canvas");
-    c.width = 32; c.height = 32;
-    const g = c.getContext("2d", { willReadFrequently: true });
-    if (!g) { pictureCache.set(pic.id, []); return; }
-    g.drawImage(bmp, 0, 0, 32, 32);
+    let g: CanvasRenderingContext2D | null;
+    try {
+      const c = document.createElement("canvas");
+      c.width = 32; c.height = 32;
+      g = c.getContext("2d", { willReadFrequently: true });
+      if (!g) { pictureCache.set(pic.id, []); return; }
+      g.drawImage(bmp, 0, 0, 32, 32);
+    } finally {
+      bmp.close();
+    }
     pictureCache.set(pic.id, mainColours(g.getImageData(0, 0, 32, 32).data));
   } catch {
     pictureCache.set(pic.id, []);

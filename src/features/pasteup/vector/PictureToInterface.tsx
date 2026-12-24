@@ -16,34 +16,65 @@ export function PictureToInterface({ onClose }: { onClose: () => void }) {
   const [said, setSaid] = React.useState("");
   const canvas = React.useRef<HTMLCanvasElement | null>(null);
   const icons = React.useRef<Record<string, string>>({});
+  /** Object URLs handed to `setShot`, oldest first, and the one still loading. Each is revoked once its replacement is on screen, it fails, or the panel closes. */
+  const shownUrls = React.useRef<string[]>([]);
+  const loadingUrl = React.useRef<string | null>(null);
 
   const take = React.useCallback((file: File | Blob | null | undefined) => {
     if (!file || !file.type.startsWith("image/")) { setSaid("That is not a picture."); return; }
+    if (loadingUrl.current) URL.revokeObjectURL(loadingUrl.current);
     const url = URL.createObjectURL(file);
+    loadingUrl.current = url;
     const img = new Image();
     img.onload = () => {
+      if (loadingUrl.current !== url) return; // a newer picture took over, or the panel closed: already revoked
       const s = Math.min(1, MAX_W / img.naturalWidth), w = Math.round(img.naturalWidth * s), h = Math.round(img.naturalHeight * s);
       const c = canvas.current ?? document.createElement("canvas");
       c.width = w; c.height = h;
       const g = c.getContext("2d", { willReadFrequently: true });
-      if (!g) return;
-      g.drawImage(img, 0, 0, w, h);
-      const d = dissect(g.getImageData(0, 0, w, h).data, w, h);
+      if (!g) { URL.revokeObjectURL(url); loadingUrl.current = null; return; }
+      let d: Dissected, found: EditRow[];
       const out: Record<string, string> = {};
-      const cut = document.createElement("canvas");
-      for (const r of editRows(d)) {
-        if (!r.icon) continue;
-        cut.width = r.icon.w; cut.height = r.icon.h;
-        cut.getContext("2d")?.drawImage(c, r.icon.x, r.icon.y, r.icon.w, r.icon.h, 0, 0, r.icon.w, r.icon.h);
-        out[r.id] = cut.toDataURL("image/png");
+      try {
+        g.drawImage(img, 0, 0, w, h);
+        d = dissect(g.getImageData(0, 0, w, h).data, w, h);
+        found = editRows(d);
+        const cut = document.createElement("canvas");
+        for (const r of found) {
+          if (!r.icon) continue;
+          cut.width = r.icon.w; cut.height = r.icon.h;
+          cut.getContext("2d")?.drawImage(c, r.icon.x, r.icon.y, r.icon.w, r.icon.h, 0, 0, r.icon.w, r.icon.h);
+          out[r.id] = cut.toDataURL("image/png");
+        }
+      } catch {
+        URL.revokeObjectURL(url); loadingUrl.current = null;
+        setSaid("The picture could not be read.");
+        return;
       }
       icons.current = out;
+      shownUrls.current.push(url); loadingUrl.current = null;
       setShot({ url, w, h, d });
-      setRows(editRows(d));
-      setSaid(`${d.sections.length} section${d.sections.length === 1 ? "" : "s"}, ${editRows(d).length} rows found.`);
+      setRows(found);
+      setSaid(`${d.sections.length} section${d.sections.length === 1 ? "" : "s"}, ${found.length} rows found.`);
     };
-    img.onerror = () => setSaid("The picture would not open.");
+    img.onerror = () => {
+      if (loadingUrl.current !== url) return;
+      URL.revokeObjectURL(url); loadingUrl.current = null;
+      setSaid("The picture would not open.");
+    };
     img.src = url;
+  }, []);
+
+  // The new picture is on screen now, so the ones before it can go.
+  React.useEffect(() => {
+    const at = shot ? shownUrls.current.indexOf(shot.url) : -1;
+    if (at > 0) shownUrls.current.splice(0, at).forEach((u) => URL.revokeObjectURL(u));
+  }, [shot]);
+
+  React.useEffect(() => () => {
+    shownUrls.current.forEach((u) => URL.revokeObjectURL(u));
+    if (loadingUrl.current) URL.revokeObjectURL(loadingUrl.current);
+    shownUrls.current = []; loadingUrl.current = null;
   }, []);
 
   React.useEffect(() => {

@@ -26,6 +26,7 @@ export function CarriedFonts({ fonts, onFail }: { fonts?: readonly CarriedFont[]
   React.useEffect(() => {
     if (!onFail || !fonts?.length || typeof document === "undefined" || !("fonts" in document)) return;
     let live = true;
+    const timers: number[] = [];
     for (const f of fonts) {
       if (said.current.has(f.id)) continue;
       const weight = (f.weight ?? "400").split(/\s+/)[0] ?? "400";
@@ -39,10 +40,10 @@ export function CarriedFonts({ fonts, onFail }: { fonts?: readonly CarriedFont[]
         (faces) => { if (live && !faces.length && !said.current.has(f.id)) { said.current.add(f.id); onFail(f); } },
         () => { if (live && !said.current.has(f.id)) { said.current.add(f.id); onFail(f); } },
       );
-      if (f.source.kind === "link") window.setTimeout(() => { if (live) void ask(); }, 1500);
+      if (f.source.kind === "link") timers.push(window.setTimeout(() => { if (live) void ask(); }, 1500));
       else void ask();
     }
-    return () => { live = false; };
+    return () => { live = false; for (const id of timers) window.clearTimeout(id); };
   }, [fonts, onFail]);
   if (!fonts?.length) return null;
   return (

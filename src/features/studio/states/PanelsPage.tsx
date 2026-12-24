@@ -158,6 +158,12 @@ export function PanelsPage() {
   const panel = panels.find((p) => p.id === picked) ?? null;
   const state = panel ? panel.states.find((x) => x.key === stateKey) ?? panel.states[0] ?? null : null;
   const sample = state ? state.samples.find((x) => x.key === sampleKey) ?? state.samples[0] ?? null : null;
+  /* The scroll waiting on the last pick: a newer pick replaces it, and it goes with the page. */
+  const viewTimerRef = React.useRef<number | null>(null);
+  React.useEffect(() => () => {
+    if (viewTimerRef.current !== null) window.clearTimeout(viewTimerRef.current);
+    viewTimerRef.current = null;
+  }, []);
   /* Isolate a panel on the board, in a state and sample, and pick it. */
   const isolate = React.useCallback((id: string, st: string | null, sm: string | null) => {
     const store = useStudio.getState();
@@ -168,7 +174,8 @@ export function PanelsPage() {
     setPicked(id); setStateKey(s0.key); setSampleKey(m0?.key ?? null);
     railWrite([...(store.statesOn ?? []).filter((k) => !k.startsWith(ISOLATE)), isolateKey(id, s0.key, m0?.key ?? "")]);
     if (!store.selection.includes(id)) store.setSelection([id]);
-    window.setTimeout(() => bringToView(id, true), 60);
+    if (viewTimerRef.current !== null) window.clearTimeout(viewTimerRef.current);
+    viewTimerRef.current = window.setTimeout(() => { viewTimerRef.current = null; bringToView(id, true); }, 60);
   }, [panels]);
   /* Hovered in the rail: snapped to a scene that shows it, and lit on the board until the pointer leaves or he clicks. */
   const hovered = React.useRef<{ id: string; stop: (() => void) | null } | null>(null);
@@ -289,7 +296,7 @@ export function PanelsPage() {
     <div data-panels-page="" role="region" aria-label="Panels: every panel of the page and its states" className="absolute bottom-0 right-0 top-0 z-20 flex w-[240px] min-h-0 flex-col gap-0.5 overflow-y-auto border-l border-border bg-panel/95 p-2 backdrop-blur">
       <div className="mb-1 flex items-center gap-1">
         <p className="min-w-0 flex-1 px-2 text-fine font-medium uppercase tracking-wide text-fg-faint">Panels</p>
-        <button type="button" data-panels-back="" onClick={() => closePanelsPage()} className="tactile flex size-6 items-center justify-center rounded-md text-fg-muted hover:bg-hover hover:text-fg" title="Close the panels">
+        <button type="button" data-panels-back="" aria-label="Close panels" onClick={() => closePanelsPage()} className="tactile flex size-6 items-center justify-center rounded-md text-fg-muted hover:bg-hover hover:text-fg" title="Close the panels">
           <X className="size-3.5" />
         </button>
       </div>

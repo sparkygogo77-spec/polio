@@ -120,7 +120,7 @@ function useLedCard(me: React.RefObject<HTMLSpanElement | null>, led: readonly N
   }, [me, some, led.length, answer]);
   if (!at || typeof document === "undefined") return null;
   return createPortal(
-    <div data-note-led-card="" role="tooltip" style={{ position: "fixed", left: at.left, top: at.top, width: 340, zIndex: 2147482000, pointerEvents: "none", display: "flex", flexDirection: "column", gap: 8, padding: "9px 12px", borderRadius: 10, background: "#0a0d16", border: "1px solid rgba(160,170,200,.45)", boxShadow: "0 16px 40px rgba(0,0,0,.6)", font: `500 12.5px/1.45 ${SANS}`, color: "#f1edfb" }}>
+    <div data-note-led-card="" role="tooltip" style={{ position: "fixed", left: at.left, top: at.top, width: 340, zIndex: 200, pointerEvents: "none", display: "flex", flexDirection: "column", gap: 8, padding: "9px 12px", borderRadius: 10, background: "#0a0d16", border: "1px solid rgba(160,170,200,.45)", boxShadow: "0 16px 40px rgba(0,0,0,.6)", font: `500 12.5px/1.45 ${SANS}`, color: "#f1edfb" }}>
       {answer ? <AnswerCard a={answer} /> : null}
       {led.map((l) => (
         <div key={l.code}>

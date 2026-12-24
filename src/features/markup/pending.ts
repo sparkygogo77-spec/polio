@@ -152,16 +152,28 @@ export function settle(now = Date.now()) {
   });
 }
 
+/** A read gets this long, headers and body. */
+const READ_MS = 8_000;
+/** Which read is the newest: an older one that answers late changes nothing. */
+let readSeq = 0;
 /** Reads the coordinator's file through the Helper; an older Helper or none leaves the ghosts at "Sent". */
 export async function readStatus(origin: string): Promise<void> {
+  const seq = ++readSeq;
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), READ_MS);
   try {
-    const r = await fetch(`${origin}/lanes/marks`, { cache: "no-store" });
+    const r = await fetch(`${origin}/lanes/marks`, { cache: "no-store", signal: stop.signal });
+    if (seq !== readSeq) return;
     if (r.status === 404 || r.status === 403) { usePending.setState({ said: "The Helper on your PC is older than this Builder: run Update Polio Helper to see each change's state." }); return; }
-    const j = (await r.json().catch(() => null)) as (MarksStatus & { ok?: boolean; error?: string }) | null;
+    const j = (await r.json().catch((e) => { if (stop.signal.aborted) throw e; return null; })) as (MarksStatus & { ok?: boolean; error?: string }) | null;
+    if (seq !== readSeq) return;
     if (!r.ok || !j || !Array.isArray(j.groups)) { usePending.setState({ said: j?.error ? `No changes list yet: ${j.error}.` : "No changes list yet." }); return; }
     usePending.setState({ status: { updated: j.updated, by: j.by, groups: j.groups }, said: "" });
     settle();
   } catch {
+    if (seq !== readSeq) return;
     usePending.setState({ said: "The Helper is off, so each change shows as Sent." });
+  } finally {
+    clearTimeout(timer);
   }
 }

@@ -36,9 +36,10 @@ let timer: ReturnType<typeof setTimeout> | null = null;
 async function turn(): Promise<number> {
   let seen: number | null = null;
   try { const raw = localStorage.getItem(SEEN); const v = Number(raw); seen = raw !== null && Number.isFinite(v) ? v : null; } catch { seen = null; }
-  const r = await fetch(`${HELPER}/lanes/tune?after=${seen ?? 0}`, { cache: "no-store" });
-  const j = (await r.json()) as { ok?: boolean; last?: number; asks?: RemoteAsk[] };
-  if (!r.ok || !j.ok) return QUIET;
+  const r = await fetch(`${HELPER}/lanes/tune?after=${seen ?? 0}`, { cache: "no-store", signal: AbortSignal.timeout(5000) });
+  if (!r.ok) return QUIET;
+  const j = (await r.json().catch(() => null)) as { ok?: boolean; last?: number; asks?: RemoteAsk[] } | null;
+  if (!j?.ok) return QUIET;
   /* The asks file was started again (its newest id is under what this browser did): start from there. */
   if (seen !== null && (j.last ?? 0) < seen) { try { localStorage.setItem(SEEN, String(j.last ?? 0)); } catch { /* this visit only */ } return EVERY; }
   const first = seen === null;
@@ -48,7 +49,8 @@ async function turn(): Promise<number> {
   for (const a of asks) { results[String(a.id)] = doAsk(a); done = Math.max(done, a.id); }
   if (first || asks.length) {
     try { localStorage.setItem(SEEN, String(done)); } catch { /* this visit only */ }
-    await fetch(`${HELPER}/lanes/tune`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(state(done, results)), cache: "no-store" });
+    const p = await fetch(`${HELPER}/lanes/tune`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(state(done, results)), cache: "no-store", signal: AbortSignal.timeout(5000) });
+    if (!p.ok) return QUIET;
   }
   return EVERY;
 }

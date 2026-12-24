@@ -202,8 +202,8 @@ export function UniversalUiPanel({ onClose, initialDoc }: Props) {
     <footer className={row+" justify-around border-t border-border p-2"}>
       {ui.EXPORT_TARGETS.map(target => <div className={row} key={target.id}>
         {target.label}
-        <Button size="icon" title={"Copy "+target.label} onClick={()=>void output(target,false)}><Copy/></Button>
-        <Button size="icon" title={"Download "+target.label} onClick={()=>void output(target,true)}><Download/></Button>
+        <Button size="icon" title={"Copy "+target.label} aria-label={"Copy "+target.label} onClick={()=>void output(target,false)}><Copy/></Button>
+        <Button size="icon" title={"Download "+target.label} aria-label={"Download "+target.label} onClick={()=>void output(target,true)}><Download/></Button>
       </div>)}
     </footer>
   </section>;

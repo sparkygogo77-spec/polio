@@ -9,7 +9,9 @@ let loading=false;
 function load(){
   if(loading)return;
   loading=true;
-  void fetch(HELPER_ORIGIN+"/lanes/file/inspiration-manifest.json").then(r=>r.ok?r.json():null).then(setManifest).catch(()=>{});
+  void fetch(HELPER_ORIGIN+"/lanes/file/inspiration-manifest.json",{signal:AbortSignal.timeout(8_000)}).then(r=>r.ok?r.json():null).then(data=>{
+    if(data)setManifest(data);else loading=false;
+  }).catch(()=>{loading=false});
 }
 export function Reference({item}:{item:Inspiration}){
   const [draft,edit]=React.useState<Inspiration|null>(null);
@@ -36,6 +38,7 @@ export function InspoWikiCard({modelId,children}:{modelId:string;children?:React
   React.useEffect(()=>{load();return ()=>clearTimeout(timer.current)},[]);
   if(!item)return <>{children}</>;
   function show(e:React.SyntheticEvent<HTMLElement>){
+    load();
     clearTimeout(timer.current);
     if(e.currentTarget.contains(e.target as Node))set(e.currentTarget.getBoundingClientRect());
   }

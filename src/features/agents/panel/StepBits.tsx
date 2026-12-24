@@ -105,7 +105,7 @@ export function ChangeCard({ change, at, reach }: { change: StepChange; at: Card
   const rows = whole !== undefined ? whole.split("\n") : change.add ? change.add.split("\n") : [];
   const more = whole !== undefined ? 0 : change.lines - rows.length;
   return createPortal(
-    <div ref={me} data-step-card={change.file} {...reach} title={doc ? "Press to open it in your document editor" : undefined} style={{ position: "fixed", left: at.left, top, zIndex: 2147482000, width: at.width, maxHeight: `calc(100vh - ${at.roof + 8}px)`, cursor: doc ? "pointer" : undefined, display: "flex", flexDirection: "column", borderRadius: 10, overflow: "hidden", border: "1px solid rgba(160,170,200,.45)", background: doc ? face.background : "#0b0f17", boxShadow: "0 16px 40px rgba(0,0,0,.6)", font: `12px/1.5 ${MONO}` }}>
+    <div ref={me} data-step-card={change.file} {...reach} title={doc ? "Press to open it in your document editor" : undefined} style={{ position: "fixed", left: at.left, top, zIndex: 2600, width: at.width, maxHeight: `calc(100vh - ${at.roof + 8}px)`, cursor: doc ? "pointer" : undefined, display: "flex", flexDirection: "column", borderRadius: 10, overflow: "hidden", border: "1px solid rgba(160,170,200,.45)", background: doc ? face.background : "#0b0f17", boxShadow: "0 16px 40px rgba(0,0,0,.6)", font: `12px/1.5 ${MONO}` }}>
       <div style={{ flex: "none", display: "flex", gap: 8, padding: "5px 10px", background: "#151b28", color: "#dfe6f5", fontWeight: 700 }}>
         <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{change.file}</span><Counts change={change} />
       </div>
@@ -156,7 +156,7 @@ export function LookBit({ chat, look }: { chat: string; look: Look }) {
   if (!src) return null;
   return (
     <span data-step-look={look.id} title={`${look.what || "A picture this chat looked at"} · press to open it in your picture editor`} role="button" tabIndex={0}
-      onClick={(e) => { e.stopPropagation(); setBig(false); void fetch(src).then((r) => r.blob()).then((b) => openPastePic(b, look.what || "picture")); }}
+      onClick={(e) => { e.stopPropagation(); setBig(false); void fetch(src).then((r) => { if (!r.ok) throw new Error(String(r.status)); return r.blob(); }).then((b) => openPastePic(b, look.what || "picture")).catch(() => {}); }}
       onKeyDown={(e) => { if (e.key !== "Enter" && e.key !== " ") return; e.preventDefault(); e.stopPropagation(); e.currentTarget.click(); }} className="inline-flex shrink-0" onMouseEnter={() => setBig(true)} onMouseLeave={() => setBig(false)}
       style={{ width: 26, height: 18, borderRadius: 3, border: "1px solid #ff9fd6", background: `#111 url("${src}") center / cover no-repeat`, cursor: "pointer" }}>
       {big ? <BigPicture src={src} edge="#ff9fd6" /> : null}

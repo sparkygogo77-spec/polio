@@ -35,7 +35,7 @@ export function PicChip({ n, src, onRemove, edge = PIC_RED }: { n: number; src?:
       title={[`P${n}`, src ? "hover to see it big · press to draw on it" : "", onRemove ? "right press: its look, or take it out" : ""].filter(Boolean).join(" · ")}
       onMouseEnter={() => setBig(true)} onMouseLeave={() => setBig(false)}
       onMouseDown={(e) => e.preventDefault()}
-      onClick={(e) => { e.stopPropagation(); setBig(false); if (src) void fetch(src).then((r) => r.blob()).then((b) => openPastePic(b, `P${n}`)).catch(() => undefined); }}
+      onClick={(e) => { e.stopPropagation(); setBig(false); if (src) void fetch(src).then((r) => { if (!r.ok) throw new Error(String(r.status)); return r.blob(); }).then((b) => openPastePic(b, `P${n}`)).catch(() => undefined); }}
       style={{ display: "inline-flex", alignItems: "center", verticalAlign: "middle", margin: "0 2px", padding: 0, border: 0, background: "transparent", color: PIC_RED, font: "inherit", cursor: src || onRemove ? "pointer" : "default" }}>
       <Chip kind="pic"><span data-pic-chip-n="">{n}</span></Chip>
       {big && src ? <BigPicture src={src} n={n} edge={edge} /> : null}

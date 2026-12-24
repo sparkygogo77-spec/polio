@@ -26,7 +26,7 @@ const known = new Map<string, Promise<string[]>>();
 export function clipNamesOf(url: string): Promise<string[]> {
   let p = known.get(url);
   if (!p) {
-    p = fetch(url).then((r) => (r.ok ? r.arrayBuffer() : new ArrayBuffer(0))).then(clipNamesIn).catch(() => []);
+    p = fetch(url, { signal: AbortSignal.timeout(15_000) }).then((r) => (r.ok ? r.arrayBuffer() : new ArrayBuffer(0))).then(clipNamesIn).catch(() => []);
     known.set(url, p);
   }
   return p;

@@ -61,8 +61,8 @@ function Flat({ s }: { s: Sample }) {
       </div>
       <figcaption style={{ display: "flex", alignItems: "center", gap: 3, padding: "1px 4px", fontSize: 9, color: SOFT, whiteSpace: "nowrap", overflow: "hidden" }}>
         <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis" }}>{m?.name ?? s.model}</span>
-        {s.state === "done" ? <button type="button" data-gen-pick="" aria-pressed={!!s.picked} onClick={() => pick(s.id)} title={s.picked ? "Picked: press to unpick" : "Pick this one"} style={{ color: s.picked ? HI : SOFT, fontWeight: 800 }}>{s.picked ? "★" : "☆"}</button> : null}
-        {s.state !== "running" ? <button type="button" data-gen-drop="" onClick={() => drop(s.id)} title="Take it out of the feed" style={{ color: SOFT }}>×</button> : null}
+        {s.state === "done" ? <button type="button" data-gen-pick="" aria-pressed={!!s.picked} onClick={() => pick(s.id)} title={s.picked ? "Picked: press to unpick" : "Pick this one"} aria-label={s.picked ? "Picked: press to unpick" : "Pick this one"} style={{ color: s.picked ? HI : SOFT, fontWeight: 800 }}>{s.picked ? "★" : "☆"}</button> : null}
+        {s.state !== "running" ? <button type="button" data-gen-drop="" onClick={() => drop(s.id)} title="Take it out of the feed" aria-label="Take it out of the feed" style={{ color: SOFT }}>×</button> : null}
       </figcaption>
     </figure>
   );
@@ -114,8 +114,8 @@ function Material({ s }: { s: Sample }) {
       </div>
       <figcaption style={{ display: "flex", alignItems: "center", gap: 3, fontSize: 9.5, color: SOFT, minWidth: 0 }}>
         <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>PATINA · {s.prompt}</span>
-        <button type="button" data-gen-pick="" aria-pressed={!!s.picked} onClick={() => pick(s.id)} title={s.picked ? "Picked: press to unpick" : "Pick this one"} style={{ color: s.picked ? HI : SOFT, fontWeight: 800 }}>{s.picked ? "★" : "☆"}</button>
-        <button type="button" data-gen-drop="" onClick={() => drop(s.id)} title="Take it out of the feed" style={{ color: SOFT }}>×</button>
+        <button type="button" data-gen-pick="" aria-pressed={!!s.picked} onClick={() => pick(s.id)} title={s.picked ? "Picked: press to unpick" : "Pick this one"} aria-label={s.picked ? "Picked: press to unpick" : "Pick this one"} style={{ color: s.picked ? HI : SOFT, fontWeight: 800 }}>{s.picked ? "★" : "☆"}</button>
+        <button type="button" data-gen-drop="" onClick={() => drop(s.id)} title="Take it out of the feed" aria-label="Take it out of the feed" style={{ color: SOFT }}>×</button>
       </figcaption>
     </figure>
   );

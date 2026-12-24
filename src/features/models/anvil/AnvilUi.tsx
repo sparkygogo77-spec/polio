@@ -372,7 +372,7 @@ export function AnvilUi({ stage, wrap, model, mark, marking, onMark, folder, rig
                   {hideLow && !gunList.length && <span role="status">No guns match</span>}
                   {gunList.length > 1 || (gunIdx < 0 && gunList.length === 1) ? (
                     <>
-                      <button type="button" data-anvil-prev="" style={{ ...btn, height: 22, background: "rgba(96,165,250,.22)" }} title="Swap to previous gun" onClick={() => swapGun(-1)}>‹</button>
+                      <button type="button" data-anvil-prev="" style={{ ...btn, height: 22, background: "rgba(96,165,250,.22)" }} title="Swap to previous gun" aria-label="Swap to previous gun" onClick={() => swapGun(-1)}>‹</button>
                       {gunList.slice(0, 6).map((g) => {
                         const active = g.url === now.url || g.id === now.id;
                         return (
@@ -384,7 +384,7 @@ export function AnvilUi({ stage, wrap, model, mark, marking, onMark, folder, rig
                           </button>
                         );
                       })}
-                      <button type="button" data-anvil-next="" style={{ ...btn, height: 22, background: "rgba(96,165,250,.22)" }} title="Swap to next gun" onClick={() => swapGun(1)}>›</button>
+                      <button type="button" data-anvil-next="" style={{ ...btn, height: 22, background: "rgba(96,165,250,.22)" }} title="Swap to next gun" aria-label="Swap to next gun" onClick={() => swapGun(1)}>›</button>
                     </>
                   ) : null}
                   <Button type="button" size="xs" data-anvil-float-attach="" aria-pressed={apart} disabled={!!preview}

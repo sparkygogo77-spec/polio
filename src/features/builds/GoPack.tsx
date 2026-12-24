@@ -32,9 +32,14 @@ export function sizeWords(bytes: number): string {
 const NO_HELPER = "Needs Polio Helper running on this PC: it is what reads your project's folder.";
 const OLD_HELPER = "This Polio Helper is too old to pack: run Update Polio Helper from the Start menu.";
 
+/** How long a hung Helper is waited for: a question, then the two jobs that take real time on a big project. */
+const ASK_MS = 15_000;
+const PACK_MS = 120_000;
+const SAVE_MS = 60_000;
+
 async function ask(path: string, init?: RequestInit): Promise<{ status: number; body: Record<string, unknown> | null } | null> {
   try {
-    const r = await fetch(`${HELPER_ORIGIN}${path}`, { cache: "no-store", ...init });
+    const r = await fetch(`${HELPER_ORIGIN}${path}`, { cache: "no-store", ...init, signal: init?.signal ?? AbortSignal.timeout(ASK_MS) });
     return { status: r.status, body: (await r.json().catch(() => null)) as Record<string, unknown> | null };
   } catch { return null; }
 }
@@ -48,20 +53,26 @@ export function GoPack() {
   const [now, setNow] = React.useState<Now>({ is: "asking" });
   const [note, setNote] = React.useState<string | null>(null);
 
-  const look = React.useCallback(async () => {
+  const look = React.useCallback(async (live: () => boolean) => {
     const r = await ask("/pack");
+    if (!live()) return;
     if (r?.status === 200 && r.body?.ok === true) return setNow({ is: "ready", plan: r.body as unknown as Plan });
     if (r && typeof r.body?.error === "string" && r.status === 404 && /nothing to pack/.test(r.body.error)) return setNow({ is: "off", says: "Polio Helper is running, but it wasn't started with a project folder, so there is nothing to pack." });
-    setNow({ is: "off", says: await whyOff() });
+    const says = await whyOff();
+    if (live()) setNow({ is: "off", says });
   }, []);
-  React.useEffect(() => { void look(); }, [look]);
+  React.useEffect(() => {
+    let live = true;
+    void look(() => live);
+    return () => { live = false; };
+  }, [look]);
 
   const plan = now.is === "ready" || now.is === "packing" ? now.plan : now.is === "failed" ? now.plan : null;
   const go = async () => {
     if (!plan || now.is === "packing") return;
     setNote(null);
     setNow({ is: "packing", plan });
-    const r = await ask("/pack", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+    const r = await ask("/pack", { method: "POST", headers: { "content-type": "application/json" }, body: "{}", signal: AbortSignal.timeout(PACK_MS) });
     if (r?.status === 200 && r.body?.ok === true) return setNow({ is: "packed", done: r.body as unknown as Packed });
     setNow({ is: "failed", plan, says: typeof r?.body?.error === "string" ? `It didn't pack: ${r.body.error}` : "It didn't pack: Polio Helper stopped answering." });
   };
@@ -71,16 +82,19 @@ export function GoPack() {
   };
   const save = async (name: string) => {
     try {
-      const r = await fetch(`${HELPER_ORIGIN}/pack/download/${encodeURIComponent(name)}.zip`, { cache: "no-store" });
+      const r = await fetch(`${HELPER_ORIGIN}/pack/download/${encodeURIComponent(name)}.zip`, { cache: "no-store", signal: AbortSignal.timeout(SAVE_MS) });
       if (!r.ok) throw new Error("gone");
       const url = URL.createObjectURL(await r.blob());
       const a = document.createElement("a");
       a.href = url;
       a.download = `${name}.zip`;
-      document.body.append(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 30_000);
+      try {
+        document.body.append(a);
+        a.click();
+      } finally {
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 30_000);
+      }
       setNote("Saved to your downloads.");
     } catch { setNote("Couldn't download it: Polio Helper stopped answering."); }
   };

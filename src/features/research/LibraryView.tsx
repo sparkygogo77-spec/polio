@@ -1,5 +1,5 @@
 "use client";
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { HELPER_ORIGIN } from "../agents/context";
 import { sourceUse, type ResearchDoc, type Source, type Term } from "./format";
 import { daysAgo, linkTerms, shortDate, sortSources, SORTS, stanceInfo, type SortKey } from "./library";
@@ -219,6 +219,8 @@ export function Models() {
 }
 
 const QUEUE_KEY = "polio.research.queue";
+/** How long a send waits for the Helper before giving up. */
+const SEND_MS = 10_000;
 
 /** What he wants researched next: kept in this browser; "Send" puts the list where the coordinator reads his presses. */
 export function NextQueue() {
@@ -231,15 +233,29 @@ export function NextQueue() {
   const add = (q: string) => { const w = q.trim(); if (w && !list.includes(w)) keep([...list, w]); };
   const move = (i: number, by: number) => { const next = [...list]; [next[i], next[i + by]] = [next[i + by]!, next[i]!]; keep(next); };
   const [sending, setSending] = useState(false);
+  const mounted = useRef(true);
+  const active = useRef<AbortController | null>(null);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; active.current?.abort(); };
+  }, []);
   const send = async () => {
     /* 🧺 SWEEPUP (NEONRESEARCH): one send at a time, so the queue never goes twice. */
     if (sending) return;
+    const stop = new AbortController();
+    active.current = stop;
+    const timer = setTimeout(() => stop.abort(), SEND_MS);
     setSending(true);
     try {
-      const r = await fetch(`${HELPER_ORIGIN}/lanes/press`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ kind: "note", target: "research-queue", text: `Next research, in order: ${list.map((q, i) => `${i + 1}. ${q}`).join(" ")}`.slice(0, 2000) }) });
-      setSaid(r.ok ? "Sent. The coordinator reads it on its next turn." : "Not sent: the Helper refused it. The list is still saved here.");
-    } catch { setSaid("Not sent: the Helper is off. The list is still saved here."); }
-    setSending(false);
+      const r = await fetch(`${HELPER_ORIGIN}/lanes/press`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ kind: "note", target: "research-queue", text: `Next research, in order: ${list.map((q, i) => `${i + 1}. ${q}`).join(" ")}`.slice(0, 2000) }), signal: stop.signal });
+      if (mounted.current) setSaid(r.ok ? "Sent. The coordinator reads it on its next turn." : "Not sent: the Helper refused it. The list is still saved here.");
+    } catch {
+      if (mounted.current) setSaid(stop.signal.aborted ? "Not sent: the Helper did not answer in 10 seconds. The list is still saved here." : "Not sent: the Helper is off. The list is still saved here.");
+    } finally {
+      clearTimeout(timer);
+      if (active.current === stop) active.current = null;
+      if (mounted.current) setSending(false);
+    }
   };
   return (
     <section className="rs-pane" data-queue style={{ padding: 16 }}>
@@ -258,7 +274,7 @@ export function NextQueue() {
           </li>
         ))}
       </ol>
-      {list.length > 0 && <button type="button" className="rs-btn" onClick={() => void send()}>Send to the coordinator</button>}
+      {list.length > 0 && <button type="button" className="rs-btn" disabled={sending} onClick={() => void send()}>Send to the coordinator</button>}
       {said && <div role="status" style={{ fontSize: 12, marginTop: 6 }}>{said}</div>}
       {doc.next.map((n) => (
         <div key={n.question} style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 6, fontSize: 12.5 }}>

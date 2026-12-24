@@ -39,7 +39,7 @@ export interface KitStyle {
   bg: string; surface: string; text: string; muted: string; accent: string; highlight: string;
   heading: string;
   body: string;
-  logo: ImageBitmap | null;
+  logo: HTMLCanvasElement | ImageBitmap | null;
   /** Where the site is live, for the card's foot. */
   host: string | null;
 }
@@ -95,8 +95,22 @@ export async function readStyle(): Promise<KitStyle> {
   await Promise.all([ready(heading, 800), ready(body, 400)]);
   /* The site's own picture first; a captured icon only when the site shows none. */
   const pic = siteLogo(s.nodes as never) ?? s.brief.head?.icons?.find((i) => /icon/.test(i.rel))?.picture ?? null;
-  let logo: ImageBitmap | null = null;
-  if (pic) { try { const blob = await bytesFor(pic); if (blob) logo = await createImageBitmap(blob); } catch { logo = null; } }
+  let logo: KitStyle["logo"] = null;
+  if (pic) {
+    try {
+      const blob = await bytesFor(pic);
+      if (blob) {
+        /* Kept as a canvas, so the decoded picture's memory is given back at once. */
+        const bmp = await createImageBitmap(blob);
+        try {
+          const c = document.createElement("canvas");
+          c.width = bmp.width; c.height = bmp.height;
+          const g = c.getContext("2d");
+          if (g) { g.drawImage(bmp, 0, 0); logo = c; }
+        } finally { bmp.close(); }
+      }
+    } catch { logo = null; }
+  }
   const headline = s.nodes.filter((n) => typeof n.content === "string" && n.content.trim()).sort((a, b) => (b.font?.size ?? 0) - (a.font?.size ?? 0) || a.y - b.y)[0];
   const line = s.brief.description?.trim() || (typeof headline?.content === "string" && headline.content.trim() !== s.brief.name.trim() ? headline.content.trim() : "") || "";
   const live = (await import("@/features/builds/store")).activeProject()?.live?.url ?? null;
@@ -116,7 +130,8 @@ export async function readStyle(): Promise<KitStyle> {
 function canvas(w: number, h: number) {
   const c = document.createElement("canvas");
   c.width = w; c.height = h;
-  const g = c.getContext("2d")!;
+  const g = c.getContext("2d");
+  if (!g) throw new Error("This browser could not open a canvas to draw the launch kit.");
   return { c, g };
 }
 const png = (c: HTMLCanvasElement) => new Promise<Blob>((done, no) => c.toBlob((b) => (b ? done(b) : no(new Error("The picture could not be made."))), "image/png"));

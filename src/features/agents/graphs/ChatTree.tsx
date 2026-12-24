@@ -50,7 +50,7 @@ export function ChatTree({ bar, coord, pinned, onUnpin }: { bar: NowBar | null; 
       <div style={{ flex: 1, minWidth: 200, fontSize: 11.5 }}>
         <div className="flex items-center" style={{ gap: 6, color: MUTED }}>
           <span>Its kits: {kits.length - 1 || "none known"}{words ? ` · rule cards ${wordsLabel(words)}` : ""}</span>
-          {pinned ? <button type="button" data-tree-unpin="" onClick={onUnpin} title="Let hover choose again" style={{ marginLeft: "auto", border: `1px solid ${LINE}`, borderRadius: 6, background: "transparent", color: INK, fontSize: 11, padding: "1px 7px", cursor: "pointer" }}>✕</button> : null}
+          {pinned ? <button type="button" data-tree-unpin="" aria-label="Let hover choose again" onClick={onUnpin} title="Let hover choose again" style={{ marginLeft: "auto", border: `1px solid ${LINE}`, borderRadius: 6, background: "transparent", color: INK, fontSize: 11, padding: "1px 7px", cursor: "pointer" }}>✕</button> : null}
         </div>
         <div style={{ display: "flex", flexDirection: "column", gap: 3, marginTop: 4 }}>
           {kits.map(({ n, k }) => (

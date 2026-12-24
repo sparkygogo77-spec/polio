@@ -15,26 +15,43 @@
 
 export type Copied = "picture" | "link" | "none";
 
+/** How long one address may take, in milliseconds, before the copy moves on. */
+const FETCH_MS = 15_000;
+
+/** The picture at an address, or null when it answers with an error. The clock covers the bytes too, not only the first answer. */
+async function fetchWithTimeout(url: string): Promise<Blob | null> {
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), FETCH_MS);
+  try {
+    const res = await fetch(url, { signal: stop.signal });
+    return res.ok ? await res.blob() : null;
+  } finally { clearTimeout(timer); }
+}
+
 async function bytesOf(src: string): Promise<Blob> {
   try {
-    const res = await fetch(src);
-    if (res.ok) return await res.blob();
-  } catch { /* blocked by its host: ask the builder's server */ }
+    const blob = await fetchWithTimeout(src);
+    if (blob) return blob;
+  } catch { /* blocked by its host, or too slow: ask the builder's server */ }
   if (!/^https:\/\//i.test(src)) throw new Error("unreachable");
-  const res = await fetch(`/api/studio/picture?url=${encodeURIComponent(src)}`);
-  if (!res.ok) throw new Error("unreachable");
-  return res.blob();
+  const blob = await fetchWithTimeout(`/api/studio/picture?url=${encodeURIComponent(src)}`);
+  if (!blob) throw new Error("unreachable");
+  return blob;
 }
 
 /** The same picture as PNG, unchanged when it already is one. */
 export async function asPng(blob: Blob): Promise<Blob> {
   if (blob.type === "image/png") return blob;
   const bitmap = await createImageBitmap(blob);
-  const canvas = document.createElement("canvas");
-  canvas.width = bitmap.width;
-  canvas.height = bitmap.height;
-  canvas.getContext("2d")!.drawImage(bitmap, 0, 0);
-  bitmap.close();
+  let canvas: HTMLCanvasElement;
+  try {
+    canvas = document.createElement("canvas");
+    canvas.width = bitmap.width;
+    canvas.height = bitmap.height;
+    const g = canvas.getContext("2d");
+    if (!g) throw new Error("no canvas");
+    g.drawImage(bitmap, 0, 0);
+  } finally { bitmap.close(); }
   return new Promise((ok, no) => canvas.toBlob((b) => (b ? ok(b) : no(new Error("no png"))), "image/png"));
 }
 

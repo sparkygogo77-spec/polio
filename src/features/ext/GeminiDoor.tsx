@@ -56,13 +56,23 @@ export function GeminiDoor({ onClose }: { onClose: () => void }) {
   const [prompt, setPrompt] = React.useState("");
   const [answers, setAnswers] = React.useState<Answer[] | null>(null);
   const take = (j: Record<string, unknown>) => { if (typeof j.keySet === "boolean") setSt({ keySet: j.keySet, keyFrom: (j.keyFrom as DoorState["keyFrom"]) ?? null, agents: Array.isArray(j.agents) ? (j.agents as DoorAgent[]) : [] }); };
+  /* Closed, or asked again since: an older answer is dropped, never written over a newer one. */
+  const aliveRef = React.useRef(true);
+  const modelsSeqRef = React.useRef(0);
+  React.useEffect(() => { aliveRef.current = true; return () => { aliveRef.current = false; modelsSeqRef.current++; }; }, []);
   const loadModels = React.useCallback(async () => {
+    const seq = ++modelsSeqRef.current;
     setModelsSaid("Reading your models from Google…");
     const j = await door("/models");
+    if (!aliveRef.current || seq !== modelsSeqRef.current) return;
     take(j);
     if (j.ok && Array.isArray(j.models)) { setModels(sortModels(j.models as DoorModel[])); setModelsSaid(""); } else { setModels(null); setModelsSaid(j.error === "no key yet" ? "" : `Couldn't read them: ${j.error}.`); }
   }, []);
-  React.useEffect(() => { void door("").then((j) => { take(j); if (!j.ok) setSaid(`Not reached: ${j.error}.`); else if (j.keySet) void loadModels(); }); }, [loadModels]);
+  React.useEffect(() => {
+    let alive = true;
+    void door("").then((j) => { if (!alive) return; take(j); if (!j.ok) setSaid(`Not reached: ${j.error}.`); else if (j.keySet) void loadModels(); });
+    return () => { alive = false; };
+  }, [loadModels]);
 
   const saveKey = async () => {
     const k = key.trim();

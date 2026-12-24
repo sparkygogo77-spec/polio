@@ -224,14 +224,14 @@ export function PasteLayer() {
         {sel ? <Handles l={sel} down={down} move={move} up={up} /> : null}
         {sel ? (
           <div data-pasteup-tools={sel.id} className="pointer-events-auto absolute flex items-center gap-1" style={{ left: Math.max(4, Math.min(window.innerWidth - 300, sel.x)), top: sel.y > 40 ? sel.y - 32 : sel.y + sel.h + 6, padding: 3, borderRadius: 8, background: "rgba(8,6,14,.92)", border: `1px solid ${EDGE}` }} onPointerDown={(e) => e.stopPropagation()}>
-            <button type="button" data-pasteup-tool="crop" title="Crop: keep only part of the picture" aria-pressed={cropping === sel.id} style={{ ...btn, ...(cropping === sel.id ? { background: LIT, color: "#04121c" } : {}) }} onClick={() => setCropping(cropping === sel.id ? null : sel.id)}>✂</button>
+            <button type="button" data-pasteup-tool="crop" aria-label="Crop picture" title="Crop: keep only part of the picture" aria-pressed={cropping === sel.id} style={{ ...btn, ...(cropping === sel.id ? { background: LIT, color: "#04121c" } : {}) }} onClick={() => setCropping(cropping === sel.id ? null : sel.id)}>✂</button>
             <label title="See-through" className="flex items-center gap-1" style={{ fontSize: 10.5, color: "#f6f1ff" }}>
               <span aria-hidden>◐</span>
               <input data-pasteup-tool="fade" aria-label="See-through" type="range" min={10} max={100} value={Math.round(sel.opacity * 100)} style={{ width: 70 }} onChange={(e) => updateLayer(sel.id, { opacity: Number(e.target.value) / 100 })} />
             </label>
-            <button type="button" data-pasteup-tool="forward" title="Forward: in front of the one above" style={btn} onClick={() => restack(sel.id, 1)}>▲</button>
-            <button type="button" data-pasteup-tool="back" title="Back: behind the one below" style={btn} onClick={() => restack(sel.id, -1)}>▼</button>
-            <button type="button" data-pasteup-tool="delete" title="Delete this picture" style={{ ...btn, borderColor: "#ff5a6e", color: "#ff8a9a" }} onClick={() => { removeLayer(sel.id); setCropping(null); }}>✕</button>
+            <button type="button" data-pasteup-tool="forward" aria-label="Bring picture forward" title="Forward: in front of the one above" style={btn} onClick={() => restack(sel.id, 1)}>▲</button>
+            <button type="button" data-pasteup-tool="back" aria-label="Send picture back" title="Back: behind the one below" style={btn} onClick={() => restack(sel.id, -1)}>▼</button>
+            <button type="button" data-pasteup-tool="delete" aria-label="Delete this picture" title="Delete this picture" style={{ ...btn, borderColor: "#ff5a6e", color: "#ff8a9a" }} onClick={() => { removeLayer(sel.id); setCropping(null); }}>✕</button>
           </div>
         ) : null}
         {sel && cropping === sel.id && urls[sel.id] ? (

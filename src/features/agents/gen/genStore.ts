@@ -89,6 +89,13 @@ async function once(model: string, input: Record<string, unknown>, id: string): 
   }
 }
 
+/** A made file's bytes; throws on an error page or after 30 seconds, so neither is ever kept as the file. */
+async function fetchBlob(url: string): Promise<Blob> {
+  const r = await fetch(url, { signal: AbortSignal.timeout(30_000) });
+  if (!r.ok) throw new Error(String(r.status));
+  return r.blob();
+}
+
 async function runOne(x: Sample) {
   patch(x.id, { state: "running", error: undefined });
   const m = modelOf(x.model);
@@ -107,7 +114,7 @@ async function runOne(x: Sample) {
     const maps = MAPS.filter((k) => got.maps?.[k]);
     if (!maps.includes("basecolor")) return patch(x.id, { state: "failed", error: "No base colour came back." });
     try {
-      for (const k of maps) await blobs.put(`${x.id}.${k}`, await (await fetch(got.maps![k]!)).blob());
+      for (const k of maps) await blobs.put(`${x.id}.${k}`, await fetchBlob(got.maps![k]!));
       return patch(x.id, { state: "done", file: "image", maps, seconds: got.seconds, pred: undefined });
     } catch {
       return patch(x.id, { state: "failed", error: "The maps were made but could not be collected." });
@@ -116,9 +123,9 @@ async function runOne(x: Sample) {
   const url = got.outputs.find((u) => (x.kind === "model" ? fileKind(u) === "glb" : !!fileKind(u))) ?? got.outputs[0];
   if (!url) return patch(x.id, { state: "failed", error: "Nothing came back." });
   try {
-    const blob = await (await fetch(url)).blob();
+    const blob = await fetchBlob(url);
     await blobs.put(x.id, blob);
-    if (image) { try { await blobs.put(`${x.id}.pic`, await (await fetch(image)).blob()); } catch { /* the mesh is what matters */ } }
+    if (image) { try { await blobs.put(`${x.id}.pic`, await fetchBlob(image)); } catch { /* the mesh is what matters */ } }
     patch(x.id, { state: "done", file: x.kind === "model" ? "glb" : (fileKind(url) ?? (blob.type.startsWith("video") ? "video" : "image")), seconds: got.seconds, pred: undefined });
   } catch {
     patch(x.id, { state: "failed", error: "It was made but could not be collected." });

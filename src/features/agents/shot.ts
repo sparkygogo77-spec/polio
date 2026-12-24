@@ -175,7 +175,7 @@ async function fontRules(faces: ReadonlySet<string>, chars: ReadonlySet<string>,
     try { for (const r of Array.from(sheet.cssRules)) if (r instanceof CSSFontFaceRule) texts.push(`${r.cssText}\n/*base:${sheet.href ?? location.href}*/`); }
     catch {
       if (!sheet.href) continue;
-      try { const t = await (await fetch(sheet.href)).text(); for (const m of t.matchAll(/@font-face\s*{[^}]*}/g)) texts.push(`${m[0]}\n/*base:${sheet.href}*/`); }
+      try { const res = await fetch(sheet.href); if (!res.ok) throw new Error(String(res.status)); const t = await res.text(); for (const m of t.matchAll(/@font-face\s*{[^}]*}/g)) texts.push(`${m[0]}\n/*base:${sheet.href}*/`); }
       catch { missing.add("a font sheet this page isn't allowed to read"); }
     }
   }
@@ -200,7 +200,9 @@ async function fontRules(faces: ReadonlySet<string>, chars: ReadonlySet<string>,
     if (!m) return;
     if (m[2]!.startsWith("data:")) { out.push(text); return; }
     try {
-      const data = await blobToData(await (await fetch(new URL(m[2]!, base))).blob());
+      const res = await fetch(new URL(m[2]!, base));
+      if (!res.ok) throw new Error(String(res.status));
+      const data = await blobToData(await res.blob());
       if ((budget -= data.length) < 0) { missing.add(`the face ${family}, past the size a shot can carry`); return; }
       out.push(text.replace(/\/\*base:.*\*\//, "").replace(/src:[^;}]+/i, `src:url("${data}")${m[3] ?? ""}`));
     } catch { missing.add(`the face ${family}, which this page isn't allowed to read`); }

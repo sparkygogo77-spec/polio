@@ -133,8 +133,10 @@ export async function readBranch(repo: string, branch: string): Promise<{ onBran
   let onBranch = new Map<string, string>();
   try {
     const res = await fetch(`/api/studio/publish?tree=1&repo=${encodeURIComponent(repo)}&branch=${encodeURIComponent(branch)}`, { headers: publisherHeader(), cache: "no-store" });
-    const a = (await res.json()) as { ok?: boolean; tree?: { path: string; sha: string }[] };
-    if (a.ok) onBranch = new Map((a.tree ?? []).map((e) => [e.path, e.sha]));
+    if (res.ok) {
+      const a = (await res.json().catch(() => null)) as { ok?: boolean; tree?: { path: string; sha: string }[] } | null;
+      if (a?.ok) onBranch = new Map((a.tree ?? []).map((e) => [e.path, e.sha]));
+    }
   } catch { /* unreadable: every file is new */ }
   let record: ExportRecord | null = null;
   const token = heldKeys(["GITHUB_TOKEN"]).GITHUB_TOKEN ?? "";

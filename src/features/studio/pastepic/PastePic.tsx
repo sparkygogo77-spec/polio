@@ -300,19 +300,24 @@ export function PastePic() {
     const prompt = words.trim() || boxWords();
     if (!cur || asking) return;
     if (!prompt) { setSaid({ text: "Type what Gemini should do with the picture (here, or in your message box).", bad: true }); return; }
+    /* Closed or taken away while waiting: the answer has nowhere to land, and must not open the editor again. */
+    const live = () => alive.current && usePastePic.getState().steps.length > 0;
     setAsking("sending the picture"); setSaid(null); setNeedsWindow(false);
     const pic = await wholeForGemini(cur);
+    if (!live()) return;
     if (!pic) { setAsking(null); setSaid({ text: "This picture could not be read to send.", bad: true }); return; }
     const first = usePastePic.getState().asks === 0;
     const j = await nano("/make", { prompt, fresh: first, pictures: [pic] }, 120_000);
+    if (!live()) return;
     if (!j.ok || typeof j.id !== "string") { setAsking(null); setSaid({ text: `Not sent to Gemini: ${j.error ?? "no answer"}.`, bad: true }); return; }
     asked();
     const id = j.id, end = Date.now() + 6 * 60_000;
     setAsking("Gemini is working");
     for (;;) {
       await new Promise((r) => window.setTimeout(r, 2000));
-      if (!alive.current || !usePastePic.getState().steps.length) return;
+      if (!live()) return;
       const st = await nano("");
+      if (!live()) return;
       const all = [st.now, ...(Array.isArray(st.waiting) ? st.waiting : []), ...(Array.isArray(st.runs) ? st.runs : [])] as (NanoRun | null)[];
       const run = all.find((r) => r?.id === id);
       if (st.ok && st.signedIn === false) setNeedsWindow(true);
@@ -324,7 +329,9 @@ export function PastePic() {
         let got = 0;
         for (const p of run.pictures) {
           const blob = await fetch(nanoPic(p), { cache: "no-store" }).then((r) => (r.ok ? r.blob() : null)).catch(() => null);
-          if (blob && (await openPastePic(blob, `Gemini: ${prompt.slice(0, 80)}`))) got++;
+          if (!live()) return;
+          if (blob && (await openPastePic(blob, `Gemini: ${prompt.slice(0, 80)}`, undefined, live))) got++;
+          if (!live()) return;
         }
         setAsking(null);
         if (!got) { setSaid({ text: "Gemini's picture could not be fetched from the Helper.", bad: true }); return; }
@@ -336,7 +343,7 @@ export function PastePic() {
       if (Date.now() > end) { setAsking(null); setSaid({ text: "Gemini took more than six minutes: its answer, if it comes, is in 🍌 Nano Banana.", bad: true }); return; }
     }
   };
-  const showWindow = async () => { setSaid({ text: "Bringing Gemini's window forward…" }); const j = await nano("/open", { show: true }, 60_000); setSaid(j.ok ? { text: String(j.says ?? "Gemini's window is open: sign in there once.") } : { text: `Not opened: ${j.error}.`, bad: true }); };
+  const showWindow = async () => { setSaid({ text: "Bringing Gemini's window forward…" }); const j = await nano("/open", { show: true }, 60_000); if (alive.current) setSaid(j.ok ? { text: String(j.says ?? "Gemini's window is open: sign in there once.") } : { text: `Not opened: ${j.error}.`, bad: true }); };
 
   if (!open || !room || typeof document === "undefined") return null;
   const lit = (on: boolean): React.CSSProperties => (on ? { background: LIT, color: "#04121c", borderColor: LIT } : {});

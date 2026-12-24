@@ -75,8 +75,9 @@ function MissedNotes() {
   const [list, setList] = React.useState<Missed[]>([]);
   React.useEffect(() => {
     let on = true;
-    fetch(`${HELPER_ORIGIN}/lanes/file/open/research/coordinator-misses.json`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((j) => { if (on) setList(readMissed(j).slice(-4).reverse()); }, () => { /* no Helper: no counts */ });
-    return () => { on = false; };
+    const ac = new AbortController(), t = window.setTimeout(() => ac.abort(), 10_000);
+    fetch(`${HELPER_ORIGIN}/lanes/file/open/research/coordinator-misses.json`, { cache: "no-store", signal: ac.signal }).then((r) => (r.ok ? r.json() : null)).then((j) => { if (on) setList(readMissed(j).slice(-4).reverse()); }, () => { /* no Helper, or no answer in 10 s: no counts */ }).finally(() => window.clearTimeout(t));
+    return () => { on = false; window.clearTimeout(t); ac.abort(); };
   }, []);
   if (!list.length) return null;
   return (

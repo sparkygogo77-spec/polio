@@ -196,8 +196,8 @@ export function RenderPanel({ forNode }: { forNode?: string } = {}) {
           headers: { "content-type": "application/json", ...rendererHeader() },
           body: JSON.stringify({ kind: "raster", model: using, references: [front], w: 1024, h: 1024, prompt: `${side}${alt ? ` It is: ${alt.slice(0, 300)}` : ""}` }),
         });
-        const r = (await res.json()) as { ok?: boolean; image?: string; cost?: number | null; ms?: number };
-        if (!r.ok || !r.image) return null;
+        const r = (await res.json().catch(() => null)) as { ok?: boolean; image?: string; cost?: number | null; ms?: number } | null;
+        if (!res.ok || !r?.ok || !r.image) return null;
         const kept = await putPicture(await (await fetch(r.image)).blob(), { alt: `${alt.slice(0, 100)} (${name})`, from: "drawn" }).catch(() => null);
         addDraw({ prompt: `${alt} (${name})`, model: using, reference: front, ...(kept ? { picture: kept } : { image: r.image }), cost: r.cost ?? null, ms: typeof r.ms === "number" ? r.ms : Date.now() - began });
         return r.image;
@@ -370,9 +370,9 @@ export function RenderPanel({ forNode }: { forNode?: string } = {}) {
           ...(count > 1 ? { count } : {}),
         }),
       });
-      const r = (await res.json()) as { ok?: boolean; image?: string; images?: string[]; cost?: number | null; message?: string };
-      const got = r.images?.length ? r.images : r.image ? [r.image] : [];
-      if (r.ok && got.length) {
+      const r = (await res.json().catch(() => null)) as { ok?: boolean; image?: string; images?: string[]; cost?: number | null; message?: string } | null;
+      const got = r?.images?.length ? r.images : r?.image ? [r.image] : [];
+      if (res.ok && r?.ok && got.length) {
         /* Kept here first. The picture outlives its box on the timeline: he
            can delete the iteration and the picture is still his. Each one
            of several is its own picture, carrying its share of the price. */
@@ -395,7 +395,7 @@ export function RenderPanel({ forNode }: { forNode?: string } = {}) {
         else setSaid(cost ? `Drawn.${cost}` : "Drawn. The renderer reported no price for it.");
       } else {
         markThread(threadId, "cut");
-        setSaid(r.message ?? "Nothing came back.");
+        setSaid(r?.message ?? (res.ok ? "Nothing came back." : `The renderer answered ${res.status}.`));
       }
     } catch (err) {
       markThread(threadId, "cut");

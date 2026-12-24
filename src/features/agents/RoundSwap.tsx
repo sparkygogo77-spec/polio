@@ -26,6 +26,7 @@
 import * as React from "react";
 import { Chip } from "./panel/chips/Chip";
 import { shownInterval } from "@/core/lib/atRest";
+import { LAYERS } from "@/core/layers";
 import { sendPicturesAfter, useDraft, usePromptPictures } from "@/features/agents/park/promptPictures";
 import { PlainOption } from "@/features/verdict/OptionCard";
 import { VerdictButtons } from "@/features/verdict/VerdictButtons";
@@ -715,7 +716,7 @@ export function RoundSwap({ slide, base, start = 0, onChoose, onAnswer, onClose,
   const btn: React.CSSProperties = { flex: "none", whiteSpace: "nowrap", height: 28, padding: "0 12px", borderRadius: 7, fontSize: 12, fontWeight: 700, color: INK, background: "rgba(255,255,255,.12)", border: "1px solid rgba(255,255,255,.28)", fontFamily: mono, cursor: "pointer" };
   const view = (
     <div data-swap={slide.id} data-swap-in-stage={inStage ? "1" : undefined} data-swap-at={options[at]?.key ?? ""} data-swap-shown={o?.key ?? ""} data-swap-held={held ? "1" : "0"} role="dialog" aria-modal="true" aria-label={`${slide.title}, full screen`}
-      className={inStage ? "absolute inset-0" : "fixed inset-0"} style={{ zIndex: inStage ? 6 : 2147483646, background: inStage ? "transparent" : "#06030c", color: INK, fontFamily: mono, textShadow: "none" }} onWheel={(e) => e.stopPropagation()}>
+      className={inStage ? "absolute inset-0" : "fixed inset-0"} style={{ zIndex: inStage ? 6 : LAYERS.fullscreen, background: inStage ? "transparent" : "#06030c", color: INK, fontFamily: mono, textShadow: "none" }} onWheel={(e) => e.stopPropagation()}>
       {/* 📄 PAPERVIEW2 (J, 4 Dec: "even the questions i want over the nebula"): full screen stands on the workspace ground; in the stage the board already has it. */}
       {inStage ? null : <Workspace />}
       {/* 📋 QHUB (J, 29 Nov: "i cannot switch options"): the options not in view stay hidden inside too, or live and clip options all showed at once. */}

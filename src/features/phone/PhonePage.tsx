@@ -195,6 +195,8 @@ function Square({ text }: { text: string }) {
 function YourPhone() {
   const [l, setL] = React.useState<Link | null>(null);
   const [busy, setBusy] = React.useState(false);
+  const aliveRef = React.useRef(true);
+  React.useEffect(() => { aliveRef.current = true; return () => { aliveRef.current = false; }; }, []);
   const read = React.useCallback(async (page: AbortSignal = AbortSignal.timeout(10_000)) => {
     let l: Link | null = null;
     try { const r = await fetch(`${HELPER_ORIGIN}/phone/link`, { cache: "no-store", signal: page }); if (r.ok) l = (await r.json()) as Link; } catch { /* not on the PC, or the Helper is off */ }
@@ -204,8 +206,12 @@ function YourPhone() {
   React.useEffect(() => pollHelper(read, { every: 5000, wait: 10_000 }), [read]);
   const press = async (path: string, body: Record<string, unknown>) => {
     setBusy(true);
-    try { const r = await fetch(`${HELPER_ORIGIN}${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), cache: "no-store" }); setL((await r.json()) as Link); } catch { /* read again below */ }
-    setBusy(false); void read();
+    try {
+      const r = await fetch(`${HELPER_ORIGIN}${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), cache: "no-store" });
+      const next = (await r.json().catch(() => null)) as Link | null;
+      if (r.ok && aliveRef.current && next && typeof next === "object" && typeof next.on === "boolean") setL(next);
+    } catch { /* read again below */ }
+    if (aliveRef.current) { setBusy(false); void read(); }
   };
   if (!l) return <div style={{ color: SOFT, fontSize: 13 }}>Only on the PC, with the Helper updated.</div>;
   return (

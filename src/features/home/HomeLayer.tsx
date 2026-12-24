@@ -166,7 +166,7 @@ export function HomeLayer() {
     return () => window.removeEventListener("keydown", key);
   }, []);
 
-  if (doom) return createPortal(<React.Suspense fallback={<div style={{position:"fixed",inset:0,zIndex:2147483647,background:"#101916",color:"white",padding:32}}>Opening the range…</div>}>
+  if (doom) return createPortal(<React.Suspense fallback={<div style={{position:"fixed",inset:0,zIndex:2550,background:"#101916",color:"white",padding:32}}>Opening the range…</div>}>
     <DoomLab close={() => {
       const url = new URL(location.href);
       if (url.searchParams.get("sandbox") === "doom") {

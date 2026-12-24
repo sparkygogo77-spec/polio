@@ -168,11 +168,21 @@ function BringIn({ mine, said, onDone }: { mine: Mine[] | null; said: string | n
   const fromRepo = source ? `${source.owner}/${source.name}` : null;
   const [againSays, setAgainSays] = React.useState<string | null>(null);
 
+  /* Only the newest read may answer: an older one, or one that lands after this is gone, is dropped. */
+  const readSeq = React.useRef(0);
+  const mounted = React.useRef(true);
+  React.useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
   const read = React.useCallback((name: string, ref?: string) => {
+    const seq = ++readSeq.current;
     setChoicesSaid(null);
     const q = `repo=${encodeURIComponent(name)}${ref ? `&ref=${encodeURIComponent(ref)}` : ""}`;
     void askRoute<Partial<Choices>>(`/api/studio/repo/choices?${q}`, { headers: token(), cache: "no-store" })
       .then((a) => {
+        if (!mounted.current || seq !== readSeq.current) return;
         if (!a.ok) { setChoicesSaid(a.message ?? "GitHub would not say what is in it."); return; }
         setChoices({ base: a.base ?? "main", ref: a.ref ?? a.base ?? "main", branches: a.branches ?? [], sites: a.sites ?? [] });
         setFolder((f) => ((a.sites ?? []).includes(f) ? f : ""));
@@ -181,7 +191,7 @@ function BringIn({ mine, said, onDone }: { mine: Mine[] | null; said: string | n
 
   const pick = (name: string) => {
     setRefused(null);
-    if (picked === name) { setPicked(null); return; }
+    if (picked === name) { readSeq.current++; setPicked(null); return; }
     setPicked(name);
     setChoices(null);
     setFolder("");

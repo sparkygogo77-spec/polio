@@ -71,7 +71,7 @@ export function CommandPalette() {
     };
     take();
     const timers = [window.setTimeout(take, 30), window.setTimeout(take, 150)];
-    return () => timers.forEach(window.clearTimeout);
+    return () => timers.forEach((id) => window.clearTimeout(id));
   }, [open]);
 
   const run = (fn: () => void) => {

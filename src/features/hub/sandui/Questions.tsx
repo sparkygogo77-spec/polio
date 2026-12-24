@@ -35,7 +35,7 @@ export function useSlides(): { slides: Slide[]; base: string; reached: boolean }
 
 async function post(url: string, body: Record<string, unknown>): Promise<string> {
   try {
-    const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), cache: "no-store" });
+    const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), cache: "no-store", signal: AbortSignal.timeout(12_000) });
     const j = (await r.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
     return r.ok && j?.ok !== false ? "" : `Not saved: ${j?.error ?? `the Helper answered ${r.status}`}.`;
   } catch { return "Not saved: the Helper isn't running on this PC."; }

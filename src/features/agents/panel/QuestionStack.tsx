@@ -107,7 +107,8 @@ function Box({ b, j, hot, open, now, look, onHot, onPin, onOpenOne, onChoose, on
   const bare = bareQuestion(b.words || b.title, b.code);
   const short = bareQuestion(b.title, b.code);
   const age = ageWords(b.at, now);
-  const pics = b.pictures ?? [];
+  /* A picture with no address draws no blank box (and no link to nowhere). */
+  const pics = (b.pictures ?? []).filter(Boolean);
   const send = async (go: () => Promise<string>, done: string) => {
     if (busy) return;
     setBusy(true);

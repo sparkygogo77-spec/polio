@@ -41,18 +41,19 @@ export function Select({ value, onChange, options, placeholder, className, size 
         </S.Icon>
       </S.Trigger>
       <S.Portal>
-        <S.Content position="popper" sideOffset={4} className="z-[70] min-w-(--radix-select-trigger-width) overflow-hidden rounded-md border border-border glass p-1 text-xs shadow-pop animate-pop">
+        <S.Content position="popper" sideOffset={4} className="z-[170] min-w-(--radix-select-trigger-width) max-w-[90vw] overflow-hidden rounded-md border border-border glass p-1 text-xs shadow-pop animate-pop">
           <S.Viewport>
             {options.map((o) => (
               <S.Item
                 key={o.value}
                 value={o.value}
-                className="relative flex h-[26px] cursor-default select-none items-center rounded-sm pl-6 pr-2 outline-none data-[highlighted]:bg-hover data-[disabled]:opacity-40"
+                className="relative flex min-h-[26px] cursor-default select-none items-center rounded-sm py-1 pl-6 pr-2 outline-none data-[highlighted]:bg-hover data-[disabled]:opacity-40"
               >
                 <S.ItemIndicator className="absolute left-1.5 inline-flex">
                   <Check className="size-3.5 text-accent" />
                 </S.ItemIndicator>
-                <S.ItemText>{o.label}</S.ItemText>
+                {/* Radix drops a className on ItemText, so the one line is held from outside. */}
+                <span className="whitespace-nowrap"><S.ItemText>{o.label}</S.ItemText></span>
                 {o.description ? <span className="ml-2 text-small text-fg-faint">{o.description}</span> : null}
               </S.Item>
             ))}

@@ -219,6 +219,8 @@ export function LiveSite({ pages, nodes, pageId, device, frameWidth, format, loo
   const behaviours = React.useMemo(() => deriveBehaviours(pageNodes, pageScroll, frameWidth), [pageNodes, pageScroll, frameWidth]);
   const [toasts, setToasts] = React.useState<Toast[]>([]);
   const seq = React.useRef(0);
+  const toastTimers = React.useRef<Set<number>>(new Set());
+  React.useEffect(() => () => { for (const t of toastTimers.current) window.clearTimeout(t); toastTimers.current.clear(); }, []);
 
   const emit = React.useCallback(
     (e: PartEvent, nodeId = "") => {
@@ -228,7 +230,11 @@ export function LiveSite({ pages, nodes, pageId, device, frameWidth, format, loo
       if (!text) return;
       const id = ++seq.current;
       setToasts((xs) => [...xs.slice(-2), { id, text, level: e.type === "toast" ? e.level ?? "info" : "success" }]);
-      window.setTimeout(() => setToasts((xs) => xs.filter((x) => x.id !== id)), 2500);
+      const timer = window.setTimeout(() => {
+        toastTimers.current.delete(timer);
+        setToasts((xs) => xs.filter((x) => x.id !== id));
+      }, 2500);
+      toastTimers.current.add(timer);
     },
     [onEvent],
   );

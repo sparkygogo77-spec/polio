@@ -110,7 +110,7 @@ export function MentionMenu() {
   const bottom = Math.max(6, window.innerHeight - rect.top + 4);
   return createPortal(
     <div data-noteat-menu={list.length} role="listbox" aria-label="Open models and tabs (W1, W2 …), notes (N1, N2 …), pictures (P1 …), rounds (R1 …) and questions"
-      style={{ position: "fixed", left, bottom, width, zIndex: 2147483000, maxHeight: 280, overflowY: "auto", padding: 4, borderRadius: 8, background: "rgba(8,6,16,.97)", border: "1px solid rgba(255,255,255,.22)", boxShadow: "0 6px 24px rgba(0,0,0,.6)", font: `12px/1.3 ${mono}`, color: "#f6f1ff" }}>
+      style={{ position: "fixed", left, bottom, width, zIndex: 210, maxHeight: 280, overflowY: "auto", padding: 4, borderRadius: 8, background: "rgba(8,6,16,.97)", border: "1px solid rgba(255,255,255,.22)", boxShadow: "0 6px 24px rgba(0,0,0,.6)", font: `12px/1.3 ${mono}`, color: "#f6f1ff" }}>
       {list.length ? list.map((o, i) => (
         <div key={o.token} role="option" aria-selected={i === open.at} data-noteat-option={o.token} title={o.words}
           onPointerDown={(e) => { e.preventDefault(); pick(open, o); }}

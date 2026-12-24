@@ -32,6 +32,17 @@ export function AnimRing({ model, clips, playing, onPlay, tint }: { model: strin
   const [mode, setMode] = React.useState<Mode>("play");
   const [first, setFirst] = React.useState<string | null>(null);
   const [copied, setCopied] = React.useState(false);
+  /* "Copied" shows for 1.5 s after the last press; nothing is left ticking once the ring is gone. */
+  const copiedTimer = React.useRef<number | null>(null);
+  const here = React.useRef(false);
+  const stopCopied = () => { if (copiedTimer.current !== null) window.clearTimeout(copiedTimer.current); copiedTimer.current = null; };
+  React.useEffect(() => { here.current = true; return () => { here.current = false; stopCopied(); }; }, []);
+  const showCopied = () => {
+    if (!here.current) return;
+    stopCopied();
+    setCopied(true);
+    copiedTimer.current = window.setTimeout(() => { copiedTimer.current = null; setCopied(false); }, 1500);
+  };
   const box = React.useRef<HTMLDivElement>(null);
   const drag = React.useRef<{ clip: string; id: number } | null>(null);
   const lines = lay.lines.filter((l) => clips.includes(l.from) && clips.includes(l.to));
@@ -88,7 +99,7 @@ export function AnimRing({ model, clips, playing, onPlay, tint }: { model: strin
       {mode !== "play" || lines.length ? (
         <div className="flex flex-wrap items-center gap-1" style={{ color: DIM }}>
           <span>{lines.length} line{lines.length === 1 ? "" : "s"} · a line drawn again changes kind: follows → can follow → variant → never → gone</span>
-          <button type="button" data-ring-copy="" disabled={!lines.length} onClick={() => { void navigator.clipboard?.writeText(linesText(model, lines)).then(() => { setCopied(true); window.setTimeout(() => setCopied(false), 1500); }, () => {}); }}
+          <button type="button" data-ring-copy="" disabled={!lines.length} onClick={() => { void navigator.clipboard?.writeText(linesText(model, lines)).then(showCopied, () => {}); }}
             className="tactile ml-auto rounded-md px-2" style={{ height: 24, color: INK, background: "rgba(255,255,255,.06)", border: `1px solid ${EDGE}`, font: "inherit", opacity: lines.length ? 1 : 0.5 }}>{copied ? "Copied" : "Copy for the chat"}</button>
           <button type="button" data-ring-reset="" onClick={() => put(model, { at: {}, lines: [] })} className="tactile rounded-md px-2" style={{ height: 24, color: INK, background: "rgba(255,255,255,.06)", border: `1px solid ${EDGE}`, font: "inherit" }}>Back to a ring</button>
         </div>

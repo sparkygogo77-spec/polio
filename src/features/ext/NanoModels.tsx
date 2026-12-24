@@ -15,16 +15,26 @@ export type PickedModel = { name: string; data: string; mime: string; src: strin
 
 const plain = (s: string) => s.replace(/\.(glb|blend)$/i, "").replace(/[_-]+/g, " ").trim();
 
-/** A model's picture as data (the Helper answers 202 while Blender draws it: waits up to half a minute). */
-async function pictureOf(url: string): Promise<{ data: string; mime: string; src: string } | null> {
+/** Waits `ms`, or until `signal` aborts, whichever is first; an abort drops the timer. */
+const waitFor = (ms: number, signal: AbortSignal) => new Promise<void>((ok) => {
+  if (signal.aborted) { ok(); return; }
+  const stop = () => { clearTimeout(timer); ok(); };
+  const timer = setTimeout(() => { signal.removeEventListener("abort", stop); ok(); }, ms);
+  signal.addEventListener("abort", stop, { once: true });
+});
+
+/** A model's picture as data (the Helper answers 202 while Blender draws it: waits up to half a minute). Null once `signal` aborts. */
+async function pictureOf(url: string, signal: AbortSignal): Promise<{ data: string; mime: string; src: string } | null> {
   for (let i = 0; i < 15; i++) {
-    const r = await fetch(url, { cache: "no-store" }).catch(() => null);
-    if (!r) return null;
-    if (r.status === 202) { await new Promise((ok) => setTimeout(ok, 2000)); continue; }
+    if (signal.aborted) return null;
+    const r = await fetch(url, { cache: "no-store", signal }).catch(() => null);
+    if (!r || signal.aborted) return null;
+    if (r.status === 202) { await waitFor(2000, signal); continue; }
     if (!r.ok) return null;
-    const b = await r.blob();
+    const b = await r.blob().catch(() => null);
+    if (!b || signal.aborted) return null;
     const src = await new Promise<string>((ok) => { const f = new FileReader(); f.onload = () => ok(String(f.result)); f.onerror = () => ok(""); f.readAsDataURL(b); });
-    return src ? { data: src.slice(src.indexOf(",") + 1), mime: b.type || "image/png", src } : null;
+    return src && !signal.aborted ? { data: src.slice(src.indexOf(",") + 1), mime: b.type || "image/png", src } : null;
   }
   return null;
 }
@@ -37,7 +47,14 @@ export function NanoModels({ onPick, onClose }: { onPick: (m: PickedModel) => vo
   const [q, setQ] = React.useState("");
   const [getting, setGetting] = React.useState<string | null>(null);
   const [said, setSaid] = React.useState("");
+  /** The picture being fetched, stopped when the list closes. */
+  const fetching = React.useRef<AbortController | null>(null);
+  const mounted = React.useRef(false);
   React.useEffect(() => { void readModelList(); }, []);
+  React.useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; fetching.current?.abort(); fetching.current = null; };
+  }, []);
   const projects = (list?.projects ?? []).filter((p) => p.count > 0);
   const proj = projects.find((p) => p.id === project) ?? projects[0] ?? null;
   const gone = React.useMemo(() => new Set(scrapped.map((s) => s.id)), [scrapped]);
@@ -56,7 +73,12 @@ export function NanoModels({ onPick, onClose }: { onPick: (m: PickedModel) => vo
   const pick = async (path: string, title: string, folder: string) => {
     if (!proj || getting) return;
     setGetting(path); setSaid("");
-    const got = await pictureOf(previewUrl(proj.id, path));
+    fetching.current?.abort();
+    const ctl = new AbortController();
+    fetching.current = ctl;
+    const got = await pictureOf(previewUrl(proj.id, path), ctl.signal);
+    if (ctl.signal.aborted || !mounted.current) return; // the list closed while it waited
+    fetching.current = null;
     setGetting(null);
     if (!got) { setSaid("That model has no picture yet (Blender could not draw it): try another, or add a screenshot."); return; }
     /* the folder's animal first, unless the file's own name already starts with it ("Spider · spider look r3 7" → "spider look r3 7") */

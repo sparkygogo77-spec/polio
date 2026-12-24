@@ -148,6 +148,13 @@ export function MergeNews() {
   /* ✨ W23 SUMMARY: the card folded to its one "What's New (N updates)" pill (nothing is marked seen until Got it). */
   const [folded, setFolded] = React.useState(false);
   const corner = React.useRef<HTMLElement | null>(null);
+  /* The fade-out's timer: stopped when the card is asked for again mid-fade, or goes away. */
+  const closeTimer = React.useRef<number | null>(null);
+  const stopClose = React.useCallback(() => {
+    if (closeTimer.current !== null) window.clearTimeout(closeTimer.current);
+    closeTimer.current = null;
+  }, []);
+  React.useEffect(() => stopClose, [stopClose]);
   const place = useNewsSpot(corner, !!run, folded ? "pill" : "card");
   /* A line J pressed may itself open the panel: the card stays while it goes there. */
   useFoldForPanel(!!run, () => { if (!going) setFolded(true); });
@@ -170,12 +177,13 @@ export function MergeNews() {
       const want = d?.merge;
       /* 🖼 PASTEPIC2: a test may hand the card its own made-up entries. */
       const one = Array.isArray(d?.list) && d.list.length ? d.list : want == null ? [] : MERGES.filter((m) => m.merge === want);
+      stopClose();
       setLeaving(false);
       setRun({ list: one.length ? one : lastFew(3), replay: true });
     };
     window.addEventListener(MERGE_NEWS_EVENT, go);
     return () => window.removeEventListener(MERGE_NEWS_EVENT, go);
-  }, []);
+  }, [stopClose]);
 
   /* Which items have a place on screen is decided once, as the run starts; their boxes then follow the screen. */
   React.useEffect(() => {
@@ -273,8 +281,9 @@ export function MergeNews() {
     setMissed([]); setOpened([]); nearEl.current.clear();
     setLeaving(true);
     setFocus(null);
-    window.setTimeout(() => { setRun(null); setLeaving(false); }, reduced ? 0 : FADE_MS);
-  }, [run, leaving, reduced]);
+    stopClose();
+    closeTimer.current = window.setTimeout(() => { closeTimer.current = null; setRun(null); setLeaving(false); }, reduced ? 0 : FADE_MS);
+  }, [run, leaving, reduced, stopClose]);
 
   React.useEffect(() => {
     if (!run) return;

@@ -81,9 +81,15 @@ export function CodeSiteButtons({ source }: { source: StyleSource }) {
   const status: CodeStatus | null = head === undefined ? null : codeStatus(source, head, print, empty);
   const last = useLastBring();
 
+  /* Only the newest read counts, and none after this is gone: a slow answer about an older repo never lands over the current one. */
+  const aliveRef = React.useRef(true);
+  const headSeqRef = React.useRef(0);
+  React.useEffect(() => { aliveRef.current = true; return () => { aliveRef.current = false; }; }, []);
   const read = React.useCallback(async () => {
+    const seq = ++headSeqRef.current;
     const token = heldKeys(["GITHUB_TOKEN"]).GITHUB_TOKEN ?? "";
-    setHead(await headOf(source.repo, source.ref || "HEAD", token).catch(() => null));
+    const at = await headOf(source.repo, source.ref || "HEAD", token).catch(() => null);
+    if (aliveRef.current && seq === headSeqRef.current) setHead(at);
   }, [source.repo, source.ref]);
   /* Read on opening, when the window comes back, and every two minutes: one request each. */
   React.useEffect(() => {
@@ -96,8 +102,10 @@ export function CodeSiteButtons({ source }: { source: StyleSource }) {
   /* The branch Publish merges into and Refresh reads polio/NEXT.md from: the one the board came from (`kitRun.ts#publishBranch`), and the default one to say when they differ. One read per board. */
   const [into, setInto] = React.useState<{ branch: string; main: string } | null>(null);
   React.useEffect(() => {
+    let alive = true;
     setInto(null);
-    void publishBranch(fetch, heldKeys(["GITHUB_TOKEN"]).GITHUB_TOKEN ?? "", source).then((m) => setInto(m.ok ? { branch: m.branch, main: m.main } : null)).catch(() => {});
+    void publishBranch(fetch, heldKeys(["GITHUB_TOKEN"]).GITHUB_TOKEN ?? "", source).then((m) => { if (alive) setInto(m.ok ? { branch: m.branch, main: m.main } : null); }).catch(() => {});
+    return () => { alive = false; };
   }, [source.repo, source.ref]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const say = (title: string, body: string, level: "info" | "success" | "warn" = "info") => ctx.publish({ key: "studio:code-site", title, body, level, source: "studio", toast: { durationMs: 9000 } });
@@ -197,7 +205,7 @@ export function CodeSiteButtons({ source }: { source: StyleSource }) {
       const commit = commitAfterPublish(now?.commit ?? source.commit, parent, merged.sha);
       if (now) st.setLook({ styleSource: { ...now, sent: sent.print, sentBlocks: sent.blocks, commit } } as never);
       if (adding.length) setFixLoop(sentMerged(fixLoopOf(useStudio.getState().look), adding));
-      if (commit === merged.sha) setHead(merged.sha); else void read();
+      if (commit === merged.sha) { ++headSeqRef.current; if (aliveRef.current) setHead(merged.sha); } else void read();
       play("confirm");
       const moved = commit === merged.sha ? "" : " The code had moved on since this board read it: Refresh (Keep my changes) brings in what changed.";
       say("Published", `The design is merged into ${source.repo}${into ? ` on ${into.branch}` : ""} (${merged.sha.slice(0, 7)}): ${sent.files.join(", ")}. Wherever the repository deploys from, it goes live from there.${moved}`, "success");

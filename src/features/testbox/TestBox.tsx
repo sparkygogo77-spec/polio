@@ -26,6 +26,8 @@ import type { TestEntry } from "./types";
 
 const TICKS_PER_SECOND = 20;
 const SPEEDS = [1, 0.5, 0.25] as const;
+/** How long Send waits for the Helper before saying so (the press carries a picture). */
+const SEND_WAIT_MS = 15_000;
 type Stroke = [number, number][];
 
 /** What the picture is, in J's words, for the line over it. */
@@ -156,6 +158,12 @@ function Player({ test }: { test: TestEntry }) {
   const [marking, setMarking] = useState(false);
   const [strokes, setStrokes] = useState<Stroke[]>([]);
   const [said, setSaid] = useState("");
+  const [sending, setSending] = useState(false);
+  /* The same lock as `sending`, read at once: a second press can land before the button is drawn again. */
+  const sendingRef = useRef(false);
+  /* Another test picked or the box closed while a press is on its way: it still goes, but nothing here is touched. */
+  const aliveRef = useRef(true);
+  useEffect(() => { aliveRef.current = true; return () => { aliveRef.current = false; }; }, []);
   const view = useRef<View3DHandle>(null);
   const stage = useRef<HTMLDivElement>(null);
   const img = useRef<HTMLImageElement>(null);
@@ -214,6 +222,7 @@ function Player({ test }: { test: TestEntry }) {
   };
 
   const send = async () => {
+    if (sending || sendingRef.current) return;
     if (!strokes.length) { setSaid("Draw on the picture first"); return; }
     const words = useMarkup.getState().words.trim();
     const what = rec ? `recording${test.recordedIn === "game" ? " from J's game" : ""}, frame of tick ${recTick}` : "simulated in the Builder";
@@ -228,13 +237,24 @@ function Player({ test }: { test: TestEntry }) {
       test: { name: test.name, title: test.script.title, tick, ticks, source: rec ? "recording" : "simulated", recordedIn: rec ? test.recordedIn ?? "client" : null, frame: frame ? { p: frame.p, yaw: frame.yaw, mobs: frame.mobs } : null },
     };
     (window as unknown as { __testboxLastPress?: unknown }).__testboxLastPress = body;
+    sendingRef.current = true;
+    setSending(true); setSaid("Sending…");
+    const stop = new AbortController();
+    const timer = window.setTimeout(() => stop.abort(), SEND_WAIT_MS);
     try {
-      const r = await fetch(`${HELPER_ORIGIN}/lanes/press`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), cache: "no-store" });
-      const j = (await r.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
+      const r = await fetch(`${HELPER_ORIGIN}/lanes/press`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), cache: "no-store", signal: stop.signal });
+      const j = (await r.json().catch((e: unknown) => { if (stop.signal.aborted) throw e; return null; })) as { ok?: boolean; error?: string } | null;
+      if (!aliveRef.current) return;
       if (!r.ok || !j?.ok) { setSaid(`Not sent: ${j?.error ?? `the Helper answered ${r.status}`}`); return; }
-    } catch { setSaid("Not sent: the Helper isn't running"); return; }
-    setStrokes([]); setMarking(false);
-    setSaid(`Sent: ${test.name}, tick ${tick}`);
+      setStrokes([]); setMarking(false);
+      setSaid(`Sent: ${test.name}, tick ${tick}`);
+    } catch {
+      if (aliveRef.current) setSaid(stop.signal.aborted ? "The Helper took too long to answer: it may not have been sent" : "Not sent: the Helper isn't running");
+    } finally {
+      window.clearTimeout(timer);
+      sendingRef.current = false;
+      if (aliveRef.current) setSending(false);
+    }
   };
 
   return (
@@ -284,8 +304,8 @@ function Player({ test }: { test: TestEntry }) {
         <span className="flex-1" />
         {said && <span data-testbox-said="" className="truncate text-[11px] text-muted-foreground">{said}</span>}
         {strokes.length > 0 && <Btn data="clear" label="Clear the lines" onClick={() => { setStrokes([]); setSaid(""); }}><Trash2 className="size-3.5" /></Btn>}
-        {strokes.length > 0 && <button type="button" data-testbox-send="" title="Send the lines to the coordinator, naming the test and the tick (your words in the coordinator's box go with it)"
-          className="flex items-center gap-1 rounded-md bg-rose-500/90 px-2 py-0.5 text-[11px] font-medium text-white hover:bg-rose-500" onClick={() => void send()}><Send className="size-3" />Send</button>}
+        {strokes.length > 0 && <button type="button" data-testbox-send="" disabled={sending} aria-busy={sending} title="Send the lines to the coordinator, naming the test and the tick (your words in the coordinator's box go with it)"
+          className="flex items-center gap-1 rounded-md bg-rose-500/90 px-2 py-0.5 text-[11px] font-medium text-white hover:bg-rose-500 disabled:opacity-60" onClick={() => void send()}><Send className="size-3" />Send</button>}
         <button type="button" data-testbox-mark={marking ? "on" : "off"} aria-pressed={marking} title="Mark up: freezes this tick, draw on it, then Send"
           className={`flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium ${marking ? "bg-rose-500/25 text-rose-200" : "hover:bg-accent"}`} onClick={startMark}>
           <PenLine className="size-3" />Mark up

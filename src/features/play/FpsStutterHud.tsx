@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { createPortal } from "react-dom";
 import { ChevronDown, ChevronUp, GripVertical, Pause, Play, RotateCcw } from "lucide-react";
 import { Button } from "@/core/ui";
 import { createFpsMonitor, subsystemLabel, type FpsFrame, type FpsMonitor } from "./fpsMonitor";
@@ -10,6 +11,17 @@ declare global {
 }
 
 const columns = 60;
+const gap = 12;
+/* The bars along the bottom of the sandbox: the model console and the hotbar that sits on it. */
+const bottomBars = "[data-model-board-foot],[data-play-hotbar]";
+/* Solid and dark in either theme, so the numbers read over any scene. */
+const darkTokens = {
+  "--panel": "oklch(0.155 0.016 288)", "--elevated": "oklch(0.21 0.02 288)", "--hover": "oklch(0.25 0.026 288)",
+  "--border": "oklch(0.3 0.03 288)", "--border-strong": "oklch(0.42 0.045 288)",
+  "--fg": "oklch(0.93 0.008 288)", "--fg-muted": "oklch(0.72 0.016 288)",
+  "--up": "oklch(0.8 0.18 150)", "--warn": "oklch(0.82 0.16 80)", "--down": "oklch(0.72 0.2 25)",
+  colorScheme: "dark",
+} as CSSProperties;
 const format = (ms: number) => ms.toFixed(1);
 
 function describe(frame: FpsFrame) {
@@ -65,6 +77,7 @@ export function FpsStutterHud({ monitor }: { monitor?: FpsMonitor }) {
   const [selected, setSelected] = useState<FpsFrame>();
   const [collapsed, setCollapsed] = useState(false);
   const [position, setPosition] = useState<{ left: number; top: number }>();
+  const [lift, setLift] = useState(gap);
   const drag = useRef<{ x: number; y: number } | null>(null);
   const panel = useRef<HTMLElement>(null);
 
@@ -115,11 +128,32 @@ export function FpsStutterHud({ monitor }: { monitor?: FpsMonitor }) {
     };
   }, []);
 
+  /* Until it is dragged, it stands just above whichever bottom bars are under it; they wrap, and the hotbar comes with Play. */
+  const placed = !!position;
+  useEffect(() => {
+    if (placed) return;
+    function measure() {
+      const box = panel.current!.getBoundingClientRect();
+      let top = window.innerHeight;
+      document.querySelectorAll(bottomBars).forEach(bar => {
+        const b = bar.getBoundingClientRect();
+        if (b.height && b.top > window.innerHeight / 2 && b.right > box.left && b.left < box.right) top = Math.min(top, b.top);
+      });
+      setLift(Math.round(window.innerHeight - top) + gap);
+    }
+    measure();
+    const timer = window.setInterval(measure, 500);
+    return () => window.clearInterval(timer);
+  }, [placed]);
+
   const warning = selected ? selected.duplicateWarning : stats.duplicateWarning;
-  return (
-    <aside ref={panel} aria-label="Frame performance" style={position ?? { right: 12, bottom: 12 }}
-      className="pointer-events-auto fixed z-50 max-h-screen w-80 max-w-full select-none overflow-auto rounded-lg border border-border bg-panel p-2 text-plain text-fg shadow-lg tabular-nums"
-      onPointerDown={e => e.stopPropagation()} onClick={e => e.stopPropagation()}>
+  if (typeof document === "undefined") return null;
+  /* On the page itself, like the other labs: inside the dock its layer and its place were the dock's. */
+  return createPortal(
+    <aside ref={panel} aria-label="Frame performance"
+      style={{ ...darkTokens, ...(position ?? { right: gap, bottom: lift }), maxHeight: `calc(100dvh - ${(position ? 0 : lift) + gap}px)` }}
+      className="pointer-events-auto fixed z-[110] w-80 max-w-[calc(100vw-1.5rem)] select-none overflow-auto overscroll-contain rounded-lg border border-border bg-panel p-2 text-plain text-fg shadow-2xl tabular-nums"
+      onPointerDown={e => e.stopPropagation()} onClick={e => e.stopPropagation()} onWheel={e => e.stopPropagation()}>
       <div className="flex items-center gap-1">
         <div className="flex flex-1 cursor-grab touch-none items-center gap-1 active:cursor-grabbing"
           title="Drag to move"
@@ -176,8 +210,7 @@ export function FpsStutterHud({ monitor }: { monitor?: FpsMonitor }) {
           {!selected.tags.length && <span>No subsystem timings</span>}
         </div> : <div className="text-small text-fg-muted">Select a dot to freeze and inspect a stutter</div>}
       </div>}
-    </aside>
-  );
+    </aside>, document.body);
 }
 
 export default FpsStutterHud;

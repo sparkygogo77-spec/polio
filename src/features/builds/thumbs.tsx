@@ -95,17 +95,22 @@ const blobToData = (b: Blob): Promise<string> => new Promise((done, no) => { con
 async function pictureData(src: string, w: number, h: number): Promise<string | null> {
   if (!src || src.startsWith("data:")) return src || null;
   try {
-    const res = await fetch(src);
+    const res = await fetch(src, { signal: AbortSignal.timeout(10_000) });
     if (!res.ok) return null;
     const blob = await res.blob();
     if (/svg/.test(blob.type) || !w || !h) return await blobToData(blob);
     const bmp = await createImageBitmap(blob);
-    const cw = Math.max(1, Math.min(bmp.width, Math.round(w * SCALE)));
-    const ch = Math.max(1, Math.round(cw * (bmp.height / bmp.width)));
     const c = document.createElement("canvas");
-    c.width = cw; c.height = ch;
-    c.getContext("2d")!.drawImage(bmp, 0, 0, cw, ch);
-    bmp.close();
+    try {
+      const cw = Math.max(1, Math.min(bmp.width, Math.round(w * SCALE)));
+      const ch = Math.max(1, Math.round(cw * (bmp.height / bmp.width)));
+      c.width = cw; c.height = ch;
+      const ctx = c.getContext("2d");
+      if (!ctx) return null;
+      ctx.drawImage(bmp, 0, 0, cw, ch);
+    } finally {
+      bmp.close();
+    }
     return c.toDataURL("image/webp", 0.8);
   } catch {
     return null;

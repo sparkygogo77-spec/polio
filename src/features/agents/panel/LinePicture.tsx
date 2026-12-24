@@ -25,7 +25,9 @@ export function LinePicture({ src, n, edge, onDelete, w = 30, h = 22 }: { src: s
         onClick={() => { setBig(null); onDelete(); }}
         style={{ display: "inline-flex", flex: "none", padding: 0, border: "none", background: "transparent", cursor: "pointer" }}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={src} alt={`Picture ${n} of your message`} draggable={false} style={{ width: w, height: h, objectFit: "cover", borderRadius: 4, border: `1px solid ${edge}` }} />
+        {src ? <img src={src} alt={`Picture ${n} of your message`} draggable={false} style={{ width: w, height: h, objectFit: "cover", borderRadius: 4, border: `1px solid ${edge}` }} />
+          /* no picture came: its number stands there, so it can still be pressed away */
+          : <span aria-hidden style={{ width: w, height: h, display: "grid", placeItems: "center", boxSizing: "border-box", borderRadius: 4, border: `1px dashed ${edge}`, fontSize: 9, color: "#fff" }}>{n}</span>}
       </button>
       {big ? <BigPicture src={src} edge={edge} n={n} box={big} /> : null}
     </>
@@ -38,6 +40,7 @@ export function LinePicture({ src, n, edge, onDelete, w = 30, h = 22 }: { src: s
  */
 export function BigPicture({ src, edge, n = 0, box }: { src: string; edge: string; n?: number; box?: Box }) {
   const at = React.useMemo(() => box ?? workspaceBox(), [box, src]);
+  if (!src) return null;
   return createPortal(
     <div data-void-picture-big={n} aria-hidden style={{ position: "fixed", ...at, zIndex: 90, pointerEvents: "none", display: "flex", alignItems: "center", justifyContent: "center", padding: 24, boxSizing: "border-box", background: "rgba(0,0,0,.55)" }}>
       {/* eslint-disable-next-line @next/next/no-img-element */}

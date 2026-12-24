@@ -203,23 +203,27 @@ export function AskCodeBox({ node, from, refs }: { node: StudioNode; from: { rep
   const [text, setText] = React.useState("");
   const [busy, setBusy] = React.useState(false);
   const [said, setSaid] = React.useState<{ text: string; link?: string | null; bad?: boolean } | null>(null);
+  const mounted = React.useRef(true);
+  React.useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const send = async () => {
     const token = heldKeys(["GITHUB_TOKEN"]).GITHUB_TOKEN ?? "";
     if (!token) { setSaid({ text: "Asking writes a branch with your GitHub token, and there is not one saved yet. Add one under Keys.", bad: true }); return; }
     setBusy(true);
     setSaid({ text: "Taking a picture of the part…" });
-    const shot = await Promise.race([screenshotPage(node.pageId, { hook }).catch(() => null), new Promise<null>((ok) => setTimeout(() => ok(null), 45000))]);
-    setSaid({ text: `Writing the request to ${from.repo}…` });
+    let t: ReturnType<typeof setTimeout> | undefined;
+    const shot = await Promise.race([screenshotPage(node.pageId, { hook }).catch(() => null), new Promise<null>((ok) => { t = setTimeout(() => ok(null), 45000); })]).finally(() => clearTimeout(t));
+    // Closing the panel does not cancel the ask: it is still sent and kept on the board, only this box stops updating.
+    if (mounted.current) setSaid({ text: `Writing the request to ${from.repo}…` });
     const ask = { text, hook, name: node.label ?? hook, page: node.source?.file ?? null, refs, picture: shot?.data ?? null };
     const got = await askCode(ask, from.repo, token);
-    setBusy(false);
+    if (mounted.current) setBusy(false);
     if (got.ok) {
       const st = useStudio.getState();
       const loop = fixLoopOf(st.look);
       setFixLoop({ ...loop, asked: [...(loop.asked ?? []), askIssue(ask, got, { repo: from.repo, page: st.pages.find((p) => p.id === node.pageId)?.name ?? node.source?.file ?? node.pageId })] });
     }
-    setSaid(got.ok ? { text: `${got.says} It goes into polio/NEXT.md on your next Publish, so the next code chat sees it.`, link: got.pull } : { text: got.says, bad: true });
-    if (got.ok) { play("success"); setText(""); }
+    if (mounted.current) setSaid(got.ok ? { text: `${got.says} It goes into polio/NEXT.md on your next Publish, so the next code chat sees it.`, link: got.pull } : { text: got.says, bad: true });
+    if (got.ok) { play("success"); if (mounted.current) setText(""); }
   };
   return (
     <div data-ask-code={hook} className="space-y-1">

@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useDraft } from "@/features/agents/park/promptPictures";
 import { HELPER_ORIGIN } from "@/features/agents/context";
 import { pressFor, readPicture, picSrc, type LinePic } from "@/features/agents/park/park";
@@ -7,6 +7,8 @@ import { ASKS_KEY, DRAFT_KEY, askId, askWords, readAsks, stateOfAsk, type Ask, t
 import type { ResearchRow } from "./disk";
 import { fetchDoc } from "./live";
 
+/** How long a send waits for the Helper before giving up. */
+const SEND_MS = 10_000;
 type Answer = { id: string; kind: string; status: string };
 const COLOURS = { "not sent": "#ff8a7a", waiting: "#ffcf6a", "being written": "#7ac8ff", done: "#7be0a0" };
 const field: React.CSSProperties = { background: "rgba(8,6,20,.55)", border: "1px solid var(--border)", borderRadius: 8, padding: "6px 10px", color: "var(--fg)", font: "inherit" };
@@ -39,6 +41,12 @@ export function AskPaper({ rows }: { rows: ResearchRow[] }) {
   const [said, setSaid] = useState("");
   const [busy, setBusy] = useState(false);
   const answers = useAnswers(asks, rows);
+  const mounted = useRef(true);
+  const sending = useRef<AbortController | null>(null);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; sending.current?.abort(); };
+  }, []);
   useEffect(() => {
     try { setAsks(readAsks(localStorage.getItem(ASKS_KEY))); setText(localStorage.getItem(DRAFT_KEY) ?? ""); } catch { /* nothing kept */ }
   }, []);
@@ -54,28 +62,38 @@ export function AskPaper({ rows }: { rows: ResearchRow[] }) {
     for (const f of files) {
       if (!f.type.startsWith("image/")) continue;
       const p = await readPicture(f);
+      if (!mounted.current) return;
       if (p) setPics((was) => [...was, p].slice(0, 8));
     }
   };
   const send = async () => {
-    if (!text.trim() || busy) return;
-    setBusy(true);
+    if (busy) return;
+    if (!text.trim()) return;
     const now = Date.now();
     const ask: Ask = { id: askId(now), at: now, text, kind, base: base || undefined, pictures: pics.length, sent: false };
     const words = askWords(ask);
     const press = pics.length
       ? pressFor([{ id: ask.id, at: new Date(now).toISOString(), text: words, target: "research-ask", targetName: "Research", edits: [], pics: {}, pictures: pics }]).press
       : { kind: "note", target: "research-ask", text: words };
+    const stop = new AbortController();
+    sending.current = stop;
+    const timer = setTimeout(() => stop.abort(), SEND_MS);
+    setBusy(true);
     try {
-      const r = await fetch(`${HELPER_ORIGIN}/lanes/press`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(press) });
+      const r = await fetch(`${HELPER_ORIGIN}/lanes/press`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(press), signal: stop.signal });
+      if (!mounted.current) return;
       if (!r.ok) throw new Error("refused");
       keep((was) => [{ ...ask, sent: true }, ...was]);
       write(""); setPics([]); setBase("");
       setSaid("Sent. The coordinator reads it on its next turn.");
     } catch (e) {
-      setSaid((e as Error).message === "refused" ? "Not sent: the Helper refused it. Your note is still here." : "Not sent: the Helper is off. Your note is still here.");
+      if (!mounted.current) return;
+      setSaid((e as Error).message === "refused" ? "Not sent: the Helper refused it. Your note is still here." : stop.signal.aborted ? "No answer from the Helper after 10 seconds, so it may not have arrived. Your note is still here." : "Not sent: the Helper is off. Your note is still here.");
+    } finally {
+      clearTimeout(timer);
+      if (sending.current === stop) sending.current = null;
+      if (mounted.current) setBusy(false);
     }
-    setBusy(false);
   };
   return (
     <section className="rs-pane" data-ask-paper="" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); void add(e.dataTransfer.files); }}

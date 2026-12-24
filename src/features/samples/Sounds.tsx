@@ -70,7 +70,7 @@ export function Tune() {
       }
     };
     tick(); const id = setInterval(tick, 40);
-    return () => { clearInterval(id); shown.forEach(clearTimeout); void ctx.close(); };
+    return () => { clearInterval(id); shown.forEach((h) => clearTimeout(h)); shown.clear(); void ctx.close(); };
   }, [on]);
   return (<>
     <div style={{ display: "grid", gap: 4 }}>

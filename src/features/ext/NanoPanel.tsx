@@ -37,12 +37,19 @@ type NanoState = { ok: boolean; error?: string; open: boolean; signedIn: boolean
 type Pic = { key: string; mime: string; data?: string; path?: string; src: string; model?: string };
 
 const picUrl = (p: string) => `${HELPER_ORIGIN}/ext/nano/pic?p=${encodeURIComponent(p)}`;
+/** False once the panel is gone: an answer that arrives after that changes nothing. */
+function useAlive() {
+  const alive = React.useRef(true);
+  React.useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+  return alive;
+}
 /** Older runs sometimes timed out after saving PNGs, before recording any paths.
  * Use only the local Helper and the run's own numbered files. Never rerun a prompt. */
 function SavedPictures({ runs, show }: { runs: Run[]; show: (path: string) => void }) {
   const [found, setFound] = React.useState<string[]>([]);
   const [message, setMessage] = React.useState("");
   const [busy, setBusy] = React.useState(false);
+  const alive = useAlive();
   const failed = runs.filter(r => r.state === "failed" && !r.pictures.length && /^\d{14}-[a-z0-9]+$/i.test(r.id));
   if (!failed.length) return null;
   async function find() {
@@ -53,16 +60,18 @@ function SavedPictures({ runs, show }: { runs: Run[]; show: (path: string) => vo
         for (let n = 1; n <= 30; n++) {
           const path = "agents/ext/nano/pics/" + run.id + "-" + n + ".png";
           const response = await fetch(picUrl(path), { signal: AbortSignal.timeout(10000) });
+          if (!alive.current) return;
           if (response.status === 404) break;
           if (!response.ok || !response.headers.get("content-type")?.startsWith("image/")) throw Error();
           await response.blob();
+          if (!alive.current) return;
           paths.push(path);
           setFound([...paths]);
         }
       }
       setMessage(paths.length + " PNGs found in " + failed.length + " recent failed runs.");
-    } catch { setMessage("Search incomplete. Check the Helper connection and try again."); }
-    finally { setBusy(false); }
+    } catch { if (alive.current) setMessage("Search incomplete. Check the Helper connection and try again."); }
+    finally { if (alive.current) setBusy(false); }
   }
   return <section data-nano-saved={found.length} style={{ padding: 8, borderRadius: 8, background: "#15283c" }}>
     <button type="button" data-nano-recover="" disabled={busy} style={chip} onClick={() => void find()}>{busy ? "Checking saved files…" : "Find saved pictures"}</button>
@@ -106,13 +115,16 @@ export function NanoPanel({ onClose }: { onClose: () => void }) {
   const [reviewBranch, setReviewBranch] = React.useState("");
   const [preparing, setPreparing] = React.useState(false);
   const fileRef = React.useRef<HTMLInputElement>(null);
+  const alive = useAlive();
+  /** For the sections below: their calls can answer after the panel is closed. */
+  const sayIfAlive = React.useCallback((s: string) => { if (alive.current) setSaid(s); }, [alive]);
 
   const read = React.useCallback(async (check = false, page?: AbortSignal) => {
     const j = await call(check ? "?check=1" : "", undefined, 20_000, page);
-    if (page?.aborted) return false;
+    if (page?.aborted || !alive.current) return false;
     if (j.ok) setSt(j as unknown as NanoState); else { setSt(null); setSaid(`Not reached: ${j.error}.`); }
     return !!j.ok;
-  }, []);
+  }, [alive]);
   React.useEffect(() => {
     let first = true;
     return pollHelper((signal) => { const check = first; first = false; return read(check, signal); }, { every: 2000, max: 15_000, wait: 25_000 });
@@ -121,11 +133,12 @@ export function NanoPanel({ onClose }: { onClose: () => void }) {
   const add = async (files: FileList | File[] | null) => {
     if (!files) return;
     const got = (await Promise.all([...files].map(readFile))).filter((p): p is Pic => !!p);
+    if (!alive.current) return;
     if (got.length < [...files].length) setSaid("Some files were skipped: pictures only (png, jpg, webp, gif), up to 15 MB.");
     setPics((p) => [...p, ...got].slice(0, 10));
   };
-  const open = async (show: boolean) => { setSaid(show ? "Bringing Gemini forward…" : "Starting Gemini in the background…"); const j = await call("/open", { show }, 60_000); setSaid(j.ok ? String(j.says ?? "") : `Not opened: ${j.error}.`); void read(); };
-  const win = async (b: { hide?: boolean; background?: boolean }) => { const j = await call("/window", b); if (!j.ok) setSaid(`Not changed: ${j.error}.`); else if (b.hide) setSaid("Gemini is back in the background."); void read(); };
+  const open = async (show: boolean) => { setSaid(show ? "Bringing Gemini forward…" : "Starting Gemini in the background…"); const j = await call("/open", { show }, 60_000); if (!alive.current) return; setSaid(j.ok ? String(j.says ?? "") : `Not opened: ${j.error}.`); void read(); };
+  const win = async (b: { hide?: boolean; background?: boolean }) => { const j = await call("/window", b); if (!alive.current) return; if (!j.ok) setSaid(`Not changed: ${j.error}.`); else if (b.hide) setSaid("Gemini is back in the background."); void read(); };
   const runs = [...(st?.now ? [st.now] : []), ...(st?.waiting ?? []), ...(st?.runs ?? [])];
   /* Which chat: the Helper says it can open a picked chat (`chats`) and which chat its window shows now. */
   const helperPicks = !!st?.chats;
@@ -142,10 +155,30 @@ export function NanoPanel({ onClose }: { onClose: () => void }) {
   const make = async () => {
     if (!ready || busy) return;
     setBusy(true); setSaid("");
+    /* Sending can take two minutes: only what was sent is cleared after it, never words, pictures or a chat picked meanwhile. */
+    const sentPrompt = prompt, sentPick = pick, picKeys = new Set(pics.map((p) => p.key));
     const chatUrl = chatUrlFor(pick, opts, helperPicks);
-    const j = await call("/make", { prompt: fullPrompt(kind, prompt, modelNames), fresh: pick === "new", ...(chatUrl ? { chatUrl } : {}), pictures: pics.map((p) => (p.path ? { path: p.path } : { mime: p.mime, data: p.data })) }, 120_000);
-    setBusy(false);
-    if (j.ok) { setSaid("Sent to Gemini: it shows below while it works."); setPics([]); setPrompt(""); setPick("here"); void read(); } else setSaid(`Not sent: ${j.error}.`);
+    try {
+      const j = await call("/make", { prompt: fullPrompt(kind, prompt, modelNames), fresh: pick === "new", ...(chatUrl ? { chatUrl } : {}), pictures: pics.map((p) => (p.path ? { path: p.path } : { mime: p.mime, data: p.data })) }, 120_000);
+      if (!alive.current) return;
+      if (!j.ok) { setSaid(`Not sent: ${j.error}.`); return; }
+      setSaid("Sent to Gemini: it shows below while it works.");
+      setPics((x) => x.filter((p) => !picKeys.has(p.key)));
+      setPrompt((now) => (now === sentPrompt ? "" : now));
+      setPick((now) => (now === sentPick ? "here" : now));
+      void read();
+    } finally { if (alive.current) setBusy(false); }
+  };
+  const prepareReview = async () => {
+    const sent = reviewBranch, branch = sent.trim();
+    if (!branch || preparing) return;
+    setPreparing(true); setSaid(`Preparing Gemini's review of ${branch}: fetching the branch and taking private details out…`);
+    try {
+      const j = await call("/review", { branch }, 180_000);
+      if (!alive.current) return;
+      setSaid(j.ok ? String(j.says ?? "") : `Not prepared: ${j.error}.`);
+      if (j.ok) { setReviewBranch((now) => (now === sent ? "" : now)); void read(); }
+    } finally { if (alive.current) setPreparing(false); }
   };
   const editThis = (p: string, r: Run) => { setPics((x) => [...x, { key: `${p}-${Date.now()}`, mime: "image/png", path: p, src: picUrl(p) }].slice(0, 10)); setPick(pickOf(r.chatUrl)); setSaid("That picture is in your prompt, in the chat that made it: type the change (or pick Polish or Variations) and press Make."); };
   const addModel = (m: { name: string; data: string; mime: string; src: string }) => {
@@ -182,12 +215,11 @@ export function NanoPanel({ onClose }: { onClose: () => void }) {
       <div className="flex min-h-0 flex-1 flex-wrap overflow-y-auto">
       <div data-nano-main="" className="flex min-h-0 min-w-0 flex-col gap-3 overflow-y-auto px-3 py-2.5" style={{ flex: "1 1 340px", maxHeight: "100%" }}>
         {/* ♊ NEONLEAD: Neon, J's Gemini coordinator: on/off, Stop, its last round, and his scores of its prompts. */}
-        <NeonPanel call={call} onSaid={setSaid} gemini={st ? { open: st.open, signedIn: st.signedIn, held: (st.held ?? []).filter((h) => h.road === "nano" && !h.stop && !h.parts.length && !h.attached.some((a) => a.kind === "text")).length } : undefined} />
-        {st?.held ? <GeminiWaiting held={st.held} call={call} onSaid={setSaid} onChanged={() => void read()} /> : null}
+        <NeonPanel call={call} onSaid={sayIfAlive} gemini={st ? { open: st.open, signedIn: st.signedIn, held: (st.held ?? []).filter((h) => h.road === "nano" && !h.stop && !h.parts.length && !h.attached.some((a) => a.kind === "text")).length } : undefined} />
+        {st?.held ? <GeminiWaiting held={st.held} call={call} onSaid={sayIfAlive} onChanged={() => void read()} /> : null}
         {/* ♊ GEMREVIEW2: prepare Gemini's review of any branch from here; it lands in Waiting for your yes, and only Send sends it. */}
         <form data-nano-review-branch="" className="flex shrink-0 flex-wrap items-center gap-1.5" style={{ fontSize: 11.5, color: DIM }}
-          onSubmit={(e) => { e.preventDefault(); const branch = reviewBranch.trim(); if (!branch || preparing) return; setPreparing(true); setSaid(`Preparing Gemini's review of ${branch}: fetching the branch and taking private details out…`);
-            void call("/review", { branch }, 180_000).then((j) => { setPreparing(false); setSaid(j.ok ? String(j.says ?? "") : `Not prepared: ${j.error}.`); if (j.ok) { setReviewBranch(""); void read(); } }); }}>
+          onSubmit={(e) => { e.preventDefault(); void prepareReview(); }}>
           <span>Ask Gemini to review a branch</span>
           <input data-nano-review-branch-name="" value={reviewBranch} onChange={(e) => setReviewBranch(e.target.value)} placeholder="claude/…" aria-label="Branch for Gemini to review" spellCheck={false}
             style={{ height: 26, minWidth: 0, flex: "1 1 140px", padding: "0 8px", borderRadius: 7, fontSize: 11.5, color: INK, background: "rgba(0,0,0,.35)", border: "1px solid rgba(255,255,255,.28)", fontFamily: mono }} />
@@ -274,7 +306,7 @@ export function NanoPanel({ onClose }: { onClose: () => void }) {
           {st && !runs.length ? <li style={{ fontSize: 11.5, color: DIM }}>Nothing made yet. Open the Gemini window, sign in once, then type and press Make.</li> : null}
         </ol>
       </div>
-      {reviewRun ? <NanoReview run={reviewRun} call={call} onSaid={setSaid} onClose={() => setReview(null)} /> : null}
+      {reviewRun ? <NanoReview run={reviewRun} call={call} onSaid={sayIfAlive} onClose={() => setReview(null)} /> : null}
       </div>
       {big ? (
         <div role="dialog" aria-label="Picture, full view" className="fixed inset-0 z-[80] flex items-center justify-center p-6" style={{ background: "rgba(0,0,0,.85)" }} onClick={() => setBig(null)}>

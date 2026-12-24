@@ -13,14 +13,13 @@ import { readLanes } from "../feed";
 export const cleanName = (s: string) => s.replace(/[^A-Za-z0-9]/g, "").slice(0, 16);
 
 export async function renameCoordinator(id: string, code: string, emoji: string): Promise<string> {
+  const stop = new AbortController();
+  const t = setTimeout(() => stop.abort(), 4000);
   try {
-    const stop = new AbortController();
-    const t = setTimeout(() => stop.abort(), 4000);
     const r = await fetch(`${HELPER_ORIGIN}/lanes/name`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id, code, emoji }), signal: stop.signal, cache: "no-store" });
-    clearTimeout(t);
     const j = (await r.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
     return r.ok && j?.ok ? "" : `Not renamed: ${j?.error ?? `the Helper answered ${r.status}`}.`;
-  } catch { return "Not renamed: the Helper on your PC did not answer."; }
+  } catch { return "Not renamed: the Helper on your PC did not answer."; } finally { clearTimeout(t); }
 }
 
 export function RenameLabel({ id, label, emoji, tone, style }: { id: string; label: string; emoji: string; tone: string; style: React.CSSProperties }) {

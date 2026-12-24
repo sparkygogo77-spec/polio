@@ -71,13 +71,16 @@ const MAX_SIDE = 2800;
 async function asWebp(blob: Blob): Promise<Blob> {
   if (blob.type === "image/svg+xml") return blob;
   const bmp = await createImageBitmap(blob);
-  const k = Math.min(1, MAX_SIDE / Math.max(bmp.width, bmp.height));
-  const c = document.createElement("canvas");
-  c.width = Math.max(1, Math.round(bmp.width * k)); c.height = Math.max(1, Math.round(bmp.height * k));
-  const g = c.getContext("2d")!;
-  g.imageSmoothingQuality = "high";
-  g.drawImage(bmp, 0, 0, c.width, c.height);
-  bmp.close();
+  let c: HTMLCanvasElement;
+  try {
+    const k = Math.min(1, MAX_SIDE / Math.max(bmp.width, bmp.height));
+    c = document.createElement("canvas");
+    c.width = Math.max(1, Math.round(bmp.width * k)); c.height = Math.max(1, Math.round(bmp.height * k));
+    const g = c.getContext("2d");
+    if (!g) return blob;
+    g.imageSmoothingQuality = "high";
+    g.drawImage(bmp, 0, 0, c.width, c.height);
+  } finally { bmp.close(); }
   return (await new Promise<Blob | null>((ok) => c.toBlob((x) => ok(x), "image/webp", 0.92))) ?? blob;
 }
 

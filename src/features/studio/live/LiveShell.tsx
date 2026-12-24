@@ -157,13 +157,23 @@ export function LiveShell({ behaviours: b, accent, surface, children, published 
     if (!root || !b.tilt) return;
     let boxes: { el: HTMLElement; r: DOMRect }[] | null = null;
     let leaning: { card: HTMLElement; set: { el: HTMLElement; origin: string }[]; lower: () => void } | null = null;
+    /* Cards let go of but not yet lowered: each waits for its lean to ease back. */
+    const pendingLowers = new Map<number, () => void>();
     const rest = () => {
       for (const x of leaning?.set ?? []) { x.el.style.transform = ""; x.el.style.transformOrigin = ""; }
       const lower = leaning?.lower;
-      if (lower) setTimeout(lower, 160);
+      if (lower) {
+        const id = window.setTimeout(() => { pendingLowers.delete(id); lower(); }, 160);
+        pendingLowers.set(id, lower);
+      }
       leaning = null;
     };
     const forget = () => { rest(); boxes = null; };
+    /* On the way out nothing waits: every card is lowered now, so none stays stuck on top. */
+    const flushLowers = () => {
+      for (const [id, lower] of pendingLowers) { window.clearTimeout(id); lower(); }
+      pendingLowers.clear();
+    };
     const onMove = (e: PointerEvent) => {
       if (!boxes) { rest(); boxes = Array.from(root.querySelectorAll<HTMLElement>("[data-live-node]")).map((el) => ({ el, r: el.getBoundingClientRect() })).filter((x) => x.r.width && x.r.height); }
       const hit = leanSet(boxes, e.clientX, e.clientY, root.getBoundingClientRect().width * 0.9);
@@ -187,7 +197,7 @@ export function LiveShell({ behaviours: b, accent, surface, children, published 
     root.addEventListener("pointerleave", forget);
     window.addEventListener("scroll", forget, { passive: true, capture: true });
     window.addEventListener("resize", forget);
-    return () => { forget(); root.removeEventListener("pointermove", onMove); root.removeEventListener("pointerleave", forget); window.removeEventListener("scroll", forget, { capture: true }); window.removeEventListener("resize", forget); };
+    return () => { forget(); flushLowers(); root.removeEventListener("pointermove", onMove); root.removeEventListener("pointerleave", forget); window.removeEventListener("scroll", forget, { capture: true }); window.removeEventListener("resize", forget); };
   }, [b.tilt]);
 
   /*
@@ -241,13 +251,25 @@ export function LiveShell({ behaviours: b, accent, surface, children, published 
   /* Anything that succeeds gets a burst, if the page asked for one. */
   React.useEffect(() => {
     if (!b.confetti) return;
+    const burstTimers = new Set<number>();
+    let nextId = 0;
     const onWin = () => {
-      const id = Date.now();
+      const id = nextId++;
       setBursts((xs) => [...xs, id]);
-      window.setTimeout(() => setBursts((xs) => xs.filter((x) => x !== id)), 1400);
+      const timer = window.setTimeout(() => {
+        burstTimers.delete(timer);
+        setBursts((xs) => xs.filter((x) => x !== id));
+      }, 1400);
+      burstTimers.add(timer);
     };
     window.addEventListener("builder:success", onWin);
-    return () => window.removeEventListener("builder:success", onWin);
+    return () => {
+      window.removeEventListener("builder:success", onWin);
+      burstTimers.forEach((timer) => window.clearTimeout(timer));
+      burstTimers.clear();
+      /* Their timers are gone, so bursts still showing are taken down here: switched off and on, the ids start again. */
+      setBursts([]);
+    };
   }, [b.confetti]);
 
   if (published) return <div ref={rootRef} data-live-shell="" style={{ display: "contents" }}>{children}</div>;

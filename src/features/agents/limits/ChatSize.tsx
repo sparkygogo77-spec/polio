@@ -88,7 +88,7 @@ export function ChatSize({ tone = "#35c8ff" }: { tone?: string }) {
       {at && typeof document !== "undefined" ? createPortal(
         <div ref={card} data-chat-size-card="" role="dialog" aria-label="How full a chat may get" onClick={(e) => e.stopPropagation()}
           className="flex flex-col gap-2 rounded-lg p-2.5"
-          style={{ position: "fixed", left: at.x, top: at.y, zIndex: 9999, width: 290, background: "rgba(6,12,20,.96)", border: `1px solid ${tone}`, color: "#d9f3ff", fontSize: 11.5, lineHeight: 1.3 }}>
+          style={{ position: "fixed", left: at.x, top: at.y, zIndex: 2620, width: 290, background: "rgba(6,12,20,.96)", border: `1px solid ${tone}`, color: "#d9f3ff", fontSize: 11.5, lineHeight: 1.3 }}>
           <b style={{ color: "#fff" }}>How full a chat may get</b>
           {(["lane", "coordinator"] as const).map((who) => (
             <div key={who} data-chat-size-who={who} className="flex flex-col gap-1">

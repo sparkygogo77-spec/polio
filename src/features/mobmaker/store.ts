@@ -63,11 +63,15 @@ export async function answerPick(lane: string, id: string, option: string | null
 /** Shrinks a picture to at most 1600 px on its long side, as webp, so it travels small. */
 export async function shrinkPicture(file: Blob): Promise<string> {
   const bmp = await createImageBitmap(file);
-  const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
-  const c = document.createElement("canvas");
-  c.width = Math.max(1, Math.round(bmp.width * k)); c.height = Math.max(1, Math.round(bmp.height * k));
-  c.getContext("2d")!.drawImage(bmp, 0, 0, c.width, c.height);
-  bmp.close();
+  let c: HTMLCanvasElement;
+  try {
+    const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+    c = document.createElement("canvas");
+    c.width = Math.max(1, Math.round(bmp.width * k)); c.height = Math.max(1, Math.round(bmp.height * k));
+    const g = c.getContext("2d");
+    if (!g) throw new Error("Could not shrink the picture: this browser gave no 2D canvas.");
+    g.drawImage(bmp, 0, 0, c.width, c.height);
+  } finally { bmp.close(); }
   return c.toDataURL("image/webp", 0.85);
 }
 
@@ -78,7 +82,8 @@ export async function coloursOf(dataUrl: string): Promise<string[]> {
   await img.decode();
   const c = document.createElement("canvas");
   c.width = 48; c.height = 48;
-  const g = c.getContext("2d", { willReadFrequently: true })!;
+  const g = c.getContext("2d", { willReadFrequently: true });
+  if (!g) return [];
   g.drawImage(img, 0, 0, 48, 48);
   const px = g.getImageData(0, 0, 48, 48).data;
   const buckets = new Map<number, { n: number; r: number; g: number; b: number }>();

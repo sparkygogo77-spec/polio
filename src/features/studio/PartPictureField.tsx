@@ -20,13 +20,17 @@ import { useStudio, type StudioNode } from "./board/store";
 async function edgesOf(blob: Blob): Promise<Box | null> {
   try {
     const bmp = await createImageBitmap(blob);
-    const c = document.createElement("canvas");
-    c.width = bmp.width;
-    c.height = bmp.height;
-    const g = c.getContext("2d", { willReadFrequently: true });
-    if (!g) return null;
-    g.drawImage(bmp, 0, 0);
-    return trimBox(g.getImageData(0, 0, c.width, c.height).data, c.width, c.height);
+    try {
+      const c = document.createElement("canvas");
+      c.width = bmp.width;
+      c.height = bmp.height;
+      const g = c.getContext("2d", { willReadFrequently: true });
+      if (!g) return null;
+      g.drawImage(bmp, 0, 0);
+      return trimBox(g.getImageData(0, 0, c.width, c.height).data, c.width, c.height);
+    } finally {
+      bmp.close();
+    }
   } catch {
     return null;
   }
@@ -41,13 +45,31 @@ export function PartPictureField({ node, field }: { node: StudioNode; field: str
   const update = (patch: Partial<StudioNode>) => useStudio.getState().updateNode(node.id, patch);
   const hook = hookOf(node as never);
 
+  // A picture takes a moment to read. If the part is switched, the plate closes, or a newer picture lands meanwhile, the old one is dropped.
+  const aliveRef = React.useRef(true);
+  const nodeIdRef = React.useRef(node.id);
+  nodeIdRef.current = node.id;
+  const seqRef = React.useRef(0);
+  React.useEffect(() => {
+    aliveRef.current = true;
+    return () => { aliveRef.current = false; };
+  }, []);
+  // The line under the picture belongs to the part it was said about. Going A, B, A also drops whatever A was still reading.
+  React.useEffect(() => { seqRef.current++; setSaid(null); }, [node.id]);
+
   const take = async (d: Dropped) => {
+    const startedId = node.id;
+    const seq = ++seqRef.current;
+    const stale = () => !aliveRef.current || nodeIdRef.current !== startedId || seq !== seqRef.current;
     const got = await pictureFrom(d);
-    if (!got) return;
+    if (stale()) return;
+    if (!got) { setSaid(null); return; }
     if (!got.ok) { play("deny"); setSaid(got.says); return; }
     setSaid("Reading its edges…");
     const [made, crop] = await Promise.all([putPicture(got.blob, { alt: got.name === "Picture" ? "" : got.name, from: "upload" }), edgesOf(got.blob)]);
-    update({ lookPicture: { picture: made, crop, note: look?.note ?? "" } });
+    if (stale()) return;
+    const note = useStudio.getState().nodes.find((n) => n.id === startedId)?.lookPicture?.note ?? "";
+    update({ lookPicture: { picture: made, crop, note } });
     play("confirm");
     setSaid(null);
   };

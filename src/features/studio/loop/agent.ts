@@ -216,6 +216,7 @@ export async function serverBrowser(force = false): Promise<BrowserThere> {
   if (!force && browserThere && Date.now() - browserThere.at < 60_000) return browserThere.value;
   try {
     const res = await fetch("/api/studio/screenshot", { cache: "no-store" });
+    if (!res.ok) throw new Error("bad status");
     const data = (await res.json()) as { available?: boolean; video?: boolean; from?: string | null };
     browserThere = { at: Date.now(), value: { open: !!data.available, video: !!data.video, from: data.from ?? null } };
   } catch {
@@ -755,6 +756,7 @@ export async function productionAddress(input: { repo?: string; sources?: string
     if (team) q.set("team", team);
     for (const s of input.sources ?? []) q.append("source", s);
     const res = await fetch(`/api/studio/deploy?${q}`, { cache: "no-store", headers: vercelHeader() });
+    if (!res.ok) return null;
     const data = (await res.json()) as { ok?: boolean; url?: string };
     return data.ok && typeof data.url === "string" ? data.url.replace(/\/+$/, "") : null;
   } catch {
@@ -826,7 +828,12 @@ export async function watchDeploy(
     let s: DeployState;
     try {
       const res = await fetch(`/api/studio/deploy?${query}`, { cache: "no-store", headers: vercelHeader(), signal: opts.signal });
-      s = (await res.json()) as DeployState;
+      if (!res.ok) {
+        const body = (await res.json().catch(() => null)) as { message?: string } | null;
+        s = { ok: false, state: res.status >= 500 ? "UNKNOWN" : "ERROR", done: res.status < 500, url: null, inspectorUrl: null, message: body?.message ?? `The server answered ${res.status}.` };
+      } else {
+        s = (await res.json()) as DeployState;
+      }
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") throw err;
       s = { ok: false, state: "UNKNOWN", done: false, url: null, inspectorUrl: null, message: "Lost sight of the build for a moment." };
@@ -900,6 +907,7 @@ export async function isAppBranch(repo: string | undefined, branch: string | und
 async function treeOf(repo: string, branch: string): Promise<Map<string, string>> {
   try {
     const res = await fetch(`/api/studio/publish?tree=1&repo=${encodeURIComponent(repo)}&branch=${encodeURIComponent(branch)}`, { headers: publisherHeader(), cache: "no-store" });
+    if (!res.ok) return new Map();
     const a = (await res.json()) as { ok?: boolean; tree?: { path: string; sha: string }[] };
     return new Map(a.ok ? (a.tree ?? []).map((e) => [e.path, e.sha]) : []);
   } catch {

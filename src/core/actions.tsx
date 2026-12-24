@@ -32,10 +32,16 @@ async function copyText(text: string, label?: string) {
     ta.value = text;
     ta.style.position = "fixed";
     ta.style.opacity = "0";
-    document.body.appendChild(ta);
-    ta.select();
-    document.execCommand("copy");
-    ta.remove();
+    try {
+      document.body.appendChild(ta);
+      ta.select();
+      /* False is the browser saying no: nothing was copied, so nothing says it was. */
+      if (!document.execCommand("copy")) return;
+    } catch {
+      return;
+    } finally {
+      ta.remove();
+    }
   }
   if (getSetting<boolean>("feedback.copyToast")) {
     publish({

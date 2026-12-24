@@ -63,20 +63,25 @@ function keep(docs: Record<string, KeptDoc>) {
 export interface DocRef { file: string; folder: string }
 export const docId = (d: DocRef) => `${d.folder}|${d.file}`;
 
+const READ_MS = 10_000;
 const askedAt = new Map<string, number>();
-/** The whole document from the PC; an older Helper, or none, leaves the first lines standing. */
+/** The whole document from the PC; an older Helper, or none, leaves the first lines standing. Only a good read holds off the next one. */
 export async function readWhole(d: DocRef): Promise<string | null> {
-  const id = docId(d), was = useDocs.getState().whole[id];
-  if (Date.now() - (askedAt.get(id) ?? 0) < 5000) return was ?? null;
-  askedAt.set(id, Date.now());
+  const id = docId(d), was = useDocs.getState().whole[id], at = Date.now();
+  if (at - (askedAt.get(id) ?? 0) < 5000) return was ?? null;
+  askedAt.set(id, at);
+  /* A slow read that fails late must not clear the stamp of a newer one. */
+  const failed = () => { if (askedAt.get(id) === at) askedAt.delete(id); return was ?? null; };
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), READ_MS);
   try {
-    const r = await fetch(`${HELPER_ORIGIN}/lanes/doc?folder=${encodeURIComponent(d.folder)}&file=${encodeURIComponent(d.file)}`, { cache: "no-store" });
+    const r = await fetch(`${HELPER_ORIGIN}/lanes/doc?folder=${encodeURIComponent(d.folder)}&file=${encodeURIComponent(d.file)}`, { cache: "no-store", signal: stop.signal });
     const j = r.ok ? ((await r.json()) as { ok?: boolean; text?: unknown }) : null;
-    if (!j?.ok || typeof j.text !== "string") return was ?? null;
+    if (!j?.ok || typeof j.text !== "string") return failed();
     const text = j.text;
     useDocs.setState((s) => ({ whole: { ...s.whole, [id]: text } }));
     return text;
-  } catch { return was ?? null; }
+  } catch { return failed(); } finally { clearTimeout(timer); }
 }
 
 /** Puts a document in the list (his copy stands if he changed it) and reads the rest of it. */

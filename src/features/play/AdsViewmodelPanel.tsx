@@ -11,6 +11,8 @@ import {
 import { boundStage } from "@/features/tune/stageSettings";
 import { openGunSettings, useGunSettings } from "./gunSettings/store";
 
+/* A picked label stays on one line and ends in … when the box is narrow ("Reflex Red Dot · optic" beside Merge). */
+const ONE_LINE = "min-w-0 [&>span:first-child]:min-w-0 [&>span:first-child]:truncate";
 const options = Object.entries(adsPresets).map(([value, p]) => ({ value, label: p.label }));
 
 const label = (v: string) => v.replace(/_/g, " ");
@@ -70,17 +72,21 @@ export function SightEditor({ gun, name, onSaved }: { gun: Gun; name?: string; o
     <label className="flex items-center gap-2"><span className="w-20 shrink-0">{name}</span>
       <Slider aria-label={name} min={min} max={max} step={step} value={[value]} onValueChange={([v]) => set(v ?? value)} readout={v => v.toFixed(2)} /></label>;
   return <div className="space-y-2">
+<<<<<<< ours
     <div data-sight-gun="" className="truncate" title={gunLabel}>Sight for {gunLabel}</div>
     <Select aria-label="Sight" className="w-full" options={choices} value={all[draft.id] ? draft.id : wornId}
+=======
+    <Select aria-label="Sight" className={`w-full ${ONE_LINE}`} options={choices} value={all[draft.id] ? draft.id : wornId}
+>>>>>>> theirs
       onChange={v => all[v] && setDraft(all[v])} />
     <SightPreview spec={draft} />
     <div className={align.onAxis ? "text-up" : "text-down"} role="status">
       {align.onAxis ? "Dead centre on the barrel line" : `Off the barrel line by ${align.offAxisDeg.toFixed(2)}°`}
     </div>
     <div className="flex gap-2">
-      <Select aria-label="Front style" className="flex-1" options={FRONT_STYLES.map(v => ({ value: v, label: label(v) }))}
+      <Select aria-label="Front style" className={`flex-1 ${ONE_LINE}`} options={FRONT_STYLES.map(v => ({ value: v, label: label(v) }))}
         value={draft.front.style} onChange={v => edit({ front: { ...draft.front, style: v as CustomSightSpec["front"]["style"] } })} />
-      <Select aria-label="Rear style" className="flex-1" options={REAR_STYLES.map(v => ({ value: v, label: label(v) }))}
+      <Select aria-label="Rear style" className={`flex-1 ${ONE_LINE}`} options={REAR_STYLES.map(v => ({ value: v, label: label(v) }))}
         value={draft.rear.style} onChange={v => edit({ rear: { ...draft.rear, style: v as CustomSightSpec["rear"]["style"] } })} />
     </div>
     <details><summary className="cursor-pointer">Shape and aim</summary>
@@ -102,7 +108,7 @@ export function SightEditor({ gun, name, onSaved }: { gun: Gun; name?: string; o
     </details>
     <div className="flex flex-wrap items-center gap-1">
       <Button size="xs" onClick={() => setDraft(swapSightKind(draft))}>{draft.kind === "iron" ? "Swap to optic" : "Swap to irons"}</Button>
-      <Select aria-label="Merge with" className="min-w-0 flex-1" options={choices.filter(c => c.value !== draft.id)} value={mergeWith} onChange={setMergeWith} />
+      <Select aria-label="Merge with" className={`flex-1 ${ONE_LINE}`} options={choices.filter(c => c.value !== draft.id)} value={mergeWith} onChange={setMergeWith} />
       <Button size="xs" onClick={() => {
         const other = all[mergeWith]; if (!other) return;
         setDraft(draft.kind === "iron" ? mergeSightSpecs(draft, other) : mergeSightSpecs(other, draft));
@@ -159,7 +165,12 @@ function SightWindow({ onClose }: { onClose?: () => void }) {
       </Button>
       {onClose && <Button variant="ghost" size="iconXs" aria-label="Close" onClick={onClose}><X /></Button>}
     </div>
+<<<<<<< ours
     <Select aria-label="Gun" className="w-full" options={options} value={gun} onChange={v => setGun(v as Gun)} />
     <SightEditor gun={gun} name={adsPresets[gun].label} />
+=======
+    <Select aria-label="Gun" className={`w-full ${ONE_LINE}`} options={options} value={gun} onChange={v => setGun(v as Gun)} />
+    <SightEditor gun={gun} />
+>>>>>>> theirs
   </section>;
 }

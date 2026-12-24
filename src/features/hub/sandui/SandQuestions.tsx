@@ -73,8 +73,13 @@ export function SandQuestions({ look, play, equip }: { equip: (item: HeldItem) =
   const here = (url: string) => (main && sameUrl(main, url) ? "main" : guests.find((g) => sameUrl(g.url, url))?.id ?? null);
   const bySlide = React.useMemo(() => new Map(slides.map((s) => [s.id, s])), [slides]);
 
+  /* the camera turn and the prompt's focus still to come: the newest press wins, and both go when this closes */
+  const lookT = React.useRef(0), focusT = React.useRef(0);
+  React.useEffect(() => () => { window.clearTimeout(lookT.current); window.clearTimeout(focusT.current); }, []);
+
   /* an animation pressed: it comes into the world (or the camera turns to it) and plays its own clip; its info opens */
   const show = (snap: Snap, t: SnapTake) => {
+    window.clearTimeout(lookT.current);
     setOpen({ q: snap.id, key: t.key });
     const item = questionItem(t);
     if (item && equip(item)) return;
@@ -85,7 +90,7 @@ export function SandQuestions({ look, play, equip }: { equip: (item: HeldItem) =
     if (!id) { setSaid("No sandbox is open to bring it into."); return; }
     const at = id;
     if (t.clip) play(at, t.clip);
-    window.setTimeout(() => look(at), here(t.url) ? 0 : 900);
+    lookT.current = window.setTimeout(() => look(at), here(t.url) ? 0 : 900);
   };
   const promptChip = (snap: Snap, t?: SnapTake) => {
     const url = promptUrl();
@@ -94,7 +99,8 @@ export function SandQuestions({ look, play, equip }: { equip: (item: HeldItem) =
     const pn = usePanels.getState();
     pn.load();
     if (!pn.open.includes("take")) pn.flip("take");
-    window.setTimeout(() => (document.querySelector("[data-sandbox-prompt-words]") as HTMLTextAreaElement | null)?.focus(), 80);
+    window.clearTimeout(focusT.current);
+    focusT.current = window.setTimeout(() => (document.querySelector("[data-sandbox-prompt-words]") as HTMLTextAreaElement | null)?.focus(), 80);
     setSaid(`${snap.emoji || "❓"} ${snap.who}: in the prompt`);
   };
   /* the tick: the only thing that lets an answer go */

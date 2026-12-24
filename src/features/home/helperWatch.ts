@@ -63,7 +63,7 @@ export async function updateHelper(live: string): Promise<void> {
   /* Read before the press: a word the updater wrote for an earlier run is not this one's. */
   const before = ((await ask(`${HELPER_ORIGIN}/helper/update`)) as { at?: number } | null)?.at ?? 0;
   try {
-    const r = await fetch(`${HELPER_ORIGIN}/helper/update`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+    const r = await fetch(`${HELPER_ORIGIN}/helper/update`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}", signal: AbortSignal.timeout(15_000) });
     const j = await r.json().catch(() => null);
     if (!r.ok || !j?.ok) return fail(typeof j?.error === "string" ? j.error : `the Helper said ${r.status}`);
   } catch { return fail("the Helper did not answer the press"); }

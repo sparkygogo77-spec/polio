@@ -539,7 +539,12 @@ export function KeysPanel() {
   React.useEffect(() => {
     if (!open) return;
     refresh();
-    void fetch("/api/keys/status", { cache: "no-store" }).then((r) => r.json()).then(setServer).catch(() => setServer(null));
+    const ac = new AbortController();
+    void fetch("/api/keys/status", { cache: "no-store", signal: ac.signal })
+      .then((r) => (r.ok ? (r.json() as Promise<ServerStatus>) : null))
+      .then((s) => { if (!ac.signal.aborted) setServer(s); })
+      .catch(() => { if (!ac.signal.aborted) setServer(null); });
+    return () => ac.abort();
   }, [open, refresh]);
 
   // Idle relock, and Escape.

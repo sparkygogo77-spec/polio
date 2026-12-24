@@ -199,6 +199,7 @@ export function WentIn({ thread, skin, element }: { thread: Thread; skin: { rim:
           <button
             type="button"
             data-go-back=""
+            aria-label="Previous go"
             disabled={page === 0}
             onClick={(e) => { e.stopPropagation(); play("tick"); step(-1); }}
             className="tactile grid size-4 place-items-center rounded-sm border disabled:opacity-35"
@@ -211,6 +212,7 @@ export function WentIn({ thread, skin, element }: { thread: Thread; skin: { rim:
           <button
             type="button"
             data-go-next=""
+            aria-label="Next go"
             disabled={page >= goes.length - 1}
             onClick={(e) => { e.stopPropagation(); play("tick"); step(1); }}
             className="tactile grid size-4 place-items-center rounded-sm border disabled:opacity-35"
@@ -420,6 +422,12 @@ export function Made({ thread, skin, width = 380, height = 96, live = false, qui
 
 export function CopyBit({ text }: { text: string }) {
   const [done, setDone] = React.useState(false);
+  /* "copied" stays its full time from the last press. */
+  const timerRef = React.useRef<number | null>(null);
+  React.useEffect(() => () => {
+    if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+    timerRef.current = null;
+  }, []);
   return (
     <button
       type="button"
@@ -428,7 +436,8 @@ export function CopyBit({ text }: { text: string }) {
         void navigator.clipboard?.writeText(text);
         play("tap");
         setDone(true);
-        window.setTimeout(() => setDone(false), 1200);
+        if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+        timerRef.current = window.setTimeout(() => { timerRef.current = null; setDone(false); }, 1200);
       }}
     >
       <Copy className="size-3" /> {done ? "copied" : "copy"}

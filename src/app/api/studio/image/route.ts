@@ -106,6 +106,13 @@ export const maxDuration = 180;
  * and the answer is `timeout` with the seconds it took.
  */
 const ANSWER_BUDGET_MS = answerBudget(process.env, maxDuration);
+/*
+ * A `keep` answer waits 55 s at most, wherever this runs: the browser gives one
+ * request 75 s (`REQUEST_MS`, pictures/askImage.ts), and off Vercel the budget
+ * is far past that. What is not `keep` still has the whole budget.
+ */
+const KEEP_ANSWER_MS = 55_000;
+const KEEP_CUT_MS = Math.max(0, ANSWER_BUDGET_MS - KEEP_ANSWER_MS);
 
 /** What `predict` throws when the budget ran out, or the asker went away, first. */
 const PREDICT_TIMEOUT = "PredictTimeout";
@@ -809,7 +816,7 @@ export async function POST(request: Request) {
 
 async function answer(request: Request, parsed: Body | null, token: string | null) {
   // The budget runs from the moment the request arrived, for every pass in it.
-  const until = Date.now() + ANSWER_BUDGET_MS;
+  const until = Date.now() + ANSWER_BUDGET_MS - (parsed?.keep === true ? KEEP_CUT_MS : 0);
   // Looked for first (in POST), so a request that could not be drawn whatever
   // it said gets the one answer worth giving — in the words of the stage that asked.
 

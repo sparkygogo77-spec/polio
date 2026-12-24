@@ -56,7 +56,10 @@ const MAX_STEPS = 24;
 const sized = (blob: Blob): Promise<Step | null> => new Promise((ok) => {
   const url = URL.createObjectURL(blob);
   const img = new Image();
-  img.onload = () => ok(img.naturalWidth && img.naturalHeight ? { blob, url, w: img.naturalWidth, h: img.naturalHeight, what: "", ink: { marks: [], undone: [] } } : null);
+  img.onload = () => {
+    if (!img.naturalWidth || !img.naturalHeight) { URL.revokeObjectURL(url); ok(null); return; }
+    ok({ blob, url, w: img.naturalWidth, h: img.naturalHeight, what: "", ink: { marks: [], undone: [] } });
+  };
   img.onerror = () => { URL.revokeObjectURL(url); ok(null); };
   img.src = url;
 });
@@ -97,10 +100,12 @@ async function intoChip(flat: Blob) {
 export const currentStep = (): Step | undefined => { const s = usePastePic.getState(); return s.steps[s.at]; };
 export const isOpen = () => usePastePic.getState().steps.length > 0;
 
-/** A picture pasted in the workspace opens over it; pasted while one is open, it becomes the next step. */
-export async function openPastePic(blob: Blob, what = "pasted", _origin?: { x: number; y: number }): Promise<boolean> {
+/** A picture pasted in the workspace opens over it; pasted while one is open, it becomes the next step.
+ *  `keep`: asked once the picture is read; false when it is no longer wanted (the editor was closed meanwhile), and nothing opens. */
+export async function openPastePic(blob: Blob, what = "pasted", _origin?: { x: number; y: number }, keep?: () => boolean): Promise<boolean> {
   const step = await sized(blob);
   if (!step) return false;
+  if (keep && !keep()) { URL.revokeObjectURL(step.url); return false; }
   step.what = what;
   usePastePic.setState((s) => {
     /* Steps after the one in view are left behind, as after any undo. */
@@ -235,8 +240,9 @@ export async function restorePastePic(): Promise<void> {
 /** The step with its marks drawn in, as one png (the step's own picture when nothing is drawn). */
 export async function flatten(step: Step): Promise<Blob | null> {
   if (!shown(step.ink.marks).length) return step.blob;
+  let img: ImageBitmap | null = null;
   try {
-    const img = await createImageBitmap(step.blob);
+    img = await createImageBitmap(step.blob);
     if (hasMoves(step.ink.marks)) { const made = compose(img, step.w, step.h, step.ink.marks); return await new Promise<Blob | null>((ok) => made.toBlob((x) => ok(x), usePastePic.getState().chip ? "image/webp" : "image/png", 0.92)); }
     const c = document.createElement("canvas");
     c.width = step.w; c.height = step.h;
@@ -249,7 +255,7 @@ export async function flatten(step: Step): Promise<Blob | null> {
     g.drawImage(ink, 0, 0);
     /* A chip's picture is kept light (WebP); a pasted one stays a png for the clipboard. */
     return await new Promise<Blob | null>((ok) => c.toBlob((x) => ok(x), usePastePic.getState().chip ? "image/webp" : "image/png", 0.92));
-  } catch { return null; }
+  } catch { return null; } finally { img?.close(); }
 }
 
 /** The whole picture in view, marks drawn in, as base64 for Gemini (never shrunk). */
@@ -260,8 +266,10 @@ export async function wholeForGemini(step: Step): Promise<{ mime: string; data: 
     const img = await createImageBitmap(blob).catch(() => null);
     if (!img) return null;
     const c = document.createElement("canvas");
-    c.width = step.w; c.height = step.h;
-    c.getContext("2d")!.drawImage(img, 0, 0);
+    try {
+      c.width = step.w; c.height = step.h;
+      c.getContext("2d")!.drawImage(img, 0, 0);
+    } finally { img.close(); }
     blob = await new Promise<Blob | null>((ok) => c.toBlob((x) => ok(x), "image/png"));
     if (!blob) return null;
   }

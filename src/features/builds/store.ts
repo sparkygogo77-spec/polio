@@ -532,8 +532,8 @@ export const useBuilds = create<Builds>()(
          Only a change of outcome sets state, so a failing write does not
          set, persist, fail and set again without end. */
       storage: createJSONStorage(() => ({
-        getItem: (k) => localStorage.getItem(k),
-        removeItem: (k) => localStorage.removeItem(k),
+        getItem: (k) => { try { return localStorage.getItem(k); } catch { return null; } },
+        removeItem: (k) => { try { localStorage.removeItem(k); } catch { /* storage blocked */ } },
         setItem: (k, v) => {
           /* Never naming the site this tab had open over another tab's switch (`caughtUp`). */
           if (otherTab() === "moved") return;

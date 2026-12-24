@@ -271,6 +271,10 @@ function HeightBox({ h, onSet }: { h: number; onSet: (h: number) => void }) {
 /** The mod's own file, copied. */
 function ModFileKey() {
   const [done, setDone] = React.useState("");
-  const copy = () => { void navigator.clipboard?.writeText(JSON.stringify(modFile(useChart.getState().chart), null, 1)).then(() => setDone("Copied"), () => setDone("Copy was blocked")); window.setTimeout(() => setDone(""), 2000); };
+  /* The wait that puts the label back: a new press starts it over, and it stops when the key goes. */
+  const timer = React.useRef<number | null>(null);
+  const stop = () => { if (timer.current !== null) { window.clearTimeout(timer.current); timer.current = null; } };
+  React.useEffect(() => stop, []);
+  const copy = () => { void navigator.clipboard?.writeText(JSON.stringify(modFile(useChart.getState().chart), null, 1)).then(() => setDone("Copied"), () => setDone("Copy was blocked")); stop(); timer.current = window.setTimeout(() => { timer.current = null; setDone(""); }, 2000); };
   return <button type="button" data-sizechart-modfile="" title="Copy the sizes and who kills whom as the file the mod reads" onClick={copy} {...tap} style={key()}>{done || "Copy for the mod"}</button>;
 }

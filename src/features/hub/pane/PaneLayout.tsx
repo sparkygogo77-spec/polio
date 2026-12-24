@@ -248,10 +248,10 @@ function Opened({ c }: { c: PaneCtx }) {
         <section key={s.id} data-pane-fold={s.id} data-pane-section={s.id} data-sandbox-panel={s.id} data-open={open.includes(s.id) ? "" : undefined} className="flex flex-col gap-1 rounded-md"
           style={{ display: open.includes(s.id) ? "flex" : "none", order: open.indexOf(s.id), padding: "2px 6px 6px", background: "rgba(255,255,255,.03)", border: `1px solid ${EDGE}` }}>
           <div className="flex items-center gap-1.5" style={{ minHeight: 26 }}>
-            <s.icon className="size-3.5" />
-            <b style={{ fontSize: 12.5 }}>{s.title}</b>
+            <s.icon className="size-3.5 shrink-0" />
+            <b className="min-w-0 truncate" title={s.title} style={{ fontSize: 12.5 }}>{s.title}</b>
             <button type="button" data-sandbox-panel-close={s.id} aria-label={`Shut ${s.title}`} title="Shut this panel (its icon at the top left opens it again)" onClick={() => close(s.id)}
-              className="tactile ml-auto grid place-items-center rounded-md" style={{ width: 24, height: 24, color: DIM, background: "transparent", border: `1px solid ${EDGE}` }}><X className="size-3.5" /></button>
+              className="tactile ml-auto grid shrink-0 place-items-center rounded-md" style={{ width: 24, height: 24, color: DIM, background: "transparent", border: `1px solid ${EDGE}` }}><X className="size-3.5" /></button>
           </div>
           {s.render(c)}
         </section>
