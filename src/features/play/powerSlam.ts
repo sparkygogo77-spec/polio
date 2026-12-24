@@ -9,8 +9,19 @@ export const STOP_SIDE = 6, STOP_CORNER = 8;
 const LIGHT_AHEAD = 1.6, BUMP_EARLY = 2, HZ = 20;
 const takes = { stop: STOP, dissolve: DISSOLVE, plough: PLOUGH } as const;
 export type LandingMode = keyof typeof takes;
-export const usePowerSlam = create<{ mode: LandingMode; setMode(mode: LandingMode): void }>((set) => ({
+let hideNote: ReturnType<typeof setTimeout> | undefined;
+type PowerSlam = {
+  mode: LandingMode; setMode(mode: LandingMode): void;
+  /** Why the last slam did not happen, shown for a moment while you play. */
+  note: string; say(note: string): void;
+};
+export const usePowerSlam = create<PowerSlam>((set) => ({
   mode: "dissolve", setMode: mode => set({ mode }),
+  note: "", say(note) {
+    clearTimeout(hideNote);
+    set({ note });
+    if (note) hideNote = setTimeout(() => set({ note: "" }), 2600);
+  },
 }));
 
 type Point = Readonly<Vec3> | THREE.Vector3Like;
@@ -122,6 +133,25 @@ export function computePowerLanding(speed: number, dirXZ: Direction, origin: Poi
   }
   return { mode, take: takes[mode], from, to, dir, length, speed, ticks, cells };
 }
+
+/** FlightSlams.cells: the top block of each column goes, ring by ring outward, following the ground 2 blocks up and
+ * down. The block under your feet stays. A flight slam clears the whole 7x7; other hard landings a round `radius`. */
+export function computeSlamCrater(origin: Point, radius: number, square: boolean, isSolid: Solid): ReturnType<typeof computePowerLanding> {
+  const from = vector(origin), cx = Math.floor(from.x), cz = Math.floor(from.z), y = Math.floor(from.y - .05);
+  const cells: LandingCell[] = [], reach = square ? Math.floor(radius) : Math.ceil(radius);
+  for (let dx = -reach; dx <= reach; dx++) for (let dz = -reach; dz <= reach; dz++) {
+    const d = Math.hypot(dx, dz), ring = Math.round(d);
+    if (!ring || (!square && d > radius)) continue;
+    for (let h = y + 2; h >= y - 2; h--) {
+      const block = isSolid(cx + dx, h, cz + dz);
+      if (!block || isSolid(cx + dx, h + 1, cz + dz)) continue;
+      if (block === true) cells.push({ at: [cx + dx, h, cz + dz], lit: ring - 1, cleared: 4 + 2 * ring + SLAM_GLOW, side: 0 });
+      break;
+    }
+  }
+  return { mode: "stop", take: STOP, from, to: from.clone(), dir: new THREE.Vector3(), length: 0, speed: 0, ticks: 0, cells };
+}
+const SLAM_GLOW = 6;
 
 function randomSource() {
   let seed = 400;

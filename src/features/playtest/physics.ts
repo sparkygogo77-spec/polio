@@ -11,10 +11,13 @@
 
 /* ───────────────────────── The numbers (the sliders change these) ───────────────────────── */
 
-import { SLIDE, canWaterRun, stepTitanfallSlide, useModPhysics } from "../play/modPhysics.ts";
+import { GROUND_REST, SLIDE, canWaterRun, slideTier, stepTitanfallSlide, useModPhysics } from "../play/modPhysics.ts";
 import { aboveLandingThreshold, usePowerSlam } from "../play/powerSlam.ts";
 import { canWallJump, createWallJumpState, detectWall, useWallJump, wallJumpVelocity, type WallJumpState } from "../play/wallJump.ts";
 export { SLIDE };
+/** Shift tapped in the air slams from this high up, blocks: over any jump, so sliding out of one never digs. */
+const SLAM_TAP_HEIGHT = 3;
+export const SLAM_NOTE = "flight slam (H6)";
 import { jumpGate, jumped, newJumpGate, type JumpGate } from "./controls.ts";
 
 export const DEFAULTS = {
@@ -180,7 +183,7 @@ export const MOVES: { id: MoveId; name: string; how: string; sliders: Slider[] }
     { key: "softCarry", label: "soft carry", min: 0, max: 3, step: 0.05 }, { key: "softTime", label: "soft time", min: 0.1, max: 1.5, step: 0.05, unit: "s" },
     { key: "shake", label: "shake", min: 0, max: 5, step: 0.1, unit: "°" },
   ] },
-  { id: "takeoff", name: "Take-off, slam", how: "double-tap Space on the ground (F2 / S2A) · dive at the ground in flight (H6 slam)", sliders: [
+  { id: "takeoff", name: "Take-off, slam", how: "double-tap Space on the ground (F2 / S2A) · dive at the ground in flight, or look down and tap Shift 3 blocks up (H6 slam)", sliders: [
     { key: "takeoffHeight", label: "S2A height", min: 0, max: 8, step: 0.1 }, { key: "takeoffTime", label: "S2A time", min: 0.05, max: 1, step: 0.05, unit: "s" },
     { key: "slamHeight", label: "H6 height", min: 1, max: 20, step: 0.5 }, { key: "slamPitch", label: "dive", min: 10, max: 89, step: 1, unit: "°" },
     { key: "slamSpeed", label: "dive speed", min: 2, max: 80, step: 1 }, { key: "slamLock", label: "lock", min: 0, max: 3, step: 0.05, unit: "s" },
@@ -279,6 +282,8 @@ export type Line =
 export type LandingImpact = { speed: number; dirXZ: [number, number]; pos: Vec3 };
 
 export type Player = {
+  /** 🛬 A slam is on its way down (a dive in flight, or Shift tapped in the air looking down). Water ends it. */
+  slamArmed?: boolean;
   /** Once at touchdown, before interpolation. Speed is the final horizontal stride in blocks/s. */
   onLandingImpact?: (impact: LandingImpact) => void;
   /** Feet: the middle of the bottom of the box. */
@@ -314,7 +319,9 @@ export type Player = {
   /** Highest point since leaving the ground (the drop sizes the crater). */
   peak: number;
   /** A landing under way (E1 crater, DISSOLVE slide, D0 stop, L4 soft, H6 slam): seconds still held, crater radius. */
-  landing: { kind: "crater" | "slide" | "stop" | "soft" | "slam"; left: number; crater: number; at: Vec3; dig?: number } | null;
+  landing: { kind: "crater" | "slide" | "stop" | "soft" | "slam"; left: number; crater: number; at: Vec3; dig?: number;
+    /** Out of a super jump or a slam: it throws what stands near. */
+    power?: boolean } | null;
   /** The L4 soft landing's drop while it runs. */
   soft: { left: number; down: number; carry: Vec3 } | null;
   /** The S2A take-off's spring while it runs: the height it settles at. */
@@ -338,7 +345,9 @@ export type Player = {
   /** 🫨 FEELPACK: gravity this tick as a part of home's (0.16 on the moon); the feel lands by height × this. */
   gScale: number;
   /** 🛝 The mod's Titanfall slide: sliding, or carried through the air after it (ticks left), its way and speed a tick. */
-  slide: { state: "slide" | "carry"; dir: Vec3; speed: number; carry: number } | null;
+  slide: { state: "slide" | "carry"; dir: Vec3; speed: number; carry: number; keep?: number } | null;
+  /** Ticks since the last slide along the ground (the default slide's push needs a rest). */
+  sinceSlide?: number;
   wasShift: boolean; wasSprint: boolean;
   /** How far the last tick moved the feet. */
   moved: Vec3;
@@ -649,7 +658,7 @@ function tick(world: World, p: Player, input: Input) {
   const wet = depth > 0.001;
   const under = top !== null && p.pos[1] + eyeHeightOf(p) - WATER.eyeDip < top;
   p.inWater = wet; p.eyesUnder = under;
-  if (wet) { p.peak = p.pos[1]; p.superAir = false; p.slide = null; if (p.landing) { p.landing = null; p.note = ""; } }
+  if (wet) { p.peak = p.pos[1]; p.superAir = false; p.slide = null; if (p.landing || p.slamArmed) { p.landing = null; p.note = ""; } p.slamArmed = false; }
   else p.swimming = false;
   /* 🏃 ONESTEP: the landing's note goes with it (it stayed on screen, "landing slide 3.8 blocks", standing still). */
   if (p.landing) { p.landing.left -= dt; if (p.landing.left <= 0) { if (/^(landing slide|super landing|flight slam|soft landing)/.test(p.note)) p.note = ""; p.landing = null; } }
@@ -710,7 +719,16 @@ function tick(world: World, p: Player, input: Input) {
   let dm: Vec3 = [...p.dm] as Vec3;
   /* The tick's drag: speed kept along the ground and up-and-down (null: the move keeps its speed, a control rule). */
   let keepH: number | null = null, keepY: number = VANILLA.fallKeep, gravityOn = true, sink = 0;
-  if (p.flying) {
+  /* Shift is an edge, so a crouch held through a charged jump does not slam. */
+  if (input.crouch && !p.wasShift && !wasGround && !wet && !p.onMoon && !p.flying && !p.landing && !onLine && !p.slide &&
+      look[1] <= -Math.sin((T.slamPitch * Math.PI) / 180) && !raycast(world, p.pos, [0, -1, 0], SLAM_TAP_HEIGHT) &&
+      !(p.pos[1] - (world.surface?.(p.pos[0], p.pos[2]) ?? -Infinity) < SLAM_TAP_HEIGHT)) {
+    p.slamArmed = true; p.soft = null; p.note = SLAM_NOTE;
+  }
+  if (p.slamArmed) {
+    dm[1] = Math.min(dm[1], -T.slamSpeed * dt);
+    p.sprinting = false; p.sprintTime = 0;
+  } else if (p.flying) {
     /* Flight: the ring holds a speed (a control rule, not free fall). W flies where you look, Space up, Shift down. */
     let want: Vec3 = [0, 0, 0];
     if (input.forward) want = add(want, look);
@@ -729,8 +747,8 @@ function tick(world: World, p: Player, input: Input) {
     }
     /* H6 flight slam: a steep, fast dive this near the ground ends the flight in a slam. */
     const sp = length(v);
-    if (!p.onMoon && sp >= T.slamSpeed && v[1] < 0 && -v[1] / sp >= Math.sin((T.slamPitch * Math.PI) / 180) && raycast(world, p.pos, [0, -1, 0], T.slamHeight)) {
-      p.flightEnded = true; p.flying = false; p.peak = Math.max(p.peak, p.pos[1] + 28); p.note = "flight slam (H6)";
+    if (!wet && !p.onMoon && sp >= T.slamSpeed && v[1] < 0 && -v[1] / sp >= Math.sin((T.slamPitch * Math.PI) / 180) && raycast(world, p.pos, [0, -1, 0], T.slamHeight)) {
+      p.slamArmed = true; p.flightEnded = true; p.flying = false; p.peak = Math.max(p.peak, p.pos[1] + 28); p.note = SLAM_NOTE;
     }
     dm = scale(v, dt);
     gravityOn = false; keepY = 1;
@@ -879,6 +897,11 @@ function tick(world: World, p: Player, input: Input) {
         p.pos[1] = surface; p.vel[1] = 0; hitY = -1;
       }
     }
+    /* A slam meets smooth ground itself, before the walker lifts the feet onto it (no landing would be seen). */
+    if (p.slamArmed && dm[1] < 0) {
+      const floor = world.surface?.(p.pos[0], p.pos[2]);
+      if (floor != null && p.pos[1] <= floor && floor <= from[1] + .001) { p.pos[1] = floor; p.vel[1] = 0; hitY = -1; }
+    }
     // Slides follow stairs and smooth terrain, bypassing the normal crouch edge guard.
     if (sliding && dm[1] <= 0 && !hitSide) {
       const floor = world.surface?.(p.pos[0], p.pos[2]);
@@ -892,6 +915,9 @@ function tick(world: World, p: Player, input: Input) {
     /* Sprint ends on a wall (the page lets its latch go when it sees this). */
     if (r.hitSide && p.sprinting) { p.sprinting = false; p.note = "sprint stopped (wall)"; }
   }
+  /* Through the water's top within one tick: that is a splash, not a slam on the bed. */
+  const splash = !!p.slamArmed && (world.water?.(p.pos[0], p.pos[2]) ?? -Infinity) > p.pos[1] + .001;
+  if (splash) { p.slamArmed = false; p.superAir = false; p.peak = p.pos[1]; p.note = ""; }
   const moved = sub(p.pos, from);
   /* What the move left of the speed, then gravity and the drag (LivingEntity.travel's end). */
   dm = scale(p.vel, dt);
@@ -936,15 +962,17 @@ function tick(world: World, p: Player, input: Input) {
 
   // SlideSlamClient.afterMove compares the last stride with the crouched one.
   const shift = !!input.crouch, prev = p.slide;
-  const free = slideEnabled && !p.flying && !p.landing && !p.onMoon && !wet;
+  const free = slideEnabled && !p.slamArmed && !p.flying && !p.landing && !p.onMoon && !wet;
   const stride = Math.hypot(moved[0], moved[2]), last = Math.hypot(p.moved[0], p.moved[2]);
   const way = !prev && last > stride ? p.moved : moved;
+  const tier = slideTier(settings);
   const next = free && (prev || (!p.wasShift && (p.wasSprint || input.sprint || Math.max(last, stride) >= SLIDE.start)))
     ? stepTitanfallSlide(prev, {
       grounded: p.onGround, crouch: shift, sprint: p.wasSprint || (!!input.sprint && stride > 0 && !!input.forward),
       jump: !p.onGround && dm[1] > .2, blocked: hitSide, onLine,
-      speed: prev ? stride : Math.max(last, stride),
-    }, moved[1], dt) : null;
+      speed: prev ? stride : Math.max(last, stride), rested: (p.sinceSlide ?? GROUND_REST) >= GROUND_REST,
+    }, moved[1], dt, tier) : null;
+  p.sinceSlide = next?.state === "slide" ? 0 : (p.sinceSlide ?? GROUND_REST) + 1;
   if (!next) p.slide = null;
   else {
     let dir: Vec3 = prev?.dir ?? unit([way[0], 0, way[2]]);
@@ -957,7 +985,8 @@ function tick(world: World, p: Player, input: Input) {
       dir = unit([dir[0] * cs - dir[2] * sn, 0, dir[0] * sn + dir[2] * cs]);
     }
     p.slide = { ...next, dir };
-    dm = [dir[0] * next.speed, dm[1], dir[2] * next.speed];
+    // Without Frost Walker the game's own air has you after the jump out.
+    if (tier.frost || next.state === "slide" || prev?.state !== "carry") dm = [dir[0] * next.speed, dm[1], dir[2] * next.speed];
   }
   p.wasShift = shift;
   p.wasSprint = p.sprinting;
@@ -966,11 +995,12 @@ function tick(world: World, p: Player, input: Input) {
   p.moved = moved;
   p.was = { fire, zip, flip: !!input.flip, jump: !!input.jump };
   if (!p.onGround) p.peak = Math.max(p.peak, p.pos[1]);
-  else if (!wasGround && !wet) {
+  else if (!wasGround && !wet && !splash) {
     const previous = p.landing;
     const superJump = p.superAir && !p.soft && !p.flying;
     land(p, vBefore);
     const dive = p.landing !== previous && p.landing?.kind === "slam";
+    if (p.landing && p.landing !== previous && (superJump || dive)) p.landing.power = true;
     if (p.landing && (p.landing.kind === "crater" || p.landing.kind === "slam" || p.landing.kind === "stop")) p.dm = [0, 0, 0];
     if (!p.onMoon && (superJump || dive) && p.onLandingImpact && aboveLandingThreshold(stride / dt, usePowerSlam.getState().mode)) {
       const dirXZ: [number, number] = stride ? [moved[0] / stride, moved[2] / stride] : [0, 0];
@@ -1007,8 +1037,9 @@ function land(p: Player, v: Vec3) {
   const T = TUNE, fall = -v[1], along = Math.hypot(v[0], v[2]);
   const drop = p.peak - p.pos[1];
   const crater = T.craterRadius * Math.max(0.7, Math.min(1.5, drop / 28));
-  if (p.soft || p.note === "flight slam (H6)" && p.flightEnded) {
-    const slam = !p.soft;
+  if (p.soft || p.slamArmed) {
+    const slam = !!p.slamArmed;
+    p.slamArmed = false;
     p.soft = null;
     p.landing = { kind: slam ? "slam" : "soft", left: slam ? T.slamLock : 0.35, crater: slam ? 3.5 : 0, at: [...p.pos] as Vec3 };
     if (slam) p.vel = [0, 0, 0];

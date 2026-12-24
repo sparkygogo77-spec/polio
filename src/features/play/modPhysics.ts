@@ -3,6 +3,9 @@ import { create } from "zustand";
 import type { ModelStage } from "../models/viewer";
 import type { Player } from "../world/player";
 import type { Standins } from "../creatures/standins";
+import { SLAM_NOTE, TUNE, type LandingImpact, type Vec3 } from "../playtest/physics.ts";
+import { plasmaSplash, playSound } from "./specialWeaponsAudio.ts";
+import { computePowerLanding, computeSlamCrater, computeSlamShockwave, createLandingEffect, usePowerSlam } from "./powerSlam.ts";
 
 const V = THREE.Vector3;
 type Vec = THREE.Vector3;
@@ -15,33 +18,75 @@ export const SLIDE = {
   most: .9, start: .25, airKeep: .99, carry: 60, steer: .044, stepDown: 1.1, lip: .13,
   gainCap: 10 / HZ * .95, // LabSettings.SpeedSlam.S10
 } as const;
-type Slide = { state: "slide" | "carry"; speed: number; carry: number };
+/** SlidePhysics.Tier. FROST is the long glide of Frost Walker boots; GROUND is everyone else's short slide. */
+export type SlideTier = {
+  frost: boolean; entry: number; most: number; friction: number;
+  /** Ground only: kept each tick above `most`, and speed given back per block dropped. */
+  brake: number; downhill: number; gainCap: number;
+};
+export const FROST: SlideTier = { frost: true, entry: SLIDE.entry, most: SLIDE.most, friction: SLIDE.friction, brake: SLIDE.friction, downhill: SLIDE.slope, gainCap: SLIDE.gainCap };
+export const GROUND: SlideTier = { frost: false, entry: 1.15, most: .45, friction: .95, brake: .88, downhill: .04, gainCap: 0 };
+/** Ticks after a ground slide before the next one gets its push (SlidePhysics.GROUND_REST). */
+export const GROUND_REST = 20;
+/** The speed each slide starts at out of a sprint, blocks/s: what the panel's two sliders set. */
+export const slideSpeedDefaults = { slideSpeed: SLIDE.sprint * GROUND.entry * HZ, frostSlideSpeed: SLIDE.sprint * FROST.entry * HZ };
+export const slideSpeedRanges: Record<keyof typeof slideSpeedDefaults, [number, number]> = { slideSpeed: [5.8, 12], frostSlideSpeed: [6, 16] };
+/** The slide your boots give, with its push and its top speeds scaled together by the slider. */
+export function slideTier(s: { frostWalker: boolean; slideSpeed: number; frostSlideSpeed: number }): SlideTier {
+  const base = s.frostWalker ? FROST : GROUND;
+  const k = s.frostWalker ? s.frostSlideSpeed / slideSpeedDefaults.frostSlideSpeed : s.slideSpeed / slideSpeedDefaults.slideSpeed;
+  return k === 1 ? base : { ...base, entry: base.entry * k, most: base.most * k, gainCap: base.gainCap * k };
+}
+/** `keep`: a ground slide's friction, for the length of the camera curve. */
+type Slide = { state: "slide" | "carry"; speed: number; carry: number; keep?: number };
 type SlideInput = {
   sprint: boolean; crouch: boolean; grounded: boolean; speed: number;
   jump?: boolean; blocked?: boolean; onLine?: boolean;
+  /** Ground slide: false straight out of another slide, so tapping crouch is no engine. */
+  rested?: boolean;
 };
 
-export function stepTitanfallSlide(state: Slide | null, input: SlideInput, slopeDeltaY: number, dt: number): Slide | null {
-  const ticks = dt * HZ;
-  if (input.blocked || input.onLine) return null;
+function stepGroundSlide(state: Slide | null, input: SlideInput, dy: number, ticks: number, tier: SlideTier): Slide | null {
+  const slide = (speed: number): Slide => ({ state: "slide", speed, carry: 0, keep: tier.friction });
   if (!state) {
     if (!input.grounded || !input.crouch || (!input.sprint && input.speed < SLIDE.start)) return null;
-    const speed = Math.min(SLIDE.most, Math.max(input.speed, SLIDE.sprint) * SLIDE.entry);
+    const speed = Math.max(input.speed, input.sprint ? SLIDE.sprint : 0);
+    return slide(input.rested === false ? speed : Math.max(speed, Math.min(tier.most, speed * tier.entry)));
+  }
+  if (state.state === "carry") {
+    if (input.grounded) return input.crouch && input.speed >= SLIDE.start ? slide(input.speed) : null;
+    const carry = state.carry - ticks;
+    return carry > 0 ? { state: "carry", speed: input.speed, carry } : null;
+  }
+  if (input.jump || !input.grounded) return { state: "carry", speed: state.speed, carry: SLIDE.carry };
+  if (!input.crouch) return null;
+  const flat = state.speed * (state.speed > tier.most ? tier.brake : tier.friction) ** ticks;
+  const speed = Math.min(state.speed, flat - dy * (dy < 0 ? tier.downhill : SLIDE.slope));
+  return speed < SLIDE.end ? null : slide(speed);
+}
+
+export function stepTitanfallSlide(state: Slide | null, input: SlideInput, slopeDeltaY: number, dt: number, tier = FROST): Slide | null {
+  const ticks = dt * HZ;
+  if (input.blocked || input.onLine) return null;
+  if (!tier.frost) return stepGroundSlide(state, input, slopeDeltaY, ticks, tier);
+  if (!state) {
+    if (!input.grounded || !input.crouch || (!input.sprint && input.speed < SLIDE.start)) return null;
+    const speed = Math.min(tier.most, Math.max(input.speed, SLIDE.sprint) * tier.entry);
     return { state: "slide", speed, carry: 0 };
   }
   if (state.state === "carry") {
     if (input.grounded) return input.crouch && input.speed >= SLIDE.start
-      ? { state: "slide", speed: Math.min(SLIDE.most, input.speed), carry: 0 } : null;
+      ? { state: "slide", speed: Math.min(tier.most, input.speed), carry: 0 } : null;
     const carry = state.carry - ticks;
-    return carry > 0 ? { state: "carry", speed: Math.min(SLIDE.most, input.speed * SLIDE.airKeep ** ticks), carry } : null;
+    return carry > 0 ? { state: "carry", speed: Math.min(tier.most, input.speed * SLIDE.airKeep ** ticks), carry } : null;
   }
   if (input.jump || !input.grounded) {
-    const speed = Math.min(SLIDE.most, state.speed + (input.jump ? SLIDE.hop : 0));
+    const speed = Math.min(tier.most, state.speed + (input.jump ? SLIDE.hop : 0));
     return { state: "carry", speed, carry: SLIDE.carry };
   }
   if (!input.crouch) return null;
-  const flat = state.speed * SLIDE.friction ** ticks;
-  const speed = Math.min(Math.max(flat, SLIDE.gainCap), flat - slopeDeltaY * SLIDE.slope);
+  const flat = state.speed * tier.friction ** ticks;
+  const speed = Math.min(Math.max(flat, tier.gainCap), flat - slopeDeltaY * SLIDE.slope);
   return speed < SLIDE.end ? null : { state: "slide", speed, carry: 0 };
 }
 
@@ -112,7 +157,7 @@ export class SlideMotion {
       this.elapsed = 0;
       this.from = this.offset;
       this.active = active;
-      if (active) this.duration = Math.max(.5, Math.log(SLIDE.end / slide.speed) / Math.log(SLIDE.friction) / HZ);
+      if (active) this.duration = Math.max(.5, Math.log(SLIDE.end / slide.speed) / Math.log(slide.keep ?? SLIDE.friction) / HZ);
       else this.end = cfg.slideFovEnd * smooth(this.phase);
     }
     this.elapsed += dt;
@@ -148,7 +193,7 @@ export class SlideMotion {
 export type SlideFrame = ReturnType<SlideMotion["step"]>;
 
 const defaults = {
-  ...slideDefaults,
+  ...slideDefaults, ...slideSpeedDefaults, frostWalker: false,
   slideEnabled: true, timeSlowEnabled: true, timeSlowRadius: 10, timeSlowScale: .25,
   verletRopeEnabled: true, waterRunEnabled: true,
 };
@@ -160,7 +205,11 @@ function settings(raw: Partial<Settings>): Settings {
     const value = raw[key];
     if (typeof value === "number" && Number.isFinite(value)) copy[key] = clamp(value, ...slideRanges[key]);
   }
-  for (const key of ["slideEnabled", "timeSlowEnabled", "verletRopeEnabled", "waterRunEnabled"] as const)
+  for (const key of Object.keys(slideSpeedRanges) as (keyof typeof slideSpeedDefaults)[]) {
+    const value = raw[key];
+    if (typeof value === "number" && Number.isFinite(value)) copy[key] = clamp(value, ...slideSpeedRanges[key]);
+  }
+  for (const key of ["frostWalker", "slideEnabled", "timeSlowEnabled", "verletRopeEnabled", "waterRunEnabled"] as const)
     if (typeof raw[key] === "boolean") copy[key] = raw[key];
   if (Number.isFinite(raw.timeSlowRadius)) copy.timeSlowRadius = clamp(raw.timeSlowRadius!, 4, 24);
   if (Number.isFinite(raw.timeSlowScale)) copy.timeSlowScale = clamp(raw.timeSlowScale!, .1, .6);
@@ -173,12 +222,14 @@ function loadSettings() {
 type Store = Settings & {
   update(patch: Partial<Settings>): void;
   resetSlide(): void;
+  resetSlideSpeeds(): void;
   activeBlackHoles: number;
   dropBlackHole(): void;
 };
 export const useModPhysics = create<Store>((set, get) => ({
   ...loadSettings(),
   resetSlide() { get().update(slideDefaults); },
+  resetSlideSpeeds() { get().update(slideSpeedDefaults); },
   update(patch) {
     const next = settings({ ...get(), ...patch });
     set(next);
@@ -415,9 +466,113 @@ class WebPath {
   }
 }
 
+/** 🛬 C129: the slam in the sandbox. Free flight here is the player's own (no ring flight), so the dive is found from its
+ * speed; the landing itself is the shared body's. This digs, throws, draws the ring and says why a slam was refused. */
+function bindSlam(st: ModelStage, player: Player, toss: (root: THREE.Object3D, velocity: Vec, y: number) => void) {
+  type Fx = { age: number; update(age: number): void; done: number; dispose(): void };
+  const live: Fx[] = [];
+  let seen = player.body.landing, impact: LandingImpact | null = null;
+  let warned = false, wasSuper = false, fall = 0, tried = false;
+  const steep = Math.sin(THREE.MathUtils.degToRad(TUNE.slamPitch));
+  const say = (note: string) => usePowerSlam.getState().say(note);
+  const onImpact = (e: LandingImpact) => { impact = e; };
+
+  function dive() {
+    const v = player.body.vel, speed = Math.hypot(...v);
+    if (v[1] > -4 || -v[1] < speed * steep) { warned = false; return; }
+    const feet: Vec3 = [...player.body.pos];
+    // With the holes already dug and the blocks placed.
+    const world = st.playKit()?.edits.world(st.oneWorld(), () => feet[1]) ?? st.oneWorld();
+    const water = world.waterAt(feet[0], feet[2]);
+    // The first floor under your feet: a block, or the smooth ground inside one.
+    const smooth = world.heightAt(feet[0], feet[2]);
+    let floor = smooth <= feet[1] ? smooth : -Infinity;
+    if (world.solid) for (let y = Math.floor(feet[1]) - 1; y >= feet[1] - TUNE.slamHeight - 1 && y + 1 > floor; y--)
+      if (world.solid(feet[0], y + .5, feet[2])) { if (!(smooth > y && smooth < y + 1)) floor = y + 1; break; }
+    if (water !== null && water > floor && water <= feet[1] && feet[1] - water <= TUNE.slamHeight) {
+      if (speed >= TUNE.slamSpeed && !warned) { warned = true; say("No slam: that is water"); }
+      return;
+    }
+    if (feet[1] - floor > TUNE.slamHeight) return;
+    if (speed < TUNE.slamSpeed) {
+      // Coming down gently to land is no slam. Looking at the ground is. Said once a dive; speeding up still slams.
+      if (!warned && player.dir()[1] <= -steep) { warned = true; say("Too slow to slam: hold Ctrl as you dive"); }
+      return;
+    }
+    player.setMode("walk");
+    const b = player.body;
+    b.vel = [...v];
+    b.dm = [v[0] / HZ, v[1] / HZ, v[2] / HZ];
+    b.peak += 28;
+    b.flightEnded = true;
+    b.slamArmed = true;
+    b.note = SLAM_NOTE;
+  }
+
+  function hit(l: NonNullable<Player["body"]["landing"]>) {
+    const kit = st.playKit(), at = new V(...l.at), arrival = impact;
+    impact = null;
+    const slam = l.kind === "slam", radius = l.kind === "slide" ? l.dig ?? 0 : slam ? 3 : l.crater;
+    if (kit && (radius > 0 || l.kind === "stop")) {
+      const world = st.oneWorld(), edits = kit.edits;
+      const solid = (x: number, y: number, z: number) => edits.solid(world, x, y, z);
+      edits.index(st.gen?.group ?? null, at);
+      const plan = !slam && l.power && (arrival || l.kind === "stop")
+        ? computePowerLanding(arrival?.speed ?? 0, arrival?.dirXZ ?? [0, 0], l.at, usePowerSlam.getState().mode, solid)
+        : computeSlamCrater(l.at, radius, slam, solid);
+      const fx = createLandingEffect(plan);
+      st.scene.add(fx.group);
+      live.push({ age: 0, done: 4, dispose: fx.dispose, update(age) {
+        // One block at a time through the crater tool, so Reset Terrain puts them back.
+        for (const { at: cell } of fx.update(age))
+          edits.dropCrater(world, [...cell], { radius: 1, depth: 1, rim: false, layers: false, debris: 0 });
+      } });
+    }
+    if (!l.power) return;
+    say("");
+    playSound(plasmaSplash());
+    const targets = actors(st).filter(a => a.root !== st.root || !st.mainIsScenery()).map(a => ({ root: a.root, position: a.base }));
+    const wave = computeSlamShockwave(at, arrival?.speed ?? 28, targets);
+    for (const { target, impulse } of wave.hits) toss(target.root, impulse, target.position.y);
+    st.scene.add(wave.mesh);
+    live.push({ age: 0, done: 1, update: wave.update, dispose: wave.dispose });
+  }
+
+  return {
+    get busy() { return live.length > 0; },
+    frame(dt: number) {
+      if (player.mode === "fly") { seen = null; wasSuper = tried = false; fall = 0; dive(); }
+      else {
+        const b = player.body;
+        b.onLandingImpact = onImpact;
+        const landed = b.landing && b.landing !== seen ? b.landing : null;
+        seen = b.landing;
+        if (landed) hit(landed);
+        else if (b.onGround && !b.landing && !b.inWater) {
+          if (wasSuper) say("Too low to slam: hold Shift longer, then Space");
+          else if (tried && fall > 10) say("Too low to slam: be 3 blocks up, or fly and dive");
+        }
+        if (b.onGround || b.inWater) { wasSuper = tried = false; fall = 0; }
+        else {
+          wasSuper = !!b.superAir;
+          fall = Math.max(fall, -b.vel[1]);
+          tried = b.crouching && player.dir()[1] <= -steep;
+        }
+      }
+      for (const fx of [...live]) {
+        fx.age += dt;
+        fx.update(fx.age);
+        if (fx.age >= fx.done) { fx.dispose(); live.splice(live.indexOf(fx), 1); }
+      }
+    },
+    dispose() { for (const fx of live) fx.dispose(); live.length = 0; player.body.onLandingImpact = undefined; say(""); },
+  };
+}
+
 export function bindModPhysics(st: ModelStage, player: Player) {
   const holes = new BlackHoleField(), web = new WebPath();
   const motion = new Map<THREE.Object3D, { v: Vec; y: number; cooldown: number }>();
+  const slam = bindSlam(st, player, (root, v, y) => { motion.set(root, { v, y: motion.get(root)?.y ?? y, cooldown: 8 / HZ }); });
   const previous = new WeakMap<object, { p: Vec; v?: Vec }>();
   const restore = new Map<object, () => void>();
   let sequence = useModPhysics.getState().activeBlackHoles;
@@ -455,6 +610,7 @@ export function bindModPhysics(st: ModelStage, player: Player) {
   }
   function frame(dt: number) {
     resetRates();
+    slam.frame(dt);
     const cfg = useModPhysics.getState(), body = player.body;
     const speed = Math.hypot(body.moved[0], body.moved[2]) * HZ;
     const runner = cfg.timeSlowEnabled && player.superSpeed && player.mode === "walk" && body.sprinting && body.sprintTime > 0;
@@ -470,7 +626,7 @@ export function bindModPhysics(st: ModelStage, player: Player) {
       if (!holes.group.parent) st.scene.add(holes.group);
       holes.spawn(at).rotation.y = player.yaw;
     }
-    if (!slide && !slow && !motion.size && !holes.active && !yank && !body.line && !body.zip && !player.webHeld) {
+    if (!slide && !slow && !motion.size && !slam.busy && !holes.active && !yank && !body.line && !body.zip && !player.webHeld) {
       if (active) { web.clear(); st.isDirty = true; active = false; }
       return;
     }
@@ -591,7 +747,7 @@ export function bindModPhysics(st: ModelStage, player: Player) {
     resetRates();
     if (player.onPhysicsFrame === frame) player.onPhysicsFrame = undefined;
     player.webHeld = false;
-    web.dispose(); holes.dispose();
+    web.dispose(); holes.dispose(); slam.dispose();
     st.isDirty = true;
   } };
 }

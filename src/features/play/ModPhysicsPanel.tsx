@@ -6,7 +6,7 @@ import { Button, Kbd, Segmented, Slider, Switch } from "@/core/ui";
 import { ctxProps } from "@/core/context-menu/ctx";
 import type { ModelStage } from "../models/viewer";
 import type { Player } from "../world/player";
-import { bindModPhysics, slideFov, slideRanges, useModPhysics, type SlideSettings } from "./modPhysics";
+import { bindModPhysics, slideFov, slideRanges, slideSpeedRanges, useModPhysics, type SlideSettings } from "./modPhysics";
 import { WALL_JUMP_RANGES, useWallJump, type CameraFlipMode, type GunFlipStyle } from "./wallJump";
 import { bindPortalReflect, usePortalReflect } from "./portalReflect";
 import { bindTreePhysics } from "./treePhysics";
@@ -133,6 +133,39 @@ function WallJumpControls({ player }: { player?: Player }) {
       {num("wallSlideCap", "Wall slide grip", " b/s", 1, 0.2)}
     </div>}
   </section>;
+}
+
+function SlideSpeedControls() {
+  const s = useModPhysics();
+  const speed = (key: keyof typeof slideSpeedRanges, label: string, on: boolean) => {
+    const [min, max] = slideSpeedRanges[key], value = Math.round(s[key] * 10) / 10;
+    return <div>
+      <div className="flex justify-between gap-1 text-fg-muted">{label}{on && " · on now"}
+        <b className="shrink-0 text-fg">{value.toFixed(1)} blocks/s</b>
+      </div>
+      <Slider aria-label={label} min={min} max={max} step={.1} value={[value]} onValueChange={([v]) => s.update({ [key]: v! })} />
+    </div>;
+  };
+  return <section className="space-y-1.5 border-t border-border pt-2" data-slide-speeds="">
+    <div className="flex flex-wrap items-center justify-between gap-1">
+      <h3 className="font-medium">Slide speed</h3>
+      <Button size="xs" variant="subtle" onClick={s.resetSlideSpeeds} title="Put both slide speeds back to the mod's">Reset speeds</Button>
+    </div>
+    <label className="flex items-center justify-between gap-2 font-medium">Frost Walker boots
+      <Switch size="sm" aria-label="Frost Walker boots" checked={s.frostWalker} onCheckedChange={frostWalker => s.update({ frostWalker })} />
+    </label>
+    <p className="text-small text-fg-muted">{s.frostWalker ? "The long glide: keeps your speed, gains downhill and on each hop." : "A quick slide that runs out in about a second."}</p>
+    {speed("slideSpeed", "Normal slide", !s.frostWalker)}
+    {speed("frostSlideSpeed", "Frost Walker slide", s.frostWalker)}
+  </section>;
+}
+
+/** Why a slam did not happen, for a moment, just above the hotbar. */
+function SlamNote() {
+  const note = usePowerSlam(s => s.note);
+  return <div role="status" data-slam-note="" className="absolute inset-x-0 bottom-20 flex justify-center">
+    {note && <span className="rounded-md border border-border-strong bg-panel/95 px-2 py-1 text-fg shadow-lg">{note}</span>}
+  </div>;
 }
 
 function SlideControls() {
@@ -292,6 +325,11 @@ export function ModPhysicsPanel({ stage, hidden, speed, superSpeed, openPanels, 
         if (right - edge < 180 && gun.offsetLeft > left + rail.offsetWidth + 180)
           right = gun.offsetLeft - 6;
       }
+      /* 🛷 C129: beside the rating keys and Models here, never under them (the Frost Walker switch was hidden there). They stand outside the model box. */
+      for (const card of document.querySelectorAll("[data-rate-corner] > *")) {
+        const r = card.getBoundingClientRect(), edge = (r.left - rect.left) * scale - 6;
+        if (r.width && r.height && edge < right && edge - left - rail.offsetWidth - 6 >= 200) right = edge;
+      }
       rail.style.left = left + "px";
       rail.style.top = top + "px";
       const rounds = root.querySelector<HTMLElement>("[data-sandrounds-bar]");
@@ -309,7 +347,7 @@ export function ModPhysicsPanel({ stage, hidden, speed, superSpeed, openPanels, 
     resize.observe(host);
     resize.observe(rail);
     for (const panel of stack.children) resize.observe(panel);
-    for (const neighbour of [bar, gun, root.querySelector("[data-minimap]"), root.querySelector("[data-sandbox-panels]"), root.querySelector("[data-change-boxes]"), root.querySelector("[data-sandrounds-bar]")]) {
+    for (const neighbour of [bar, gun, root.querySelector("[data-minimap]"), root.querySelector("[data-sandbox-panels]"), root.querySelector("[data-change-boxes]"), root.querySelector("[data-sandrounds-bar]"), document.querySelector("[data-rate-corner]")]) {
       if (!neighbour) continue;
       resize.observe(neighbour);
       moved.observe(neighbour, { attributes: true, attributeFilter: ["style"], childList: true });
@@ -339,6 +377,7 @@ export function ModPhysicsPanel({ stage, hidden, speed, superSpeed, openPanels, 
           {toggle("slideEnabled", "Titanfall Slide & Slide-Hop")}
           <div className="flex justify-between text-small text-fg-muted">Crouch while sprinting<b className="text-accent">{speed.toFixed(1)} blocks/s</b></div>
         </section>
+        <SlideSpeedControls />
         <SlideControls />
       </>
     ),
@@ -387,6 +426,7 @@ export function ModPhysicsPanel({ stage, hidden, speed, superSpeed, openPanels, 
       <Button className="w-full" size="sm" disabled={!player} onClick={s.dropBlackHole}><Orbit />Drop Black Hole</Button>
       <section className="space-y-1 border-t border-border pt-2">
         <h3 className="font-medium">Power Landing Mode</h3>
+        <p className="text-small text-fg-muted">Slam: fly, then dive with <Kbd>Ctrl</Kbd> + <Kbd>Shift</Kbd>. In a fall, look down and tap <Kbd>Shift</Kbd>. Or hold <Kbd>Shift</Kbd>, then <Kbd>Space</Kbd> for a super jump.</p>
         <Segmented size="xs" aria-label="Power Landing Mode" value={mode} onChange={selectLanding}
           options={landingModes.map(value => ({ value, label: value[0]!.toUpperCase() + value.slice(1) }))} />
       </section>
@@ -407,6 +447,7 @@ export function ModPhysicsPanel({ stage, hidden, speed, superSpeed, openPanels, 
         </Button>;
       })}
     </div>
+    <SlamNote />
     <div data-physics-stack="" className="absolute right-0 top-2 flex max-h-[calc(100%-0.5rem)] max-w-72 flex-col gap-2">
       {openPanels.map(id => <section key={id} data-physics-panel={id} aria-label={panels[id].title}
         className="pointer-events-auto relative flex min-h-8 flex-col overflow-hidden rounded-xl border border-border-strong bg-panel/95 shadow-lg backdrop-blur-md focus-within:z-10">
