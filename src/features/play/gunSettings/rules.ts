@@ -29,6 +29,7 @@ export const fitOf = (now: FitNow): HandFit | undefined =>
 /** J, 23 Dec: "the closer sights should look smaller and line up with the further one … instaed of bulky toward the rear". */
 export const AIM_LOOKS: readonly { id: string; label: string; persp: number; size: number }[] = [
   { id: "made", label: "As made", persp: 0, size: 1 },
+  { id: "crisp", label: "CoD Crisp", persp: 0.74, size: 0.9 },
   { id: "slim", label: "Slimmer rear", persp: 0.5, size: 0.9 },
   { id: "small", label: "Small gun", persp: 1, size: 0.75 },
 ];

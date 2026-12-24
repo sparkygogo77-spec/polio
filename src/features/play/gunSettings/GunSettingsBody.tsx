@@ -13,7 +13,7 @@ import { dropValues, partOff, partValues, resetPart, setOff, setValue, useTune }
 import { HOLD_AXES, usePose } from "@/features/models/held/PoseControls";
 import type { HipPose, PoseMode } from "@/features/models/held/place";
 import { boundStage } from "@/features/tune/stageSettings";
-import { defaultAdsSize, SIGHT_STORAGE_KEY } from "../adsViewmodelRules";
+import { defaultAdsPersp, defaultAdsSize, SIGHT_STORAGE_KEY } from "../adsViewmodelRules";
 import { cyclicRate, defaultsFor, deriveBallistics, useBallistics, type Ballistics, type FireMode } from "../ballistics";
 import { adsGunOf, recoilWeaponOf } from "../gun";
 import { viewsFor } from "../handRules";
@@ -65,6 +65,7 @@ export function GunSettingsBody({ url, name, kit, group, setGroup, query, setQue
   const b = saved ?? defaultsFor(full);
   const patch = (p: Partial<Ballistics>) => { useBallistics.getState().update(id, full, p); changed(); };
   const v: Values = partValues(url, "gun"), list = settingsFor("Gun"), made: Values = rifleDefaults(`${name} ${url}`) ?? {};
+  const persp = v.adsPersp ?? defaultAdsPersp(full, !!gun?.hasOptic);
   const put = (key: string, n: number) => { setValue(url, "gun", key, n); changed(); };
   const drop = (ids: readonly string[]) => { dropValues(url, "gun", [...ids]); changed(); };
   const parts = kit ? partsOf(kit) : [], sniper = !!gun?.ads.holdsSniper();
@@ -112,14 +113,14 @@ export function GunSettingsBody({ url, name, kit, group, setGroup, query, setQue
   add("aim", "adsScope", "this gun all guns", <Segmented size="xs" aria-label="Change aiming for" value={scope} onChange={(s) => setScope(s as typeof scope)}
     options={[{ value: "this", label: "This gun" }, { value: "all", label: "All guns" }]} />);
   if (scope === "this") add("aim", "aimLook", "aiming look smaller slimmer rear sights bulky", <div className="flex flex-wrap gap-1" role="group" aria-label="Aiming look">
-    {AIM_LOOKS.map((l) => { const size = lookSize(`${name} ${url}`, l.size), on = (v.adsPersp ?? 0) === l.persp && Math.abs((v.adsSize ?? lookSize(`${name} ${url}`, 1)) - size) < 1e-6;
+    {AIM_LOOKS.map((l) => { const size = lookSize(`${name} ${url}`, l.size), on = Math.abs(persp - l.persp) < 1e-6 && Math.abs((v.adsSize ?? lookSize(`${name} ${url}`, 1)) - size) < 1e-6;
       return <Button key={l.id} size="xs" data-gun-aim-look={l.id} aria-pressed={on} variant={on ? "subtle" : "default"} onClick={() => { setValue(url, "gun", "adsPersp", l.persp); put("adsSize", size); }}>{l.label}</Button>; })}
   </div>);
   for (const s of ADS_TUNE_SLIDERS) {
     const label = AIM_NAMES[s.id]!, words = `${s.label} ads aim down sights`, all = ALL_GUNS[s.id];
     if (scope === "this") add("aim", s.id, words, <Row data-gun-ads-row={s.id} data-gun-ads-scope="this" label={label} min={s.min} max={s.max} step={s.step} unit={s.unit}
       title={s.id === "adsPersp" ? "Makes the near end of the gun smaller, so the rear sight lines up with the front one" : undefined}
-      value={v[s.id] ?? (s.id === "adsSize" ? defaultAdsSize(`${name} ${url}`) : s.fallback)} onChange={(n) => put(s.id, n)} />);
+      value={v[s.id] ?? (s.id === "adsSize" ? defaultAdsSize(`${name} ${url}`) : s.id === "adsPersp" ? persp : s.fallback)} onChange={(n) => put(s.id, n)} />);
     else if (all) add("aim", s.id, words, <Row data-gun-ads-row={s.id} data-gun-ads-scope="all" label={label} step={s.step} unit={s.unit}
       {...(s.id === "adsSize" ? { min: 0.5, max: 1.5 } : { min: s.min, max: s.max })}
       value={tidy(all.base + adsPose[all.key] * all.per)} onChange={(n) => saveAds({ ...adsPose, [all.key]: tidy((n - all.base) / all.per) })} />);

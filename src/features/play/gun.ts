@@ -40,7 +40,7 @@ import { postFeel } from "@/features/playtest/feel/bus";
 import { energyAt, shotMotion, shotPattern, shotProfile } from "./shotPattern";
 import type { Caliber } from "./momentumKnockback";
 import { adsEyeDistance, aimBreath, blowback, stepAim, adsPresets, resolveLeftHandOffset, sampleCoupledBreathing, solveAdsViewmodel, stepReloadBar, type Gun as AdsGun,
-  solveAdsPerspective, defaultAdsSize, defaultSightFor, normalizeSight, parseSightStore, sightAlignment, sightPresets, SIGHT_STORAGE_KEY, type CustomSightSpec } from "./adsViewmodelRules.ts";
+  solveAdsPerspective, defaultAdsPersp, defaultAdsSize, defaultSightFor, normalizeSight, parseSightStore, sightAlignment, sightPresets, SIGHT_STORAGE_KEY, type CustomSightSpec } from "./adsViewmodelRules.ts";
 import { computeRayGunSplash, type SurfaceBlock } from "./craterSim";
 import { getPhysicsSettings, PHYSICS_DEFAULTS, splashRadius, type PhysicsSettings } from "./physicsSettings.ts";
 import { resolveRayGunImpact, type RayGunMob, type RayGunOutcome, type V3 } from "./woundRules.ts";
@@ -604,7 +604,10 @@ export class GunPlay {
    *  through (true-inline sights stay on the +X line), its glow lights the aim pip. Re-read each time the sights come up. */
   sight = sightEyeOffset(liveSightFor("", null));
   /** True when the equipped model has an optic/scope mesh (centers ADS on `g_scope` / `g_reticle`). */
-  private hasOptic = false;
+  hasOptic = false;
+  /** 🎯 C138: the lock-in as the sights arrive: seconds since they did (null: at rest), and the pulse now. */
+  private settleAt: number | null = null;
+  private adsSettle = 0;
   private lens?: ScopeLens;
   private scoped() {
     return throughScope(this.gunName(), this.aim, this.load, !this.over && this.hasOptic && this.ads.detected === "sniper_scope");
@@ -835,6 +838,7 @@ export class GunPlay {
     this.riders = []; this.lockTravel = 0; this.rest.clear(); this.body = null; this.settles.clear(); this.marks = {}; this.pumpRest = null;
     this.queued = -1; this.brassDue = []; this.heat = this.sprint = 0; this.tip = { x: 0, y: 0 };
     this.state.len = {};
+    this.settleAt = null; this.adsSettle = 0;
     this.aim = this.quick = this.load = this.flashFrames = this.flashPower = 0;
     this.lag.set(0, 0, 0, 0);
     if (this.model) this.holder.remove(this.model);
@@ -1555,8 +1559,12 @@ export class GunPlay {
     /* aim */
     const aimTo = (this.aimWant || this.locked) ? 1 : 0;
     const ads = this.shown && !this.outside ? this.ads.frame(this, !!aimTo, dt * this.worn.tune.aim) : undefined;
+    const aimWas = this.aim;
     if (ads) this.aim = ads.aim;
     else this.aim = stepAim(this.aim, aimTo, dt * this.worn.tune.aim);
+    if (aimWas <= .85 && this.aim > .85) this.settleAt = 0;
+    else if (this.settleAt !== null && (this.settleAt += dt) > .35) this.settleAt = null;
+    this.adsSettle = this.settleAt === null ? 0 : Math.exp(-16 * this.settleAt) * Math.sin(36 * this.settleAt) * (1 - this.settleAt / .35);
     /* the kick */
     const kicking = this.recoil.step(dt);
     const cam = ctx.camera;
@@ -1610,7 +1618,7 @@ export class GunPlay {
     this.load += ((timed ? reloadHold(clipAt, long) : reloadShakeOffset(progress, e).hold) - this.load) * (1 - Math.exp(-dt * (timed ? 14 : 8)));
     const walking = ctx.moving && !ctx.slide?.active;
     const r = this.recoil, kick = { pitch: r.pitch + r.climb, back: r.back, up: r.up, roll: r.roll };
-    placeGun(this.holder, this.fit, e, kick, this.eyeAt, this.load, turn, ctx.flying ? "fly" : walking ? "walk" : "rest", dt, beat);
+    placeGun(this.holder, this.fit, e, kick, this.eyeAt, this.load, turn, ctx.flying ? "fly" : walking ? "walk" : "rest", dt, beat, this.adsSettle);
     // View-space metres, applied before either hand follows the grip. Ease back onto the sight line in ADS.
     const { handX = 0, handY = 0, handZ = 0 }: GunSettings = this.settings();
     if (handX || handY || handZ) {
@@ -1632,7 +1640,7 @@ export class GunPlay {
     this.adsScale = effectiveScale;
     const depth = AN94.test(this.gunName()) && !this.hasOptic ? .34 : adsEyeDistance(look.gun, this.fit.long);
     const adsDist = (gunTune.adsDist ?? 0) + adsPose.reach * 0.01;
-    const { fov, extraDist } = solveAdsPerspective(HAND_FOV * (1 - 0.12 * this.aim), depth + adsDist, gunTune.adsPersp ?? 0, adsBlend);
+    const { fov, extraDist } = solveAdsPerspective(HAND_FOV * (1 - 0.12 * this.aim), depth + adsDist, gunTune.adsPersp ?? defaultAdsPersp(this.gunName(), this.hasOptic), adsBlend);
     if (this.handCam.fov !== fov) {
       this.handCam.fov = fov;
       this.handCam.updateProjectionMatrix();
@@ -1649,6 +1657,16 @@ export class GunPlay {
       this.holder.position.y += adsY * adsBlend;
       this.holder.position.z += (((this.fit.long ? .52 : .8) - depth) - adsDist) * adsBlend - extraDist;
       this.holder.updateMatrix();
+      /* 🎯 C138: a turn leaves the muzzle a hair behind, about the rear sight: that stays in the middle, the front post drifts and
+         comes back. Nothing once the mouse rests. */
+      const behind = (v: number) => Math.abs(v) < 1e-5 ? 0 : Math.max(-.014, Math.min(.014, -v * .14 * e)) * adsBlend;
+      const tiltX = behind(this.lag.z), tiltY = behind(this.lag.w);
+      if (tiltX || tiltY) {
+        const mid = this.eyeAt.clone().applyMatrix4(this.holder.matrix), turnBy = new THREE.Quaternion().setFromEuler(new THREE.Euler(tiltX, tiltY, 0));
+        this.holder.quaternion.premultiply(turnBy);
+        this.holder.position.sub(mid).applyQuaternion(turnBy).add(mid);
+        this.holder.updateMatrix();
+      }
     }
     /* both hands on it, in your skin: the right works the bolt lever, the left follows the magazine & charging handle */
     const contact = reload ? reloadReach(reload.time, reload.getClip().duration, this.state.when?.[this.playing]) : reloadReach(progress, 1);
@@ -1737,7 +1755,7 @@ export class GunPlay {
       }
     }
     this.drawHud(ctx);
-    return this.state.refilling || pieces || kicking || turning || falling || !!this.demo || this.live.some((f) => f.kind !== "case" || (f.vel?.lengthSq() ?? 0) > 0) || this.flash.visible || !!this.state.act || Math.abs(this.aim - aimTo) > 0 || this.quick > 0 || this.trigger.active
+    return this.state.refilling || pieces || kicking || turning || falling || !!this.demo || this.live.some((f) => f.kind !== "case" || (f.vel?.lengthSq() ?? 0) > 0) || this.flash.visible || !!this.state.act || Math.abs(this.aim - aimTo) > 0 || this.settleAt !== null || this.quick > 0 || this.trigger.active
       /* 🔫 C117: a click waiting, brass on its way, a barrel still smoking, the breath down the sights, the gun catching up */
       || this.queued >= 0 || this.brassDue.length > 0 || this.heat >= .22 || (this.shown && e > 0) || this.sprint > 0 || !this.weight.still || !!ctx.wallJump?.active;
   }
@@ -1826,7 +1844,7 @@ export class GunPlay {
     if (!on) this.clearCuts();
     /* 🔫 C117: once, as it goes out of sight. Seen from outside (F5) this is called every frame, and it let go of the trigger and
        the sights every time: a burst was one round, Auto never ran and the gun never came up to the eye */
-    if (away) { this.cancelFire(); this.aimWant = false; this.aim = 0; this.sprint = 0; this.eyeWas = null; this.pace.set(0, 0, 0); this.weight.reset(); this.tip = { x: 0, y: 0 }; }
+    if (away) { this.cancelFire(); this.aimWant = false; this.aim = 0; this.settleAt = null; this.adsSettle = 0; this.sprint = 0; this.eyeWas = null; this.pace.set(0, 0, 0); this.weight.reset(); this.tip = { x: 0, y: 0 }; }
     if (this.hud) {
       this.hud.style.display = on ? "" : "none";
       if (!on) this.hud.removeAttribute("data-gun-ads");

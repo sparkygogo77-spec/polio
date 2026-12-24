@@ -15,7 +15,7 @@ const { modelTake } = await import("../src/features/agents/shownOption.ts");
 const { heldKind } = await import("../src/features/models/held/fit.ts");
 const { equipInSandbox, modelItem } = await import("../src/features/play/inventory.ts");
 const { useBallistics } = await import("../src/features/play/ballistics.ts");
-const { adsEyeDistance } = await import("../src/features/play/adsViewmodelRules.ts");
+const { adsEyeDistance, defaultAdsPersp, solveAdsPerspective } = await import("../src/features/play/adsViewmodelRules.ts");
 
 for (const name of "B23R galil ballista dsr stg peacekeeper krig xm4 maddox mp7".split(" ")) {
   assert.equal(heldKind(name), "gun");
@@ -97,9 +97,10 @@ function aim() {
   return -rear.z;
 }
 function fire() { gun.pull(true, ctx); gun.pull(false, ctx); }
+const eyeDist = (name, depth) => depth + solveAdsPerspective(61.6, depth, defaultAdsPersp(name), 1).extraDist;
 await equip(items[0], fixture(false, true));
 assert.equal(gun.settings().mode, "Burst");
-assert.ok(Math.abs(aim() - .62) < .001);
+assert.ok(Math.abs(aim() - eyeDist("B23R", .62)) < .001);
 const ammo = gun.state.loaded;
 fire();
 frames(3);
@@ -149,6 +150,6 @@ for (const name of ["M16A2", "MP7", "shotgun", "Ballista", "DSR"]) {
   assert.ok(depth > .14 && depth < .3);
 }
 await equip(modelItem({ name: "M16A2", url: "/m16a2.glb" }), fixture(true, false));
-assert.ok(Math.abs(aim() - .205) < .001);
+assert.ok(Math.abs(aim() - eyeDist("M16A2", .205)) < .001);
 gun.dispose();
 console.log("PASS centered pistol and closer long-gun rear sight in the live frame");

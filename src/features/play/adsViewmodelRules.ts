@@ -35,6 +35,11 @@ export type Gun = keyof typeof adsPresets;
 /** Per-model size multiplier shared by the tuning slider and the Play hand pass. */
 export const defaultAdsSize = (name: string) => (/b23r/i.test(name) ? 0.72 : /1911/i.test(name) ? 0.6 : 1);
 
+/** 🎯 C138 (J: "they all look bulky"): how far the rear end shrinks when no slider has been moved. An optic keeps its own picture, a pistol or
+ *  ray gun takes a little (held at arm's length), a long gun's irons the most, so the front post and barrel show past the rear sight. */
+export const defaultAdsPersp = (name: string, hasOptic = false) => hasOptic ? 0
+  : /b23r|1911|deagle|desert.?eagle|magnum|revolver|glock|p226|beretta|pistol|ray[ _-]?gun|plasma/i.test(name) ? 0.42 : 0.74;
+
 /** Camera to rear sight in view metres. Short SMGs can measure under 50 cm. */
 export function adsEyeDistance(gun: Gun, long: boolean) {
   if (gun === "awm") return .24;

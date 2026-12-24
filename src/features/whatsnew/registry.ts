@@ -20,6 +20,7 @@ export interface WhatsNewEntry {
 }
 
 export const WHATS_NEW: WhatsNewEntry[] = [
+  { id:"c138-ads-crisp-flick",find:"[data-gun-settings-button]",text:"Aiming down sights shows more of the gun: iron sights look smaller at the back so the front post and barrel show, open notches (the STG-44) are looked through instead of blocked, and the gun flicks up to your eye and locks in. CoD Crisp is a new aiming look in Gun settings, under Aiming.",since:"C138_ADS" },
   { id:"c129-gun-settings",find:"[data-gun-settings]",text:"Every gun setting is behind one Gun settings button: hold a gun in Play and press B. Search it, reset one group at a time, and size the gun you see apart from the gun others see. The gun stays aimed while you change its sights.",since:"C129_GUNSET" },
   { id:"c129-slam-two-slides",find:"[data-slide-speeds]",text:"Slam works in the sandbox: look down and tap Shift in the air, dive while flying, or land a super jump. It digs a hole and throws the mobs near you (it does not hurt them yet). A normal slide now stops by itself in about a second; the long glide is the Frost Walker boots switch in the Movement panel, with a speed slider for each.",since:"C129_SLIDE" },
   { id:"c129-real-size-fights",find:"[data-fight-sizes]",text:"Bosses stand at their real size and walk with their own walk, and their fights land blows and end. In Fights each mob has a size box, with Real and 1,200 beside it. Every bullet counts, and shot villagers stay down for a minute.",since:"C129_FIGHT" },

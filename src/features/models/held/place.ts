@@ -125,9 +125,24 @@ const LOOK = { short: v3([0.17, -0.22, -0.56]), long: v3([0.18, -0.24, -0.5]) };
 /** The view's axes, for the wrist's turn: up, ahead (rolling about the barrel), across. */
 export const UP = new THREE.Vector3(0, 1, 0), AHEAD = new THREE.Vector3(0, 0, -1), SIDE = new THREE.Vector3(1, 0, 0);
 
+/** 🎯 C138 (J: "maybe i should see it flick up and give me proper depth perception"): the wrist's flick on the way between the hip
+ *  and the eye, so you see along the gun as it comes up. Nothing at either end. `settle` (-1 to 1): the small lock-in as the sights
+ *  arrive; it only turns and pulls along the view, so the sight stays on the reticle. Metres and degrees, muzzle up +. */
+export type FlickPose = { liftY: number; pullZ: number; pitchDeg: number; rollDeg: number; yawDeg: number };
+export function adsFlickPose(e: number, long: boolean, settle = 0): FlickPose {
+  const arc = e > 0 && e < 1 ? Math.sin(Math.PI * e) * (1 - 0.25 * e) : 0, s = e > 0 ? settle * Math.min(1, e) : 0;
+  return {
+    liftY: (long ? 0.014 : 0.018) * arc,
+    pullZ: (long ? 0.022 : 0.03) * arc + 0.004 * s,
+    pitchDeg: (long ? 5.5 : 7) * arc + (long ? 0.5 : 0.7) * s,
+    rollDeg: (long ? -5 : -4) * arc + 0.6 * s,
+    yawDeg: (long ? 2.5 : 2) * arc,
+  };
+}
+
 /** A gun in the view: at the hip, coming up to the eye as `e` goes 0 to 1. `eye`: another point to look through (a dot).
  *  `load`: how far into a reload's hold it is. `turn`: the hand turning it to look it over (an inspect). */
-export function placeGun(holder: THREE.Object3D, f: GunFit, e: number, kick: Kick = STILL, eye: V3 | THREE.Vector3 = f.sight, load = 0, turn: Turn = NO_TURN, mode: PoseMode = "rest", dt = 1, progress = 0) {
+export function placeGun(holder: THREE.Object3D, f: GunFit, e: number, kick: Kick = STILL, eye: V3 | THREE.Vector3 = f.sight, load = 0, turn: Turn = NO_TURN, mode: PoseMode = "rest", dt = 1, progress = 0, settle = 0) {
   const shake = reloadShakeOffset(progress, e);
   const single = oneHanded();
   const time = holder.userData.handSeconds = (holder.userData.handSeconds ?? 0) + dt;
@@ -156,9 +171,12 @@ export function placeGun(holder: THREE.Object3D, f: GunFit, e: number, kick: Kic
   holder.rotateZ(D(-9 * e * load - 4 * shake.rack));
   holder.rotateZ(D((f.long ? 14 : 24) * load * (1-.88*e))); holder.rotateX(D((f.long ? 26 : 38) * load * (1-.72*e)));
   holder.rotateZ(D(kick.pitch * k * (single ? 1.2 : 1))); holder.rotateX(D(kick.roll * 0.45));
+  /* before the sight is placed, so it still comes up to the middle however the wrist is turned; not in a reload or an inspect */
+  const flick = adsFlickPose(e, f.long, settle);
+  holder.rotateY(D(flick.yawDeg * free)); holder.rotateZ(D(flick.pitchDeg * free)); holder.rotateX(D(flick.rollDeg * free));
   const at = (p: V3 | THREE.Vector3) => (Array.isArray(p) ? v3(p) : p.clone()).multiplyScalar(scale).applyQuaternion(holder.quaternion);
   const a = hip.clone().sub(at(f.grip)), b = ads.clone().sub(at(eye));
-  holder.position.lerpVectors(a, b, e).add(new THREE.Vector3(shake.x, kick.up + shake.y - .085*e*load, kick.back + shake.z));
+  holder.position.lerpVectors(a, b, e).add(new THREE.Vector3(shake.x, kick.up + shake.y - .085*e*load + flick.liftY*free, kick.back + shake.z + flick.pullZ*free));
   holder.updateMatrix();
 }
 
@@ -254,6 +272,13 @@ export function sightLine(root: THREE.Object3D, fit: GunFit) {
     const blades = section.center === undefined && section.top >= rear.max.y - 1e-6 &&
       frontPt && front.max.y - front.min.y <= 1.5 * h;
     if (blades) point.y = rear.max.y;
+    // An open V or U: look over its floor, at the front post's tip when that stands in the notch. Low pistol and
+    // carry-handle notches whose usual height is already well up the opening keep it.
+    const depth = rear.max.y - section.top;
+    if (section.center === undefined && section.top > -Infinity && depth > 0.002 && point.y < section.top + depth * 0.35) {
+      const tip = frontPt?.y;
+      point.y = tip !== undefined && tip >= section.top + 0.001 && tip <= rear.max.y + 0.002 ? tip : section.top + depth * 0.65;
+    }
     if (frontPt && frontPt.x > point.x + 1e-6) {
       if (!blades) frontPt.y = point.y;
       axis.subVectors(frontPt, point).normalize();
