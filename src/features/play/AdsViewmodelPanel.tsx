@@ -13,6 +13,7 @@ import { openGunSettings, useGunSettings } from "./gunSettings/store";
 
 /* A picked label stays on one line and ends in … when the box is narrow ("Reflex Red Dot · optic" beside Merge). */
 const ONE_LINE = "min-w-0 [&>span:first-child]:min-w-0 [&>span:first-child]:truncate";
+
 const options = Object.entries(adsPresets).map(([value, p]) => ({ value, label: p.label }));
 
 const label = (v: string) => v.replace(/_/g, " ");
@@ -72,12 +73,8 @@ export function SightEditor({ gun, name, onSaved }: { gun: Gun; name?: string; o
     <label className="flex items-center gap-2"><span className="w-20 shrink-0">{name}</span>
       <Slider aria-label={name} min={min} max={max} step={step} value={[value]} onValueChange={([v]) => set(v ?? value)} readout={v => v.toFixed(2)} /></label>;
   return <div className="space-y-2">
-<<<<<<< ours
     <div data-sight-gun="" className="truncate" title={gunLabel}>Sight for {gunLabel}</div>
-    <Select aria-label="Sight" className="w-full" options={choices} value={all[draft.id] ? draft.id : wornId}
-=======
     <Select aria-label="Sight" className={`w-full ${ONE_LINE}`} options={choices} value={all[draft.id] ? draft.id : wornId}
->>>>>>> theirs
       onChange={v => all[v] && setDraft(all[v])} />
     <SightPreview spec={draft} />
     <div className={align.onAxis ? "text-up" : "text-down"} role="status">
@@ -165,12 +162,7 @@ function SightWindow({ onClose }: { onClose?: () => void }) {
       </Button>
       {onClose && <Button variant="ghost" size="iconXs" aria-label="Close" onClick={onClose}><X /></Button>}
     </div>
-<<<<<<< ours
     <Select aria-label="Gun" className="w-full" options={options} value={gun} onChange={v => setGun(v as Gun)} />
     <SightEditor gun={gun} name={adsPresets[gun].label} />
-=======
-    <Select aria-label="Gun" className={`w-full ${ONE_LINE}`} options={options} value={gun} onChange={v => setGun(v as Gun)} />
-    <SightEditor gun={gun} />
->>>>>>> theirs
   </section>;
 }
