@@ -697,11 +697,11 @@ export class HeldStage {
     const p = this.motion.step(dt, look, { dx: 0, dz: -Math.abs(v) * dt }, true), swing = this.swing >= 0 && this.swing < 1 ? this.swing : 0;
     const lit = kind === "lantern" && (/charge|release/i.test(now.clip ?? "") || (now.id === "use" && !now.clip));
     const reloadProgress = now.id === "reload" ? this.t / (clip || now.for || 1.8) : undefined;
-    const { fpScale, fpWidth, tpScale, tpWidth } = kind === "gun" ? partValues(this.model.url, "gun") : {};
+    const { fpScale, fpWidth, tpScale, tpWidth, adsDist } = kind === "gun" ? partValues(this.model.url, "gun") : {};
     this.hands.pose({ dt, fpScale, fpWidth, reloadProgress, mode: this.previewPose ?? (this.walk > 0.1 ? "walk" : "rest"), aim: this.aim, swing, sway: p.sway, bob: p.bob, hang: p.lantern, kick: this.recoil, lit });
     const { item, group, holder } = this.hands;
     if (item?.kind === "gun" && item.m.gun) {
-      posePreviewGun(group, holder, item.root, item.m.gun, this.clock, this.aim * (1 - this.hands.load));
+      posePreviewGun(group, holder, item.root, item.m.gun, this.clock, this.aim * (1 - this.hands.load), { dist: adsDist, dot: !!this.worn?.dot });
     }
     this.man.pose({ dt, speed: Math.abs(v), aim: this.aim, pitch: d ? this.pitch : 0, swing, lit });
     scaleWorldGun(this.man, this.aim, tpScale, tpWidth);
