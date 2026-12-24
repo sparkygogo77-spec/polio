@@ -8,8 +8,14 @@ import { Scene, PerspectiveCamera, Vector3 } from "three";
 import { HandMotion } from "../src/features/play/hand.ts";
 import { bobView } from "../src/features/playtest/physics.ts";
 import { slideDefaults, slideFov, SlideMotion, SLIDE, useModPhysics } from "../src/features/play/modPhysics.ts";
-import { GunPlay } from "../src/features/play/gun.ts";
-import { playDress } from "../src/features/models/stage/flycam.ts";
+
+registerHooks({ resolve(spec, ctx, next) {
+  if (spec === "@site") spec = new URL("../site.config.ts", import.meta.url).href;
+  if (spec.startsWith("next/") && !spec.endsWith(".js")) spec += ".js";
+  return next(spec, ctx);
+} });
+const { GunPlay } = await import("../src/features/play/gun.ts");
+const { playDress } = await import("../src/features/models/stage/flycam.ts");
 
 const near = (actual, expected, eps = 1e-8) =>
   assert.ok(Math.abs(actual - expected) < eps, `${actual} expected ${expected}`);
@@ -135,7 +141,7 @@ console.log("ok  Rifle grip, both arms, cant, ADS alignment and measured bullet 
     pos: new Vector3(0, 1.62, 0), yaw: 0, pitch: 0, feelFov: 1 };
   const camera = new PerspectiveCamera(70);
   const stage = { flyer, camera, scene: new Scene(), loop: { running: true }, renderer: { domElement: {} },
-    oneWorld: () => ({ solid: () => false, heightAt: () => 0 }), labRider: () => false, blockCells: () => [] };
+    oneWorld: () => ({ solid: () => false, heightAt: () => 0 }), guests: [], labRider: () => false, blockCells: () => [] };
   const real = globalThis.performance;
   let time = 0, widest = 0;
   try {
@@ -177,12 +183,7 @@ const reloaded = await import(new URL("../src/features/play/modPhysics.ts?reload
 assert.equal(reloaded.useModPhysics.getState().slideFovPeak, 19);
 assert.equal(reloaded.useModPhysics.getState().slideHipfireSpread, .2);
 
-// Mount Move with the same shell aliases as left-physics-panels.mjs.
-registerHooks({ resolve(spec, ctx, next) {
-  if (spec === "@site") spec = new URL("../site.config.ts", import.meta.url).href;
-  if (spec.startsWith("next/")) spec += ".js";
-  return next(spec, ctx);
-} });
+// Mount Move with the shell aliases above.
 delete globalThis.document;
 const { ModPhysicsPanel } = await import("../src/features/play/ModPhysicsPanel.tsx");
 for (const name of ["document", "HTMLElement", "HTMLFormElement", "HTMLInputElement", "Element", "Node",
@@ -198,9 +199,12 @@ await act(() => root.render(createElement(ModPhysicsPanel, { stage: null, hidden
   superSpeed: false, openPanels: ["Move"], togglePanel() {} })));
 const preview = () => host.querySelector("svg[role=img] polyline").getAttribute("points");
 const before = preview();
-assert.equal(host.querySelectorAll('[role="slider"]').length, 11);
+assert.equal(host.querySelectorAll('[role="slider"]').length, 13);
 const peakSlider = host.querySelector('[aria-label="Peak FOV boost"] [role="slider"]');
+await act(() => peakSlider.focus());
 await act(() => peakSlider.dispatchEvent(new window.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })));
+// The slider keeps a fast drag to one change a frame.
+await act(() => new Promise(done => setTimeout(done, 60)));
 assert.equal(saved().slideFovPeak, 20);
 assert.notEqual(preview(), before);
 await act(() => [...host.querySelectorAll("button")].find(b => b.textContent === "Reset defaults").click());

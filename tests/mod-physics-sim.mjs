@@ -82,6 +82,8 @@ function runner() {
   p.held.add("KeyW").add("ControlLeft");
   return p;
 }
+// The long glide belongs to Frost Walker boots.
+useModPhysics.getState().update({ frostWalker: true });
 const p = runner();
 for (let i = 0; i < 12; i++) p.step(tick, ground);
 p.held.add("ShiftLeft");
