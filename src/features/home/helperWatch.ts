@@ -11,7 +11,8 @@ import { lookAt, type Health, type Lag, type Look } from "./helperRules";
 
 export type HelperState = Look | { k: "updating"; live: string; down: boolean } | { k: "back"; live: string } | { k: "failed"; live: string; why: string };
 const SEEN_KEY = "polio.helper.seen";
-export const useHelperWatch = create<{ s: HelperState | null; lag: Lag | null; seen: boolean }>()(() => ({ s: null, lag: null, seen: false }));
+/** `doors`: what the running Helper says it can do; null until it has answered once. */
+export const useHelperWatch = create<{ s: HelperState | null; lag: Lag | null; seen: boolean; doors: string[] | null }>()(() => ({ s: null, lag: null, seen: false, doors: null }));
 
 /** How long an update may take before the key says it did not come back (install.ps1 waits up to 30 s to stop it alone). */
 const BACK_WITHIN_MS = 5 * 60_000;
@@ -49,7 +50,7 @@ async function lookNow(page: AbortSignal): Promise<boolean> {
   try { if (h) localStorage.setItem(SEEN_KEY, "1"); seen = !!h || localStorage.getItem(SEEN_KEY) === "1"; } catch { seen = seen || !!h; }
   const was = useHelperWatch.getState().s, now = lookAt(h, live, lag);
   /* A press that failed keeps its reason on screen until he presses again, or until the Helper is up to date after all. */
-  useHelperWatch.setState({ lag, seen, s: was?.k === "failed" && now.k === "behind" ? was : was?.k === "back" && now.k === "current" ? was : now });
+  useHelperWatch.setState({ lag, seen, doors: h ? h.doors : useHelperWatch.getState().doors, s: was?.k === "failed" && now.k === "behind" ? was : was?.k === "back" && now.k === "current" ? was : now });
   return !!h;
 }
 

@@ -197,7 +197,7 @@ export function NamingCard({ ask, now }: { ask: NamingAsk; now: number }) {
         <div className="min-w-0 flex-1">
           <div data-naming-head="" style={{ fontWeight: 800, fontSize: 13.5 }}>Name this chat{ask.coordinator ? <span style={{ color: DIM, fontWeight: 600 }}> · under {ask.coordinator}</span> : null}</div>
           <div data-naming-task="" style={{ color: DIM, overflowWrap: "anywhere" }}>{ask.task || "A new chat"}</div>
-          <div style={{ color: DIM, fontSize: 11 }}>{ask.target.kind === "chat" ? `Already at work as ${ask.options[0]?.emoji ?? ""} ${ask.options[0]?.code ?? ""}. ` : "Already sent. "}{touched !== null ? "Timer stopped: pick when ready." : `Goes in ${left} s with the selected name.`}</div>
+          <div style={{ color: DIM, fontSize: 11 }}>{ask.target.kind === "chat" ? `Already at work as ${ask.options[0]?.emoji ?? ""} ${ask.options[0]?.code ?? ""}. ` : "Already sent. "}{touched !== null ? "Timer stopped: pick when ready." : ask.target.kind === "chat" ? `Keeps this name in ${left} s unless you pick another.` : `Goes in ${left} s with the selected name.`}</div>
         </div>
         <button type="button" data-naming-close="" aria-label="Close the naming card" title="Close: the chat keeps the name it has" style={{ ...btn("plain"), width: 26, padding: 0 }} onClick={() => closeNaming(ask.key)}>×</button>
       </header>

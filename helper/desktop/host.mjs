@@ -23,7 +23,7 @@ const helper = "http://127.0.0.1:47821";
 // drive a browser, access pairing credentials or install/update the Helper.
 const reads = new Set([
   "/health", "/lanes", "/lanes/pc", "/lanes/usage", "/lanes/tokens", "/lanes/groupchat",
-  "/lanes/watch", "/lanes/marks", "/lanes/peek", "/lanes/live", "/lanes/timeline", "/lanes/kits",
+  "/lanes/watch", "/lanes/marks", "/lanes/peek", "/lanes/agent-chats", "/lanes/agent-chats/read", "/lanes/live", "/lanes/timeline", "/lanes/kits",
   "/lanes/verdicts", "/lanes/chats", "/lanes/load", "/lanes/running", "/lanes/doc", "/lanes/looks",
   "/lanes/ideas", "/projects/models", "/limits", "/limits/usage", "/live/lag", "/feed/status",
   "/lanes/file/inspiration-manifest.json", "/ext/nano/neon", "/ext/nano/neon/inbox",

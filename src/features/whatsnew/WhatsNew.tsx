@@ -8,7 +8,7 @@ import { useStudio } from "@/features/studio/board/store";
 import { onScreen, WHATS_NEW } from "./registry";
 import { autoAllowed, useWhatsNew } from "./store";
 import { MERGE_CARD_EVENT, updatesLabel } from "./summary";
-import { useNewsSpot } from "./corner";
+import { panelFillsScreen, useFoldForPanel, useNewsSpot } from "./corner";
 export const builderRoute=(path:string)=>path==="/"||path==="/home"||/^\/(builder|studio)(?:\/|$)/.test(path);
 
 const TIP_W = 300;
@@ -99,7 +99,8 @@ export function WhatsNew() {
     window.addEventListener("resize", look);
     return () => { window.clearInterval(t); window.removeEventListener("scroll", look, true); window.removeEventListener("resize", look); };
   }, [queue, done, active, open, selected]);
-  React.useEffect(()=>{expand(!!queue.length);select("")},[queue]);
+  React.useEffect(()=>{expand(!!queue.length&&!panelFillsScreen());select("")},[queue]);
+  useFoldForPanel(active,()=>{expand(false);select("")});
 
   const now = lit.find(l=>l.id===selected)??(selected?undefined:lit[0]);
   if (!active || typeof document === "undefined") return null;

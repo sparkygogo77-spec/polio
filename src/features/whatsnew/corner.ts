@@ -60,3 +60,23 @@ export function useNewsSpot(el: React.RefObject<HTMLElement | null>, on: boolean
   }, [el, on, shape]);
   return spot;
 }
+
+/** The list's own width with its margin: with less than this beside the open C-Panel, the list has to lie on the panel. */
+const LIST_ROOM = 340;
+export function panelFillsScreen(): boolean {
+  const r = document.querySelector("[data-agents-left]")?.getBoundingClientRect();
+  return !!r && r.width > 0 && r.height > 0 && window.innerWidth - r.width < LIST_ROOM && r.left < window.innerWidth && r.right > 0;
+}
+
+/** C129: on a narrow window the open C-Panel fills the screen, and What's New lay over its page keys. Folds it to its pill
+ *  as the panel opens there; a press on the pill still opens it, and it then stays open. */
+export function useFoldForPanel(on: boolean, fold: () => void): void {
+  const now = React.useRef(fold);
+  React.useEffect(() => { now.current = fold; });
+  React.useEffect(() => {
+    if (!on) return;
+    let was = panelFillsScreen();
+    const stop = shownInterval(() => { const is = panelFillsScreen(); if (is && !was) now.current(); was = is; }, 400);
+    return () => window.clearInterval(stop);
+  }, [on]);
+}

@@ -114,6 +114,7 @@ const only = argv.filter((a) => !a.startsWith("--"));
  * not run.
  */
 const SKIP = {
+  "c129-join": "reads this PC's own chats: run by hand",
   "deploy-check": "asks the live production site: npm run check:deploy",
   "ground-cost": "a measurement, not a pass or fail",
   "ground-growth": "a measurement, not a pass or fail (twelve minutes)",

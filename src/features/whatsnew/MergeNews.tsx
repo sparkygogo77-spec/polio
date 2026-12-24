@@ -32,7 +32,7 @@ import { MERGES, ghostBox, lastFew, rangeWords, readSeen, unseen, writeSeen, typ
 import { drawn, runPath, tipSpot } from "./show";
 import { STEPS, followIn, homeFor, isHomeLine, placeReached, resetReached, runSteps, undoSteps, until, walkingIn } from "./open";
 import { FixLine } from "./FixLine";
-import { useNewsSpot } from "./corner";
+import { panelFillsScreen, useFoldForPanel, useNewsSpot } from "./corner";
 import { ALL_LIMIT, MERGE_CARD_EVENT, countUpdates, updatesLabel, withOlder } from "./summary";
 
 export const MERGE_NEWS_EVENT = "studio:whats-new";
@@ -149,13 +149,15 @@ export function MergeNews() {
   const [folded, setFolded] = React.useState(false);
   const corner = React.useRef<HTMLElement | null>(null);
   const place = useNewsSpot(corner, !!run, folded ? "pill" : "card");
+  /* A line J pressed may itself open the panel: the card stays while it goes there. */
+  useFoldForPanel(!!run, () => { if (!going) setFolded(true); });
 
   /* On load: whatever this browser has not seen. A test browser stays clear unless it asks (`polio.whatsnew.auto`). */
   React.useEffect(() => {
     if (!autoAllowed()) return;
     const t = window.setTimeout(() => {
       const list = unseen(readSeen());
-      if (list.length) setRun({ list, replay: false });
+      if (list.length) { setFolded(panelFillsScreen()); setRun({ list, replay: false }); }
     }, START_MS);
     return () => window.clearTimeout(t);
   }, []);

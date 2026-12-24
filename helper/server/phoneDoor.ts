@@ -18,7 +18,8 @@ export const LIVE_SITE = "https://polio-two.vercel.app";
 const KEEP_BYTES = 40_000_000;
 
 const MAY = /^\/(health|lanes|projects|feed|live|testview|mobmaker|limits)(\/|$)/;
-const NEVER = /^\/lanes\/chats\/stop(\/|$)/;
+/** Ending a program, and the whole words of every chat (🚪 C129DOOR), stay at the PC. */
+const NEVER = /^\/lanes\/(?:chats\/stop|agent-chats)(\/|$)/;
 /** The path the phone may ask this Helper for, or null: one plain spelling only, so nothing is checked as one path and read as another. */
 export function helperMay(raw: string, method: string): string | null {
   let path = "";

@@ -53,6 +53,7 @@ await ctx.route(`${HELPER}/**`, (r) => {
   const json = (b) => r.fulfill({ status: 200, contentType: "application/json", headers: cors, body: JSON.stringify(b) });
   if (method === "OPTIONS") return r.fulfill({ status: 204, headers: { ...cors, "access-control-allow-methods": "GET, POST", "access-control-allow-headers": "content-type" }, body: "" });
   if (u.pathname === "/health") return json({ helper: true, paired: true });
+  if (u.pathname === "/lanes/agent-chats") return json({ ok: true, now: Date.now(), chats: [{ id: "claude:x1", app: "claude", title: "A chat", state: "done", startedBy: "app", at: Date.now(), startedAt: Date.now(), readable: true }] });
   if (u.pathname === "/lanes/pc") return json({ ok: true, at: Date.now(), memTotal: 0, owners: [] });
   if (u.pathname === "/lanes/tokens") return json(TOKENS);
   if (method === "POST") { posts.push({ path: u.pathname, ...JSON.parse(r.request().postData() ?? "{}") }); return json({ ok: true, at: new Date().toISOString() }); }
@@ -83,13 +84,15 @@ try {
   const open = () => page.locator(L + "[data-cpages]").getAttribute("data-cpage-open");
 
   const keys = await page.$$eval(L + "[data-cpage-key]", (els) => els.map((e) => [e.dataset.cpageKey, !!e.querySelector("svg, i"), e.querySelector("[data-cpage-count]")?.textContent ?? ""]));
-  check("five keys, each with a drawn thumbnail", keys.map((k) => k[0]).join() === "chats,notes,questions,start,usage" && keys.every((k) => k[1]), JSON.stringify(keys));
-  check("the counts are the real ones", keys[0][2] === "2" && keys[1][2] === "4" && keys[2][2] === "2" && keys[3][2] === "20", JSON.stringify(keys));
+  check("six keys, each with a drawn thumbnail", keys.map((k) => k[0]).join() === "chats,agents,notes,questions,start,usage" && keys.every((k) => k[1]), JSON.stringify(keys));
+  check("the counts are the real ones", ((n) => n.chats === "2" && n.notes === "4" && n.questions === "2" && n.start === "20")(Object.fromEntries(keys.map((k) => [k[0], k[2]]))), JSON.stringify(keys));
   const c0 = await only();
   check("Chats: only the panes", c0.panes === 2 && !c0.pages && !c0.start && !c0.graph, JSON.stringify(c0));
   await go("notes");
   const c1 = await only();
   check("Notes: only the notes", c1.pages === "notes" && !c1.panes && !c1.start && !c1.graph, JSON.stringify(c1));
+  /* The page opens on Messages; the rows, with their × and tags, are under Library. */
+  await page.locator(L + '[data-notes-tab="1"]').click();
   const first = await page.locator(L + "[data-cpage-note]").first().innerText();
   check("the newest note is on top with its number and chat", /N4/.test(first) && /hide what I do not use/.test(first) && /C84/.test(first), first);
   await page.locator(L + '[data-cpage-note-drop="n3"]').click();
@@ -114,7 +117,7 @@ try {
   check("the top line's key and the page keys agree", (await open()) === "chats" && (await only()).panes === 2);
   await go("usage");
   const c4 = await only();
-  check("Usage: the chart and one row a chat", c4.pages === "usage" && c4.graph === 1 && !c4.panes && (await page.locator(L + "[data-cpage-usage]").count()) === 3, JSON.stringify(c4));
+  check("Usage: the chart and one row a chat", c4.pages === "usage" && c4.graph === 1 && !c4.panes && (await page.locator(L + "[data-cpage-usage]").count()) === 3, `${JSON.stringify(c4)} rows ${await page.locator(L + "[data-cpage-usage]").count()}`);
 
   await page.locator(L + '[data-cpage-key="usage"]').hover();
   await page.locator(L + '[data-cpage-hide="usage"]').click();
@@ -134,7 +137,7 @@ try {
     const n = await page.locator(L + "[data-cpage-key]").count();
     const cut = await page.$$eval(L + "[data-cpage-key] .truncate", (els) => els.filter((e) => e.scrollWidth > e.clientWidth).map((e) => e.textContent));
     check(`look ${look}: every name reads whole`, !cut.length, cut.join());
-    check(`look ${look}: all five pages are there`, n === 5 && (await page.locator(L + `[data-cpages="${look}"]`).count()) === 1, String(n));
+    check(`look ${look}: all six pages are there`, n === 6 && (await page.locator(L + `[data-cpages="${look}"]`).count()) === 1, String(n));
     if (look !== "home") await go("chats");
     await shut();
     if (SHOTS) await page.locator("[data-agents-left]").first().screenshot({ path: `${SHOTS}/look-${look}.png` });
@@ -143,8 +146,13 @@ try {
     for (const w of [1100, 1500, 1900]) {
       await page.setViewportSize({ width: w, height: 950 });
       await page.waitForTimeout(350);
-      const boxes = await panelBoxes(page, CPAGE_PANELS), bad = overlaps(boxes);
-      const out = await page.$$eval(L + "[data-cpages] *", (els) => els.filter((e) => e.scrollWidth - e.clientWidth > 2 && getComputedStyle(e).overflowX === "visible" && e.clientWidth > 0).map((e) => e.tagName + JSON.stringify(e.dataset)).slice(0, 4));
+      /* A page longer than its room scrolls: at its end, all of it must stand clear of the message line. */
+      await page.evaluate(() => { const b = document.querySelector("[data-agents-left] [data-manager-column-body]"); b.scrollTop = b.scrollHeight; });
+      const top = await page.evaluate(() => document.querySelector("[data-agents-left] [data-manager-column-body]").getBoundingClientRect().top);
+      /* What is scrolled away above the page's own window is not drawn, so it lies over nothing. */
+      const seen = (b) => (b.name === "page" && b.y < top ? { ...b, y: top, h: b.h - (top - b.y) } : b);
+      const boxes = (await panelBoxes(page, CPAGE_PANELS)).map(seen), bad = overlaps(boxes);
+      const out = await page.$$eval(L + "[data-cpages] *", (els) => els.filter((e) => e.scrollWidth - e.clientWidth > 2 && getComputedStyle(e).overflowX === "visible" && e.clientWidth > 0).map((e) => `${e.tagName}${JSON.stringify(e.dataset)} ${e.textContent.slice(0, 20)} +${e.scrollWidth - e.clientWidth}px`).slice(0, 4));
       check(`look ${look} at ${w}: nothing lies over anything or runs out`, boxes.length >= 3 && !bad.length && !out.length, describe(bad) + " " + out.join());
     }
     await page.setViewportSize({ width: 1500, height: 950 });

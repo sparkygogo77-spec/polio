@@ -86,6 +86,9 @@ import { TopEdge, useTopHeight } from "./coordpanel/TopEdge";
 import { PaneQueue, QueueLine, StartCards } from "./queue/QueueLine";
 import { StartPage } from "./queue/start/StartPage";
 import { startCardsOf } from "./queue/queue";
+import { AgentChatsPage } from "./cpages/agentchats/AgentChatsPage";
+import { NO_NAME, isRawId, withoutEmoji } from "./cpages/agentchats/rules";
+import { deskTitleOf, useDesktopTitles } from "./cpages/agentchats/store";
 import { NotesPage, PagesFrame, PanelGuard, QuestionsPage, UsagePage, lastWrote, useCPages } from "./cpages";
 import { useStartSwap } from "./queue/start/swap";
 import { ColumnGraph } from "./graphs/ColumnGraph";
@@ -121,7 +124,7 @@ import {
 import {
   EFFORTS, KIND_WORD, MODELS, RING, asksOf, columnCost, columnWidth, columnsOf, costOf, cpuWords, cubeOf, cutAt, hasPictures, memWords, modelOf, pillShare, shareLines,
   slidesOf, stepSlide, unowned, upWords,
-  SAY_WHEN, LEGEND, areasIn, coordLabel, currentOf, endWords, labelOf, labelParts, layoutOf, newestFirst, nucleusChats, paneCount, questionGroups, ringSlots, withoutDeleted,
+  SAY_WHEN, LEGEND, areasIn, coordLabel, currentOf, endWords, labelOf as rowLabel, labelParts as rowParts, layoutOf, newestFirst, nucleusChats, paneCount, questionGroups, ringSlots, withoutDeleted,
   type Column, type CostKind, type OwnerCost, type PcCost, type QuestionGroups, type SayKind, type Slide,
   coordName,
 } from "./manager";
@@ -406,13 +409,26 @@ function Emoji({ e, size, tone }: { e: string; size: number; tone?: string | nul
   if (!e) return null;
   return <span data-manager-emoji="" data-chat-tone={tone ?? ""} aria-hidden className="inline-flex shrink-0 items-center justify-center" style={{ fontSize: size + 2, lineHeight: 1, padding: "2px 1px", textShadow: "none", verticalAlign: "middle" }}>{iconOf(e)}</span>;
 }
-/** "🎛️ STAGE · Console stage", the emoji on its chip. */
-function NameLabel({ x, size, href, ink, heavy }: { x: LaneChat; size: number; href?: string | null; ink?: string; /** 🔤 PANELFONT: the look's Thickness. */ heavy?: React.CSSProperties["fontWeight"] }) {
+/** 📖 C129PAGE (J, 23 Dec: "I need my chats in the cpanel to match the names of the ones in the desktop apps"): a chat the desktop
+ * app lists wears that title; every other one, and one J named himself, its row's own name. */
+function labelParts(x: LaneChat): { emoji: string; words: string } {
+  const t = deskTitleOf(x), emoji = (x.emoji ?? "").trim();
+  if (t) return { emoji, words: withoutEmoji(t, emoji) };
+  /* A row named by its bare id says its code word, or that it has no name. */
+  return isRawId(x.realName ?? x.name) ? { emoji, words: x.code && !isRawId(x.code) ? x.code : NO_NAME } : rowParts(x);
+}
+function labelOf(x: LaneChat): string {
+  if (!deskTitleOf(x) && !isRawId(x.realName ?? x.name)) return rowLabel(x);
+  const p = labelParts(x);
+  return [p.emoji, p.words].filter(Boolean).join(" ");
+}
+/** "🎛️ STAGE · Console stage", the emoji on its chip. `short`: one line, a long desktop title cut (whole on hover). */
+function NameLabel({ x, size, href, ink, heavy, short }: { x: LaneChat; size: number; short?: boolean; href?: string | null; ink?: string; /** 🔤 PANELFONT: the look's Thickness. */ heavy?: React.CSSProperties["fontWeight"] }) {
   const p = labelParts(x);
   const tone = useChatColour(x);
   /* 🟡 GOLDTEXT (J, 8 Dec 21:09: "remove the color for each chat and instead make the font thicker and color matched
      instead of the indicator"): no colour chip or pane fill; the name itself wears the chat's colour, heavier. */
-  const words = <span data-manager-name-words="" data-chat-tone={tone ?? ""} style={{ color: ink ?? tone ?? undefined, fontWeight: heavy ?? 800 }}>{p.words}</span>;
+  const words = <span data-manager-name-words="" data-chat-tone={tone ?? ""} title={short && deskTitleOf(x) ? p.words : undefined} style={{ color: ink ?? tone ?? undefined, fontWeight: heavy ?? 800, ...(short && deskTitleOf(x) ? { display: "inline-block", maxWidth: "24ch", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", verticalAlign: "bottom", lineHeight: 1.3 } : {}) }}>{p.words}</span>;
   /* 💠 POLISH2 (16:42, mark 8): the chat's own icon opens it in the desktop app; there is no separate "Open" link. */
   if (href) return <><a data-manager-open-chat="" href={href} title="Open this chat in the desktop app" aria-label={`Open ${x.name} in the desktop app`} onClick={(e) => e.stopPropagation()} style={{ textDecoration: "none", cursor: "pointer" }}><Emoji e={p.emoji || (x.emoji ?? "").trim() || "💬"} size={size} tone={tone} /></a>{" "}{words}</>;
   return <>{p.emoji ? <><Emoji e={p.emoji} size={size} tone={tone} />{" "}</> : null}{words}</>;
@@ -740,7 +756,7 @@ function Pane({ boxes, chat, asks, cube, checks = 0, cost, heaviest, now, priv, 
         className="flex cursor-pointer items-stretch gap-x-2">
         <span data-manager-head-line={full ? "open" : "one"} className={cn("flex min-w-0 flex-1 items-center gap-x-1.5 gap-y-1", full ? "flex-wrap" : "flex-nowrap overflow-hidden")} style={{ minHeight: 20 }}>
           <b data-manager-name="" data-part-look={`head:${chat.id}`} data-manager-product={productNow(chat).code ?? ""} className={cn("min-w-0", !full && "shrink-0 whitespace-nowrap")} style={{ color: "#fff", overflowWrap: full ? "anywhere" : undefined, ...nameFace, lineHeight: 1.1, ...headLook }}
-            onMouseEnter={(e) => { const r = e.currentTarget.getBoundingClientRect(); setCard({ x: r.left, y: r.bottom + 4 }); }} onMouseLeave={() => setCard(null)}><NameLabel x={productNow(chat, priv)} size={14} href={link} ink={headLook.color} heavy={headLook.fontWeight} /><KitBadge kit={chat.kit} />
+            onMouseEnter={(e) => { const r = e.currentTarget.getBoundingClientRect(); setCard({ x: r.left, y: r.bottom + 4 }); }} onMouseLeave={() => setCard(null)}><NameLabel x={productNow(chat, priv)} short={!full} size={14} href={link} ink={headLook.color} heavy={headLook.fontWeight} /><KitBadge kit={chat.kit} />
             {/* 🔤 PANELFONT: 👎 on a name, shown while the pointer is on it. */}
             {card && !chat.helper ? <NameThumb id={chat.id} code={(chat.code ?? chat.lane ?? "").toUpperCase()} task={summaryOf(chat).job ?? ""} coordinator={chat.runBy ?? ""} /> : null}
             {/* 🧾 PRODUCTS (J, 20 Nov): what the chat made before, oldest first, small icons right after its name (on its line); the name on hover. */}
@@ -1631,11 +1647,12 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
   const markSeen = React.useCallback((id: string) => setSeenIds((x) => { if (x.has(id)) return x; const n = new Set(x); n.add(id); keep(SEEN_KEY, [...n].slice(-400)); return n; }), []);
 
   const [setPicks, setSetPicks] = React.useState<Record<string, Record<string, string>>>(() => kept(SET_PICKS_KEY, {}));
-  const feed = React.useMemo(() => {
+  const plainFeed = React.useMemo(() => {
     const f = withoutDeleted(read ? veilFeed(read, priv, badgeOf) : null, deleted);
     /* 🧩 SETPICK: a several-set round shows each choice J pressed at once, and closes only when every set has one. */
     return f && f.rounds?.some((r) => setPicks[r.id]) ? { ...f, rounds: f.rounds.map((r) => withSetPicks(r, setPicks[r.id])) } : f;
   }, [read, priv, deleted, setPicks]);
+  const feed = useDesktopTitles(plainFeed, priv);
   React.useEffect(() => {
     if (!read) return;
     const there = new Set([...read.questions.map((d) => d.id), ...(read.rounds ?? []).map((r) => r.id)]);
@@ -1658,8 +1675,10 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
   const toneOf = (x?: { id: string } | null) => (x ? tones.get(x.id) ?? null : null);
   /* 🔀 STARTSWAP: one button (on the queue line) swaps every column's panes for its start cards, and back. */
   const startSwap = useStartSwap();
-  /* 📑 PROPERPAGES: which of the docked panel's five pages is open, which are hidden, and the look of their keys. */
+  /* 📑 PROPERPAGES: which of the docked panel's pages is open, which are hidden, and the look of their keys. */
   const cpages = useCPages();
+  /* 📖 C129PAGE: the names J typed himself; on the All chats page they win over the apps' titles. */
+  const typedNames = React.useMemo(() => (feed?.coordinators ?? []).flatMap((c) => c.chats).filter((x) => x.namedAt).map((x) => ({ id: x.id, code: x.code, name: [x.emoji, x.code || (x.realName ?? x.name)].filter(Boolean).join(" ") })), [feed]);
   const controlsOpen = useHeadControls();
   /* 🧩 SETPICK 4 part G: every open question and round on one cube, newest first; none left behind. */
   /* 🧪 SANDBOXQ (J, 6 Dec 10:51: "questions are not being added to the cube"): the cube holds every open question and round of its chat, as before QBOARD split them. */
@@ -2484,7 +2503,8 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                       onChoose={async (rid, key) => { const round = feed.rounds?.find((x) => x.id === rid), one = round ? await chooseInSet(round, key) : null; if (one) return one.says || "All chosen: saved for the coordinator."; const r = await post(`${HELPER_ORIGIN}/lanes/press`, { kind: "choose", target: rid, option: key }, true); if (r.ok) notePlainPick(rid, key); if (r.ok) setTimeout(() => void readLanes(), 300); return r.ok ? "" : r.says; }} onDelete={deleteItem} />
                   ) : cpage ? (
                     /* 🧯 C117: a page that throws shows a card here and is forgotten, so the panel still opens next time. */
-                    <PanelGuard key={cpage} id={cpage}>{cpage === "notes" ? <NotesPage lastAt={pageLast} now={now} />
+                    <PanelGuard key={cpage} id={cpage}>{cpage === "agents" ? <AgentChatsPage priv={priv} now={now} typed={typedNames} shown={!(isDocked && (products || filesOpen || settingsHere || mapHere || termOpen))} />
+                      : cpage === "notes" ? <NotesPage lastAt={pageLast} now={now} />
                       : cpage === "questions" ? <QuestionsPage asks={pageAsks} now={now} onRound={(id) => openQuestionHere(id)} onAnswered={() => setTimeout(() => void readLanes(), 300)}
                         decisionOf={(id) => { for (const list of cubes.values()) for (const a of list) if (a.kind === "question" && a.id === id) return a.d; return undefined; }} />
                         : <UsagePage tone={cc.inner} now={now} chats={[...(col.coord ? [col.coord] : []), ...pageChats].map((x) => ({ id: x.id, label: x === col.coord ? coordLabel(col) : labelOf(x), emoji: x.emoji ?? "", colour: tones.get(x.id) ?? cc.inner }))} />}</PanelGuard>

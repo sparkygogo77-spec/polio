@@ -1,14 +1,15 @@
 /**
  * 📑 PROPERPAGES (J, 11 Dec 2026: "take the questions out the coordinator panel and we need proper pages i dont like them
- * right now, ima trim some things"): the coordinator panel's five pages, one clean page each, and the rules of their
+ * right now, ima trim some things"): the coordinator panel's pages, one clean page each (📖 C129PAGE added the sixth, All chats), and the rules of their
  * keys. Import-free: `tests/properpages-rules.mjs` runs it under Node.
  */
-export const PAGE_IDS = ["chats", "notes", "questions", "start", "usage"] as const;
+export const PAGE_IDS = ["chats", "agents", "notes", "questions", "start", "usage"] as const;
 export type PageId = (typeof PAGE_IDS)[number];
 
 /** Name, the page's own colour, and what it holds (the key's hover words). */
 export const PAGE: Record<PageId, { name: string; colour: string; about: string }> = {
   chats: { name: "Chats", colour: "#35c8ff", about: "Every chat at work, one pane each" },
+  agents: { name: "All chats", colour: "#a78bfa", about: "Every chat on your PC to read, the ones Neon starts too" },
   notes: { name: "Notes", colour: "#3dffae", about: "Every note you sent and what waits to be sent" },
   questions: { name: "Questions", colour: "#ff4fa3", about: "What the chats ask you, answered in place" },
   start: { name: "Start", colour: "#ff8c42", about: "A new coordinator, the merge, and every start card" },
