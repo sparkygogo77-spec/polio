@@ -8,6 +8,7 @@ import {
   sightPresets, defaultSightFor, normalizeSight, mergeSightSpecs, swapSightKind, sightPicture, sightAlignment,
   parseSightStore, SIGHT_STORAGE_KEY, FRONT_STYLES, REAR_STYLES, type CustomSightSpec,
 } from "./adsViewmodelRules";
+import { openGunSettings, useGunSettings } from "./gunSettings/store";
 
 const options = Object.entries(adsPresets).map(([value, p]) => ({ value, label: p.label }));
 
@@ -39,8 +40,9 @@ function readStore() {
   return parseSightStore(typeof localStorage === "undefined" ? null : localStorage.getItem(SIGHT_STORAGE_KEY));
 }
 
-/** 🎯 The sight editor: pick, tune, swap iron ↔ optic, merge an optic over irons, save. Saved in this browser. */
-function SightEditor({ gun }: { gun: Gun }) {
+/** 🎯 The sight editor: pick, tune, swap iron ↔ optic, merge an optic over irons, save. Saved in this browser, one sight for each
+ *  kind of gun. `onSaved`: the gun in hand puts it on. */
+export function SightEditor({ gun, onSaved }: { gun: Gun; onSaved?: () => void }) {
   const [store, setStore] = useState(() => ({ custom: [] as CustomSightSpec[], worn: {} as Partial<Record<Gun, string>> }));
   useEffect(() => setStore(readStore()), []);
   const all: Record<string, CustomSightSpec> = { ...sightPresets, ...Object.fromEntries(store.custom.map(c => [c.id, c])) };
@@ -51,6 +53,7 @@ function SightEditor({ gun }: { gun: Gun }) {
   const save = (next: typeof store) => {
     setStore(next);
     try { localStorage.setItem(SIGHT_STORAGE_KEY, JSON.stringify(next)); } catch { /* storage full or blocked: keep it for this visit */ }
+    onSaved?.();
   };
   const edit = (patch: Partial<CustomSightSpec>) => setDraft(d => normalizeSight({ ...d, ...patch }));
   const align = sightAlignment(draft);
@@ -111,8 +114,14 @@ function SightEditor({ gun }: { gun: Gun }) {
   </div>;
 }
 
-/** The sight editor in its own window: which gun, then the sight it wears. Size and place when aiming are in the Gun panel. */
+/** The sight editor in its own window: which gun, then the sight it wears. With a gun in hand it is Gun settings, at Sights. */
 export function AdsViewmodelPanel({ onClose }: { onClose?: () => void } = {}) {
+  const live = useGunSettings(s => s.live);
+  useEffect(() => { if (live) { openGunSettings("sights"); onClose?.(); } }, [live]); // eslint-disable-line react-hooks/exhaustive-deps
+  return live ? null : <SightWindow onClose={onClose} />;
+}
+
+function SightWindow({ onClose }: { onClose?: () => void }) {
   const [gun, setGun] = useState<Gun>("m1911");
   const [position, setPosition] = useState<{ left: number; top: number }>();
   const panel = useRef<HTMLElement>(null);

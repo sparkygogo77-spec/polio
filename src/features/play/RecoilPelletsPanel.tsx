@@ -3,12 +3,21 @@
 import * as React from "react";
 import { GripVertical } from "lucide-react";
 import { Button, CopyButton, Select, Slider } from "@/core/ui";
+import { openGunSettings, useGunSettings } from "./gunSettings/store";
 import { CELL_CM, KICK_COUNT, chipCells, exportSimSpec, generateKickSequence, simulateShot, weapons, type Weapon } from "./recoilAndPellets";
 
 const options = Object.entries(weapons).map(([value, { label }]) => ({ value, label }));
 
-export function RecoilPelletsPanel() {
-  const [weapon, select] = React.useState<Weapon>("olympia");
+/** 🔧 C129GUNSET: a picture of how a gun kicks and spreads (it sets nothing). `embedded`: inside Gun settings, starting on the gun in
+ *  hand (`start`). The lab's own window sends you there while a gun is in hand. */
+export function RecoilPelletsPanel({ embedded = false, start: first }: { embedded?: boolean; start?: Weapon | null } = {}) {
+  const live = useGunSettings(s => s.live) && !embedded;
+  React.useEffect(() => { if (live) openGunSettings("kick"); }, [live]);
+  return live ? null : <RecoilPreview key={first ?? ""} embedded={embedded} first={first ?? "olympia"} />;
+}
+
+function RecoilPreview({ embedded, first }: { embedded: boolean; first: Weapon }) {
+  const [weapon, select] = React.useState<Weapon>(first);
   const [distance, range] = React.useState(2);
   const [start, setStart] = React.useState(0);
   const [shots, setShots] = React.useState(1);
@@ -25,12 +34,13 @@ export function RecoilPelletsPanel() {
     el.style.top = Math.max(0, Math.min(top, window.innerHeight - el.offsetHeight)) + "px";
   }
   React.useEffect(() => {
+    if (embedded) return;
     const el = panel.current!;
     const fit = () => place(el.offsetLeft, el.offsetTop);
     fit();
     window.addEventListener("resize", fit);
     return () => window.removeEventListener("resize", fit);
-  }, []);
+  }, [embedded]);
 
   // Retain a fraction of the preceding rotation between shots in the three-shot preview.
   let right = 0, up = 0;
@@ -49,9 +59,9 @@ export function RecoilPelletsPanel() {
     [f.timeMs / kick.durationMs * 280, 44 - f[axis] * 26 / weapons[weapon].pitchDeg].join(",")).join(" ");
 
   return <aside ref={panel} aria-label="Recoil and pellets"
-    className="fixed top-12 left-12 z-40 grid max-h-[95dvh] w-80 max-w-full gap-2 overflow-auto rounded-lg border border-border bg-panel p-3 text-plain text-fg shadow-xl">
+    className={embedded ? "grid gap-2 pt-2" : "fixed top-12 left-12 z-40 grid max-h-[95dvh] w-80 max-w-full gap-2 overflow-auto rounded-lg border border-border bg-panel p-3 text-plain text-fg shadow-xl"}>
     <header className="flex items-center justify-between">
-      <Button variant="ghost" size="xs" className="touch-none cursor-move" aria-label="Move recoil panel"
+      {!embedded && <Button variant="ghost" size="xs" className="touch-none cursor-move" aria-label="Move recoil panel"
         onPointerDown={e => {
           const el = panel.current!;
           drag.current = { x: e.clientX - el.offsetLeft, y: e.clientY - el.offsetTop };
@@ -66,8 +76,10 @@ export function RecoilPelletsPanel() {
           e.preventDefault();
           place(el.offsetLeft + (e.key === "ArrowRight" ? 12 : e.key === "ArrowLeft" ? -12 : 0),
             el.offsetTop + (e.key === "ArrowDown" ? 12 : e.key === "ArrowUp" ? -12 : 0));
-        }}><GripVertical /> Recoil & pellets</Button>
-      <CopyButton size="xs" text={spec} tooltip="Copy Unreal sim-spec">Unreal JSON</CopyButton>
+        }}><GripVertical /> Recoil & pellets</Button>}
+      {/* Gun settings has a React root of its own, without the app's actions that CopyButton needs */}
+      {embedded ? <Button size="xs" title="Copy Unreal sim-spec" onClick={() => void navigator.clipboard?.writeText(spec).catch(() => {})}>Copy Unreal JSON</Button>
+        : <CopyButton size="xs" text={spec} tooltip="Copy Unreal sim-spec">Unreal JSON</CopyButton>}
     </header>
     <div className="flex items-center gap-3">
       <Select aria-label="Weapon" options={options} value={weapon} onChange={v => {
@@ -85,7 +97,7 @@ export function RecoilPelletsPanel() {
       {[.33,.66,1].map(r => <circle key={r} r={span*r} stroke="var(--fg-muted)" strokeOpacity=".4" fill="none" strokeWidth={span/120} />)}
       {cells.map(c => <rect key={c.x + "," + c.y} x={(c.x-.5)*CELL_CM} y={(-c.y-.5)*CELL_CM}
         width={CELL_CM} height={CELL_CM} fill="var(--down)" opacity={.25 + .0075*c.damagePercent}>
-        <title>{c.damagePercent}% damage</title></rect>)}
+        <title>{`${c.damagePercent}% damage`}</title></rect>)}
       {hits.map((h,i) => <circle key={i} cx={h.x} cy={-h.y} r={span/42} fill="var(--accent)" />)}
     </svg>
     <div className="flex justify-between text-fg-muted" aria-live="polite">
