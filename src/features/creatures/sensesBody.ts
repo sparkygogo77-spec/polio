@@ -241,6 +241,6 @@ export function shapeOf(rig: Rig, root: THREE.Object3D, at: { x: number; y: numb
     w0.copy(mid); w1.copy(mid); w0[k] -= half; w1[k] += half;
     cap(w0, w1, r);
   }
-  return { eyes, ear, feet: [at.x, at.y, at.z], tipAt, tip: local(tipAt), body, core, headY: Math.max(0, headP[1] - at.y) || top - at.y, tipY: tipAt[1] - at.y, caps, pitch, grips: rig.strikers.some((o) => GRIP.test(o.name)) };
+  return { eyes, ear, feet: [at.x, at.y, at.z], tipAt, tip: local(tipAt), body, /* 🦖 C129FIGHT: a giant's outline is mostly wings, arms and tail: held apart by half of it, two of them stood 13 blocks short of touching and never landed a blow; their real shapes keep them apart */ core: r > 8 && caps.length ? core * 0.5 : core, headY: Math.max(0, headP[1] - at.y) || top - at.y, tipY: tipAt[1] - at.y, caps, pitch, grips: rig.strikers.some((o) => GRIP.test(o.name)) };
   }
 }

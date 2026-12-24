@@ -10,6 +10,8 @@ import { chargeOf, ChargePlayer } from "../float/charge";
 import { Bend, bodyTall, contactGap, depthFor, keepUnder, standGap, surfaceGap, type Foe, type Other } from "@/features/creatures/guest";
 import { LegStand } from "@/features/creatures/legReach";
 import { Stitch } from "@/features/creatures/stitch";
+import { hitDamage } from "@/features/creatures/mc";
+import { footPace, noseWay } from "@/features/creatures/gait";
 import { CONTACT, accelOf, closeGap, contactOf, knockOf, makeFighter, massOf, reachNow, tipOf, windUpOf, type FightEvent } from "@/features/creatures/fight";
 import { TUNE } from "@/features/creatures/senses";
 import { damageBy } from "@/features/creatures/mobDamage";
@@ -168,10 +170,11 @@ export function stepMainTask(this: ModelStage, dt: number) {
   /* 👁 SENSES: in reach when its striking part (facing the foe) is within its reach of the foe's body. */
   const meF = this.mainFighter(), themF = T.foe.fighter?.() ?? null;
   if (meF) this.shaped("main", meF);
-  const reach = meF && themF ? reachNow(meF) : CONTACT, close = meF && themF ? closeGap(meF, themF) : far - this.mainR * this.sized - T.foe.radius();
+  /* 🦖 C129FIGHT: this one stands and swings (no lunge), so a giant's arm reaches a tenth of its size past its body. */
+  const far10 = this.mainR * this.sized > 8 ? this.mainR * this.sized * 0.1 : 0, reach = (meF && themF ? reachNow(meF) : CONTACT) + far10, close = meF && themF ? closeGap(meF, themF) : far - this.mainR * this.sized - T.foe.radius();
   if (T.kind === "flee") { const k = 12 / Math.max(0.1, far); this.walkTo("main", w.base.x - dx * k, w.base.z - dz * k); this.mainWhy = `fleeing ${T.foe.id}`; return; }
   /* 🐺 PACKHUNT: it winds up at a wolf running in, not once it is bitten (the swing then sweeps all in front of it). */
-  if (close > reach + (T.foe.id.startsWith("prey:wolf:") ? 3 : 0)) { if (L.state !== "move" || !L.target || Math.hypot(L.target[0] - at.x, L.target[1] - at.z) > 1) this.walkTo("main", at.x, at.z); this.mainWhy = `${T.kind === "fight" ? "going for" : "chasing"} ${T.foe.id}`; return; }
+  if (close > reach + (T.foe.id.startsWith("prey:wolf:") ? 3 : 0)) { if (L.state !== "move" || !L.target || Math.hypot(L.target[0] - at.x, L.target[1] - at.z) > Math.max(1, this.mainR * this.sized * 0.2)) /* 🦖 C129FIGHT: a giant's foe shifts a block every frame: it set off anew each time and only crept */ this.walkTo("main", at.x, at.z); this.mainWhy = `${T.kind === "fight" ? "going for" : "chasing"} ${T.foe.id}`; return; }
   if (T.kind !== "fight") return;
   if (L.state === "move") this.lifeRest(30);
   L.heading += turnBy(turnTo(L.heading, Math.atan2(dx, dz)), dt);
@@ -185,8 +188,8 @@ export function stepMainTask(this: ModelStage, dt: number) {
     /* 👁 SENSES: the blow lands only if its striking part touches the foe's body now (it may have moved away). */
     const me = this.mainFighter(); if (me) { this.shaped("main", me); me.heading = L.heading; }
     const touch = me && them ? contactOf(me, them) : null, gap = touch ? touch.gap : close;
-    if (Math.abs(turnTo(L.heading, Math.atan2(dx, dz))) > Math.PI / 3 || (me && them && gap > reachNow(me))) { this.fightEvent({ kind: "whiff", from: "main", to: T.foe.id, at: me ? tipOf(me) : [w.base.x, w.base.z] }); this.mainWhy = "missed"; return; }
-    const e: Extract<FightEvent, { kind: "hit" }> = { kind: "hit", from: "main", to: T.foe.id, at: me ? tipOf(me) : [w.base.x + (dx / n) * (n - T.foe.radius()), w.base.z + (dz / n) * (n - T.foe.radius())], gap, damage: Math.round((1.5 + 2.5 * Math.cbrt(mass)) * TUNE.damage * damageBy("main") * 10) / 10, knock: knockOf(mass, tm) * TUNE.knock, dir: [dx / n, dz / n], mass, speed: 1, blocked: false, ...(touch ? { at3: touch.at.map((v) => Math.round(v * 1000) / 1000) as V3c } : {}) };
+    if (Math.abs(turnTo(L.heading, Math.atan2(dx, dz))) > Math.PI / 3 || (me && them && gap > reachNow(me) + far10 * 2)) { this.fightEvent({ kind: "whiff", from: "main", to: T.foe.id, at: me ? tipOf(me) : [w.base.x, w.base.z] }); this.mainWhy = "missed"; return; }
+    const e: Extract<FightEvent, { kind: "hit" }> = { kind: "hit", from: "main", to: T.foe.id, at: me ? tipOf(me) : [w.base.x + (dx / n) * (n - T.foe.radius()), w.base.z + (dz / n) * (n - T.foe.radius())], gap, damage: Math.round((me && them ? hitDamage(me.mc.damage, false, them.mc.armor, them.mc.toughness) /* 🦖 C129FIGHT: as every guest's blow is; by weight alone a giant killed anything in one */ : 1.5 + 2.5 * Math.cbrt(mass)) * TUNE.damage * damageBy("main") * 10) / 10, knock: knockOf(mass, tm) * TUNE.knock, dir: [dx / n, dz / n], mass, speed: 1, blocked: false, ...(touch ? { at3: touch.at.map((v) => Math.round(v * 1000) / 1000) as V3c } : {}) };
     this.fightEvent(e);
     const parts = T.foe.parts?.() ?? [];
     const killed = T.foe.hurt(e.damage, { from: "main", part: parts.length ? parts[Math.floor(Math.random() * parts.length)] : undefined, hit: e });
@@ -352,9 +355,8 @@ export function holdClip(this: ModelStage, name: string) {
   L.layers.clear();
   /* 🌫 SANDREAL (J, 10 Dec: "animations swap abruptly"): the clip you press blends in from what it was doing. It was
      reset after the blend was set, which throws the blend away: the new clip came in at full weight on one frame. */
-  const was = L.base;
   this.setBase(name, true);
-  if (L.base && was === L.base) { L.base.time = 0; L.base.paused = false; L.base.enabled = true; }
+  if (L.base) { L.base.time = 0; L.base.paused = false; L.base.enabled = true; }
   L.holding = name;
   this.paused = false;
   this.dirty = true;
@@ -438,11 +440,16 @@ export function startLife(this: ModelStage, floor: boolean) {
   const propNames = w.props.map((o) => san(o.name));
   /* 🎞 ANIMAUDIT: its stride along its own nose, and whether it ends where it starts. */
   const reach = Math.max(0.3, new THREE.Box3().setFromObject(w.look).getSize(new THREE.Vector3()).length() * 0.12);
-  const facts: ClipFacts[] = w.clips.map((c) => auditFacts(factsOf(c, mName, san(w.look.name), propNames), c, mName, reach));
+  const facts: ClipFacts[] = w.clips.map((c) => {
+    const a = auditFacts(factsOf(c, mName, san(w.look.name), propNames), c, mName, reach);
+    /* 🦖 C129FIGHT: a walk made on the spot is moved at the pace its own feet go. */
+    const p = /walk|run|trot|gallop|stalk|crawl|roam/i.test(c.name) && Math.hypot(a.travel[0], a.travel[2]) <= 0.3 ? footPace(root, c) : null;
+    return p ? { ...a, stride: p / this.sized, paced: true } : a;
+  });
   const sort = sortClips(facts);
   if (!sort.moves.length && !sort.rests.length) return;
   const span = new THREE.Box3().setFromObject(root).getSize(new THREE.Vector3());
-  const forward = sort.forward ?? 0;
+  const nose = sort.forward === null ? noseWay(root) : null, forward = sort.forward ?? (nose ? Math.atan2(nose[0], nose[1]) : 0);
   const seed = [...this.name].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) >>> 0, 7) ^ Math.floor(performance.now());
   this.mixer.stopAllAction();
   this.life = {
@@ -500,6 +507,7 @@ export function setBase(this: ModelStage, name: string, loop = false) {
     next.clampWhenFinished = once;
     /* 🌫 SANDREAL: blended over a time that fits its size, each clip from the weight it has now (`creatures/blend.ts`). */
     blendInto(next, (this.mixer as unknown as { _actions: THREE.AnimationAction[] })._actions.slice(), blendTime(this.mainR * this.sized, once ? clip.duration : undefined), once);
+    if (!once) next.time = L.r() * clip.duration; /* 🦖 C129FIGHT: never in step with another of its kind */
     L.base = next;
   }
   L.baseName = name;
@@ -719,7 +727,7 @@ export function stepLife(this: ModelStage, dt: number) {
     }
   }
   /* 🔥 Pain flinch, arm flail and singes ride on top of the pose the clips just put on; the burn hurts it. */
-  if (V) burnHurt.call(this, V, V.step(dt, this.gen ? (x, z) => this.groundAt(x, z) : undefined), (by) => { this.hurt(by); });
+  if (V) burnHurt.call(this, V, V.step(dt, this.gen ? (x, z) => this.groundAt(x, z) : undefined), (by) => { this.hurt(by, "own"); });
   this.dirty = true;
 }
 

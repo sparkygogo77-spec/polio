@@ -25,6 +25,8 @@ export type ClipFacts = {
   loops?: boolean;
   /** 🐊 CROCWALK: the pace (blocks/s at size 1) an in-place walk is moved at when the file has no travelling clip. */
   stride?: number;
+  /** 🦖 C129FIGHT: `stride` was read off its feet (`gait.ts`), not guessed from its size. */
+  paced?: boolean;
 };
 type TrackLike = { name: string; values: ArrayLike<number> };
 
@@ -79,6 +81,8 @@ const NEVER = /death|dies|dead|brood|wall|ceiling|drop_from|hang|fight|_wins|kil
    whip were RESTS ("breath" reads as breathing), so it stood "resting" by firing its beam on a loop. A roar, a tail
    whip, a stomp and anything it shoots (a beam, a blast, a breath of fire) is an act: once, now and then, for a reason. */
 const ACT = /bite|strike|attack|pounce|tear|feed|(^|_)eat|sink|strangle|hunt|threat|swipe|crush|hurt|leap|ink|retreat|breach|lunge|grab|pinch|squeeze|charge|trumpet|rear|shake|roll|thrash|snap|wake|haul|dragline|bound|turn|hide|den|swat|swing|sweep|constrict|shed|_spin_|roar|bellow|howl|whip|stomp|slam|beam|laser|blast|(atomic|fire|flame|ice|frost|acid|plasma|poison)_?breath/i;
+/** 🦖 C129FIGHT: a boss's blow by name: "stalk_slash" is never a gait or a rest. */
+const BLOW = /slash|slam|gore|(^|_)stomp$|tail_sweep/i;
 const MOVE = /walk|swim|crawl|roam|run|drift|glide|cruise|jet|travel|patrol|scuttle|dash|trot|gallop|stalk|propel|slither|creep|concertina/i;
 const REST = /idle|rest|breath|dormant|sleep|hover|stand|graze|wait|float/i;
 
@@ -105,6 +109,7 @@ function kindByWord(c: ClipFacts): ClipKind {
   const n = c.name.toLowerCase();
   if (STAGE.test(n) || NEVER.test(n)) return "skip";
   const far = Math.hypot(c.travel[0], c.travel[2]);
+  if (BLOW.test(n) && far <= 1) return "act";
   if (ACT.test(n) && !(MOVE.test(n) && !/turn|leap|bound/.test(n) && far > 1)) return "act";
   if (MOVE.test(n) && far > 0.3) return "move";
   if (REST.test(n)) return "rest";
@@ -136,13 +141,20 @@ export function sortClips(clips: readonly ClipFacts[]): { moves: string[]; rests
   /* 🐊 CROCWALK (J, 3 Dec: "its not moving to my thing"): a file whose walks are all made in place (the croc's walk,
      belly crawl and swim carry no travel) had no move at all, so it could never be sent anywhere. With no travelling
      clip, its in-place walks (named a move, not an act) are its moves, at the pace its body size gives (`stride`). */
-  if (!moves.length) for (const c of clips) {
+  /* 🦖 C129FIGHT (J: "running all in the same static animation"): the bosses' own walks are made on the spot, so each was
+     filed as a rest and every one of them ran on the same made-up gait. Its own walk wins over a made one. */
+  const own: string[] = [];
+  if (!moves.some((n) => !/^made_/i.test(n))) for (const c of clips) {
+    if (/^made_/i.test(c.name)) continue;
     const n = c.name.toLowerCase();
-    if (!c.stride || !rests.includes(c.name) || !MOVE.test(n) || ACT.test(n) || STAGE.test(n) || NEVER.test(n)) continue;
+    if (!c.stride || !rests.includes(c.name) || !MOVE.test(n) || BLOW.test(n) || ACT.test(n) || STAGE.test(n) || NEVER.test(n)) continue;
     rests.splice(rests.indexOf(c.name), 1);
     moves.push(c.name);
-    speed[c.name] = /run|dash|gallop|jet/.test(n) ? c.stride * 2 : c.stride;
+    own.push(c.name);
+    speed[c.name] = !c.paced && /run|dash|gallop|jet/.test(n) ? c.stride * 2 : c.stride;
+    if (forward !== null) dir[c.name] = forward;
   }
+  if (own.length) for (let i = moves.length - 1; i >= 0; i--) if (/^made_/i.test(moves[i]!) && !/swim/i.test(moves[i]!)) moves.splice(i, 1);
   /* A creature that never travels in place still rests and acts; one with no rest uses its slowest move as its rest. */
   if (!rests.length && moves.length) rests.push(slowest(moves, speed));
   return { moves, rests, acts, forward, speed, dir, once };

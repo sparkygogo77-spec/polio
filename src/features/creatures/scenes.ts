@@ -40,6 +40,9 @@ export function clipFor(scene: Scene | "strike", names: readonly string[]): stri
     case "strike": case "fight": {
       /* The plainest strike first (a strike, an attack, a bite), the showy ones (a charge, a pounce) last. */
       /* 🐺 PACKHUNT: a plain tusk swing before a swipe made for a prop (the mammoth's "swipe_tree" brings a spruce). */
+      /* 🦖 C129FIGHT: its own blow (a slam, a gore, at last a roar) before one made up from its parts. */
+      const own = names.filter((n) => !/^made_/i.test(n)), mine = (re: RegExp) => own.find((n) => re.test(n) && !OFF_GROUND.test(n)) ?? null;
+      for (const w of ["strike", "tusk_swing", "attack", "bite", "swipe", "snap", "lunge", "slash", "slam", "gore", "pinch", "grab", "crush", "tusk", "ram(?!p)", "sweep", "stomp(?!_walk)", "charge", "pounce", "roar"]) { const n = mine(new RegExp(w, "i")); if (n) return n; }
       for (const w of ["strike", "tusk_swing", "attack", "bite", "swipe", "snap", "lunge", "pinch", "grab", "crush", "tusk", "ram", "charge", "pounce"]) { const n = pick(new RegExp(w, "i"), OFF_GROUND); if (n) return n; }
       return null;
     }

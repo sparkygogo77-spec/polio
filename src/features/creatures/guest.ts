@@ -28,6 +28,7 @@ import { registerSettings } from "@/features/tune/registry";
 import { Stitch, chainOpening, pairsOpening } from "./stitch";
 import { BITE, biteStyleOf, startBite, stepBite, type Bite } from "./bite";
 import { LegStand } from "./legReach";
+import { footPace, noseWay } from "./gait";
 import { Patrol, mayBe, sheetOf, type Sheet, isItem, isBlock, isScenery, taggedScenery } from "./behave";
 import { Ragdoll } from "./ragdoll";
 import { Drips } from "./drip";
@@ -456,6 +457,8 @@ export class HeadLook {
   }
 }
 
+/** 🦖 C129FIGHT: your gun hands a hit over as its damage / 40; a body takes it as the villagers do (damage / 6), so 20 health is a few rounds, not twenty. */
+export const YOUR_HIT = 40 / 6;
 /** Another creature of the sandbox, as a guest sees it (to fight, chase or flee). */
 export type Foe = {
   id: string; at: () => THREE.Vector3 | null; radius: () => number; hurt: (by: number, blow?: Blow) => boolean; dead: () => boolean;
@@ -508,6 +511,8 @@ export class Guest {
   private speed = 0;
   private r: () => number;
   private action: THREE.AnimationAction | null = null;
+  /** 🦖 C129FIGHT: its own step, a little quicker or slower than the next one's (its ground speed goes with it). */
+  private gaitK = 1;
   private baseName = "";
   private inPlace = new Map<string, THREE.AnimationClip>();
   travelled = 0;
@@ -659,12 +664,17 @@ export class Guest {
       /* 🧍 C127: nor a climb it has nothing to climb on (a made one, or a person's): `made_climb` was sorted as a REST. */
       if ((f.rise ?? 0) > 1.5 || (climbOf(c.name) && sceneOf(c.name, this.who) === "land")) this.climbs.add(c.name);
       /* 🎞 ANIMAUDIT: its stride along its own nose, and whether it ends where it starts. */
-      return auditFacts(f, c, this.motion, reach);
+      const a = auditFacts(f, c, this.motion, reach);
+      /* 🦖 C129FIGHT: a walk made on the spot is moved at the pace its own feet go. */
+      if (!/^made_/i.test(c.name) && /walk|run|trot|gallop|stalk|crawl|roam/i.test(c.name) && Math.hypot(a.travel[0], a.travel[2]) <= 0.3) { const p = footPace(root, c); if (p) return { ...a, stride: p, paced: true }; }
+      return a;
     });
     this.sort = sortClips(facts);
     const keep = (list: string[]) => { const k = list.filter((n) => !this.climbs.has(n)); return k.length ? k : list; };
     this.sort.rests = keep(this.sort.rests); this.sort.acts = this.sort.acts.filter((n) => !this.climbs.has(n));
-    this.forward = this.sort.forward ?? 0;
+    const nose = this.sort.forward === null ? noseWay(root) : null;
+    this.forward = this.sort.forward ?? (nose ? Math.atan2(nose[0], nose[1]) : 0);
+    this.gaitK = 0.92 + this.r() * 0.16;
     this.face = this.forward;
     this.heading = this.forward;
     this.body = body;
@@ -846,6 +856,8 @@ export class Guest {
     next.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat, once ? 1 : Infinity);
     next.clampWhenFinished = once;
     blendInto(next, (this.mixer as unknown as { _actions: THREE.AnimationAction[] })._actions.slice(), blendTime(this.radius, once ? clip.duration : undefined), once);
+    /* 🦖 C129FIGHT: a loop is joined at its own spot, so two of a kind never step together. */
+    if (!once && this.action !== next) next.time = this.r() * clip.duration;
     this.action = next;
     this.baseName = name;
     if (!climbOf(name)) this.scenery.hide();
@@ -913,6 +925,10 @@ export class Guest {
     if (this.status.dead || this.isCityScenery) return false;
     this.flash(part);
     this.mind?.feel("hit");
+    /* 🦖 C129FIGHT (J: "hed be dead by this many bullets"): every round counts. The game's half second of safety after a
+       hit is for teeth and claws; it threw away most of a burst. */
+    const shot = blow?.from === "you";
+    if (shot && by < 1e5) by *= YOUR_HIT;
     /* ⚔ FIGHTS: the blow's knockback and stagger land on its fighter; struck while not fighting, it turns on the one
        that hit it (or runs, when it is the more afraid). */
     if (blow?.hit) {
@@ -924,7 +940,8 @@ export class Guest {
         this.go(scared ? "flee" : "fight", foe, true);
         this.why = scared ? `hit by ${blow.from}: running` : `hit by ${blow.from}: fighting back`;
       }
-      if (this.fighter) { this.fighter.hp = this.status.hp; takeHit(this.fighter, blow.hit); by = this.fighter.lastTaken; if (by <= 0) return false; }
+      if (shot && this.mass > blow.hit.mass) { /* too heavy for a bullet to stop */ }
+      else if (this.fighter) { this.fighter.hp = this.status.hp; if (shot) this.fighter.inv = 0; takeHit(this.fighter, shot ? { ...blow.hit, damage: by } : blow.hit); by = this.fighter.lastTaken; if (by <= 0) return false; }
       else { this.base.x += blow.hit.dir[0] * blow.hit.knock * 0.25; this.base.z += blow.hit.dir[1] * blow.hit.knock * 0.25; }
     }
     const killed = hit(this.status, by);
@@ -1012,7 +1029,7 @@ export class Guest {
       this.fighter.speed = this.state === "move" ? this.cur : 0;
       this.fightPhase = "";
     } else this.fighter = null;
-    this.why = kind === "fight" ? `attacking ${foe.id}` : kind === "chase" ? `chasing ${foe.id}` : `fleeing ${foe.id}`;
+    this.why = kind === "fight" ? `going for ${foe.id}` : kind === "chase" ? `chasing ${foe.id}` : `fleeing ${foe.id}`;
     if (!this.sort.moves.length) this.why += " (it has no walking clip: it strikes only what comes into reach)";
   }
 
@@ -1027,9 +1044,8 @@ export class Guest {
     /* 🌫 SANDREAL (J, 10 Dec: "animations swap abruptly"): the clip you press blends in from what it was doing. It was
        reset after the blend was set, which drops the blend: the new clip came in at full weight on one frame (in Node,
        Godzilla's tail moved 5.9 blocks on that frame, 0.2 a frame after it). Pressed again, it starts over, blended. */
-    const was = this.action;
     this.setBase(name);
-    if (was && was === this.action) this.action.time = 0;
+    if (this.action) this.action.time = 0;
   }
   /** 🧰 SANDPANELS: the held clip lets go; it lives on its own again. */
   letLive() {
@@ -1170,7 +1186,9 @@ export class Guest {
   /** Its top speed (blocks/s): its fastest move at its size (0: it has no walk, it strikes only what comes to it). */
   private walkTop(): number {
     const m = moveFor(this.movesHere(this.groundFn), this.sort.speed, true);
-    return m ? strideCadence(this.size, Math.max(0.3, this.sort.speed[m] ?? 1)).speed * speedBy(this.status.mood) : 0;
+    /* 🦖 C129FIGHT: with one gait it hurries on that gait (its legs go as much faster). */
+    const only = this.sort.moves.filter((n) => !SWIM.test(n)).length < 2 ? 1.6 : 1;
+    return m ? strideCadence(this.size, Math.max(0.3, this.sort.speed[m] ?? 1)).speed * speedBy(this.status.mood) * only * this.gaitK : 0;
   }
 
   /**
@@ -1385,7 +1403,7 @@ export class Guest {
            at the pace it really goes (feet planted, no sliding); each footfall goes out as a step (the shake). */
         const turn = turnTo(this.heading, Math.atan2(dx, dz)), most = Math.min((1.3 * t) / Math.sqrt(this.size), turnRateOf(this.mass) * 0.6 * t);
         this.heading += Math.max(-most, Math.min(most, turn));
-        const want = strideCadence(this.size, Math.max(0.3, this.speed)).speed * (Math.abs(turn) > 1.2 ? 0.35 : 1);
+        const want = strideCadence(this.size, Math.max(0.3, this.speed)).speed * this.gaitK * (Math.abs(turn) > 1.2 ? 0.35 : 1);
         this.cur += Math.max(-accelOf(this.mass) * t, Math.min(accelOf(this.mass) * t, want - this.cur));
         /* 🎞 ANIMAUDIT: against the clip's OWN speed, not the speed asked for: hunting (×1.25) or enraged (×1.35) it
            went faster while its walk played at 1, so every step slid a quarter of its length. */

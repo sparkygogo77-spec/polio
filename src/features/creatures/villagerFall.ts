@@ -229,6 +229,11 @@ export class Ragdoll {
 
   private tumble = new THREE.Quaternion();
   private drift = new THREE.Vector3();
+  /** 🦖 C129FIGHT: how fast it is rolling (radians a second, about this line): it keeps it until the ground or water takes it. */
+  private spin = new THREE.Vector3();
+  /** Tests: how far it has rolled in all (radians), and how fast it still goes. */
+  rolled = 0;
+  get rollingNow() { return this.spin.length(); }
   private fallY?: number;
   private fallSpeed = 0;
   private submerged = false;
@@ -263,18 +268,32 @@ export class Ragdoll {
       hanging.divideScalar(free).sub(supported.divideScalar(mass-free)).setY(0).normalize();
       this.drift.addScaledVector(hanging, 12 * fraction * dt).clampLength(0, 3);
       torque.crossVectors(hanging, down.set(0,-1,0));
-      this.tumble.premultiply(q.setFromAxisAngle(torque, 3 * fraction * dt)).normalize();
+      this.spin.addScaledVector(torque, 9 * fraction * dt);
     }
     const floorY = root.position.y + lift;
     let y = this.fallY ?? ground;
-    const wet = y <= surface;
+    const wet = y <= surface, touching = y <= floorY + .06;
+    /* 🦖 C129FIGHT (J: "they seem to have a limited roll over limit of like a half or full rotation"): it only turned
+       while it hung over an edge. Now the turn it got carries on through the fall and over the ground: moving, it rolls
+       as a wheel does; slow, its long side comes down flat and it stops. */
+    const pace = this.drift.length();
+    if (touching && pace > .35) this.spin.lerp(torque.set(this.drift.z, 0, -this.drift.x).divideScalar(.55), Math.min(1, 5*dt));
+    if (touching && pace < .8) {
+      const long = corner.set(0,1,0).applyQuaternion(root.quaternion);
+      torque.set(0, long.y > 0 ? -1 : 1, 0).cross(long).multiplyScalar(-Math.abs(long.y));
+      this.spin.addScaledVector(torque, 14*dt).multiplyScalar(Math.exp(-5*dt));
+    }
+    this.spin.multiplyScalar(Math.exp(-(wet ? 1.6 : touching ? .8 : .05)*dt)).clampLength(0, 9);
+    const turn = this.spin.length();
+    if (turn > .02) this.tumble.premultiply(q.setFromAxisAngle(torque.copy(this.spin).divideScalar(turn), turn*dt)).normalize();
+    this.rolled += turn*dt;
     if (wet && !this.submerged) this.fallSpeed = this.fallSpeed * .32 + .65;
     this.submerged = wet;
     this.fallSpeed += (wet ? -1.1 : -14 - 6*fraction) * dt;
     this.fallSpeed *= Math.exp(-(wet ? 3 : .1)*dt);
     y += this.fallSpeed * dt;
     if (y <= floorY) { y = floorY; this.fallSpeed = 0; }
-    this.drift.multiplyScalar(Math.exp(-(wet ? 4 : fraction > .45 ? .5 : 5)*dt));
+    this.drift.multiplyScalar(Math.exp(-(wet ? 4 : fraction > .45 ? .5 : 1.5)*dt));
     root.position.addScaledVector(this.drift,dt);
     root.position.y = this.fallY = y;
   }
