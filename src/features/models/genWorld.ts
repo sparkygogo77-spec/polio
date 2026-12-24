@@ -45,6 +45,8 @@ export class GenWorld {
   private at = "";
   /** ⚡ ROWSONLY: far chunks still to build, nearest last: one a frame, so crossing a border does not hold a frame for five. */
   private waiting: string[] = [];
+  /** Put away for good: nothing is built after this (a late frame would leave chunks nobody frees). */
+  private disposed = false;
   built = 0;
   /** 🌊 SIMVIEW2 (J, 2 Dec: "generate as big of an area as i need"): how many chunks out from the middle are built. */
   radius = RADIUS;
@@ -93,6 +95,7 @@ export class GenWorld {
 
   /** A bigger or smaller area: chunks out from the middle (1 to 12); built at once round the last spot. */
   setRadius(r: number, x: number, z: number): boolean {
+    if (this.disposed || Number.isNaN(r) || !Number.isFinite(x) || !Number.isFinite(z)) return false;
     const n = Math.max(1, Math.min(12, Math.round(r)));
     if (n === this.radius) return false;
     this.radius = n;
@@ -127,6 +130,8 @@ export class GenWorld {
 
   /** Chunks round this spot built (water with them), far ones freed. Cheap when the spot stays in its chunk. */
   follow(x: number, z: number, whole = false): boolean {
+    /* A broken spot (NaN, endless) keeps the ground that is there instead of dropping it all. */
+    if (this.disposed || !Number.isFinite(x) || !Number.isFinite(z)) return false;
     const key = `${Math.floor(x / CHUNK)},${Math.floor(z / CHUNK)}`;
     if (key === this.at) return this.buildNext();
     this.at = key;
@@ -146,8 +151,9 @@ export class GenWorld {
     this.buildNext();
     return true;
   }
-  private add(k: string) { const [a, b] = k.split(",").map(Number) as [number, number]; const c = this.build(a, b); this.chunks.set(k, c); this.group.add(c); }
+  private add(k: string) { if (this.disposed) return; const [a, b] = k.split(",").map(Number) as [number, number]; const c = this.build(a, b); this.chunks.set(k, c); this.group.add(c); }
   private buildNext(): boolean {
+    if (this.disposed) return false;
     const k = this.waiting.pop();
     if (k === undefined) return false;
     this.add(k);
@@ -221,6 +227,7 @@ export class GenWorld {
         if (hsh % 100 < (this.preview ? 8 : 20)) plants.push({ kind: "grass", x: col.x, y: col.h, z: col.z, tall: 1 });
       }
     }
+    const scale = new THREE.Vector3();
     for (const [mat, pick, name] of [[this.plantMat, (k: string) => !FLOWERS.has(k), "gen_plants"], [this.flowerMat, (k: string) => FLOWERS.has(k), "gen_flowers"]] as const) {
       const mine = plants.filter((p) => pick(p.kind));
       const segs = mine.reduce((s, p) => s + (p.kind === "kelp" ? p.tall : 1), 0);
@@ -240,10 +247,10 @@ export class GenWorld {
           /* Root multi-block tall grass/bush as ONE continuous scaled tuft instead of stacking detached floating copies! */
           const wob = ((p.x * 31 + p.z * 17) % 9) / 40;
           m.makeTranslation(p.x + 0.5 + wob, p.y, p.z + 0.5 - wob);
-          if (p.kind === "seagrass" || p.kind === "grass") m.scale(new THREE.Vector3(0.82, 0.72, 0.82));
-          else if (p.kind === "tallgrass") m.scale(new THREE.Vector3(0.95, Math.min(1.65, p.tall * 0.78), 0.95));
-          else if (p.kind === "bush") m.scale(new THREE.Vector3(1.12, Math.min(1.55, p.tall * 0.72), 1.12));
-          else if (FLOWERS.has(p.kind)) m.scale(new THREE.Vector3(0.7, 0.75, 0.7));
+          if (p.kind === "seagrass" || p.kind === "grass") m.scale(scale.set(0.82, 0.72, 0.82));
+          else if (p.kind === "tallgrass") m.scale(scale.set(0.95, Math.min(1.65, p.tall * 0.78), 0.95));
+          else if (p.kind === "bush") m.scale(scale.set(1.12, Math.min(1.55, p.tall * 0.72), 1.12));
+          else if (FLOWERS.has(p.kind)) m.scale(scale.set(0.7, 0.75, 0.7));
           pm.setMatrixAt(q, m);
           c.set(PLANT_COLOUR[p.kind] ?? "#4a8a3a").offsetHSL(0, 0, wobble(p.x, 0, p.z, 0.02));
           pm.setColorAt(q++, c);
@@ -262,6 +269,9 @@ export class GenWorld {
   stats() { return { chunks: this.chunks.size, built: this.built, calls: this.chunks.size * 3 }; }
 
   dispose() {
+    this.disposed = true;
+    this.waiting.length = 0;
+    this.at = "";
     for (const o of this.chunks.values()) this.drop(o);
     this.chunks.clear();
     this.blockMat.dispose(); this.leafMat.dispose(); this.plantMat.dispose(); this.flowerMat.dispose();

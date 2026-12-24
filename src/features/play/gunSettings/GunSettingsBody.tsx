@@ -129,7 +129,7 @@ export function GunSettingsBody({ url, name, kit, group, setGroup, query, setQue
   if (gun && sniper) add("aim", "scope", SNIPER_WORDS, <SniperAdsPanel ads={gun.ads} embedded />, "Sniper scope · kept per kind of scope");
 
   /* ---- sights */
-  add("sights", "sightEditor", "sight editor iron optic front rear ring dot glow elevation windage merge reticle", <SightEditor key={sightTurn} gun={adsGunOf(full)} onSaved={resight} />);
+  add("sights", "sightEditor", "sight editor iron optic front rear ring dot glow elevation windage merge reticle", <SightEditor key={sightTurn} gun={adsGunOf(full)} name={name} onSaved={resight} />);
 
   /* ---- kick */
   own("kick", "kick", "Kick", "recoil");

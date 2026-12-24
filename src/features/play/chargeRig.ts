@@ -17,7 +17,6 @@ import type { PlayKit } from "./kit.ts";
 import { ITEMS } from "./hotbar.ts";
 import { HeldMan } from "../models/held/man";
 import { HeldCopy, loadHeld } from "../models/held/item";
-import { scaleWorldGun } from "../models/held/hands";
 import { partValues } from "../models/anvil/tune";
 import { Charger, camInPlayerSpace, chargeSettings, onCharge, poseAt, setCharge, playCamera, times } from "./charge.ts";
 
@@ -265,10 +264,19 @@ export class ChargeRig {
     if (dt > 0 && !Number.isNaN(this.manAt.x)) { const v = Math.hypot(feet.x - this.manAt.x, feet.z - this.manAt.z) / dt; this.manSpeed += (Math.min(6, v) - this.manSpeed) * (1 - Math.exp(-dt * 10)); }
     this.manAt.copy(feet);
     man.root.position.copy(feet); man.root.rotation.y = Math.atan2(dir.x, dir.z);
-    man.pose({ dt, slide: kit.slideBlend, speed: this.manSpeed, aim: m?.aim ?? 0, pitch: Math.asin(Math.max(-1, Math.min(1, dir.y))), swing: m?.swing || (kit.pose?.swing ?? 0) });
     const tp = m?.url ? partValues(m.url, "gun") : {};
-    scaleWorldGun(man, m?.aim ?? 0, tp.tpScale, tp.tpWidth);
-    kit.gun.outside = (p) => { const c = man.item; if (!c || c.kind !== "gun") return null; man.root.updateMatrixWorld(true); return c.root.localToWorld(c.follow.now([p[0], p[1], p[2]])); };
+    man.pose({ dt, slide: kit.slideBlend, speed: this.manSpeed, aim: m?.aim ?? 0, pitch: Math.asin(Math.max(-1, Math.min(1, dir.y))), swing: m?.swing || (kit.pose?.swing ?? 0), tpScale: tp.tpScale, tpWidth: tp.tpWidth });
+    /* The pose has just brought this gun's matrices up to date; one that came into his hands since has not been posed. */
+    let fresh = man.item?.m.gun ? man.item : null;
+    kit.gun.outside = (p) => {
+      const c = man.item;
+      if (!c || c.kind !== "gun") return null;
+      if (c !== fresh) { man.root.updateMatrixWorld(true); fresh = c; }
+      const at = c.follow.now([p[0], p[1], p[2]], false);
+      /* Through its parent: asking the gun itself would move its matrix on without its parts', and spoil the next answer. */
+      c.root.updateMatrix();
+      return c.root.parent!.localToWorld(at.applyMatrix4(c.root.matrix));
+    };
     return !!shot || this.manSpeed > 0.02;
   }
   /** Back in first person (or a lantern in hand, whose rig has its own body): he steps out of sight. */

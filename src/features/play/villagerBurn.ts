@@ -46,6 +46,10 @@ export interface BurnState {
 }
 
 const TICK = 0.05;
+/** Ticks a second. Clocks cross to and from snapshots by this whole number: 0.05 is not exact, and slips on long ones. */
+const PER_SECOND = 20;
+/** Most ticks one stepBurn call runs (two minutes); time past that is dropped. */
+const MAX_TICKS = 2400;
 const IGNITE = 1;
 const MAX_HEAT = 2;
 const SAVE_WINDOW = 2.2;
@@ -246,9 +250,11 @@ function die(s: BurnState) {
   }
 }
 
-/** Run `seconds` of sim with the given contacts held the whole time. Mutates and returns `s`. */
+/** Run `seconds` of sim with the given contacts held the whole time. Mutates and returns `s`.
+ *  A broken, endless or backwards time changes nothing. */
 export function stepBurn(s: BurnState, seconds: number, contacts: readonly Contact[] = []): BurnState {
-  const n = Math.round(seconds / TICK);
+  if (!Number.isFinite(seconds) || seconds <= 0) return s;
+  const n = Math.min(Math.round(seconds / TICK), MAX_TICKS);
   for (let i = 0; i < n; i++) tick(s, contacts);
   return s;
 }
@@ -292,10 +298,10 @@ export function exportBurnSnapshot(s: BurnState): BurnSnapshot {
   return {
     v: 1,
     k: s.kind === "pig" ? 1 : 0,
-    t: Math.round(s.t / TICK),
+    t: Math.round(s.t * PER_SECOND),
     z: BURN_ZONES.map(z => [q(s.zones[z].heat, MAX_HEAT), q(s.zones[z].char, 1), s.zones[z].burning ? 1 : 0]),
     o: s.origin ? BURN_ZONES.indexOf(s.origin) : -1,
-    f: s.firstSingeAt === null ? -1 : Math.round(s.firstSingeAt / TICK),
+    f: s.firstSingeAt === null ? -1 : Math.round(s.firstSingeAt * PER_SECOND),
     s: s.sustained ? 1 : 0,
     a: AI_ORDER.indexOf(s.ai),
     h: Math.round(s.hp * 10),
@@ -305,21 +311,34 @@ export function exportBurnSnapshot(s: BurnState): BurnSnapshot {
   };
 }
 
+/** A number off the wire: kept in range, or `fallback` if it is not a real number. */
+const wire = (v: unknown, hi: number, fallback = 0) =>
+  typeof v === "number" && Number.isFinite(v) ? clamp(v, 0, hi) : fallback;
+/** A clock off the wire, in whole ticks. It comes back to the tick up to 2^48 seconds (nine million years); past that
+ * a number of seconds cannot tell two ticks apart, and it comes back within one. */
+const wireTicks = (v: unknown) => Math.round(wire(v, Number.MAX_SAFE_INTEGER));
+/** What an index off the wire points at: only a real whole number inside the list (not "length", not an object). */
+const pick = <T>(from: readonly T[], i: unknown): T | undefined =>
+  typeof i === "number" && Number.isInteger(i) && i >= 0 && i < from.length ? from[i] : undefined;
+const list = (v: unknown): unknown[] => Array.isArray(v) ? v : [];
+
+/** Snapshots come from outside, so every field is checked: a bad one falls back, the rest still applies. */
 export function applyBurnSnapshot(snap: BurnSnapshot): BurnState {
   const s = createBurnState(snap.k === 1 ? "pig" : "villager");
-  s.t = round(snap.t * TICK);
+  const ticks = wireTicks(snap.t), zones = list(snap.z);
+  s.t = ticks / PER_SECOND;
   BURN_ZONES.forEach((z, i) => {
-    const [h, c, b] = snap.z[i] ?? [0, 0, 0];
-    s.zones[z] = { heat: dq(h, MAX_HEAT), char: dq(c, 1), burning: b === 1 };
+    const [h, c, b] = list(zones[i]);
+    s.zones[z] = { heat: dq(wire(h, 255), MAX_HEAT), char: dq(wire(c, 255), 1), burning: b === 1 };
   });
-  s.origin = snap.o >= 0 ? BURN_ZONES[snap.o] ?? null : null;
-  s.firstSingeAt = snap.f >= 0 ? round(snap.f * TICK) : null;
+  s.origin = pick(BURN_ZONES, snap.o) ?? null;
+  s.firstSingeAt = Number.isFinite(snap.f) && snap.f >= 0 ? Math.min(wireTicks(snap.f), ticks) / PER_SECOND : null;
   s.sustained = snap.s === 1;
-  s.ai = AI_ORDER[snap.a] ?? "idle";
-  s.hp = snap.h / 10;
-  s.rolling = round(snap.r * TICK);
-  s.drops = [...snap.d];
-  s.ignitionOrder = snap.i.map(i => BURN_ZONES[i]!).filter(Boolean);
+  s.ai = pick(AI_ORDER, snap.a) ?? "idle";
+  s.hp = wire(snap.h, MAX_HP[s.kind] * 10, MAX_HP[s.kind] * 10) / 10;
+  s.rolling = round(wire(snap.r, Math.round(RATES.rollSeconds / TICK)) * TICK);
+  s.drops = list(snap.d).filter((d): d is string => typeof d === "string");
+  s.ignitionOrder = list(snap.i).map(i => pick(BURN_ZONES, i)).filter(z => z !== undefined);
   return s;
 }
 

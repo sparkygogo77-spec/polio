@@ -25,7 +25,15 @@ import type { World } from "../world/world.ts";
 type V3 = [number, number, number];
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 const damp = (rate: number, dt: number) => 1 - Math.exp(-rate * dt);
-const UP = new THREE.Vector3(0, 1, 0);
+const UP = new THREE.Vector3(0, 1, 0), SIDE = new THREE.Vector3(1, 0, 0), AHEAD = new THREE.Vector3(0, 0, 1);
+/* Scratch, so firing makes no new maths objects per frame, mote, chip or creature. Each is filled and read by the one
+   function named here and never kept; a function's own set is apart from those of what it calls. */
+const restF = new THREE.Vector3(), restRight = new THREE.Vector3(), restUp = new THREE.Vector3(); // AirBeam.rest
+const stepWant = new THREE.Vector3(), stepLook = new THREE.Vector3(); // AirBeam.step
+const sampleE1 = new THREE.Vector3(), sampleE2 = new THREE.Vector3(); // CrackleSwarm.sample
+const frameLook = new THREE.Vector3(); // DoomBeamLab.frame
+const burnBox = new THREE.Box3(), burnMid = new THREE.Vector3(), burnNear = new THREE.Vector3(), burnSize = new THREE.Vector3(), burnAt = new THREE.Vector3(), burnKick = new THREE.Vector3(); // burn
+const drawM = new THREE.Matrix4(), drawQ = new THREE.Quaternion(), drawE = new THREE.Euler(), drawS = new THREE.Vector3(), drawP = new THREE.Vector3(); // draw
 
 /* ───────────────────────── the air-beam ───────────────────────── */
 
@@ -82,18 +90,18 @@ export class AirBeam {
 
   /** Where the orb wants to be for this eye and look: forward, raised by the shoot angle, and to the side. */
   rest(eye: THREE.Vector3, look: THREE.Vector3, out = new THREE.Vector3()) {
-    const s = this.settings, f = look.clone().normalize();
-    const right = new THREE.Vector3().crossVectors(f, UP); if (right.lengthSq() < 1e-6) right.set(1, 0, 0); right.normalize();
-    const up = new THREE.Vector3().crossVectors(right, f).normalize();
+    const s = this.settings, f = restF.copy(look).normalize();
+    const right = restRight.crossVectors(f, UP); if (right.lengthSq() < 1e-6) right.set(1, 0, 0); right.normalize();
+    const up = restUp.crossVectors(right, f).normalize();
     return out.copy(eye).addScaledVector(f, s.forward).addScaledVector(up, s.forward * Math.tan(THREE.MathUtils.degToRad(s.angle))).addScaledVector(right, s.side);
   }
 
   /** One step. `crossDist`: how far along the look the crosshair lands (the first thing it meets, or the reach). */
   step(dt: number, eye: THREE.Vector3, look: THREE.Vector3, crossDist: number, third = false) {
     this.third = third;
-    const want = this.rest(eye, look);
+    const want = this.rest(eye, look, stepWant);
     if (!this.placed) { this.orb.copy(want); this.placed = true; } else this.orb.lerp(want, damp(22, dt));
-    this.cross.copy(eye).addScaledVector(look.clone().normalize(), Math.max(2, crossDist));
+    this.cross.copy(eye).addScaledVector(stepLook.copy(look).normalize(), Math.max(2, crossDist));
     this.target.copy(this.cross).sub(this.orb).normalize();
     const delay = this.settings.aimDelay;
     if (delay <= 1e-3) this.aim.copy(this.target);
@@ -171,7 +179,7 @@ export class CrackleSwarm {
     const u = clamp(m.age / m.life, 0, 1), r = m.r0 * moteRadius(m.mode, u), along = moteAlong(m, u);
     let th = m.theta;
     if (m.form === "helix") th += along * 14; else if (m.form === "spiral") th += u * 9; else if (m.form === "ring") th += u * 2.2; else th += Math.sin(m.seed * 40 + u * 6) * 0.6;
-    const e1 = new THREE.Vector3().crossVectors(a.dir, Math.abs(a.dir.y) > 0.95 ? new THREE.Vector3(1, 0, 0) : UP).normalize(), e2 = new THREE.Vector3().crossVectors(a.dir, e1).normalize();
+    const e1 = sampleE1.crossVectors(a.dir, Math.abs(a.dir.y) > 0.95 ? SIDE : UP).normalize(), e2 = sampleE2.crossVectors(a.dir, e1).normalize();
     out.copy(a.from).addScaledVector(a.dir, along * a.len).addScaledVector(e1, Math.cos(th) * r).addScaledVector(e2, Math.sin(th) * r);
     return { at: out, size: m.size0 * moteSize(u), r, u, along };
   }
@@ -212,6 +220,7 @@ export type LabBlocks = {
   index(root: THREE.Object3D | null, near: THREE.Vector3): void;
   place(t: { at: V3; face: V3; dist: number; kind: string } | null, item: { id: string; label: string; kind: "block"; colour?: string; top?: string }, body: { x: number; feet: number; z: number }): boolean;
 };
+type Chip = { p: THREE.Vector3; v: THREE.Vector3; t: number; c: THREE.Color };
 type Being = { id: string; root: THREE.Object3D; hurt: (dir: [number, number], by?: number) => void; alive?: () => boolean };
 export type LabFrame = {
   dt: number; camera: THREE.PerspectiveCamera; scene: THREE.Scene; eye: THREE.Vector3; world: World; worldRoot: THREE.Object3D | null;
@@ -236,7 +245,9 @@ export class DoomBeamLab {
   private hurtAt = new Map<string, number>();
   private time = 0; private tick = 0; private still = -9; private hitDist = 0; private last: Touch | null = null;
   private rate: Record<string, number> = {};
-  private chips: { p: THREE.Vector3; v: THREE.Vector3; t: number; c: THREE.Color }[] = [];
+  private chips: Chip[] = [];
+  /** chips that have gone, kept to be thrown again */
+  private spare: Chip[] = [];
   /* the drawn parts (made on first use, so Node tests never build them) */
   private drawn: { orb: THREE.Mesh; orbCore: THREE.Mesh; orbGlow: THREE.Mesh; beam: THREE.Mesh; core: THREE.Mesh; base: Float32Array; black: THREE.InstancedMesh; green: THREE.InstancedMesh; chip: THREE.InstancedMesh; lamp: THREE.PointLight; hit: THREE.PointLight } | null = null;
 
@@ -290,12 +301,12 @@ export class DoomBeamLab {
     const pos = mesh.geometry.getAttribute("position") as THREE.BufferAttribute, a = pos.array as Float32Array;
     for (let i = 0; i < pos.count; i++) { const z = base[i * 3 + 2]!, far = z > 0.5 ? 1 : 0, r = far ? r1 : r0; a[i * 3] = base[i * 3]! * r; a[i * 3 + 1] = base[i * 3 + 1]! * r; a[i * 3 + 2] = z * len; }
     pos.needsUpdate = true; mesh.geometry.computeBoundingSphere();
-    mesh.position.copy(from); mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir); mesh.visible = len > 0.05;
+    mesh.position.copy(from); mesh.quaternion.setFromUnitVectors(AHEAD, dir); mesh.visible = len > 0.05;
   }
 
   /** One drawn frame. True while any of it still shows. */
   frame(c: LabFrame): boolean {
-    const dt = c.dt, t = (this.time += dt), look = c.camera.getWorldDirection(new THREE.Vector3());
+    const dt = c.dt, t = (this.time += dt), look = c.camera.getWorldDirection(frameLook);
     const air = c.mode === "air", lance = c.mode === "lance" && !!c.lance && c.lance.k > 0.02;
     if (!air) this.air.firing = false;
     /* where the crosshair lands: the first block on the look (the beam reaches it, the orb aims at it) */
@@ -306,7 +317,7 @@ export class DoomBeamLab {
     } else this.air.k = Math.max(0, this.air.k - dt / 0.3);
     /* the anchors: 0/1 your gauntlets (pointing to the orb or along the look), 2 the beam, 3 the air round the orb */
     const [R, L] = c.palms;
-    for (const i of [0, 1] as const) { const p = i ? L : R, a = this.anchors[i]!; a.from.copy(p); a.dir.copy(air ? this.air.orb.clone().sub(p).normalize() : look); a.len = 0.6; }
+    for (const i of [0, 1] as const) { const p = i ? L : R, a = this.anchors[i]!; a.from.copy(p); if (air) a.dir.copy(this.air.orb).sub(p).normalize(); else a.dir.copy(look); a.len = 0.6; }
     const beamA = this.anchors[2]!, airA = this.anchors[3]!;
     let beamLen = 0;
     if (air && this.air.k > 0) {
@@ -314,7 +325,7 @@ export class DoomBeamLab {
       beamA.from.copy(this.air.orb); beamA.dir.copy(this.air.aim); beamA.len = Math.max(0.5, beamLen);
       airA.from.copy(this.air.orb).addScaledVector(this.air.aim, -0.6); airA.dir.copy(this.air.aim); airA.len = Math.min(6, Math.max(1.5, beamLen * 0.25));
     } else if (lance && c.lance) {
-      beamA.from.copy(c.lance.from); beamA.dir.copy(c.lance.to.clone().sub(c.lance.from).normalize()); beamA.len = c.lance.from.distanceTo(c.lance.to);
+      beamA.from.copy(c.lance.from); beamA.dir.copy(c.lance.to).sub(c.lance.from).normalize(); beamA.len = c.lance.from.distanceTo(c.lance.to);
       airA.from.copy(c.lance.from); airA.dir.copy(beamA.dir); airA.len = Math.min(8, beamA.len * 0.4);
     }
     /* the crackle: idle twirl over the gauntlets while held; while it pours, every kind */
@@ -340,12 +351,12 @@ export class DoomBeamLab {
   }
   /** What the air-beam touches: mobs along it are hurt, the block it meets heats and gives, iron slower; it bores wider far out. */
   private burn(c: LabFrame, len: number) {
-    const dt = c.dt, from = this.air.orb, dir = this.air.aim, box = new THREE.Box3(), mid = new THREE.Vector3();
+    const dt = c.dt, from = this.air.orb, dir = this.air.aim, box = burnBox, mid = burnMid;
     for (const b of c.creatures()) {
       if (b.alive && !b.alive()) continue;
       box.setFromObject(b.root); if (box.isEmpty()) continue; box.getCenter(mid);
-      const s = clamp(mid.clone().sub(from).dot(dir), 0, len), near = from.clone().addScaledVector(dir, s);
-      if (near.distanceTo(mid) > this.air.radiusAt(s) + 0.45 + box.getSize(new THREE.Vector3()).length() * 0.3) continue;
+      const s = clamp(burnNear.copy(mid).sub(from).dot(dir), 0, len), near = burnNear.copy(from).addScaledVector(dir, s);
+      if (near.distanceTo(mid) > this.air.radiusAt(s) + 0.45 + box.getSize(burnSize).length() * 0.3) continue;
       if (this.time - (this.hurtAt.get(b.id) ?? -9) < 0.22) continue;
       this.hurtAt.set(b.id, this.time); const n = Math.hypot(dir.x, dir.z) || 1; b.hurt([dir.x / n, dir.z / n], 3); this.stats.struck++;
     }
@@ -353,7 +364,7 @@ export class DoomBeamLab {
     const k = h.at.join(","), iron = /iron/.test(h.kind) || /iron/.test(c.blocks.kindOf(c.world, ...h.at)), need = iron ? HOLD.iron : HOLD.other, heat = (this.heat.get(k) ?? 0) + dt;
     if (heat < need) { this.heat.set(k, heat); return; }
     this.heat.delete(k);
-    const at = new THREE.Vector3(...h.at).addScalar(0.5), r = clamp(this.air.radiusAt(h.dist) * 2.2 + 0.6, 0.9, 3) /* the bore: a block either side, wider far out */, R = Math.ceil(r), feet = c.eye.y - 1.5;
+    const at = burnAt.set(h.at[0], h.at[1], h.at[2]).addScalar(0.5), r = clamp(this.air.radiusAt(h.dist) * 2.2 + 0.6, 0.9, 3) /* the bore: a block either side, wider far out */, R = Math.ceil(r), feet = c.eye.y - 1.5;
     c.blocks.index(c.worldRoot, at);
     const spots: { p: V3; d: number }[] = [];
     for (let x = -R; x <= R; x++) for (let y = -R; y <= R; y++) for (let z = -R; z <= R; z++) {
@@ -367,18 +378,23 @@ export class DoomBeamLab {
       if (n >= 14 || !c.blocks.solid(c.world, ...p)) continue;
       const kind = c.blocks.kindOf(c.world, ...p), isIron = /iron/.test(kind);
       c.blocks.breakAt(c.world, p, "block", true); n++; this.stats.broke++; if (isIron) this.stats.iron++;
-      if (this.chips.length < 150) this.chips.push({ p: new THREE.Vector3(p[0] + 0.5, p[1] + 0.5, p[2] + 0.5), v: dir.clone().multiplyScalar(-3 - Math.random() * 4).add(new THREE.Vector3((Math.random() - 0.5) * 6, 3 + Math.random() * 5, (Math.random() - 0.5) * 6)), t: 0, c: new THREE.Color(isIron ? "#cfd3d6" : "#7d7d7d") });
+      if (this.chips.length < 150) {
+        const ch = this.spare.pop() ?? { p: new THREE.Vector3(), v: new THREE.Vector3(), t: 0, c: new THREE.Color() };
+        ch.p.set(p[0] + 0.5, p[1] + 0.5, p[2] + 0.5); ch.t = 0; ch.c.set(isIron ? "#cfd3d6" : "#7d7d7d");
+        ch.v.copy(dir).multiplyScalar(-3 - Math.random() * 4).add(burnKick.set((Math.random() - 0.5) * 6, 3 + Math.random() * 5, (Math.random() - 0.5) * 6));
+        this.chips.push(ch);
+      }
     }
     for (let i = 0; i < 10; i++) this.swarm.spawn("dissipate", 2, 1, "scatter");
   }
   private stepChips(dt: number) {
     let w = 0;
-    for (const ch of this.chips) { ch.t += dt; ch.v.y -= 22 * dt; ch.p.addScaledVector(ch.v, dt); if (ch.t < 1.4) this.chips[w++] = ch; }
+    for (const ch of this.chips) { ch.t += dt; ch.v.y -= 22 * dt; ch.p.addScaledVector(ch.v, dt); if (ch.t < 1.4) this.chips[w++] = ch; else this.spare.push(ch); }
     this.chips.length = w;
   }
   private draw(c: LabFrame, beamLen: number, air: boolean) {
     if (!this.drawn && !this.swarm.motes.length && !this.air.k && !this.chips.length) return;
-    const D = this.ensure(c.scene), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3();
+    const D = this.ensure(c.scene), m4 = drawM, q = drawQ, s = drawS, p = drawP;
     const vis = c.third ? 1 : this.air.settings.visibility, k = this.air.k;
     /* the orb: emerald facets round a black core, bigger in third person */
     const show = air && k > 0.01, r = this.air.orbRadius(c.third) * (0.35 + 0.65 * k) * (1 + Math.sin(this.time * 23) * 0.04);
@@ -402,13 +418,13 @@ export class DoomBeamLab {
     for (const mote of this.swarm.motes) {
       const a = this.anchors[mote.anchor]!, smp = this.swarm.sample(mote, a, p);
       if (smp.size < 0.004) continue;
-      q.setFromEuler(new THREE.Euler(mote.seed * 9 + mote.age * 5, mote.seed * 13 + mote.age * 7, 0));
+      q.setFromEuler(drawE.set(mote.seed * 9 + mote.age * 5, mote.seed * 13 + mote.age * 7, 0));
       m4.compose(smp.at, q, s.setScalar(smp.size)); D.black.setMatrixAt(n, m4); D.green.setMatrixAt(n, m4); n++;
     }
     D.black.count = D.green.count = n; D.black.visible = D.green.visible = n > 0; D.black.instanceMatrix.needsUpdate = D.green.instanceMatrix.needsUpdate = true;
     /* chips of what it broke */
     let ci = 0;
-    for (const ch of this.chips) { m4.compose(ch.p, q.setFromEuler(new THREE.Euler(ch.t * 7, ch.t * 5, 0)), s.setScalar(Math.max(0.05, 1 - ch.t / 1.4))); D.chip.setMatrixAt(ci, m4); D.chip.setColorAt(ci, ch.c); ci++; }
+    for (const ch of this.chips) { m4.compose(ch.p, q.setFromEuler(drawE.set(ch.t * 7, ch.t * 5, 0)), s.setScalar(Math.max(0.05, 1 - ch.t / 1.4))); D.chip.setMatrixAt(ci, m4); D.chip.setColorAt(ci, ch.c); ci++; }
     D.chip.count = ci; D.chip.visible = ci > 0; D.chip.instanceMatrix.needsUpdate = true; if (D.chip.instanceColor) D.chip.instanceColor.needsUpdate = true;
   }
 

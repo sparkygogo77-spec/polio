@@ -13,20 +13,27 @@ export type DragKind = "see" | "width" | "hear" | "reach";
 export const SENSE_LOOK = { sees: 0x7fd4ff, hears: 0x5dffa8, heard: 0xffd479, shake: 0xff7a2a, reach: 0xff5a5a } as const;
 const Y = new THREE.Vector3(0, 1, 0);
 
-type Vol = { group: THREE.Group; cones: THREE.Mesh[]; clip: { geo: THREE.BufferGeometry; cut: number; at: number }[]; tick: number; hear: THREE.Mesh; heard: THREE.Mesh; feel: THREE.Mesh; reach: THREE.Mesh; handles: Record<DragKind, THREE.Mesh>; half: number; last: { senses: Senses; shape: Shape; heard: number; feel: number } | null };
-const coneGeos = new Map<number, THREE.BufferGeometry>();
-/** A unit cone of half-angle `half` degrees (its tip at the origin, its axis up, a round cap): any width up to all round. */
-function coneGeo(half: number): THREE.BufferGeometry {
+type Vol = { group: THREE.Group; cones: THREE.Mesh[]; clip: { geo: THREE.BufferGeometry; cut: number; at: number }[]; tick: number; hear: THREE.Mesh; heard: THREE.Mesh; feel: THREE.Mesh; reach: THREE.Mesh; handles: Record<DragKind, THREE.Mesh>; /** the cones' half-angle, and the round cone of it that both take when nothing cuts them */ half: number; round: THREE.BufferGeometry; last: { senses: Senses; shape: Shape; heard: number; feel: number } | null };
+/** The round cones in use, by whole degrees, and how many creatures (of any view) draw with each. */
+const coneGeos = new Map<number, { geo: THREE.BufferGeometry; users: number }>();
+/** A unit cone of half-angle `half` degrees (its tip at the origin, its axis up, a round cap): any width up to all round.
+ *  Shared by every creature that sees so wide; each `takeCone` is given back with one `leaveCone`. */
+function takeCone(half: number): THREE.BufferGeometry {
   const k = Math.round(half);
-  let g = coneGeos.get(k);
-  if (!g) {
+  let c = coneGeos.get(k);
+  if (!c) {
     const h = (k * Math.PI) / 180, pts = [new THREE.Vector2(0, 0)];
     for (let i = 0; i <= 16; i++) { const t = h * (1 - i / 16); pts.push(new THREE.Vector2(Math.max(1e-4, Math.sin(t)), Math.cos(t))); }
     pts[pts.length - 1]!.x = 0;
-    g = new THREE.LatheGeometry(pts, 40);
-    coneGeos.set(k, g);
+    coneGeos.set(k, c = { geo: new THREE.LatheGeometry(pts, 40), users: 0 });
   }
-  return g;
+  c.users++;
+  return c.geo;
+}
+/** The last one to leave a cone frees it: dragging the width goes through one for every degree. */
+function leaveCone(half: number) {
+  const k = Math.round(half), c = coneGeos.get(k);
+  if (c && --c.users <= 0) { coneGeos.delete(k); c.geo.dispose(); }
 }
 /** 👁 SIGHT: the rays of a drawn cone (the axis, then rings of rays round it). */
 const RINGS = 6, AROUND = 20;
@@ -46,6 +53,21 @@ function clipGeo(): THREE.BufferGeometry {
   return g;
 }
 const SPHERE = new THREE.SphereGeometry(1, 28, 16), DOME = new THREE.SphereGeometry(1, 40, 8, 0, Math.PI * 2, 0, Math.PI / 2), KNOB = new THREE.SphereGeometry(1, 14, 10);
+/** The hearing spheres' wires, one shape for all of them. */
+const SPHERE_WIRE = new THREE.SphereGeometry(1, 14, 8);
+/** What share of a cone's rays stop short of `see` (0: none, or no rays; 1: every one). */
+export function cutShare(lens: readonly number[], see: number): number {
+  let short = 0;
+  for (const l of lens) if (l < see - 1e-3) short++;
+  return lens.length > 0 ? short / lens.length : 0;
+}
+const KINDS: readonly DragKind[] = ["see", "width", "hear", "reach"];
+/* Scratch for one call, never handed out. */
+const TURN = new THREE.Quaternion(), DIR = new THREE.Vector3(), SIDE = new THREE.Vector3(), RIGHT = new THREE.Vector3();
+/** Where `spots` put the handles last. */
+const SPOT: Record<DragKind, THREE.Vector3> = { see: new THREE.Vector3(), width: new THREE.Vector3(), hear: new THREE.Vector3(), reach: new THREE.Vector3() };
+/** A mesh and its wire in another shape. */
+const reshape = (m: THREE.Mesh, g: THREE.BufferGeometry) => { m.geometry = g; (m.children[0] as THREE.Mesh).geometry = g; };
 const glass = (color: number, opacity: number) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide });
 const wire = (color: number, opacity: number) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, wireframe: true });
 
@@ -116,60 +138,66 @@ export class SenseView {
     if (!v) return;
     v.group.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.Material | undefined; m?.dispose(); });
     for (const c of v.clip) c.geo.dispose();
+    leaveCone(v.half);
     v.group.removeFromParent(); this.vols.delete(id);
   }
-  private make(id: string): Vol {
+  private make(id: string, half: number): Vol {
+    const round = takeCone(half);
     const group = new THREE.Group(); group.name = `sim_senses_${id}`;
     const add = <T extends THREE.Object3D>(o: T, name: string, order = 5): T => { o.name = name; o.renderOrder = order; group.add(o); return o; };
-    const cones = [0, 1].map((i) => { const m = add(new THREE.Mesh(coneGeo(60), glass(SENSE_LOOK.sees, 0.13)), `sim_cone_${i}`); m.add(Object.assign(new THREE.Mesh(coneGeo(60), wire(SENSE_LOOK.sees, 0.18)), { name: "edge" })); return m; });
-    const sphere = (c: number, name: string, o: number) => { const m = add(new THREE.Mesh(SPHERE, glass(c, o)), name); m.add(Object.assign(new THREE.Mesh(new THREE.SphereGeometry(1, 14, 8), wire(c, 0.14)), { name: "edge" })); return m; };
+    const cones = [0, 1].map((i) => { const m = add(new THREE.Mesh(round, glass(SENSE_LOOK.sees, 0.13)), `sim_cone_${i}`); m.add(Object.assign(new THREE.Mesh(round, wire(SENSE_LOOK.sees, 0.18)), { name: "edge" })); return m; });
+    const sphere = (c: number, name: string, o: number) => { const m = add(new THREE.Mesh(SPHERE, glass(c, o)), name); m.add(Object.assign(new THREE.Mesh(SPHERE_WIRE, wire(c, 0.14)), { name: "edge" })); return m; };
     const hear = sphere(SENSE_LOOK.hears, "sim_hear", 0.05), heard = sphere(SENSE_LOOK.heard, "sim_heard", 0.03);
     const feel = add(new THREE.Mesh(DOME, glass(SENSE_LOOK.shake, 0.1)), "sim_feel");
     const reach = add(new THREE.Mesh(SPHERE, glass(SENSE_LOOK.reach, 0.35)), "sim_reach", 6);
     const knob = (k: DragKind, c: number) => { const m = add(new THREE.Mesh(KNOB, new THREE.MeshBasicMaterial({ color: c, depthTest: false, transparent: true, opacity: 0.95 })), `sim_handle_${k}`, 9); m.userData = { senseId: id, kind: k }; return m; };
     const handles = { see: knob("see", 0xffffff), width: knob("width", SENSE_LOOK.sees), hear: knob("hear", SENSE_LOOK.hears), reach: knob("reach", SENSE_LOOK.reach) };
     this.root.add(group);
-    const v: Vol = { group, cones, clip: [{ geo: clipGeo(), cut: 0, at: -1 }, { geo: clipGeo(), cut: 0, at: -1 }], tick: 0, hear, heard, feel, reach, handles, half: 60, last: null };
+    const v: Vol = { group, cones, clip: [{ geo: clipGeo(), cut: 0, at: -1 }, { geo: clipGeo(), cut: 0, at: -1 }], tick: 0, hear, heard, feel, reach, handles, half, round, last: null };
     this.vols.set(id, v);
     return v;
   }
   /** One creature's volumes now. `heard` / `feel`: how far it is heard and how far its own ground sense reaches. */
   draw(id: string, shape: Shape, s: Senses, heard: number, feel: number, block: Blockers | null = null) {
-    const v = this.vols.get(id) ?? this.make(id);
+    const v = this.vols.get(id) ?? this.make(id, s.half);
     v.last = { senses: s, shape, heard, feel };
-    if (Math.round(s.half) !== Math.round(v.half)) { v.half = s.half; for (const c of v.cones) if (c.geometry !== v.clip[0]!.geo && c.geometry !== v.clip[1]!.geo) { c.geometry = coneGeo(s.half); (c.children[0] as THREE.Mesh).geometry = coneGeo(s.half); } }
-    const q = new THREE.Quaternion();
+    if (Math.round(s.half) !== Math.round(v.half)) {
+      const was = v.half; v.half = s.half; v.round = takeCone(s.half);
+      /* a cut cone keeps its own shape; it takes the new round one when nothing cuts it any more */
+      for (let i = 0; i < v.cones.length; i++) if (v.cones[i]!.geometry !== v.clip[i]!.geo) reshape(v.cones[i]!, v.round);
+      leaveCone(was);
+    }
     /* 👁 SIGHT (J via CONTACT's notes: "own body and world blocks block sight"): each cone's rays stop where its body or a
        block is in the way; a cone nothing cuts is the round one. The rays are cast every third frame. */
     const cast = block && v.tick++ % 3 === 0;
-    shape.eyes.forEach((e, i) => {
-      const c = v.cones[i]!, cl = v.clip[i]!;
+    for (let i = 0; i < shape.eyes.length; i++) {
+      const e = shape.eyes[i]!, c = v.cones[i]!, cl = v.clip[i]!;
       c.visible = s.see > 0.05;
       if (cast) {
         const { dirs, lens } = coneRays(e.at, e.dir, s.half, s.see, block, RINGS, AROUND), pos = cl.geo.attributes.position as THREE.BufferAttribute;
         pos.setXYZ(0, 0, 0, 0);
-        dirs.forEach((d, k) => pos.setXYZ(k + 1, d[0] * lens[k]!, d[1] * lens[k]!, d[2] * lens[k]!));
+        for (let k = 0; k < dirs.length; k++) { const d = dirs[k]!, l = lens[k]!; pos.setXYZ(k + 1, d[0] * l, d[1] * l, d[2] * l); }
         pos.needsUpdate = true; cl.geo.computeBoundingSphere();
-        cl.cut = lens.filter((l) => l < s.see - 1e-3).length / lens.length; cl.at = v.tick;
+        cl.cut = cutShare(lens, s.see); cl.at = v.tick;
       }
       if (block && cl.cut > 0) {
-        if (c.geometry !== cl.geo) { c.geometry = cl.geo; (c.children[0] as THREE.Mesh).geometry = cl.geo; }
+        if (c.geometry !== cl.geo) reshape(c, cl.geo);
         c.position.set(...e.at); c.quaternion.identity(); c.scale.setScalar(1);
-        return;
+        continue;
       }
-      if (c.geometry === cl.geo) { c.geometry = coneGeo(s.half); (c.children[0] as THREE.Mesh).geometry = coneGeo(s.half); }
-      c.position.set(...e.at); c.quaternion.copy(q.setFromUnitVectors(Y, new THREE.Vector3(...e.dir).normalize())); c.scale.setScalar(Math.max(0.01, s.see));
-    });
+      if (c.geometry === cl.geo) reshape(c, v.round);
+      c.position.set(...e.at); c.quaternion.copy(TURN.setFromUnitVectors(Y, DIR.set(...e.dir).normalize())); c.scale.setScalar(Math.max(0.01, s.see));
+    }
     v.hear.visible = s.hear > 0.05; v.hear.position.set(...shape.ear); v.hear.scale.setScalar(Math.max(0.01, s.hear));
     v.heard.position.set(shape.feet[0], shape.feet[1] + shape.headY * 0.5, shape.feet[2]); v.heard.scale.setScalar(Math.max(0.01, heard));
     /* 👁 SIGHT: the dome's height grows with its body too (no longer capped at 1.2 blocks; at least a fifth of a block). */
     v.feel.position.set(...shape.feet); v.feel.scale.set(feel, Math.max(0.2, Math.min(feel * 0.06, 0.2 + shape.headY * 0.6)), feel);
     v.reach.position.set(...shape.tipAt); v.reach.scale.setScalar(Math.max(0.03, s.reach));
     /* The handles: always the same size on screen. */
-    const at = this.handleAt(id)!;
-    for (const k of Object.keys(v.handles) as DragKind[]) {
-      const h = v.handles[k], p = at[k];
-      h.position.set(...p);
+    this.spots(shape, s);
+    for (const k of KINDS) {
+      const h = v.handles[k];
+      h.position.copy(SPOT[k]);
       h.scale.setScalar(Math.max(0.03, this.camera.position.distanceTo(h.position) * 0.016));
       h.visible = k === "hear" ? s.hear > 0.05 : true;
     }
@@ -178,16 +206,22 @@ export class SenseView {
   handleAt(id: string): Record<DragKind, V3> | null {
     const v = this.vols.get(id);
     if (!v?.last) return null;
-    const { shape, senses: s } = v.last, e = shape.eyes[0]!;
-    const dir = new THREE.Vector3(...e.dir).normalize(), eye = new THREE.Vector3(...e.at);
-    const side = new THREE.Vector3().crossVectors(Y, dir).normalize();
-    const rim = dir.clone().applyAxisAngle(side.lengthSq() > 1e-6 ? side : new THREE.Vector3(1, 0, 0), -(s.half * Math.PI) / 180);
-    const right = new THREE.Vector3().setFromMatrixColumn(this.camera.matrixWorld, 0).normalize();
+    this.spots(v.last.shape, v.last.senses);
     const out = (p: THREE.Vector3): V3 => [p.x, p.y, p.z];
-    return {
-      see: out(eye.clone().addScaledVector(dir, s.see)), width: out(eye.clone().addScaledVector(rim, s.see)),
-      hear: out(new THREE.Vector3(...shape.ear).addScaledVector(right, s.hear)), reach: out(new THREE.Vector3(...shape.tipAt).addScaledVector(right, s.reach)),
-    };
+    return { see: out(SPOT.see), width: out(SPOT.width), hear: out(SPOT.hear), reach: out(SPOT.reach) };
+  }
+  /** Works out where the handles sit, into `SPOT`. */
+  private spots(shape: Shape, s: Senses) {
+    const e = shape.eyes[0]!;
+    DIR.set(...e.dir).normalize();
+    SIDE.crossVectors(Y, DIR).normalize();
+    if (!(SIDE.lengthSq() > 1e-6)) SIDE.set(1, 0, 0);
+    RIGHT.setFromMatrixColumn(this.camera.matrixWorld, 0).normalize();
+    SPOT.see.set(...e.at).addScaledVector(DIR, s.see);
+    DIR.applyAxisAngle(SIDE, -(s.half * Math.PI) / 180);
+    SPOT.width.set(...e.at).addScaledVector(DIR, s.see);
+    SPOT.hear.set(...shape.ear).addScaledVector(RIGHT, s.hear);
+    SPOT.reach.set(...shape.tipAt).addScaledVector(RIGHT, s.reach);
   }
   /** What a drag of `kind` from `id` to the world point `p` sets (the tests use it; the pointer goes through it too). */
   valueAt(id: string, kind: DragKind, p: V3): number | null {

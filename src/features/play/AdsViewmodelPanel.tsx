@@ -4,10 +4,11 @@ import { useEffect, useRef, useState } from "react";
 import { GripHorizontal, X } from "lucide-react";
 import { Button, Select, Slider } from "@/core/ui";
 import {
-  adsPresets, type Gun,
+  adsPresets, sightGunLabel, type Gun,
   sightPresets, defaultSightFor, normalizeSight, mergeSightSpecs, swapSightKind, sightPicture, sightAlignment,
   parseSightStore, SIGHT_STORAGE_KEY, FRONT_STYLES, REAR_STYLES, type CustomSightSpec,
 } from "./adsViewmodelRules";
+import { boundStage } from "@/features/tune/stageSettings";
 import { openGunSettings, useGunSettings } from "./gunSettings/store";
 
 const options = Object.entries(adsPresets).map(([value, p]) => ({ value, label: p.label }));
@@ -36,13 +37,20 @@ function SightPreview({ spec }: { spec: CustomSightSpec }) {
   </svg>;
 }
 
+/** The gun in hand by its own name, or null with none in hand. */
+function heldGunName() {
+  const kit = boundStage()?.playKit();
+  return kit?.holdsGun() ? kit.itemNow().name || kit.gun.gunName() : null;
+}
+
 function readStore() {
   return parseSightStore(typeof localStorage === "undefined" ? null : localStorage.getItem(SIGHT_STORAGE_KEY));
 }
 
 /** 🎯 The sight editor: pick, tune, swap iron ↔ optic, merge an optic over irons, save. Saved in this browser, one sight for each
- *  kind of gun. `onSaved`: the gun in hand puts it on. */
-export function SightEditor({ gun, onSaved }: { gun: Gun; onSaved?: () => void }) {
+ *  kind of gun. `onSaved`: the gun in hand puts it on. `name`: what to call the gun (absent: the gun in hand's own name). */
+export function SightEditor({ gun, name, onSaved }: { gun: Gun; name?: string; onSaved?: () => void }) {
+  const gunLabel = sightGunLabel(gun, name ?? heldGunName());
   const [store, setStore] = useState(() => ({ custom: [] as CustomSightSpec[], worn: {} as Partial<Record<Gun, string>> }));
   useEffect(() => setStore(readStore()), []);
   const all: Record<string, CustomSightSpec> = { ...sightPresets, ...Object.fromEntries(store.custom.map(c => [c.id, c])) };
@@ -62,6 +70,7 @@ export function SightEditor({ gun, onSaved }: { gun: Gun; onSaved?: () => void }
     <label className="flex items-center gap-2"><span className="w-20 shrink-0">{name}</span>
       <Slider aria-label={name} min={min} max={max} step={step} value={[value]} onValueChange={([v]) => set(v ?? value)} readout={v => v.toFixed(2)} /></label>;
   return <div className="space-y-2">
+    <div data-sight-gun="" className="truncate" title={gunLabel}>Sight for {gunLabel}</div>
     <Select aria-label="Sight" className="w-full" options={choices} value={all[draft.id] ? draft.id : wornId}
       onChange={v => all[v] && setDraft(all[v])} />
     <SightPreview spec={draft} />
@@ -100,12 +109,12 @@ export function SightEditor({ gun, onSaved }: { gun: Gun; onSaved?: () => void }
       }}>Merge</Button>
     </div>
     <div className="flex gap-1">
-      <Button size="xs" variant="primary" className="flex-1" onClick={() => {
+      <Button size="xs" variant="primary" className="min-w-0 flex-1" title={`Save & wear on ${gunLabel}. Guns that aim like the ${adsPresets[gun].label} share it.`} onClick={() => {
         const id = sightPresets[draft.id] ? `${draft.id}-mine` : draft.id;
         const mine = normalizeSight({ ...draft, id, label: sightPresets[draft.id] ? `${draft.label} (mine)` : draft.label });
         setDraft(mine);
         save({ custom: [...store.custom.filter(c => c.id !== id), mine], worn: { ...store.worn, [gun]: id } });
-      }}>Save &amp; wear on {adsPresets[gun].label}</Button>
+      }}><span className="truncate">Save &amp; wear on {gunLabel}</span></Button>
       <Button size="xs" variant="ghost" onClick={() => {
         const worn = { ...store.worn }; delete worn[gun];
         save({ ...store, worn });
@@ -151,6 +160,6 @@ function SightWindow({ onClose }: { onClose?: () => void }) {
       {onClose && <Button variant="ghost" size="iconXs" aria-label="Close" onClick={onClose}><X /></Button>}
     </div>
     <Select aria-label="Gun" className="w-full" options={options} value={gun} onChange={v => setGun(v as Gun)} />
-    <SightEditor gun={gun} />
+    <SightEditor gun={gun} name={adsPresets[gun].label} />
   </section>;
 }

@@ -33,6 +33,8 @@ const keepSeen = (list: string[]) => { try { localStorage.setItem(SEEN, JSON.str
 /** The layout round J's anvil, which is at 0, the view's side +z. */
 const STAND = new THREE.Vector3(-1.3, 0, -0.45), POOL = new THREE.Vector3(-2.45, 0, -0.3), OWN = new THREE.Vector3(-1.45, 0, 0.72);
 const q2 = new THREE.Vector3(), v = new THREE.Vector3(), w = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0), q = new THREE.Quaternion();
+/** From where he is seen at work (the view's middle, and the eye), and the way a gun points. */
+const LOOK_AT = new THREE.Vector3(-0.85, 1.05, 0), LOOK_FROM = new THREE.Vector3(-0.35, 1.95, 3.5), AHEAD = new THREE.Vector3(1, 0, 0);
 const ease = (k: number) => k * k * (3 - 2 * k);
 
 export class Forge {
@@ -81,6 +83,16 @@ export class Forge {
   private inMore = 0;
   private short = 0;
   miss = NaN;
+  /* Working values, written over all the time (a frame of his work makes no new ones): each is one function's own answer,
+     good until that function is asked again, never kept. */
+  private box = new THREE.Box3();
+  private headOut = new THREE.Vector3();
+  private spotOut = new THREE.Vector3();
+  private aim = { want: new THREE.Vector3(), got: new THREE.Vector3(), keep: new THREE.Vector3() };
+  private way = { high: new THREE.Vector3(), deep: new THREE.Vector3(), own: new THREE.Vector3(), goal: new THREE.Vector3(), wait: new THREE.Vector3() };
+  private body = { at: new THREE.Vector3(), fist: new THREE.Vector3(), work: new THREE.Vector3(), jaw: new THREE.Vector3() };
+  private look = { at: new THREE.Vector3(), from: new THREE.Vector3() };
+  private disposed = false;
 
   constructor(readonly st: ModelStage, readonly a: Anvil) {
     this.group.name = "forge";
@@ -111,7 +123,7 @@ export class Forge {
     put(this.pool, POOL); put(this.own, OWN); put(this.smith.body.root, STAND);
     this.home.copy(this.smith.body.root.position); this.stepIn = 0; this.inMore = 0;
     this.own.rotation.y += Math.PI / 2;
-    this.tip.copy(this.over(this.pool, 0.35));
+    this.over(this.pool, 0.35, this.tip);
     this.group.updateMatrixWorld(true);
     this.st.sun.stale = true;
   }
@@ -119,10 +131,10 @@ export class Forge {
   private inTheWay() { const g = this.a.group.position, c = this.st.camera.position, d = Math.atan2(c.x - g.x, c.z - g.z) - this.turn; return this.a.state === "up" && Math.abs(Math.atan2(Math.sin(d), Math.cos(d))) > 1.2; }
   /** Where J stands with the gun in his hand: before his anvil, clear of the smith. */
   standAt(): THREE.Vector3 | null { return this.group.visible ? this.spot(new THREE.Vector3(1.1, 0, 2), this.turn) : null; }
-  private spot(s: THREE.Vector3, turn: number) { return s.clone().applyAxisAngle(UP, turn).add(this.a.group.position); }
+  private spot(s: THREE.Vector3, turn: number, out = new THREE.Vector3()) { return out.copy(s).applyAxisAngle(UP, turn).add(this.a.group.position); }
   /** The ground there, when it is near the anvil's own; else the anvil's (a forge is never down a hole or up a tree). */
   private level(x: number, z: number) { const y = this.a.group.position.y, g = this.st.groundAt(x, z); return g !== null && Math.abs(g - y) < 0.6 ? g : y; }
-  private over(o: THREE.Object3D, h: number) { return new THREE.Vector3(o.position.x, o.position.y + 1 + h, o.position.z); }
+  private over(o: THREE.Object3D, h: number, out: THREE.Vector3) { return out.set(o.position.x, o.position.y + 1 + h, o.position.z); }
   /** What you cannot walk through. */
   solids(): THREE.Vector3[] { return this.group.visible ? [this.pool.position, this.own.position] : []; }
 
@@ -199,8 +211,8 @@ export class Forge {
     if (st.flyer?.on || this.a.state !== "up") { this.view = null; return; }
     s.k = Math.min(1, s.k + dt / 0.6);
     const k = 1 - Math.exp(-dt * 7);
-    const t = s.back ? s.t : this.spot(new THREE.Vector3(-0.85, 1.05, 0), this.turn);
-    const p = s.back ? s.p : this.spot(new THREE.Vector3(-0.35, 1.95, 3.5), this.turn);
+    const t = s.back ? s.t : this.spot(LOOK_AT, this.turn, this.look.at);
+    const p = s.back ? s.p : this.spot(LOOK_FROM, this.turn, this.look.from);
     st.controls.target.lerp(t, k); st.camera.position.lerp(p, k);
     st.controls.update();
     if (s.back && (s.k >= 1 && st.camera.position.distanceToSquared(s.p) < 1e-4)) this.view = null;
@@ -254,9 +266,10 @@ export class Forge {
     j.show = g; j.skin = new HeatSkin(g);
   }
   /** Where this piece ends up: on J's anvil, or at its place on the gun. */
-  private goal(j: Job): THREE.Vector3 {
-    if (j.what === "whole") { const t = this.a.top; return t.setY(t.y + (this.a.state === "up" ? 0.34 : 0.1)); }
-    return (j.show?.userData.home as THREE.Vector3 | undefined ?? new THREE.Vector3()).clone().applyQuaternion(this.a.holder.quaternion).add(this.a.holder.position);
+  private goal(j: Job, out: THREE.Vector3): THREE.Vector3 {
+    if (j.what === "whole") { out.copy(this.a.top); out.y += this.a.state === "up" ? 0.34 : 0.1; return out; }
+    const home = j.show?.userData.home as THREE.Vector3 | undefined;
+    return (home ? out.copy(home) : out.set(0, 0, 0)).applyQuaternion(this.a.holder.quaternion).add(this.a.holder.position);
   }
   /** Round the smith from one place to another: his arm's sweep, not a straight line through his belly. */
   private sweep(from: THREE.Vector3, to: THREE.Vector3, k: number, out: THREE.Vector3) {
@@ -271,7 +284,7 @@ export class Forge {
     if (!j.started) this.begin(j);
     j.t += dt * j.speed;
     const { step, k } = forgeAt(j.t), e = ease(k);
-    const high = this.over(this.pool, 0.35), deep = this.over(this.pool, -0.12), own = this.over(this.own, 0.07), goal = this.goal(j), wait = this.over(this.own, 0.3);
+    const at = this.way, high = this.over(this.pool, 0.35, at.high), deep = this.over(this.pool, -0.12, at.deep), own = this.over(this.own, 0.07, at.own);
     let open = 0.15, hammer = -1, hit = false;
     this.walkIn(step === "turn" ? e : step === "strike" ? 1 : step === "carry" ? 1 - e : 0, dt);
     switch (step) {
@@ -287,9 +300,9 @@ export class Forge {
         if (blows(this.wasK, k) > 0) { hit = true; hammer = 0; }
         this.wasK = k; break;
       }
-      case "carry": this.sweep(own, goal, e, this.tip); break;
-      case "set": this.tip.copy(goal); open = 0.5 * e; break;
-      default: this.sweep(goal, wait, e, this.tip); open = 0.5;
+      case "carry": this.sweep(own, this.goal(j, at.goal), e, this.tip); break;
+      case "set": this.goal(j, this.tip); open = 0.5 * e; break;
+      default: this.sweep(this.goal(j, at.goal), this.over(this.own, 0.3, at.wait), e, this.tip); open = 0.5;
     }
     /* the piece itself: in the lava it is out of sight, then in the jaws, then set */
     const held = j.t >= startOf("dip") + 0.3 && j.t < startOf("back");
@@ -301,9 +314,9 @@ export class Forge {
     if (j.skin) j.skin.heat = Math.min(1, heatAt(j.t) + this.hitGlow * 0.3);
     this.pose(this.tip, open, hammer, own, dt);
     if (hit) {
-      const at = this.headAt();
-      this.miss = at.distanceTo(this.strikeSpot(own));
-      this.sparks.burst(at.y > own.y + 0.3 ? own : at.setY(own.y + 0.03), 0.45);
+      const head = this.headAt();
+      this.miss = head.distanceTo(this.strikeSpot(own));
+      this.sparks.burst(head.y > own.y + 0.3 ? own : head.setY(own.y + 0.03), 0.45);
       this.glow.position.copy(own).y += 0.04;
       this.hitGlow = 1; this.jolt = 1; this.strikes++;
       clang(this.st.camera.position.distanceTo(own));
@@ -331,12 +344,12 @@ export class Forge {
     r.rotation.y += d * (1 - Math.exp(-dt * 14));
     b.walk(Math.min(1.2, Math.max(Math.abs(d) * 2, this.stepSpeed * 2.2)), dt);
     r.updateMatrixWorld(true);
-    const at = b.local(tip), shoulder = v.set(-6 / 16, 1.3, 0.1), dir = w.copy(at).sub(shoulder), far = dir.length();
+    const at = b.upper.worldToLocal(this.body.at.copy(tip)), shoulder = v.set(-6 / 16, 1.3, 0.1), dir = w.copy(at).sub(shoulder), far = dir.length();
     dir.normalize();
-    const fist = at.clone().addScaledVector(dir, -Math.min(LONG / 0.9375, Math.max(0.25, far - 0.12)));
+    const fist = this.body.fist.copy(at).addScaledVector(dir, -Math.min(LONG / 0.9375, Math.max(0.25, far - 0.12)));
     b.right.reach(fist, 1);
     this.smith.tongs.root.position.copy(fist);
-    this.smith.tongs.root.quaternion.setFromUnitVectors(v.set(0, 0, 1), at.clone().sub(fist).normalize());
+    this.smith.tongs.root.quaternion.setFromUnitVectors(v.set(0, 0, 1), this.body.jaw.copy(at).sub(fist).normalize());
     /* 💍 ITEMFIX: the jaws ease open and shut (they jumped between steps) */
     this.openNow += (open - this.openNow) * (1 - Math.exp(-dt * 14));
     this.smith.tongs.open(this.openNow);
@@ -344,7 +357,7 @@ export class Forge {
        follows the blow exactly, and its aim is moved by what the head missed by at the last landings */
     this.armW += ((hammer >= 0 ? 1 : 0) - this.armW) * (1 - Math.exp(-dt * 9));
     if (hammer >= 0) {
-      const o = b.local(own), fast = this.armW > 0.97 ? 1 : 1 - Math.exp(-dt * 16);
+      const o = b.upper.worldToLocal(this.body.work.copy(own)), fast = this.armW > 0.97 ? 1 : 1 - Math.exp(-dt * 16);
       /* where the head would be, down on the work, worked out before the blow (the arm's pose put back after) */
       if (this.armW > 0.3) this.probeAim(o, own);
       b.left.reach(v.set(o.x + 0.2, o.y + 0.28 + hammer * 0.5, Math.max(0.25, o.z - 0.35)).add(this.aimFix), fast);
@@ -370,23 +383,23 @@ export class Forge {
     r.position.y = this.level(r.position.x, r.position.z);
     this.stepSpeed = dt > 0 ? (Math.abs(this.stepIn - was) * reach) / dt : 0;
   }
-  /** 💍 ITEMFIX: the middle of the hammer's head in the world. */
+  /** 💍 ITEMFIX: the middle of the hammer's head in the world (a working value: read it before asking again). */
   private headAt(): THREE.Vector3 {
     const head = this.smith.hammer.children[1] ?? this.smith.hammer;
     this.smith.body.root.updateMatrixWorld(true);
-    return new THREE.Box3().setFromObject(head).getCenter(new THREE.Vector3());
+    return this.box.setFromObject(head).getCenter(this.headOut);
   }
-  /** 💍 ITEMFIX: where the head's middle is when it sits on the work: half its own height over the piece. */
-  private strikeSpot(own: THREE.Vector3) { const b = new THREE.Box3().setFromObject(this.smith.hammer.children[1] ?? this.smith.hammer); return own.clone().setY(own.y + Math.max(0.03, (b.max.y - b.min.y) / 2)); }
+  /** 💍 ITEMFIX: where the head's middle is when it sits on the work: half its own height over the piece (a working value too). */
+  private strikeSpot(own: THREE.Vector3) { const b = this.box.setFromObject(this.smith.hammer.children[1] ?? this.smith.hammer); return this.spotOut.copy(own).setY(own.y + Math.max(0.03, (b.max.y - b.min.y) / 2)); }
   /** 💍 ITEMFIX: the arm is put down on the work as it would be at the blow, the head's miss moves the swing's aim (in the
    *  smith's own space), twice, and the arm and hammer are put back as they were. */
   private probeAim(o: THREE.Vector3, own: THREE.Vector3) {
-    const b = this.smith.body, arm = b.left as unknown as { at: THREE.Vector3 }, keep = arm.at.clone(), turn = this.smith.hammer.rotation.x;
+    const b = this.smith.body, arm = b.left as unknown as { at: THREE.Vector3 }, keep = this.aim.keep.copy(arm.at), turn = this.smith.hammer.rotation.x;
     const want = this.strikeSpot(own);
     for (let i = 0; i < 2; i++) {
       b.left.reach(q2.set(o.x + 0.2, o.y + 0.28, Math.max(0.25, o.z - 0.35)).add(this.aimFix), 1);
       this.smith.hammer.rotation.x = Math.PI / 2 + 0.5;
-      const d = b.local(want).sub(b.local(this.headAt()));
+      const d = b.upper.worldToLocal(this.aim.want.copy(want)).sub(b.upper.worldToLocal(this.aim.got.copy(this.headAt())));
       this.aimFix.addScaledVector(d, 0.8);
       if (this.aimFix.length() > 1.2) this.aimFix.setLength(1.2);
     }
@@ -431,7 +444,7 @@ export class Forge {
   /** The numbers J set on each part, on the model. */
   tune() {
     const now = this.a.now;
-    if (!now) return;
+    if (!now || this.disposed) return;
     const url = now.url;
     wearShape(now.root, url);
     const light = this.parts.find((p) => p.kind === "Light" && p.on);
@@ -457,7 +470,7 @@ export class Forge {
     const dir = v.set(1, 0, 0).applyQuaternion(root.getWorldQuaternion(q));
     const at = p.nodes[0]!.o.getWorldPosition(w).addScaledVector(dir, 0.05);
     l.position.copy(at); l.target.position.copy(at).add(dir); l.target.updateMatrixWorld();
-    this.beam!.position.copy(at); this.beam!.quaternion.setFromUnitVectors(new THREE.Vector3(1, 0, 0), dir);
+    this.beam!.position.copy(at); this.beam!.quaternion.setFromUnitVectors(AHEAD, dir);
   }
 
   /** The part under a ray (a press, the pointer), or null. */
@@ -475,15 +488,25 @@ export class Forge {
   }
 
   step(dt: number) {
+    if (this.disposed) return;
     this.read();
+    /* a time that is no time (NaN once in a sum never leaves it), none, or backwards: nothing moves */
+    if (!Number.isFinite(dt) || dt <= 0) return;
     this.clock += dt;
-    if (dt <= 0) return;
     let moving = false;
     if (this.group.visible) { if (this.lava.draw(this.clock)) moving = true; if (!this.jobs.length) this.idle(dt); }
     if (this.jobs.length) { this.work(Math.min(dt, 0.1)); moving = true; }
     if (this.view) { this.moveView(dt); moving = true; }
     if (this.parts.length && this.spread(dt)) { moving = true; this.st.sun.stale = true; }
-    for (const c of [...this.cooling]) { c.left -= dt; c.skin.heat = Math.max(0, c.left) * 0.25; if (c.left <= 0) { c.skin.off(); this.cooling.splice(this.cooling.indexOf(c), 1); } moving = true; }
+    if (this.cooling.length) {
+      let kept = 0;
+      for (let i = 0; i < this.cooling.length; i++) {
+        const c = this.cooling[i]!;
+        c.left -= dt; c.skin.heat = Math.max(0, c.left) * 0.25;
+        if (c.left <= 0) c.skin.off(); else this.cooling[kept++] = c;
+      }
+      this.cooling.length = kept; moving = true;
+    }
     if (this.sparks.step(dt)) moving = true;
     /* 💍 ITEMFIX: the glow at the hit fades; the knock settles */
     if (this.hitGlow > 0.002 || this.jolt > 0.002) {
@@ -499,7 +522,7 @@ export class Forge {
     const b = this.smith.body, c = this.st.camera.position;
     if (!this.st.flyer?.on && this.inTheWay()) this.settle();
     if (c.distanceToSquared(b.root.position) > 400) return;
-    const rest = this.over(this.own, 0.25 + Math.sin(this.clock * 1.5) * 0.008);
+    const rest = this.over(this.own, 0.25 + Math.sin(this.clock * 1.5) * 0.008, this.way.own);
     this.walkIn(0, dt);
     this.tip.lerp(rest, 1 - Math.exp(-dt * 5));
     this.pose(this.tip, 0.3, -1, rest, dt);
@@ -513,8 +536,18 @@ export class Forge {
     };
   }
   dispose() {
+    if (this.disposed) return;
+    this.disposed = true;
     this.finish(false); this.lampOff();
-    this.lamp?.target.removeFromParent(); this.lamp?.removeFromParent(); this.beam?.removeFromParent();
+    for (const c of this.cooling) c.skin.off();
+    this.cooling.length = 0;
+    this.lamp?.target.removeFromParent(); this.lamp?.removeFromParent(); this.lamp?.dispose(); this.lamp = null;
+    if (this.beam) {
+      this.beam.removeFromParent(); this.beam.geometry.dispose();
+      for (const m of [this.beam.material].flat()) m.dispose();
+      this.beam = null;
+    }
+    this.sparks.mesh.geometry.dispose(); (this.sparks.mesh.material as THREE.Material).dispose(); this.sparks.mesh.dispose();
     for (const o of [this.group, this.smith.body.root, this.sparks.mesh, this.glow]) o.removeFromParent();
     this.lava.tex.dispose(); this.glow.material.map?.dispose(); this.glow.material.dispose();
   }

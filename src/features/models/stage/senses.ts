@@ -28,15 +28,22 @@ export function creatureOf(this: ModelStage, id: string): { root: THREE.Object3D
   return { root: g.root, at: g.base, heading: g.heading, headYaw: own.headLook?.yaw ?? 0, r: g.radius, k: g.size, name: g.name + " " + g.url, key: g.id, skip: (o) => !!own.props?.includes(o) || STAGE_PIECE.test(o.name), speed: g.speedNow() };
 }
 
+/** One reading kept in `shapes`: the step it was read on (`at`, a count), when (`sec`, real seconds), and whether its rig is a skeleton. */
+type Reading = { at: number; sec: number; shape: Shape; senses: Senses; skinned: boolean };
+/** How long a reading serves callers that do not ask for a fresh one (seconds). */
+const KEEP = 0.25;
+
 /** Its shape and senses now (worked out each frame while it shows them or fights; else four times a second). */
-export function shapeNow(this: ModelStage, id: string, fresh = false): { shape: Shape; senses: Senses } | null {
-  const had = this.shapes.get(id);
-  if (had && (had.at === this.senseClock || (!fresh && this.senseClock - had.at < 0.25))) return had;
+export function shapeNow(this: ModelStage, id: string, fresh = false): Reading | null {
+  /* Only this function fills `shapes`, so every entry is a whole Reading. */
+  const had = this.shapes.get(id) as Reading | undefined, sec = performance.now() / 1000;
+  if (had && (had.at === this.senseClock || (!fresh && sec - had.sec < KEEP))) return had;
   const c = this.creatureOf(id);
   if (!c) return null;
   const senses = sensesOf(c.name, c.r, this.senseOver[c.key], c.k);
-  const shape = shapeOf(rigOf(c.root, c.skip), c.root, c.at, c.heading, c.headYaw, senses.axis, c.r);
-  const v = { at: this.senseClock, shape, senses };
+  const rig = rigOf(c.root, c.skip);
+  const shape = shapeOf(rig, c.root, c.at, c.heading, c.headYaw, senses.axis, c.r);
+  const v: Reading = { at: this.senseClock, sec, shape, senses, skinned: rig.skinned };
   this.shapes.set(id, v);
   return v;
 }
@@ -48,7 +55,7 @@ export function shapeNow(this: ModelStage, id: string, fresh = false): { shape: 
 export function bodyNow(this: ModelStage, id: string): Body | null {
   const s = this.shapeNow(id), c = this.creatureOf(id);
   if (!s || !c) return null;
-  return bodyFrom(id, { x: c.at.x, z: c.at.z, gy: c.at.y, y: 0, r: c.r, heading: c.heading, caps: s.shape.caps }, rigOf(c.root, c.skip).skinned ? "skeleton" : "parts");
+  return bodyFrom(id, { x: c.at.x, z: c.at.z, gy: c.at.y, y: 0, r: c.r, heading: c.heading, caps: s.shape.caps }, s.skinned ? "skeleton" : "parts");
 }
 /** Tests: its body: what it was built from, how many capsules, its lowest and highest flesh, and its gap to the ground. */
 export function bodyState(this: ModelStage, id: string) {
@@ -112,7 +119,7 @@ export function apartR(this: ModelStage, id: string, r: number): number {
  */
 export function touchApart(this: ModelStage) {
   const w = this.world;
-  /* Their bodies as they are posed now (the step just moved and animated them). */
+  /* Their bodies as they are posed now (the step just moved and animated them): read fresh, once each per step. */
   this.senseClock += 1;
   type B = { id: string; x: number; z: number; r: number; gy: number; y: number; heading: number; caps: Cap[]; mass: number; set: (x: number, z: number) => void };
   const all: B[] = [];
@@ -127,9 +134,9 @@ export function touchApart(this: ModelStage) {
     const a = all[i]!, b = all[j]!;
     const dx = b.x - a.x, dz = b.z - a.z, reach = a.r + b.r + 0.5;
     if (dx * dx + dz * dz > reach * reach) continue;
-    if (!a.caps.length) a.caps = this.shapeNow(a.id)?.shape.caps ?? [];
+    if (!a.caps.length) a.caps = this.shapeNow(a.id, true)?.shape.caps ?? [];
     if (!a.caps.length) continue;
-    if (!b.caps.length) b.caps = this.shapeNow(b.id)?.shape.caps ?? [];
+    if (!b.caps.length) b.caps = this.shapeNow(b.id, true)?.shape.caps ?? [];
     if (!b.caps.length) continue;
     const ax = a.x, az = a.z, bx = b.x, bz = b.z;
     separateBodies(a, b);

@@ -88,7 +88,11 @@ export async function applyGuests(this: ModelStage, list: { id: string; name: st
     const gen = this.gen;
     if (gen) g.wet = { water: (x, z) => gen.waterAt(x, z), nearest: (x, z, deep) => gen.nearestWater(x, z, deep) };
     const first = this.startClips.get(g.id);
-    if (first) { this.startClips.delete(g.id); window.setTimeout(() => g.play(first), 60); }
+    if (first) {
+      this.startClips.delete(g.id);
+      /* It may be swapped, removed or the whole stage closed before this fires. */
+      window.setTimeout(() => { if (this.disposed || !this.guests.includes(g)) return; g.play(first); }, 60);
+    }
     /* 🌊 SIMVIEW3 (J: "size needs to be saved"): the size J last gave this model, in any sandbox. */
     const saved = savedSize(g.url, () => standing(g.root, g.clips)?.dims ?? null); /* 📏 SIZECHART: at the size chart's size */
     if (saved) g.setSize(saved);
@@ -163,11 +167,13 @@ export function stepPrey(this: ModelStage, dt: number) {
 
 
 export function stepGuests(this: ModelStage, dt: number) {
+  /* One NaN here would stay in the knockback (and every body) for good. */
+  const safeDt = Number.isFinite(dt) && dt > 0 ? dt : 0;
   const ground = (x: number, z: number) => this.groundAt(x, z);
-  stepPrey.call(this, dt);
+  stepPrey.call(this, safeDt);
   this.othersNow = this.sandboxOthers();
   const led = this.followId === "main" ? null : this.guest(this.followId);
-  const from = led ? led.base.clone() : null;
+  const fx = led ? led.base.x : 0, fy = led ? led.base.y : 0, fz = led ? led.base.z : 0;
   /* 👁 SENSES: each notices only what it sees, hears or feels; a fighter strikes with its real striking part. */
   this.feedShapes();
   /* 👀 LOOKCURSOR (J: "make them look at the cursor … dont consider my camera at all"): the pointer's ground spot, unless sent somewhere */
@@ -181,16 +187,16 @@ export function stepGuests(this: ModelStage, dt: number) {
     if (!g.others) g.others = () => this.perceivedBy(g.id);
     g.foeOf ??= (id) => this.foe(id);
     g.pastEdge ??= (x, z) => pastEdge.call(this, x, z, g.radius);
-    g.step(dt, ground);
+    g.step(safeDt, ground);
   }
   const w = this.world;
   /* ⚔ FIGHTS: what they sent out (hits, dodges, footfalls) shakes the camera and rings out; the first model is carried
      by a knockback; bodies that touch are pushed apart by weight (the lighter further), never through each other. */
   for (const g of this.guests) { for (const e of g.events) this.fightEvent(e); g.events.length = 0; }
   if (w && (this.mainKnock[0] || this.mainKnock[1])) {
-    const travel = -Math.expm1(-4 * dt) / 4;
+    const travel = -Math.expm1(-4 * safeDt) / 4;
     w.base.x += this.mainKnock[0] * travel; w.base.z += this.mainKnock[1] * travel;
-    const k = Math.exp(-dt * 4); this.mainKnock[0] *= k; this.mainKnock[1] *= k;
+    const k = Math.exp(-safeDt * 4); this.mainKnock[0] *= k; this.mainKnock[1] *= k;
     if (Math.hypot(this.mainKnock[0], this.mainKnock[1]) < 0.02) this.mainKnock = [0, 0];
   }
   // Resolve each pair once per iteration. Keep the visual offset for animated pivots.
@@ -213,7 +219,7 @@ export function stepGuests(this: ModelStage, dt: number) {
       if (g.fighter) { g.fighter.x = b.x; g.fighter.z = b.z; }
     }
   }
-  this.stepTeams(dt);
+  this.stepTeams(safeDt);
   this.touchApart();
   /* 🏙️ WAVE24: a city or prop stays exactly where it was put, whoever leans on it. */
   this.guests.forEach((g, i) => { if (g.isCityScenery) { const [x, z] = was[i]!; g.base.x = g.root.position.x = x; g.base.z = g.root.position.z = z; } });
@@ -237,8 +243,12 @@ export function stepGuests(this: ModelStage, dt: number) {
     if (g.fighter) { g.fighter.x = to.x; g.fighter.z = to.z; }
   });
   /* The camera goes with the selected guest as it goes with the first model (only what it travels, not its sway). */
-  if (led && from && !this.flyer?.on) { const d = led.base.clone().sub(from); this.camera.position.add(d); this.controls.target.add(d); }
-  this.record(dt);
+  if (led && !this.flyer?.on) {
+    const dx = led.base.x - fx, dy = led.base.y - fy, dz = led.base.z - fz, cam = this.camera.position, aim = this.controls.target;
+    cam.x += dx; cam.y += dy; cam.z += dz;
+    aim.x += dx; aim.y += dy; aim.z += dz;
+  }
+  this.record(safeDt);
   this.dirty = true;
 }
 
@@ -318,7 +328,8 @@ export function ping(this: ModelStage, id: string, x: number, z: number): number
 export function stepPing(this: ModelStage, dt: number) {
   const p = this.pingMark;
   if (!p) return;
-  p.left -= dt;
+  const safeDt = Number.isFinite(dt) && dt > 0 ? dt : 0;
+  p.left -= safeDt;
   const fade = Math.max(0, Math.min(1, p.left / 3));
   p.group.children.forEach((c, i) => { ((c as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = 0.85 * fade; if (i === 0) c.scale.setScalar(1 + 0.08 * Math.sin(p.left * 6)); });
   this.isDirty = true;

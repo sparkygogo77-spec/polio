@@ -21,12 +21,12 @@ import { SQUARES, middle, squareAt, walkPlace } from "./land";
 import { WAYS, crushPose, wayOf, type Way } from "./crush";
 
 type Big = { id: string; guest: Guest | null; x: number; y: number; z: number; r: number; heading: number; root: THREE.Object3D };
-type Flat = { root: THREE.Object3D; was: THREE.Vector3; way: Way; t: number; y: number; /** undone at this moment: it breaks free */ free: number | null; id: string; burst: boolean; r: number };
+type Flat = { root: THREE.Object3D; was: THREE.Vector3; way: Way; t: number; y: number; /** undone at this moment: it breaks free */ free: number | null; id: string; burst: boolean; r: number; /** its own tilt, and the tilt last put on it: the two differ until its own step writes its pose again */ baseRoll: number; put: number };
 type Show = { phase: "coming" | "cross" | "hunt" | "village" | "over"; n: number; t: number; far: number; best: number; /** the T-rex has been set down */ rex?: boolean };
 type God = {
-  key: (e: KeyboardEvent) => void; move: (e: PointerEvent) => void; at: { x: number; y: number }; forget: (x: number, z: number) => void;
+  onControlStart: () => void; key: (e: KeyboardEvent) => void; move: (e: PointerEvent) => void; at: { x: number; y: number }; forget: (x: number, z: number) => void;
   view: GodView | null; debris: Debris; scorch: Scorch | null; flat: Flat[]; caught: Map<string, number>; freeUntil: Map<string, number>;
-  was: Map<string, [number, number]>; show: Show | null; t: number; every: number; haze: [number, number] | null; order: Map<string, Order>; /** the walk moves the camera, until J takes it */ cam: boolean; dirty: Map<string, [number, number]>; tidy: number;
+  was: Map<string, [number, number]>; show: Show | null; t: number; every: number; /** when the bodies' places in `was` were last read */ seen: number; haze: [number, number] | null; order: Map<string, Order>; /** the walk moves the camera, until J takes it */ cam: boolean; dirty: Map<string, [number, number]>; tidy: number;
 };
 const all = new WeakMap<ModelStage, God>();
 const typing = (t: EventTarget | null) => { const e = t as HTMLElement | null; return !!e && (/^(INPUT|TEXTAREA|SELECT)$/.test(e.tagName) || e.isContentEditable); };
@@ -36,7 +36,8 @@ function godOf(st: ModelStage, forget: God["forget"]): God {
   if (!g) {
     const at = { x: -1, y: -1 };
     g = {
-      at, forget, view: null, debris: new Debris(), scorch: null, flat: [], caught: new Map(), freeUntil: new Map(), was: new Map(), show: null, t: 0, every: 0, haze: null, order: new Map(), cam: false, dirty: new Map(), tidy: 0,
+      at, forget, view: null, debris: new Debris(), scorch: null, flat: [], caught: new Map(), freeUntil: new Map(), was: new Map(), show: null, t: 0, every: 0, seen: 0, haze: null, order: new Map(), cam: false, dirty: new Map(), tidy: 0,
+      onControlStart: () => { const mine = all.get(st); if (mine) mine.cam = false; },
       move: (e) => { at.x = e.clientX; at.y = e.clientY; },
       key: (e) => {
         if (e.code !== "KeyK" || e.repeat || e.ctrlKey || e.metaKey || e.altKey || typing(e.target)) return;
@@ -45,13 +46,24 @@ function godOf(st: ModelStage, forget: God["forget"]): God {
         e.preventDefault(); if (walking(st)) endWalk(st); else startWalk(st);
       },
     };
-    const mine = g; st.controls.addEventListener("start", () => { mine.cam = false; });
+    st.controls.addEventListener("start", g.onControlStart);
     window.addEventListener("keydown", g.key); window.addEventListener("pointermove", g.move);
     all.set(st, g);
   }
   return g;
 }
-export function freeGod(st: ModelStage) { const g = all.get(st); if (!g) return; window.removeEventListener("keydown", g.key); window.removeEventListener("pointermove", g.move); g.view?.dispose(); all.delete(st); }
+/** The tilt a crush put on a body comes off again (not where its own step has posed it since). */
+function unroll(f: Flat) { if (f.root.rotation.z === f.put) f.root.rotation.z = f.put = f.baseRoll; }
+/** Everything being crushed stands as it did. */
+function unflatten(g: God) { for (const f of g.flat) { f.root.scale.copy(f.was); unroll(f); } g.flat = []; }
+export function freeGod(st: ModelStage) {
+  const g = all.get(st);
+  if (!g) return;
+  window.removeEventListener("keydown", g.key); window.removeEventListener("pointermove", g.move);
+  st.controls.removeEventListener("start", g.onControlStart);
+  unflatten(g); g.debris.clear(); g.scorch = null;
+  g.view?.dispose(); all.delete(st);
+}
 export const walking = (st: ModelStage) => { const s = all.get(st)?.show; return !!s && s.phase !== "over"; };
 /** Tests and tuning: where the walk is and what it did. */
 export function godState(st: ModelStage) { const g = all.get(st); return g ? { show: g.show && { ...g.show, square: SQUARES[g.show.n]?.name }, burning: g.scorch?.burningNow ?? 0, done: g.scorch ? { ...g.scorch.done } : null, flying: g.debris.moving, blocks: g.debris.n, flat: g.flat.map((f) => [f.id, f.way, Math.round(f.t * 10) / 10]), caught: [...g.caught] } : null; }
@@ -86,7 +98,7 @@ export function startWalk(st: ModelStage): boolean {
   if (!st.loadPlace(walkPlace())) return false;
   const here = bodies(st), coming = useSandbox.getState().guests;
   for (const k of ["godzilla", "trex"] as const) { const dead = here.find((b) => b.kind === k && b.dead); if (dead) { if (dead.guest) dead.guest.revive(); } else if (!here.some((b) => b.kind === k) && !coming.some((m) => kindFor(m.name, m.url).id === k)) void bring(k); }
-  g.view?.clear(); g.debris.clear(); for (const f of g.flat) f.root.scale.copy(f.was); g.flat = []; g.caught.clear(); g.freeUntil.clear(); g.order.clear(); g.scorch = null; g.cam = false;
+  g.view?.clear(); g.debris.clear(); unflatten(g); g.caught.clear(); g.freeUntil.clear(); g.order.clear(); g.scorch = null; g.cam = false;
   g.show = { phase: "coming", n: 0, t: 0, far: 0, best: Infinity };
   return true;
 }
@@ -135,10 +147,11 @@ export function godOrders(st: ModelStage, f: SmartField) {
 
 /** The fight over the village is spent: most of it is down, or it has gone on long enough. */
 const spent = (g: God) => g.show!.t > 45 || ((g.scorch?.done.broken ?? 0) > 420 && g.show!.t > 10);
-function crush(g: God, root: THREE.Object3D, id: string, way: Way, r: number, free: number | null) { if (!g.flat.some((f) => f.root === root)) g.flat.push({ root, was: root.scale.clone(), way, t: 0, y: root.position.y, free, id, burst: false, r }); }
+function crush(g: God, root: THREE.Object3D, id: string, way: Way, r: number, free: number | null) { if (!g.flat.some((f) => f.root === root)) g.flat.push({ root, was: root.scale.clone(), way, t: 0, y: root.position.y, free, id, burst: false, r, baseRoll: root.rotation.z, put: root.rotation.z }); }
 
 /** Each frame, once everyone has moved. `forget`: the brain's copy of the land is read again there. */
 export function stepGod(st: ModelStage, dt: number, forget: God["forget"]) {
+  if (!Number.isFinite(dt) || dt <= 0) return;
   const g = godOf(st, forget); g.forget = forget; g.t += dt;
   const b = bodies(st), god = b.find((x) => x.kind === "godzilla" && !x.dead), s = g.show, gen = st.gen;
   if (s && s.phase !== "over") steer(st, g, b, god ?? null, dt);
@@ -154,13 +167,20 @@ export function stepGod(st: ModelStage, dt: number, forget: God["forget"]) {
     const foot = Math.max(1.5, god.r * 0.3), hx = Math.sin(god.heading), hz = Math.cos(god.heading);
     if ((g.every -= dt) <= 0) {
       g.every = 0.12;
+      const since = Math.max(1e-3, g.t - g.seen); g.seen = g.t;
       /* his head end, middle and tail end: the aura is as long as he is */
       for (const k of [0.45, 0, -0.45]) g.scorch?.heat(god.x + hx * god.r * k, god.z + hz * god.r * k, foot * 2.2, k ? foot * 0.7 : foot);
       for (let i = 0; i < 6; i++) view.spark(god.x, god.y, god.z, foot * 1.6);
       if (speed > 0.4) {
         const mass = massOf(god.r);
         for (const k of [0.6, 0.2, -0.3]) g.scorch?.smash(god.x + hx * god.r * k, god.z + hz * god.r * k, foot * 1.15, [hx, hz], Math.max(speed, 3), mass, g.debris);
-        for (const x of b) { if (x.id === god.id || x.r < 2 || x.dead) continue; const p = g.was.get(x.id) ?? [x.x, x.z], vx = x.x - p[0], vz = x.z - p[1], v = Math.hypot(vx, vz) / 0.12; g.was.set(x.id, [x.x, x.z]); if (v > 1.5 && v < 40) g.scorch?.smash(x.x, x.z, x.r * 0.5, [vx / (v * 0.12), vz / (v * 0.12)], v, massOf(x.r), g.debris); }
+      }
+      /* the others, by how far each came since the last look (read while he stands too, or its first step would look like a leap) */
+      for (const x of b) {
+        if (x.id === god.id || x.r < 2 || x.dead) continue;
+        const p = g.was.get(x.id) ?? [x.x, x.z], vx = (x.x - p[0]) / since, vz = (x.z - p[1]) / since, v = Math.hypot(vx, vz);
+        g.was.set(x.id, [x.x, x.z]);
+        if (speed > 0.4 && v > 1.5 && v < 40) g.scorch?.smash(x.x, x.z, x.r * 0.5, [vx / v, vz / v], v, massOf(x.r), g.debris);
       }
       if (!g.haze || Math.hypot(god.x - g.haze[0], god.z - g.haze[1]) > foot * 0.8 || g.t % 1.2 < 0.12) { g.haze = [god.x, god.z]; view.warm(god.x - hx * god.r * 0.2, god.y, god.z - hz * god.r * 0.2, foot * 1.8); }
       /* under his feet */
@@ -189,11 +209,13 @@ export function stepGod(st: ModelStage, dt: number, forget: God["forget"]) {
       f.free = -1; f.t = 0; g.freeUntil.set(f.id, g.t + 9);
       if (g.show && g.show.phase === "hunt") { g.show.phase = "cross"; g.show.t = 0; g.show.best = Infinity; }
     }
-    if (f.free === -1) { const k = Math.min(1, f.t / 0.5), e = 1 + Math.sin(k * Math.PI) * 0.12; f.root.scale.set(f.was.x * (1.1 - 0.1 * k), f.was.y * (0.7 + 0.3 * k) * e, f.was.z * (1.05 - 0.05 * k)); if (k >= 1) { f.root.scale.copy(f.was); g.flat = g.flat.filter((x) => x !== f); } continue; }
+    if (f.free === -1) { unroll(f); const k = Math.min(1, f.t / 0.5), e = 1 + Math.sin(k * Math.PI) * 0.12; f.root.scale.set(f.was.x * (1.1 - 0.1 * k), f.was.y * (0.7 + 0.3 * k) * e, f.was.z * (1.05 - 0.05 * k)); if (k >= 1) { f.root.scale.copy(f.was); g.flat = g.flat.filter((x) => x !== f); } continue; }
     const p = crushPose(f.way, f.t), at = f.root.position;
     f.root.scale.set(f.was.x * p.w, f.was.y * p.h, f.was.z * p.l);
     if (p.shake) { f.root.position.x += (Math.random() - 0.5) * p.shake * f.r * 0.3; f.root.position.z += (Math.random() - 0.5) * p.shake * f.r * 0.3; }
-    if (p.roll) f.root.rotateZ(p.roll);
+    /* from its own tilt, not from the last frame's; a body whose own step posed it since then starts from that pose */
+    if (f.root.rotation.z !== f.put) f.baseRoll = f.root.rotation.z;
+    f.root.rotation.z = f.baseRoll + p.roll; f.put = f.root.rotation.z;
     if (!f.burst && p.h < 0.4) { f.burst = true; for (let i = 0; i < WAYS[f.way].bits; i++) { const a = Math.random() * Math.PI * 2, v = 3 + Math.random() * 4 + f.r; g.debris.add(at.x, at.y + 0.2, at.z, Math.cos(a) * v, 3 + Math.random() * 5, Math.sin(a) * v, i % 3 ? 0x7a2a22 : 0xd8ceb4, Math.min(0.9, 0.12 + f.r * 0.12)); } if (owner && f.way === "pinned") flatten(owner); if (g.show?.phase === "village" && f.way === "pinned") { g.show.phase = "over"; g.order.clear(); } }
     if (p.done && !owner && f.t > 45) g.flat = g.flat.filter((x) => x !== f);
   }

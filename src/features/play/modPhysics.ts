@@ -11,6 +11,8 @@ const V = THREE.Vector3;
 type Vec = THREE.Vector3;
 const clamp = THREE.MathUtils.clamp;
 const HZ = 20;
+/** A frame time that can be stepped: not NaN, not endless, not backwards. */
+const runs = (dt: number) => Number.isFinite(dt) && dt > 0;
 
 // SlidePhysics and SlideSlamClient use blocks per tick. dt is in seconds.
 export const SLIDE = {
@@ -121,7 +123,7 @@ export function slideFov(u: number, cfg = slideDefaults) {
     : mix(cfg.slideFovPeak, cfg.slideFovEnd, smooth((u - at) / (1 - at)));
 }
 
-const hopDuration = .34;
+const hopDuration = .34, SLIDE_EXIT = .26;
 
 /** Per Play session. The body has no fixed slide timer. Estimate its flat-ground
  * lifetime from entry speed and friction so downhill gains never rewind the curve. */
@@ -138,7 +140,8 @@ export class SlideMotion {
   private launchPhase = 0;
 
   step(dt: number, slide: (Slide & { dir: readonly [number, number, number] }) | null, yaw: number, cfg = slideDefaults) {
-    const entry = .16, exit = .26;
+    if (!runs(dt)) return this.look(cfg);
+    const entry = .16, exit = SLIDE_EXIT;
     const active = slide?.state === "slide";
     if (this.active && slide?.state === "carry") {
       this.hopTime = 0;
@@ -147,17 +150,12 @@ export class SlideMotion {
     this.hopTime = Math.min(hopDuration, this.hopTime + dt);
     const hopActive = this.hopTime < hopDuration;
     const hop = hopActive ? this.hopTime / hopDuration : 0;
-    // Cross neutral halfway through the slide exit, then damp the return swing.
-    const t = this.hopTime;
-    const envelope = smooth(t / .05) * (1 - .8 * smooth((t - .07) / .1)) * (1 - smooth((t - .19) / .15));
-    const spring = Math.sin(2 * Math.PI * t / exit) * envelope;
-    // Keep the lens boost positive through the rebound.
-    const launch = smooth(hop / .26) - smooth((hop - .26) / .4);
     if (active !== this.active) {
       this.elapsed = 0;
       this.from = this.offset;
       this.active = active;
-      if (active) this.duration = Math.max(.5, Math.log(SLIDE.end / slide.speed) / Math.log(slide.keep ?? SLIDE.friction) / HZ);
+      if (active) this.duration = slide.speed > 0
+        ? Math.max(.5, Math.log(SLIDE.end / slide.speed) / Math.log(slide.keep ?? SLIDE.friction) / HZ) : .5;
       else this.end = cfg.slideFovEnd * smooth(this.phase);
     }
     this.elapsed += dt;
@@ -183,8 +181,22 @@ export class SlideMotion {
       this.offset = mix(this.from, this.end, smooth(2 * t)) * (1 - smooth(2 * t - 1));
       if (!blend) this.lean = 0;
     }
+    return this.look(cfg);
+  }
+
+  /** What the clocks show now. Changes nothing, so a frame that took no time can ask again. */
+  private look(cfg: SlideSettings) {
+    const hopActive = this.hopTime < hopDuration;
+    const hop = hopActive ? this.hopTime / hopDuration : 0;
+    // Cross neutral halfway through the slide exit, then damp the return swing.
+    const t = this.hopTime;
+    const envelope = smooth(t / .05) * (1 - .8 * smooth((t - .07) / .1)) * (1 - smooth((t - .19) / .15));
+    const spring = Math.sin(2 * Math.PI * t / SLIDE_EXIT) * envelope;
+    // Keep the lens boost positive through the rebound.
+    const launch = smooth(hop / .26) - smooth((hop - .26) / .4);
+    const blend = smooth(this.phase);
     return {
-      active, blend, roll: this.lean * cfg.cameraRollDeg * blend, fov: this.offset, cfg,
+      active: this.active, blend, roll: this.lean * cfg.cameraRollDeg * blend, fov: this.offset, cfg,
       hop, hopActive, hopLiftY: .095 * spring, hopRollDeg: spring ? -12 * spring : 0,
       hopPitchDeg: 9 * spring, hopFovDeg: 5 * launch, hopCamPitchDeg: 1.8 * spring,
     };
@@ -242,6 +254,7 @@ export const useModPhysics = create<Store>((set, get) => ({
 
 const SEGMENTS = 16, GRAVITY = .08, AIR = .96, SUBSTEPS = 4, ITERATIONS = 12, TAUT_FROM = .97;
 const chain = () => Array.from({ length: SEGMENTS + 1 }, () => new V());
+const ropeA = new V(), ropeB = new V();
 /** RopeSim.step and path. Keep both Verlet history and last tick's draw positions. */
 export class VerletRope {
   private now = chain();
@@ -251,7 +264,8 @@ export class VerletRope {
   step(anchor: Vec, end: Vec, maxLen: number) {
     const length = Math.max(.001, maxLen), chord = anchor.distanceTo(end);
     const depth = .5 * Math.sqrt(Math.max(0, length ** 2 - chord ** 2));
-    for (const [i, p] of this.now.entries()) {
+    for (let i = 0; i <= SEGMENTS; i++) {
+      const p = this.now[i]!;
       if (!this.started) {
         const f = i / SEGMENTS;
         p.lerpVectors(anchor, end, f);
@@ -261,7 +275,7 @@ export class VerletRope {
       this.old[i]!.copy(p);
     }
     this.started = true;
-    const delta = new V(), keep = AIR ** (1 / SUBSTEPS);
+    const delta = ropeA, keep = AIR ** (1 / SUBSTEPS);
     for (let s = 1; s <= SUBSTEPS; s++) {
       for (let i = 1; i < SEGMENTS; i++) {
         const p = this.now[i]!, prev = this.last[i]!;
@@ -290,19 +304,25 @@ export class VerletRope {
       this.last[i]!.add(delta);
     }
   }
-  points(partial = 1, anchor?: Vec, end?: Vec) {
-    const path = this.now.map((p, i) => this.old[i]!.clone().lerp(p, clamp(partial, 0, 1)));
+  /** The drawn path. Pass `out` (17 points) to fill it again each frame; without it the points are yours to keep. */
+  points(partial = 1, anchor?: Vec, end?: Vec, out = chain()) {
+    const f = clamp(partial, 0, 1);
+    for (let i = 0; i <= SEGMENTS; i++) out[i]!.lerpVectors(this.old[i]!, this.now[i]!, f);
     if (anchor && end) {
-      const a = anchor.clone().sub(path[0]!), b = end.clone().sub(path[SEGMENTS]!);
-      path.forEach((p, i) => p.addScaledVector(a, 1 - i / SEGMENTS).addScaledVector(b, i / SEGMENTS));
+      const a = ropeA.subVectors(anchor, out[0]!), b = ropeB.subVectors(end, out[SEGMENTS]!);
+      for (let i = 0; i <= SEGMENTS; i++) out[i]!.addScaledVector(a, 1 - i / SEGMENTS).addScaledVector(b, i / SEGMENTS);
     }
-    return path;
+    return out;
   }
 }
 
 export type FieldTarget = { position: Vec; velocity: Vec; loose?: boolean };
 type Impulse = { target: FieldTarget; impulse: Vec; collapse: boolean };
-const GROW = 20, COLLAPSE = 14;
+/** What a bad frame gets: no pushes. Never the last frame's list, which would push everything a second time. */
+const NO_IMPULSES: readonly Impulse[] = Object.freeze([]);
+const GROW = 20, COLLAPSE = 14, HOLE_LIFE = 6 + (GROW + COLLAPSE) / HZ;
+/** Most ticks one call may catch up on; time past that is dropped. Play itself never asks for more than two. */
+const HOLE_TICKS = 40, WEB_TICKS = 8;
 function vortex() {
   const group = new THREE.Group();
   const core = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 20), new THREE.MeshBasicMaterial({ color: 0x010008 }));
@@ -338,8 +358,17 @@ export class BlackHoleField {
   readonly group = new THREE.Group();
   private holes: Hole[] = [];
   private acc = 0;
+  // Used again every step.
+  private impulses: Impulse[] = [];
+  /** The lists handed out, one for each number of ticks a frame can run: each keeps about the same length from frame to
+   * frame. One list for all would be cut short and grown again, a new store each time, as frames of 0, 1 and 2 ticks mix. */
+  private lists: Impulse[][] = [];
+  /** Each target's velocity as this step changes it, by its place in the list; `moved` says which are in use. */
+  private speeds: Vec[] = [];
+  private moved: boolean[] = [];
   get active() { return this.holes.length; }
-  spawn(at: Vec, radius = 8, strength = 1, duration = 6 + (GROW + COLLAPSE) / HZ) {
+  spawn(at: Vec, radius = 8, strength = 1, duration = HOLE_LIFE) {
+    if (!(duration > 0 && Number.isFinite(duration))) duration = HOLE_LIFE;
     const size = radius >= 16 ? 3 : radius >= 12 ? 2 : 1;
     const h: Hole = { ...vortex(), radius, strength, duration, size, age: 0, core: size === 3 ? 2.1 : size === 2 ? 1.5 : 1 };
     h.group.position.copy(at);
@@ -349,59 +378,83 @@ export class BlackHoleField {
     this.group.add(h.group);
     return h.group;
   }
-  step(dt: number, targets: FieldTarget[]): Impulse[] {
-    const changes: Impulse[] = [];
-    if (!this.active) return changes;
-    const velocities = new Map<FieldTarget, Vec>();
-    this.acc += dt * HZ;
+  /** Each target is listed once. The list and its impulses are filled again by the next good step: use them before then.
+   * A bad frame time gives an empty list of its own and leaves the last one, and everything else, as it was. */
+  step(dt: number, targets: FieldTarget[]): readonly Impulse[] {
+    if (!runs(dt)) return NO_IMPULSES;
+    if (!this.active) return NO_IMPULSES;
+    const { impulses, speeds, moved } = this;
+    let count = 0, ticks = 0;
+    for (let i = 0; i < targets.length; i++) moved[i] = false;
+    this.acc = Math.min(this.acc + dt * HZ, HOLE_TICKS);
     while (this.acc >= 1 - 1e-9 && this.active) {
-      this.acc -= 1;
-      for (const h of [...this.holes]) {
+      this.acc -= 1; ticks++;
+      for (let i = 0; i < this.holes.length; i++) {
+        const h = this.holes[i]!, hole = h.group.position;
         const remaining = h.duration * HZ - ++h.age, collapse = remaining <= 1e-9;
         const power = h.strength * (h.age < GROW ? h.age / GROW : remaining > COLLAPSE ? 1 : 1.6);
         const reach = h.radius * (collapse ? .6 : h.size === 3 ? 1 : Math.min(1, .4 + power));
         const core = h.core * Math.min(1, power);
         h.group.scale.setScalar(core * clamp(remaining / COLLAPSE, 0, 1));
-        for (const target of targets) {
-          const dir = h.group.position.clone().sub(target.position), d = dir.length();
+        for (let j = 0; j < targets.length; j++) {
+          const target = targets[j]!;
+          // Plain numbers, not vector calls: each number handed to or from a call is one more thing to store and sweep up.
+          const at = target.position;
+          let dx = hole.x - at.x, dy = hole.y - at.y, dz = hole.z - at.z;
+          const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
           if (d > reach || (!collapse && d < 1e-4)) continue;
-          const old = velocities.get(target) ?? target.velocity;
-          const next = old.clone().divideScalar(HZ);
+          const speed = speeds[j] ??= new V();
+          if (!moved[j]) { moved[j] = true; speed.copy(target.velocity); }
+          let x: number, y: number, z: number; // blocks/tick
           if (collapse) {
             const push = 1.4 * (1 - d / reach) + .4;
-            const out = d < 1e-4 ? dir.set(0, 1, 0) : dir.divideScalar(-d);
-            next.set(out.x * push, .35 + Math.max(0, out.y) * push * .5, out.z * push);
+            if (d < 1e-4) { dx = dz = 0; dy = 1; } else { const k = 1 / -d; dx *= k; dy *= k; dz *= k; }
+            x = dx * push; y = .35 + Math.max(0, dy) * push * .5; z = dz * push;
           } else {
-            dir.divideScalar(d);
-            const swirl = new V(-dir.z, 0, dir.x);
-            if (swirl.lengthSq() < 1e-4) swirl.setScalar(0); else swirl.normalize();
-            if (d < core + .7) next.copy(dir).multiplyScalar(d * .35).addScaledVector(swirl, .25);
+            const k = 1 / d;
+            dx *= k; dy *= k; dz *= k;
+            // Sideways round the hole: (-dz, 0, dx), one long, or none right above and below it.
+            const flat = dz * dz + dx * dx, turn = flat < 1e-4 ? 0 : 1 / Math.sqrt(flat);
+            const sx = -dz * turn, sz = dx * turn;
+            if (d < core + .7) { const hold = d * .35; x = dx * hold + sx * .25; y = dy * hold; z = dz * hold + sz * .25; }
             else {
               const depth = reach - d;
-              const speed = .06 * (.8 + .2 * h.size) * 1.8 ** Math.min(depth, 5) * (1 + .25 * Math.max(0, depth - 5));
-              const aim = Math.min(2.4, speed) * power * (target.loose ? 1 : .8);
-              const inward = next.dot(dir);
-              next.addScaledVector(dir, -inward).multiplyScalar(.9)
-                .addScaledVector(dir, inward + Math.max(0, aim - inward) * .45)
-                .addScaledVector(swirl, Math.min(.3, aim * .3));
-              next.y += (target.loose ? .04 : .06) * power;
+              const pace = .06 * (.8 + .2 * h.size) * 1.8 ** Math.min(depth, 5) * (1 + .25 * Math.max(0, depth - 5));
+              const aim = Math.min(2.4, pace) * power * (target.loose ? 1 : .8);
+              x = speed.x * (1 / HZ); y = speed.y * (1 / HZ); z = speed.z * (1 / HZ);
+              const inward = x * dx + y * dy + z * dz, pull = inward + Math.max(0, aim - inward) * .45, side = Math.min(.3, aim * .3);
+              x = (x - dx * inward) * .9 + dx * pull + sx * side;
+              y = (y - dy * inward) * .9 + dy * pull + (target.loose ? .04 : .06) * power;
+              z = (z - dz * inward) * .9 + dz * pull + sz * side;
             }
-            next.clampLength(0, 2.4);
+            const long = Math.sqrt(x * x + y * y + z * z), one = 1 / (long || 1), most = Math.min(2.4, long);
+            x = x * one * most; y = y * one * most; z = z * one * most;
           }
-          next.multiplyScalar(HZ);
-          changes.push({ target, impulse: next.clone().sub(old), collapse });
-          velocities.set(target, next);
+          x *= HZ; y *= HZ; z *= HZ;
+          const change = impulses[count++] ??= { target, impulse: new V(), collapse }, impulse = change.impulse;
+          change.target = target;
+          impulse.x = x - speed.x; impulse.y = y - speed.y; impulse.z = z - speed.z;
+          change.collapse = collapse;
+          speed.x = x; speed.y = y; speed.z = z;
         }
-        if (collapse) { h.dispose(); this.holes.splice(this.holes.indexOf(h), 1); }
+        if (collapse) { h.dispose(); this.holes.splice(i--, 1); }
       }
     }
     if (!this.active) this.acc = 0;
-    for (const h of this.holes) h.disk.rotation.z -= dt * 3;
-    return changes;
+    const turn = Math.min(dt, HOLE_TICKS / HZ) * 3;
+    for (let i = 0; i < this.holes.length; i++) this.holes[i]!.disk.rotation.z -= turn;
+    // No pushes (most often a frame between ticks): the lists stay as they are.
+    if (!count) return NO_IMPULSES;
+    // Entry i is always the same object, already written above: only the length can be wrong.
+    const list = this.lists[ticks] ??= [];
+    if (list.length > count) list.length = count;
+    for (let i = list.length; i < count; i++) list.push(impulses[i]!);
+    return list;
   }
   dispose() {
     for (const h of this.holes) h.dispose();
     this.holes = [];
+    this.lists.length = this.impulses.length = this.speeds.length = this.moved.length = this.acc = 0;
     this.group.removeFromParent();
   }
 }
@@ -437,15 +490,17 @@ function actors(st: ModelStage) {
   return result;
 }
 
-class WebPath {
+export class WebPath {
   private line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(chain()),
     new THREE.LineBasicMaterial({ color: 0xe4faff }));
   private sim?: VerletRope;
   private acc = 0;
+  private path = chain();
   constructor() { this.line.frustumCulled = false; this.line.name = "play_web"; }
   clear() { this.line.removeFromParent(); this.sim = undefined; this.acc = 0; }
   dispose() { this.clear(); this.line.geometry.dispose(); this.line.material.dispose(); }
-  draw(st: ModelStage, dt: number, a: Vec, b: Vec, length: number, enabled: boolean) {
+  draw(st: Pick<ModelStage, "scene">, dt: number, a: Vec, b: Vec, length: number, enabled: boolean) {
+    if (!runs(dt)) return;
     if (!this.line.parent) st.scene.add(this.line);
     if (!enabled) this.sim = undefined;
     else if (!this.sim) {
@@ -453,14 +508,15 @@ class WebPath {
       this.sim.step(a, b, length);
       this.acc = 0;
     }
-    this.acc += dt * HZ;
+    this.acc = Math.min(this.acc + dt * HZ, WEB_TICKS);
     while (this.acc >= 1) { this.sim?.step(a, b, length); this.acc--; }
-    const points = this.sim?.points(this.acc, a, b);
-    const attr = this.line.geometry.getAttribute("position");
-    const temp = new V();
+    const { path } = this;
+    if (this.sim) this.sim.points(this.acc, a, b, path);
+    else for (let i = 0; i <= SEGMENTS; i++) path[i]!.lerpVectors(a, b, i / SEGMENTS);
+    const attr = this.line.geometry.getAttribute("position"), xyz = attr.array;
     for (let i = 0; i <= SEGMENTS; i++) {
-      const p = points?.[i] ?? temp.lerpVectors(a, b, i / SEGMENTS);
-      attr.setXYZ(i, p.x, p.y, p.z);
+      const p = path[i]!;
+      xyz[i * 3] = p.x; xyz[i * 3 + 1] = p.y; xyz[i * 3 + 2] = p.z;
     }
     attr.needsUpdate = true;
   }
@@ -541,6 +597,7 @@ function bindSlam(st: ModelStage, player: Player, toss: (root: THREE.Object3D, v
   return {
     get busy() { return live.length > 0; },
     frame(dt: number) {
+      if (!runs(dt)) return;
       if (player.mode === "fly") { seen = null; wasSuper = tried = false; fall = 0; dive(); }
       else {
         const b = player.body;
@@ -559,19 +616,23 @@ function bindSlam(st: ModelStage, player: Player, toss: (root: THREE.Object3D, v
           tried = b.crouching && player.dir()[1] <= -steep;
         }
       }
-      for (const fx of [...live]) {
+      for (let i = 0; i < live.length; i++) {
+        const fx = live[i]!;
         fx.age += dt;
         fx.update(fx.age);
-        if (fx.age >= fx.done) { fx.dispose(); live.splice(live.indexOf(fx), 1); }
+        if (fx.age >= fx.done) { fx.dispose(); live.splice(i--, 1); }
       }
     },
     dispose() { for (const fx of live) fx.dispose(); live.length = 0; player.body.onLandingImpact = undefined; say(""); },
   };
 }
 
+type Motion = { v: Vec; y: number; cooldown: number };
+const still = (): Motion => ({ v: new V(), y: 0, cooldown: 0 });
+
 export function bindModPhysics(st: ModelStage, player: Player) {
   const holes = new BlackHoleField(), web = new WebPath();
-  const motion = new Map<THREE.Object3D, { v: Vec; y: number; cooldown: number }>();
+  const motion = new Map<THREE.Object3D, Motion>();
   const slam = bindSlam(st, player, (root, v, y) => { motion.set(root, { v, y: motion.get(root)?.y ?? y, cooldown: 8 / HZ }); });
   const previous = new WeakMap<object, { p: Vec; v?: Vec }>();
   const restore = new Map<object, () => void>();
@@ -582,7 +643,23 @@ export function bindModPhysics(st: ModelStage, player: Player) {
   const unsubscribe = useModPhysics.subscribe((s, old) => {
     if (s.activeBlackHoles !== old.activeBlackHoles) wake();
   });
-  const eye = () => new V(player.x, player.y, player.z);
+  const eye = (out = new V()) => out.set(player.x, player.y, player.z);
+  // Filled again every frame. `spare` is the motion of an actor nothing has pushed yet.
+  const origin = new V(), dir = new V(), forward = new V(), delta = new V(), pull = new V(), hand = new V(), end = new V();
+  const targets: FieldTarget[] = [], targetPool: FieldTarget[] = [], live = new Set<THREE.Object3D>();
+  const bodies: { before: Vec; centre: Vec; h: number; spare: Motion; m: Motion }[] = [];
+  const chunks: { position: Vec; velocity: Vec }[] = [];
+  function aim(position: Vec, velocity: Vec, loose = false) {
+    const t = targetPool[targets.length] ??= { position, velocity, loose };
+    t.position = position; t.velocity = velocity; t.loose = loose;
+    targets.push(t);
+  }
+  function remember(key: object, p: Vec, v?: Vec) {
+    let kept = previous.get(key);
+    if (!kept) previous.set(key, kept = { p: new V() });
+    kept.p.copy(p);
+    if (v) (kept.v ??= new V()).copy(v); else kept.v = undefined;
+  }
   function release() { player.webHeld = false; yank = undefined; web.clear(); wake(); }
   function shoot() {
     if (player.mode !== "walk" || st.paused || st.flyer?.inventory) return;
@@ -609,12 +686,13 @@ export function bindModPhysics(st: ModelStage, player: Player) {
     restore.set(key, () => { if (rate.get() === slowed) rate.set(original); });
   }
   function frame(dt: number) {
+    if (!runs(dt)) return;
     resetRates();
     slam.frame(dt);
     const cfg = useModPhysics.getState(), body = player.body;
     const speed = Math.hypot(body.moved[0], body.moved[2]) * HZ;
     const runner = cfg.timeSlowEnabled && player.superSpeed && player.mode === "walk" && body.sprinting && body.sprintTime > 0;
-    const origin = new V(...body.pos), dir = new V(...player.dir());
+    origin.set(...body.pos); dir.set(...player.dir());
     const field = { radius: cfg.timeSlowRadius, scale: cfg.timeSlowScale };
     const scaleAt = (p: Vec) => speedFieldMultiplier(origin, speed, runner, p, field);
     const slow = scaleAt(origin) < 1;
@@ -632,7 +710,7 @@ export function bindModPhysics(st: ModelStage, player: Player) {
     }
     active = true;
     st.isDirty = true;
-    const targets: FieldTarget[] = [], commit: (() => void)[] = [];
+    targets.length = 0;
     // Shared steppers (zombies, drops and chips) advance all members together.
     // Keep only each local object's share of the last step, including gravity.
     function localStep(key: object, p: Vec, v?: Vec) {
@@ -641,23 +719,29 @@ export function bindModPhysics(st: ModelStage, player: Player) {
         p.lerp(before.p, 1 - k);
         if (before.v) v?.lerp(before.v, 1 - k);
       }
-      previous.set(key, { p: p.clone(), v: v?.clone() });
+      remember(key, p, v);
       return k;
     }
     const mobs = actors(st);
-    const live = new Set(mobs.map(m => m.root));
+    live.clear();
+    for (const { root } of mobs) live.add(root);
     for (const root of motion.keys()) if (!live.has(root)) motion.delete(root);
     if (yank && !live.has(yank.root)) yank = undefined;
-    for (const { root, base, pace, sync } of mobs) {
-      const before = base.clone();
+    for (let i = 0; i < mobs.length; i++) {
+      const { root, base, pace } = mobs[i]!;
+      const b = bodies[i] ??= { before: new V(), centre: new V(), h: 0, spare: still(), m: still() };
+      b.before.copy(base);
       const scale = pace ? scaleAt(base) : localStep(root, base);
       if (pace) slowRate(root, pace, scale);
-      const h = dt * scale;
-      const m = motion.get(root) ?? { v: new V(), y: base.y, cooldown: 0 };
+      const h = b.h = dt * scale;
+      let m = motion.get(root);
+      if (!m) { m = b.spare; m.v.set(0, 0, 0); m.y = base.y; m.cooldown = 0; }
+      b.m = m;
       m.cooldown = Math.max(0, m.cooldown - dt);
-      const centre = base.clone().setY(m.y + .9);
+      const centre = b.centre.copy(base).setY(m.y + .9);
       if (slide && m.cooldown === 0 && Math.abs(m.y - origin.y) < 1.5) {
-        const forward = new V(...slide.dir), delta = base.clone().sub(origin).setY(0);
+        forward.set(...slide.dir);
+        delta.subVectors(base, origin).setY(0);
         const along = forward.dot(delta);
         if (along >= -.3 && along <= 1 + slide.speed && delta.addScaledVector(forward, -along).length() <= .85) {
           // SlideSlam.impact, neutral bounce and no knockback resistance.
@@ -667,58 +751,41 @@ export function bindModPhysics(st: ModelStage, player: Player) {
         }
       }
       if (root === yank?.root) {
-        const pull = eye().sub(centre);
-        if (pull.length() > 1.7) m.v.lerp(pull.normalize().multiplyScalar(16).add(new V(0, 3, 0)), 1 - Math.exp(-10 * h));
-      }
-      targets.push({ position: centre, velocity: m.v });
-      commit.push(() => {
-        if (m.v.lengthSq() > .001) {
-          base.addScaledVector(m.v, h);
-          m.y += m.v.y * h;
-          const ground = st.groundAt(base.x, base.z) ?? before.y;
-          base.y = m.y = Math.max(ground, m.y);
-          m.v.y -= 32 * h;
-          if (m.y <= ground && m.v.y < 0) m.v.y = 0;
-          const friction = Math.exp(-(m.y <= ground ? 8 : 1) * h);
-          m.v.x *= friction; m.v.z *= friction;
-          if (root === st.root && m.y > ground) st.fallMain = { from: ground, vy: m.v.y };
+        eye(pull).sub(centre);
+        if (pull.length() > 1.7) {
+          pull.normalize().multiplyScalar(16).y += 3;
+          m.v.lerp(pull, 1 - Math.exp(-10 * h));
         }
-        if (m.v.lengthSq() > .001 || m.cooldown > 0) motion.set(root, m); else motion.delete(root);
-        if (base !== root.position) root.position.add(base.clone().sub(before));
-        sync?.();
-        previous.set(root, { p: base.clone() });
-      });
+      }
+      aim(centre, m.v);
     }
-    if (slow || holes.active) {
+    const local = slow || holes.active > 0, kit = local ? st.playKit() : null;
+    if (local) {
+      let n = 0;
       for (const b of st.loose) if (b.free) {
-        const position = new V(...b.p), velocity = new V(...b.v);
+        const { position, velocity } = chunks[n++] ??= { position: new V(), velocity: new V() };
+        position.set(...b.p); velocity.set(...b.v);
         localStep(b, position, velocity);
-        targets.push({ position, velocity, loose: true });
-        commit.push(() => {
-          position.toArray(b.p); velocity.toArray(b.v);
-          if (velocity.lengthSq() > .001) b.moving = true;
-        });
+        aim(position, velocity, true);
       }
       // The Play kit owns these pools. Keep its collision, lifetime and rendering paths intact.
-      const kit = st.playKit();
       if (kit) {
         for (const p of kit.gun.debris["pieces"]) if (p) {
           const scale = localStep(p, p.p, p.v);
           p.age = Math.max(0, p.age - dt * (1 - scale));
-          targets.push({ position: p.p, velocity: p.v, loose: true });
-          commit.push(() => { if (p.v.lengthSq() > .001) p.still = false; });
+          aim(p.p, p.v, true);
         }
         for (const d of kit.edits["drops"]) {
           const k = localStep(d, d.mesh.position, d.v);
           d.t = Math.max(0, d.t - dt * (1 - k));
-          targets.push({ position: d.mesh.position, velocity: d.v, loose: true });
+          aim(d.mesh.position, d.v, true);
         }
         for (const f of kit.gun["live"]) if (f.vel || f.kind === "tracer") {
           const p = f.obj.position;
-          const k = f.obj instanceof THREE.Line ? scaleAt(new V().fromBufferAttribute(f.obj.geometry.attributes.position, 0))
+          const k = f.obj instanceof THREE.Line ? scaleAt(delta.fromBufferAttribute(f.obj.geometry.attributes.position, 0))
             : localStep(f, p, f.vel);
           f.t = Math.max(0, f.t - dt * (1 - k));
-          if (f.vel) targets.push({ position: p, velocity: f.vel, loose: true });
+          if (f.vel) aim(p, f.vel, true);
         }
         for (const shot of kit.doom["shots"]) {
           slowRate(shot, { get: () => shot.speed, set: v => { shot.speed = v; } }, scaleAt(shot.at));
@@ -726,16 +793,46 @@ export function bindModPhysics(st: ModelStage, player: Player) {
       }
     }
     for (const { target, impulse } of holes.step(dt, targets)) target.velocity.add(impulse);
-    for (const apply of commit) apply();
+    for (let i = 0; i < mobs.length; i++) {
+      const { root, base, sync } = mobs[i]!, b = bodies[i]!, { before, h, m } = b;
+      if (m.v.lengthSq() > .001) {
+        base.addScaledVector(m.v, h);
+        m.y += m.v.y * h;
+        const ground = st.groundAt(base.x, base.z) ?? before.y;
+        base.y = m.y = Math.max(ground, m.y);
+        m.v.y -= 32 * h;
+        if (m.y <= ground && m.v.y < 0) m.v.y = 0;
+        const friction = Math.exp(-(m.y <= ground ? 8 : 1) * h);
+        m.v.x *= friction; m.v.z *= friction;
+        if (root === st.root && m.y > ground) st.fallMain = { from: ground, vy: m.v.y };
+      }
+      if (m.v.lengthSq() > .001 || m.cooldown > 0) {
+        motion.set(root, m);
+        if (m === b.spare) b.spare = still(); // this one belongs to the actor now
+      } else motion.delete(root);
+      if (base !== root.position) root.position.add(delta.subVectors(base, before));
+      sync?.();
+      remember(root, base);
+    }
+    if (local) {
+      let n = 0;
+      for (const b of st.loose) if (b.free) {
+        const { position, velocity } = chunks[n++]!;
+        position.toArray(b.p); velocity.toArray(b.v);
+        if (velocity.lengthSq() > .001) b.moving = true;
+      }
+      if (kit) for (const p of kit.gun.debris["pieces"]) if (p && p.v.lengthSq() > .001) p.still = false;
+    }
 
-    const hand = eye().addScaledVector(dir, .55).add(new V(Math.cos(player.yaw) * .28, -.26, -Math.sin(player.yaw) * .28));
+    eye(hand).addScaledVector(dir, .55);
+    hand.x += Math.cos(player.yaw) * .28; hand.y -= .26; hand.z -= Math.sin(player.yaw) * .28;
     const line = body.line;
     if (yank) {
-      const end = yank.root.getWorldPosition(new V()).add(new V(0, .9, 0));
+      yank.root.getWorldPosition(end).y += .9;
       yank.length = Math.max(hand.distanceTo(end), yank.length - dt * 18);
       web.draw(st, dt, hand, end, yank.length, cfg.verletRopeEnabled);
     } else if (line || body.zip) {
-      const end = new V(...(line?.anchor ?? body.zip!));
+      end.set(...(line?.anchor ?? body.zip!));
       if (line?.kind === "flying") end.lerp(hand, 1 - line.flown / Math.max(.001, line.distance));
       else if (!line && body.zipFly > 0) end.lerp(hand, Math.min(1, body.zipFly / Math.max(.001, hand.distanceTo(end))));
       web.draw(st, dt, hand, end, line?.kind === "held" ? line.length : hand.distanceTo(end), cfg.verletRopeEnabled);
@@ -745,6 +842,7 @@ export function bindModPhysics(st: ModelStage, player: Player) {
   return { shoot, release, dispose() {
     unsubscribe();
     resetRates();
+    motion.clear();
     if (player.onPhysicsFrame === frame) player.onPhysicsFrame = undefined;
     player.webHeld = false;
     web.dispose(); holes.dispose(); slam.dispose();

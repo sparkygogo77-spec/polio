@@ -6,34 +6,104 @@
  * space at one point i can look at"; "only render them when in frame when i need them. It should be easy to navigate
  * and smooth and instant to swap between things").
  *
- * Red on the base, green with this lane. Model views, on the Builder's board:
+ * The sun by itself (no Builder, no browser; `--sun` runs only these):
+ *   S1. only true shells round the scene stay out of the shadows: a torso that carries its limbs casts, a sky does not;
+ *   S2. an instanced part is as big as all its copies: a shell made of copies does not cast, a small cluster does;
+ *   S3. a guest dressed after the first model adds to the count of casters, and leaves it when it goes;
+ *   S4. straight overhead (and underfoot) the sun still has a sideways and an up, so its shadow box snaps to texels;
+ *   S5. the shadow map is drawn at most once in SHADOW_GAP ms, and a held-back draw still comes.
+ * Model views, in the Builder:
  *   1. a sun: one light from one place in the sky, and what stands in it casts a shadow on the ground;
  *   2. the sun can be looked at: a bright disc in the sky;
- *   3. a camera turn does not draw the shadows again; a take that plays does;
+ *   3. a camera turn does not draw the shadows again; a take that plays does, once in SHADOW_GAP ms;
  *   4. a view out of frame stops (no loop turns, no frames) and is back at once when it is swapped in;
  *   5. first person keeps its depth: the far plane sits just behind the model.
- * Play:
- *   6. a crater's rim keeps its grass and the bowl is dirt: no dirt top flickers green;
- *   7. standing still, the shadow map is not drawn again every frame; no warning is written every frame;
+ * Play, which walks in the Builder's own sandbox (its old block world, `__playtest`, is no longer opened by anything):
+ *   6. a dug hole's rim keeps its grass and the bowl is dirt: no dirt top flickers green;
+ *   7. standing still, the shadow map keeps to its gap; no warning is written every frame;
  *   8. the sun is in Play's sky too;
- *   9. shaders are always on: a kept "everything off" comes back on once, and after that his switch is his;
+ *   9. shaders are on when Play opens; switched off they stay off, in Play and out of it, and come back when asked;
  *  10. no page errors.
- * It also prints the frame rates (waiting for the graphics card each frame), for the handover.
+ * It also prints the frame rate (waiting for the graphics card each frame), for the handover.
  *
- *   node --import file:///C:/Users/Josh/Downloads/Pleo/shared/pw-args.mjs tests/engine.mjs http://localhost:3277
+ *   node tests/engine.mjs --sun                    (S1 to S5 only: no server)
+ *   node tests/engine.mjs http://localhost:3277    (everything)
  *
- * Needs a graphics card (the pictures are read back): it asks headless Chromium for the real one.
+ * Needs a graphics card (the pictures are read back): it asks headless Chromium for the real one. With no Builder at the
+ * address it says so and fails at once; it never runs longer than five minutes.
  *
- * Covers: src/features/models/engine/sun.ts, src/features/models/viewer.ts, src/features/models/float/FloatModels.tsx, src/features/playtest/shaders.ts, src/features/playtest/PlayStage.ts
+ * Covers: src/features/models/engine/sun.ts, src/features/models/viewer.ts, src/features/models/float/FloatModels.tsx, src/features/models/ViewBar.tsx, src/features/models/stage/flycam.ts, src/features/play/blocks.ts
  */
+import "./lib/ts-resolve.mjs";
 import { chromium } from "playwright-core";
+import * as THREE from "three";
 import { checker } from "./header-lib.mjs";
 import { openBoard } from "./lib/board.mjs";
 import { CUBE, engineGlb } from "./engine-rig.mjs";
 
-const BASE = (process.argv[2] ?? "http://localhost:3277").replace(/\/$/, "");
+const { Sun, SHADOW_GAP } = await import("../src/features/models/engine/sun.ts");
+const args = process.argv.slice(2), BASE = (args.find((a) => /^https?:/.test(a)) ?? "http://localhost:3277").replace(/\/$/, "");
 const { check, done } = checker();
+
+/* ---- The sun by itself ---- */
+{
+  const mesh = (w, h, d, at = [0, 0, 0]) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshStandardMaterial()); m.position.set(...at); return m; };
+  const copies = (size, spots) => { const m = new THREE.InstancedMesh(new THREE.BoxGeometry(size, size, size), new THREE.MeshStandardMaterial(), spots.length); spots.forEach((p, i) => m.setMatrixAt(i, new THREE.Matrix4().makeTranslation(...p))); return m; };
+  const corners = (r) => [-r, r].flatMap((x) => [-r, r].flatMap((y) => [-r, r].map((z) => [x, y, z])));
+
+  /* A torso with its limbs hung on it (nested, as a voxel rig is), a head, and a sky round it all. */
+  const rig = new THREE.Group(), torso = mesh(1, 2, 1), limbs = [mesh(1, 1, 1, [3, 3, 3]), mesh(1, 1, 1, [-3, -3, -3])];
+  torso.add(...limbs); rig.add(torso);
+  const was = THREE.Box3.prototype.setFromObject; let measured = 0;
+  const bare = new Sun();
+  THREE.Box3.prototype.setFromObject = function (...a) { measured++; return was.apply(this, a); };
+  try { bare.dress(rig); } finally { THREE.Box3.prototype.setFromObject = was; }
+  const rigCasts = [torso, ...limbs].every((m) => m.castShadow), sky = mesh(20, 20, 20), all = new THREE.Group();
+  all.add(rig, sky); bare.dress(all);
+  check("S1. a torso that carries its limbs casts and a sky round them does not; the whole is measured once, not once a part", rigCasts && torso.castShadow && !sky.castShadow && measured === 1, JSON.stringify({ rigCasts, sky: sky.castShadow, measured }));
+
+  const shell = copies(1, corners(10)), cluster = copies(0.5, [[0, 0, 0], [1, 0, 0]]), town = new THREE.Group();
+  town.add(shell, cluster, mesh(1, 1, 1)); bare.dress(town);
+  check("S2. a shell made of copies does not cast; a small cluster of copies does", !shell.castShadow && cluster.castShadow, JSON.stringify({ shell: shell.castShadow, cluster: cluster.castShadow }));
+
+  const scene = new THREE.Scene(), sun = new Sun(), main = new THREE.Group(), guest = new THREE.Group();
+  sun.addTo(scene); main.add(mesh(1, 1, 1), mesh(1, 1, 1, [3, 0, 0])); guest.add(mesh(1, 1, 1), mesh(1, 1, 1, [0, 3, 0]), mesh(1, 1, 1, [0, 0, 3]));
+  scene.add(main); sun.dress(main); const one = sun.stats().casting;
+  scene.add(guest); sun.dress(guest); const both = sun.stats().casting;
+  sun.dress(guest); const again = sun.stats().casting;
+  guest.removeFromParent(); const left = sun.stats().casting;
+  check("S3. a guest's casters add to the first model's, are not counted twice, and go with it", one === 2 && both === 5 && again === 5 && left === 2, JSON.stringify({ one, both, again, left }));
+
+  const noon = [[0, 1, 0], [0, -1, 0], [0.01, 1, 0.01], [0.3, 0.6, 0.2]].map((d) => {
+    sun.aim(new THREE.Vector3(...d), new THREE.Color(1, 1, 1));
+    const { right, upv, dir } = sun, unit = [right, upv].every((v) => Math.abs(v.length() - 1) < 1e-6), square = [right.dot(dir), upv.dot(dir), right.dot(upv)].every((x) => Math.abs(x) < 1e-6);
+    /* The box follows a real move along the ground, and holds for one smaller than a texel. */
+    const texel = 32 / sun.mapSize, at = (x, z) => { sun.stale = false; sun.fit(new THREE.Vector3(x, 0, z), 16, 40); return sun.light.target.position.clone(); };
+    const a = at(0, 0), b = at(7, 5), across = (v) => v.clone().addScaledVector(dir, -v.dot(dir)), moved = across(b.clone().sub(a)).distanceTo(across(new THREE.Vector3(7, 0, 5))) < 2 * texel, redrawn = sun.stale;
+    at(7 + texel * 0.05, 5);
+    return unit && square && moved && redrawn && !sun.stale;
+  });
+  check("S4. straight overhead, underfoot and nearly so, the shadow box still moves with the view in whole texels", noon.every(Boolean), JSON.stringify(noon));
+
+  const clock = performance.now; let now = 1000, draws = 0, held = 0, late = 0;
+  const cam = new THREE.PerspectiveCamera(), gl = { shadowMap: {} };
+  performance.now = () => now;
+  try {
+    const s2 = new Sun();
+    for (let i = 0; i < 60; i++) { gl.shadowMap.needsUpdate = false; s2.stale = true; s2.frame(gl, cam); if (gl.shadowMap.needsUpdate) draws++; if (s2.pending) held++; now += 10; }
+    const n = s2.shadowDraws; for (let i = 0; i < 20; i++) { s2.frame(gl, cam); now += 10; } late = s2.shadowDraws - n;
+  } finally { performance.now = clock; }
+  check("S5. 600 ms of something moving: one shadow draw in each gap, and the one held back at the end still comes, once", draws === 600 / SHADOW_GAP && held === 60 - draws && late === 1, JSON.stringify({ draws, held, late }));
+}
+if (args.includes("--sun")) process.exit(done());
+
+if (!(await fetch(`${BASE}/api/version`, { signal: AbortSignal.timeout(20_000) }).then((r) => r.ok, () => false))) {
+  check(`a Builder answers at ${BASE} (checks 1 to 10 need one; --sun runs without)`, false);
+  process.exit(done());
+}
 const browser = await chromium.launch({ args: ["--enable-gpu", "--use-angle=d3d11", "--ignore-gpu-blocklist"] });
+/* It never hangs: five minutes, then it is closed and red. */
+const tooLong = setTimeout(() => { check("the run finished inside five minutes", false); const code = done(); void browser.close().finally(() => process.exit(code)); }, 300_000);
 const page = await browser.newPage({ viewport: { width: 1500, height: 950 } });
 const errors = [], warnings = [];
 page.on("pageerror", (e) => errors.push(e.message));
@@ -41,12 +111,18 @@ page.on("console", (m) => { if (m.type() === "warning") warnings.push(m.text());
 await page.route("**/engine-test/*.glb", (r) => r.fulfill({ status: 200, contentType: "model/gltf-binary", body: engineGlb({ moving: /moving/.test(r.request().url()) }) }));
 const lum = (p) => (p ? 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2] : -1);
 const wait = (ms) => page.waitForTimeout(ms);
+/** A view's frames and shadow draws over `ms`, timed in the page; `paced`: the shadows kept to their gap (a draw waits for the first frame after it). */
+const over = async (id, ms) => {
+  const o = await page.evaluate(async ([id, ms]) => { const F = window.__floatModels, a = F.engine(id), t0 = performance.now(); await new Promise((r) => setTimeout(r, ms)); const b = F.engine(id); return { ms: Math.round(performance.now() - t0), frames: b.drawn - a.drawn, shadows: b.sun.shadowDraws - a.sun.shadowDraws }; }, [id, ms]);
+  return { ...o, most: Math.floor(o.ms / SHADOW_GAP) + 1, least: Math.floor(o.ms / (SHADOW_GAP + (2 * o.ms) / Math.max(1, o.frames))) - 1 };
+};
 const fm = (fn, ...args) => page.evaluate(([f, a]) => window.__floatModels[f]?.(...a), [fn, args]);
 
 try {
   /* ---- Model views ---- */
   await openBoard(page, BASE, "solface");
-  await page.waitForFunction(() => !!window.__floatModels, null, { timeout: 90_000 });
+  /* Every load lands on Home; the board, and the 3D layer with it, comes up once Home is left. */
+  await page.waitForFunction(() => { if (window.__floatModels) return true; window.__home?.leave?.(); return false; }, null, { timeout: 90_000, polling: 500 });
   const gpu = await page.evaluate(() => { const gl = document.createElement("canvas").getContext("webgl2"); const e = gl?.getExtension("WEBGL_debug_renderer_info"); return e ? gl.getParameter(e.UNMASKED_RENDERER_WEBGL) : "?"; });
   console.log("graphics:", gpu);
   const has = await page.evaluate(() => typeof window.__floatModels.engine === "function");
@@ -93,12 +169,9 @@ try {
     await fm("focus", M);
     await page.waitForFunction((id) => !!document.querySelector(`[data-float-model="${id}"][data-float-ready]`), M, { timeout: 60_000 }).catch(() => {});
     await wait(600);
-    const m0 = await fm("engine", M);
-    await wait(700);
-    const m1 = await fm("engine", M);
-    play = { frames: m1.drawn - m0.drawn, shadows: m1.sun.shadowDraws - m0.sun.shadowDraws };
+    play = await over(M, 1000);
   }
-  check("3. turning the camera draws frames but not the shadows again; a take that plays draws both", !!turn && turn.frames >= 3 && turn.shadows <= 1 && play.frames >= 10 && play.shadows >= play.frames * 0.8, JSON.stringify({ turn, play }));
+  check("3. turning the camera draws frames but not the shadows again; a take that plays draws both, the shadows once a gap", !!turn && turn.frames >= 3 && turn.shadows <= 1 && play.frames >= 10 && play.shadows >= Math.max(1, play.least) && play.shadows <= play.most, JSON.stringify({ turn, play }));
 
   /* 4. Out of frame, a view stops; swapped in, it is back at once. (M is in view now, S is behind the board's veil.) */
   let out = null, back = null;
@@ -135,128 +208,98 @@ try {
   await fm("focus", null);
   await fm("remove", S); await fm("remove", M);
 
-  /* ---- Play ---- */
+  /* ---- Play: in the Builder's sandbox, its own world round the model ---- */
+  const P = await fm("sandbox", [{ name: "engine-still", url: "/engine-test/still.glb" }]);
+  await page.waitForFunction((id) => !!window.__floatModels.smart(id)?.root, P, { timeout: 60_000 });
+  await page.evaluate((id) => { const st = window.__floatModels.smart(id); return st.world ? null : st.setWorld({ envUrl: "", water: false, anchor: [0, 0, 0], floor: true, person: [4, 0, 4], look: "_root" }); }, P);
   const openPlay = async () => {
-    await page.goto(`${BASE}/models?model=${encodeURIComponent("/engine-test/still.glb")}&name=engine`);
-    await page.waitForSelector("[data-model-game]", { timeout: 90_000 });
-    await page.locator("[data-model-game]").click();
-    await page.waitForFunction(() => !!window.__playtest, null, { timeout: 30_000 });
-    await wait(1200);
+    await page.locator("[data-model-game]:visible").first().click();
+    await page.waitForFunction((id) => window.__floatModels.playState(id)?.playing && !!window.__floatModels.smart(id).playKit()?.shown, P, { timeout: 60_000 });
+    await wait(2500);
   };
   await openPlay();
   warnings.length = 0;
 
-  /* 6. The crater: straight down on it from 14 up, every block top read from the picture. */
-  const crater = await page.evaluate(async () => {
-    const st = window.__playtest;
-    st.load("flat");
-    const at = [12.5, 0, 12.5];
-    const dug = st.dig(at, 4);
-    /* The dirt bits a dig throws up fall and go (1.1 s) before time is frozen for the picture. */
-    await new Promise((r) => setTimeout(r, 1600));
-    st.frozen = true;
-    st.player.pos = [12.5, 14, 12.5]; st.player.vel = [0, 0, 0];
-    st.input.yaw = st.player.yaw = 0; st.input.pitch = st.player.pitch = -1.55;
-    await new Promise((r) => setTimeout(r, 900));
-    const c = st.renderer.domElement, o = document.createElement("canvas");
-    o.width = c.width; o.height = c.height;
-    const g = o.getContext("2d");
-    g.drawImage(c, 0, 0);
-    const img = g.getImageData(0, 0, o.width, o.height);
-    const V = st.camera.position.constructor;
-    const kind = (x, y, z) => {
-      const v = new V(x, y, z).project(st.camera);
-      if (Math.abs(v.x) > 0.98 || Math.abs(v.y) > 0.98) return null;
-      const px = Math.floor(((v.x + 1) / 2) * o.width), py = Math.floor(((1 - v.y) / 2) * o.height), i = (py * o.width + px) * 4;
-      const [r, gr, b] = [img.data[i], img.data[i + 1], img.data[i + 2]];
-      return gr > r * 1.08 && gr > b * 1.08 ? "green" : r > gr * 1.05 && gr > b * 1.02 ? "dirt" : `other(${r},${gr},${b})`;
-    };
-    /* The rim: ground blocks still there next to the hole. Their top is the ground: grass, every pixel of it. */
-    const rim = { green: 0, dirt: 0, other: 0 }, bowl = { green: 0, dirt: 0, other: 0 };
-    const solid = st.scene.world.solid;
-    for (let x = 4; x <= 21; x++) for (let z = 4; z <= 21; z++) {
-      const open = !solid(x, -1, z);
-      const nextToHole = !open && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dz]) => !solid(x + dx, -1, z + dz));
-      if (!open && !nextToHole) continue;
-      /* The top that shows: the ground level on the rim, the first solid block down in the bowl. */
-      let y = 0;
-      if (open) { y = -1; while (y > -12 && !solid(x, y - 1, z)) y--; }
-      for (const [fx, fz] of [[0.25, 0.25], [0.75, 0.25], [0.5, 0.5], [0.25, 0.75], [0.75, 0.75]]) {
-        const k = kind(x + fx, y, z + fz);
-        if (!k) continue;
-        const into = open ? bowl : rim;
-        into[k.startsWith("other") ? "other" : k]++;
-      }
-    }
-    return { dug, rim, bowl };
-  });
-  check("6. a crater: the rim keeps its grass and the bowl is dirt, with no dirt top flickering green", crater.dug > 0 && crater.rim.green > 20 && crater.rim.dirt === 0 && crater.bowl.dirt > 20 && crater.bowl.green === 0, JSON.stringify(crater));
+  /* 7. Standing still: frames go on, the shadow map keeps to its gap; nothing is warned about every frame. */
+  const still = await over(P, 1500), spam = warnings.filter((w) => /PCFSoftShadowMap/.test(w)).length;
+  check("7. Play, standing still: the shadow map is drawn at most once a gap, not every frame, and no warning is written every frame", still.frames >= 20 && still.shadows <= still.most && still.shadows < still.frames && spam <= 1, JSON.stringify({ still, shadowWarnings: spam }));
 
-  /* 7. Standing still: frames go on, the shadow map stands; nothing is warned about every frame. */
-  const still = await page.evaluate(async () => {
-    const st = window.__playtest;
-    if (!st.engineStats) return null;
-    st.frozen = false; st.load("tower");
-    await new Promise((r) => setTimeout(r, 600));
-    const a = st.engineStats(), f0 = st.renderer.info.render.frame;
-    await new Promise((r) => setTimeout(r, 1000));
-    const b = st.engineStats();
-    return { frames: st.renderer.info.render.frame - f0, shadows: b.shadowDraws - a.shadowDraws };
-  });
-  const spam = warnings.filter((w) => /PCFSoftShadowMap/.test(w)).length;
-  check("7. standing still the shadow map is not drawn again every frame, and no warning is written every frame", !!still && still.frames >= 20 && still.shadows <= 2 && spam <= 1, JSON.stringify({ still, shadowWarnings: spam }));
+  /* 8. The sun in Play's sky: from over the trees, turned to face it, the middle of the picture is the bright disc. */
+  const sun = await page.evaluate(async (id) => {
+    const F = window.__floatModels, st = F.smart(id), d = st.engineStats().sunDir, p = st.flyer.player, home = [p.x, p.y, p.z, p.yaw, p.pitch], V = st.camera.position.constructor, want = new V(...d);
+    const face = async (yaw, pitch) => { F.playPlace(id, home[0], home[1] + 40, home[2], yaw, pitch); for (let i = 0; i < 3; i++) await new Promise((r) => requestAnimationFrame(r)); return st.camera.getWorldDirection(new V()).dot(want); };
+    let best = { dot: -2 };
+    for (const yaw of [Math.atan2(d[0], d[2]), Math.atan2(-d[0], -d[2]), Math.atan2(d[0], -d[2]), Math.atan2(-d[0], d[2])]) for (const pitch of [Math.asin(d[1]), -Math.asin(d[1])]) { const dot = await face(yaw, pitch); if (dot > best.dot) best = { dot, yaw, pitch }; }
+    const facing = await face(best.yaw, best.pitch), at = (v) => F.pixelAt(id, st.camera.position.clone().addScaledVector(v, 20).toArray());
+    const px = at(want), beside = at(want.clone().applyAxisAngle(new V(0, 1, 0), 0.4).normalize());
+    F.playPlace(id, ...home);
+    return { facing: +facing.toFixed(3), px, beside };
+  }, P);
+  check("8. Play has the sun in its sky: facing it, a bright disc, the sky beside it darker", sun.facing > 0.9 && lum(sun.px) > 200 && lum(sun.beside) < lum(sun.px) - 20, JSON.stringify(sun));
 
-  /* 8. The sun in Play's sky: turned to face it, the middle of the picture is the bright disc. */
-  const sun = await page.evaluate(async () => {
-    const st = window.__playtest;
-    const d = st.engineStats?.().sunDir;
-    if (!d) return null;
-    st.load("flat"); st.frozen = true;
-    const V = st.camera.position.constructor, want = new V(d[0], d[1], d[2]);
-    let best = { dot: -2, yaw: 0, pitch: 0 };
-    const pitch = Math.asin(d[1]);
-    for (const yaw of [Math.atan2(d[0], d[2]), Math.atan2(-d[0], -d[2]), Math.atan2(d[0], -d[2]), Math.atan2(-d[0], d[2]), Math.atan2(d[2], d[0]), Math.atan2(-d[2], -d[0])]) for (const p of [pitch, -pitch]) {
-      st.player.yaw = yaw; st.player.pitch = p;
-      await new Promise((r) => setTimeout(r, 120));
-      const dot = st.camera.getWorldDirection(new V()).dot(want);
-      if (dot > best.dot) best = { dot, yaw, pitch: p };
-    }
-    st.player.yaw = best.yaw; st.player.pitch = best.pitch;
-    await new Promise((r) => setTimeout(r, 400));
-    const c = st.renderer.domElement, o = document.createElement("canvas");
-    o.width = c.width; o.height = c.height;
-    const g = o.getContext("2d"); g.drawImage(c, 0, 0);
-    const v = want.clone().multiplyScalar(1000).add(st.camera.position).project(st.camera);
-    const px = [...g.getImageData(Math.floor(((v.x + 1) / 2) * o.width), Math.floor(((1 - v.y) / 2) * o.height), 1, 1).data];
-    return { facing: +best.dot.toFixed(3), px };
-  });
-  check("8. Play has the sun in its sky: facing it, a bright disc", !!sun && sun.facing > 0.9 && lum(sun.px) > 200, JSON.stringify(sun));
+  /* 9. Shaders: on when Play opens; his switch holds through Play and out of it. */
+  const look = async () => ({ on: await fm("shaders", P), shadows: (await over(P, 600)).shadows }), press = async () => { await page.locator("[data-model-sun]:visible").first().click(); await wait(300); };
+  const opened = await look(); await press();
+  const off = await look(); await page.locator("[data-model-game]:visible").first().click(); await page.waitForFunction((id) => !window.__floatModels.playState(id).playing, P, { timeout: 10_000 });
+  const outside = await look(); await openPlay();
+  const back2 = await look(); await press();
+  const asked = await look();
+  check("9. shaders are on when Play opens; switched off they stay off (no shadow is drawn) out of Play and in it again, and come back when asked", opened.on && opened.shadows > 0 && [off, outside, back2].every((x) => x.on === false && x.shadows === 0) && asked.on && asked.shadows > 0, JSON.stringify({ opened, off, outside, again: back2, asked }));
 
-  /* 9. Always on, once. */
-  const KEEP = "polio.playtest.shaders.v1";
-  await page.evaluate((k) => { const s = JSON.parse(localStorage.getItem(k) ?? "{}"); const on = Object.fromEntries(Object.keys(s.on ?? { bloom: 1 }).map((x) => [x, false])); localStorage.setItem(k, JSON.stringify({ on, val: s.val ?? {}, profile: "OFF" })); }, KEEP);
-  await openPlay();
-  const once = await page.evaluate(() => window.__playtest.shaders.state());
-  await page.evaluate((k) => { const s = JSON.parse(localStorage.getItem(k)); for (const x of Object.keys(s.on)) s.on[x] = false; s.profile = "OFF"; localStorage.setItem(k, JSON.stringify(s)); }, KEEP);
-  await openPlay();
-  const his = await page.evaluate(() => window.__playtest.shaders.state());
-  check("9. shaders are always on: a kept \"everything off\" comes back on once; switched off after that, it stays off", once.composer === true && once.shadows === true && his.composer === false, JSON.stringify({ once: once.composer, afterHisOff: his.composer }));
-  await page.evaluate((k) => localStorage.removeItem(k), KEEP);
-
-  /* Frame rates, for the handover (not a check: they are this PC's). */
-  await openPlay();
-  const fps = await page.evaluate(() => new Promise((res) => {
-    const gl = document.querySelector("[data-playtest-canvas]").getContext("webgl2"), px = new Uint8Array(4);
+  /* Frame rate, for the handover (not a check: it is this PC's). */
+  const fps = await page.evaluate((id) => new Promise((res) => {
+    const gl = window.__floatModels.smart(id).renderer.getContext(), px = new Uint8Array(4);
     const gaps = []; let last = performance.now(); const t0 = last;
     const f = () => { gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); const now = performance.now(); gaps.push(now - last); last = now; if (now - t0 < 3000) requestAnimationFrame(f); else { gaps.sort((a, b) => a - b); res({ fps: Math.round(gaps.length / 3), worstMs: Math.round(gaps[gaps.length - 1]) }); } };
     requestAnimationFrame(f);
-  }));
+  }), P);
   console.log("Play, shaders on, at the screen's rate:", JSON.stringify(fps));
+
+  /* 6. A hole dug in flat grass, seen straight down from two heights in Play: every block top read from the picture. */
+  const crater = await page.evaluate(async (id) => {
+    const F = window.__floatModels, st = F.smart(id), kit = st.playKit(), world = st.oneWorld(), p = st.flyer.player, e = kit.edits, R = 2, key = (...a) => a.join(",");
+    /* The nearest level grass under open sky (no tree between it and the camera). You stand by it first (only what is near you can be dug), then clear the plants off it. */
+    const ox = p.x, oz = p.z, tick = (ms) => new Promise((r) => setTimeout(r, ms));
+    let spot = null;
+    for (let r = 4; r < 90 && !spot; r++) for (let a = 0; a < 6.28 && !spot; a += 1.5 / r) {
+      const x = Math.floor(ox + Math.cos(a) * r), z = Math.floor(oz + Math.sin(a) * r), y = st.groundAt(x + 0.5, z + 0.5);
+      if (y === null || y !== Math.round(y)) continue;
+      let ok = true;
+      for (let i = -R - 1; i <= R + 1 && ok; i++) for (let k = -R - 1; k <= R + 1 && ok; k++) ok = st.groundAt(x + i + 0.5, z + k + 0.5) === y && world.blockAt(x + i, y - 1, z + k) === "grass";
+      if (!ok) continue;
+      F.playPlace(id, x + 0.5, y + 1.62, z + R + 2.5, 0, 0); await tick(300);
+      /* leaves are drawn but not solid, so the drawn blocks are asked */
+      for (let i = -R - 2; i <= R + 2 && ok; i++) for (let k = -R - 2; k <= R + 2 && ok; k++) for (let h = y; h < y + 20 && ok; h++) ok = !e.drawn.has(key(x + i, h, z + k));
+      if (ok) spot = [x, y, z];
+    }
+    if (!spot) return null;
+    const [cx, top, cz] = spot, cells = [];
+    for (let i = -R - 1; i <= R + 1; i++) for (let k = -R - 1; k <= R + 1; k++) e.breakAt(world, [cx + i, top, cz + k], "plant");
+    for (let i = -R; i <= R; i++) for (let j = -R; j <= 0; j++) for (let k = -R; k <= R; k++) if (i * i + j * j + k * k <= R * R) cells.push([cx + i, top - 1 + j, cz + k]);
+    const dug = e.carveCells(world, cells).length;
+    await tick(400);
+    const kind = (px) => { if (!px) return "unseen"; const [r, g, b] = px; return g > r * 1.08 && g > b * 1.08 ? "green" : r > g * 1.05 && g > b * 1.02 ? "dirt" : "other"; };
+    const hole = new Set(cells.map((c) => key(...c))), rim = {}, bowl = {};
+    for (const up of [14, 19]) {
+      /* still in Play: over the hole, looking down; the reads below are all of one moment (nothing falls between them) */
+      F.playPlace(id, cx + 0.5, top + up, cz + 0.5, 0, -1.55); for (let n = 0; n < 3; n++) await new Promise((r) => requestAnimationFrame(r));
+      for (let i = -R - 1; i <= R + 1; i++) for (let k = -R - 1; k <= R + 1; k++) {
+        const x = cx + i, z = cz + k; let y = top; const open = hole.has(key(x, top - 1, z));
+        while (hole.has(key(x, y - 1, z))) y--;
+        if (!open && ![[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => hole.has(key(x + a, top - 1, z + b)))) continue;
+        for (const [fx, fz] of [[0.3, 0.3], [0.7, 0.3], [0.5, 0.5], [0.3, 0.7], [0.7, 0.7]]) { const c = kind(F.pixelAt(id, [x + fx, y, z + fz])), into = open ? bowl : rim; into[c] = (into[c] ?? 0) + 1; }
+      }
+    }
+    return { spot, dug, rim, bowl };
+  }, P);
+  check("6. a dug hole: the rim keeps its grass and the bowl is dirt, with no dirt top flickering green", !!crater && crater.dug > 0 && crater.rim.green > 20 && !crater.rim.dirt && crater.bowl.dirt > 20 && !crater.bowl.green, JSON.stringify(crater));
+  if (process.env.ENGINE_SHOT) (await import("node:fs")).writeFileSync(process.env.ENGINE_SHOT, Buffer.from((await fm("still", P)).split(",")[1], "base64"));
 
   check("10. no page errors", errors.length === 0, errors.slice(0, 3).join(" | "));
 } catch (e) {
   check("the run finished", false, String(e?.stack ?? e).slice(0, 600));
 } finally {
+  clearTimeout(tooLong);
   await browser.close();
 }
-done();
+process.exit(done());

@@ -81,7 +81,8 @@ function pose(t, y) {
 const home = pose(marks.mag_release, 0);
 assert.ok(Math.abs(pose(marks.mag_out, -0.2) - home + 0.2) < 1e-6);
 assert.equal(pose(marks.mag_in, 0), home);
-assert.ok(pose(1.9, 0) < -0.95);
+const cup = pose(1.9, 0);
+assert.ok(left.group.visible && cup > -0.15 && cup < 0, "back round the pistol's grip after the reload, not hidden");
 console.log("ok  Support hand follows magazine release, travel and insertion");
 
 const dom = new JSDOM('<div data-held-room><canvas></canvas></div>');

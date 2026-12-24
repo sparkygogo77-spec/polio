@@ -33,12 +33,15 @@ export const CLIP_SOUNDS: Record<string, Record<string, number>> = {
 
 export type GunAct = "fire" | "fire_last" | "dry" | "reload" | "reload_empty" | "inspect" | null;
 
-/** Damage at a distance: full to falloff start, a straight line down to damage_min at falloff end, then flat. */
+/** Damage at a distance: full to falloff start, a straight line down to damage_min at falloff end, then flat.
+ *  Always a finite whole number: a distance that is no number counts as point blank. */
 export function damageAt(dist: number, w: GunNumbers, head = false): number {
+  if (!Number.isFinite(dist)) dist = 0;
   const a = w.falloff_start_blocks, b = Math.max(a + 1e-6, w.falloff_end_blocks);
   const t = dist <= a ? 0 : dist >= b ? 1 : (dist - a) / (b - a);
   const d = w.damage + (w.damage_min - w.damage) * t;
-  return Math.round(d * (head ? w.headshot_x : 1));
+  const hit = Math.round(d * (head ? w.headshot_x : 1));
+  return Number.isFinite(hit) ? hit : 0;
 }
 
 /** How loud the shot is at a distance (1 at the gun, 0 at the sound range and past it). */
@@ -126,6 +129,7 @@ export class GunState {
   get refilling() { return this.drySeconds > 0; }
 
   stepSandboxAmmo(dt: number) {
+    if (!Number.isFinite(dt) || dt <= 0) return;
     if (this.loaded || this.reserve) this.drySeconds = 0;
     else if ((this.drySeconds += dt) >= 1.5) this.refill();
   }
@@ -136,6 +140,9 @@ export class GunState {
 
   /** Time passes. Returns the sounds whose moment came in this step. */
   step(dt: number, elapsed = dt): string[] {
+    /* one bad frame time would stay in the clocks: a reload would never end, no shot would come again */
+    if (!Number.isFinite(dt) || dt < 0) dt = 0;
+    if (!Number.isFinite(elapsed) || elapsed < 0) elapsed = 0;
     this.clock += elapsed;
     if (!this.act) return [];
     const clip = `g_${this.act}` as keyof typeof CLIP_S;
@@ -167,10 +174,14 @@ export type RecoilFeel = {
   /** Seconds after a shot before the climb lets go, then how fast (a second). */
   hold: number; recover: number;
 };
+/** A damping the bouncing spring can use: at 1 and over it would divide by zero, so it stops just short (as does one that is no number). */
+const dampingOf = (z: number) => (Number.isFinite(z) ? Math.max(0, Math.min(0.999, z)) : 0.999);
+/** A weight the spring can use: one that is no number, or not over zero, is the plain 1911's. */
+const weightOf = (w: number) => (Number.isFinite(w) && w > 0 ? w : 1);
 /** What an impulse is multiplied by so a spring of this weight and damping peaks where the plain 1911's does. */
 export function springGain(weight: number, damping: number) {
-  const z = Math.min(0.999, damping), peak = Math.exp(-z / Math.sqrt(1 - z * z) * Math.acos(z));
-  return weight * Math.exp(-1) / peak;
+  const z = dampingOf(damping), peak = Math.exp(-z / Math.sqrt(1 - z * z) * Math.acos(z));
+  return weightOf(weight) * Math.exp(-1) / peak;
 }
 
 /**
@@ -245,6 +256,7 @@ export class Recoil {
   /** Exact critically damped spring. An impulse peaks at 1/rate seconds, even across slow frames. With a class's `feel`
    *  the spring has that class's weight and settles a touch past home; its peak stays the tuned one. */
   step(dt: number) {
+    if (!Number.isFinite(dt) || dt <= 0) return this.moving();
     const f = this.feel;
     if (f) {
       this.since += dt;
@@ -254,7 +266,7 @@ export class Recoil {
       if (this.climb < 1e-3) this.climb = 0;
       if (Math.abs(this.drift) < 1e-3) this.drift = 0;
       const go = (x: number, v: number, base: number, weight: number): [number, number] => {
-        const w = base * weight, z = f.damping, wd = w * Math.sqrt(1 - z * z), gain = springGain(weight, z);
+        const w = base * weightOf(weight), z = dampingOf(f.damping), wd = w * Math.sqrt(1 - z * z), gain = springGain(weight, z);
         /* velocities are kept as the plain spring's would be, so `kick` needs no class of its own */
         const v0 = v * gain, decay = Math.exp(-z * w * dt), c = Math.cos(wd * dt), n = Math.sin(wd * dt), b = (v0 + z * w * x) / wd;
         const x1 = decay * (x * c + b * n);

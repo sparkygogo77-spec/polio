@@ -173,7 +173,7 @@ export class OneBody {
     return b;
   }
 
-  /** Before a frame: which parts it draws, how far off it is. `dots`: screen dots a block is high at one block away. */
+  /** Before a frame: which parts it draws, how far off it is. `dots`: screen dots a block is high at one block away (0: not known, the full body is drawn). */
   ready(scene: THREE.Object3D, camera: THREE.Vector3, dots: number) {
     let drawn = 0, painted = 0;
     const s = this.near.boundingSphere!;
@@ -212,7 +212,7 @@ export class OneBody {
     const away = Math.max(0.01, camera.distanceTo(s.center) - s.radius);
     this.near.material = flash ?? this.plain;
     if (this.far) this.far.material = flash ?? this.farOf!.material;
-    const useFar = !!this.far && !painted && !mixed && drawn > 0 && [...this.mats].every((m) => (this.farOf!.looks.get(m) ?? lookOf(m)) === lookOf(m)) && this.farOf!.cell * size * dots <= FAR_DOTS * away * (this.shown === "far" ? 1.08 : 1);
+    const useFar = dots > 0 && !!this.far && !painted && !mixed && drawn > 0 && [...this.mats].every((m) => (this.farOf!.looks.get(m) ?? lookOf(m)) === lookOf(m)) && this.farOf!.cell * size * dots <= FAR_DOTS * away * (this.shown === "far" ? 1.08 : 1);
     if (useFar) {
       this.farPart.forEach((p, i) => { this.far!.skeleton.bones[i] = p >= 0 ? this.bones[p]! : GONE; });
       this.far!.boundingSphere!.copy(s);
@@ -263,28 +263,51 @@ export class OneBody {
     this.covered.length = 0;
   }
 
-  dispose() {
+  /** Its own body let go of. The far twin belongs to the root (`farOfScene`) and serves the next body too: only
+   * `disposeFar` lets go of that as well, for a creature that never comes back. */
+  dispose(disposeFar = false) {
     // All GPU resources on the rim belong to the near body or the stage.
     this.rim?.removeFromParent();
     for (const p of this.parts) p.mesh.layers = p.layers;
-    for (const b of [this.near, this.far]) { b?.removeFromParent(); b?.skeleton.dispose(); b?.geometry.dispose(); }
-    const m = this.farOf?.material as THREE.MeshStandardMaterial | undefined;
-    m?.map?.dispose(); m?.dispose();
+    for (const b of [this.near, this.far]) { b?.removeFromParent(); b?.skeleton.dispose(); }
+    this.near.geometry.dispose();
+    if (disposeFar && this.farOf) freeFar(this.farOf);
   }
+}
+function freeFar(far: Far) {
+  const m = far.material as THREE.MeshStandardMaterial;
+  far.geometry.dispose(); m.map?.dispose(); m.dispose();
 }
 
 /** The simpler twin a light file brought, by its scene (set by the loader in `light.ts`). */
 export const farOfScene = new WeakMap<THREE.Object3D, Far>();
+/** A creature gone for good: its far twin is let go of. Call it once the creature is out of the roots drawn. */
+export function retireFar(root: THREE.Object3D) {
+  const far = farOfScene.get(root);
+  if (!far) return;
+  farOfScene.delete(root); freeFar(far);
+}
 const bodies = new WeakMap<THREE.Object3D, Map<THREE.Object3D, OneBody>>();
+/** The roots of this call, for a quick look-up; empty between calls, so it keeps no creature alive. */
+const wantedNow = new Set<THREE.Object3D>();
+/** Screen dots a block is high at one block away; 0 when the view has no real angle or height. */
+const dotsOf = (fov: number, high: number) => {
+  if (!(fov > 0 && fov < 180) || !(high > 0 && high < Infinity)) return 0;
+  const dots = high / (2 * Math.tan((fov * Math.PI) / 360));
+  return Number.isFinite(dots) ? dots : 0;
+};
 
 /** One frame of `scene`: every creature in `roots` drawn as one body. `?parts` in the address (or `__oneBodyOff`) draws the parts as before. */
 export function drawAsOne(scene: THREE.Object3D, roots: THREE.Object3D[], camera: THREE.PerspectiveCamera, high: number, draw: () => void) {
   const off = typeof window !== "undefined" && (window as unknown as { __oneBodyOff?: boolean }).__oneBodyOff;
   let mine = bodies.get(scene);
   if (!mine) { bodies.set(scene, (mine = new Map())); if (typeof window !== "undefined") (window as unknown as { __oneBodies?: () => unknown }).__oneBodies = () => shownAs(scene); }
-  for (const [root, b] of mine) if (off || b.stale || !roots.includes(root)) { b.dispose(); mine.delete(root); }
+  wantedNow.clear();
+  for (const root of roots) wantedNow.add(root);
+  for (const [root, b] of mine) if (off || b.stale || !wantedNow.has(root)) { b.dispose(false); mine.delete(root); }
+  wantedNow.clear();
   if (off || !roots.length) return draw();
-  const dots = high / (2 * Math.tan((camera.fov * Math.PI) / 360));
+  const dots = dotsOf(camera.fov, high);
   for (const root of roots) {
     let b = mine.get(root);
     if (!b) { const made = OneBody.of(root, farOfScene.get(root) ?? null); if (!made) continue; mine.set(root, (b = made)); }

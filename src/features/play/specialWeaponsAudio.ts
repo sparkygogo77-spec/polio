@@ -84,14 +84,14 @@ export function chainBuzz(hops: { hop: number; intensity: number }[]): SoundDesc
 type Ctx = AudioContext;
 let ctx: Ctx | null = null;
 let noise: AudioBuffer | null = null;
-let tried = false;
+/** Sounds still playing: each entry stops its sound, clears its timer and lets go of its nodes. */
+const live = new Set<() => void>();
 /** Master loudness for the special weapons (0..1). */
 export const specialAudio = { volume: 0.6, played: [] as string[] };
 
 function audio(): Ctx | null {
-  if (ctx) return ctx;
-  if (tried) return null;
-  tried = true;
+  if (ctx && ctx.state !== "closed") return ctx;
+  ctx = null; // only a working engine is kept, so a failed start is tried again on the next sound
   const g = globalThis as unknown as { AudioContext?: new () => Ctx; webkitAudioContext?: new () => Ctx };
   const Make = g.AudioContext ?? g.webkitAudioContext;
   if (!Make) return null;
@@ -106,46 +106,89 @@ function noiseBuffer(a: Ctx): AudioBuffer {
   return (noise = b);
 }
 
+/** Stops every special-weapon sound, clears their timers and closes the sound engine; the next sound starts a new one. */
+export function resetSpecialAudio(): void {
+  for (const release of [...live]) release();
+  const old = ctx;
+  ctx = null; noise = null;
+  try { if (old && old.state !== "closed") old.close().catch(() => {}); } catch { /* already gone */ }
+}
+
+/** A number the sound engine takes: it holds them in 32 bits and throws on NaN, Infinity or one too big for that. */
+const usable = (n: unknown): n is number => typeof n === "number" && Number.isFinite(Math.fround(n));
+const or = (n: unknown, instead: number) => (usable(n) ? n : instead);
+const playable = (v: Voice) => [v.at, v.dur, v.gain, v.from, v.to].every(usable);
+/** The voice's filter with bad numbers made good: one cutoff stands in for the other, a plain ring for q. No cutoff = no filter. */
+function filterOf(v: Voice): Voice["filter"] {
+  const f = v.filter;
+  if (!f || !(usable(f.from) || usable(f.to))) return undefined;
+  return { type: f.type, from: or(f.from, f.to), to: or(f.to, f.from), q: or(f.q, 1) };
+}
+const disconnectAll = (nodes: AudioNode[]) => { for (const n of nodes) try { n.disconnect(); } catch { /* closed engine */ } };
+
 /** Plays a descriptor. False when there is no sound engine (Node) or it cannot start; never throws. */
 export function playSound(desc: SoundDesc, volume = 1): boolean {
   specialAudio.played.push(desc.name); if (specialAudio.played.length > 16) specialAudio.played.shift();
   const a = audio();
   if (!a) return false;
+  const nodes: AudioNode[] = [], started: AudioScheduledSourceNode[] = [];
+  const keep = <N extends AudioNode>(n: N, voice?: AudioNode[]): N => { nodes.push(n); voice?.push(n); return n; };
+  let timer: ReturnType<typeof setTimeout> | undefined, ok = false;
+  const release = () => {
+    clearTimeout(timer);
+    live.delete(release);
+    for (const s of started) { s.onended = null; try { s.stop(); } catch { /* already over */ } }
+    disconnectAll(nodes);
+  };
   try {
-    if (a.state === "suspended") void a.resume();
-    const t0 = a.currentTime + 0.005, master = a.createGain();
-    master.gain.value = Math.max(0, Math.min(1, specialAudio.volume * volume));
+    if (a.state === "suspended") a.resume().catch(() => {}); // still locked: a later click lets it in
+    const t0 = a.currentTime + 0.005, master = keep(a.createGain());
+    let last = 0;
+    master.gain.value = Math.max(0, Math.min(1, or(specialAudio.volume, 0.6) * or(volume, 1)));
     master.connect(a.destination);
     for (const v of desc.voices.slice(0, 24)) {
-      const start = t0 + v.at, stop = start + v.dur, atk = Math.min(v.attack ?? 0.005, v.dur * 0.5);
-      const amp = a.createGain();
+      if (!playable(v)) continue;
+      // Always start < start + atk < stop: the ramps below need three separate moments.
+      const at = Math.max(0, v.at), dur = Math.max(0.005, v.dur), start = t0 + at, stop = start + dur;
+      const atk = Math.max(0.0005, Math.min(or(v.attack, 0.005), dur * 0.5));
+      // A bad filter, wobble or detune costs the voice only that, never its tone or the voices after it.
+      const filter = filterOf(v), wobble = v.wobble && usable(v.wobble.rate) && usable(v.wobble.depth) ? v.wobble : undefined, detune = or(v.detune, 0);
+      const mine: AudioNode[] = [];
+      last = Math.max(last, at + dur);
+      const amp = keep(a.createGain(), mine);
       amp.gain.setValueAtTime(0.0001, start);
       amp.gain.exponentialRampToValueAtTime(Math.max(0.0002, v.gain), start + atk);
       amp.gain.exponentialRampToValueAtTime(0.0001, stop);
       let out: AudioNode = amp;
-      if (v.filter) {
-        const f = a.createBiquadFilter();
-        f.type = v.filter.type; f.Q.value = v.filter.q;
-        f.frequency.setValueAtTime(v.filter.from, start);
-        f.frequency.exponentialRampToValueAtTime(Math.max(20, v.filter.to), stop);
+      if (filter) {
+        const f = keep(a.createBiquadFilter(), mine);
+        f.type = filter.type; f.Q.value = filter.q;
+        f.frequency.setValueAtTime(filter.from, start);
+        f.frequency.exponentialRampToValueAtTime(Math.max(20, filter.to), stop);
         amp.connect(f); out = f;
       }
       out.connect(master);
       const sources: AudioScheduledSourceNode[] = [];
       if (v.wave === "noise") {
-        const n = a.createBufferSource(); n.buffer = noiseBuffer(a); n.loop = true; n.connect(amp); sources.push(n);
+        const n = keep(a.createBufferSource(), mine); n.buffer = noiseBuffer(a); n.loop = true; n.connect(amp); sources.push(n);
       } else {
-        for (const cents of v.detune ? [-v.detune, v.detune] : [0]) {
-          const o = a.createOscillator(); o.type = v.wave; o.detune.value = cents;
+        for (const cents of detune ? [-detune, detune] : [0]) {
+          const o = keep(a.createOscillator(), mine); o.type = v.wave; o.detune.value = cents;
           o.frequency.setValueAtTime(Math.max(1, v.from), start);
           o.frequency.exponentialRampToValueAtTime(Math.max(1, v.to), stop);
-          if (v.wobble) { const lfo = a.createOscillator(), depth = a.createGain(); lfo.frequency.value = v.wobble.rate; depth.gain.value = v.wobble.depth; lfo.connect(depth).connect(o.frequency); lfo.start(start); lfo.stop(stop); }
+          if (wobble) { const lfo = keep(a.createOscillator(), mine), depth = keep(a.createGain(), mine); lfo.frequency.value = wobble.rate; depth.gain.value = wobble.depth; lfo.connect(depth).connect(o.frequency); lfo.start(start); started.push(lfo); lfo.stop(stop); }
           o.connect(amp); sources.push(o);
         }
       }
-      for (const s of sources) { s.start(start); s.stop(stop + 0.02); }
+      let playing = sources.length;
+      for (const s of sources) {
+        s.onended = () => { if (--playing === 0) disconnectAll(mine); };
+        s.start(start); started.push(s); s.stop(stop + 0.02);
+      }
     }
-    setTimeout(() => master.disconnect(), (desc.dur + 0.2) * 1000);
-    return true;
-  } catch { return false; }
+    timer = setTimeout(release, (last + 0.2) * 1000);
+    (timer as { unref?: () => void }).unref?.(); // in Node, a sound never holds the program open
+    live.add(release);
+    return (ok = true);
+  } catch { return false; } finally { if (!ok) release(); }
 }

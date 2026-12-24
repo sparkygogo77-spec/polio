@@ -42,9 +42,15 @@ export class InspectHold {
     return this.turn;
   }
 }
+/** 🔫 BRW-02: the support fist of a two-handed pistol, from the grip, in view metres: against the firing fist's left side and a
+ *  little under it. Arms keep one size whatever the gun's, so this does not grow with the gun. */
+const CUP = v3([-0.105, -0.06, 0.03]);
+/** Play then moves the support hand off the gun (`supportHandPush` in `play/gun.ts`: 3 to 3.6 cm for every pistol, times its 0.6
+ *  gain), in gun metres, so it grows with the gun: the hand hung loose under a 1911 and left the view on a B23R. */
+const PISTOL_PUSH = v3([0, -0.0195, -0.0156]);
 /**
  * Both hands on it: the right on the grip wherever the gun's own clip carries it (reaching up to work a right-side bolt lever
- * during bolt cycling & reload racking), the left under a rifle's barrel, round a pistol's grip while you aim, on the magazine
+ * during bolt cycling & reload racking), the left under a rifle's barrel, round a pistol's grip from the hip and aimed, on the magazine
  * during drop/fetch/insert, and racking left-side charging handles or slides.
  */
 export function gunArms(
@@ -52,17 +58,24 @@ export function gunArms(
   left: SkinArm,
   holder: THREE.Object3D,
   f: GunFit,
-  on: Pick<Follow, "now"> & Partial<Pick<Follow, "magazinePalm" | "boltHandle">>,
+  on: Pick<Follow, "now"> & Partial<Pick<Follow, "magazinePalm" | "boltHandle" | "refresh">>,
   e: number,
   contact: number,
   load = 0,
   turn: Turn = NO_TURN,
   bolt: BoltWork | null = null,
   reloadProgress = 0,
+  /** The caller moves the support hand off the gun afterwards (Play does; the rounds' view does not). */
+  pushed = true,
+  /** The gun's world matrices are up to date already. */
+  fresh = false,
 ) {
+  /* one update for all that is asked of the gun below; one that cannot do that brings itself up to date each time */
+  if (!fresh) on.refresh?.();
+  const dirty = !fresh && !on.refresh;
   const armScale = FP_ARM * (f.long ? 0.84 : 0.92);
   right.group.scale.setScalar(armScale); left.group.scale.setScalar(armScale);
-  const grip = on.now(f.grip).applyMatrix4(holder.matrix), lift = turn.lift * (1 - e);
+  const grip = on.now(f.grip, dirty).applyMatrix4(holder.matrix), lift = turn.lift * (1 - e);
   const rightFrom = FROM.right.clone().lerp(ASIDE, load);
   /* and the fist sits to the gun's right, behind the grip as you see it; in an inspect the wrist rolls with the gun */
   const up = lift > 1e-4 ? UP.clone().applyAxisAngle(AHEAD, D(-turn.roll * (1 - e) * 0.85)) : UP.clone();
@@ -77,13 +90,17 @@ export function gunArms(
   right.reach(grip, rightFrom, up);
   /* the other hand: down out of the way while a pistol is up to be looked at */
   if (oneHanded()) { left.group.visible = false; return; }
-  const support = on.now(f.off).applyMatrix4(holder.matrix);
+  const support = on.now(f.off, dirty).applyMatrix4(holder.matrix);
   const palm = f.long ? support.add(v3([0, -0.05, 0]))
-    : AWAY.clone().lerp(support.add(v3([-0.12, -0.05, 0.03])), lift > 0.02 ? 0 : e);
+    : support.add(CUP);
+  if (!f.long) {
+    if (pushed) palm.addScaledVector(PISTOL_PUSH.clone().multiply(holder.scale).applyQuaternion(holder.quaternion), turn.lift - 1);
+    palm.lerp(AWAY, THREE.MathUtils.smoothstep(lift, 0, 0.6));
+  }
   const leftFrom = FROM.left.clone();
   const leftUp = v3([0.5, 1, 0]);
   if (contact > 0) {
-    const mag = on.magazinePalm?.() ?? on.now(f.grip);
+    const mag = on.magazinePalm?.(dirty) ?? on.now(f.grip, dirty);
     palm.lerp(mag.applyMatrix4(holder.matrix).add(v3([-0.035, -0.05, 0.02])), contact);
     palm.y -= 0.09 * Math.sin(Math.PI * contact);
     if (reloadProgress > 0.64 && reloadProgress < 0.78) {
@@ -101,7 +118,7 @@ export function gunArms(
     leftUp.lerp(v3([0.2, 1, 0.2]), leftRack);
   } else if (!bolt && reloadProgress > 0.74 && reloadProgress < 0.96) {
     const rack = reloadShakeOffset(reloadProgress, e).rack;
-    const handle = rack > 0.02 ? on.boltHandle?.() : null;
+    const handle = rack > 0.02 ? on.boltHandle?.(dirty) : null;
     if (handle) {
       leftRack = THREE.MathUtils.clamp(rack * 1.15, 0, 1) * (1 - contact * 0.5);
       palm.lerp(handle.applyMatrix4(holder.matrix).add(v3([-0.028, 0.008, 0.022])), leftRack);
@@ -133,16 +150,18 @@ export function scaleWorldGun(man: import("./man").HeldMan, aim: number, tpScale
     root.updateMatrix();
     return;
   }
-  const grip = follow.now(fit.grip);
+  /* Follow answers in the gun's own space, so this one update still holds after the gun is resized below. */
+  root.updateWorldMatrix(true, true);
+  const grip = follow.now(fit.grip, false);
   root.scale.set(tpScale, tpScale * tpWidth, tpScale * tpWidth);
   root.position.copy(grip).multiply(root.scale).negate().add(grip);
   root.updateMatrix();
 
   // Follow returns gun-local points. Move the support hand with the foregrip or magazine.
-  const mag = follow.magOut();
+  const mag = follow.magOut(false);
   if (!fit.long && aim <= 0.3 && !mag) return;
   const pivot = root.parent!;
-  const target = (mag ?? follow.now(fit.off)).applyMatrix4(root.matrix).applyMatrix4(pivot.matrix);
+  const target = (mag ?? follow.now(fit.off, false)).applyMatrix4(root.matrix).applyMatrix4(pivot.matrix);
   if (!fit.long && !mag) target.x += 0.07;
   const right = grip.applyMatrix4(pivot.matrix), left = man.body.left;
   for (let n = 0; n < 12 && target.distanceTo(left.root.position) > 0.555; n++) target.lerp(right, 0.1);
@@ -192,12 +211,14 @@ export class FpHands {
       const progress = i.reloadProgress ?? (clock ? clock.at / clock.long : 0);
       c.follow.proceduralReload(clock ? 0 : progress);
       const contact = clock ? reloadReach(clock.at, clock.long, Object.fromEntries(this.cues?.[clock.name] ?? [])) : reloadReach(progress, 1);
-      const bolt = c.follow.boltWork(activeClock?.at);
       this.load += (reloadShakeOffset(progress, e).hold - this.load) * (1 - Math.exp(-i.dt * 8));
       const turn = this.look.step(i.dt, c.shot.now, c.m.clips.find((x) => x.name === c.shot.now)?.duration ?? 2.4);
       placeGun(this.holder, c.m.gun, e, i.kick, c.m.gun.sight, this.load, turn, i.mode, i.dt, progress);
       scaleFirstPersonGun(this.holder, c.m.gun, e, v3(c.m.gun.sight), i.fpScale, i.fpWidth);
-      gunArms(this.right, this.left, this.holder, c.m.gun, c.follow, e, contact, this.load, turn, bolt, progress); return;
+      /* once, after the clip, the reload and the inspect have all moved the gun's parts */
+      c.follow.refresh();
+      const bolt = c.follow.boltWork(activeClock?.at, false);
+      gunArms(this.right, this.left, this.holder, c.m.gun, c.follow, e, contact, this.load, turn, bolt, progress, false, true); return;
     }
     this.holder.quaternion.identity(); this.holder.scale.setScalar(1);
     if (c.kind === "glove") {

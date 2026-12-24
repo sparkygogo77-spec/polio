@@ -67,6 +67,7 @@ export function computeCraterShrapnel(radius: number, depth: number, seed: numbe
 
 /** Short-lived fragments share one draw call per blast and never become pickups. */
 export class CraterEdits extends BlockEdits {
+  private burstAt = new THREE.Matrix4();
   private bursts = new Set<{ mesh: THREE.InstancedMesh<THREE.BoxGeometry, THREE.MeshLambertMaterial>;
     rays: ReturnType<typeof computeCraterShrapnel>["rays"]; age: number }>();
 
@@ -99,13 +100,12 @@ export class CraterEdits extends BlockEdits {
     for (const burst of this.bursts) {
       const { mesh, rays } = burst;
       const t = burst.age += dt;
-      const matrix = new THREE.Matrix4();
       mesh.count = 0;
       for (const { vx, vy, vz } of rays) {
         const y = vy*t - 10*t*t;
         if (y < -.2) continue;
-        matrix.makeRotationY(Math.atan2(vx, vz)).setPosition(vx*t, y, vz*t);
-        mesh.setMatrixAt(mesh.count++, matrix);
+        this.burstAt.makeRotationY(Math.atan2(vx, vz)).setPosition(vx*t, y, vz*t);
+        mesh.setMatrixAt(mesh.count++, this.burstAt);
       }
       mesh.instanceMatrix.needsUpdate = true;
     }
@@ -272,6 +272,29 @@ export class PlayKit {
     obj.scale.set(...sizes[r.power]);
   }
   private fistItem = new THREE.Group();
+  /** Empties the fist and frees what was made for it. The ring's band is shared: it stays live until the kit closes. */
+  private clearFist() {
+    this.fistItem.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh || m === this.band) return;
+      m.geometry.dispose();
+      for (const mat of [m.material].flat()) mat.dispose();
+    });
+    this.fistItem.clear();
+  }
+  /** Reused by every frame(), so a drawn frame makes no new ones. */
+  private lookDir = new THREE.Vector3();
+  private feetAt = new THREE.Vector3();
+  private armTurn = new THREE.Matrix4();
+  private combinedCreatures: Creature[] = [];
+  /** The world's creatures and the night's, in one reused list, filled again at each call: read it at once, never keep it. */
+  private mergeCreatures(world: Creature[]) {
+    const all = this.combinedCreatures;
+    all.length = 0;
+    for (const c of world) all.push(c);
+    for (const c of this.night.targets) all.push(c);
+    return all;
+  }
   /** The lantern: pivot at its handle (inside the hand, not the arm). */
   private lantern = new THREE.Group();
   private lanternUrl: string | null = null;
@@ -609,7 +632,7 @@ export class PlayKit {
 
   /** Puts the item in your hand: a lantern lower left (loaded once), a block in the fist. */
   setItem(item: HeldItem) {
-    this.fistItem.clear();
+    this.clearFist();
     this.special.arm(item.kind === "gun" ? `${item.id} ${item.label} ${item.url ?? ""}` : null);
     /* 🔨 ANVIL: bare hands: both fists up, they punch. */
     const bare = item.kind === "hand", power = item.kind === "power";
@@ -846,8 +869,8 @@ export class PlayKit {
     this.night.step(ctx, this.special.stunned);
     if (this.night.targets.length) {
       const creatures = ctx.creatures;
-      ctx = { ...ctx, creatures: () => [...creatures(), ...this.night.targets] };
-    }
+      ctx = { ...ctx, creatures: () => this.mergeCreatures(creatures()) };
+    } else this.combinedCreatures.length = 0;
     this.slideBlend = ctx.slide?.blend ?? 0;
     // Flycam already applies the game's baseline dip. Adjust only the difference,
     // in world Y, before aiming and rendering the hands.
@@ -874,8 +897,7 @@ export class PlayKit {
       else this.tabletFrame(ctx, dt);
       return true;
     }
-    const dir = new THREE.Vector3();
-    camera.getWorldDirection(dir);
+    const dir = camera.getWorldDirection(this.lookDir);
     this.aim = this.edits.target(ctx.world, ctx.eye, dir);
     const gun = this.holdsGun(), power = this.holdsPower();
     this.edits.show(gun || power ? null : this.aim);
@@ -888,7 +910,7 @@ export class PlayKit {
     const p = (this.pose = this.motion.step(dt, ctx.look, moved, ctx.onGround, ctx.slide));
     /* 🎭 DOOMBEAM: your shadow on the ground in first person (third person has your real body) */
     if (this.me.root.parent !== ctx.scene) ctx.scene.add(this.me.root);
-    this.me.set(new THREE.Vector3(ctx.eye.x, ctx.eye.y - 1.62, ctx.eye.z), ctx.look.yaw, this.motion.walk, dt > 0 ? Math.hypot(moved.dx, moved.dz) / dt / 4.3 : 0, this.hand.visible);
+    this.me.set(this.feetAt.set(ctx.eye.x, ctx.eye.y - 1.62, ctx.eye.z), ctx.look.yaw, this.motion.walk, dt > 0 ? Math.hypot(moved.dx, moved.dz) / dt / 4.3 : 0, this.hand.visible);
     const k = handScale(camera.fov);
     this.hand.scale.set(k, k, 1);
     this.arm.group.scale.set(1, 1, 1);
@@ -917,10 +939,10 @@ export class PlayKit {
       p.bob.rz + (wj ? D(wj.gunRollDeg * 0.65) : 0),
       "ZXY",
     );
-    const head = new THREE.Matrix4().makeTranslation(0.64000005 + p.arm.x, -0.6 + p.arm.y, -0.71999997 + p.arm.z)
-      .multiply(new THREE.Matrix4().makeRotationY(D(45) + p.arm.ry))
-      .multiply(new THREE.Matrix4().makeRotationZ(p.arm.rz));
-    this.armInner.matrix.copy(head.multiply(this.armTail));
+    this.armInner.matrix.makeTranslation(0.64000005 + p.arm.x, -0.6 + p.arm.y, -0.71999997 + p.arm.z)
+      .multiply(this.armTurn.makeRotationY(D(45) + p.arm.ry))
+      .multiply(this.armTurn.makeRotationZ(p.arm.rz))
+      .multiply(this.armTail);
     this.armInner.matrixWorldNeedsUpdate = true;
     /* The lantern hangs from its handle and swings. */
     this.lantern.position.copy(LANTERN_AT);
@@ -991,6 +1013,7 @@ export class PlayKit {
     this.tablet?.dispose();
     this.blast?.mesh.dispose();
     this.bodies?.dispose();
+    this.clearFist();
     for (const mesh of [this.band,this.construct]) { mesh.removeFromParent(); mesh.material.dispose(); }
     this.band.geometry.dispose();
     for (const shape of Object.values(this.shapes)) shape.dispose();

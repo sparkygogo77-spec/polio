@@ -215,13 +215,19 @@ export function aimAt(f: Shaped, foe: Shaped): number {
 export const reachNow = (f: { reach?: number }) => f.reach ?? CONTACT * TUNE.reach;
 const turnTo = (from: number, to: number) => { let d = (to - from) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return d; };
 
+/** The most one step moves a fight on (s), and the game ticks that is: a tab left asleep does not run its whole gap at once. */
+export const MAX_STEP = 0.5, MAX_TICKS = MAX_STEP * TPS;
+/** A time step that can be run: real and forward (NaN gets past a plain `dt <= 0`). */
+const runs = (dt: number) => Number.isFinite(dt) && dt > 0;
+
 /**
  * One step of `f`'s fight with `foe` (`foe` is read, never changed: what lands on it comes back as a "hit" event, and
  * its owner calls `takeHit`). Moves `f` along its heading at its own speed plus any knockback.
  */
 export function stepFight(f: Fighter, foe: Fighter, dt: number, rand: () => number = Math.random): FightEvent[] {
   const out: FightEvent[] = [];
-  if (dt <= 0) return out;
+  if (!runs(dt)) return out;
+  dt = Math.min(dt, MAX_STEP);
   /* 🎬 MOBMOVE2: thrown: it flies its arc (even when the blow killed it) and crashes. */
   if (f.air) { fly(f, dt, out); return out; }
   if (f.phase === "dead") return out;
@@ -373,17 +379,26 @@ export function tradingBlows(log: readonly { kind: string; t: number; from: stri
 }
 /** 🎬 MOBMOVE2: one step of a thrown body: along its arc, rolling, until it crashes and lies there. */
 function fly(f: Fighter, dt: number, out: FightEvent[]) {
-  const a = f.air!, step = Math.min(dt, a.time - a.t);
-  a.t += step; f.x += a.vx * step; f.z += a.vz * step;
-  f.y = heightAt(a, a.t); f.tumble = rollAt(a, a.t); f.onGround = false; f.speed = 0;
-  if (a.t < a.time - 1e-6) return;
-  f.air = undefined; f.y = 0; f.vy = 0; f.vx = a.vx * SKID_KEEP; f.vz = a.vz * SKID_KEEP; f.peak = 0; f.onGround = true; f.tumble = Math.PI / 2;
+  if (!runs(dt)) return;
+  const a = f.air!;
+  /* A broken throw (no time in the air, or a number that is not one) comes down where it is, with no skid. */
+  const ok = a.time > 0 && Number.isFinite(a.time + a.t + a.vx + a.vy + a.vz);
+  f.speed = 0;
+  if (ok) {
+    const step = Math.min(dt, a.time - a.t);
+    a.t += step; f.x += a.vx * step; f.z += a.vz * step;
+    f.y = heightAt(a, a.t); f.tumble = rollAt(a, a.t); f.onGround = false;
+    if (a.t < a.time - 1e-6) return;
+  }
+  f.air = undefined; f.y = 0; f.vy = 0; f.vx = ok ? a.vx * SKID_KEEP : 0; f.vz = ok ? a.vz * SKID_KEEP : 0; f.peak = 0; f.onGround = true; f.tumble = Math.PI / 2;
   if (f.phase !== "dead") { f.phase = "down"; f.t = DOWN_S; }
-  out.push({ kind: "land", from: f.id, at: [f.x, f.z], mass: f.mass, speed: a.vy });
+  out.push({ kind: "land", from: f.id, at: [f.x, f.z], mass: f.mass, speed: ok ? a.vy : 0 });
 }
 
 /** Turns toward `want` and eases its speed toward `wantSpeed`, by its weight; carried by any knockback; counts strides. */
 export function move(f: Fighter, want: number, wantSpeed: number, dt: number, turnK: number, accelK: number, out: FightEvent[]) {
+  if (!runs(dt)) return;
+  dt = Math.min(dt, MAX_STEP);
   const turn = turnTo(f.heading, want), most = turnRateOf(f.mass) * turnK * dt;
   f.heading += clamp(turn, -most, most);
   /* A sharp turn wants a slower step (a heavy one swings round before it goes). */
@@ -394,8 +409,8 @@ export function move(f: Fighter, want: number, wantSpeed: number, dt: number, tu
   f.z += Math.cos(f.heading) * f.speed * dt;
   /* ⚔ FIGHTS 2: knockback and falls on the game's ticks (mc.ts: gravity 0.08, drag 0.98, friction 0.546 / 0.91). */
   const x0 = f.x, z0 = f.z;
-  f.acc += dt;
-  while (f.acc >= 1 / TPS) {
+  f.acc = Number.isFinite(f.acc) ? f.acc + dt : dt;
+  for (let n = 0; n < MAX_TICKS && f.acc >= 1 / TPS; n++) {
     f.acc -= 1 / TPS;
     const k = f.scale, step = 1 / TPS;
     f.x += f.vx * step; f.z += f.vz * step;
@@ -412,6 +427,8 @@ export function move(f: Fighter, want: number, wantSpeed: number, dt: number, tu
     f.vx *= fr; f.vz *= fr;
     if (Math.hypot(f.vx, f.vz) < 0.01 * k) f.vx = f.vz = 0;
   }
+  /* Ticks past the most are let go, not owed to the next frame. */
+  if (f.acc >= 1 / TPS) f.acc %= 1 / TPS;
   const kx = f.x - x0, kz = f.z - z0;
   f.strideLeft -= Math.abs(f.speed) * dt + Math.hypot(kx, kz);
   if (f.strideLeft <= 0) { f.strideLeft = 0.9 + 0.9 * f.r; out.push({ kind: "step", from: f.id, at: [f.x, f.z], mass: f.mass, speed: Math.abs(f.speed) }); }

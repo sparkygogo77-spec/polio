@@ -13,6 +13,7 @@ import * as THREE from "three";
 import { ImpactPose } from "../impactPose";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import type { ModelStage } from "@/features/models/viewer";
+import { labOf } from "@/features/models/light/lab";
 import { noisy, pixelBox } from "@/features/models/anvil/pixels";
 import { Shot } from "@/features/sandrounds/shot";
 import { feelOf, isEffect, partName, type Feel } from "@/features/sandrounds/rules";
@@ -298,13 +299,13 @@ export class Companion {
     (this.st.gen?.group ?? this.st.scene).add(b); this.blocks.push(b); this.laid.set(blockKey(x, y, z), b);
     this.built++;
     this.needs.left = this.plan.length - this.built;
-    this.st.sun.stale = true;
+    this.st.sun.stale = true; labOf(this.st)?.voxels.invalidate();
   }
   /** A block of his house stands there (one J broke does not). */
   wallAt(x: number, y: number, z: number): boolean { const b = this.laid.get(blockKey(x, y, z)); return !!b && b.instanceMatrix.array[0] !== 0; }
   /** The top of his house over a spot, or null. */
   roofAt(x: number, z: number): number | null { const s = this.site; if (!s || !this.laid.size || Math.abs(x - s.x) > 3 || Math.abs(z - s.z) > 3) return null; for (let y = 3; y >= 0; y--) if (this.wallAt(x, s.y + y + 0.5, z)) return Math.floor(s.y + y + 0.5) + 1; return null; }
-  private raze() { for (const b of this.blocks) { b.removeFromParent(); b.dispose(); } this.blocks = []; this.laid.clear(); this.built = 0; }
+  private raze() { for (const b of this.blocks) { b.removeFromParent(); b.dispose(); } this.blocks = []; this.laid.clear(); this.built = 0; labOf(this.st)?.voxels.invalidate(); }
   /** 🎪 SANDSTAGE: a press on him: an empty gun is loaded, then he goes on shooting. True when he did something. */
   pressed(): boolean {
     const h = this.held; if (!h?.shot || this.mag === null || this.mag >= this.full) return false;

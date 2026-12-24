@@ -136,6 +136,8 @@ export type WallJumpFrame = {
 };
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+/** `v` when it is a finite number above 0, otherwise `fallback`. */
+const finitePositive = (v: number, fallback: number) => (Number.isFinite(v) && v > 0 ? v : fallback);
 const smoothstep = (t: number) => {
   const x = clamp(t, 0, 1);
   return x * x * (3 - 2 * x);
@@ -156,6 +158,37 @@ export function createWallJumpState(): WallJumpState {
   };
 }
 
+type SolidAt = (x: number, y: number, z: number) => boolean;
+
+/** Whether either edge of the player box touches a solid block at one height. */
+function touchesAt(solid: SolidAt, x: number, y: number, z: number, alongX: boolean, lateral: number): boolean {
+  const fy = Math.floor(y);
+  if (alongX) {
+    const fx = Math.floor(x);
+    return solid(fx, fy, Math.floor(z - lateral)) || solid(fx, fy, Math.floor(z + lateral));
+  }
+  const fz = Math.floor(z);
+  return solid(Math.floor(x - lateral), fy, fz) || solid(Math.floor(x + lateral), fy, fz);
+}
+
+/** At least 2 of the 3 height samples must touch, so a low curb/step doesn't count as a wall. */
+function wallAt(
+  solid: SolidAt,
+  x: number,
+  z: number,
+  alongX: boolean,
+  lateral: number,
+  yLow: number,
+  yMid: number,
+  yHigh: number,
+): boolean {
+  let hits = 0;
+  if (touchesAt(solid, x, yLow, z, alongX, lateral)) hits++;
+  if (touchesAt(solid, x, yMid, z, alongX, lateral)) hits++;
+  if (touchesAt(solid, x, yHigh, z, alongX, lateral)) hits++;
+  return hits >= 2;
+}
+
 /**
  * Probe solid blocks around the airborne player box (`PLAYER_WIDTH = 0.6`).
  * Returns the nearest/combined wall contact with outward normal and player-relative side, or null.
@@ -172,48 +205,32 @@ export function detectWall(
   const reach = half + probeDist;
   const yLow = pos[1] + 0.32;
   const yHigh = pos[1] + Math.max(0.7, height - 0.32);
-  const sampleYs = [yLow, (yLow + yHigh) * 0.5, yHigh];
+  const yMid = (yLow + yHigh) * 0.5;
   const lateral = half * 0.65;
-
-  const hasWall = (x: number, z: number, axis: "x" | "z"): boolean => {
-    let hits = 0;
-    for (const y of sampleYs) {
-      const fy = Math.floor(y);
-      if (axis === "x") {
-        const fx = Math.floor(x);
-        if (solid(fx, fy, Math.floor(z - lateral)) || solid(fx, fy, Math.floor(z + lateral))) hits++;
-      } else {
-        const fz = Math.floor(z);
-        if (solid(Math.floor(x - lateral), fy, fz) || solid(Math.floor(x + lateral), fy, fz)) hits++;
-      }
-    }
-    // Require at least 2 height samples so a low curb/step doesn't count as a wall.
-    return hits >= 2;
-  };
 
   let nx = 0;
   let nz = 0;
-  let planeParts: string[] = [];
+  let wallKey = "";
 
   // Wall on +X side => outward normal points -X
-  if (hasWall(pos[0] + reach, pos[2], "x")) {
+  if (wallAt(solid, pos[0] + reach, pos[2], true, lateral, yLow, yMid, yHigh)) {
     nx -= 1;
-    planeParts.push(`+x:${Math.floor(pos[0] + reach)}`);
+    wallKey += "+x:" + Math.floor(pos[0] + reach);
   }
   // Wall on -X side => outward normal points +X
-  if (hasWall(pos[0] - reach, pos[2], "x")) {
+  if (wallAt(solid, pos[0] - reach, pos[2], true, lateral, yLow, yMid, yHigh)) {
     nx += 1;
-    planeParts.push(`-x:${Math.floor(pos[0] - reach)}`);
+    wallKey += (wallKey ? "|-x:" : "-x:") + Math.floor(pos[0] - reach);
   }
   // Wall on +Z side => outward normal points -Z
-  if (hasWall(pos[0], pos[2] + reach, "z")) {
+  if (wallAt(solid, pos[0], pos[2] + reach, false, lateral, yLow, yMid, yHigh)) {
     nz -= 1;
-    planeParts.push(`+z:${Math.floor(pos[2] + reach)}`);
+    wallKey += (wallKey ? "|+z:" : "+z:") + Math.floor(pos[2] + reach);
   }
   // Wall on -Z side => outward normal points +Z
-  if (hasWall(pos[0], pos[2] - reach, "z")) {
+  if (wallAt(solid, pos[0], pos[2] - reach, false, lateral, yLow, yMid, yHigh)) {
     nz += 1;
-    planeParts.push(`-z:${Math.floor(pos[2] - reach)}`);
+    wallKey += (wallKey ? "|-z:" : "-z:") + Math.floor(pos[2] - reach);
   }
 
   const len = Math.hypot(nx, nz);
@@ -246,7 +263,7 @@ export function detectWall(
     normal: [nx, nz],
     side,
     spinSign,
-    wallKey: planeParts.join("|"),
+    wallKey,
   };
 }
 
@@ -540,9 +557,12 @@ export class WallJumpMotion {
 
     if (!this.active) return IDLE_FRAME;
 
-    this.elapsed += Math.max(0, dt);
-    const gunDur = Math.max(0.1, cfg.flipDuration);
-    const camDur = Math.max(0.1, cfg.cameraDuration);
+    // One NaN here would stick in `elapsed` and leave the flip active forever.
+    const safeDt = Number.isFinite(dt) && dt > 0 ? dt : 0;
+    this.elapsed += safeDt;
+    const safeFov = finitePositive(fovDeg, 70);
+    const gunDur = Math.max(0.1, finitePositive(cfg.flipDuration, WALL_JUMP_DEFAULTS.flipDuration));
+    const camDur = Math.max(0.1, finitePositive(cfg.cameraDuration, WALL_JUMP_DEFAULTS.cameraDuration));
     const gunU = this.elapsed / gunDur;
     const camU = this.elapsed / camDur;
 
@@ -552,7 +572,7 @@ export class WallJumpMotion {
     }
 
     const cam = sampleCameraFlip(camU, this.spinSign, this.side, cfg);
-    const gun = sampleGunFlip(gunU, this.spinSign, this.side, fovDeg, cfg);
+    const gun = sampleGunFlip(gunU, this.spinSign, this.side, safeFov, cfg);
 
     return {
       active: true,
@@ -582,6 +602,10 @@ const STORAGE_KEY = "polio.wallJump.v1";
 const WJ_VIEW_X = new THREE.Vector3(1, 0, 0);
 const WJ_VIEW_Y = new THREE.Vector3(0, 1, 0);
 const WJ_VIEW_Z = new THREE.Vector3(0, 0, 1);
+/* Scratch for poseWallJumpGun, which runs every frame of a flip. */
+const WJ_LOCAL_PIVOT = new THREE.Vector3();
+const WJ_WORLD_PIVOT = new THREE.Vector3();
+const WJ_AFTER_PIVOT = new THREE.Vector3();
 
 /**
  * Wall-jump gun flip pose (shared by gun.ts & headless tests):
@@ -600,8 +624,8 @@ export function poseWallJumpGun(
 ): number {
   if (!wj.active || avail < 1e-4) return 0;
   const hip = 1 - aim;
-  const localPivot = grip.clone().lerp(eyeAt, aim);
-  const worldPivot = localPivot.clone().applyMatrix4(holder.matrix);
+  WJ_LOCAL_PIVOT.copy(grip).lerp(eyeAt, aim);
+  WJ_WORLD_PIVOT.copy(WJ_LOCAL_PIVOT).applyMatrix4(holder.matrix);
   const rollDeg = THREE.MathUtils.lerp(wj.gunRollDeg, wj.adsRollDeg, aim) * avail;
   const pitchDeg = wj.gunPitchDeg * (hip + aim * 0.15) * avail;
   const yawDeg = wj.gunYawDeg * (hip + aim * 0.1) * avail;
@@ -609,7 +633,8 @@ export function poseWallJumpGun(
   if (Math.abs(pitchDeg) > 1e-4) holder.rotateOnWorldAxis(WJ_VIEW_X, THREE.MathUtils.degToRad(pitchDeg));
   if (Math.abs(yawDeg) > 1e-4) holder.rotateOnWorldAxis(WJ_VIEW_Y, THREE.MathUtils.degToRad(yawDeg));
   holder.updateMatrix();
-  holder.position.add(worldPivot.sub(localPivot.clone().applyMatrix4(holder.matrix)));
+  WJ_AFTER_PIVOT.copy(WJ_LOCAL_PIVOT).applyMatrix4(holder.matrix);
+  holder.position.add(WJ_WORLD_PIVOT.sub(WJ_AFTER_PIVOT));
   holder.position.x += wj.orbitX * hip * avail;
   holder.position.y += wj.orbitY * hip * avail;
   holder.position.z += wj.orbitZ * hip * avail;

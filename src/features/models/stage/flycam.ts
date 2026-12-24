@@ -20,6 +20,7 @@ import { type FollowCode, EYE, type CarriedView, FIRST_FOV, ARM_PART, bodyOf, HE
 import type { ModelStage } from "../viewer";
 import { openAnvil } from "../anvil/store";
 import { heldFor } from "./anvil";
+import { freeScene } from "./kit";
 import { worldTargets } from "./targets";
 
 
@@ -225,6 +226,18 @@ const charges = new WeakMap<ModelStage, ChargeRig>();
 const kits = new WeakMap<ModelStage, PlayKit>();
 const winds = new WeakMap<ModelStage, WindStreaks>();
 const lastFrame = new WeakMap<ModelStage, { at: number; slide: SlideMotion; wallJump: WallJumpMotion }>();
+/** The view closes: lets go of the play kit, the charge rig and the wind canvas. True when there was a kit (its arm, `playArm`, goes with it). */
+export function disposePlay(this: ModelStage): boolean {
+  const kit = kits.get(this);
+  kit?.dispose();
+  /* The kit takes its hand out of the scene, so the lantern still in it is freed here, not by the scene's own clear-out. */
+  if (kit) freeScene(kit.hand, this.kit.env);
+  kits.delete(this);
+  charges.get(this)?.dispose(); charges.delete(this);
+  winds.get(this)?.dispose(); winds.delete(this);
+  lastFrame.delete(this);
+  return !!kit;
+}
 /** ✋ PLAYHAND: the play kit (hand, hotbar, blocks) while it exists. */
 export function playKit(this: ModelStage): PlayKit | null { return kits.get(this) ?? null; }
 /** ✋ PLAYHAND (tests): the hand, item, blocks and moves now. */

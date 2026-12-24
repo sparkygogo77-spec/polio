@@ -42,7 +42,8 @@ void main() {
   #include <morphtarget_vertex>
   #include <skinning_vertex>
   #include <project_vertex>
-  vN = normalize(transformedNormal);
+  float nLen = length(transformedNormal);
+  vN = nLen > 1e-6 ? transformedNormal / nLen : vec3(0.0);
   vV = -mvPosition.xyz;
 }`;
 const FRAG = /* glsl */ `
@@ -51,7 +52,10 @@ uniform float strength;
 varying vec3 vN;
 varying vec3 vV;
 void main() {
-  float edge = 1.0 - abs(dot(normalize(vN), normalize(vV)));
+  /* no direction to go by (a flat-out normal, the eye on the surface): no rim there, rather than a broken dot */
+  float nLen = length(vN);
+  float vLen = length(vV);
+  float edge = (nLen > 1e-6 && vLen > 1e-6) ? max(0.0, 1.0 - abs(dot(vN / nLen, vV / vLen))) : 0.0;
   gl_FragColor = vec4(tint, pow(edge, 2.6) * strength);
 }`;
 
@@ -100,7 +104,18 @@ function shell(root: THREE.Object3D): Shelled {
   return out;
 }
 
-/** Each creature's body and status: the main one, then the guests. */
+/** A creature's rim let go of: its shells off the meshes and their one material freed. The meshes' own shapes, bones and
+ *  places stay (the shells only borrowed them). Drawn again, it gets a new rim. */
+export function disposeOutline(root: THREE.Object3D): void {
+  const sh = done.get(root);
+  if (!sh) return;
+  done.delete(root);
+  for (const s of sh.shells) s.removeFromParent();
+  sh.shells.length = 0;
+  sh.mat.dispose();
+}
+
+/** Each creature's body and status: the main one, then the guests (for tests; a frame walks them itself). */
 function bodies(st: ModelStage): { id: string; root: THREE.Object3D; status: Status }[] {
   const out: { id: string; root: THREE.Object3D; status: Status }[] = [];
   if (st.world && st.root && !st.mainIsItem()) out.push({ id: "main", root: st.root, status: st.status });
@@ -111,19 +126,22 @@ function bodies(st: ModelStage): { id: string; root: THREE.Object3D; status: Sta
 /** Off-switch per stage (J may want the plain models back); on by default in the sandbox. */
 const offFor = new WeakSet<ModelStage>();
 
-/** Shells made for new creatures and every rim set to its creature's status now; the view redrawn only when one changed. */
+/** One creature's rim set to its status now; the view redrawn only when it changed. */
+function updateBody(root: THREE.Object3D, status: Status, on: boolean, st: ModelStage): void {
+  const sh = on ? shell(root) : done.get(root);
+  if (!sh) return;
+  const t = on ? statusTint(status) : null;
+  if (t === sh.tint) return;
+  sh.tint = t;
+  if (t) (sh.mat.uniforms.tint!.value as THREE.Color).set(t);
+  for (const s of sh.shells) s.visible = !!t;
+  st.dirty = true;
+}
+/** Shells made for new creatures and every rim set to its creature's status now. */
 export function stepOutlines(st: ModelStage): void {
   const on = !offFor.has(st);
-  for (const b of bodies(st)) {
-    const sh = on ? shell(b.root) : done.get(b.root);
-    if (!sh) continue;
-    const t = on ? statusTint(b.status) : null;
-    if (t === sh.tint) continue;
-    sh.tint = t;
-    if (t) (sh.mat.uniforms.tint!.value as THREE.Color).set(t);
-    for (const s of sh.shells) s.visible = !!t;
-    st.dirty = true;
-  }
+  if (st.world && st.root && !st.mainIsItem()) updateBody(st.root, st.status, on, st);
+  for (const g of st.guests) updateBody(g.root, g.status, on, st);
 }
 export function setOutlines(st: ModelStage, on: boolean): void {
   if (on) offFor.delete(st); else offFor.add(st);

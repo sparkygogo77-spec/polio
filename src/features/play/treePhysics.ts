@@ -4,6 +4,10 @@ import type { ModelStage } from "../models/viewer";
 import type { Player } from "../world/player";
 
 const HZ = 20;
+/** A frame time that is a number and runs forward. */
+const runs = (dt: number) => Number.isFinite(dt) && dt > 0;
+/** The most of a stall a falling tree catches up in one step (s). */
+const MOST = .25;
 type Probe = (x: number, y: number, z: number) => boolean;
 type Piece = { at: V; leaf: boolean };
 const faces = [new V(1,0,0), new V(-1,0,0), new V(0,1,0), new V(0,-1,0), new V(0,0,1), new V(0,0,-1)];
@@ -38,8 +42,8 @@ export class ChainsawKerf {
   }
   /** True only on separation. */
   cut(dt: number) {
-    if (this.progress === 1) return false;
-    this.progress += Math.max(0, dt) * HZ / this.ticks;
+    if (this.progress === 1 || !runs(dt)) return false;
+    this.progress += dt * HZ / this.ticks;
     if (this.progress < 1 - 1e-12) return false;
     this.progress = 1;
     return true;
@@ -62,7 +66,8 @@ export class FallingTreeSim {
     this.length = Math.max(2, ...pieces.map(p => p.at.y - base.y + 1));
   }
   step(dt: number) {
-    if (this.landed) return [];
+    if (this.landed || !runs(dt)) return [];
+    dt = Math.min(dt, MOST);
     // FallingTree's quarter-tick integration, using g/L for this simulator.
     while (dt > 0 && this.theta < Math.PI / 2) {
       const h = Math.min(dt, .05 / 4);
@@ -107,7 +112,7 @@ export class ThrownAxeSim {
     this.state = "returning";
   }
   step(dt: number, hand: V, trace?: (from: V, dir: V, distance: number) => number | undefined) {
-    if (this.state === "caught" || this.state === "embedded" || dt <= 0) return;
+    if (this.state === "caught" || this.state === "embedded" || !runs(dt)) return;
     if (this.state === "returning") {
       this.t = Math.min(1, this.t + dt / this.duration);
       this.pos.lerpVectors(this.start, hand, this.t);
@@ -123,7 +128,8 @@ export class ThrownAxeSim {
       if (hit !== undefined) {
         this.state = "embedded";
         this.vel.setScalar(0);
-        dt *= hit / length;
+        /* it turns only for the part it flew; stuck where it was, not at all */
+        dt = length > 1e-9 ? dt * hit / length : 0;
       }
     }
     this.spin += this.spinRadPerSec * dt;
@@ -145,6 +151,7 @@ export function bindTreePhysics(stage: ModelStage, player: Player, onAxe: (out: 
     mesh.setMatrixAt(i, matrix.makeScale(size.x, size.y, size.z).setPosition(pos));
     if (color) mesh.setColorAt(i, color);
     mesh.instanceMatrix.needsUpdate = true;
+    if (color && mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
   }
   function remove(mesh: THREE.InstancedMesh) { mesh.removeFromParent(); mesh.dispose(); }
   const eye = () => new V(player.x, player.y, player.z);
@@ -226,6 +233,7 @@ export function bindTreePhysics(stage: ModelStage, player: Player, onAxe: (out: 
   }
   let tree: ReturnType<typeof makeTree> | undefined;
   let axe: ThrownAxeSim | undefined;
+  let disposed = false;
   const tool = boxes(3);
   tool.visible = false;
   box(tool,0,new V(0,-.1,0),new V(.08,.85,.08),new THREE.Color(0xa65f2d));
@@ -234,6 +242,7 @@ export function bindTreePhysics(stage: ModelStage, player: Player, onAxe: (out: 
   const previous = player.onPhysicsFrame;
   function frame(dt: number) {
     previous?.(dt);
+    if (!runs(dt)) return;
     if (stage.paused || (!tree && (!axe || axe.state === "embedded"))) return;
     if (tree && !tree.step(dt)) { tree.dispose(); tree = undefined; }
     if (axe && axe.state !== "embedded") {
@@ -249,8 +258,9 @@ export function bindTreePhysics(stage: ModelStage, player: Player, onAxe: (out: 
   }
   player.onPhysicsFrame = frame;
   return {
-    fell() { tree ??= makeTree(); wake(); },
+    fell() { if (disposed) return; tree ??= makeTree(); wake(); },
     throwOrRecall() {
+      if (disposed) return;
       if (axe) axe.recall(hand());
       else {
         axe = new ThrownAxeSim(hand(),look());
@@ -262,8 +272,12 @@ export function bindTreePhysics(stage: ModelStage, player: Player, onAxe: (out: 
       wake();
     },
     dispose() {
+      if (disposed) return;
+      disposed = true;
       if (player.onPhysicsFrame === frame) player.onPhysicsFrame = previous;
       tree?.dispose();
+      tree = undefined;
+      axe = undefined;
       remove(tool);
       cube.dispose();
       material.dispose();

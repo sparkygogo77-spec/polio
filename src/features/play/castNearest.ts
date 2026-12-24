@@ -66,3 +66,41 @@ export function castNearest(caster: THREE.Raycaster, roots: readonly THREE.Objec
   caster.far = far;
   return best;
 }
+
+const still = /^wound/;
+/** What a body's place and shape hang on: every node's own transform, whether it shows, what it is made of and how far each of its shape keys is pushed. Wounds are left out, as no round hits them. */
+function poseOf(root: THREE.Object3D, out: number[] = []): number[] {
+  const g = (root as THREE.Mesh).geometry as THREE.BufferGeometry | undefined, morphs = (root as THREE.Mesh).morphTargetInfluences;
+  out.push(root.id, root.visible ? 1 : 0, g ? g.id : -1);
+  if (root.matrixAutoUpdate) {
+    const { position: p, quaternion: q, scale: s } = root;
+    out.push(p.x, p.y, p.z, q.x, q.y, q.z, q.w, s.x, s.y, s.z);
+  } else for (const e of root.matrix.elements) out.push(e);
+  out.push(morphs ? morphs.length : 0);
+  if (morphs) for (const v of morphs) out.push(v);
+  for (const c of root.children) if (!still.test(c.name)) poseOf(c, out);
+  return out;
+}
+
+/**
+ * ⚡ PERF-03: the bodies one shot can meet, each measured once. Every pellet leaves in the same instant, so the pose, the skins'
+ * bounds and the box round a creature hold for the whole shell. `touched()` after a round lands: a body is then looked over
+ * before it is used again, and measured anew only if the hit really moved it or took a part off.
+ */
+export class ShotBodies {
+  private seen = new Map<THREE.Object3D, { box: THREE.Box3; pose: number[]; turn: number }>();
+  private turn = 0;
+  touched() { this.turn++; }
+  /** The world box round a body, its matrices and its skins' bounds up to date. */
+  box(root: THREE.Object3D): THREE.Box3 {
+    let b = this.seen.get(root);
+    if (b?.turn === this.turn) return b.box;
+    const pose = poseOf(root);
+    if (b && b.pose.length === pose.length && b.pose.every((v, i) => v === pose[i])) { b.turn = this.turn; return b.box; }
+    root.updateMatrixWorld(true);
+    root.traverseVisible((o) => { const s = o as THREE.SkinnedMesh; if (s.isSkinnedMesh) { s.computeBoundingBox(); s.computeBoundingSphere(); } });
+    b = { box: new THREE.Box3().setFromObject(root), pose, turn: this.turn };
+    this.seen.set(root, b);
+    return b.box;
+  }
+}

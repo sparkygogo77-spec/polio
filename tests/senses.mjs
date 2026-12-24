@@ -49,7 +49,7 @@ const big = sensesOf("titanoboa_r1_t1", 3, { see: 40, width: 20 });
 check("10. J's own values win over the species'", big.see === 40 && big.half === 20, JSON.stringify(big));
 
 /* Fights that touch: two long snakes whose circles overlap but whose jaws are far from each other's bodies. */
-const { makeFighter, duel, strikeGap, tipOf } = F;
+const { makeFighter, duel, strikeGap, reachNow, tipOf } = F;
 const rng = (seed) => () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
 const snakeF = (id, x, heading, body) => makeFighter({ id, name: "titanoboa", x, z: 0, heading, r: 5, walk: 0 }, rng(3));
 const far = () => {
@@ -60,8 +60,19 @@ const far = () => {
 };
 const [fa, fb] = far();
 const g0 = strikeGap(fa, fb);
-const outOfReach = (() => { const [a, b] = far(); a.walk = b.walk = 0; a.phase = b.phase = "windup"; a.t = b.t = 0.01; const r = duel(a, b, { seconds: 4, rand: rng(9) }); return r.events.filter((e) => e.kind === "hit"); })();
-check("11. Circles that overlap are not a hit: the jaw must reach the body (out of reach, no damage)", g0 > 1 && outOfReach.length === 0 && fa.hp === fa.maxHp, `jaw to body ${g0.toFixed(2)}, hits ${outOfReach.length}`);
+/* Each opens with a strike facing away: both must miss. In the 4 s one may turn right round and bite (big bodies turn
+   faster since C129FIGHT): that hit counts only with its jaw on the other's body, measured here on the frame it lands. */
+const opening = (() => {
+  const [a, b] = far(); a.walk = b.walk = 0; a.phase = b.phase = "windup"; a.t = b.t = 0.01;
+  const frames = [], r = duel(a, b, { seconds: 4, rand: rng(9), onFrame: (time) => { frames.push({ time, a: strikeGap(a, b), b: strikeGap(b, a) }); } });
+  const strikes = r.events.filter((e) => e.kind === "hit" || e.kind === "whiff");
+  const first = ["a", "b"].map((id) => strikes.find((e) => e.from === id)?.kind);
+  /* The closest its jaw came within a tenth of a second of the hit (the blow itself knocks the other back). */
+  const hits = strikes.filter((e) => e.kind === "hit").map((e) => ({ said: e.gap, seen: Math.min(...frames.filter((f) => Math.abs(f.time - e.time) < 0.1).map((f) => f[e.from])), reach: reachNow(e.from === "a" ? a : b) }));
+  return { first, hits };
+})();
+check("11. Circles that overlap are not a hit: the jaw must reach the body (out of reach, both miss; a later hit is a real touch)",
+  g0 > 1 && opening.first.every((k) => k === "whiff") && opening.hits.every((h) => h.said <= h.reach && h.seen <= h.reach + 0.05), `jaw to body ${g0.toFixed(2)}, ${JSON.stringify(opening)}`);
 const touching = (() => {
   const a = makeFighter({ id: "a", name: "spider crab", x: 0, z: 0, heading: 0, r: 2, walk: 1.5 }, rng(4)), b = makeFighter({ id: "b", name: "titanoboa", x: 0, z: 6, heading: Math.PI, r: 5, walk: 1 }, rng(5));
   a.tip = [0.4, 1.6]; a.body = [[-2, -2, 2, 2]]; b.tip = [0, 4]; b.body = [[-0.4, -4, 0.4, 4]];

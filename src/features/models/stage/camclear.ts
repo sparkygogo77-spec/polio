@@ -18,6 +18,7 @@ import { GenWorld } from "../genWorld";
 import { FIRST_FOV, THIRD, type FollowCode } from "./common";
 import { chosenFov } from "@/features/playtest/fov";
 import type { ModelStage } from "../viewer";
+import type { World } from "@/features/world/world";
 
 /** How far the camera stays off flesh and blocks (blocks). */
 const PAD = 0.35;
@@ -40,10 +41,11 @@ function treeAt(gen: GenWorld, x: number, y: number, z: number): boolean {
   return cells.size > 0 && cells.has(`${Math.floor(x)},${Math.floor(y)},${Math.floor(z)}`);
 }
 
-/** True where the camera may not be: a solid block, a tree (unless `trees` is false), or under the ground. */
-export function solidAt(this: ModelStage, p: THREE.Vector3, trees = true): boolean {
+/** True where the camera may not be: a solid block, a tree (unless `trees` is false), or under the ground. `w`: this stage's World, when the
+ *  caller asks along a line and has it already. */
+export function solidAt(this: ModelStage, p: THREE.Vector3, trees = true, w: World | null = null): boolean {
   if (!this.world) return false;
-  const w = this.oneWorld();
+  w ??= this.oneWorld();
   if (w.solid(p.x, p.y, p.z)) return true;
   const top = w.heightAt(p.x, p.z);
   if (Number.isFinite(top) && p.y < top) return true;
@@ -80,10 +82,10 @@ const p0 = new THREE.Vector3(), dir = new THREE.Vector3();
  */
 export function clearCamera(this: ModelStage): string | null {
   if (!this.world || this.flyer?.on) return null;
-  const cam = this.camera.position, t = this.controls.target;
+  const cam = this.camera.position, t = this.controls.target, w = this.oneWorld();
   /* 1st person is the creature's own eyes (its head is hidden); only never under the ground (a creature that walks
      through a tree trunk keeps its eyes: lifting them out of the trunk put 1st person two blocks over the croc). */
-  if (this.follow === "1P") { let up = 0; while (up < 40 && this.solidAt(cam, false)) { cam.y += STEP; up++; } if (up) this.dirty = true; return up ? "up" : null; }
+  if (this.follow === "1P") { let up = 0; while (up < 40 && this.solidAt(cam, false, w)) { cam.y += STEP; up++; } if (up) this.dirty = true; return up ? "up" : null; }
   const st = keep.get(this) ?? { want: 0, last: -1 };
   keep.set(this, st);
   dir.copy(cam).sub(t);
@@ -102,15 +104,15 @@ export function clearCamera(this: ModelStage): string | null {
   }
   /* 2. the game's third person: a block between what it looks at and the camera brings the camera in front of it.
      Never nearer than the orbit lets it be (the orbit would push it back out, into that block): then up instead (3). */
-  if (!this.solidAt(t)) {
+  if (!this.solidAt(t, true, w)) {
     const far = p0.distanceTo(t), least = this.follow ? 0.15 : this.controls.minDistance + 0.05;
     for (let d = STEP; d <= far; d += STEP) {
-      if (this.solidAt(near.copy(t).addScaledVector(dir, d))) { const at = d - STEP - PAD; if (at >= least) { p0.copy(t).addScaledVector(dir, at); why = "block"; } break; }
+      if (this.solidAt(near.copy(t).addScaledVector(dir, d), true, w)) { const at = d - STEP - PAD; if (at >= least) { p0.copy(t).addScaledVector(dir, at); why = "block"; } break; }
     }
   }
   /* 3. still inside something: straight up into open air */
   let n = 0;
-  while (n < 400 && (this.solidAt(p0) || this.inBody(p0))) { p0.y += STEP; n++; }
+  while (n < 400 && (this.solidAt(p0, true, w) || this.inBody(p0))) { p0.y += STEP; n++; }
   if (n) why = "up";
   if (p0.distanceToSquared(cam) > 1e-8) { cam.copy(p0); this.camera.lookAt(t); this.dirty = true; }
   st.last = cam.distanceTo(t);

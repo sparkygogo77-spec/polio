@@ -30,6 +30,18 @@ type OnIt = ItemRef & { pivot: THREE.Group; root: THREE.Object3D; dims: THREE.Ve
 const GRAVITY = 18, LIFT = 0.34, REACH = 4.5, LEAVE = 3;
 const V = new THREE.Vector3(), Q = new THREE.Quaternion();
 
+/** A clip player done with: stopped, and all it kept for this model let go of. */
+const endMixer = (m: THREE.AnimationMixer | null | undefined, root: THREE.Object3D) => { m?.stopAllAction(); m?.uncacheRoot(root); };
+/** What a model the anvil made or loaded itself holds on the graphics card. */
+function freeModel(root: THREE.Object3D) {
+  const mats = new Set<THREE.Material>();
+  root.traverse((o) => {
+    const m = o as THREE.SkinnedMesh;
+    m.geometry?.dispose(); m.skeleton?.dispose();
+    if (m.material) for (const x of [m.material].flat()) mats.add(x);
+  });
+  for (const x of mats) { for (const t of Object.values(x)) if (t instanceof THREE.Texture) t.dispose(); x.dispose(); }
+}
 const ease = (t: number) => THREE.MathUtils.smoothstep(t, 0, 1);
 const pulls: [RegExp, number, number, number][] = [
   [/mag|drum|clip|cell/, 0, -.29, 0], [/sight|scope|optic|iron|carry/, 0, .27, 0],
@@ -128,6 +140,20 @@ export class Anvil {
   private from: { p: THREE.Vector3; q: THREE.Quaternion; play: boolean } | null = null;
   private loads = new Map<string, Promise<THREE.Object3D & { animations?: THREE.AnimationClip[] }>>();
   private wanted = "";
+  /** The file that goes with `wanted`: an item can keep its id and get a new file. */
+  private wantedUrl = "";
+  /** Goes up each time something else is asked for: a load that began under an older number is too late. */
+  private asks = 0;
+  /** Counts the drops: one still loading when another is thrown is not the one that lands. */
+  private drops = 0;
+  /** A drop is still loading, and `ground` is its spot: whatever else is asked for meanwhile goes on the anvil, not there. */
+  private inAir = false;
+  private disposed = false;
+  /** Nothing more goes on: the anvil closed, or its view did. */
+  private get closed() { return this.disposed || this.st.disposed; }
+  private rc = new THREE.Raycaster();
+  /** The models it loaded itself. */
+  private mine = new Set<THREE.Object3D>();
   private filled = false;
   /** 🔨 ANVILFORGE: the smith beside it: he brings what is new, and keeps what comes off it. */
   readonly forge: Forge;
@@ -147,14 +173,26 @@ export class Anvil {
   droppedAt = 0;
   /** 💍 ITEMFIX: out of your hand onto the ground at `spot`, tossed from `from`: it flies, lands, bounces and lies. */
   async dropOn(spot: THREE.Vector3, ref: ItemRef, from: THREE.Vector3): Promise<boolean> {
+    if (this.closed) return false;
+    const drop = ++this.drops;
+    this.inAir = false;
     if (this.state === "up") this.leave(false);
     const had = this.shelf.find((x) => x.url === ref.url) ?? (this.now?.url === ref.url ? { id: this.now.id, name: this.now.name, url: this.now.url } : null);
     const use = had ?? ref;
-    if (!had) this.shelf.push(use);
+    /* the same id with a new file takes the old one's place, or `show` would find the old file */
+    if (!had) this.shelf = [...this.shelf.filter((x) => x.id !== use.id), use];
     this.ground = spot.clone();
     this.droppedAt = performance.now();
-    if (this.now?.url !== use.url || this.now?.id !== use.id) { try { await this.show(use.id); } catch { this.ground = null; return false; } }
-    if (!this.now) { this.ground = null; return false; }
+    if (this.now?.url !== use.url || this.now?.id !== use.id) {
+      /* it may have loaded too late: the room closed, another thrown since (the ground is that one's now), or something else put on */
+      const showing = this.show(use.id).then(() => false, () => true), ask = this.asks;
+      this.inAir = true;
+      const failed = await showing;
+      if (this.closed || drop !== this.drops) return false;
+      this.inAir = false;
+      /* the ask too, not only the file: this one, another, then this one again is a new ask, and not this drop's */
+      if (failed || ask !== this.asks || this.wanted !== use.id || this.wantedUrl !== use.url || !this.now || this.now.id !== use.id || this.now.url !== use.url) { this.ground = null; return false; }
+    } else this.want(use.id, use.url); /* one still loading does not take its place */
     this.holder.position.copy(from);
     this.holder.visible = true;
     this.vy = 3.2; this.state = "falling";
@@ -184,9 +222,10 @@ export class Anvil {
 
   /** Puts a loaded model on the anvil. */
   private put(ref: ItemRef, root: THREE.Object3D, clips: THREE.AnimationClip[], own: boolean) {
+    if (this.closed) return;
     this.stopPreview();
-    this.now?.pivot.removeFromParent();
-    this.now?.mixer?.stopAllAction();
+    if (this.once?.root !== root) this.endOnce();
+    if (this.now) { this.now.pivot.removeFromParent(); endMixer(this.now.mixer, this.now.root); }
     this.swing = null;
     const kind = itemKind(ref.name, ref.url) ?? "thing";
     root.removeFromParent();
@@ -244,8 +283,27 @@ export class Anvil {
   }
 
   /** 🧱 SANDROUNDS: an option of a round that is already loaded goes on (`stand.ts` keeps its clips); the anvil emptied of it. */
-  bring(ref: ItemRef, root: THREE.Object3D) { this.wanted = ref.id; this.put(ref, root, [], false); }
-  clear() { if (!this.now) return; this.stopPreview(); this.now.pivot.removeFromParent(); this.now.mixer?.stopAllAction(); this.now = null; this.wanted = ""; this.state = "lying"; this.st.dirty = true; bumpAnvil(); }
+  bring(ref: ItemRef, root: THREE.Object3D) { if (this.closed) return; this.want(ref.id, ref.url); this.put(ref, root, [], false); }
+  clear() { if (!this.now) return; this.takeOff(); this.want("", ""); this.state = "lying"; this.st.dirty = true; bumpAnvil(); }
+
+  /** This file for this item is what goes on now. Asked for again while it loads, it is still the same ask. */
+  private want(id: string, url: string) {
+    if (this.wanted === id && this.wantedUrl === url) return;
+    this.wanted = id; this.wantedUrl = url; this.asks++;
+    if (this.inAir) { this.inAir = false; this.ground = null; }
+  }
+  /** A model that came too late: kept for later while the shelf still has its file, else let go of. One that was ever on the anvil stays. */
+  private tooLate(url: string, p: Promise<THREE.Object3D>, root: THREE.Object3D) {
+    if (this.disposed || root.parent || this.wantedUrl === url || this.loads.get(url) !== p || this.shelf.some((x) => x.url === url)) return;
+    this.loads.delete(url); this.mine.delete(root); freeModel(root);
+  }
+
+  /** What is on it comes off, its clips ended. */
+  private takeOff() {
+    this.stopPreview(); this.endOnce();
+    if (this.now) { this.now.pivot.removeFromParent(); endMixer(this.now.mixer, this.now.root); }
+    this.now = null;
+  }
 
   /** The sandbox's items now; the view's own model (when it is one) is already loaded as the stage's root. */
   async setShelf(list: ItemRef[]): Promise<string[]> {
@@ -257,9 +315,12 @@ export class Anvil {
     const fresh = list.filter((x) => !was.has(x.id));
     const gone = this.now && !this.shelf.some((x) => x.id === this.now!.id && x.url === this.now!.url);
     /* the first fill never takes the view's own item off the anvil */
-    const next = (this.filled || !this.now ? fresh.at(-1) : null) ?? (gone ? this.shelf.at(-1) : null);
+    /* the one still loading got a new file: that one goes on instead */
+    const waits = !!this.wanted && (this.now?.id !== this.wanted || this.now.url !== this.wantedUrl);
+    const swapped = waits ? this.shelf.find((x) => x.id === this.wanted && x.url !== this.wantedUrl) : null;
+    const next = (this.filled || !this.now ? fresh.at(-1) : null) ?? swapped ?? (gone ? this.shelf.at(-1) : null);
     this.filled = true;
-    if (gone && !next) { this.stopPreview(); this.now!.pivot.removeFromParent(); this.now!.mixer?.stopAllAction(); this.now = null; this.state = "lying"; this.st.dirty = true; }
+    if (gone && !next) { this.takeOff(); this.state = "lying"; this.st.dirty = true; }
     if (next) await this.show(next.id).catch((e) => { bad.push(`${next.name}: ${(e as Error).message}`); });
     bumpAnvil();
     return bad;
@@ -267,13 +328,16 @@ export class Anvil {
   /** This one of the shelf goes on the anvil. */
   async show(id: string): Promise<void> {
     const ref = this.shelf.find((x) => x.id === id);
-    if (!ref || (this.now?.id === id && this.now.url === ref.url)) return;
-    this.wanted = id;
+    if (!ref || this.closed) return;
+    this.want(id, ref.url); /* also when it is on already: one still loading does not take its place */
+    if (this.now?.id === id && this.now.url === ref.url) return;
     if (id === "main") { if (this.st.root) this.put(ref, this.st.root, [], false); return; }
+    const ask = this.asks;
     let p = this.loads.get(ref.url);
-    if (!p) { p = new GLTFLoader().loadAsync(ref.url).then((g) => Object.assign(g.scene, { animations: g.animations })); p.catch(() => this.loads.delete(ref.url)); this.loads.set(ref.url, p); }
+    if (!p) { p = new GLTFLoader().loadAsync(ref.url).then((g) => { if (this.disposed) freeModel(g.scene); else this.mine.add(g.scene); return Object.assign(g.scene, { animations: g.animations }); }); p.catch(() => this.loads.delete(ref.url)); this.loads.set(ref.url, p); }
     const root = await p;
-    if (this.st.disposed || this.wanted !== id || !this.shelf.some((x) => x.id === id)) return;
+    /* before `put`, which takes the last one off and moves the holder: still this ask, for this file, in an open room */
+    if (this.closed || ask !== this.asks || this.wantedUrl !== ref.url || !this.shelf.some((x) => x.id === id && x.url === ref.url)) { this.tooLate(ref.url, p, root); return; }
     this.put(ref, root, root.animations ?? [], true);
   }
 
@@ -364,7 +428,7 @@ export class Anvil {
     if (!n || this.state !== "up" || this.preview) return;
     this.forge.finish(false);
     this.floatAttachments(false);
-    this.once?.m.stopAllAction(); this.once = null;
+    this.endOnce();
     if (this.swing) this.setSwing(false);
     const st = this.st, center = this.top.add(new THREE.Vector3(0, LIFT + this.rise, 0));
     const toward = st.camera.position.clone().sub(center).setY(0).normalize();
@@ -380,7 +444,7 @@ export class Anvil {
     this.floats?.undo(); this.floats = undefined;
     const p = this.preview;
     if (!p) return;
-    this.once?.m.stopAllAction(); this.once = null;
+    this.endOnce();
     this.holder.position.copy(p.center); this.holder.quaternion.copy(p.baseline);
     this.turn.copy(p.baseline);
     this.st.camera.position.copy(p.camera); this.st.controls.target.copy(p.target); this.st.controls.update();
@@ -447,15 +511,22 @@ export class Anvil {
       ...(this.st.rounds?.cells.find(x => x.root === root)?.shot?.clips ?? [])];
   }
 
-  private once: { m: THREE.AnimationMixer; root: THREE.Object3D } | null = null;
+  private once: { m: THREE.AnimationMixer; root: THREE.Object3D; done: () => void } | null = null;
+  private endOnce() {
+    const o = this.once;
+    if (!o) return;
+    this.once = null;
+    o.m.removeEventListener("finished", o.done); endMixer(o.m, o.root);
+  }
   act(name: string) {
     const root = this.now?.root, c = this.clips().find((x) => x.name === name);
     if (!root || !c) return false;
-    this.once?.m.stopAllAction();
+    this.endOnce();
     const m = new THREE.AnimationMixer(root), a = m.clipAction(c);
     a.setLoop(THREE.LoopOnce, 1).play();
-    m.addEventListener("finished", () => { a.stop(); if (this.once?.m === m) this.once = null; });
-    this.once = { m, root };
+    const done = () => { if (this.once?.m === m) this.endOnce(); };
+    m.addEventListener("finished", done);
+    this.once = { m, root, done };
     this.st.wakeFights();
     return true;
   }
@@ -466,6 +537,7 @@ export class Anvil {
 
   /** Each frame: the item eases up, hangs, falls, bounces and lies; its rest clip breathes. */
   step(dt: number) {
+    if (!Number.isFinite(dt) || dt <= 0) return;
     const n = this.now;
     if (!n) return;
     const s = this.size();
@@ -475,7 +547,7 @@ export class Anvil {
     this.floats?.undo();
     n.mixer?.update(dt);
     if (this.swing) { this.swing.t += dt; moveShape(n.root, n.url, (1 - Math.cos(this.swing.t * 2.4)) / 2); }
-    if (this.once?.root === n.root) this.once.m.update(dt); else this.once = null;
+    if (this.once?.root === n.root) this.once.m.update(dt); else this.endOnce();
     const top = this.top, h = this.holder;
     if (this.state === "up") {
       if (this.forge.isApart && this.floats) this.stopPreview();
@@ -506,12 +578,32 @@ export class Anvil {
   }
   /** The pointer (or the middle of the view) is on the anvil or its item: how far, or null. */
   hit(ray: THREE.Ray, far = 400): { dist: number; item: boolean; mesh: THREE.Mesh } | null {
-    const rc = new THREE.Raycaster(ray.origin, ray.direction, 0, far);
+    if (this.disposed) return null;
+    const rc = this.rc;
+    rc.set(ray.origin, ray.direction); rc.far = far;
     const h = rc.intersectObjects(this.holder.visible ? [this.block, this.holder] : [this.block], true).find((x) => (x.object as THREE.Mesh).isMesh && x.object.visible);
     if (!h) return null;
     let item = false;
     for (let o: THREE.Object3D | null = h.object; o; o = o.parent) if (o === this.holder) item = true;
     return { dist: h.distance, item, mesh: h.object as THREE.Mesh };
+  }
+  /**
+   * Closed with its view: clips and previews ended, the forge put away, its block and the models it loaded freed. The
+   * view's own model, or a round's, is not the anvil's: it goes back into the scene, for whoever owns it to free.
+   */
+  dispose() {
+    if (this.disposed) return;
+    const on = this.now?.root ?? null;
+    /* the forge first: it takes its glow off the model and shows the parts it still owed */
+    this.forge.dispose();
+    this.swing = null; this.takeOff();
+    this.disposed = true;
+    this.group.removeFromParent(); this.holder.removeFromParent();
+    this.loads.clear(); this.want("", ""); this.ground = null; this.from = null; this.state = "lying";
+    freeModel(this.block);
+    if (on && !this.mine.has(on)) this.st.scene.add(on);
+    for (const o of this.mine) freeModel(o);
+    this.mine.clear();
   }
 }
 const savedFor = (url?: string) => { const s = url ? savedSize(url) : null; return s ? Math.max(0.5, Math.min(2, s)) : 1; };

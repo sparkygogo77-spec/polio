@@ -476,7 +476,10 @@ export function lightUp(this: ModelStage, env: THREE.Texture | null) {
   this.suns.push({ light: this.sun.light, name: "sun" });
 }
 
-const warmed = new WeakMap<THREE.Scene, { seen: WeakSet<THREE.Material>; lights: number }>();
+/** What each scene was last warmed with: its materials, how many lights, which things
+ *  right under the scene are or hold one, and what stood right under the scene, so a change that only took things away is told from one that also brought something. */
+const warmed = new WeakMap<THREE.Scene, { seen: WeakSet<THREE.Material>; lights: number; lightKids: Set<THREE.Object3D>; known: WeakSet<THREE.Object3D> }>();
+const isLight = (o: THREE.Object3D) => !!(o as THREE.Light).isLight;
 
 export function warmUp(this: ModelStage): boolean {
   const now = performance.now();
@@ -485,13 +488,28 @@ export function warmUp(this: ModelStage): boolean {
   if (key === this.warmKey) return false;
   const kept = (k: string) => k.slice(k.indexOf("|"));
   const same = kept(key) === kept(this.warmKey);
+  const before = parseInt(this.warmKey, 10);
   this.warmKey = key;
+  /* A browser that cannot build shaders beside the page has nothing to warm: no walk either. */
+  if (!this.renderer.extensions.get("KHR_parallel_shader_compile")) return false;
   /* ⚡ ROWSONLY: a mark, a puff of dust or a mob that left changes the count too. Only a material not seen before, or
      another number of lights, needs new shaders; anything else skipped a frame to compile what was already there. */
-  const looks = warmed.get(this.scene) ?? { seen: new WeakSet<THREE.Material>(), lights: -1 };
+  const looks = warmed.get(this.scene) ?? { seen: new WeakSet<THREE.Material>(), lights: -1, lightKids: new Set<THREE.Object3D>(), known: new WeakSet<THREE.Object3D>() };
+  /* Things only left (a mark faded, dust settled): nothing new to build, unless a light went with them,
+     on its own or inside a group. */
+  const kids = this.scene.children;
+  if (same && kids.length < before && kids.every((o) => looks.known.has(o)) && [...looks.lightKids].every((o) => kids.includes(o))) return false;
+  /* Both start afresh on a full walk: nothing that left is held on to, and a lamp that comes back counts as new. */
+  looks.known = new WeakSet(kids);
+  looks.lightKids = new Set(kids.filter(isLight));
   let fresh = false, lights = 0;
   const visit = (o: THREE.Object3D) => {
-    if ((o as THREE.Light).isLight) lights++;
+    if (isLight(o)) {
+      lights++;
+      let kid = o;
+      while (kid.parent && kid.parent !== this.scene) kid = kid.parent;
+      looks.lightKids.add(kid);
+    }
     const m = (o as THREE.Mesh).material;
     for (const x of Array.isArray(m) ? m : m ? [m] : []) if (!looks.seen.has(x)) { looks.seen.add(x); fresh = true; }
   };
@@ -499,7 +517,6 @@ export function warmUp(this: ModelStage): boolean {
   if (looks.lights !== lights) { looks.lights = lights; fresh = true; }
   warmed.set(this.scene, looks);
   if (same && !fresh) return false;
-  if (!this.renderer.extensions.get("KHR_parallel_shader_compile")) return false;
   this.warming = now;
   this.counts.warmed++;
   this.prepare();

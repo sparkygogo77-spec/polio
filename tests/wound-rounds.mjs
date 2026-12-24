@@ -39,7 +39,12 @@ test("a strong round leaves an exit on the rear face",()=>{
 test("a pistol dents a thick hide",()=>{
   const {arm,wounds,result}=strike("1911",8);
   assert.equal(result.stopped,true);assert.equal(arm.children.length,1);
-  assert.ok(arm.children[0] instanceof T.Group && arm.children[0].children.length >= 6);
+  // The splatter, and the dent itself: four walls and a floor in one drawn shape, sunk into the hide.
+  const hole=arm.children[0];
+  assert.ok(hole instanceof T.Group);assert.equal(hole.children.length,2);
+  const pit=hole.children[1].geometry;pit.computeBoundingBox();
+  assert.equal(pit.attributes.position.count,5*24);
+  assert.ok(pit.boundingBox.min.z<-.5 && hole.children[1].scale.z>0);
   wounds.dispose();
 });
 test("pistols and SMGs never burst heads while heavy shotguns and snipers can",()=>{

@@ -8,7 +8,7 @@ import { isEffect, partName } from "@/features/sandrounds/rules";
 
 import { gunFit, heldKind, isGlowPart, type Box, type GunFit, type HeldKind, type V3 } from "./fit";
 
-export type HeldModel = { url: string; kind: HeldKind; scene: THREE.Object3D; clips: THREE.AnimationClip[]; all: THREE.Box3; gun: GunFit | null; /** the wrist of a glove, up its own length */ wrist: number };
+export type HeldModel = { url: string; kind: HeldKind; scene: THREE.Object3D; clips: THREE.AnimationClip[]; all: THREE.Box3; gun: GunFit | null; /** the wrist of a glove, up its own length */ wrist: number; /** copies of it in use */ refs?: number; /** no longer kept open: freed once no copy uses it */ evicted?: boolean };
 
 const V = new THREE.Vector3();
 const flat = (b: THREE.Box3): Box => ({ min: b.min.toArray() as V3, max: b.max.toArray() as V3 });
@@ -53,7 +53,16 @@ export function ringLevel(root: THREE.Object3D | null | undefined): number | nul
 }
 
 const open = new Map<string, Promise<HeldModel>>();
-/** Opens a model (the last eight stay open, so stepping back and forth is instant). */
+/** Frees an evicted model's shapes, materials and pictures, once no copy uses them (copies share them). */
+function freeUnused(m: HeldModel) {
+  if (!m.evicted || (m.refs ?? 0) > 0) return;
+  m.scene.traverse((o) => {
+    const x = o as THREE.Mesh;
+    x.geometry?.dispose();
+    for (const mt of [x.material].flat() as THREE.MeshStandardMaterial[]) if (mt) { for (const t of [mt.map, mt.metalnessMap, mt.roughnessMap, mt.emissiveMap, mt.normalMap]) t?.dispose(); mt.dispose(); }
+  });
+}
+/** Opens a model (the last eight stay open, so stepping back and forth is instant; an older one still in use is freed when its last copy goes). */
 export function loadHeld(url: string, name: string): Promise<HeldModel> {
   let p = open.get(url);
   if (p) { open.delete(url); open.set(url, p); return p; }
@@ -71,14 +80,17 @@ export function loadHeld(url: string, name: string): Promise<HeldModel> {
   });
   p.catch(() => open.delete(url));
   open.set(url, p);
-  while (open.size > 8) { const [k, old] = open.entries().next().value!; open.delete(k); void old.then((m) => m.scene.traverse((o) => { const x = o as THREE.Mesh; x.geometry?.dispose(); for (const mt of [x.material].flat() as THREE.MeshStandardMaterial[]) if (mt) { for (const t of [mt.map, mt.metalnessMap, mt.roughnessMap, mt.emissiveMap, mt.normalMap]) t?.dispose(); mt.dispose(); } }), () => {}); }
+  while (open.size > 8) { const [k, old] = open.entries().next().value!; open.delete(k); void old.then((m) => { m.evicted = true; freeUnused(m); }, () => {}); }
   return p;
 }
 
 /** Active bolt/slide/charging-handle hand target, in model space. */
 export type BoltWork = { side: "right" | "left"; amount: number; point: THREE.Vector3 };
 
-/** Where points of a gun are while its own clip plays: the hands go with it. */
+/* Follow's scratch, used within one call and never handed out: what it returns is always the caller's own. */
+const REF = new THREE.Matrix4(), REL = new THREE.Matrix4(), TURN = new THREE.Quaternion(), AT = new THREE.Vector3(), HOME = new THREE.Vector3();
+/** Where points of a gun are while its own clip plays: the hands go with it.
+ *  `dirty`: pass false when the root's world matrices, its parents' and its parts', are already up to date. */
 export class Follow {
   private bolt: THREE.Object3D | null;
   private magShift = 0;
@@ -159,36 +171,49 @@ export class Follow {
       this.boltRestQuat.setFromRotationMatrix(rel);
     }
   }
+  /** Moves `v` from where it rests to where the gun's own clip has carried it. The world matrices are up to date. */
+  private carry(v: THREE.Vector3): THREE.Vector3 {
+    return this.body ? v.applyMatrix4(this.bodyRest).applyMatrix4(REF.copy(this.root.matrixWorld).invert().multiply(this.body.matrixWorld)) : v;
+  }
+  /** `p` of `part`, in the model's space. The world matrices are up to date. */
+  private inRoot(part: THREE.Object3D, p: THREE.Vector3): THREE.Vector3 {
+    return p.applyMatrix4(part.matrixWorld).applyMatrix4(REF.copy(this.root.matrixWorld).invert());
+  }
+  /** Brings the world matrices up to date once, before several questions asked with `dirty` false. */
+  refresh() { if (this.body || this.mag || this.bolt) this.root.updateWorldMatrix(true, true); }
   /** A point of the resting model, where the gun's own clip has carried it (a kick, a look over). In the model's space. */
-  now(p: V3): THREE.Vector3 {
+  now(p: V3, dirty = true): THREE.Vector3 {
     const v = new THREE.Vector3(...p);
     if (!this.body) return v;
-    this.root.updateWorldMatrix(true, true);
-    return v.applyMatrix4(this.bodyRest).applyMatrix4(new THREE.Matrix4().copy(this.root.matrixWorld).invert().multiply(this.body.matrixWorld));
+    if (dirty) this.root.updateWorldMatrix(true, true);
+    return this.carry(v);
   }
-  magazinePalm() {
+  magazinePalm(dirty = true) {
     if (!this.mag) return null;
     const s = Math.max(Math.abs(this.mag.scale.x), Math.abs(this.mag.scale.y), Math.abs(this.mag.scale.z));
     if (s < 0.15) {
       // Hidden mag mid-swap: reach down smoothly toward the belt/pouch to fetch a fresh magazine.
-      return this.now(this.magRest.toArray() as V3).add(new THREE.Vector3(-0.02, -0.26, -0.04));
+      if (dirty && this.body) this.root.updateWorldMatrix(true, true);
+      const v = this.carry(this.magRest.clone());
+      v.x -= 0.02; v.y -= 0.26; v.z -= 0.04;
+      return v;
     }
-    return this.root.worldToLocal(this.mag.localToWorld(this.palm.clone()));
+    if (dirty) this.mag.updateWorldMatrix(true, false);
+    return this.inRoot(this.mag, this.palm.clone());
   }
   /** Current position of the bolt knob / charging handle in model space. */
-  boltHandle(): THREE.Vector3 | null {
+  boltHandle(dirty = true): THREE.Vector3 | null {
     if (!this.bolt) return null;
-    this.root.updateWorldMatrix(true, true);
-    return this.root.worldToLocal(this.bolt.localToWorld(this.boltPoint.clone()));
+    if (dirty) this.root.updateWorldMatrix(true, true);
+    return this.inRoot(this.bolt, this.boltPoint.clone());
   }
   /** Whether a hand should actively work the bolt lever / slide / charging handle right now, and where it is in model space. */
-  boltWork(clipTime?: number): BoltWork | null {
+  boltWork(clipTime?: number, dirty = true): BoltWork | null {
     if (!this.bolt) return null;
-    this.root.updateWorldMatrix(true, true);
-    const refInv = (this.body ? this.body.matrixWorld : this.root.matrixWorld).clone().invert();
-    const rel = new THREE.Matrix4().multiplyMatrices(refInv, this.bolt.matrixWorld);
-    const curPos = this.boltPoint.clone().applyMatrix4(rel);
-    const curQuat = new THREE.Quaternion().setFromRotationMatrix(rel);
+    if (dirty) this.root.updateWorldMatrix(true, true);
+    REL.multiplyMatrices(REF.copy((this.body ?? this.root).matrixWorld).invert(), this.bolt.matrixWorld);
+    const curPos = AT.copy(this.boltPoint).applyMatrix4(REL);
+    const curQuat = TURN.setFromRotationMatrix(REL);
     const dist = curPos.distanceTo(this.boltRestPos);
     const angle = curQuat.angleTo(this.boltRestQuat);
     const clip = this.clip();
@@ -209,15 +234,15 @@ export class Follow {
     return {
       side: this.boltSide,
       amount,
-      point: this.root.worldToLocal(this.bolt.localToWorld(this.boltPoint.clone())),
+      point: this.inRoot(this.bolt, this.boltPoint.clone()),
     };
   }
   /** The magazine while it is out of the gun (the left hand goes with it), in the model's space; null while it is home. */
-  magOut(): THREE.Vector3 | null {
+  magOut(dirty = true): THREE.Vector3 | null {
     if (!this.mag || !/reload/i.test(this.clip())) return null;
-    this.root.updateWorldMatrix(true, true);
-    const at = this.root.worldToLocal(this.mag.getWorldPosition(new THREE.Vector3()));
-    return at.distanceTo(this.now(this.magRest.toArray() as V3)) > 0.006 ? at : null;
+    if (dirty) this.root.updateWorldMatrix(true, true);
+    const at = this.inRoot(this.mag, AT.set(0, 0, 0));
+    return at.distanceTo(this.carry(HOME.copy(this.magRest))) > 0.006 ? at.clone() : null;
   }
 }
 
@@ -228,6 +253,7 @@ export class HeldCopy {
   readonly shot: Shot;
   readonly kind: HeldKind;
   readonly follow: Follow;
+  private gone = false;
   constructor(readonly m: HeldModel) {
     this.root = m.scene.clone(true); this.kind = m.kind;
     this.castAxis = this.kind === "ring" ? this.root.getObjectByName("cast_axis") : undefined;
@@ -236,10 +262,15 @@ export class HeldCopy {
     this.shot = new Shot(this.root, m.clips);
     this.follow = new Follow(this.root, () => this.shot.now);
     this.glow(false);
+    m.refs = (m.refs ?? 0) + 1;
   }
   /** A lantern's light shell is a solid skin over its body: it shows only while the lantern gives light. */
   glow(on: boolean) { if (this.kind !== "lantern") return; let body = false; const shells: THREE.Object3D[] = []; this.root.traverse((o) => { if (!(o as THREE.Mesh).isMesh) return; if (/^(glow|swirl)/i.test(o.name)) shells.push(o); else body = true; }); if (body) for (const o of shells) o.visible = on; }
-  dispose() { this.shot.dispose(); this.root.removeFromParent(); }
+  dispose() {
+    if (this.gone) return;
+    this.gone = true; this.shot.dispose(); this.root.removeFromParent();
+    this.m.refs = Math.max(0, (this.m.refs ?? 0) - 1); freeUnused(this.m);
+  }
 }
 
 /** A glove's middle fits a 4 px arm with its sleeve on (the cards: made for 0.225 of a block). */
