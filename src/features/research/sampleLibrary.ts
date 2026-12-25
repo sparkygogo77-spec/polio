@@ -1,4 +1,7 @@
 import { SAMPLES } from "./sample.ts";
+import { LEARNING_REPORTS } from "./learningReports.ts";
+
+export { LEARNING_REPORTS };
 
 /**
  * Opened only by its address (/research/sample-library-report): not in the list.
@@ -63,4 +66,4 @@ export const SAMPLE_LIBRARY = {
 };
 
 /** 🧯 AUDITFIX: the built-in report or timeline of this id, or null: the page and the server's route answer the same ones. */
-export const sampleOf = (id: string): unknown => [...SAMPLES, SAMPLE_LIBRARY].find((d) => (d as { id?: string }).id === id) ?? null;
+export const sampleOf = (id: string): unknown => [...SAMPLES, ...LEARNING_REPORTS, SAMPLE_LIBRARY].find((d) => (d as { id?: string }).id === id) ?? null;

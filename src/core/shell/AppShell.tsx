@@ -35,6 +35,8 @@ const Tour = dynamic(() => import("@/features/tour/Tour").then((m) => m.Tour), {
 const WhatsNew = dynamic(() => import("@/features/whatsnew/WhatsNew").then((m) => m.WhatsNew), { ssr: false });
 /* 📺 TESTBOX: the game-test box, over any page; nothing drawn until it is opened. */
 const TestBoxMount = dynamic(() => import("@/features/testbox/Mount").then((m) => m.TestBoxMount), { ssr: false });
+/* 📄 PAPERVIEW: floating research tabs, over any page; nothing drawn until a paper floats. */
+const FloatPaperSlot = dynamic(() => import("@/features/research/FloatPaperSlot").then((m) => m.FloatPaperSlot), { ssr: false });
 /* 🔷 BOXEDIT: hold Alt over any box to size it (edges: the box; corner: the box and its words); kept at once. */
 const BoxSizer = dynamic(() => import("@/features/boxsize/BoxSizer").then((m) => m.BoxSizer), { ssr: false });
 
@@ -76,6 +78,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <Tour />
           <WhatsNew />
           <TestBoxMount />
+          <FloatPaperSlot scope="shell" />
           <BoxSizer />
           <CommandPalette />
           <ShortcutsSheet />

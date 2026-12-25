@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { listResearch, researchDir } from "../../../features/research/disk.ts";
+import { learningReportRows } from "../../../features/research/learningReports.ts";
 
 /**
  * The research chats' reports and timelines, where the Builder runs on the PC
@@ -12,5 +13,8 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  return NextResponse.json({ list: listResearch(researchDir()) }, { headers: { "cache-control": "no-store" } });
+  const onDisk = listResearch(researchDir());
+  const seen = new Set(onDisk.map((r) => r.id));
+  const list = [...onDisk, ...learningReportRows(seen)].sort((a, b) => b.updatedAt - a.updatedAt);
+  return NextResponse.json({ list }, { headers: { "cache-control": "no-store" } });
 }

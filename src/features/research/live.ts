@@ -2,10 +2,10 @@
 import { useEffect, useState } from "react";
 import { HELPER_ORIGIN } from "@/features/agents/context";
 import { pollHelper } from "@/features/agents/since";
-import { readDoc, type ResearchDoc } from "./format";
+import { progressOf, readDoc, type ResearchDoc } from "./format";
 import type { ResearchRow } from "./disk";
 import { SAMPLES } from "./sample";
-import { sampleOf } from "./sampleLibrary.ts";
+import { LEARNING_REPORTS, sampleOf } from "./sampleLibrary.ts";
 
 /**
  * A report or timeline, read again every 2 s while its chat works (every 15 s
@@ -51,9 +51,18 @@ export function useResearchDoc(id: string): { doc: ResearchDoc | null; reached: 
 /** ♊ NEONFIX: how often the list of reports is read again while the page is on screen. */
 export const LIST_EVERY_MS = 20_000;
 
-/** The built-in samples as list rows, without the ones a chat's own file has replaced. */
-const sampleRows = (seen: ReadonlySet<string>): ResearchRow[] => SAMPLES.map(readDoc).filter((d): d is ResearchDoc => !!d && !seen.has(d.id))
-  .map((d) => ({ id: d.id, kind: d.kind, title: d.title, status: d.status, updatedAt: d.updatedAt, progress: 1, by: d.by, question: d.question, thesis: d.closing.thesis }));
+/** The built-in learning reports and samples as list rows, without the ones a chat's own file has replaced. */
+const sampleRows = (seen: ReadonlySet<string>): ResearchRow[] => {
+  const used = new Set(seen);
+  const rows: ResearchRow[] = [];
+  for (const raw of [...LEARNING_REPORTS, ...SAMPLES]) {
+    const d = readDoc(raw);
+    if (!d || used.has(d.id)) continue;
+    used.add(d.id);
+    rows.push({ id: d.id, kind: d.kind, title: d.title, status: d.status, updatedAt: d.updatedAt, progress: progressOf(d), by: d.by, question: d.question, thesis: d.closing.thesis });
+  }
+  return rows;
+};
 
 export function useResearchList(): ResearchRow[] {
   /* 🧯 AUDITFIX: the samples are in this file, so they are listed from the first paint; the Library said "Reading…" until
