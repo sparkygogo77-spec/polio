@@ -2091,9 +2091,9 @@ export class OcMapStage {
       }
       case "full_county":
       default: {
-        const t = aim(33.70, -117.74, 1.5);
+        const t = aim(33.71, -117.75, 1.8);
         return {
-          position: t.clone().add(new THREE.Vector3(-42, 40, 48)),
+          position: t.clone().add(new THREE.Vector3(-56, 54, 62)),
           target: t,
         };
       }

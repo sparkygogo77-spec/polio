@@ -79,16 +79,16 @@ import type {
   WeatherStationReading,
 } from "./types";
 
-function openResearchTab(reportId: string): void {
-  const mod = ResearchFloat as typeof ResearchFloat & {
-    openFloatPaper?: (path: string, dock?: ResearchFloat.Dock) => void;
-  };
+function openResearchTab(
+  reportId: string,
+  opts?: { section?: string; term?: string; dock?: ResearchFloat.Dock },
+): void {
   const path = `/research/${reportId}`;
-  if (typeof mod.openFloatPaper === "function") {
-    mod.openFloatPaper(path, "right");
-  } else {
-    ResearchFloat.useFloat.setState({ path, dock: "right" });
-  }
+  ResearchFloat.openFloatPaper(path, {
+    dock: opts?.dock ?? "right",
+    section: opts?.section,
+    term: opts?.term,
+  });
 }
 
 const DEFAULT_LAYERS: OcMapLayerState = {
@@ -671,7 +671,7 @@ export function OcMapPage(_props: RouteProps) {
       {/* LEFT CONTROL DRAWER */}
       <aside
         className={`${
-          leftOpen ? "w-[300px] translate-x-0" : "w-0 -translate-x-full border-r-0"
+          leftOpen ? "w-[252px] translate-x-0" : "w-0 -translate-x-full border-r-0"
         } shrink-0 z-20 transition-all duration-200 bg-slate-950/88 backdrop-blur-md border-r border-slate-800/80 flex flex-col overflow-hidden relative`}
       >
         <div className="px-3.5 py-3 border-b border-slate-800/80 shrink-0">
@@ -1272,7 +1272,7 @@ export function OcMapPage(_props: RouteProps) {
       {/* RIGHT INSPECTOR & RESEARCH DRAWER */}
       <aside
         className={`${
-          rightOpen ? "w-[340px] translate-x-0" : "w-0 translate-x-full border-l-0"
+          rightOpen ? "w-[282px] translate-x-0" : "w-0 translate-x-full border-l-0"
         } shrink-0 z-20 transition-all duration-200 bg-slate-950/90 backdrop-blur-md border-l border-slate-800/80 flex flex-col overflow-hidden`}
       >
         <div className="px-3.5 py-2.5 border-b border-slate-800/80 flex items-center justify-between shrink-0">
@@ -1754,7 +1754,21 @@ export function OcMapPage(_props: RouteProps) {
           </div>
           <button
             type="button"
-            onClick={() => openResearchTab("oc-terrain-weather-population")}
+            data-oc-open-research="oc"
+            onClick={() => {
+              const section =
+                scenarioId === "pacific_rainstorm"
+                  ? "orographic-rain-storms"
+                  : scenarioId === "marine_layer" || scenarioId === "santa_ana_winds"
+                    ? "marine-layer-santa-ana-winds"
+                    : selectedLandmark
+                      ? "santa-ana-mountains"
+                      : selectedZip
+                        ? "zip-density-corridors"
+                        : "city-population-patterns";
+              const term = selectedLandmark?.name ?? selectedCity?.name ?? selectedZip?.city;
+              openResearchTab("oc-terrain-weather-population", { section, term, dock: "right" });
+            }}
             className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-md bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/40 text-cyan-100 text-[11px] font-semibold transition-colors"
           >
             <span className="flex items-center gap-2 truncate">
@@ -1767,7 +1781,8 @@ export function OcMapPage(_props: RouteProps) {
           </button>
           <button
             type="button"
-            onClick={() => openResearchTab("learning-models-roadmap")}
+            data-oc-open-research="roadmap"
+            onClick={() => openResearchTab("learning-models-roadmap", { dock: "right" })}
             className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-md bg-violet-500/15 hover:bg-violet-500/25 border border-violet-400/40 text-violet-100 text-[11px] font-semibold transition-colors"
           >
             <span className="flex items-center gap-2 truncate">

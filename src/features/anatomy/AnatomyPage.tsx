@@ -133,31 +133,36 @@ const FEATURED_PATHWAY_IDS = [
   "organ-heart",
 ] as const;
 
+const ANATOMY_REPORT_SECTION_MAP: Record<string, string> = {
+  "systemic-arterial-tree": "arterial-system",
+  "coronary-circulation": "arterial-system",
+  "cerebral-perfusion": "neurovascular-coupling",
+  "visceral-and-limb-perfusion": "arterial-system",
+  "abdominal-circulation": "arterial-system",
+  "pulmonary-circuit": "pulmonary-circuit",
+  "venous-return-and-valves": "venous-return",
+  "hepatic-portal-system": "venous-return",
+  "cerebral-venous-drainage": "venous-return",
+  "central-nervous-architecture": "central-nervous",
+  "cranial-nerve-pathways": "central-nervous",
+  "spinal-cord-and-reflexes": "central-nervous",
+  "peripheral-somatic-nerves": "peripheral-nerves",
+  "autonomic-regulation": "autonomic-control",
+};
+
 function launchResearchFloat(
   reportId: string,
   opts?: { section?: string; term?: string; dock?: "free" | "left" | "right" }
 ) {
   const path = `/research/${reportId}`;
-  const mod = floatMod as unknown as {
-    openFloatPaper?: (
-      p: string,
-      o?: { section?: string; term?: string; dock?: "free" | "left" | "right" }
-    ) => void;
-    useFloat?: {
-      setState: (
-        patch: Partial<{ path: string | null; dock: "free" | "left" | "right" }>
-      ) => void;
-    };
-  };
-  if (typeof mod.openFloatPaper === "function") {
-    mod.openFloatPaper(path, {
-      section: opts?.section,
-      term: opts?.term,
-      dock: opts?.dock ?? "right",
-    });
-    return;
-  }
-  mod.useFloat?.setState({ path, dock: opts?.dock ?? "right" });
+  const mappedSection = opts?.section
+    ? (ANATOMY_REPORT_SECTION_MAP[opts.section] ?? opts.section)
+    : undefined;
+  floatMod.openFloatPaper(path, {
+    section: mappedSection,
+    term: opts?.term,
+    dock: opts?.dock ?? "right",
+  });
 }
 
 function getSystemColor(system: AnatomySystem): string {
@@ -504,7 +509,7 @@ export function AnatomyPage(_props: RouteProps) {
                 key={preset.id}
                 type="button"
                 onClick={() => handlePresetClick(preset.id)}
-                className={`shrink-0 rounded-lg px-2.5 py-1.5 text-[11px] font-medium transition ${
+                className={`shrink-0 rounded-lg px-2 py-1 text-[10.5px] font-medium transition ${
                   isActive
                     ? "bg-sky-500/25 text-sky-100 ring-1 ring-sky-400/50 shadow-[0_0_16px_rgba(56,189,248,0.2)]"
                     : "text-slate-300 hover:bg-white/8 hover:text-white"
@@ -526,6 +531,7 @@ export function AnatomyPage(_props: RouteProps) {
                 selectedItem?.name
               )
             }
+            data-anatomy-open-research="topbar"
             className="flex items-center gap-1.5 rounded-lg border border-rose-400/35 bg-rose-500/18 px-2.5 py-1.5 text-[11px] font-medium text-rose-100 transition hover:bg-rose-500/30"
             title="Open Anatomy Research Paper as floating tab"
           >
@@ -1056,6 +1062,7 @@ export function AnatomyPage(_props: RouteProps) {
                         selectedItem.name
                       )
                     }
+                    data-anatomy-open-research="inspector"
                     className="flex w-full items-center justify-center gap-2 rounded-xl border border-rose-400/45 bg-gradient-to-r from-rose-500/30 via-fuchsia-500/25 to-amber-500/25 px-3 py-2.5 text-xs font-semibold text-white shadow-[0_0_24px_rgba(244,63,94,0.25)] transition hover:from-rose-500/40 hover:via-fuchsia-500/35 hover:to-amber-500/35"
                   >
                     <BookOpen className="h-3.5 w-3.5" />

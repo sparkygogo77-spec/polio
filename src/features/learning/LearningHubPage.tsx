@@ -64,10 +64,7 @@ const COMPLEXITY_RANK: Record<ConceptComplexity, number> = {
 };
 
 function openResearchPaper(reportId: string): void {
-  const fn = (researchFloat as { openFloatPaper?: (path: string) => void }).openFloatPaper;
-  const path = `/research/${reportId}`;
-  if (typeof fn === "function") fn(path);
-  else researchFloat.useFloat.setState({ path, dock: "right" });
+  researchFloat.openFloatPaper(`/research/${reportId}`, { dock: "right" });
 }
 
 async function copyTextSafe(text: string): Promise<boolean> {

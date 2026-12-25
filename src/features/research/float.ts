@@ -125,11 +125,14 @@ useFloat.subscribe((s) => {
   }
 });
 
+export type OpenFloatOptions = { title?: string; section?: string; term?: string; source?: string; dock?: Dock };
+
 export function openFloatPaper(
   path: string,
-  opts?: { title?: string; section?: string; term?: string; source?: string; dock?: Dock },
+  optsOrDock?: Dock | OpenFloatOptions,
 ): void {
   if (!path.trim()) return;
+  const opts: OpenFloatOptions | undefined = typeof optsOrDock === "string" ? { dock: optsOrDock } : optsOrDock;
   const normPath = normalizeFloatPath(path);
   const hasFocus = opts !== undefined && ("section" in opts || "term" in opts || "source" in opts);
   const nextSection = opts?.section?.trim() || undefined;

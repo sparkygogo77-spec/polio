@@ -64,6 +64,13 @@ export const PAGE_GROUPS: PageGroup[] = [
     ],
   },
   {
+    id: "learning", label: "3D Learning studio", colour: "#38e8b0", pages: [
+      { id: "learning", name: "Learning Studio", icon: "🎓", what: "Launch interactive 3D learning models and explore, star, and conceptualize the next learning models for the Builder.", open: { route: "/learn" }, door: "The bar's ⋯" },
+      { id: "anatomy", name: "Human Anatomy 3D", icon: "🫀", what: "Adult 3D body with clickable glowing blood vessel and nervous system lines, plain-English explanations, and floating research sources.", open: { route: "/anatomy" }, door: "The bar's ⋯" },
+      { id: "ocmap", name: "Orange County 3D Map", icon: "⛰", what: "Interactive 3D Orange County terrain, elevations, live and storm weather/rain zones, and population by all 34 cities or 86 ZIP codes.", open: { route: "/oc-map" }, door: "The bar's ⋯" },
+    ],
+  },
+  {
     id: "research", label: "Research and writing", colour: "#b28cff", pages: [
       { id: "research", name: "Library", icon: "📚", what: "Live reports and timelines the research chats compile as they think.", open: { route: "/research" }, door: "Home → My projects" },
       { id: "docs", name: "Documents", icon: "📄", what: "Your document editor: every document you opened, its font and its colours.", open: { view: "docs" }, door: "Home → My projects" },
