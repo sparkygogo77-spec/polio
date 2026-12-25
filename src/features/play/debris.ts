@@ -50,7 +50,7 @@ function soilBox(matrix: THREE.Matrix4, origin: THREE.Vector3, textured: boolean
   return textured ? atlasUv(g, tiles) : g;
 }
 
-type Piece = { p: THREE.Vector3; v: THREE.Vector3; r: THREE.Euler; spin: THREE.Vector3; size: number; shape: THREE.Vector3; age: number; life: number; bounce: number; still: boolean };
+type Piece = { p: THREE.Vector3; v: THREE.Vector3; r: THREE.Euler; spin: THREE.Vector3; size: number; shape: THREE.Vector3; age: number; life: number; bounce: number; still: boolean; /** Which throw this is: slots are written over, so the object alone does not say. */ born: number };
 
 // Reused by synchronous cuts so shotgun pellets do not allocate a list per hit.
 const gaps = new Float64Array(16 ** 3);
@@ -321,7 +321,7 @@ type Layer = ReturnType<typeof layer>;
 function pieceAt(pool: Layer, k: number) {
   return pool.slots[k] = pool.spare[k] ??= {
     p: new THREE.Vector3(), v: new THREE.Vector3(), r: new THREE.Euler(), spin: new THREE.Vector3(), shape: new THREE.Vector3(),
-    size: 0, age: 0, life: 0, bounce: 0, still: false,
+    size: 0, age: 0, life: 0, bounce: 0, still: false, born: 0,
   };
 }
 
@@ -453,6 +453,7 @@ export class Debris {
       d.life = dust ? rand(.45, .85) : spark ? rand(.25, .55) : material.life * rand(.7, 1.3);
       d.bounce = spark ? .65 : material.bounce;
       d.still = false;
+      d.born++;
       if (spark) this.c.set(name === "glass" ? 0xcfffff : i % 2 ? 0xffae42 : 0xfff4da);
       else this.c.copy(top && i % 2 === 0 ? colourOf(material.colour) : base).offsetHSL(0, 0, rand(-.055, .055));
       pool.mesh.setColorAt(k, this.c);

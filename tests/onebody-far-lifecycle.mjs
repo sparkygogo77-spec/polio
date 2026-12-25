@@ -82,6 +82,13 @@ test("gone for good: the far twin is let go of once", () => {
   const e = creature(); OneBody.of(e.root, e.far).dispose(); assert.deepEqual(e.freed, NONE, "kept unless asked");
 });
 
+test("removed or swapped: the next frame lets go of its far twin once, and of no other", () => {
+  const c = creature(), d = creature(); c.scene.add(d.root); c.frame([c.root, d.root]);
+  c.root.removeFromParent(); c.frame([d.root]); c.frame([d.root]);
+  assert.deepEqual(c.freed, ONCE); assert.equal(farOfScene.has(c.root), false);
+  assert.deepEqual(d.freed, NONE); assert.equal(farOfScene.has(d.root), true);
+});
+
 test("no real angle or height: the full body, and no number that is not one", () => {
   const ready = OneBody.prototype.ready, seen = [];
   OneBody.prototype.ready = function (s, at, dots) { seen.push(dots); return ready.call(this, s, at, dots); };

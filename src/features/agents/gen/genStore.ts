@@ -89,11 +89,24 @@ async function once(model: string, input: Record<string, unknown>, id: string): 
   }
 }
 
-/** A made file's bytes; throws on an error page or after 30 seconds, so neither is ever kept as the file. */
-async function fetchBlob(url: string): Promise<Blob> {
-  const r = await fetch(url, { signal: AbortSignal.timeout(30_000) });
-  if (!r.ok) throw new Error(String(r.status));
-  return r.blob();
+/** A made file's bytes; throws on an error page, or once `quietMs` pass with nothing arriving. A slow file that keeps coming is never cut off: it is already paid for. */
+export async function fetchBlob(url: string, quietMs = 30_000): Promise<Blob> {
+  const stop = new AbortController();
+  let quiet = setTimeout(() => stop.abort(), quietMs);
+  try {
+    const r = await fetch(url, { signal: stop.signal });
+    if (!r.ok) throw new Error(String(r.status));
+    if (!r.body) return await r.blob();
+    const parts: Uint8Array<ArrayBuffer>[] = [];
+    for (const reader = r.body.getReader(); ;) {
+      clearTimeout(quiet);
+      quiet = setTimeout(() => stop.abort(), quietMs);
+      const { done, value } = await reader.read();
+      if (done) break;
+      parts.push(value);
+    }
+    return new Blob(parts, { type: r.headers.get("content-type") ?? "" });
+  } finally { clearTimeout(quiet); }
 }
 
 async function runOne(x: Sample) {

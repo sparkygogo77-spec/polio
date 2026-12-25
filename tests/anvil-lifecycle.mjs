@@ -226,3 +226,9 @@ test("closed with the view's own model on it: that goes back to the scene whole"
   const { a, st, scene } = open(), { scene: root } = model(); st.root = root; a.shelf = [{ id: "main", name: "gun", url: "/main.glb" }]; await a.show("main");
   const n = watch(root); a.dispose(); freed(n, 0, "not the anvil's"); assert.equal(root.parent, scene); assert.deepEqual(scene.children, [root]);
 });
+
+test("what metal mirrors is shared with the next view: closing frees the model's own pictures, not that", async () => {
+  const { a, on } = open(), { scene } = await on("a"), m = scene.getObjectByName("body").material; let own = 0, shared = 0;
+  m.envMap = new THREE.Texture(); m.envMap.addEventListener("dispose", () => shared++); m.map.addEventListener("dispose", () => own++);
+  a.dispose(); assert.deepEqual([own, shared], [1, 0]);
+});

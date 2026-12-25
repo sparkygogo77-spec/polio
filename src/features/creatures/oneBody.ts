@@ -281,7 +281,7 @@ function freeFar(far: Far) {
 
 /** The simpler twin a light file brought, by its scene (set by the loader in `light.ts`). */
 export const farOfScene = new WeakMap<THREE.Object3D, Far>();
-/** A creature gone for good: its far twin is let go of. Call it once the creature is out of the roots drawn. */
+/** A creature gone for good: its far twin is let go of. `drawAsOne` calls it for a drawn creature whose root has left the scene. */
 export function retireFar(root: THREE.Object3D) {
   const far = farOfScene.get(root);
   if (!far) return;
@@ -304,7 +304,11 @@ export function drawAsOne(scene: THREE.Object3D, roots: THREE.Object3D[], camera
   if (!mine) { bodies.set(scene, (mine = new Map())); if (typeof window !== "undefined") (window as unknown as { __oneBodies?: () => unknown }).__oneBodies = () => shownAs(scene); }
   wantedNow.clear();
   for (const root of roots) wantedNow.add(root);
-  for (const [root, b] of mine) if (off || b.stale || !wantedNow.has(root)) { b.dispose(false); mine.delete(root); }
+  for (const [root, b] of mine) if (off || b.stale || !wantedNow.has(root)) {
+    b.dispose(false); mine.delete(root);
+    /* Removed or swapped, not just out of this call: whoever let go of the creature took its root out of the scene. */
+    if (!wantedNow.has(root) && !root.parent) retireFar(root);
+  }
   wantedNow.clear();
   if (off || !roots.length) return draw();
   const dots = dotsOf(camera.fov, high);

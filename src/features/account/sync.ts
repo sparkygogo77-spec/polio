@@ -105,6 +105,8 @@ export function reasonOf(b: { says?: string; todo?: string } | null | undefined,
 
 const READ_MS = 20_000;
 const PUT_MS = 60_000;
+/** Nothing comes back while a body goes up, so a save gets longer the bigger it is: a line of 20 KB/s still makes it. */
+const putMs = (bytes: number) => PUT_MS + bytes / 20;
 
 /**
  * `fetch` that gives up after `ms` without a sign of life, so a dead connection never holds the sync (`running`) for good.
@@ -154,7 +156,7 @@ export function api(key: string) {
     },
     async put(path: string, body: Blob, type: string): Promise<string> {
       if (body.size <= PUT_MAX) {
-        const res = await fetchWithTimeout(`/api/account/data?path=${encodeURIComponent(path)}`, { method: "PUT", headers: { ...auth, "content-type": type }, body }, PUT_MS);
+        const res = await fetchWithTimeout(`/api/account/data?path=${encodeURIComponent(path)}`, { method: "PUT", headers: { ...auth, "content-type": type }, body }, putMs(body.size));
         /* A picture is written once; already there is as good as saved. */
         if (res.status === 409 && path.startsWith("data/pictures/")) return "";
         if (!res.ok) throw await fail(res);
@@ -228,7 +230,8 @@ async function backupFrom(a: Api, site: SavedSite): Promise<BoardBackup> {
   const pictures: BackupPicture[] = [];
   const missing = [...(site.missingPictures ?? [])];
   for (const p of site.pictures ?? []) {
-    const b = PIC_OK.test(p.id) ? await a.get(picPath(p.id)).catch(() => null) : null;
+    /* Missing means the account does not have it. A read that failed fails the site instead, so the next sync tries it again: else it would be marked up to date without the picture, and the next save here would drop it from the account's copy. */
+    const b = PIC_OK.test(p.id) ? await a.get(picPath(p.id)).catch((err) => { if (aboutTheFile(err)) return null; throw err; }) : null;
     if (!b) { missing.push(p.id); continue; }
     pictures.push({ ...p, data: await base64Of(b) });
   }

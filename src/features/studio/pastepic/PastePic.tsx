@@ -32,7 +32,7 @@ import { HELPER_ORIGIN } from "@/features/agents/context";
 import { COLOURS, SIZES, TOOLS, blank, compose, fontPx, hasMoves, paint, paintOne, partsAfter, partsUnder, worthKeeping, type Box, type Mark, type PartBox, type Pt, type Tool } from "@/features/drawpad/sketch";
 import { roomNow, type Room } from "./room";
 import {
-  addMark, asked, canRedo, canUndo, clearMarks, currentStep, discardPastePic, finishOpen, flatten, markCopied, openPastePic, removeOpen, redoStep, restorePastePic, showStep, undoStep, usePastePic, wholeForGemini,
+  addMark, asked, canRedo, canUndo, clearMarks, currentStep, discardPastePic, editing, finishOpen, flatten, markCopied, openPastePic, removeOpen, redoStep, restorePastePic, showStep, undoStep, usePastePic, wholeForGemini,
 } from "./store";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", LIT = "#7fd3ff", BAN = "#facc15", GOOD = "#3ddc84", BAD = "#ff8a9a";
@@ -300,8 +300,9 @@ export function PastePic() {
     const prompt = words.trim() || boxWords();
     if (!cur || asking) return;
     if (!prompt) { setSaid({ text: "Type what Gemini should do with the picture (here, or in your message box).", bad: true }); return; }
-    /* Closed or taken away while waiting: the answer has nowhere to land, and must not open the editor again. */
-    const live = () => alive.current && usePastePic.getState().steps.length > 0;
+    /* Closed while waiting: the answer has nowhere to land, must not open the editor again, and is not for a picture opened since. */
+    const mine = editing();
+    const live = () => alive.current && editing() === mine && usePastePic.getState().steps.length > 0;
     setAsking("sending the picture"); setSaid(null); setNeedsWindow(false);
     const pic = await wholeForGemini(cur);
     if (!live()) return;

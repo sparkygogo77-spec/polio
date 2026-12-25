@@ -39,17 +39,17 @@ function fixture(t, ground = () => 0, gen) {
   return { mode, add, run };
 }
 const near = (a, b, why) => assert.ok(Math.abs(a - b) < 1e-9, `${why}: ${a} vs ${b}`);
-/** Knocked and in the air 10 blocks up: how far it drops in `seconds`, in ticks of `dt`. */
+/** Knocked and in the air 20 blocks up: how far it drops in `seconds`, in ticks of `dt`. */
 const drop = (t, dt, gravity, seconds = 0.2) => {
   const { add, run } = fixture(t); P.updatePhysicsSettings({ gravityScale: gravity });
-  const z = add(0, 10); z.air = true; z.jolt = 1; z.knock.set(3, 0, 0);
-  run(seconds, dt); return 10 - z.p.y;
+  const z = add(0, 20); z.air = true; z.jolt = 1; z.knock.set(3, 0, 0);
+  run(seconds, dt); return 20 - z.p.y;
 };
 
 test("an airborne zombie drops as far in 0.2 s at 20 ticks a second as at 100", (t) => {
   for (const g of [1, 0.5, 2]) {
     const slow = drop(t, 0.05, g), fast = drop(t, 0.01, g);
-    near(slow, 4 * 0.5 * g, `gravity ${g}: a game tick still drops 0.5 blocks`);
+    near(slow, 0.2 * 30 * g, `gravity ${g}: 30 blocks a second, the 0.5 a frame it always was at 60 fps`);
     near(fast, slow, `gravity ${g}: 20 small ticks against 4 big ones`);
   }
 });
@@ -65,15 +65,15 @@ test("a wall stops the shove: down at once on its own ground, still falling abov
   const low = fixture(t, wall), a = low.add(0); a.air = true; a.jolt = 1; a.knock.set(6, 0, 0);
   low.run(0.05, 0.05); assert.deepEqual([a.air, a.knock.length(), a.p.x, a.p.y], [false, 0, 0, 0]);
   const high = fixture(t, wall); P.updatePhysicsSettings({ gravityScale: 2 });
-  const b = high.add(0, 3); b.air = true; b.jolt = 1; b.knock.set(6, 0, 0);
+  const b = high.add(0, 9); b.air = true; b.jolt = 1; b.knock.set(6, 0, 0);
   high.run(0.05, 0.05); assert.deepEqual([b.air, b.knock.length()], [true, 0]);
   high.run(0.2, 0.05); assert.deepEqual([b.air, b.p.y], [false, 0]);
 });
 
 test("knocked off a ledge at gravity 1: it falls all the way after the shove has died away", (t) => {
-  const { add, run } = fixture(t, (x) => (x > 0.1 ? 0 : 20)); P.updatePhysicsSettings({ gravityScale: 1 });
-  const z = add(0, 20); z.jolt = 1; z.stun = 10; z.knock.set(6, 0, 0); /* stunned: its legs never carry it */
-  run(0.05, 0.05); assert.deepEqual([z.air, z.p.y], [true, 19.5]);
+  const { add, run } = fixture(t, (x) => (x > 0.1 ? 0 : 60)); P.updatePhysicsSettings({ gravityScale: 1 });
+  const z = add(0, 60); z.jolt = 1; z.stun = 10; z.knock.set(6, 0, 0); /* stunned: its legs never carry it */
+  run(0.05, 0.05); assert.deepEqual([z.air, z.p.y], [true, 58.5]);
   run(1.5, 0.05); assert.ok(z.knock.lengthSq() < 1e-4, "the shove is over"); assert.ok(z.air && z.p.y > 0, "and it is still falling");
   run(0.6, 0.05); assert.deepEqual([z.air, z.p.y], [false, 0]);
 });
@@ -81,9 +81,9 @@ test("knocked off a ledge at gravity 1: it falls all the way after the shove has
 test("in the air and stopped by water: it goes on falling, beside the water or over it", (t) => {
   for (const [where, from] of [["beside", 0.1], ["over", -Infinity]]) for (const g of [1, 2]) {
     const { add, run } = fixture(t, () => 0, { waterAt: (x) => (x > from ? 1 : null) }); P.updatePhysicsSettings({ gravityScale: g });
-    const z = add(0, 3), why = `${where} the water, gravity ${g}`; z.air = true; z.jolt = 1; z.stun = 10; z.knock.set(6, 0, 0);
+    const z = add(0, 10), why = `${where} the water, gravity ${g}`; z.air = true; z.jolt = 1; z.stun = 10; z.knock.set(6, 0, 0);
     for (let i = 1; i <= 3; i++) {
-      run(0.05, 0.05); near(z.p.y, 3 - 0.5 * g * i, `${why}, tick ${i}`);
+      run(0.05, 0.05); near(z.p.y, 10 - 1.5 * g * i, `${why}, tick ${i}`);
       assert.deepEqual([z.air, z.p.x, z.knock.length()], [z.p.y > 0, 0, 0], why);
     }
     run(0.2, 0.05); assert.deepEqual([z.air, z.p.y], [false, 0], why);

@@ -131,7 +131,7 @@ export function disposeStage(this: ModelStage) {
   this.zombieMode?.dispose();
   this.zombieMode = null;
   freeLab(this);
-  this.anvil?.forge.dispose(); this.rounds?.dispose(); this.tree?.dispose(); this.person?.dispose(); smart.freeSmart(this);
+  this.anvil?.dispose(); this.rounds?.dispose(); this.tree?.dispose(); this.person?.dispose(); smart.freeSmart(this);
   this.flyer?.end();
   /* Before the creatures and the scene go: the kit puts back what your shots did to them. */
   if (!disposePlay.call(this)) this.playArm?.dispose();

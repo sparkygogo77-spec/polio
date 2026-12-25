@@ -634,7 +634,7 @@ export function bindModPhysics(st: ModelStage, player: Player) {
   const holes = new BlackHoleField(), web = new WebPath();
   const motion = new Map<THREE.Object3D, Motion>();
   const slam = bindSlam(st, player, (root, v, y) => { motion.set(root, { v, y: motion.get(root)?.y ?? y, cooldown: 8 / HZ }); });
-  const previous = new WeakMap<object, { p: Vec; v?: Vec }>();
+  const previous = new WeakMap<object, { p: Vec; v?: Vec; born?: number }>();
   const restore = new Map<object, () => void>();
   let sequence = useModPhysics.getState().activeBlackHoles;
   let yank: { root: THREE.Object3D; length: number } | undefined;
@@ -654,10 +654,11 @@ export function bindModPhysics(st: ModelStage, player: Player) {
     t.position = position; t.velocity = velocity; t.loose = loose;
     targets.push(t);
   }
-  function remember(key: object, p: Vec, v?: Vec) {
+  function remember(key: object, p: Vec, v?: Vec, born?: number) {
     let kept = previous.get(key);
     if (!kept) previous.set(key, kept = { p: new V() });
     kept.p.copy(p);
+    kept.born = born;
     if (v) (kept.v ??= new V()).copy(v); else kept.v = undefined;
   }
   function release() { player.webHeld = false; yank = undefined; web.clear(); wake(); }
@@ -713,13 +714,13 @@ export function bindModPhysics(st: ModelStage, player: Player) {
     targets.length = 0;
     // Shared steppers (zombies, drops and chips) advance all members together.
     // Keep only each local object's share of the last step, including gravity.
-    function localStep(key: object, p: Vec, v?: Vec) {
+    function localStep(key: object, p: Vec, v?: Vec, born?: number) {
       const k = scaleAt(p), before = previous.get(key);
-      if (before && k < 1) {
+      if (before && before.born === born && k < 1) {
         p.lerp(before.p, 1 - k);
         if (before.v) v?.lerp(before.v, 1 - k);
       }
-      remember(key, p, v);
+      remember(key, p, v, born);
       return k;
     }
     const mobs = actors(st);
@@ -771,7 +772,7 @@ export function bindModPhysics(st: ModelStage, player: Player) {
       // The Play kit owns these pools. Keep its collision, lifetime and rendering paths intact.
       if (kit) {
         for (const p of kit.gun.debris["pieces"]) if (p) {
-          const scale = localStep(p, p.p, p.v);
+          const scale = localStep(p, p.p, p.v, p.born); // a reused slot is a new chip
           p.age = Math.max(0, p.age - dt * (1 - scale));
           aim(p.p, p.v, true);
         }

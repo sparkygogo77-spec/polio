@@ -52,15 +52,18 @@ export function NeonPanel({ call, onSaid, gemini }: { call: Call; onSaid: (s: st
   /** Only the newest read, on a panel still shown, may change it. */
   const aliveRef = React.useRef(true);
   const readSeqRef = React.useRef(0);
+  const readsOutRef = React.useRef(0);
   const read = React.useCallback(async () => {
     const seq = ++readSeqRef.current;
-    const j = await call("/neon");
+    readsOutRef.current++;
+    const j = await call("/neon").finally(() => { readsOutRef.current--; });
     if (aliveRef.current && seq === readSeqRef.current) setV(j.ok ? (j as unknown as NeonView) : null);
   }, [call]);
   React.useEffect(() => {
     aliveRef.current = true;
     void read();
-    const t = setInterval(() => void read(), 4000);
+    /* One timed read at a time: with a slow Helper each new one would make the last too old to show, and nothing ever showed. */
+    const t = setInterval(() => { if (!readsOutRef.current) void read(); }, 4000);
     return () => { aliveRef.current = false; clearInterval(t); };
   }, [read]);
   const post = async (path: string, body: unknown = {}) => { const j = await call(`/neon${path}`, body); if (!aliveRef.current) return; onSaid(j.ok ? String(j.says ?? "") : `Not done: ${j.error}.`); void read(); };

@@ -88,10 +88,8 @@ export function NextIcon({ chat, feed }: { chat: NextChat; feed: NextFeed | null
   const [asked, setAsked] = React.useState("");
   const icon = React.useRef<HTMLButtonElement>(null);
   const card = React.useRef<HTMLDivElement>(null);
-  /** Queue both's starts still to come: let go when the card closes, the pane goes, or it is pressed again. */
+  /** Queue both's starts still to come. A second press replaces them; closing the card does not, as both were already asked for. */
   const due = React.useRef(new Set<number>());
-  const dropDue = React.useCallback(() => { due.current.forEach((t) => window.clearTimeout(t)); due.current.clear(); }, []);
-  React.useEffect(() => (open ? dropDue : undefined), [open, dropDue]);
   React.useEffect(() => {
     if (!open) return;
     const away = (e: MouseEvent) => { if (!card.current?.contains(e.target as Node) && !icon.current?.contains(e.target as Node)) setOpen(false); };
@@ -109,7 +107,7 @@ export function NextIcon({ chat, feed }: { chat: NextChat; feed: NextFeed | null
   };
   const go = (x: NextChat) => void start(x, note).then((w) => setSaid((m) => ({ ...m, [codeOf(x)]: w })));
   const both = () => {
-    dropDue();
+    due.current.forEach((t) => window.clearTimeout(t)); due.current.clear();
     cards.forEach((x, i) => { const t = window.setTimeout(() => { due.current.delete(t); go(x); }, i * 1200); due.current.add(t); });
   };
   const has = cards.length > 0;

@@ -5,7 +5,8 @@
  *
  * The move buttons show before the card is pressed, so the card needs its file's clip names without building the
  * model: a .glb's JSON chunk lists them (`animations[].name`). The file is the one the card's picture was drawn from,
- * so the browser usually has it already. Each address is read once.
+ * so the browser usually has it already. Each address is read once; a read that failed is tried again
+ * at the next view.
  */
 
 /** The clip names in a .glb's bytes (its JSON chunk), in the file's order; [] when it is not a .glb or has none. */
@@ -22,11 +23,14 @@ export function clipNamesIn(buf: ArrayBuffer): string[] {
 }
 
 const known = new Map<string, Promise<string[]>>();
-/** The clip names of the .glb at `url` (read once per address). */
+/** The clip names of the .glb at `url` (read once per address, unless the read fails). */
 export function clipNamesOf(url: string): Promise<string[]> {
   let p = known.get(url);
   if (!p) {
-    p = fetch(url, { signal: AbortSignal.timeout(15_000) }).then((r) => (r.ok ? r.arrayBuffer() : new ArrayBuffer(0))).then(clipNamesIn).catch(() => []);
+    p = fetch(url, { signal: AbortSignal.timeout(60_000) })
+      .then((r) => { if (!r.ok) throw new Error(`answered ${r.status}`); return r.arrayBuffer(); })
+      .then(clipNamesIn)
+      .catch(() => { known.delete(url); return []; });
     known.set(url, p);
   }
   return p;

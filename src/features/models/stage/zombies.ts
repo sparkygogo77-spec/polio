@@ -86,6 +86,8 @@ type HandTarget = { id: string; root: THREE.Object3D; name: string; alive: () =>
 
 /** 💥 MOMENTUM: the sim's kick (m/s) is real-sized; this makes it read on screen without changing which way it falls. */
 export const MOMENTUM_ARCADE = 4;
+/** How fast a shoved body drops off a ledge at 1x gravity (blocks a second): the 0.5 a frame it always was at 60 fps. */
+const FALL = 30;
 /** The round a hit stands for when the gun doesn't say: by its damage (one shotgun pellet reads as buckshot). */
 export function caliberOf(dmg: number, hint?: string, burst = false): Caliber {
   if (hint && hint in MOMENTUM_SIM_SPEC.rounds) return hint as Caliber;
@@ -239,13 +241,13 @@ export class ZombieMode {
       if (still && !z.air) continue;
       const nx = z.p.x + z.knock.x * dt, nz = z.p.z + z.knock.z * dt, gy = this.ground(nx, nz);
       if (gy !== null && gy - z.p.y <= 0.6 && !this.wet(nx, nz)) {
-        z.p.set(nx, Math.max(gy, z.p.y - 10 * g * dt), nz);
+        z.p.set(nx, Math.max(gy, z.p.y - FALL * g * dt), nz);
         z.air = z.p.y > gy;
       } else {
         /* stopped by a wall or water: standing on its own ground it is down, over a drop it goes on falling */
         const here = this.ground(z.p.x, z.p.z);
         z.knock.set(0, 0, 0);
-        if (here !== null && z.p.y > here) z.p.y = Math.max(here, z.p.y - 10 * g * dt);
+        if (here !== null && z.p.y > here) z.p.y = Math.max(here, z.p.y - FALL * g * dt);
         z.air = here !== null && z.p.y > here;
       }
       z.knock.multiplyScalar(Math.exp(-7 * g * dt));

@@ -40,7 +40,7 @@ function freeModel(root: THREE.Object3D) {
     m.geometry?.dispose(); m.skeleton?.dispose();
     if (m.material) for (const x of [m.material].flat()) mats.add(x);
   });
-  for (const x of mats) { for (const t of Object.values(x)) if (t instanceof THREE.Texture) t.dispose(); x.dispose(); }
+  for (const x of mats) { for (const t of Object.values(x)) if (t instanceof THREE.Texture && t !== (x as THREE.MeshStandardMaterial).envMap) t.dispose(); x.dispose(); } /* what metal mirrors is shared */
 }
 const ease = (t: number) => THREE.MathUtils.smoothstep(t, 0, 1);
 const pulls: [RegExp, number, number, number][] = [

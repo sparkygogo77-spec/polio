@@ -36,6 +36,10 @@ async function edgesOf(blob: Blob): Promise<Box | null> {
   }
 }
 
+/** Drops are numbered as they come, and each part remembers the newest one saved on it, so a slow older picture never replaces a newer one, even after the plate was closed and opened. */
+let drops = 0;
+const savedDrop = new Map<string, number>();
+
 export function PartPictureField({ node, field }: { node: StudioNode; field: string }) {
   const look = node.lookPicture ?? null;
   const { src } = usePicture(look?.picture as never);
@@ -45,7 +49,7 @@ export function PartPictureField({ node, field }: { node: StudioNode; field: str
   const update = (patch: Partial<StudioNode>) => useStudio.getState().updateNode(node.id, patch);
   const hook = hookOf(node as never);
 
-  // A picture takes a moment to read. If the part is switched, the plate closes, or a newer picture lands meanwhile, the old one is dropped.
+  // A picture takes a moment to read. It is saved on the part it was dropped on, even if J has moved on; only the line and the sounds need that part still on screen.
   const aliveRef = React.useRef(true);
   const nodeIdRef = React.useRef(node.id);
   nodeIdRef.current = node.id;
@@ -54,22 +58,25 @@ export function PartPictureField({ node, field }: { node: StudioNode; field: str
     aliveRef.current = true;
     return () => { aliveRef.current = false; };
   }, []);
-  // The line under the picture belongs to the part it was said about. Going A, B, A also drops whatever A was still reading.
+  // The line under the picture belongs to the part it was said about. Going A, B, A also quiets whatever A was still reading.
   React.useEffect(() => { seqRef.current++; setSaid(null); }, [node.id]);
 
   const take = async (d: Dropped) => {
     const startedId = node.id;
+    const drop = ++drops;
     const seq = ++seqRef.current;
     const stale = () => !aliveRef.current || nodeIdRef.current !== startedId || seq !== seqRef.current;
     const got = await pictureFrom(d);
-    if (stale()) return;
-    if (!got) { setSaid(null); return; }
-    if (!got.ok) { play("deny"); setSaid(got.says); return; }
-    setSaid("Reading its edges…");
+    if (!got) { if (!stale()) setSaid(null); return; }
+    if (!got.ok) { if (!stale()) { play("deny"); setSaid(got.says); } return; }
+    if (!stale()) setSaid("Reading its edges…");
     const [made, crop] = await Promise.all([putPicture(got.blob, { alt: got.name === "Picture" ? "" : got.name, from: "upload" }), edgesOf(got.blob)]);
+    const part = useStudio.getState().nodes.find((n) => n.id === startedId);
+    if (part && drop > (savedDrop.get(startedId) ?? 0)) {
+      savedDrop.set(startedId, drop);
+      useStudio.getState().updateNode(startedId, { lookPicture: { picture: made, crop, note: part.lookPicture?.note ?? "" } });
+    }
     if (stale()) return;
-    const note = useStudio.getState().nodes.find((n) => n.id === startedId)?.lookPicture?.note ?? "";
-    update({ lookPicture: { picture: made, crop, note } });
     play("confirm");
     setSaid(null);
   };

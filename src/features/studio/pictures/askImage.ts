@@ -17,8 +17,11 @@
  * Response whose JSON is the route's final answer.
  */
 export const KEEP_TRYING_MS = 5 * 60_000;
-/** The longest one request may take. The route's own answer budget (`budget.ts`) has to be under it. */
-export const REQUEST_MS = 75_000;
+/**
+ * The longest one request may take: the route's own `maxDuration`. Its 55 s answer clock covers the drawing only;
+ * collecting up to four finished, paid pictures (30 s each) comes after it and must not be cut off from here.
+ */
+export const REQUEST_MS = 180_000;
 /** Past the deadline, what the last answer still gets to arrive in. */
 const GRACE_MS = 5_000;
 /** Between a `pending` and the next ask: the first wait, what each one adds, the longest. */

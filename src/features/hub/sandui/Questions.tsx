@@ -38,7 +38,9 @@ async function post(url: string, body: Record<string, unknown>): Promise<string>
     const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), cache: "no-store", signal: AbortSignal.timeout(12_000) });
     const j = (await r.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
     return r.ok && j?.ok !== false ? "" : `Not saved: ${j?.error ?? `the Helper answered ${r.status}`}.`;
-  } catch { return "Not saved: the Helper isn't running on this PC."; }
+  } catch (e) {
+    return (e as Error | null)?.name === "TimeoutError" ? "The Helper took too long to answer, so it may not have been saved. Try again." : "Not saved: the Helper isn't running on this PC.";
+  }
 }
 /** One answer, the way the Builder's round page sends it (a set's question, a round's choose press, a question's answer). */
 export async function chooseIn(s: Slide, key: string): Promise<string> {

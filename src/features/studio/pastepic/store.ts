@@ -98,6 +98,9 @@ async function intoChip(flat: Blob) {
 }
 
 export const currentStep = (): Step | undefined => { const s = usePastePic.getState(); return s.steps[s.at]; };
+/** Goes up each time the editor is closed, so an answer asked for before then can tell a later picture is not its own. */
+let closings = 0;
+export const editing = () => closings;
 export const isOpen = () => usePastePic.getState().steps.length > 0;
 
 /** A picture pasted in the workspace opens over it; pasted while one is open, it becomes the next step.
@@ -218,6 +221,7 @@ export const canRedo = (st: State) => !!st.steps[st.at]?.ink.undone.length || st
 export function discardPastePic() {
   for (const s of usePastePic.getState().steps) URL.revokeObjectURL(s.url);
   reading++;
+  closings++;
   window.clearTimeout(soon);
   chipWas = null;
   usePastePic.setState({ steps: [], at: 0, pic: null, asks: 0, paper: false, chip: null, copied: false });

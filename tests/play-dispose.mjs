@@ -91,4 +91,9 @@ else {
   T.disposeStage.call(st);
   check("7. An arm with no kit is still let go of once", arm.n === 1 && st.playArm === null);
 }
+{
+  const st = stage(), n = { anvil: 0, forge: 0 }; st.anvil = { forge: { dispose() { n.forge++; } }, dispose() { n.anvil++; this.forge.dispose(); } };
+  T.disposeStage.call(st); T.disposeStage.call(st);
+  check("8. Closing the view closes the whole anvil once (models swapped off it too), not only its forge", n.anvil === 1 && n.forge === 1, JSON.stringify(n));
+}
 process.exit(done());

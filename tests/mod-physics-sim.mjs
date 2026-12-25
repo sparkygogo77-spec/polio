@@ -5,6 +5,8 @@ import { Group, Scene, Vector3 as V } from "three";
 import { Player } from "../src/features/world/player.ts";
 import { BlackHoleField, VerletRope, bindModPhysics, canWaterRun, speedFieldMultiplier,
   stepTitanfallSlide, useModPhysics } from "../src/features/play/modPhysics.ts";
+import { Debris } from "../src/features/play/debris.ts";
+import { materialOf } from "../src/features/play/shred.ts";
 
 const near = (a, b, tol = 1e-8) => assert.ok(Math.abs(a - b) < tol, `${a} expected ${b}`);
 const tick = .05;
@@ -134,6 +136,25 @@ near(shot.speed, 7.5);
 chip.p.x += 1;
 local.onPhysicsFrame(tick);
 near(chip.p.x, .25);
+// Debris writes over its slots: a fresh chip must not be slowed toward where the slot's last chip was.
+const pool = new Debris(1), up = new V(0, 2, 0);
+kit.gun.debris = pool;
+pool.throw(new V(-3, 1, 0), up, materialOf("stone"), 1, 1, undefined, true);
+local.onPhysicsFrame(tick);
+for (const clear of [true, false]) {
+  if (clear) pool.reset();
+  pool.throw(new V(3, 1, 0), up, materialOf("stone"), 1, 1, undefined, true);
+  const fresh = pool.pieces[0], at = fresh.p.clone(), v = fresh.v.clone();
+  local.onPhysicsFrame(tick);
+  assert.deepEqual([fresh.p, fresh.v], [at, v], "a reused slot starts where it was thrown");
+  fresh.p.x += 1;
+  local.onPhysicsFrame(tick);
+  near(fresh.p.x, at.x + .25);
+  fresh.p.set(-3, 1, 0);
+  local.onPhysicsFrame(tick);
+}
+pool.dispose();
+kit.gun.debris = { pieces: [chip] };
 local.superSpeed = false;
 local.body.line = { kind: "held", anchor: [0, 4, -5], length: 9 };
 local.onPhysicsFrame(tick);

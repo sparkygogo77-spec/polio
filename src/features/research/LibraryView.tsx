@@ -234,26 +234,24 @@ export function NextQueue() {
   const move = (i: number, by: number) => { const next = [...list]; [next[i], next[i + by]] = [next[i + by]!, next[i]!]; keep(next); };
   const [sending, setSending] = useState(false);
   const mounted = useRef(true);
-  const active = useRef<AbortController | null>(null);
   useEffect(() => {
     mounted.current = true;
-    return () => { mounted.current = false; active.current?.abort(); };
+    /* A send already out still goes when he changes tab; only the words here stop. */
+    return () => { mounted.current = false; };
   }, []);
   const send = async () => {
     /* 🧺 SWEEPUP (NEONRESEARCH): one send at a time, so the queue never goes twice. */
     if (sending) return;
     const stop = new AbortController();
-    active.current = stop;
     const timer = setTimeout(() => stop.abort(), SEND_MS);
     setSending(true);
     try {
       const r = await fetch(`${HELPER_ORIGIN}/lanes/press`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ kind: "note", target: "research-queue", text: `Next research, in order: ${list.map((q, i) => `${i + 1}. ${q}`).join(" ")}`.slice(0, 2000) }), signal: stop.signal });
       if (mounted.current) setSaid(r.ok ? "Sent. The coordinator reads it on its next turn." : "Not sent: the Helper refused it. The list is still saved here.");
     } catch {
-      if (mounted.current) setSaid(stop.signal.aborted ? "Not sent: the Helper did not answer in 10 seconds. The list is still saved here." : "Not sent: the Helper is off. The list is still saved here.");
+      if (mounted.current) setSaid(stop.signal.aborted ? "No answer from the Helper after 10 seconds, so it may not have arrived. The list is still saved here." : "Not sent: the Helper is off. The list is still saved here.");
     } finally {
       clearTimeout(timer);
-      if (active.current === stop) active.current = null;
       if (mounted.current) setSending(false);
     }
   };

@@ -31,8 +31,8 @@ export interface ApiStatus {
 
 const STATUS_MS = 10_000;
 const SEND_MS = 60_000;
-/** A video is uploaded and processed before the post goes up: wait just past the route's own `maxDuration` of 120 s. */
-const SEND_VIDEO_MS = 135_000;
+/** Media is uploaded, and a video or GIF processed, before the post goes up: wait just past the route's own `maxDuration` of 120 s. */
+const SEND_MEDIA_MS = 135_000;
 
 class TimedOut extends Error {}
 
@@ -125,8 +125,8 @@ async function sendOne(post: Post, extra: Record<string, unknown>, onProgress?: 
   }
   form.append("payload", JSON.stringify({ text: post.text, media, ...extra }));
   onProgress?.(post.media.length ? "Uploading media…" : "Posting…");
-  const hasVideo = post.media.some((m) => m.kind === "video");
-  const ms = hasVideo ? SEND_VIDEO_MS : SEND_MS;
+  const hasMedia = post.media.length > 0;
+  const ms = hasMedia ? SEND_MEDIA_MS : SEND_MS;
   let status = 0;
   let data: { ok: boolean; id?: string; message?: string; retryable?: boolean; reason?: string };
   try {
@@ -136,7 +136,7 @@ async function sendOne(post: Post, extra: Record<string, unknown>, onProgress?: 
     });
   } catch (err) {
     /* The post may be up already, only the answer late: trying again by itself could post it twice. */
-    if (err instanceof TimedOut) return { ok: false, error: `No answer after ${hasVideo ? "over two minutes" : "a minute"}. It may have posted anyway: check X before sending it again.`, retryable: false, reason: "timeout" };
+    if (err instanceof TimedOut) return { ok: false, error: `No answer after ${hasMedia ? "over two minutes" : "a minute"}. It may have posted anyway: check X before sending it again.`, retryable: false, reason: "timeout" };
     if (status) return { ok: false, error: `The server answered ${status} with no detail.`, retryable: status >= 500, reason: "bad-response" };
     return { ok: false, error: err instanceof Error ? err.message : "The request did not get out.", retryable: true, reason: "network" };
   }
