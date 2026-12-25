@@ -162,7 +162,7 @@ function SightWindow({ onClose }: { onClose?: () => void }) {
       </Button>
       {onClose && <Button variant="ghost" size="iconXs" aria-label="Close" onClick={onClose}><X /></Button>}
     </div>
-    <Select aria-label="Gun" className="w-full" options={options} value={gun} onChange={v => setGun(v as Gun)} />
+    <Select aria-label="Gun" className={`w-full ${ONE_LINE}`} options={options} value={gun} onChange={v => setGun(v as Gun)} />
     <SightEditor gun={gun} name={adsPresets[gun].label} />
   </section>;
 }
