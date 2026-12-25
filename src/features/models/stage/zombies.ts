@@ -82,8 +82,12 @@ const crawlSpeed = (walking: number) => cappedCrawlSpeed(walking, getPhysicsSett
 /** A hit from the gun in your hand (`play/gun.ts`): where it went in, its damage at that range, the zone its wound took. */
 export type HandHit = { point: THREE.Vector3; damage: number; zone?: string; burst?: boolean; caliber?: Caliber };
 
+type HandTarget = { id: string; root: THREE.Object3D; name: string; alive: () => boolean; hurt: (dir: [number, number], by?: number, hit?: HandHit) => void };
+
 /** 💥 MOMENTUM: the sim's kick (m/s) is real-sized; this makes it read on screen without changing which way it falls. */
 export const MOMENTUM_ARCADE = 4;
+/** How fast a shoved body drops off a ledge at 1x gravity (blocks a second): the 0.5 a frame it always was at 60 fps. */
+const FALL = 30;
 /** The round a hit stands for when the gun doesn't say: by its damage (one shotgun pellet reads as buckshot). */
 export function caliberOf(dmg: number, hint?: string, burst = false): Caliber {
   if (hint && hint in MOMENTUM_SIM_SPEC.rounds) return hint as Caliber;
@@ -148,6 +152,9 @@ export class ZombieMode {
   private onKey = (e: KeyboardEvent) => { if ((e.key === "r" || e.key === "R") && !e.shiftKey && !(e.target as Element | null)?.closest?.("input, textarea, [contenteditable=true]")) this.reload(); };
 
   private wounds = new Wounds();
+  /** `handTargets()`'s list, kept until a zombie comes up, dies or is cleared away (null: make it again). */
+  private targets: HandTarget[] | null = null;
+  private handWay = new THREE.Vector3();
   constructor(readonly stage: ModelStage, tune: Partial<ZombieTune> = {}) {
     this.tune = { ...TUNE_DEFAULT, ...tune };
     this.group.name = "__zombies";
@@ -225,8 +232,8 @@ export class ZombieMode {
     const live = this.zs.filter((z) => z.alive);
     /* 🎛 the crawl slider moves the ones already crawling too */
     for (const z of live) if (z.upright !== undefined) z.speed = crawlSpeed(z.upright);
-    /* 🎛 GRAVITY: how fast a shoved body drops off a ledge, and how hard the ground grips it as it slides. At 1 it is as
-       it always was; at any other setting a body off a ledge falls all the way before it walks again. */
+    /* 🎛 GRAVITY: how fast a shoved body drops off a ledge, and how hard the ground grips it as it slides. At any
+       setting a body off a ledge falls all the way before it walks again. */
     const g = getPhysicsSettings().gravityScale;
     /* 🌍 SANDWORLD: a hit's shove carries the body back over the ground (never up a wall or into water), dying away */
     for (const z of this.zs) {
@@ -234,9 +241,15 @@ export class ZombieMode {
       if (still && !z.air) continue;
       const nx = z.p.x + z.knock.x * dt, nz = z.p.z + z.knock.z * dt, gy = this.ground(nx, nz);
       if (gy !== null && gy - z.p.y <= 0.6 && !this.wet(nx, nz)) {
-        z.p.set(nx, Math.max(gy, z.p.y - 0.5 * g), nz);
-        z.air = z.p.y > gy && (z.air || g !== 1);
-      } else { z.knock.set(0, 0, 0); if (still) z.air = false; }
+        z.p.set(nx, Math.max(gy, z.p.y - FALL * g * dt), nz);
+        z.air = z.p.y > gy;
+      } else {
+        /* stopped by a wall or water: standing on its own ground it is down, over a drop it goes on falling */
+        const here = this.ground(z.p.x, z.p.z);
+        z.knock.set(0, 0, 0);
+        if (here !== null && z.p.y > here) z.p.y = Math.max(here, z.p.y - FALL * g * dt);
+        z.air = here !== null && z.p.y > here;
+      }
       z.knock.multiplyScalar(Math.exp(-7 * g * dt));
     }
     for (const z of live) {
@@ -260,7 +273,7 @@ export class ZombieMode {
     /* a heavy hit staggers: no step while the jolt is big */
     if (z.stun > 0) { z.stun = Math.max(0, z.stun - dt); return; }
     if (z.jolt > 0.45 || z.air) return;
-    if (z.rise > 0) { z.rise = Math.max(0, z.rise - dt); return; }
+    if (z.rise > 0) { z.rise = Math.max(0, z.rise - dt); if (z.rise <= 0) this.targets = null; return; }
     if (z.swipeT > 0) z.swipeT = Math.max(0, z.swipeT - dt * 2.5);
     const dx = me.x - z.p.x, dz = me.z - z.p.z, gap = Math.hypot(dx, dz);
     const reach = N.zombie.reach;
@@ -342,6 +355,7 @@ export class ZombieMode {
       knock: new THREE.Vector3(), jolt: 0, joltAxis: new THREE.Vector3(1, 0, 0), vel: new THREE.Vector3(), tip: 1 };
     fig.root.userData.zombie = z.id;
     this.zs.push(z);
+    this.targets = null;
     /* 🧭 SANDUI's teleport-in: built from its feet up. */
     z.beamed = beamIn(this.stage as never, fig.root);
   }
@@ -451,6 +465,7 @@ export class ZombieMode {
     if (r.legsLost) this.toCrawl(z);
     if (r.killed) {
       z.alive = false;
+      this.targets = null;
       for (const e of R.zombieDied(this.d, this.N, r.points)) {
         if (e.kind === "drop") this.say(e.what.replace(/_/g, " "), "power-up");
         if (e.kind === "round_end") this.say(`Round ${e.round} over`, `next in ${this.N.rounds.pause_between} s`);
@@ -511,7 +526,7 @@ export class ZombieMode {
   /** Starts again from the tune's round (the HUD's ↺). */
   restart() {
     for (const z of this.zs) removeFigure(z);
-    this.zs = [];
+    this.zs = []; this.targets = null;
     this.d = R.newDirector(this.N, this.tune.players, (Date.now() & 0xffff) || 1, this.tune.startRound).d;
     this.player = R.freshPlayer(this.N);
     this.points = this.N.points.start;
@@ -535,9 +550,10 @@ export class ZombieMode {
   /**
    * 🌍 SANDWORLD (note 63): the zombies as things the gun in your hand hits (`play/gun.ts` casts at their bodies): the
    * zone its wound took picks the part (head, body, a limb by height), its damage at range is the hit's, a burst head kills.
+   * The same list each time while the same zombies are up: a change makes a new one, so a caller part-way through is safe.
    */
-  handTargets(): { id: string; root: THREE.Object3D; name: string; alive: () => boolean; hurt: (dir: [number, number], by?: number, hit?: HandHit) => void }[] {
-    return this.zs.filter((z) => z.alive && z.rise <= 0).map((z) => ({
+  handTargets(): readonly HandTarget[] {
+    return this.targets ??= this.zs.filter((z) => z.alive && z.rise <= 0).map((z) => ({
       id: `zombie_${z.id}`, root: z.fig.root, name: "zombie", alive: () => z.alive,
       hurt: (dir: [number, number], by = 1, hit?: HandHit) => {
         if (!z.alive) return;
@@ -547,7 +563,7 @@ export class ZombieMode {
         /* 🧟 WAVE23 (J: "powerful enough to take legs off zombies … and force them to crawl"): the Ray Gun's splash
            that took its legs (gun.ts sends those as a limb hit) drops it to a crawl; only the kill ends it */
         if (hit?.caliber === "raygun" && hit.zone === "limb" && by < 1e5 && zombieLegLoss("crawling", true) === "crawl") this.toCrawl(z);
-        this.applyHit(z, part, dmg, at, new THREE.Vector3(dir[0], 0, dir[1]), hit?.burst === true, hit?.caliber, undefined,
+        this.applyHit(z, part, dmg, at, this.handWay.set(dir[0], 0, dir[1]), hit?.burst === true, hit?.caliber, undefined,
           { fromHand: true, lethal: by >= 1e5 });
       },
     }));
@@ -590,7 +606,7 @@ export class ZombieMode {
     for (const l of this.labels) { (l.sprite.material as THREE.SpriteMaterial).map?.dispose(); l.sprite.material.dispose(); }
     for (const z of this.zs) removeFigure(z);
     this.group.removeFromParent(); this.wounds.dispose();
-    this.zs = []; this.labels = [];
+    this.zs = []; this.labels = []; this.targets = null;
     this.stage.isDirty = true;
   }
 }

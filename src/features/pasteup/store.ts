@@ -75,10 +75,15 @@ export function boardName(): string {
   return (document.querySelector("[data-site-name]") as HTMLElement | null)?.dataset.siteName ?? "board";
 }
 
+/** Counts the loads that really start, so an older one still reading its pictures knows it was overtaken. */
+let loadSeq = 0;
+
 /** Loads the board's layers and their pictures (after a reload, or when the board changes). */
 export async function loadBoard(board = boardName()): Promise<void> {
   const st = usePasteup.getState();
   if (st.board === board && st.layers.length) return;
+  /* Counted only past the line above: a call with nothing to do must not cancel the load still running. */
+  const mySeq = ++loadSeq;
   for (const u of Object.values(st.urls)) URL.revokeObjectURL(u);
   let layers: Layer[] = [];
   try { layers = JSON.parse(localStorage.getItem(KEY(board)) ?? "[]") as Layer[]; } catch { layers = []; }
@@ -86,8 +91,19 @@ export async function loadBoard(board = boardName()): Promise<void> {
   try { shown = localStorage.getItem(SHOWN) !== "0"; } catch { /* default shown */ }
   usePasteup.setState({ board, layers, urls: {}, shown, selected: null });
   const urls: Record<string, string> = {};
-  for (const l of layers) { const b = await getBlob(l.id); if (b) urls[l.id] = URL.createObjectURL(b); }
-  if (usePasteup.getState().board === board) usePasteup.setState({ urls });
+  /** Overtaken by a newer load or another board: lets go of every picture made here. */
+  const stale = () => {
+    if (mySeq === loadSeq && usePasteup.getState().board === board) return false;
+    for (const u of Object.values(urls)) URL.revokeObjectURL(u);
+    return true;
+  };
+  for (const l of layers) {
+    const b = await getBlob(l.id);
+    if (stale()) return;
+    if (b) urls[l.id] = URL.createObjectURL(b);
+  }
+  if (stale()) return;
+  usePasteup.setState({ urls });
 }
 
 const sizeOf = (blob: Blob): Promise<{ w: number; h: number; url: string }> => new Promise((ok, no) => {

@@ -22,16 +22,26 @@ type Run = { lane: string; what: string; forMin: number };
 type Line = { slots: number; min: number; max: number; running: Run[]; waiting: Run[] };
 const READ_EVERY_MS = 4_000;
 const SAVE_AFTER_MS = 200;
+const GIVE_UP_MS = 10_000;
 
 const runs = (v: unknown): Run[] => (Array.isArray(v) ? v.filter((x): x is Run => !!x && typeof x.lane === "string") : []);
-/** The line, null when the Helper answers without one (an older Helper), undefined when nothing answers. */
+/** The line, null when the Helper answers without one (an older Helper), undefined when nothing answers in time or the caller called it off. */
 async function call(init?: RequestInit): Promise<Line | null | undefined> {
+  const ctl = new AbortController(), outer = init?.signal, stop = () => ctl.abort();
+  if (outer?.aborted) return undefined;
+  outer?.addEventListener("abort", stop, { once: true });
+  const giveUp = setTimeout(stop, GIVE_UP_MS);
   try {
-    const r = await fetch(`${HELPER_ORIGIN}/limits`, { cache: "no-store", ...init });
+    const r = await fetch(`${HELPER_ORIGIN}/limits`, { cache: "no-store", ...init, signal: ctl.signal });
     const b = (await r.json().catch(() => null))?.browser as Partial<Line> | undefined;
+    /* Cut off halfway through its answer: silence, not an older Helper. */
+    if (ctl.signal.aborted) return undefined;
     if (!r.ok || typeof b?.slots !== "number") return null;
     return { slots: b.slots, min: b.min ?? 1, max: b.max ?? 4, running: runs(b.running), waiting: runs(b.waiting) };
-  } catch { return undefined; }
+  } catch { return undefined; } finally {
+    clearTimeout(giveUp);
+    outer?.removeEventListener("abort", stop);
+  }
 }
 
 export function BrowserRoom({ tone = "#35c8ff" }: { tone?: string }) {
@@ -44,28 +54,47 @@ export function BrowserRoom({ tone = "#35c8ff" }: { tone?: string }) {
   /* An answer to a read that left before the newest drag is old: it would throw the knob back (J, 12 Dec: "flickering"). */
   const picks = React.useRef(0);
   const timer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const aliveRef = React.useRef(true);
+  const saveAbortRef = React.useRef<AbortController | null>(null);
 
   const read = React.useCallback(async (signal?: AbortSignal): Promise<boolean> => {
     if (helper === "off" || helper === "checking") return true;
     const mine = picks.current, l = await call(signal ? { signal } : undefined);
-    if (signal?.aborted) return false;
+    if (signal?.aborted || !aliveRef.current) return false;
     if (dragging.current || mine !== picks.current) return true;
     setOld(l === null);
     if (l) setLine(l);
     return l !== undefined;
   }, [helper]);
   React.useEffect(() => pollHelper(read, { every: READ_EVERY_MS }), [read]);
-  React.useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
+  React.useEffect(() => {
+    aliveRef.current = true;
+    return () => {
+      aliveRef.current = false;
+      if (timer.current) clearTimeout(timer.current);
+      saveAbortRef.current?.abort();
+      dragging.current = false;
+    };
+  }, []);
 
   const save = (n: number) => {
     const mine = ++picks.current;
     dragging.current = true; setDrag(n);
     if (timer.current) clearTimeout(timer.current);
+    /* A newer pick replaces a save still on its way. */
+    saveAbortRef.current?.abort();
     timer.current = setTimeout(async () => {
-      const l = await call({ method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ browserSlots: n }) });
-      if (mine !== picks.current) return;
-      dragging.current = false; setDrag(null);
-      if (l) setLine(l); else void read();
+      const ctl = new AbortController();
+      saveAbortRef.current = ctl;
+      const newest = () => mine === picks.current && aliveRef.current;
+      let l: Line | null | undefined;
+      try {
+        l = await call({ method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ browserSlots: n }), signal: ctl.signal });
+      } finally {
+        if (newest()) { dragging.current = false; setDrag(null); }
+      }
+      if (!newest()) return;
+      if (l) setLine(l); else void read(ctl.signal);
     }, SAVE_AFTER_MS);
   };
 

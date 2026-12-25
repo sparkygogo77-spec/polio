@@ -116,6 +116,7 @@ function SentPicture({ src, name, n, inline }: { src: string; name?: string; n?:
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
   }, [kept]);
+  if (!src) return null;
   return (
     <>
       {/* eslint-disable-next-line @next/next/no-img-element */}

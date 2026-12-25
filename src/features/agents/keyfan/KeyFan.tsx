@@ -140,7 +140,7 @@ export function KeyFan({ kind, anchor, onShut, avoid }: { kind: FanKind; anchor:
             aria-checked={leaf ? chosen(id) : undefined} aria-expanded={leaf ? undefined : open} aria-label={words} title={words}
             onPointerDown={(e) => e.preventDefault()} onClick={() => press(id, depth)}
             style={{
-              position: "fixed", left: at.x, top: at.y, width: at.w, height: at.h, zIndex: 2147483000 - depth, boxSizing: "border-box", padding: 0,
+              position: "fixed", left: at.x, top: at.y, width: at.w, height: at.h, zIndex: 210 - depth, boxSizing: "border-box", padding: 0,
               display: "inline-flex", alignItems: "center", justifyContent: "center", borderRadius: 4, cursor: "pointer", lineHeight: 1,
               fontWeight: 900, fontSize: Math.round(at.h * 0.62), fontFamily: "'Inter', 'Segoe UI', system-ui, sans-serif",
               color: c, background: lit ? `linear-gradient(${c}55, ${c}55), #07060f` : "#07060f", border: `1px solid ${c}`, boxShadow: lit ? `0 0 7px ${c}` : "none",

@@ -205,7 +205,7 @@ export function addFloating(list: readonly FloatSource[], at: { x: number; y: nu
     } else if (src.url) {
       sources.set(id, src.url);
       /* 🪟 SANDFACE2 (NEONMODELS): a model taken out while its bytes come in leaves no orphan file behind. */
-      void fetch(src.url).then((r) => r.blob()).then((b) => { bytes = b.size; if (!useFloatModels.getState().models.some((m) => m.id === id)) return; void keep(id, b); useFloatModels.setState((s) => ({ models: s.models.map((m) => (m.id === id ? { ...m, bytes: b.size } : m)) })); save(); }).catch(() => {});
+      void fetch(src.url, { signal: AbortSignal.timeout(30_000) }).then((r) => { if (!r.ok) throw new Error(String(r.status)); return r.blob(); }).then((b) => { bytes = b.size; if (!useFloatModels.getState().models.some((m) => m.id === id)) return; void keep(id, b); useFloatModels.setState((s) => ({ models: s.models.map((m) => (m.id === id ? { ...m, bytes: b.size } : m)) })); save(); }).catch(() => {});
     }
     return { id, name: plainName(src.name).slice(0, 60) || "Model", set, take: i + 1, takes: list.length, ...boxes[i]!, bytes, ...(src.url ? { url: src.url } : {}), ...(src.project ? { project: src.project } : {}), ...(src.ext ? { ext: src.ext } : {}) };
   });

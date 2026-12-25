@@ -18,16 +18,32 @@ import { endGesture, gestureFrame, inGesture } from "./board/store";
 export function Slider({ value, onValueChange, onValueCommit, onPointerDown, ...props }: SliderProps) {
   const [held, setHeld] = React.useState<number[] | null>(null);
   const mine = React.useRef(false);
-  React.useEffect(() => () => { if (mine.current && inGesture()) endGesture(); }, []);
+  const aliveRef = React.useRef(false);
+  const timerRef = React.useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const detachRef = React.useRef<(() => void) | null>(null);
+  /* Taken away mid-drag: nothing may be left listening or waiting, and the gesture must not stay open.
+     Alive is set on mount, not at first render, since StrictMode mounts twice. */
+  React.useEffect(() => {
+    aliveRef.current = true;
+    return () => {
+      aliveRef.current = false;
+      clearTimeout(timerRef.current);
+      detachRef.current?.();
+      if (!mine.current) return;
+      mine.current = false;
+      if (inGesture()) endGesture();
+    };
+  }, []);
   /* The hand comes up anywhere. Radix commits only when the value ended away from where the drag began: a drag let
      go where it began left its gesture open, the side panel standing still, and the Colours preview showing a glow
      the board had lost (J, 2026-10-10). After any commit has run, end what is still open. */
   const release = React.useCallback(() => {
-    setTimeout(() => {
+    clearTimeout(timerRef.current);
+    timerRef.current = setTimeout(() => {
       if (!mine.current) return;
       mine.current = false;
       if (inGesture()) endGesture();
-      setHeld(null);
+      if (aliveRef.current) setHeld(null);
     }, 0);
   }, []);
   return (
@@ -35,7 +51,10 @@ export function Slider({ value, onValueChange, onValueCommit, onPointerDown, ...
       {...props}
       onPointerDown={(e) => {
         onPointerDown?.(e);
-        const up = () => { window.removeEventListener("pointerup", up, true); window.removeEventListener("pointercancel", up, true); release(); };
+        detachRef.current?.();
+        const detach = () => { window.removeEventListener("pointerup", up, true); window.removeEventListener("pointercancel", up, true); detachRef.current = null; };
+        const up = () => { detach(); release(); };
+        detachRef.current = detach;
         window.addEventListener("pointerup", up, true);
         window.addEventListener("pointercancel", up, true);
       }}
@@ -51,7 +70,7 @@ export function Slider({ value, onValueChange, onValueCommit, onPointerDown, ...
         queueMicrotask(() => {
           if (mine.current) endGesture();
           mine.current = false;
-          setHeld(null);
+          if (aliveRef.current) setHeld(null);
         });
         onValueCommit?.(v);
       }}
@@ -126,8 +145,24 @@ export function HandRange({ value, onChange, onPointerDown, onBlur, ...props }: 
     if (!mine.current) return;
     mine.current = false;
     if (inGesture()) endGesture();
-    setHeld(null);
+    if (aliveRef.current) setHeld(null);
   };
+  const aliveRef = React.useRef(false);
+  const timerRef = React.useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const detachRef = React.useRef<(() => void) | null>(null);
+  /* Taken away mid-drag: nothing may be left listening or waiting, and the gesture must not stay open.
+     Alive is set on mount, not at first render, since StrictMode mounts twice. */
+  React.useEffect(() => {
+    aliveRef.current = true;
+    return () => {
+      aliveRef.current = false;
+      clearTimeout(timerRef.current);
+      detachRef.current?.();
+      if (!mine.current) return;
+      mine.current = false;
+      if (inGesture()) endGesture();
+    };
+  }, []);
   const ref = React.useRef<HTMLInputElement>(null);
   /* The input's own `change` is the release (the browser sends it when the hand comes up, and a test's fill sends it at once); React folds it into onChange, so it is heard here. */
   React.useEffect(() => {
@@ -146,7 +181,10 @@ export function HandRange({ value, onChange, onPointerDown, onBlur, ...props }: 
       onPointerDown={(e) => {
         onPointerDown?.(e);
         /* The hand comes up anywhere, on the thumb or far off it. */
-        const up = () => { window.removeEventListener("pointerup", up, true); window.removeEventListener("pointercancel", up, true); setTimeout(() => settle.current(), 0); };
+        detachRef.current?.();
+        const detach = () => { window.removeEventListener("pointerup", up, true); window.removeEventListener("pointercancel", up, true); detachRef.current = null; };
+        const up = () => { detach(); clearTimeout(timerRef.current); timerRef.current = setTimeout(() => settle.current(), 0); };
+        detachRef.current = detach;
         window.addEventListener("pointerup", up, true);
         window.addEventListener("pointercancel", up, true);
       }}

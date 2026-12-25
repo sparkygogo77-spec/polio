@@ -89,6 +89,26 @@ async function once(model: string, input: Record<string, unknown>, id: string): 
   }
 }
 
+/** A made file's bytes; throws on an error page, or once `quietMs` pass with nothing arriving. A slow file that keeps coming is never cut off: it is already paid for. */
+export async function fetchBlob(url: string, quietMs = 30_000): Promise<Blob> {
+  const stop = new AbortController();
+  let quiet = setTimeout(() => stop.abort(), quietMs);
+  try {
+    const r = await fetch(url, { signal: stop.signal });
+    if (!r.ok) throw new Error(String(r.status));
+    if (!r.body) return await r.blob();
+    const parts: Uint8Array<ArrayBuffer>[] = [];
+    for (const reader = r.body.getReader(); ;) {
+      clearTimeout(quiet);
+      quiet = setTimeout(() => stop.abort(), quietMs);
+      const { done, value } = await reader.read();
+      if (done) break;
+      parts.push(value);
+    }
+    return new Blob(parts, { type: r.headers.get("content-type") ?? "" });
+  } finally { clearTimeout(quiet); }
+}
+
 async function runOne(x: Sample) {
   patch(x.id, { state: "running", error: undefined });
   const m = modelOf(x.model);
@@ -107,7 +127,7 @@ async function runOne(x: Sample) {
     const maps = MAPS.filter((k) => got.maps?.[k]);
     if (!maps.includes("basecolor")) return patch(x.id, { state: "failed", error: "No base colour came back." });
     try {
-      for (const k of maps) await blobs.put(`${x.id}.${k}`, await (await fetch(got.maps![k]!)).blob());
+      for (const k of maps) await blobs.put(`${x.id}.${k}`, await fetchBlob(got.maps![k]!));
       return patch(x.id, { state: "done", file: "image", maps, seconds: got.seconds, pred: undefined });
     } catch {
       return patch(x.id, { state: "failed", error: "The maps were made but could not be collected." });
@@ -116,9 +136,9 @@ async function runOne(x: Sample) {
   const url = got.outputs.find((u) => (x.kind === "model" ? fileKind(u) === "glb" : !!fileKind(u))) ?? got.outputs[0];
   if (!url) return patch(x.id, { state: "failed", error: "Nothing came back." });
   try {
-    const blob = await (await fetch(url)).blob();
+    const blob = await fetchBlob(url);
     await blobs.put(x.id, blob);
-    if (image) { try { await blobs.put(`${x.id}.pic`, await (await fetch(image)).blob()); } catch { /* the mesh is what matters */ } }
+    if (image) { try { await blobs.put(`${x.id}.pic`, await fetchBlob(image)); } catch { /* the mesh is what matters */ } }
     patch(x.id, { state: "done", file: x.kind === "model" ? "glb" : (fileKind(url) ?? (blob.type.startsWith("video") ? "video" : "image")), seconds: got.seconds, pred: undefined });
   } catch {
     patch(x.id, { state: "failed", error: "It was made but could not be collected." });

@@ -23,16 +23,29 @@ export const usePicks = create<{ picks: Pick[]; gone: string[] }>()(() => ({ pic
 
 /* No Helper, or one without the door: ask again only every minute, so a closed Helper is not knocked on every 4 s. */
 let quietUntil = 0;
+/** How long one read of the picks may take. */
+const READ_MS = 5000;
+/* The read under way: only one at a time, and an answer to any other read is dropped. */
+let reading: AbortController | null = null;
+const stopReading = () => { const was = reading; reading = null; was?.abort(); };
 async function readPicks(force = false) {
   if (typeof document !== "undefined" && document.hidden) return;
-  if (!force && Date.now() < quietUntil) return;
+  if (reading || (!force && Date.now() < quietUntil)) return;
+  const stop = new AbortController();
+  reading = stop;
+  const timer = setTimeout(() => stop.abort(), READ_MS);
   try {
-    const r = await fetch(`${HELPER_ORIGIN}/mobmaker/picks`, { cache: "no-store" });
+    const r = await fetch(`${HELPER_ORIGIN}/mobmaker/picks`, { cache: "no-store", signal: stop.signal });
     const j = (await r.json().catch(() => null)) as { ok?: boolean; picks?: Pick[] } | null;
+    if (reading !== stop || stop.signal.aborted) return;
     const ok = r.ok && j?.ok && Array.isArray(j.picks);
     if (!ok) quietUntil = Date.now() + 60_000;
     usePicks.setState({ picks: ok ? j!.picks! : [] });
-  } catch { quietUntil = Date.now() + 60_000; usePicks.setState({ picks: [] }); }
+  } catch {
+    /* Timed out or left: the cards on screen stay (he may be typing in one) and the next beat asks again. */
+    if (reading !== stop || stop.signal.aborted) return;
+    quietUntil = Date.now() + 60_000; usePicks.setState({ picks: [] });
+  } finally { clearTimeout(timer); if (reading === stop) reading = null; }
 }
 
 const left = (until: string) => Math.max(0, Math.round((Date.parse(until) - Date.now()) / 60000));
@@ -40,12 +53,25 @@ const left = (until: string) => Math.max(0, Math.round((Date.parse(until) - Date
 function PickCard({ p }: { p: Pick }) {
   const [text, setText] = React.useState("");
   const [says, setSays] = React.useState("");
+  const [sending, setSending] = React.useState(false);
+  const busy = React.useRef(false); // set at once, so a second press before the redraw is caught too
+  const mounted = React.useRef(true);
+  React.useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const send = async (option: string | null) => {
-    const s = await answerPick(p.lane, p.id, option, text);
-    if (s) return setSays(s);
-    usePicks.setState((st) => ({ gone: [...st.gone, p.id] }));
-    void readPicks();
+    if (sending || busy.current) return;
+    busy.current = true;
+    setSending(true); setSays("");
+    try {
+      const s = await answerPick(p.lane, p.id, option, text);
+      if (s) { if (mounted.current) setSays(s); return; }
+      if (mounted.current) void readPicks();
+      usePicks.setState((st) => ({ gone: [...st.gone, p.id] }));
+    } finally {
+      busy.current = false;
+      if (mounted.current) setSending(false);
+    }
   };
+  const canSend = !!text.trim() && !sending;
   return (
     <div data-mob-pick={p.id} style={{ display: "flex", flexDirection: "column", gap: 8, padding: 12, borderRadius: 14, border: `1px solid ${EDGE}`, background: "rgba(12,9,28,0.97)", boxShadow: "0 12px 32px rgba(0,0,0,.5)" }}>
       <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
@@ -55,8 +81,8 @@ function PickCard({ p }: { p: Pick }) {
       <span style={{ color: INK, font: `700 13.5px/1.35 ${SANS}` }}>{p.q}</span>
       <div style={{ display: "grid", gridTemplateColumns: `repeat(${Math.min(p.options.length, 3)}, 1fr)`, gap: 6 }}>
         {p.options.map((o) => (
-          <button key={o.key} type="button" data-mob-pick-option={o.key} onClick={() => void send(o.key)} title={o.text || o.pic || o.key}
-            style={{ cursor: "pointer", display: "flex", flexDirection: "column", gap: 4, padding: 6, borderRadius: 10, border: `1px solid ${o.key === p.mine ? "rgba(125,255,138,0.45)" : EDGE}`, background: "rgba(8,6,20,0.6)", color: INK, textAlign: "left", minHeight: 64 }}>
+          <button key={o.key} type="button" data-mob-pick-option={o.key} disabled={sending} onClick={() => void send(o.key)} title={o.text || o.pic || o.key}
+            style={{ cursor: sending ? "default" : "pointer", opacity: sending ? 0.55 : 1, display: "flex", flexDirection: "column", gap: 4, padding: 6, borderRadius: 10, border: `1px solid ${o.key === p.mine ? "rgba(125,255,138,0.45)" : EDGE}`, background: "rgba(8,6,20,0.6)", color: INK, textAlign: "left", minHeight: 64 }}>
             <span style={{ color: ACCENT, font: `800 11px ${SANS}` }}>{o.key}</span>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             {o.pic ? <img src={pictureUrl(`${HELPER_ORIGIN}/lanes/file`, o.pic)} alt={o.key} style={{ width: "100%", aspectRatio: "1", objectFit: "cover", borderRadius: 7 }} /> : null}
@@ -65,10 +91,10 @@ function PickCard({ p }: { p: Pick }) {
         ))}
       </div>
       <div style={{ display: "flex", gap: 6 }}>
-        <input data-mob-pick-line="" value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && text.trim()) void send(null); }} placeholder="Or say it in your words"
+        <input data-mob-pick-line="" value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && canSend) void send(null); }} placeholder="Or say it in your words"
           style={{ flex: 1, padding: "6px 8px", borderRadius: 7, border: `1px solid ${EDGE}`, background: "rgba(0,0,0,.35)", color: INK, font: `500 12px ${SANS}` }} />
-        <button type="button" data-mob-pick-send="" disabled={!text.trim()} onClick={() => void send(null)}
-          style={{ cursor: text.trim() ? "pointer" : "default", padding: "6px 10px", borderRadius: 7, border: `1px solid ${text.trim() ? ACCENT : EDGE}`, background: "transparent", color: text.trim() ? ACCENT : DIM, font: `700 12px ${SANS}` }}>Send</button>
+        <button type="button" data-mob-pick-send="" disabled={!canSend} onClick={() => void send(null)}
+          style={{ cursor: canSend ? "pointer" : "default", padding: "6px 10px", borderRadius: 7, border: `1px solid ${canSend ? ACCENT : EDGE}`, background: "transparent", color: canSend ? ACCENT : DIM, font: `700 12px ${SANS}` }}>Send</button>
       </div>
       {says ? <span style={{ color: "#ff8a8a", font: `600 11.5px ${SANS}` }}>{says}</span> : null}
     </div>
@@ -82,7 +108,7 @@ export function MobPicks() {
   React.useEffect(() => {
     void readPicks();
     const t = shownInterval(() => void readPicks(), 4000);
-    return () => window.clearInterval(t);
+    return () => { window.clearInterval(t); stopReading(); };
   }, []);
   const shown = picks.filter((p) => !gone.includes(p.id)).slice(0, 3);
   if (!shown.length) return null;

@@ -44,7 +44,7 @@ import {
   idleToStop, freeRamPicks, freeRamWords, RAM_WHY, keptWhy, keptWords, memNow, orderChats, rankOf, staleWords, stateNow, stopAllWords, BACKGROUND_TIP, isWorkingChat, onItsOwnWork,
 } from "./running";
 
-const READ_EVERY_MS = 15_000, READ_OPEN_MS = 4_000;
+const READ_EVERY_MS = 15_000, READ_OPEN_MS = 4_000, STOP_WAIT_MS = 10_000;
 const LIST_W = 440, EDGE_GAP = 8;
 type Place = { top: number; left: number; width: number; maxHeight: number; font: string };
 const AMBER = "#ffc46b", SOFT = "rgba(255,255,255,.72)", INK = "#f4f1fa";
@@ -63,20 +63,28 @@ async function read(signal: AbortSignal = AbortSignal.timeout(READ_WAIT_MS)): Pr
     return r.ok ? readRunning(await r.json().catch(() => null)) : null;
   } catch { return null; }
 }
+/** One stop ask, answer and all inside `STOP_WAIT_MS`: a Helper that hangs, or stalls partway through its answer, throws. */
+async function askStop<T>(body: { pid: number } | { pids: number[] }): Promise<{ ok: boolean; b: T | null }> {
+  const cut = new AbortController();
+  const timer = setTimeout(() => cut.abort(), STOP_WAIT_MS);
+  try {
+    const r = await fetch(`${HELPER_ORIGIN}/lanes/chats/stop`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: cut.signal });
+    const b = (await r.json().catch((e: unknown) => { if (cut.signal.aborted) throw e; return null; })) as T | null;
+    return { ok: r.ok, b };
+  } finally { clearTimeout(timer); }
+}
 async function stop(pid: number): Promise<Said> {
   try {
-    const r = await fetch(`${HELPER_ORIGIN}/lanes/chats/stop`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ pid }) });
-    const b = (await r.json().catch(() => null)) as { ok?: boolean; gone?: boolean; error?: string } | null;
-    if (r.ok && b?.ok) return { words: b.gone ? GONE_WORDS : STOPPED_WORDS, bad: false };
+    const { ok, b } = await askStop<{ ok?: boolean; gone?: boolean; error?: string }>({ pid });
+    if (ok && b?.ok) return { words: b.gone ? GONE_WORDS : STOPPED_WORDS, bad: false };
     return { words: b?.error || "the Helper did not stop it", bad: true };
   } catch { return { words: "the Helper did not answer", bad: true }; }
 }
 /** 🛑 RUNSTOP: every pid in one ask ({pids}); a Helper from before RUNSTOP refuses that, so then one ask each, together. */
 async function stopMany(pids: number[]): Promise<Record<number, Said>> {
   try {
-    const r = await fetch(`${HELPER_ORIGIN}/lanes/chats/stop`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ pids }) });
-    const b = (await r.json().catch(() => null)) as { ok?: boolean; results?: { pid: number | null; ok: boolean; gone?: boolean; error?: string }[] } | null;
-    if (r.ok && b?.ok && Array.isArray(b.results)) {
+    const { ok, b } = await askStop<{ ok?: boolean; results?: { pid: number | null; ok: boolean; gone?: boolean; error?: string }[] }>({ pids });
+    if (ok && b?.ok && Array.isArray(b.results)) {
       const out: Record<number, Said> = {};
       for (const x of b.results) if (x.pid) out[x.pid] = x.ok ? { words: x.gone ? GONE_WORDS : STOPPED_WORDS, bad: false } : { words: x.error || "the Helper did not stop it", bad: true };
       return out;
@@ -141,14 +149,23 @@ export function RunningOnPc({ who, priv = false, look = "icon", side = "left", k
 
   React.useEffect(() => pollHelper(readNow, { every: open ? READ_OPEN_MS : READ_EVERY_MS }), [readNow, open]);
 
-  const press = async (pids: number[]) => {
+  const aliveRef = React.useRef(true);
+  React.useEffect(() => { aliveRef.current = true; return () => { aliveRef.current = false; }; }, []);
+  /** The programs being stopped right now: a second press on one of them asks nothing. */
+  const stoppingRef = React.useRef<Set<number>>(new Set());
+  const press = async (want: number[]) => {
+    const stopping = stoppingRef.current, pids = want.filter((p) => !stopping.has(p));
     if (!pids.length) return;
-    setGone((g) => new Set([...g, ...pids]));
-    const s = await stopMany(pids);
-    const back = pids.filter((p) => s[p]?.bad);
-    if (back.length) setGone((g) => new Set([...g].filter((p) => !back.includes(p))));
-    setSaid((m) => ({ ...m, ...s }));
-    void readNow();
+    for (const p of pids) stopping.add(p);
+    try {
+      setGone((g) => new Set([...g, ...pids]));
+      const s = await stopMany(pids);
+      if (!aliveRef.current) return;
+      const back = pids.filter((p) => s[p]?.bad);
+      if (back.length) setGone((g) => new Set([...g].filter((p) => !back.includes(p))));
+      setSaid((m) => ({ ...m, ...s }));
+      void readNow();
+    } finally { for (const p of pids) stopping.delete(p); }
   };
 
   const known = can === "yes" && now ? now : null;

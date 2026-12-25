@@ -38,14 +38,19 @@ export class HeldPlay {
   uses = 0;
   shown = false;
   onChange: (() => void) | null = null;
+  /** Goes up with each file asked for: one that began under an older number came too late, also when it is the same file. */
+  private loadSeq = 0;
+  private disposed = false;
   constructor() { this.pass.scene.add(this.hands.group); }
   get kind(): HeldKind | null { return this.hands.item?.kind ?? null; }
   take(url: string, name: string) {
+    if (this.disposed) return;
     this.up = false; this.box = null;
     if (url === this.url && this.hands.item) return;
     this.url = url; this.name = name; this.hands.hold(null); this.moves = []; this.now = null;
+    const seq = ++this.loadSeq;
     void loadHeld(url, name).then((m) => {
-      if (this.url !== url) return;
+      if (this.disposed || seq !== this.loadSeq || this.url !== url) return;
       this.hands.hold(new HeldCopy(m)); this.moves = movesOf(m.kind, m.clips.map((c) => c.name)); this.begin(this.moves[0] ?? null); this.onChange?.();
     }).catch(() => { /* the file is missing: your hand shows alone */ });
   }
@@ -68,21 +73,24 @@ export class HeldPlay {
   }
   /** One drawn frame. True while something moves. */
   frame(c: HeldCtx): boolean {
+    if (this.disposed) return false;
+    /* a frame time that is no number or runs backwards moves nothing; a long stall counts as a tenth of a second */
+    const dt = Number.isFinite(c.dt) ? Math.max(0, Math.min(0.1, c.dt)) : 0;
     const s = this.hands.item?.shot, n = this.now, ends = n && !["idle", "aim"].includes(n.id);
-    this.t += c.dt; s?.step(c.dt);
+    this.t += dt; s?.step(dt);
     /* a move that goes round (a beam, a fist held) runs two times, then it rests */
     if (ends && this.t > ((s?.clips.find((x) => x.name === n.clip)?.duration ?? n.for ?? 0.5) * (n.loop ? 2 : 1))) { const fist = n.id === "use" && this.up && this.moves.find((x) => /fist_hold$/i.test(x.clip ?? "")); this.begin(fist || (this.moves.find((x) => x.id === (this.up ? "aim" : "idle")) ?? null)); }
-    if (this.swing >= 0) { this.swing += c.dt / 0.4; if (this.swing >= 1) this.swing = -1; }
-    const to = this.up || (ends && n.aim) ? 1 : 0; this.aim += (to - this.aim) * (1 - Math.exp(-c.dt * 10));
-    const kick = this.recoil.step(c.dt);
-    this.hands.pose({ dt: c.dt, aim: this.aim, swing: Math.max(0, this.swing), sway: c.sway, bob: c.bob, kick: this.recoil });
+    if (this.swing >= 0) { this.swing += dt / 0.4; if (this.swing >= 1) this.swing = -1; }
+    const to = this.up || (ends && n.aim) ? 1 : 0; this.aim += (to - this.aim) * (1 - Math.exp(-dt * 10));
+    const kick = this.recoil.step(dt);
+    this.hands.pose({ dt, aim: this.aim, swing: Math.max(0, this.swing), sway: c.sway, bob: c.bob, kick: this.recoil });
     const h = this.hands, it = h.item; let turning = false;
     if (it) {
       /* what is worn rides on an arm, so the whole pair turns round it; what is held turns by itself */
       const worn = it.kind === "glove" || it.kind === "ring", thing = worn ? h.group : h.holder;
       if (this.over && !this.box) { thing.updateMatrixWorld(true); const b = new THREE.Box3().setFromObject(it.root), inv = thing.matrixWorld.clone().invert(); this.box = { mid: b.getCenter(new THREE.Vector3()).applyMatrix4(inv), size: Math.max(...b.getSize(new THREE.Vector3()).toArray()) / Math.max(1e-6, thing.getWorldScale(new THREE.Vector3()).x) }; }
       if (!worn) thing.updateMatrix();
-      if (this.box) { if (worn) thing.scale.setScalar(1); turning = this.looked.place(thing, this.box.mid, this.box.size, this.over, c.dt, [h.right, h.left]); if (!this.over && this.looked.k <= 0) { this.box = null; thing.scale.setScalar(1); } }
+      if (this.box) { if (worn) thing.scale.setScalar(1); turning = this.looked.place(thing, this.box.mid, this.box.size, this.over, dt, [h.right, h.left]); if (!this.over && this.looked.k <= 0) { this.box = null; thing.scale.setScalar(1); } }
     }
     return turning || !!s || kick || Math.abs(this.aim - to) > 1e-3;
   }
@@ -91,5 +99,11 @@ export class HeldPlay {
   passNow(): HandPassNow { const h = this.hands, worn = h.item && h.item.kind !== "gun" ? [{ root: h.item.root, name: h.item.kind === "thing" ? this.name.replace(/[_-]+/g, " ") : h.item.kind, kind: "item" as const }] : []; return { scene: this.pass.scene, cam: this.pass.cam, roots: [...worn, { root: h.right.group, name: "right arm", kind: "arm" as const }, { root: h.left.group, name: "left arm", kind: "arm" as const }] }; }
   mirror(): Mirror { return { url: this.url, name: this.name, clip: this.now?.clip ?? "", loop: !!this.now?.loop, starts: this.starts, aim: this.aim, swing: Math.max(0, this.swing) }; }
   info() { return { url: this.url, kind: this.kind, move: this.now?.id ?? null, clip: this.hands.item?.shot.now ?? "", moves: this.moves.map((m) => m.id), aim: Math.round(this.aim * 1000) / 1000, uses: this.uses, shown: this.shown }; }
-  dispose() { this.hands.dispose(); }
+  /** Closed for good: what is still loading is not taken in hand any more. */
+  dispose() {
+    if (this.disposed) return;
+    this.disposed = true; this.loadSeq++;
+    this.url = ""; this.moves = []; this.now = null; this.box = null; this.onChange = null;
+    this.hands.hold(null); this.pass.scene.remove(this.hands.group); this.hands.dispose();
+  }
 }

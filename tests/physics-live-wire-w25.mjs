@@ -76,7 +76,8 @@ const scenes = {
   crawl: () => { const { mode, zb } = mob(8, 2); const cut = mode.severLegsNth(0); play(mode, 1); return [cut, zb.p.x, mode.crawlNow(zb.id)]; },
 };
 // C124 W3: sever reflects bullet threshold 4.0*need (no 1-shot AK sever); crawl/ledge/shoved reflect deterministic per-ID gait/flank/slot.
-const GOLDEN = { "splash": "99a05325d351", "blast": "d78dfb4d1d5f", "bolt": "933884897729", "sever": "e53fdde60636", "shake": "31d6232b61f8", "momentum": "aa16a4269f78", "ledge": "a6f38574ee3d", "shoved": "c653233d649b", "death": "8a47a30f39b3", "crawl": "52ee07bb3264" };
+// C161: ledge again: the fall itself is the old 0.5 a frame at 60 fps, but its legs no longer walk while it is in the air (up to 2 cm further out).
+const GOLDEN = { "splash": "99a05325d351", "blast": "d78dfb4d1d5f", "bolt": "933884897729", "sever": "e53fdde60636", "shake": "31d6232b61f8", "momentum": "aa16a4269f78", "ledge": "23b6b70e4fb8", "shoved": "c653233d649b", "death": "8a47a30f39b3", "crawl": "52ee07bb3264" };
 const got = Object.fromEntries(Object.entries(scenes).map(([k, f]) => [k, digest(f())]));
 if (process.argv.includes("--golden")) { console.log(JSON.stringify(got)); process.exit(0); }
 
@@ -160,6 +161,7 @@ test("Gravity: how fast a shoved zombie drops off a ledge, how far it slides, ho
   const landed = (g) => having({ gravityScale: g }, () => { const i = ledge(undefined, 3).findIndex(([, y]) => y === 0); assert.ok(i >= 0, `lands at ${g}x`); return i; });
   assert.ok(landed(0.1) > landed(0.5) && landed(0.5) > landed(1) && landed(1) >= landed(2.5), [0.1, 0.5, 1, 2.5].map(landed).join(" "));
   having({ gravityScale: 0.1 }, () => { const ys = ledge(undefined, 3).map((p) => p[1]); assert.ok(ys.every((y, i) => !i || y <= ys[i - 1]) && ys.at(-1) === 0, "falls steadily, never hangs or snaps down"); assert.ok(ys.every((y, i) => !i || ys[i - 1] - y <= 0.05 + 1e-9)); });
+  const ys = ledge().map((p) => p[1]), off = ys.findIndex((y) => y < 4); ys.slice(off, off + 8).forEach((y, i) => near(y, 3.5 - 0.5 * i, "1x at 60 fps: 0.5 a frame, as before the sliders"));
   const slid = (g) => having({ gravityScale: g }, () => { const { mode, zb } = mob(5, 0); zb.body.hp = 1; shoot(mode, zb, { zone: "head" }); play(mode, 0.4); return zb.p.x; });
   assert.ok(slid(0.1) > slid(1) && slid(1) > slid(2.5));
   const down = (g) => having({ gravityScale: g }, () => { const { mode, zb } = mob(5, 0); zb.body.hp = 1; shoot(mode, zb, { zone: "head" }); play(mode, 0.3); return zb.dieT; });

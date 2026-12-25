@@ -420,9 +420,9 @@ function ModelsHere({ stage, focus, onAll }: { stage: () => ModelStage | null; f
   return (
     <section data-one-panel-models={focus.members.length} aria-label="Models here" className="flex flex-col gap-1 rounded-xl p-2" style={{ background: GLASS, color: INK, border: `1px solid ${EDGE}` }}>
       <div className="flex items-center gap-1.5">
-        <b className="text-[11px] uppercase tracking-wide" style={{ color: DIM }}>Models here ({focus.members.length})</b>
+        <b className="min-w-0 truncate text-[11px] uppercase tracking-wide" title={`Models here (${focus.members.length})`} style={{ color: DIM }}>Models here ({focus.members.length})</b>
         <button type="button" data-one-panel-all="" onClick={onAll} title="Every model with its pictures, clone and settings (opens the full picker)"
-          className="tactile ml-auto inline-flex items-center gap-1 rounded-md px-1.5 text-[10.5px]" style={{ height: 22, color: INK, background: "rgba(255,255,255,.06)", border: `1px solid ${EDGE}` }}><LayoutGrid className="size-3" />All / add</button>
+          className="tactile ml-auto inline-flex shrink-0 items-center whitespace-nowrap gap-1 rounded-md px-1.5 text-[10.5px]" style={{ height: 22, color: INK, background: "rgba(255,255,255,.06)", border: `1px solid ${EDGE}` }}><LayoutGrid className="size-3" />All / add</button>
       </div>
       <div role="radiogroup" aria-label="Which model this panel rates" className="flex flex-wrap gap-1"
         onKeyDown={(e) => { if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return; e.preventDefault(); const i = focus.members.findIndex((m) => m.id === focus.id), n = focus.members[(i + (e.key === "ArrowRight" ? 1 : focus.members.length - 1)) % focus.members.length]!; select(n.id); }}>

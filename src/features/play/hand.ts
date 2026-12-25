@@ -32,6 +32,10 @@ export const FLY_FOV = 1.1;
 
 const D = Math.PI / 180;
 const ease = (from: number, to: number, perTick: number, dt: number) => to + (from - to) * Math.pow(1 - perTick, dt / TICK);
+/** `v`, or `other` when it is no sane number: NaN, endless, or so big that sums on it would be. */
+const sane = (v: number, other: number) => (Math.abs(v) < 1e9 ? v : other);
+/** `d` per second over `dt` > 0, capped so a vanishingly short frame never makes it endless. */
+const rate = (d: number, dt: number) => Math.max(-1e9, Math.min(1e9, d / dt));
 
 /** Double-tap forward: sprint on the ground, fly fast in the air. */
 export class Moves {
@@ -50,8 +54,12 @@ export class Moves {
 export function fovFor(base: number, s: { sprinting: boolean; flying: boolean; moving: boolean }): number {
   return base * (s.flying ? (s.sprinting && s.moving ? SPRINT_FOV * FLY_FOV : FLY_FOV) : s.sprinting && s.moving ? SPRINT_FOV : 1);
 }
-/** Eases the view toward `want` the game's way (half the gap a tick). */
-export function easeFov(now: number, want: number, dt: number) { return Math.abs(now - want) < 0.01 ? want : ease(now, want, 0.5, dt); }
+/** Eases the view toward `want` the game's way (half the gap a tick). A bad frame time or `want` leaves it where it is. */
+export function easeFov(now: number, want: number, dt: number) {
+  if (!Number.isFinite(now)) return want;
+  if (!Number.isFinite(dt) || dt <= 0 || !Number.isFinite(want)) return now;
+  return Math.abs(now - want) < 0.01 ? want : ease(now, want, 0.5, dt);
+}
 
 export type HandPose = {
   /** Sway turn (radians) about x and y. */
@@ -105,23 +113,30 @@ export class HandMotion {
   /** One frame: the look (radians), the step taken (blocks, horizontal), on the ground, and dt (s). */
   step(dt: number, look: { yaw: number; pitch: number }, moved: { dx: number; dz: number }, onGround: boolean,
     slide?: { active: boolean; blend: number; cfg: { swayDamping: number } }): HandPose {
-    dt = Math.max(0, Math.min(0.1, dt));
-    if (!this.seen) { this.yawBob = this.lastYaw = look.yaw; this.pitchBob = this.lastPitch = look.pitch; this.seen = true; }
+    /* Bad numbers never get into the kept state: no time passes, the look holds, the step is none. */
+    dt = Number.isFinite(dt) ? Math.max(0, Math.min(0.1, dt)) : 0;
+    const yaw = sane(look.yaw, this.lastYaw), pitch = sane(look.pitch, this.lastPitch);
+    const dx = sane(moved.dx, 0), dz = sane(moved.dz, 0), blend = sane(slide?.blend ?? 0, 0);
+    if (!this.seen) {
+      this.yawBob = this.lastYaw = yaw; this.pitchBob = this.lastPitch = pitch;
+      this.seen = yaw === look.yaw && pitch === look.pitch; // start from the first real look
+    }
     /* Look speed (rad/s) for the swing's aim. */
     if (dt > 0) {
-      const vy = (look.yaw - this.lastYaw) / dt, vp = (look.pitch - this.lastPitch) / dt;
-      this.lookV = [this.lookV[0] + (vy - this.lookV[0]) * Math.min(1, dt * 12), this.lookV[1] + (vp - this.lookV[1]) * Math.min(1, dt * 12)];
+      const vy = rate(yaw - this.lastYaw, dt), vp = rate(pitch - this.lastPitch, dt), k = Math.min(1, dt * 12);
+      this.lookV[0] += (vy - this.lookV[0]) * k;
+      this.lookV[1] += (vp - this.lookV[1]) * k;
     }
-    this.lastYaw = look.yaw; this.lastPitch = look.pitch;
-    this.yawBob = ease(this.yawBob, look.yaw, 0.5, dt);
-    this.pitchBob = ease(this.pitchBob, look.pitch, 0.5, dt);
+    this.lastYaw = yaw; this.lastPitch = pitch;
+    this.yawBob = ease(this.yawBob, yaw, 0.5, dt);
+    this.pitchBob = ease(this.pitchBob, pitch, 0.5, dt);
     /* Bob: horizontal blocks per tick, at most 0.1, eased 0.4 a tick; only on the ground. */
-    const dist = Math.hypot(moved.dx, moved.dz);
+    const dist = Math.hypot(dx, dz);
     const perTick = dt > 0 ? Math.min(0.1, (dist / dt) * TICK) : 0;
     // Freeze the stride on entry. Glide distance must never advance the footstep oscillator.
     const stepping = onGround && !slide?.active;
     this.strideBob = ease(this.strideBob, stepping ? perTick : 0, 0.4, dt);
-    this.bob = this.strideBob * (1 - (slide?.blend ?? 0));
+    this.bob = this.strideBob * (1 - blend);
     if (stepping) this.walk += dist * 0.6;
     /* Swing. */
     if (this.swingT >= 0) { this.swingT += dt / TICK; if (this.swingT >= SWING_TICKS) this.swingT = -1; }
@@ -131,11 +146,11 @@ export class HandMotion {
     const out = !this.fists ? 0 : p < 0.34 ? Math.sin((p / 0.34) * Math.PI / 2) : Math.pow(1 - (p - 0.34) / 0.66, 1.6);
     /* Pendulum: pushed by the look's turning and the walk's speed change, pulled back by gravity, damped. */
     if (dt > 0) {
-      const vx = moved.dx / dt, vz = moved.dz / dt;
-      const sy = Math.sin(look.yaw), cy = Math.cos(look.yaw);
+      const vx = rate(dx, dt), vz = rate(dz, dt);
+      const sy = Math.sin(yaw), cy = Math.cos(yaw);
       /* Acceleration in the view's frame: forward (−z) and right (x). */
-      const ax = (vx - this.lastV[0]) / dt, az = (vz - this.lastV[1]) / dt;
-      this.lastV = [vx, vz];
+      const ax = rate(vx - this.lastV[0], dt), az = rate(vz - this.lastV[1], dt);
+      this.lastV[0] = vx; this.lastV[1] = vz;
       const fwd = -sy * ax - cy * az, right = cy * ax - sy * az;
       const P = this.pend, g = 9.8 / 0.22;
       const kick = (v: number) => Math.max(-40, Math.min(40, v));
@@ -147,9 +162,9 @@ export class HandMotion {
       P.az = Math.max(-0.9, Math.min(0.9, P.az + P.vz * dt));
     }
     const dw = this.walk * Math.PI, b = this.bob;
-    const sway = .1 * (slide ? 1 - slide.blend * slide.cfg.swayDamping : 1);
+    const sway = .1 * (slide ? 1 - blend * sane(slide.cfg.swayDamping, 1) : 1);
     return {
-      sway: [(look.pitch - this.pitchBob) * sway, (look.yaw - this.yawBob) * sway],
+      sway: [(pitch - this.pitchBob) * sway, (yaw - this.yawBob) * sway],
       bob: { x: Math.sin(dw) * b * 0.5, y: -Math.abs(Math.cos(dw) * b), rz: Math.sin(dw) * b * 3 * D, rx: Math.abs(Math.cos(dw - 0.2) * b) * 5 * D },
       swing: p,
       punch: { out: p > 0 ? out : 0, left: this.left },
@@ -182,11 +197,15 @@ export function breakSeconds(kind: string): number {
   return 0.9;
 }
 /** The crack stage (0..9) after `t` seconds on a block that takes `total`. */
-export function crackStage(t: number, total: number): number { return Math.max(0, Math.min(9, Math.floor((t / total) * 10))); }
+export function crackStage(t: number, total: number): number {
+  if (!Number.isFinite(t) || !Number.isFinite(total) || total <= 0) return 0;
+  return Math.max(0, Math.min(9, Math.floor((t / total) * 10)));
+}
 
 /** Walks the blocks a ray crosses (Amanatides–Woo), up to `reach`; returns the first solid one and the face it entered. */
 export function rayBlocks(o: [number, number, number], d: [number, number, number], reach: number, solid: (x: number, y: number, z: number) => boolean):
   { at: [number, number, number]; face: [number, number, number]; dist: number } | null {
+  if (!Number.isFinite(reach) || reach <= 0) return null;
   let x = Math.floor(o[0]), y = Math.floor(o[1]), z = Math.floor(o[2]);
   const st = d.map((v) => (v > 0 ? 1 : v < 0 ? -1 : 0)) as [number, number, number];
   const tD = d.map((v) => (v !== 0 ? Math.abs(1 / v) : Infinity)) as [number, number, number];

@@ -73,20 +73,21 @@ export function times(take: Take, s: ChargeSettings): { charge: number; hold: nu
   return { charge, hold, release, total: charge + hold + release };
 }
 
-/** The take's own clock for a moment `at` seconds into charge → hold → release. */
+/** The take's own clock for a moment `at` seconds into charge → hold → release. A part that takes no time is skipped. */
 export function clipTime(take: Take, s: ChargeSettings, at: number): number {
   const c = cuts(take), t = times(take, s);
-  const x = Math.min(t.total, Math.max(0, at));
-  if (x < t.charge) return (x / t.charge) * c.full;
+  const x = Math.max(0, Math.min(t.total, at > 0 ? at : 0));
+  if (t.charge > 0 && x < t.charge) return (x / t.charge) * c.full;
   if (x < t.charge + t.hold) return c.full + (t.hold ? (x - t.charge) / t.hold : 1) * (c.letGo - c.full);
-  return c.letGo + ((x - t.charge - t.hold) / t.release) * (take.duration - c.letGo);
+  return c.letGo + (t.release > 0 ? (x - t.charge - t.hold) / t.release : 0) * (take.duration - c.letGo);
 }
 
 export type ChargePose = ReturnType<typeof sampleTake>;
 
 /** The arms, glow and shake at take time `t`, with the sliders applied. `wall` seconds drive the shake's jitter. */
 export function poseAt(take: Take, s: ChargeSettings, t: number): ChargePose {
-  const shaken = take.shake ? { ...take, shake: take.shake.map((k) => ({ t: k.t, v: k.v * s.shake })) } : take;
+  // The shake also jitters the arms inside sampleTake, so the track is scaled, not the result. At ×1 there is nothing to copy.
+  const shaken = take.shake && s.shake !== 1 ? { ...take, shake: take.shake.map((k) => ({ t: k.t, v: k.v * s.shake })) } : take;
   const p = sampleTake(shaken, t);
   const up = (v: V3): V3 => [v[0], v[1] + s.raise, v[2]];
   return {
@@ -120,23 +121,25 @@ export class Charger {
   pause() { if (this.mode === "play") this.mode = "paused"; }
   stop() { this.mode = "idle"; this.at = 0; }
   /** `k` 0..1 over the whole charge. */
-  scrub(take: Take, s: ChargeSettings, k: number) { this.mode = "paused"; this.at = Math.min(1, Math.max(0, k)) * times(take, s).total; }
+  scrub(take: Take, s: ChargeSettings, k: number) { this.mode = "paused"; this.at = (k > 0 ? Math.min(1, k) : 0) * times(take, s).total; }
   get active() { return this.mode !== "idle"; }
 
   step(dt: number, take: Take, s: ChargeSettings) {
     if (this.mode === "idle" || this.mode === "paused") return;
+    const gone = dt * s.speed;
+    if (!(dt > 0 && s.speed > 0 && Number.isFinite(gone))) return;
     const t = times(take, s);
-    this.at += dt * s.speed;
-    if (this.mode === "press") this.at = Math.min(this.at, t.charge);
-    else if (this.mode === "release") { if (this.at >= t.release) this.stop(); }
-    else if (this.at >= t.total) { if (s.loop) this.at %= t.total; else this.stop(); }
+    this.at += gone;
+    if (this.mode === "press") this.at = Math.min(this.at, t.charge > 0 ? t.charge : 0);
+    else if (this.mode === "release") { if (!(this.at < t.release)) this.stop(); }
+    else if (!(this.at < t.total)) { if (s.loop && t.total > 0) this.at %= t.total; else this.stop(); }
   }
 
   /** 0..1 over charge → hold → release (the scrub bar). */
   progress(take: Take, s: ChargeSettings): number {
     const t = times(take, s);
     const x = this.mode === "release" ? t.charge + t.hold + this.at : this.at;
-    return this.mode === "idle" ? 0 : Math.min(1, x / t.total);
+    return this.mode === "idle" || !(t.total > 0) ? 0 : Math.min(1, x / t.total);
   }
 
   pose(take: Take, s: ChargeSettings): ChargePose {
@@ -147,7 +150,7 @@ export class Charger {
     /* Full: the take's own let-go (the ring jumps off, the arms settle). Early: ease back from where it got to. */
     if (this.from >= t.charge - 1e-6) return poseAt(take, s, clipTime(take, s, t.charge + t.hold + this.at));
     const a = poseAt(take, s, clipTime(take, s, this.from)), b = poseAt(take, s, 0);
-    const k0 = Math.min(1, this.at / t.release), k = k0 * k0 * (3 - 2 * k0);
+    const k0 = t.release > 0 ? Math.min(1, this.at / t.release) : 1, k = k0 * k0 * (3 - 2 * k0);
     return {
       ...a,
       fp: mixPose(a.fp, b.fp, k), fpL: a.fpL && b.fpL ? mixPose(a.fpL, b.fpL, k) : a.fpL,

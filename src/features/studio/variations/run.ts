@@ -223,8 +223,8 @@ async function askClaude(o: MakeOptions, p: Prepared): Promise<{ ok: true; varia
   if (o.reference) shots.push({ data: o.reference.shot, label: "A picture of the REFERENCE, for its layout only:", media: "image/jpeg" });
   try {
     const res = await fetch("/api/studio/better", { method: "POST", headers: { "content-type": "application/json", ...keyHeader() }, body: JSON.stringify({ ask, pictures: shots, shape: p.shape }) });
-    const data = (await res.json()) as { ok: boolean; variants?: BetterVariant[]; message?: string };
-    if (!data.ok || !data.variants?.length) return { ok: false, says: data.message ?? "Claude gave no variations." };
+    const data = (await res.json().catch(() => null)) as { ok?: boolean; variants?: BetterVariant[]; message?: string } | null;
+    if (!res.ok || !data?.ok || !data.variants?.length) return { ok: false, says: data?.message ?? (res.ok ? "Claude gave no variations." : `The server answered ${res.status}.`) };
     /* Read again here: the route reads them strictly, and so does this side. */
     return { ok: true, variants: data.variants.map((x) => ({ name: String(x.name ?? ""), note: String(x.note ?? ""), spec: { ...emptySpec(), ...x.spec }, words: Array.isArray(x.words) ? x.words : [] })) };
   } catch (e) {

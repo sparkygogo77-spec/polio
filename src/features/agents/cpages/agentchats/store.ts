@@ -19,12 +19,12 @@ export async function ask(url: string, stop: AbortSignal): Promise<{ status: num
   const late = AbortSignal.timeout(READ_WAIT_MS - 3_000), door = () => { const d = useHelperWatch.getState().doors; return d && d.includes("lanes/agent-chats"); };
   try {
     const r = await fetch(url, { cache: "no-store", signal: AbortSignal.any([stop, late]) });
-    const body: unknown = await r.json();
     /* Refused: does this Helper have the door at all? Asked anew, so an update just made counts at once. */
     if (r.status === 403) await lookAtHelper();
+    /* An answer that is not JSON keeps its real status; one that was cut off or ran out of time still goes to the catch below. */
+    const body: unknown = await r.json().catch((e: unknown) => { if (e instanceof SyntaxError) return null; throw e; });
     return { status: r.status, body, up: true, door: door() };
   } catch (e) {
-    if (e instanceof SyntaxError) return { status: 404, body: null, up: true, door: door() };
     if (stop.aborted || late.aborted) return { status: -1, body: null, up: true, door: door() };
     const answered = await lookAtHelper(), s = useHelperWatch.getState().s;
     return { status: 0, body: null, up: answered && !!s && s.k !== "none" && s.k !== "updating", door: door() };

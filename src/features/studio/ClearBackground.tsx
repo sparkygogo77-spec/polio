@@ -65,7 +65,11 @@ export function ClearBackgroundCard() {
   const canvas = React.useRef<HTMLCanvasElement>(null);
   const result = React.useRef<Uint8ClampedArray<ArrayBuffer> | null>(null);
 
-  /* The picture's own pixels, read once per opening. */
+  /* Whether the card is still on the page when a save finishes. */
+  const liveRef = React.useRef(true);
+  React.useLayoutEffect(() => { liveRef.current = true; return () => { liveRef.current = false; }; }, []);
+
+  /* The picture's own pixels, read once per opening (two parts can hold the same picture). */
   React.useEffect(() => {
     setLoaded(null); setBusy(false);
     if (!pic) return;
@@ -75,21 +79,23 @@ export function ClearBackgroundCard() {
       if (!blob) { if (live) setLoaded({ error: "This picture is not in this browser any more. Choose it again first." }); return; }
       try {
         const bmp = await createImageBitmap(blob);
-        const c = document.createElement("canvas");
-        c.width = bmp.width; c.height = bmp.height;
-        const x = c.getContext("2d", { willReadFrequently: true })!;
-        x.drawImage(bmp, 0, 0);
-        bmp.close();
-        const data = x.getImageData(0, 0, c.width, c.height).data;
-        if (!live) return;
-        setLoaded({ w: c.width, h: c.height, data });
-        setSeeds(cornerSeeds(c.width, c.height));
+        try {
+          const c = document.createElement("canvas");
+          c.width = bmp.width; c.height = bmp.height;
+          const x = c.getContext("2d", { willReadFrequently: true });
+          if (!x) throw new Error("no canvas");
+          x.drawImage(bmp, 0, 0);
+          const data = x.getImageData(0, 0, c.width, c.height).data;
+          if (!live) return;
+          setLoaded({ w: c.width, h: c.height, data });
+          setSeeds(cornerSeeds(c.width, c.height));
+        } finally { bmp.close(); }
       } catch {
         if (live) setLoaded({ error: "This browser could not read the picture." });
       }
     })();
     return () => { live = false; };
-  }, [pic?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [nodeId, pic?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* The cut, redrawn whenever what is picked or how close changes. */
   React.useEffect(() => {
@@ -130,6 +136,8 @@ export function ClearBackgroundCard() {
 
   const apply = async () => {
     if (!ready || !result.current || busy) return;
+    /* The card can be closed, or opened on another part, while this one saves: only its own card is touched after. */
+    const targetId = node.id;
     setBusy(true);
     try {
       const c = document.createElement("canvas");
@@ -139,19 +147,18 @@ export function ClearBackgroundCard() {
       const blob = await new Promise<Blob | null>((ok) => c.toBlob(ok, "image/png"));
       if (!blob) throw new Error("no file");
       const made = { ...(await putPicture(blob, { alt: pic.alt, from: pic.from })), seeThrough: true };
-      const now = useStudio.getState().nodes.find((n) => n.id === node.id);
+      const now = useStudio.getState().nodes.find((n) => n.id === targetId);
       if (!now) return;
       /* The old one kept in the part's versions, the original first, as Remake keeps them. */
       const before = now.pictureVersions?.length ? now.pictureVersions : [now.picture ?? pic];
       const versions = [...before.filter((v) => v.id !== made.id), made];
       const kept = versions.length > KEEP_VERSIONS ? [versions[0]!, ...versions.slice(-(KEEP_VERSIONS - 1))] : versions;
-      useStudio.getState().updateNode(node.id, { picture: made, pictureVersions: kept });
+      useStudio.getState().updateNode(targetId, { picture: made, pictureVersions: kept });
       play("confirm");
-      asking = null;
-      changed();
+      if (asking === targetId) { asking = null; changed(); }
     } catch {
       play("deny");
-      setBusy(false);
+      if (liveRef.current && asking === targetId) setBusy(false);
     }
   };
 

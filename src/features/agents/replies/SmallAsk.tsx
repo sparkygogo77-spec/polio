@@ -51,6 +51,17 @@ export function SmallAsk({ id, chat, who, tone, link, title, more, at, options, 
   const [own, setOwn] = useDraft(`chatq:${id}`);
   const pp = usePromptPictures(own, setOwn, `chatq:${id}`);
   const field = React.useRef<HTMLInputElement>(null), box = React.useRef<HTMLDivElement>(null);
+  /* One focus timer for ✎ and answer…: a new press replaces the last, and unmounting cancels it. */
+  const focusTimer = React.useRef<number | null>(null);
+  const clearFocusTimer = () => {
+    if (focusTimer.current !== null) window.clearTimeout(focusTimer.current);
+    focusTimer.current = null;
+  };
+  const focusSoon = (focus: () => void) => {
+    clearFocusTimer();
+    focusTimer.current = window.setTimeout(focus, 40);
+  };
+  React.useEffect(() => clearFocusTimer, []);
   const want = useAskWanted((s) => (s.id === id ? s.n : 0));
   React.useEffect(() => { if (!want) return; setOpen(true); const t = setTimeout(() => box.current?.scrollIntoView({ block: "center", behavior: "smooth" }), 250); return () => clearTimeout(t); }, [want]);
   const off = busy || disabled;
@@ -68,7 +79,7 @@ export function SmallAsk({ id, chat, who, tone, link, title, more, at, options, 
     onSee?.(o.key);
     setPicks((p) => (p.includes(o.key) ? p.filter((k) => k !== o.key) : multi ? [...p, o.key] : [o.key]));
   };
-  const edit = (o: AskChoice) => { setOpen(true); setOwn(editWords(o)); setTimeout(() => { const f = field.current; f?.focus(); f?.setSelectionRange(f.value.length, f.value.length); }, 40); };
+  const edit = (o: AskChoice) => { setOpen(true); setOwn(editWords(o)); focusSoon(() => { const f = field.current; f?.focus(); f?.setSelectionRange(f.value.length, f.value.length); }); };
   const chosen = options.map((o) => o.key).filter((k) => picks.includes(k)).join(", ");
   return (
     <div ref={box} {...attrs} data-small-ask={id} data-small-ask-chat={chat} data-open={open ? "1" : "0"} role="group" aria-label={`${who} asks`}
@@ -95,7 +106,7 @@ export function SmallAsk({ id, chat, who, tone, link, title, more, at, options, 
           );
         })}
         {chosen ? <button type="button" data-small-ask-send={chosen} disabled={off} onClick={() => void answer(chosen, false)} style={{ ...key(true, GO), flex: "none" }}>Send {chosen.toUpperCase()}</button> : null}
-        {!open ? <button type="button" data-small-ask-own-open="" title="Answer in your own words" onClick={() => { setOpen(true); setTimeout(() => field.current?.focus(), 40); }} style={{ ...quiet, flex: "none", marginLeft: "auto" }}>answer…</button> : null}
+        {!open ? <button type="button" data-small-ask-own-open="" title="Answer in your own words" onClick={() => { setOpen(true); focusSoon(() => field.current?.focus()); }} style={{ ...quiet, flex: "none", marginLeft: "auto" }}>answer…</button> : null}
       </div>
       {open ? (
         <form style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }} onSubmit={(e) => { e.preventDefault(); void answer(own.trim(), true); }}>

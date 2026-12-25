@@ -31,6 +31,8 @@ export class Voxels {
   private ids = new Map<string, number>();
   private job: { x0: number; y0: number; z0: number; row: number; world: World } | null = null;
   private world: World | null = null;
+  /** blocks of the same world were set or taken away since the last copy was started */
+  private dirty = false;
   built = 0;
   /** blocks laid over the world: "x,y,z" → their stuff's number (0: a hole) */
   private extra = new Map<string, number>();
@@ -65,13 +67,17 @@ export class Voxels {
   private worldId(x: number, y: number, z: number): number { const w = this.world; return w && w.solid(x + 0.5, y + 0.5, z + 0.5) ? this.named(w.blockAt(x + 0.5, y + 0.5, z + 0.5)) : 0; }
   private set(x: number, y: number, z: number, id: number) { const i = x - this.min.x, j = y - this.min.y, k = z - this.min.z; if (i >= 0 && j >= 0 && k >= 0 && i < VW && j < VH && k < VD) this.now[this.at(i, j, k)] = id; }
 
-  /** Each frame: the box follows what is looked at (a jump of 24 blocks or a new world starts a new copy). True: it changed. */
+  /** The world's own blocks changed while the World object stayed the same (a house wall set or razed): copy it anew. */
+  invalidate() { this.dirty = true; }
+
+  /** Each frame: the box follows what is looked at (a jump of 24 blocks, a new world or changed blocks start a new copy). True: it changed. */
   follow(world: World | null, p: THREE.Vector3): boolean {
     if (!world || !Number.isFinite(p.x + p.y + p.z)) return false;
     const x0 = Math.round((p.x - VW / 2) / 8) * 8, y0 = Math.round((p.y - VH * 0.42) / 8) * 8, z0 = Math.round((p.z - VD / 2) / 8) * 8;
     const from = this.job ? this.job : { x0: this.min.x, y0: this.min.y, z0: this.min.z };
     const far = Math.abs(x0 - from.x0) >= 24 || Math.abs(z0 - from.z0) >= 24 || Math.abs(y0 - from.y0) >= 16;
-    if (world !== (this.job?.world ?? this.world) || far) { this.job = { x0, y0, z0, row: 0, world }; this.next.fill(0); }
+    /* a change during a copy waits for that copy to end, so blocks set one after another never keep it from ending */
+    if (world !== (this.job?.world ?? this.world) || far || (this.dirty && !this.job)) { this.dirty = false; this.job = { x0, y0, z0, row: 0, world }; this.next.fill(0); }
     const j = this.job; if (!j) return false;
     /* the first one at once (there is nothing to show till then), later ones 3 ms a frame */
     const until = performance.now() + (this.built ? 3 : 250);

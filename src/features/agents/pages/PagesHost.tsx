@@ -119,11 +119,13 @@ export function PagesHost() {
             <div key={t.path} data-workspace-tab={t.path} data-on={on ? "" : undefined}
               style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 2, flex: "none", borderRadius: 8, padding: "8px 0 2px", background: on ? "var(--accent-soft, rgba(124,92,255,0.18))" : "transparent", border: "1px solid var(--border, rgba(255,255,255,0.12))" }}>
               <button type="button" role="tab" aria-selected={on} onClick={() => pickPage(t.path)} title={name}
-                style={{ all: "unset", cursor: "pointer", fontSize: 12.5, writingMode: "vertical-rl", transform: "rotate(180deg)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxHeight: 150 }}>
+                className="appearance-none border-0 bg-transparent p-0 text-left [text-shadow:inherit] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
+                style={{ cursor: "pointer", fontSize: 12.5, writingMode: "vertical-rl", transform: "rotate(180deg)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxHeight: 150 }}>
                 {t.title}
               </button>
               <button type="button" data-workspace-close={t.path} aria-label={`Close ${t.title}`} title="Close this page" onClick={() => closePage(t.path)}
-                style={{ all: "unset", cursor: "pointer", display: "grid", placeItems: "center", width: 22, height: 22, borderRadius: 6, color: "var(--fg-muted)" }}>
+                className="appearance-none border-0 bg-transparent p-0 text-left [text-shadow:inherit] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
+                style={{ cursor: "pointer", display: "grid", placeItems: "center", width: 22, height: 22, borderRadius: 6, color: "var(--fg-muted)" }}>
                 <X style={{ width: 13, height: 13 }} />
               </button>
             </div>

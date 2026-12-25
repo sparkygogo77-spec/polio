@@ -65,7 +65,8 @@ export function RoundFiles({ onSaid }: { onSaid: (s: string) => void }) {
                 style={{ opacity: isOpen || isHere ? 1 : 0.6, borderRadius: 7, padding: "3px 6px", background: isHere ? `${g.tone}22` : "transparent", border: `1px solid ${isHere ? g.tone : "rgba(255,255,255,.1)"}` }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                 <button type="button" data-cpanel-round-fold={r.id} aria-expanded={shown} title={r.title} onClick={() => setOpen((o) => ({ ...o, [r.id]: !shown }))}
-                  style={{ all: "unset", cursor: "pointer", display: "flex", gap: 6, alignItems: "baseline", flex: 1, minWidth: 0, fontSize: 11.5, color: "#fff" }}>
+                  className="appearance-none border-0 bg-transparent p-0 text-left [text-shadow:inherit] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
+                  style={{ cursor: "pointer", display: "flex", gap: 6, alignItems: "baseline", flex: 1, minWidth: 0, fontSize: 11.5, color: "#fff" }}>
                   <span aria-hidden style={{ color: "#a9b6c8" }}>{shown ? "▾" : "▸"}</span>
                   <b style={{ whiteSpace: "nowrap" }}>Round {r.n}</b>
                   <span data-cpanel-round-kind={scene ? "scene" : "models"} title={scene ? "A simulation: models placed in a world, doing things" : "Different models to pick from"} style={{ fontSize: 10, fontWeight: 800, padding: "0 6px", borderRadius: 999, color: scene ? "#04121c" : "#fff", background: scene ? "#ffd166" : "rgba(255,255,255,.14)" }}>{scene ? "Scene" : "Models"}</span>

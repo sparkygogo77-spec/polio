@@ -124,6 +124,9 @@ void main() {
 const mat = (fragmentShader: string, uniforms: Record<string, THREE.IUniform>) =>
   new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader, uniforms, depthTest: false, depthWrite: false, blending: THREE.NoBlending });
 
+/** A side of the picture in whole pixels, at least 1; a broken number keeps the side it had. */
+const side = (v: number, had: number) => (Number.isFinite(v) ? Math.max(1, Math.round(v)) : had);
+
 export class TrueLight {
   readonly bloom: Bloom;
   private renderer: THREE.WebGLRenderer;
@@ -159,11 +162,12 @@ export class TrueLight {
   }
 
   setSize(w: number, h: number) {
-    this.w = Math.max(1, Math.round(w));
-    this.h = Math.max(1, Math.round(h));
+    this.w = side(w, this.w);
+    this.h = side(h, this.h);
     this.scene.setSize(this.w, this.h);
     /* Blender 5's Size is a share of the picture: 1 spreads the glow over the whole of it, 0.5 over about half. */
-    const n = Math.max(1, Math.min(9, Math.round(this.bloom.size * Math.log2(Math.max(2, Math.min(this.w, this.h))))));
+    const bloomSize = Number.isFinite(this.bloom.size) ? Math.max(0, this.bloom.size) : REVIEW_BLOOM.size;
+    const n = Math.max(1, Math.min(9, Math.round(bloomSize * Math.log2(Math.max(2, Math.min(this.w, this.h))))));
     while (this.down.length < n) { this.down.push(this.target()); this.up.push(this.target()); }
     while (this.down.length > n) { this.down.pop()!.dispose(); this.up.pop()!.dispose(); }
     let cw = this.w, ch = this.h;
@@ -184,7 +188,9 @@ export class TrueLight {
   render(scene: THREE.Scene, camera: THREE.Camera) {
     const r = this.renderer;
     const size = r.getDrawingBufferSize(this.sizeNow); /* 🪟 SANDFACE2 (NEONMODELS): kept, not made each frame */
-    if (size.x !== this.w || size.y !== this.h || !this.levels) this.setSize(size.x, size.y);
+    /* Compared as setSize keeps them, so a hidden (0) or broken size does not set the size again every frame. */
+    const w = side(size.x, this.w), h = side(size.y, this.h);
+    if (w !== this.w || h !== this.h || !this.levels) this.setSize(w, h);
     const clear = r.getClearAlpha(), col = r.getClearColor(this.clearNow);
     this.lab?.before(this.w, this.h);
     r.setClearColor(0x000000, 0);
@@ -195,8 +201,10 @@ export class TrueLight {
     this.lab?.after(this.scene);
     if (this.hand) { r.setRenderTarget(this.scene); this.hand(); }
     const b = this.bloom, n = this.down.length;
-    this.compose.uniforms.on!.value = b.strength > 0 ? 1 : 0;
-    if (b.strength > 0) {
+    const glow = Number.isFinite(b.strength) && b.strength > 0 && this.up.length > 0 && n > 0;
+    this.compose.uniforms.on!.value = glow ? 1 : 0;
+    if (!glow) this.compose.uniforms.strength!.value = 0;
+    else {
       /* Highlights at full size into the first halving's input: extract straight into level 0's "up" as scratch. */
       this.extract.uniforms.src!.value = this.scene.texture;
       this.extract.uniforms.threshold!.value = b.threshold;

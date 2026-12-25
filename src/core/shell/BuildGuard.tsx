@@ -19,6 +19,7 @@
  */
 import * as React from "react";
 import { createPortal } from "react-dom";
+import { LAYERS } from "@/core/layers";
 import { shownInterval } from "@/core/lib/atRest";
 import { ageOf } from "@/features/builds/BuildMark";
 
@@ -59,7 +60,7 @@ const CHUNK = /ChunkLoadError|Loading chunk|Failed to load chunk|Failed to fetch
 async function askServer(): Promise<void> {
   if (!MINE) return;
   try {
-    const res = await fetch("/api/version", { cache: "no-store" });
+    const res = await fetch("/api/version", { cache: "no-store", signal: AbortSignal.timeout(10_000) });
     if (!res.ok) return;
     const v = (await res.json()) as { builtAt?: string | null };
     const server = typeof v.builtAt === "string" ? v.builtAt : null;
@@ -96,7 +97,7 @@ export function BuildGuard() {
       /* 🧊 FLOAT (J, 27 Nov 2026: "the reload bar messed up my view by causing the refit"): it floats over the top,
          below the bar's own buttons, and never takes a row: nothing under it moves and the board is not refitted. */
       className="fixed left-1/2 flex max-w-[calc(100vw-24px)] -translate-x-1/2 items-center gap-2 rounded-md px-3 py-1 text-small shadow-lg"
-      style={{ top: "calc(var(--topbar-h, 48px) + 4px)", zIndex: 2147483647, background: "oklch(0.72 0.17 18)", color: "oklch(0.98 0.01 18)", border: "1px solid oklch(0.98 0.01 18 / 0.5)" }}
+      style={{ top: "calc(var(--topbar-h, 48px) + 4px)", zIndex: LAYERS.fullscreen, background: "oklch(0.72 0.17 18)", color: "oklch(0.98 0.01 18)", border: "1px solid oklch(0.98 0.01 18 / 0.5)" }}
     >
       <span className="min-w-0">{staleSays(s)}</span>
       <button

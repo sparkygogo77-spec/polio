@@ -217,7 +217,7 @@ export function PicturePeek({ peek }: { peek: PeekPictures | null }) {
       <div className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(${across}, minmax(0, 1fr))` }}>
         {peek.pictures.map((p) => (
           <figure key={p.key} data-manager-peek-picture={p.key} className="m-0 flex flex-col gap-0.5">
-            <SafePicture src={p.src} alt={p.label} style={{ display: "block", width: "100%", aspectRatio: "3 / 2", objectFit: "contain", borderRadius: 4, background: "#000" }} />
+            {p.src ? <SafePicture src={p.src} alt={p.label} style={{ display: "block", width: "100%", aspectRatio: "3 / 2", objectFit: "contain", borderRadius: 4, background: "#000" }} /> : null}
             <figcaption className="truncate" style={{ fontSize: 10, color: "#d9d0ee" }}>{p.key.toUpperCase()} · {bareLabel(p)}</figcaption>
           </figure>
         ))}

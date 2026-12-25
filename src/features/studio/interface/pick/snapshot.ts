@@ -97,7 +97,9 @@ function asData(el: Element): string | null {
       const c = document.createElement("canvas");
       c.width = el.naturalWidth;
       c.height = el.naturalHeight;
-      c.getContext("2d")!.drawImage(el, 0, 0);
+      const ctx = c.getContext("2d");
+      if (!ctx) return null;
+      ctx.drawImage(el, 0, 0);
       return c.toDataURL();
     }
   } catch { /* another site's picture: left as its address */ }
@@ -326,7 +328,9 @@ export async function snapshot(el: Element, { ground = true, scale: want, crop }
       const c = document.createElement("canvas");
       c.width = Math.round(w * scale);
       c.height = Math.round(h * scale);
-      const ctx = c.getContext("2d")!;
+      const ctx = c.getContext("2d");
+      /* No canvas to be had: the SVG is the picture. */
+      if (!ctx) return { blob: svgBlob, w, h };
       ctx.scale(scale, scale);
       ctx.drawImage(img, 0, 0, w, h);
       const png = await new Promise<Blob | null>((done) => c.toBlob(done, "image/png"));

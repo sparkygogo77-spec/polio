@@ -70,6 +70,7 @@ function step() {
     if (flying !== mine) return;
     flying = null;
     misses = ok ? 0 : misses + 1;
+    if (!users || timer) return; /* a `readSoon` already waiting keeps its place */
     timer = setTimeout(step, backoffMs(nextWait(useExt.getState().agents, visible) ?? 4_000, misses));
   });
 }
@@ -84,7 +85,7 @@ export function useExtPoll() {
   }, []);
 }
 /** Read again now (after J's press), so the panel answers at once. */
-export const readSoon = () => { if (timer) clearTimeout(timer); timer = null; setTimeout(step, 250); };
+export const readSoon = () => { if (timer) clearTimeout(timer); timer = users > 0 ? setTimeout(step, 250) : null; };
 
 export type Said = { ok: true; j: Record<string, unknown> } | { ok: false; says: string };
 export async function postExt(path: string, body: Record<string, unknown>, origin = HELPER_ORIGIN): Promise<Said> {

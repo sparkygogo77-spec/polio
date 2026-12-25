@@ -97,13 +97,17 @@ async function cut(paths: readonly string[]): Promise<string[]> {
     if (!r || !r.ok) continue;
     const bmp = await createImageBitmap(await r.blob()).catch(() => null);
     if (!bmp) continue;
-    const scale = Math.min(1, 1024 / Math.max(bmp.width, bmp.height));
-    const W = Math.max(1, Math.round(bmp.width * scale)), H = Math.max(1, Math.round(bmp.height * scale));
-    const big = document.createElement("canvas"); big.width = W; big.height = H;
-    const bg2 = big.getContext("2d", { willReadFrequently: true });
-    if (!bg2) continue;
-    bg2.drawImage(bmp, 0, 0, W, H);
-    const px = bg2.getImageData(0, 0, W, H);
+    const big = document.createElement("canvas");
+    let px: ImageData;
+    try {
+      const scale = Math.min(1, 1024 / Math.max(bmp.width, bmp.height));
+      const W = Math.max(1, Math.round(bmp.width * scale)), H = Math.max(1, Math.round(bmp.height * scale));
+      big.width = W; big.height = H;
+      const bg2 = big.getContext("2d", { willReadFrequently: true });
+      if (!bg2) continue;
+      bg2.drawImage(bmp, 0, 0, W, H);
+      px = bg2.getImageData(0, 0, W, H);
+    } finally { bmp.close(); }
     const bg = backgroundOf(px);
     for (const b of cutSheet(px).boxes) {
       const c = document.createElement("canvas"); c.width = c.height = ICON_PX;
@@ -120,7 +124,14 @@ async function cut(paths: readonly string[]): Promise<string[]> {
   return out;
 }
 
+/** One look at a time: a slow Helper is not asked again until it has answered (or run out its wait). */
+let ticking = false;
 async function tick() {
+  if (ticking) return;
+  ticking = true;
+  try { await look(); } finally { ticking = false; }
+}
+async function look() {
   if (!hooks) return;
   const asks = hooks.get().asks.filter((a) => a.state !== "failed");
   if (!asks.length) { if (timer) clearInterval(timer); timer = null; return; }

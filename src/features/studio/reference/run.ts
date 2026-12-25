@@ -40,8 +40,9 @@ export function referenceFor(project: string | null, text: string): Promise<Refe
     if (kept && Date.now() - kept.at < FRESH_MS) return { ok: true, record: kept };
     try {
       const res = await fetch("/api/studio/element", { method: "POST", signal: AbortSignal.timeout(WAIT_MS), headers: { "content-type": "application/json" }, body: JSON.stringify({ reference: true, url: text.trim() }) });
-      const data = (await res.json()) as { ok?: boolean; record?: ReferenceRecord; message?: string };
-      if (!data.ok || !data.record) return { ok: false, message: data.message ?? "the server gave no reason." };
+      const data = (await res.json().catch(() => null)) as { ok?: boolean; record?: ReferenceRecord; message?: string } | null;
+      if (!res.ok) return { ok: false, message: data?.message ?? `the server answered ${res.status}.` };
+      if (!data?.ok || !data.record) return { ok: false, message: data?.message ?? "the server gave no reason." };
       if (project) await keepRecord(project, data.record);
       return { ok: true, record: data.record };
     } catch (e) {

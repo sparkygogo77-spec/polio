@@ -20,13 +20,23 @@ let trouble = "";
 const fns = new Set<() => void>();
 const tell = () => fns.forEach((f) => f());
 
+/** Counts the asks, so a slow older answer never writes over a newer one. */
+let talkSeq = 0;
+
 async function talk(body?: { lead: Lead }) {
+  const mySeq = ++talkSeq;
   try {
     const r = await fetch(`${HELPER_ORIGIN}/ext/nano/lead`, body ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), cache: "no-store" } : { cache: "no-store" });
-    const j = (await r.json()) as { ok?: boolean; lead?: unknown; fromEnv?: unknown; error?: unknown };
-    if (j.ok && LEADS.includes(j.lead as Lead)) { lead = j.lead as Lead; fromEnv = j.fromEnv === true; trouble = body && body.lead !== lead ? "the Helper kept its own setting" : ""; }
+    if (mySeq !== talkSeq) return;
+    const j = (await r.json().catch(() => null)) as { ok?: boolean; lead?: unknown; fromEnv?: unknown; error?: unknown } | null;
+    if (mySeq !== talkSeq) return;
+    if (!r.ok || !j) trouble = typeof j?.error === "string" ? j.error : `the Helper answered ${r.status}`;
+    else if (j.ok && LEADS.includes(j.lead as Lead)) { lead = j.lead as Lead; fromEnv = j.fromEnv === true; trouble = body && body.lead !== lead ? "the Helper kept its own setting" : ""; }
     else trouble = typeof j.error === "string" ? j.error : "the Helper said no";
-  } catch { trouble = body ? "the Helper is not running, so nothing was saved" : "the Helper is not running: this shows the last setting it gave"; }
+  } catch {
+    if (mySeq !== talkSeq) return;
+    trouble = body ? "the Helper is not running, so nothing was saved" : "the Helper is not running: this shows the last setting it gave";
+  }
   tell();
 }
 

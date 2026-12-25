@@ -45,7 +45,13 @@ export function remember(url: string, tag: string) {
   if (last && last.tag === tag && now - last.at < 2500) { last.at = now; return; }
   past.set(k, [...list.slice(-79), { tag, at: now, state: stateOf(url) }]);
 }
-const putState = (url: string, state: string, more: Partial<Kept> = {}) => keep({ ...useTune.getState().all, [partKey(url)]: { ...of(url), ...(JSON.parse(state) as Pick<Kept, "off" | "on" | "steps">), ...more } });
+/** A saved state that does not read as one (broken text, a list, null) changes nothing. */
+const putState = (url: string, state: string, more: Partial<Kept> = {}) => {
+  let v: unknown;
+  try { v = JSON.parse(state); } catch { return; }
+  if (!v || typeof v !== "object" || Array.isArray(v)) return;
+  keep({ ...useTune.getState().all, [partKey(url)]: { ...of(url), ...(v as Pick<Kept, "off" | "on" | "steps">), ...more } });
+};
 export const undoCount = (url: string) => past.get(partKey(url))?.length ?? 0;
 export function undo(url: string) { const last = past.get(partKey(url))?.pop(); if (last) putState(url, last.state); return !!last; }
 export function setSteps(url: string, steps: Step[]) { keep({ ...useTune.getState().all, [partKey(url)]: { ...of(url), steps } }); }

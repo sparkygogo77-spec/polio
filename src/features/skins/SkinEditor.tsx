@@ -91,10 +91,16 @@ export function SkinEditor(_: RouteProps) {
     setMine(list); setId(one.id); void wearNow(); return one.id;
   }, []);
 
-  const openDesign = async (d: { id: string; name: string; why: string }) => { const r = await readPicture(`/skins/${d.id}.png`); if ("wrong" in r) { setSay("That design did not load. Try it again."); return; } show(r.px, false, d.name, null); setSay(d.why); setFrom(d.id); const s = readStore(); writeStore({ ...s, open: `design:${d.id}` }); };
-  const openMine = async (m: Kept) => { const r = await readPicture(m.png); if ("wrong" in r) { setSay(r.wrong); return; } show(r.px, m.slim, m.name, m.id); setSay(""); const s = readStore(); writeStore({ ...s, open: m.id }); };
+  /* Only the skin asked for last opens: a slow one that lands late, or after he left, is dropped. */
+  const loadSeq = React.useRef(0), mounted = React.useRef(true);
+  React.useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  const openDesign = async (d: { id: string; name: string; why: string }) => { const seq = ++loadSeq.current, r = await readPicture(`/skins/${d.id}.png`); if (!mounted.current || seq !== loadSeq.current) return; if ("wrong" in r) { setSay("That design did not load. Try it again."); return; } show(r.px, false, d.name, null); setSay(d.why); setFrom(d.id); const s = readStore(); writeStore({ ...s, open: `design:${d.id}` }); };
+  const openMine = async (m: Kept) => { const seq = ++loadSeq.current, r = await readPicture(m.png); if (!mounted.current || seq !== loadSeq.current) return; if ("wrong" in r) { setSay(r.wrong); return; } show(r.px, m.slim, m.name, m.id); setSay(""); const s = readStore(); writeStore({ ...s, open: m.id }); };
   const openFile = async (f: File | undefined) => {
-    if (!f) return; const url = URL.createObjectURL(f), r = await readPicture(url); URL.revokeObjectURL(url);
+    if (!f) return; const seq = ++loadSeq.current, url = URL.createObjectURL(f);
+    let r: Awaited<ReturnType<typeof readPicture>>;
+    try { r = await readPicture(url); } finally { URL.revokeObjectURL(url); }
+    if (!mounted.current || seq !== loadSeq.current) return;
     if ("wrong" in r) { setSay(r.wrong); return; }
     const n = f.name.replace(/\.[a-z]+$/i, "") || "My skin"; show(r.px, r.slim, n, null); keep(n, r.slim, null); setSay(`${n} is open${r.slim ? ", with slim arms" : ""}.`);
   };

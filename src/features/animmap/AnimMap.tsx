@@ -454,7 +454,7 @@ function Branch({ b, tint, onFlip, onPick, onQueue }: { b: ReturnType<typeof bra
   );
   return (
     <span data-animmap-branch={linkKey(b.link)} data-relation={b.link.type} data-guessed={b.link.guessed ? "" : undefined} style={{ display: "flex", flexDirection: b.incoming ? "row-reverse" : "row", alignItems: "center", opacity: r.id === "never" ? 0.6 : 1 }}>
-      <button type="button" data-animmap-line={linkKey(b.link)} onClick={onFlip} title={`${r.label}${b.link.guessed ? " (guessed)" : ""}. Press to change it`} style={{ ...press, display: "flex", alignItems: "center", padding: "6px 0", border: "none", background: "transparent", position: "relative" }}>
+      <button type="button" data-animmap-line={linkKey(b.link)} onClick={onFlip} title={`${r.label}${b.link.guessed ? " (guessed)" : ""}. Press to change it`} aria-label={`${r.label}${b.link.guessed ? " (guessed)" : ""}. Press to change it`} style={{ ...press, display: "flex", alignItems: "center", padding: "6px 0", border: "none", background: "transparent", position: "relative" }}>
         {line(34)}{b.link.guessed ? <span style={{ position: "absolute", top: -4, left: 13, color: DIM, font: `700 9px ${SANS}` }}>?</span> : null}
       </button>
       <button type="button" data-animmap-branch-box={b.targetNode?.id ?? b.target.id} onClick={onQueue} title="Add to the queue" {...down}
@@ -462,7 +462,7 @@ function Branch({ b, tint, onFlip, onPick, onQueue }: { b: ReturnType<typeof bra
         {b.targetNode?.label ?? b.target.label}
       </button>
       {line(18)}
-      <button type="button" data-animmap-branch-orb={b.target.id} onClick={onPick} title={`Open ${b.target.label}`} {...down}
+      <button type="button" data-animmap-branch-orb={b.target.id} onClick={onPick} title={`Open ${b.target.label}`} aria-label={`Open ${b.target.label}`} {...down}
         style={{ ...press, display: "grid", placeItems: "center", width: 28, height: 28, borderRadius: 999, border: `1px solid ${tint}88`, background: "rgba(255,255,255,.04)" }}>
         <IconOf icon={b.target.icon} size={13} colour={tint} />
       </button>

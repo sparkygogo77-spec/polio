@@ -54,7 +54,7 @@ export function setColour(take: string, material: string, hex: string | null) {
 
 async function press(body: Record<string, unknown>): Promise<string> {
   try {
-    const r = await fetch(`${HELPER_ORIGIN}/lanes/press`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), cache: "no-store" });
+    const r = await fetch(`${HELPER_ORIGIN}/lanes/press`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), cache: "no-store", signal: AbortSignal.timeout(12_000) });
     if (r.ok) return "";
     const j = (await r.json().catch(() => null)) as { error?: string } | null;
     return j?.error ?? `The Helper said ${r.status}`;
@@ -75,7 +75,7 @@ export function questionsOfRound(round: string): string[] {
 }
 async function answer(id: string, text: string): Promise<string> {
   try {
-    const r = await fetch(`${HELPER_ORIGIN}/lanes/answer`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id, answer: text.length > MAX_ANSWER ? `${text.slice(0, MAX_ANSWER - 1)}…` : text }), cache: "no-store" });
+    const r = await fetch(`${HELPER_ORIGIN}/lanes/answer`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id, answer: text.length > MAX_ANSWER ? `${text.slice(0, MAX_ANSWER - 1)}…` : text }), cache: "no-store", signal: AbortSignal.timeout(12_000) });
     if (r.ok) return "";
     const j = (await r.json().catch(() => null)) as { error?: string } | null;
     return j?.error ?? `The Helper said ${r.status}`;

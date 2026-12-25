@@ -98,27 +98,54 @@ export function sunFrameAt(t: number, frames = SUN_LOOP.frames, fps = SUN_LOOP.f
 /**
  * Labels that never overlap (RINGS, J: "large text clutters names associated with the orbs"). Each label brings its
  * spots in order of preference; it takes the first spot whose box is clear of the boxes already taken (other labels,
- * the sun, the planets) and inside the view, else the spot it overlaps least. A label keeps last frame's spot while
- * that spot is still clear, so names do not jump about as the planets pass.
+ * the sun, the planets) and inside the view. A label keeps last frame's spot while that spot is still clear, so names
+ * do not jump about as the planets pass.
+ *
+ * Crowded (NEON's C138_HELIUM_MOD_AUDIT lay on C138_BROWSER_AUDIT): a label may lie over a planet, never over another
+ * label. With no such spot it tries its short form, then steps aside to the nearest free place in the view, and only
+ * when the view is full is it left out (its ring still names itself on hover).
  */
 export interface Box { x: number; y: number; w: number; h: number }
-export interface LabelAsk { id: string; w: number; h: number; spots: { x: number; y: number }[] }
+interface LabelForm { w: number; h: number; spots: { x: number; y: number }[] }
+export interface LabelAsk extends LabelForm { id: string; /** The same label cut shorter, for a crowded view. */ short?: LabelForm }
+export interface PlacedLabel extends Box { short: boolean }
 const overlap = (a: Box, b: Box) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
-export function placeLabels(asks: LabelAsk[], taken: Box[], view: Box, keep: Map<string, number> = new Map()): Map<string, Box> {
-  const out = new Map<string, Box>(), busy = [...taken];
+export function placeLabels(asks: LabelAsk[], taken: Box[], view: Box, keep: Map<string, number> = new Map()): Map<string, PlacedLabel> {
+  const out = new Map<string, PlacedLabel>(), labels: Box[] = [];
   const inView = (b: Box) => b.x >= view.x && b.y >= view.y && b.x + b.w <= view.x + view.w && b.y + b.h <= view.y + view.h;
+  const free = (b: Box) => inView(b) && labels.every((o) => overlap(b, o) === 0);
+  const under = (b: Box) => taken.reduce((sum, o) => sum + overlap(b, o), 0);
   for (const ask of asks) {
-    const boxAt = (i: number): Box => ({ x: ask.spots[i]!.x, y: ask.spots[i]!.y, w: ask.w, h: ask.h });
-    const cost = (i: number) => { const b = boxAt(i); return busy.reduce((s, o) => s + overlap(b, o), 0) + (inView(b) ? 0 : 1e6); };
-    const was = keep.get(ask.id);
-    let pick = -1;
-    if (was !== undefined && was < ask.spots.length && cost(was) === 0) pick = was;
-    if (pick < 0) { let best = Infinity; for (let i = 0; i < ask.spots.length; i++) { const c = cost(i); if (c < best) { best = c; pick = i; if (c === 0) break; } } }
-    if (pick < 0) continue;
-    keep.set(ask.id, pick);
-    const b = boxAt(pick);
-    out.set(ask.id, b);
-    busy.push(b);
+    let best: PlacedLabel | null = null;
+    const forms = ask.short ? [ask, ask.short] : [ask];
+    for (const form of forms) {
+      const boxAt = (i: number): PlacedLabel => ({ ...form.spots[i]!, w: form.w, h: form.h, short: form !== ask });
+      const was = keep.get(ask.id);
+      let pick = -1, least = Infinity;
+      if (was !== undefined && was < form.spots.length && free(boxAt(was)) && under(boxAt(was)) === 0) pick = was;
+      else for (let i = 0; i < form.spots.length && least > 0; i++) {
+        const b = boxAt(i);
+        if (!free(b)) continue;
+        const c = under(b);
+        if (c < least) { least = c; pick = i; }
+      }
+      if (pick >= 0) { keep.set(ask.id, pick); best = boxAt(pick); break; }
+    }
+    const last = forms[forms.length - 1]!, home = last.spots[0];
+    if (!best && home) {
+      /* Stepped aside: rows and columns from its first spot outward, the nearest free one. */
+      const dx = last.w / 4, dy = last.h, left = Math.ceil((view.x - home.x) / dx), top = Math.ceil((view.y - home.y) / dy);
+      let near = Infinity;
+      for (let r = top; home.y + r * dy + last.h <= view.y + view.h; r++) for (let q = left; home.x + q * dx + last.w <= view.x + view.w; q++) {
+        const d = Math.hypot(q * dx, r * dy);
+        if (d >= near) continue;
+        const b = { x: home.x + q * dx, y: home.y + r * dy, w: last.w, h: last.h, short: last !== ask };
+        if (free(b)) { near = d; best = b; }
+      }
+    }
+    if (!best) continue;
+    out.set(ask.id, best);
+    labels.push(best);
   }
   return out;
 }

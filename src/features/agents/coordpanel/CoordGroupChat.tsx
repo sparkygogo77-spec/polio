@@ -318,7 +318,7 @@ function ColorSwapper({ colors, onPick }: { colors: ColorMap; onPick: (k: ModelK
   }, [open, place]);
   return <span data-color-swapper="" style={{ flex: "none" }}>
     <button ref={key} type="button" aria-haspopup="dialog" aria-expanded={open} onClick={() => (open ? setAt(null) : place())} style={{ cursor: "pointer", background: "transparent", padding: "2px 7px", borderRadius: 7, fontSize: 10.5, fontWeight: 800, whiteSpace: "nowrap", border: "1px solid rgba(255,255,255,.16)", color: "#cbd5e1" }}>🎨 Colors</button>
-    {at ? createPortal(<div ref={menu} data-color-menu="" role="dialog" aria-label="Bubble colours" onPointerDown={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()} style={{ ...at, position: "fixed", zIndex: 2147483000, boxSizing: "border-box", overflowY: "auto", overscrollBehavior: "contain", fontFamily: "Inter, system-ui, sans-serif", padding: 8, borderRadius: 10, background: "#0b1222", border: "1px solid rgba(255,255,255,.18)", boxShadow: "0 12px 30px #000a", display: "grid", gap: 6 }}>
+    {at ? createPortal(<div ref={menu} data-color-menu="" role="dialog" aria-label="Bubble colours" onPointerDown={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()} style={{ ...at, position: "fixed", zIndex: 2650, boxSizing: "border-box", overflowY: "auto", overscrollBehavior: "contain", fontFamily: "Inter, system-ui, sans-serif", padding: 8, borderRadius: 10, background: "#0b1222", border: "1px solid rgba(255,255,255,.18)", boxShadow: "0 12px 30px #000a", display: "grid", gap: 6 }}>
       {MODEL_KEYS.filter((k) => k !== "other").map((k) => {
         const cur = bubbleColorFor(k, colors);
         return <div key={k} data-color-row={k} style={{ display: "grid", gap: 3 }}>
@@ -534,7 +534,7 @@ function ThreadComposer({ root, parentId, coords, onPost }: { root: GroupMessage
 
 /** J's words behind a note's id, from the Helper's ledger of every note he sent. Asked only when he presses the chip. */
 const findIdea: FindIdea = async (id) => {
-  const r = await fetch(`${HELPER_ORIGIN}/lanes/ideas?limit=1000`, { cache: "no-store" });
+  const r = await fetch(`${HELPER_ORIGIN}/lanes/ideas?limit=1000`, { cache: "no-store", signal: AbortSignal.timeout(10_000) });
   if (!r.ok) throw new Error("ideas " + r.status);
   return ideaWordsFor(id, ((await r.json()) as { ideas?: unknown } | null)?.ideas);
 };
@@ -615,9 +615,15 @@ export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef, fill
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(body),
+        signal: AbortSignal.timeout(10_000),
       });
+      if (!r.ok) {
+        const bad = (await r.json().catch(() => null)) as { error?: string } | null;
+        setStatus(bad?.error ?? `Could not save (${r.status})`);
+        return false;
+      }
       const j = (await r.json().catch(() => null)) as { ok?: boolean; state?: { coordinators?: unknown; messages?: unknown; layout?: LayoutKey }; error?: string } | null;
-      if (r.ok && j?.ok && j.state) {
+      if (j?.ok && j.state) {
         pollVersion.current++;
         if (Array.isArray(j.state.coordinators)) setCoords(normalizeProfiles<CoordProfile>(j.state.coordinators));
         if (Array.isArray(j.state.messages)) setMessages(normalizeMessages<GroupMessage>(j.state.messages));
@@ -625,7 +631,10 @@ export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef, fill
         return true;
       }
       setStatus(j?.error ?? `Could not save (${r.status})`);
-    } catch { setStatus("Helper offline: not sent. Your draft is kept."); }
+    } catch (e) {
+      /* Timed out: the Helper may still have saved it, so don't say it wasn't sent. */
+      setStatus((e as Error)?.name === "TimeoutError" ? "Helper is slow to answer: check the chat before sending again. Your draft is kept." : "Helper offline: not sent. Your draft is kept.");
+    }
     return false;
   }
 
@@ -861,7 +870,7 @@ export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef, fill
       </div>
       )}
       {zoomImg ? (
-        <div role="dialog" aria-label={zoomImg.title} onClick={() => setZoomImg(null)} style={{ position: "fixed", inset: 0, zIndex: 9999, background: "rgba(3,6,14,.86)", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: 16, cursor: "zoom-out" }}>
+        <div role="dialog" aria-label={zoomImg.title} onClick={() => setZoomImg(null)} style={{ position: "fixed", inset: 0, zIndex: 2700, background: "rgba(3,6,14,.86)", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: 16, cursor: "zoom-out" }}>
           <img src={zoomImg.src} alt={zoomImg.title} style={{ maxWidth: "94vw", maxHeight: "84vh", borderRadius: 10, border: "1px solid rgba(255,255,255,.22)", boxShadow: "0 20px 60px #000" }} />
           <div style={{ marginTop: 8, fontSize: 12, color: "#e2e8f0", textAlign: "center" }}><b>{zoomImg.title}</b> · <span style={{ color: "#9aa3b8" }}>{zoomImg.subtitle}</span> · click anywhere to close</div>
         </div>
@@ -872,7 +881,7 @@ export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef, fill
         {replyTo ? (
           <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10.5, color: "#8ec5ff", padding: "2px 6px", background: "rgba(77,163,255,.12)", borderRadius: 6 }}>
             <span className="truncate">Replying to {byId.get(replyTo.fromId)?.name ?? replyTo.fromId}: {clipWords(replyTo.fromId === "j" ? replyTo.text : plainSummary(replyTo.text), 60)}</span>
-            <button type="button" onClick={() => setReplyTo(null)} style={{ background: "none", border: 0, color: "#fff", cursor: "pointer" }}>✕</button>
+            <button type="button" aria-label="Cancel reply" title="Cancel reply" onClick={() => setReplyTo(null)} style={{ background: "none", border: 0, color: "#fff", cursor: "pointer" }}>✕</button>
           </div>
         ) : null}
         <VoicePromptButton draft={draft} setDraft={setDraft} />

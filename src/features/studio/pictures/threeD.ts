@@ -79,9 +79,24 @@ function placeInView(featureId: string): string | null {
   return useStudio.getState().nodes.find((n) => !before.has(n.id) && n.featureId === featureId)?.id ?? null;
 }
 
+/** The longest a picture may take to arrive, or to be decoded. */
+const PICTURE_MS = 15_000;
+
 /** The picture on a new Sphere, Cube or Pyramid on the board. */
 export async function onShape(src: string, shape: "sphere" | "cube" | "pyramid", alt: string): Promise<{ ok: boolean; message: string; id?: string }> {
-  const blob = await (await fetch(src)).blob();
+  let blob: Blob;
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), PICTURE_MS);
+  try {
+    const res = await fetch(src, { signal: stop.signal });
+    if (!res.ok) return { ok: false, message: `The picture could not be fetched (${res.status}), so it was not put on the ${shape}.` };
+    blob = await res.blob();
+  } catch (err) {
+    const why = stop.signal.aborted ? `it had not arrived after ${PICTURE_MS / 1000}s` : err instanceof Error ? err.message : String(err);
+    return { ok: false, message: `The picture could not be fetched, so it was not put on the ${shape}: ${why}.` };
+  } finally {
+    clearTimeout(timer);
+  }
   const pic = await putPicture(blob, { alt: alt.slice(0, 120), from: "drawn" });
   const id = placeInView(SHAPE_PART[shape]);
   if (!id) return { ok: false, message: "The board was not there to put the shape on." };
@@ -95,7 +110,12 @@ async function pngOf(src: string, px = 1024): Promise<string | null> {
   const img = new Image();
   img.crossOrigin = "anonymous";
   img.src = src;
-  try { await img.decode(); } catch { return null; }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    /* The empty address also stops the browser loading it. */
+    timer = setTimeout(() => { reject(new Error("the picture took too long")); img.src = ""; }, PICTURE_MS);
+  });
+  try { await Promise.race([img.decode(), late]); } catch { return null; } finally { clearTimeout(timer); }
   const k = Math.min(1, px / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
   const c = document.createElement("canvas");
   c.width = Math.max(1, Math.round((img.naturalWidth || 1) * k));
@@ -142,7 +162,10 @@ async function solidNow(src: string, alt: string, also: readonly string[]): Prom
       headers: { "content-type": "application/json", ...rendererHeader() },
       body: JSON.stringify({ stage: 2, first: front, views, said: SOLID_WORDS_PICTURE, label: alt.slice(0, 80), kind: "raster", role: null, w: 420, h: 420, ...(model ? { model: model.slug } : {}) }),
     });
-    answer = await res.json();
+    /* A crash or a gateway answers with a page, not JSON. The route's own words are kept when it has some. */
+    const said = (await res.json().catch(() => null)) as typeof answer | null;
+    if (res.ok && said) answer = said;
+    else answer = { ok: false, message: said?.message ?? (res.ok ? "The modeller's answer could not be read." : `The server answered ${res.status}.`) };
   } catch (err) {
     useStudio.getState().markThread(threadId, "cut");
     return { ok: false, message: `Could not reach the modeller: ${err instanceof Error ? err.message : String(err)}` };

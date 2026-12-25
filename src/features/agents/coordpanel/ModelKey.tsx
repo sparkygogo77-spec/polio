@@ -67,7 +67,7 @@ export function ModelKey({ size, now, onPick }: { size: number; now: { model: st
       </button>
       {open && typeof document !== "undefined" ? createPortal(
         <div data-model-key-menu="" role="menu" aria-label="The model this prompt runs on"
-          style={{ position: "fixed", right: Math.max(6, window.innerWidth - open.right), bottom: Math.max(6, window.innerHeight - open.top + 6), zIndex: 2147483000, width: 250, padding: 6, borderRadius: 8, background: "rgba(8,6,16,.97)", border: "1px solid rgba(255,255,255,.22)", boxShadow: "0 6px 24px rgba(0,0,0,.6)", font: `11.5px/1.3 ${mono}`, color: "#f6f1ff" }}>
+          style={{ position: "fixed", right: Math.max(6, window.innerWidth - open.right), bottom: Math.max(6, window.innerHeight - open.top + 6), zIndex: 210, width: 250, padding: 6, borderRadius: 8, background: "rgba(8,6,16,.97)", border: "1px solid rgba(255,255,255,.22)", boxShadow: "0 6px 24px rgba(0,0,0,.6)", font: `11.5px/1.3 ${mono}`, color: "#f6f1ff" }}>
           <button type="button" data-model-key-default="" onClick={() => { onPick(null); setOpen(null); }}
             style={{ display: "flex", width: "100%", alignItems: "center", gap: 6, padding: "4px 6px", borderRadius: 6, background: now ? "transparent" : "rgba(255,255,255,.1)", border: 0, color: "#c9d4e4", cursor: "pointer", textAlign: "left" }}>
             <ModelIcon kind={def.model.toLowerCase() as ModelKind} size={14} /> Default ({def.model} · {def.effort})

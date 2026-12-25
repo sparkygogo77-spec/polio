@@ -8,11 +8,11 @@ import { parts } from "@/features/skins/layout";
 import { SkinBody, partBox } from "@/features/skins/body";
 import { castPose, project } from "./cast";
 import type { V3 } from "./fit";
-import { upright } from "./hands";
+import { scaleWorldGun, upright } from "./hands";
 import { hang, wearOn, type HeldCopy } from "./item";
 
 const v3 = (a: V3) => new THREE.Vector3(...a), mix = (a: V3, b: V3, k: number) => v3(a).lerp(v3(b), k), Y = new THREE.Vector3(0, 1, 0);
-export type ManIn = { slide?: number; dt: number; /** blocks a second */ speed: number; /** 0 carried, 1 aimed or raised */ aim: number; /** how far up he looks, radians */ pitch?: number; swing?: number; lit?: boolean };
+export type ManIn = { slide?: number; dt: number; /** blocks a second */ speed: number; /** 0 carried, 1 aimed or raised */ aim: number; /** how far up he looks, radians */ pitch?: number; swing?: number; lit?: boolean; /** the gun's size in his hands, and its thickness (1: its own) */ tpScale?: number; tpWidth?: number };
 
 // The skin owns the leg and its materials. Keep the two cut sections inside
 // that same skin so a skin swap also retires their geometry.
@@ -84,7 +84,8 @@ export class HeldMan {
       }
     }
     const breath = Math.sin(this.clock * 1.7) * 0.006;
-    let yaw = 0;
+    /* the resized gun has already sent his left hand to its foregrip or magazine */
+    let yaw = 0, sent = false;
     this.miss = { right: 0, left: 0 };
     const casting = c && (c.kind === "ring" || c.kind === "glove") && castPose(b, c, e, pitch, breath, 1 - (1 - k) ** 2);
     if (c?.kind === "gun" && c.m.gun) {
@@ -102,17 +103,24 @@ export class HeldMan {
       const z = f.scale / 0.9375, P = this.pivot;
       P.scale.setScalar(z); P.quaternion.slerp(q, Math.max(k, slide.track));
       P.position.lerp(main.clone().sub(v3(f.grip).multiplyScalar(z).applyQuaternion(P.quaternion)), Math.max(k, slide.track)); P.updateMatrix();
-      const R = c.follow.now(f.grip).applyMatrix4(P.matrix), mag = c.follow.magOut();
+      /* One update of the gun's matrices a frame: a resized gun gets it from scaleWorldGun, any other here. The
+         answers below are in the gun's own space, so they hold after it is resized. */
+      const { tpScale = 1, tpWidth = 1 } = i, sized = tpScale !== 1 || tpWidth !== 1;
+      scaleWorldGun(this, e, tpScale, tpWidth);
+      if (!sized) c.root.updateWorldMatrix(true, true);
+      const R = c.follow.now(f.grip, false).applyMatrix4(P.matrix), mag = c.follow.magOut(false);
       b.right.reach(R, 1);
-      const two = f.long || up > 0.3 || !!mag, L = (mag ?? c.follow.now(f.off)).applyMatrix4(P.matrix);
+      const two = f.long || up > 0.3 || !!mag, L = (mag ?? c.follow.now(f.off, false)).applyMatrix4(P.matrix);
+      sent = sized && (f.long || e > 0.3 || !!mag);
       if (!f.long && !mag) L.x += 0.07;
-      if (two) {
+      if (sent) { /* nothing left to do for it */ }
+      else if (two) {
         /* a hand that cannot reach that far slides back along the gun */
         const sh = b.left.root.position; for (let n = 0; n < 12 && L.distanceTo(sh) > 0.555; n++) L.lerp(R, 0.1);
         b.left.reach(L, mag ? 1 - Math.exp(-i.dt * 20) : Math.max(k, 0.5));
       } else b.rest(k, "left");
-      b.root.updateMatrixWorld(true);
-      this.miss = { right: b.right.miss(b.upper.localToWorld(R.clone())), left: two ? b.left.miss(b.upper.localToWorld(L.clone())) : 0 };
+      /* both sides of a miss bring their own parents up to date: the whole body need not be */
+      this.miss = { right: b.right.miss(b.upper.localToWorld(R.clone())), left: sent ? this.miss.left : two ? b.left.miss(b.upper.localToWorld(L.clone())) : 0 };
     } else if (!casting) {
       b.upper.rotation.y *= 1 - k;
       if (c?.kind === "glove") { b.left.reach(e > 0.05 ? mix([0.39, 0.9, 0.12], [0.24, 1.46 + breath + 0.05 * s, 0.4], e) : v3([0.39, 0.84, -Math.sin(b.stride) * 0.2 + 0.05]), k); b.rest(k, "right"); }
@@ -122,7 +130,7 @@ export class HeldMan {
       else b.rest(k);
     }
     if (slide.blend && !casting) {
-      b.left.reach(v3([.48,.88,-.24]), slide.blend);
+      if (!sent) b.left.reach(v3([.48,.88,-.24]), slide.blend);
       if (!c) b.right.reach(v3([-.46,1.1,.42]), slide.blend);
     }
     if (c?.castAxis) project(c, b.root, pitch);

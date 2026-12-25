@@ -227,7 +227,7 @@ function Mentions({text}:{text:string}) {
 }
 /** J's words behind a note's id, from the Helper. Asked only when he presses an Origin chip. */
 async function findIdea(id:string) {
-  const r=await fetch(HELPER_ORIGIN+"/lanes/ideas?limit=1000",{cache:"no-store"});
+  const r=await fetch(HELPER_ORIGIN+"/lanes/ideas?limit=1000",{cache:"no-store",signal:AbortSignal.timeout(10_000)});
   if(!r.ok)throw new Error("ideas "+r.status);
   return ideaWordsFor(id,((await r.json()) as {ideas?:unknown}|null)?.ideas);
 }
@@ -303,7 +303,7 @@ export function Conversation({now,embedded=false}:{now:number;embedded?:boolean}
   React.useEffect(loadSentNotes,[]);
   const [previews,setPreviews]=React.useState<Record<string,string[]>>({});
   const [profiles,setProfiles]=usePollRows<Profile>();
-  const [recipient,target]=React.useState("all");
+  const [recipient,setRecipient]=React.useState("all");
   const [context,setContext]=React.useState("");
   const [removed,remove]=React.useState<string[]>([]);
   React.useEffect(()=>{
@@ -340,12 +340,16 @@ export function Conversation({now,embedded=false}:{now:number;embedded?:boolean}
       if(old.quote&&typeof old.quote.id==="string"&&typeof old.quote.text==="string")reply(old.quote);
       if (old.draft || old.quote) {
         const target = old.target ?? localStorage.getItem("polio.notes.target.v1");
-        if (target==="neon" || target==="astra") setWhoTo(target);
+        if (target==="neon" || target==="astra" || target==="group") setWhoTo(target);
+        if (target==="group" && typeof old.recipient==="string" && old.recipient) setRecipient(old.recipient);
       }
-    }catch{}
+    }catch{
+      /* A saved note that cannot be read is dropped, so it does not fail again on every open. */
+      try{localStorage.removeItem(sessionKey)}catch{/* storage is shut */}
+    }
     ready(true);
   },[]);
-  React.useEffect(()=>{if(loaded)saveSmall(sessionKey,JSON.stringify({draft,quote,target:whoTo}))},[draft,quote,whoTo,loaded]);
+  React.useEffect(()=>{if(loaded)saveSmall(sessionKey,JSON.stringify({draft,quote,target:whoTo,recipient}))},[draft,quote,whoTo,recipient,loaded]);
   React.useEffect(()=>{
     const since=sinceStart();
     return pollHelper(async signal=>{
@@ -438,8 +442,9 @@ export function Conversation({now,embedded=false}:{now:number;embedded?:boolean}
     try {
       if(whoTo==="group"){
         const r=await fetch(HELPER_ORIGIN+"/lanes/groupchat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({fromId:"j",to:recipient,replyTo:quote?.id.startsWith("gc:")?quote.id.slice(3):null,text,pictures:picturesBody(pictures.pics)}),signal:AbortSignal.timeout(12000)});
-        const j=(await r.json()) as {ok?:boolean;state?:{messages?:GroupMsg[]};message?:{refs?:{kind:string}[]}};
-        if(!r.ok||!j.ok)throw Error();
+        if(!r.ok)throw Error();
+        const j=(await r.json().catch(()=>null)) as {ok?:boolean;state?:{messages?:GroupMsg[]};message?:{refs?:{kind:string}[]}}|null;
+        if(!j?.ok)throw Error();
         if(pictures.count && j.message?.refs?.filter(ref => ref.kind==="picture").length !== pictures.count) {
           notify("Group received the text only. Update Helper to send images. Draft kept.");
           return;
@@ -471,22 +476,22 @@ export function Conversation({now,embedded=false}:{now:number;embedded?:boolean}
     <header className="flex min-w-0 shrink-0 items-center gap-1">
       {header.compact ? (
         <select aria-label="Conversation destination" value={whoTo} className="min-w-0 flex-1 rounded bg-panel text-fg"
-          onChange={e=>{target("all");setWhoTo(e.target.value as typeof whoTo)}}>
+          onChange={e=>{setRecipient("all");setWhoTo(e.target.value as typeof whoTo)}}>
           <option value="group">Group</option>
           <option value="neon">Neon</option>
           <option value="astra">{astraLabel}</option>
         </select>
       ) : <div className="flex flex-wrap gap-1">
       {([["group","💬 All Group Chat","#c9bdff"],["neon","⚡ NEON","#60a5fa"],["astra",`✦ ${astraLabel}`,"#34e3a2"]] as const).map(([k,lbl,col])=>(
-        <Button key={k} size="xs" variant="outline" aria-pressed={whoTo===k} onClick={()=>{target("all");setWhoTo(k)}}
+        <Button key={k} size="xs" variant="outline" aria-pressed={whoTo===k} onClick={()=>{setRecipient("all");setWhoTo(k)}}
           className="rounded-full px-2 font-mono text-plain font-bold"
           style={{color:col,borderColor:col+(whoTo===k?"cc":"55"),background:col+(whoTo===k?"28":"0d")}}>
           {lbl}
         </Button>
       ))}
       </div>}
-      {embedded && whoTo==="group" && profiles.length>0 && <select aria-label="Group recipient" className="min-w-0 max-w-[35%] rounded-full border border-accent/40 bg-panel px-2 py-1 font-mono text-plain text-accent" value={recipient} onChange={e=>target(e.target.value)}>
-        <option value="all">All</option>{profiles.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}
+      {whoTo==="group" && (recipient!=="all" || (embedded && profiles.length>0)) && <select aria-label="Group recipient" className="min-w-0 max-w-[35%] rounded-full border border-accent/40 bg-panel px-2 py-1 font-mono text-plain text-accent" value={recipient} onChange={e=>setRecipient(e.target.value)}>
+        <option value="all">All</option>{recipient!=="all" && !profiles.some(p=>p.id===recipient) && <option value={recipient}>{recipient}</option>}{profiles.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}
       </select>}
       <AtJFilter count={forJ} on={onlyJ} onToggle={()=>{stick.current=true;setOnlyJ(!onlyJ)}}/>
       {header.toggle("options", search ? "Filtered" : "Options")}

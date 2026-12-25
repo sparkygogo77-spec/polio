@@ -220,7 +220,7 @@ export async function readPicturesOf(file: File, pages: string[], repo: string):
   const form = new FormData();
   form.set("zip", file, file.name);
   form.set("pictures", JSON.stringify(pages));
-  const got = await fetch("/api/studio/zip", { method: "POST", body: form, signal: AbortSignal.timeout(240_000) }).then((r) => r.json() as Promise<Record<string, unknown>>).catch(() => null);
+  const got = await fetch("/api/studio/zip", { method: "POST", body: form, signal: AbortSignal.timeout(240_000) }).then((r) => (r.ok ? (r.json() as Promise<Record<string, unknown>>) : null)).catch(() => null);
   const byFile = (got?.ok && got.pictures && typeof got.pictures === "object" ? got.pictures : {}) as Record<string, Record<string, string>>;
   const source = (useStudio.getState().look as { styleSource?: StyleSource }).styleSource;
   if (!source || source.repo !== repo) return;
@@ -250,7 +250,7 @@ export async function readScreensOf(file: File, ask: { page: string | null; list
   form.set("screens", JSON.stringify(ask));
   /* At the board's own width, as the page was read: where a screen draws its parts lines up with where the board has them (`boardStates.ts#screenPlaces`). */
   if (width) form.set("width", String(width));
-  const got = await fetch("/api/studio/zip", { method: "POST", body: form, signal: AbortSignal.timeout(240_000) }).then((r) => r.json() as Promise<Record<string, unknown>>).catch(() => null);
+  const got = await fetch("/api/studio/zip", { method: "POST", body: form, signal: AbortSignal.timeout(240_000) }).then((r) => (r.ok ? (r.json() as Promise<Record<string, unknown>>) : null)).catch(() => null);
   const read = got?.ok && Array.isArray(got.screens) ? (got.screens as ScreenRead[]) : [];
   const st = useStudio.getState();
   const source = (st.look as { styleSource?: StyleSource }).styleSource;

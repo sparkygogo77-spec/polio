@@ -61,11 +61,11 @@ function Box({ box, onBoard }: { box: ConsoleBox; onBoard: boolean }) {
         <GripHorizontal aria-hidden className="size-3.5 opacity-70" />
         <b className="text-[12px] tracking-wide">{box.name}</b>
         <span className="flex-1" />
-        <button type="button" data-console-box-bottom="" className={key} title="Place it along the bottom: it becomes the console there" onClick={() => { play("tap"); placeBox(box.id, "bottom"); }}><PanelBottom /></button>
+        <button type="button" data-console-box-bottom="" aria-label="Place console along the bottom" className={key} title="Place it along the bottom: it becomes the console there" onClick={() => { play("tap"); placeBox(box.id, "bottom"); }}><PanelBottom /></button>
         {onBoard
-          ? <button type="button" data-console-box-float="" className={key} title="Lift it off the board: it floats again" onClick={() => pinTo("free")}><PinOff /></button>
-          : <button type="button" data-console-box-board="" className={key} title="Place it on the board: it stays on the board's surface and scrolls with it" onClick={() => pinTo("board")}><Pin /></button>}
-        <button type="button" data-console-box-close="" className={key} title="Close this console (its pieces stay in the console along the bottom)" onClick={() => { play("tap"); removeBox(box.id); }}><X /></button>
+          ? <button type="button" data-console-box-float="" aria-label="Lift console off the board" className={key} title="Lift it off the board: it floats again" onClick={() => pinTo("free")}><PinOff /></button>
+          : <button type="button" data-console-box-board="" aria-label="Place console on the board" className={key} title="Place it on the board: it stays on the board's surface and scrolls with it" onClick={() => pinTo("board")}><Pin /></button>}
+        <button type="button" data-console-box-close="" aria-label="Close this console" className={key} title="Close this console (its pieces stay in the console along the bottom)" onClick={() => { play("tap"); removeBox(box.id); }}><X /></button>
       </header>
       <div data-console-box-body="" className="flex min-h-0 flex-1 flex-wrap content-start items-start gap-1.5 overflow-auto p-2">
         {box.pieces.length === 0 ? (

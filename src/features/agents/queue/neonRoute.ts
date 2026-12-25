@@ -21,8 +21,9 @@ export function neonClient(origin: string, request: typeof fetch) {
       cache: "no-store", signal: AbortSignal.timeout(7000),
       ...(note ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ by: "Builder · Start", note }) } : {}),
     });
-    const data = await res.json();
-    if (!res.ok || data?.ok !== true) throw Error("Helper unavailable");
+    if (!res.ok) throw Error("Helper unavailable");
+    const data = await res.json().catch(() => null);
+    if (data?.ok !== true) throw Error("Helper unavailable");
     return data;
   }
   async function inbox(): Promise<Message[]> {

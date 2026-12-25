@@ -40,7 +40,7 @@ export function newModelRequest(o: { ready: boolean; with: Companion[]; prompt: 
 
 async function send(body: NewModelRequest | Record<string, unknown>): Promise<string> {
   try {
-    const r = await fetch(`${HELPER_ORIGIN}/lanes/press`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), cache: "no-store" });
+    const r = await fetch(`${HELPER_ORIGIN}/lanes/press`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), cache: "no-store", signal: AbortSignal.timeout(12_000) });
     const j = (await r.json().catch(() => null)) as { ok?: boolean } | null;
     if (r.ok && j?.ok) return "";
     return "Kept here: your Helper does not take new-model requests yet (it needs an update). It goes the moment it does.";

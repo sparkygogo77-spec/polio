@@ -62,9 +62,10 @@ export function driveHelper(): string {
 export async function pressStop(stop: boolean): Promise<void> {
   useDrive.setState({ stopped: stop });
   try {
-    const r = await fetch(`${driveHelper()}/drive/stop`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ stop }) });
-    const j = (await r.json()) as { stopped?: boolean };
-    if (typeof j.stopped === "boolean") useDrive.setState({ stopped: j.stopped });
+    const r = await fetch(`${driveHelper()}/drive/stop`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ stop }), signal: AbortSignal.timeout(5_000) });
+    if (!r.ok) return;
+    const j = (await r.json().catch(() => null)) as { stopped?: boolean } | null;
+    if (typeof j?.stopped === "boolean") useDrive.setState({ stopped: j.stopped });
   } catch { /* no Helper: nothing is driving */ }
 }
 
@@ -200,7 +201,8 @@ export function listenDrive(): () => void {
   void (async () => {
     while (alive) {
       try {
-        const r = await fetch(`${base}/drive/next`, { cache: "no-store" });
+        /* The Helper holds this open for 20 s when idle (NEXT_WAIT_MS), so the limit must stay above that. */
+        const r = await fetch(`${base}/drive/next`, { cache: "no-store", signal: AbortSignal.timeout(30_000) });
         /* 403: not paired yet, or a Helper from before the channel (it answers every unknown Builder route so). */
         if (!r.ok) { useDrive.setState({ helper: false }); await pause(r.status === 403 ? 15_000 : 60_000); continue; }
         const j = (await r.json()) as { stopped?: boolean; commands?: DriveCommand[] };
@@ -208,7 +210,7 @@ export function listenDrive(): () => void {
         for (const cmd of j.commands ?? []) {
           let reply: { ok: boolean; result?: unknown; says?: string };
           try { reply = await runCommand(cmd); } catch (e) { reply = { ok: false, says: String((e as Error)?.message ?? e) }; }
-          await fetch(`${base}/drive/reply`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: cmd.id, ...reply }) }).catch(() => {});
+          await fetch(`${base}/drive/reply`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: cmd.id, ...reply }), signal: AbortSignal.timeout(10_000) }).catch(() => {});
         }
         if (j.stopped) await pause(3_000);
       } catch {

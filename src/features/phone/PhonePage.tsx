@@ -195,6 +195,10 @@ function Square({ text }: { text: string }) {
 function YourPhone() {
   const [l, setL] = React.useState<Link | null>(null);
   const [busy, setBusy] = React.useState(false);
+  /** Why the last press did not work: kept apart from the link, which is read again every few seconds without it. */
+  const [why, setWhy] = React.useState("");
+  const aliveRef = React.useRef(true);
+  React.useEffect(() => { aliveRef.current = true; return () => { aliveRef.current = false; }; }, []);
   const read = React.useCallback(async (page: AbortSignal = AbortSignal.timeout(10_000)) => {
     let l: Link | null = null;
     try { const r = await fetch(`${HELPER_ORIGIN}/phone/link`, { cache: "no-store", signal: page }); if (r.ok) l = (await r.json()) as Link; } catch { /* not on the PC, or the Helper is off */ }
@@ -202,10 +206,29 @@ function YourPhone() {
     return !!l;
   }, []);
   React.useEffect(() => pollHelper(read, { every: 5000, wait: 10_000 }), [read]);
-  const press = async (path: string, body: Record<string, unknown>) => {
-    setBusy(true);
-    try { const r = await fetch(`${HELPER_ORIGIN}${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), cache: "no-store" }); setL((await r.json()) as Link); } catch { /* read again below */ }
-    setBusy(false); void read();
+  const press = async (path: string, body: Record<string, unknown>): Promise<boolean> => {
+    let done = false;
+    setBusy(true); setWhy("");
+    try {
+      const r = await fetch(`${HELPER_ORIGIN}${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), cache: "no-store" });
+      const next = (await r.json().catch(() => null)) as Link | null;
+      done = r.ok && next?.ok !== false;
+      /* A refusal (409) carries the link as it is too, with its reason. */
+      if (aliveRef.current && next && typeof next === "object") {
+        if (typeof next.on === "boolean") setL(next);
+        if (!done && next.error) setWhy(next.error);
+      }
+    } catch { /* read again below */ }
+    if (aliveRef.current) { setBusy(false); void read(); }
+    return done;
+  };
+  /** The link, then drawing and the Builder with it; it stops at the first that fails, so that one's reason stays. */
+  const turn = async (on: boolean) => {
+    const ok = await press("/phone/switch", { on });
+    if (!on) { wantDraw(false); return; }
+    if (!ok || (l?.draw !== undefined && !(await press("/phone/draw", { on })))) return;
+    wantDraw(true);
+    if (l?.builder !== undefined) await press("/phone/builder", { on });
   };
   if (!l) return <div style={{ color: SOFT, fontSize: 13 }}>Only on the PC, with the Helper updated.</div>;
   return (
@@ -213,9 +236,9 @@ function YourPhone() {
       {!l.on ? <ol data-phone-steps="" style={{ margin: "0 0 12px", paddingLeft: 20, fontSize: 13.5, lineHeight: 1.6 }}><li>Put Tailscale on this PC and your phone, same sign-in on both.</li><li>Press Turn on: your phone may then look, pick and draw here.</li><li>Point your phone&rsquo;s camera at the square that shows here.</li></ol> : null}
       <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
         <span style={{ flex: 1, fontSize: 13.5 }}>{l.on ? <>On, at <b data-phone-url>{l.url}</b></> : l.tailscale ? "Off. Tailscale is on this PC." : "Off. Tailscale isn't on this PC yet."}</span>
-        <button type="button" data-phone-switch disabled={busy} onClick={() => { const on = !l.on; void press("/phone/switch", { on }).then(() => (on && l.draw !== undefined ? press("/phone/draw", { on }) : undefined)).then(() => (on && l.builder !== undefined ? press("/phone/builder", { on }) : undefined)).then(() => wantDraw(on)); }} style={pressStyle(!l.on)}>{l.on ? "Turn off" : "Turn on"}</button>
+        <button type="button" data-phone-switch disabled={busy} onClick={() => void turn(!l.on)} style={pressStyle(!l.on)}>{l.on ? "Turn off" : "Turn on"}</button>
       </div>
-      {l.error ? <div style={{ marginTop: 6, fontSize: 13, color: "#ff8a96" }}>{l.error}</div> : null}
+      {why ? <div data-phone-why="" role="alert" style={{ marginTop: 6, fontSize: 13, color: "#ff8a96" }}>{why}</div> : null}
       {l.on ? (
         <div style={{ marginTop: 12 }}>
           {l.code

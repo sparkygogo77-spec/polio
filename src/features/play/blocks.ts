@@ -21,6 +21,8 @@ type Own = { x: number; y: number; z: number; kind: string; colour: string; top?
 const HIDDEN = new THREE.Matrix4().makeScale(0, 0, 0);
 const TMP_MAT = new THREE.Matrix4();
 const TMP_COL = new THREE.Color();
+const TMP_AT = new THREE.Vector3();
+const TMP_TO = new THREE.Vector3();
 /** The game's reach: 4.5 blocks in survival (5 in creative). */
 export const REACH = 4.5;
 
@@ -140,20 +142,19 @@ export class BlockEdits {
         const im = o as THREE.InstancedMesh;
         if (!im.isInstancedMesh || /water/.test(im.name)) return;
         const plant = /plant|flower/i.test(im.name);
-        const mat = new THREE.Matrix4(), p = new THREE.Vector3();
+        const kind = KIND_OF[im.name] ?? im.name, e = TMP_MAT.elements;
         for (let i = 0; i < im.count; i++) {
-          im.getMatrixAt(i, mat);
-          p.setFromMatrixPosition(mat);
+          im.getMatrixAt(i, TMP_MAT);
+          /* hidden: a broken block, or a plant that went with one */
+          if (e[0] === 0 && e[5] === 0 && e[10] === 0) continue;
+          TMP_AT.setFromMatrixPosition(TMP_MAT);
+          const k = key(Math.floor(TMP_AT.x), Math.floor(plant ? TMP_AT.y + 0.01 : TMP_AT.y), Math.floor(TMP_AT.z));
+          if (!plant && this.broken.has(k)) { im.setMatrixAt(i, HIDDEN); im.instanceMatrix.needsUpdate = true; continue; }
           const colour = new THREE.Color(1, 1, 1);
           if (im.instanceColor) im.getColorAt(i, colour);
-          const d: Drawn = { mesh: im, i, kind: KIND_OF[im.name] ?? im.name, colour };
-          if (plant) { const k = key(Math.floor(p.x), Math.floor(p.y + 0.01), Math.floor(p.z)); const l = this.plants.get(k) ?? []; l.push(d); this.plants.set(k, l); }
-          else {
-            if (mat.elements[0] === 0 && mat.elements[5] === 0 && mat.elements[10] === 0) continue;
-            const k = key(Math.floor(p.x), Math.floor(p.y), Math.floor(p.z));
-            if (this.broken.has(k)) { im.setMatrixAt(i, HIDDEN); im.instanceMatrix.needsUpdate = true; }
-            else this.drawn.set(k, d);
-          }
+          const d: Drawn = { mesh: im, i, kind, colour };
+          if (plant) { const l = this.plants.get(k) ?? []; l.push(d); this.plants.set(k, l); }
+          else this.drawn.set(k, d);
         }
       });
     }
@@ -409,7 +410,7 @@ export class BlockEdits {
         const floor = Math.floor(d.mesh.position.y - 0.125);
         if (this.solid(base, Math.floor(d.mesh.position.x), floor, Math.floor(d.mesh.position.z))) { d.mesh.position.y = floor + 1.125; d.v.set(0, 0, 0); }
       } else {
-        const to = eye.clone().add(new THREE.Vector3(0, -0.9, 0)).sub(d.mesh.position);
+        const to = TMP_TO.set(eye.x, eye.y - 0.9, eye.z).sub(d.mesh.position);
         if (to.length() < 0.4 || d.t > 2) { d.mesh.removeFromParent(); d.mesh.geometry.dispose(); (d.mesh.material as THREE.Material).dispose(); this.drops.splice(this.drops.indexOf(d), 1); this.stats.picked++; continue; }
         d.mesh.position.addScaledVector(to.normalize(), Math.min(to.length(), dt * 9));
       }
@@ -454,7 +455,11 @@ export class BlockEdits {
   dispose() {
     this.group.removeFromParent();
     this.ownMesh?.dispose(); this.ownGeo.dispose(); this.ownMat.dispose();
-    for (const d of this.drops) d.mesh.geometry.dispose();
+    /* the crack pictures and the grain are shared by every layer and stay */
+    this.crack.geometry.dispose(); (this.crack.material as THREE.Material).dispose();
+    this.outline.geometry.dispose(); (this.outline.material as THREE.Material).dispose();
+    for (const d of this.drops) { d.mesh.removeFromParent(); d.mesh.geometry.dispose(); (d.mesh.material as THREE.Material).dispose(); }
+    this.drops.length = 0;
   }
 }
 

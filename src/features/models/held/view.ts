@@ -35,7 +35,7 @@ import { playSound } from "@/features/sandrounds/shot";
 import type { Feel } from "@/features/sandrounds/rules";
 import { noisy, pixelBox } from "@/features/models/anvil/pixels";
 import { movesOf, ringLight, secondsOf, tour, type Move, type Pane } from "./fit";
-import { FpHands, HandPass, room, scaleWorldGun } from "./hands";
+import { FpHands, HandPass, room } from "./hands";
 import { lookDir } from "./aimRules";
 import { HeldCopy, lightTint, loadHeld, ringLevel, type HeldModel } from "./item";
 import { HeldMan } from "./man";
@@ -106,6 +106,8 @@ export class HeldStage {
    *  nearby or the sun even"): the light J asked for. On: soft sun shadows over the whole view, mirror-bright water, lava that
    *  lights what is near it, the sun's disc in the sky. A look made with the renderer's lights, not path tracing (said on its chip). */
   rt = false;
+  /** `setRt` has run: its "off" look is on too (the lava lit, the trees' shadows out), not only never asked for. */
+  private rtSet = false;
   private sunDisc: THREE.Sprite | null = null;
   /** 🎛 SANDGUN3 (note 169: "this is how the selected box is supposed to highlight the part when i click its floating box but in and
    *  out and never any lines except for the one blue one"): the part whose box was pressed glows blue, in and out. */
@@ -222,7 +224,7 @@ export class HeldStage {
     const backdrop = new THREE.Scene(); backdrop.add(this.shade); this.backdrop = backdrop; t.add(new THREE.HemisphereLight(0xeaf0ff, 0x40405c, 1.15)); const key = new THREE.DirectionalLight(0xffffff, 2); key.position.set(1.2, 2, 2.4); t.add(key, this.spin);
     this.hand.scene.add(this.hands.group, this.fistLight);
     this.glow.shadow.mapSize.set(256, 256); this.glow.shadow.camera.near = 0.02; this.glow.shadow.bias = -0.002;
-    void room(this.r).then((e) => { if (this.dead) return; this.table.environment = e; this.table.environmentIntensity = .64; this.yard.environment = e; this.yard.environmentIntensity = this.night ? 0.06 : 0.35; this.dirty = true; });
+    void room(this.r).then((e) => { if (this.dead) return; this.table.environment = e; this.table.environmentIntensity = .64; this.yard.environment = e; this.yard.environmentIntensity = this.night ? 0.06 : this.rt ? 0.6 : 0.35; this.dirty = true; });
     /* A skin put on while it is held still is drawn too (it waited for the next move). */
     this.unbindSliders = bindPartSliders(canvas);
     this.offWorn = onWorn(() => { this.dirty = true; this.wake(); });
@@ -261,17 +263,30 @@ export class HeldStage {
     const g = this.gen.groundAt(this.me.x, this.me.z);
     this.me.y = Number.isFinite(g) ? this.me.y + (g - this.me.y) * (1 - Math.exp(-dt * 14)) : this.me.y;
     this.world.position.set(-this.me.x, -this.me.y, -this.me.z);
-    this.gen.follow(this.me.x, this.me.z, true);
+    /* ground built as you walk takes the look that is on */
+    if (this.gen.follow(this.me.x, this.me.z, true) && this.rtSet) this.dressGround();
     /* the sun's shadow box follows you (wide while the light is on) */
     const s = this.sun; s.target.position.set(0, 0, 4); s.position.set(-5, 9, 0); if (!s.target.parent) this.yard.add(s.target);
   }
+  /** The ground in the look that is on: its shadows, its water (one material for all of it, so changed once). */
+  private dressGround() {
+    const on = this.rt, rough = on ? 0.04 : 0.3;
+    this.gen.group.traverse((o) => {
+      if (!(o as THREE.Mesh).isMesh) return;
+      if (!/water/.test(o.name)) { o.castShadow = on; return; }
+      const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial;
+      if (o.name === "gen_water" && m.roughness !== rough) { m.roughness = rough; m.metalness = on ? 0.55 : 0; m.envMapIntensity = on ? 2.4 : 1; m.needsUpdate = true; }
+    });
+  }
   /** 🎛 SANDGUN3: the light J asked for, on or off. */
   setRt(on: boolean) {
-    this.rt = on; const s = this.sun, size = on ? 22 : 4;
+    /* asked again for what is on (every model that opens asks): the sun's big shadow picture stays */
+    if (on === this.rt && (on ? this.sunDisc : this.rtSet)) return;
+    this.rt = on; this.rtSet = true; const s = this.sun, size = on ? 22 : 4;
     this.r.shadowMap.type = on ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
     s.shadow.mapSize.set(on ? 4096 : 1024, on ? 4096 : 1024); Object.assign(s.shadow.camera, { left: -size, right: size, top: size, bottom: -size, far: on ? 60 : 24 }); s.shadow.camera.updateProjectionMatrix();
     s.shadow.radius = on ? 4 : 1; s.shadow.map?.dispose(); s.shadow.map = null as unknown as THREE.WebGLRenderTarget;
-    this.gen.group.traverse((o) => { if (o.name === "gen_water") { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial; m.roughness = on ? 0.04 : 0.3; m.metalness = on ? 0.55 : 0; m.envMapIntensity = on ? 2.4 : 1; m.needsUpdate = true; } if ((o as THREE.Mesh).isMesh && !/water/.test(o.name)) o.castShadow = on; });
+    this.dressGround();
     this.lavaLight.castShadow = on; this.lavaLight.intensity = this.night ? 6 : on ? 4 : 1.5;
     if (on && !this.sunDisc) { this.sunDisc = new THREE.Sprite(new THREE.SpriteMaterial({ map: softDot(), color: 0xfff1c8, transparent: true, depthWrite: false, fog: false, blending: THREE.AdditiveBlending })); this.sunDisc.scale.setScalar(9); this.yard.add(this.sunDisc); }
     if (this.sunDisc) this.sunDisc.visible = on && !this.night;
@@ -703,8 +718,7 @@ export class HeldStage {
     if (item?.kind === "gun" && item.m.gun) {
       posePreviewGun(group, holder, item.root, item.m.gun, this.clock, this.aim * (1 - this.hands.load));
     }
-    this.man.pose({ dt, speed: Math.abs(v), aim: this.aim, pitch: d ? this.pitch : 0, swing, lit });
-    scaleWorldGun(this.man, this.aim, tpScale, tpWidth);
+    this.man.pose({ dt, speed: Math.abs(v), aim: this.aim, pitch: d ? this.pitch : 0, swing, lit, tpScale, tpWidth });
     this.man.root.rotation.y = d ? this.yaw : 0;
     this.alone?.glow(lit);
     /* the shot's flash on you and the grass; a charging lantern's light */
@@ -712,7 +726,8 @@ export class HeldStage {
     this.flash.intensity = firing ? 14 : 0; this.flash.position.set(muzzle.x, 1.4, muzzle.z + 0.9);
     const world = this.man.item;
     if (firing && world?.m.gun && ((tpScale ?? 1) !== 1 || (tpWidth ?? 1) !== 1)) {
-      this.flash.position.copy(world.root.localToWorld(world.follow.now(world.m.gun.muzzle)));
+      /* his pose has just brought this gun's matrices up to date */
+      this.flash.position.copy(world.root.localToWorld(world.follow.now(world.m.gun.muzzle, false)));
     }
     if (kind === "ring") this.ringLights(now.clip ?? "", dt);
     else { this.glow.intensity = ease(this.glow.intensity, lit ? 10 : 0, 6); this.glow.position.set(0.25, 1.35, 0.65); this.fistLight.intensity = 0; }
@@ -833,7 +848,14 @@ export class HeldStage {
     this.onChange = null; this.setLit(""); this.borrowed.clear();
     this.freeCoatings();
     this.board.root.removeFromParent(); this.board.dispose(); this.dead = true; if (this.model && gunInHand() === this.model.url) setGunInHand(null); this.unbindSliders(); this.offWorn(); this.offTune(); cancelAnimationFrame(this.raf); this.hands.dispose(); this.man.dispose(); this.alone?.dispose(); this.gen.dispose(); this.shade.geometry.dispose(); this.shade.material.dispose(); this.shellMat.dispose(); this.fillMat.dispose();
-    this.yard.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); for (const x of [m.material].flat() as THREE.MeshLambertMaterial[]) { x?.map?.dispose(); x?.dispose(); } });
+    this.sun.shadow.map?.dispose(); this.glow.shadow.map?.dispose(); this.lavaLight.shadow.map?.dispose();
+    /* you and the ground have freed their own */
+    const free = (o: THREE.Object3D) => {
+      if (o === this.man.root || o === this.gen.group) return;
+      const m = o as THREE.Mesh; m.geometry?.dispose(); for (const x of [m.material].flat() as THREE.MeshLambertMaterial[]) { x?.map?.dispose(); x?.dispose(); }
+      for (const c of o.children) free(c);
+    };
+    free(this.yard);
     this.care.stop();
     this.r.dispose();
     /* The context goes with its canvas. While the canvas is still on the page the next stage draws on it (React mounts a

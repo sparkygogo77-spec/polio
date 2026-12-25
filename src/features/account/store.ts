@@ -60,8 +60,34 @@ function readRefusedSafe() { try { return readRefused(); } catch { return {}; } 
 
 const auth = (key: string) => ({ authorization: `Bearer ${key}` });
 
+/** `fetch` that gives up after `ms`. The answer is read to its end in here, so one that stalls halfway is given up on too. */
+async function fetchWithTimeout(input: string, init: RequestInit, ms = 15_000): Promise<Response> {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), ms);
+  try {
+    const res = await fetch(input, { ...init, signal: ctl.signal });
+    return res.body ? new Response(await res.blob(), { status: res.status, statusText: res.statusText, headers: res.headers }) : res;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Goes up with every refresh, sign-in and sign-out: a refresh whose number has passed writes nothing. */
+let refreshSeq = 0;
+let latestRefresh: { seq: number; run: Promise<void> } | null = null;
+
+/** Keys being made or cancelled right now: asking for the same one again waits for the first answer. */
+const inFlight = new Map<string, Promise<void>>();
+function once(what: string, run: () => Promise<void>): Promise<void> {
+  const already = inFlight.get(what);
+  if (already) return already;
+  const p = run().finally(() => { inFlight.delete(what); });
+  inFlight.set(what, p);
+  return p;
+}
+
 async function status(key: string | null): Promise<{ ok: boolean; store: boolean; owner: boolean; github: boolean; who: Who | null; says?: string; todo?: string }> {
-  const res = await fetch("/api/account/status", { headers: key ? auth(key) : {}, cache: "no-store" });
+  const res = await fetchWithTimeout("/api/account/status", { headers: key ? auth(key) : {}, cache: "no-store" });
   const b = (await res.json().catch(() => ({}))) as { ok?: boolean; store?: boolean; owner?: boolean; github?: boolean; who?: Who | null; says?: string; todo?: string };
   return { ok: res.ok && !!b.ok, store: !!b.store, owner: !!b.owner, github: !!b.github, who: b.who ?? null, says: b.says ? reasonOf(b, res.status) : undefined };
 }
@@ -97,14 +123,18 @@ export const useAccount = create<Account>()((set, get) => ({
   keys: null,
   made: null,
 
-  refresh: async () => {
-    /* A typed key wins; with none, the GitHub key in Keys. A GitHub key is read fresh each time, so a new one in Keys is the one used. */
-    const typed = get().via === "key" ? get().key : await readHeld();
-    const github = typed ? null : await githubKey();
-    const key = typed ?? github;
-    const via = typed ? "key" : github ? "github" : null;
-    try {
-      const s = await status(key);
+  refresh: () => {
+    const seq = ++refreshSeq;
+    const run = (async () => {
+      /* A typed key wins; with none, the GitHub key in Keys. A GitHub key is read fresh each time, so a new one in Keys is the one used. */
+      const typed = get().via === "key" ? get().key : await readHeld();
+      const github = typed ? null : await githubKey();
+      const key = typed ?? github;
+      const via = typed ? "key" : github ? "github" : null;
+      const s = await status(key).catch(() => null);
+      /* Overtaken by a sign-in, a sign-out or a newer refresh: that one's answer stands, and a caller waiting here waits for it. */
+      if (seq !== refreshSeq) { if (latestRefresh?.seq !== seq) await latestRefresh?.run; return; }
+      if (!s) { set({ ready: true, says: "Could not reach the server to check the account." }); return; }
       set({
         ready: true,
         setup: { store: s.store, owner: s.owner, github: s.github },
@@ -113,9 +143,9 @@ export const useAccount = create<Account>()((set, get) => ({
         who: s.who,
         says: key && !s.who ? (s.says ?? (via === "github" ? "The GitHub key in Keys does not open the account." : "The key held here no longer opens the account.")) : get().says,
       });
-    } catch {
-      set({ ready: true, says: "Could not reach the server to check the account." });
-    }
+    })();
+    latestRefresh = { seq, run };
+    return run;
   },
 
   signIn: async (raw) => {
@@ -126,7 +156,8 @@ export const useAccount = create<Account>()((set, get) => ({
     if (canWrap()) {
       try { localStorage.setItem(ACCOUNT_KEY, JSON.stringify(await wrap(key))); } catch { /* held for this visit only */ }
     }
-    set({ key, via: "key", who: s.who, setup: { store: s.store, owner: s.owner, github: s.github }, says: `Signed in${s.who.role === "owner" ? " with the owner key" : ` as ${s.who.name}`}. Copying this browser's work into the account…` });
+    refreshSeq++;
+    set({ ready: true, key, via: "key", who: s.who, setup: { store: s.store, owner: s.owner, github: s.github }, says: `Signed in${s.who.role === "owner" ? " with the owner key" : ` as ${s.who.name}`}. Copying this browser's work into the account…` });
     /* The first sign-in copies everything here into the account: nothing is erased, anywhere. */
     void get().sync();
     if (s.who.role === "owner") void get().loadKeys();
@@ -139,7 +170,9 @@ export const useAccount = create<Account>()((set, get) => ({
       localStorage.removeItem(ACCOUNT_KEY);
       if (github) localStorage.setItem(GITHUB_OFF, "off");
     } catch { /* nothing held */ }
+    refreshSeq++;
     set({
+      ready: true,
       key: null,
       via: null,
       who: null,
@@ -154,9 +187,10 @@ export const useAccount = create<Account>()((set, get) => ({
   useGithub: async () => {
     try { localStorage.removeItem(GITHUB_OFF); } catch { /* not set */ }
     if (!(await githubKey())) { set({ says: "There is no GitHub key in Keys yet. Put one in and this browser signs in by itself." }); return false; }
+    refreshSeq++;
     set({ key: null, via: null });
     await get().refresh();
-    if (!get().who) return false;
+    if (!get().who || get().via !== "github") return false;
     set({ says: `Signed in with your GitHub key as ${get().who!.name}. Bringing in your saved sites and capture runs…` });
     void get().sync();
     return true;
@@ -181,11 +215,13 @@ export const useAccount = create<Account>()((set, get) => ({
     }
   },
 
+  /* In these three, an answer that arrives after the key here changed belongs to the old sign-in, and is dropped. */
   loadKeys: async () => {
     const key = get().key;
     if (!key) return;
-    const res = await fetch("/api/account/keys", { headers: auth(key), cache: "no-store" }).catch(() => null);
+    const res = await fetchWithTimeout("/api/account/keys", { headers: auth(key), cache: "no-store" }).catch(() => null);
     const b = (await res?.json().catch(() => ({}))) as { keys?: KeyShown[]; says?: string; todo?: string } | undefined;
+    if (get().key !== key) return;
     if (res?.ok && b?.keys) set({ keys: b.keys });
     else set({ says: b?.says ? reasonOf(b, res?.status ?? 0) : "Could not read the keys." });
   },
@@ -193,22 +229,28 @@ export const useAccount = create<Account>()((set, get) => ({
   makeKey: async (name) => {
     const key = get().key;
     if (!key) return;
-    const res = await fetch("/api/account/keys", { method: "POST", headers: { ...auth(key), "content-type": "application/json" }, body: JSON.stringify({ name }) }).catch(() => null);
-    const b = (await res?.json().catch(() => ({}))) as { key?: string; record?: KeyShown; says?: string; todo?: string } | undefined;
-    if (res?.ok && b?.key && b.record) {
-      set((s) => ({ made: { name: b.record!.name, key: b.key! }, keys: [...(s.keys ?? []), b.record!], says: null }));
-    } else set({ says: b?.says ? reasonOf(b, res?.status ?? 0) : "The key was not made." });
+    return once(`make:${key}:${name}`, async () => {
+      const res = await fetchWithTimeout("/api/account/keys", { method: "POST", headers: { ...auth(key), "content-type": "application/json" }, body: JSON.stringify({ name }) }).catch(() => null);
+      const b = (await res?.json().catch(() => ({}))) as { key?: string; record?: KeyShown; says?: string; todo?: string } | undefined;
+      if (get().key !== key) return;
+      if (res?.ok && b?.key && b.record) {
+        set((s) => ({ made: { name: b.record!.name, key: b.key! }, keys: [...(s.keys ?? []), b.record!], says: null }));
+      } else if (!res) set({ says: "The server did not answer, so the key may or may not have been made. Reload this page to see the list before trying again." });
+      else set({ says: b?.says ? reasonOf(b, res.status) : "The key was not made." });
+    });
   },
 
   cancelKey: async (id) => {
     const key = get().key;
     if (!key) return;
-    const res = await fetch(`/api/account/keys?id=${encodeURIComponent(id)}`, { method: "DELETE", headers: auth(key) }).catch(() => null);
-    if (res?.ok) set((s) => ({ keys: (s.keys ?? []).filter((k) => k.id !== id), says: "Cancelled. That key stops working now." }));
-    else {
+    return once(`cancel:${key}:${id}`, async () => {
+      const res = await fetchWithTimeout(`/api/account/keys?id=${encodeURIComponent(id)}`, { method: "DELETE", headers: auth(key) }).catch(() => null);
       const b = (await res?.json().catch(() => ({}))) as { says?: string; todo?: string } | undefined;
-      set({ says: b?.says ? reasonOf(b, res?.status ?? 0) : "The key was not cancelled." });
-    }
+      if (get().key !== key) return;
+      if (res?.ok) set((s) => ({ keys: (s.keys ?? []).filter((k) => k.id !== id), says: "Cancelled. That key stops working now." }));
+      else if (!res) set({ says: "The server did not answer, so that key may still work. Try again." });
+      else set({ says: b?.says ? reasonOf(b, res.status) : "The key was not cancelled." });
+    });
   },
 
   clearMade: () => set({ made: null }),

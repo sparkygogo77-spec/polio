@@ -158,7 +158,10 @@ export function CaptureSiteDialog({ open, onOpenChange }: { open: boolean; onOpe
   const urlField = React.useRef<HTMLInputElement>(null);
 
   React.useEffect(() => { if (open) { setCapturer(rememberedCapturer()); setSaid(null); } }, [open]);
-  React.useEffect(() => () => { alive.current = false; }, []);
+  /* What stops the "into a new site" still waiting, if one is: its store listener and both its timers. */
+  const stopPending = React.useRef<(() => void) | null>(null);
+  /* Set true on mount too: React's dev double mount runs the cleanup once before the dialog is really up. */
+  React.useEffect(() => { alive.current = true; return () => { alive.current = false; stopPending.current?.(); }; }, []);
   /* The address takes the keys when the dialog opens, and only then: a press on another field keeps them there. */
   React.useEffect(() => { if (open && stage.at === "ask") { const t = window.setTimeout(() => { if (!(document.activeElement instanceof HTMLInputElement)) urlField.current?.focus(); }, 0); return () => window.clearTimeout(t); } }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
   /* A run still going when the page was loaded (or another site opened) is watched again; its end is written down and said. */
@@ -226,12 +229,21 @@ export function CaptureSiteDialog({ open, onOpenChange }: { open: boolean; onOpe
    * (A site that came from one capture brings in that one only.)
    */
   const intoNewSite = (siteName: string, ref: string | undefined, from: string) => {
+    stopPending.current?.();
     setSaid(null);
     const id = useBuilds.getState().create(siteName);
     let done = false;
-    const go = () => { if (done) return; done = true; off(); window.setTimeout(() => bringIn(siteName, ref, from), 60); };
+    let settle: number | undefined;
+    const go = () => {
+      if (done) return;
+      done = true;
+      off();
+      window.clearTimeout(fallback);
+      settle = window.setTimeout(() => { stopPending.current = null; if (alive.current) bringIn(siteName, ref, from); }, 60);
+    };
     const off = useBuilds.subscribe((s) => { if (s.activeId === id) go(); });
-    window.setTimeout(go, 4000);
+    const fallback = window.setTimeout(go, 4000);
+    stopPending.current = () => { done = true; off(); window.clearTimeout(fallback); window.clearTimeout(settle); stopPending.current = null; };
   };
 
   const reset = () => { setStage({ at: "ask" }); setUrl(""); setName(""); setTypedName(false); setTypedBranch(false); setMainOk(false); setPages("/"); setLook(false); setSaid(null); };

@@ -54,7 +54,7 @@ export function LightPanel() {
               <label style={{ display: "flex", gap: 8, alignItems: "center", cursor: "pointer" }}><input type="checkbox" data-light-tech={t.id} checked={s.tech[t.id]} onChange={(e) => setTech(t.id, e.target.checked)} style={{ accentColor: GOLD }} />{t.name}</label>
               <span aria-hidden style={{ height: 5, borderRadius: 3, background: "rgba(255,255,255,.1)", overflow: "hidden" }}><span style={{ display: "block", height: "100%", width: `${Math.min(100, ((v ?? 0) / 8) * 100)}%`, background: GOLD }} /></span>
               <span data-light-ms={t.id} style={{ textAlign: "right", color: DIM, fontVariantNumeric: "tabular-nums" }}>{v !== undefined ? `${v.toFixed(1)} ms` : ""}</span>
-              <button type="button" data-light-against={t.id} aria-pressed={only} className="tactile" title={`Split the view: left without ${t.name.toLowerCase()}`} onClick={() => setLab(only ? { against: "all" } : { split: true, against: t.id })} style={{ ...key(only, "#ffd166"), height: 22, padding: 0 }}>◐</button>
+              <button type="button" data-light-against={t.id} aria-pressed={only} className="tactile" aria-label={`Split the view: left without ${t.name.toLowerCase()}`} title={`Split the view: left without ${t.name.toLowerCase()}`} onClick={() => setLab(only ? { against: "all" } : { split: true, against: t.id })} style={{ ...key(only, "#ffd166"), height: 22, padding: 0 }}>◐</button>
             </div>
           );
         })}

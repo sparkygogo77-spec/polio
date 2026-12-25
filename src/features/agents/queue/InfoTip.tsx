@@ -62,7 +62,7 @@ export function useInfoTip(words: React.ReactNode, o: { ground?: string; edge?: 
   };
   const tip = shown && words && typeof document !== "undefined" ? createPortal(
     <div role="tooltip" data-info-tip="" data-tip-ground={shown.ground}
-      style={{ position: "fixed", left: shown.x, top: shown.y, transform: `translate(-50%, ${shown.below ? "0" : "-100%"})`, zIndex: 2147483000, pointerEvents: "none",
+      style={{ position: "fixed", left: shown.x, top: shown.y, transform: `translate(-50%, ${shown.below ? "0" : "-100%"})`, zIndex: 210, pointerEvents: "none",
         maxWidth: 300, padding: "6px 9px", borderRadius: 8, background: shown.ground, border: `1px solid ${shown.edge}`, boxShadow: `0 4px 14px rgba(0,0,0,.55), 0 0 6px ${shown.edge}55`,
         color: TIP_INK, textShadow: TIP_EDGE, font: "600 11.5px/1.4 system-ui, sans-serif", whiteSpace: "pre-line", overflowWrap: "anywhere" }}>
       {words}

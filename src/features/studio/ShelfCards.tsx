@@ -508,7 +508,13 @@ export const PREVIEW_H = 124;
 function useWake() {
   const [awake, setAwake] = React.useState(false);
   const stop = React.useRef<number | null>(null);
-  React.useEffect(() => () => { if (stop.current) window.clearTimeout(stop.current); }, []);
+  /** Watching for the card to come into view; let go once it has, or when the card goes away. */
+  const ioRef = React.useRef<IntersectionObserver | null>(null);
+  React.useEffect(() => () => {
+    if (stop.current) window.clearTimeout(stop.current);
+    ioRef.current?.disconnect();
+    ioRef.current = null;
+  }, []);
   const wake = React.useCallback(() => {
     if (stop.current) window.clearTimeout(stop.current);
     setAwake(true);
@@ -525,13 +531,18 @@ function useWake() {
    */
   const seen = React.useRef(false);
   const shown = React.useCallback((el: HTMLElement | null) => {
+    ioRef.current?.disconnect();
+    ioRef.current = null;
     if (!el || seen.current || typeof IntersectionObserver === "undefined") return;
     const io = new IntersectionObserver((es) => {
+      if (ioRef.current !== io) return;
       if (!es.some((e) => e.isIntersecting) || seen.current) return;
       seen.current = true;
       io.disconnect();
+      if (ioRef.current === io) ioRef.current = null;
       wake();
     }, { threshold: 0.5 });
+    ioRef.current = io;
     io.observe(el);
   }, [wake]);
   return { awake, wake, rest, shown };

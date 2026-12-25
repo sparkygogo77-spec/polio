@@ -18,6 +18,8 @@ export const SUN_DIR = new THREE.Vector3(30, 60, 20).normalize();
 export const SUN_NOON = new THREE.Color(0.65 * 2.05, 0.55 * 2.05, 0.375 * 2.05);
 /** How wide the disc is seen, degrees across (the game's sun is a few degrees; a real one is half a degree). */
 const DISC_DEG = 5;
+/** What "sideways" is measured from: up, or east when the sun stands (nearly) straight overhead or underfoot. */
+const UP = new THREE.Vector3(0, 1, 0), EAST = new THREE.Vector3(1, 0, 0);
 
 const DISC_VERT = /* glsl */ `varying vec2 vUv; void main() { vUv = uv * 2.0 - 1.0; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
 /* A bright core (over 1, so the bloom takes it) and a soft halo that fades to nothing. */
@@ -70,13 +72,16 @@ export class Sun {
   /** Something that casts moved: the next frame draws the shadow map again. */
   stale = true;
   shadowDraws = 0;
-  casting = 0;
   private half = 0;
   private centre = new THREE.Vector3();
   private depth = 0;
   private tmp = new THREE.Vector3();
   private right = new THREE.Vector3();
   private upv = new THREE.Vector3();
+  /** Dressed, but not in the sun's scene yet. Let go of as soon as they are seen in it: from then on the scene counts them. */
+  private loose = new Set<THREE.Object3D>();
+  /** Where the sun stood when `loose` was last looked through: what was dressed there is not taken along to another scene. */
+  private home: THREE.Object3D | null = null;
 
   constructor(readonly mapSize = 2048) {
     const max = Math.max(SUN_NOON.r, SUN_NOON.g, SUN_NOON.b);
@@ -91,7 +96,7 @@ export class Sun {
     /* Its own basis: sideways and up across the light, for moving the box in whole texels. */
     this.basis();
   }
-  private basis() { this.right.crossVectors(new THREE.Vector3(0, 1, 0), this.dir).normalize(); this.upv.crossVectors(this.dir, this.right).normalize(); }
+  private basis() { this.right.crossVectors(Math.abs(this.dir.y) > 0.99 ? EAST : UP, this.dir).normalize(); this.upv.crossVectors(this.dir, this.right).normalize(); }
   /** The sun (or the moon) somewhere else in the sky: the light, its shadows and the disc go with it. */
   aim(dir: THREE.Vector3, colour: THREE.Color, moon = false) {
     this.dir.copy(dir).normalize(); this.basis();
@@ -104,7 +109,18 @@ export class Sun {
   }
 
   /** Adds the light, its target and the disc to a scene. */
-  addTo(scene: THREE.Scene) { scene.add(this.light, this.light.target, this.disc); }
+  addTo(scene: THREE.Scene) { scene.add(this.light, this.light.target, this.disc); this.settle(); }
+  /** Whether `o` hangs somewhere under a thing that `is` says yes to. */
+  private under(o: THREE.Object3D, is: (p: THREE.Object3D) => boolean): boolean {
+    for (let p = o.parent; p; p = p.parent) if (is(p)) return true;
+    return false;
+  }
+  /** Lets go of the loose ones that have come into the sun's scene or stand in another, and of all of them when the sun has left its scene. */
+  private settle() {
+    const scene = this.light.parent;
+    if (scene !== this.home) { if (this.home) this.loose.clear(); this.home = scene; }
+    if (scene && this.loose.size) for (const o of this.loose) if (o === scene || this.under(o, (p) => p === scene || (p as THREE.Scene).isScene)) this.loose.delete(o);
+  }
 
   /**
    * Which parts cast and take shadows. A shell round everything (a sky), a glow, a see-through part or a light of its
@@ -116,7 +132,6 @@ export class Sun {
     const box = new THREE.Box3(), size = new THREE.Vector3();
     let meshes = 0;
     root.traverse((o) => { if ((o as THREE.Mesh).isMesh) meshes++; });
-    this.casting = 0;
     root.traverse((o) => {
       const m = o as THREE.Mesh;
       if (!m.isMesh) return;
@@ -126,12 +141,19 @@ export class Sun {
         const lit = !!s.emissive && s.emissive.getHex() !== 0 && (s.emissiveIntensity ?? 1) > 0;
         return x.transparent || x.blending === THREE.AdditiveBlending || (lit && (!!s.color && s.color.getHex() === 0 || (s.emissiveIntensity ?? 1) > 1));
       });
-      box.setFromObject(m).getSize(size);
+      /* Its own box, without the parts that hang off it: a torso that carries its limbs is no shell. A skinned mesh is
+         where its bones put it and an instanced one where all its copies are, not where the geometry says. */
+      const own = m as THREE.SkinnedMesh | THREE.InstancedMesh;
+      if ((own as THREE.SkinnedMesh).isSkinnedMesh || (own as THREE.InstancedMesh).isInstancedMesh) { if (!own.boundingBox) own.computeBoundingBox(); box.copy(own.boundingBox!); }
+      else { m.geometry.computeBoundingBox(); box.copy(m.geometry.boundingBox!); }
+      box.applyMatrix4(m.matrixWorld).getSize(size);
       const shell = meshes > 1 && size.x > 0.9 * whole.x && size.y > 0.9 * whole.y && size.z > 0.9 * whole.z;
       m.castShadow = !glow && !shell;
       m.receiveShadow = !glow;
-      if (m.castShadow) this.casting++;
     });
+    this.settle(); /* first, so a sun that has just moved does not drop this one with the old */
+    this.loose.add(root);
+    this.settle();
     this.stale = true;
   }
 
@@ -163,6 +185,7 @@ export class Sun {
   /** Before a frame: the disc out far where the camera looks from, and whether the shadow map is drawn again. */
   frame(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera) {
     placeSunDisc(this.disc, camera, this.dir);
+    this.settle();
     renderer.shadowMap.autoUpdate = false;
     /* 🧹 SANDFIX (J, 6 Dec: "find whats making the sandbox so laggy its not even many creatures"): the map was drawn
        again on every frame something moved (a second full pass of the world and every body, 60 times a second). It is
@@ -177,9 +200,23 @@ export class Sun {
   pending = false;
   private lastShadow = 0;
 
+  /**
+   * How many parts cast now, counted when asked: right after a guest comes, goes or is dressed again. All of the sun's
+   * scene, and what was dressed but is not in it yet; each part once.
+   */
+  get casting(): number {
+    let n = 0;
+    const count = (o: THREE.Object3D) => { if ((o as THREE.Mesh).isMesh && o.castShadow) n++; };
+    this.settle();
+    this.light.parent?.traverse(count);
+    for (const root of this.loose) if (!this.under(root, (p) => this.loose.has(p))) root.traverse(count);
+    return n;
+  }
+
   stats(): SunStats { return { shadowDraws: this.shadowDraws, mapSize: this.mapSize, half: this.half, casting: this.casting }; }
 
   dispose() {
+    this.loose.clear(); this.home = null;
     this.light.shadow.map?.dispose();
     this.disc.geometry.dispose();
     (this.disc.material as THREE.Material).dispose();

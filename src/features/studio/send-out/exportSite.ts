@@ -857,22 +857,25 @@ async function siteIcons(pic: Picture, blob: Blob): Promise<SiteIcons | null> {
     while (Math.max(w, h) / 2 >= n) {
       const c = document.createElement("canvas");
       c.width = Math.max(1, Math.round(w / 2)); c.height = Math.max(1, Math.round(h / 2));
-      const g = c.getContext("2d")!;
+      const g = c.getContext("2d");
+      if (!g) return "";
       g.imageSmoothingQuality = "high";
       g.drawImage(src, 0, 0, c.width, c.height);
       src = c; w = c.width; h = c.height;
     }
     const c = document.createElement("canvas");
     c.width = c.height = n;
-    const g = c.getContext("2d")!;
+    const g = c.getContext("2d");
+    if (!g) return "";
     g.imageSmoothingQuality = "high";
     const k = n / Math.max(w, h);
     g.drawImage(src, (n - w * k) / 2, (n - h * k) / 2, w * k, h * k);
     const out = await new Promise<Blob | null>((ok) => c.toBlob(ok, "image/png"));
     return out ? base64(out) : "";
   };
-  const [small, touch] = await Promise.all([draw(32), draw(180)]);
-  bmp.close();
+  let small = "", touch = "";
+  /* An icon that cannot be drawn gives none, as an undecodable picture does; the decoded picture is let go either way. */
+  try { [small, touch] = await Promise.all([draw(32), draw(180)]); } catch { return null; } finally { bmp.close(); }
   if (!small || !touch) return null;
   const at = (n: number) => `assets/icons/${pic.id}-${n}.png`;
   return {

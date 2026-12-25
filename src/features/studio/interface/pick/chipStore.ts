@@ -61,10 +61,15 @@ export function newest(metas: Record<string, ChipMeta>, keep = KEEP): { metas: R
   return { metas: Object.fromEntries(all.slice(0, keep).map((m) => [m.token, m])), gone: all.slice(keep).map((m) => m.token) };
 }
 
+/** The newest picture put on each chip. The numbers never repeat, so a chip that fell off and came back is not mistaken for its old self. */
+const picSeq = new Map<string, number>();
+let picNo = 0;
+
 export function keepMeta(m: ChipMeta) {
   const { metas, gone } = newest({ ...useChips.getState().metas, [m.token]: m });
   useChips.setState({ metas });
   for (const t of gone) {
+    picSeq.delete(t);
     const url = useChips.getState().urls[t];
     if (url) URL.revokeObjectURL(url);
     void dropBlob(blobKey(t));
@@ -77,7 +82,14 @@ const without = <T,>(o: Record<string, T>, keys: readonly string[]) => Object.fr
 
 /** Puts the chip's picture in: the thumbnail, the hover and the prompt's copy all follow it. */
 export async function setChipPicture(token: string, blob: Blob, store = true): Promise<void> {
-  if (store) await putBlob(blobKey(token), blob);
+  if (store) {
+    const mine = ++picNo;
+    picSeq.set(token, mine);
+    await putBlob(blobKey(token), blob);
+    /* The chip fell off while its picture was being kept: the file just written goes too. */
+    if (!chipMeta(token)) { picSeq.delete(token); void dropBlob(blobKey(token)); return; }
+    if (picSeq.get(token) !== mine) return;
+  } else if (!chipMeta(token) || useChips.getState().urls[token]) return; /* A kept picture read back never replaces one put on since. */
   const url = URL.createObjectURL(blob);
   const old = useChips.getState().urls[token];
   useChips.setState((s) => ({ urls: { ...s.urls, [token]: url }, failed: without(s.failed, [token]) as Record<string, true> }));

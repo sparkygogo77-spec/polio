@@ -57,8 +57,14 @@ function useHelperUp(): boolean | null {
   const [up, setUp] = React.useState<boolean | null>(null);
   React.useEffect(() => {
     let live = true;
-    void fetch(`${HELPER_ORIGIN}/health`, { cache: "no-store" }).then((r) => r.ok, () => false).then((ok) => { if (live) setUp(ok); });
-    return () => { live = false; };
+    /* A Helper that takes the call but never replies counts as not answering after 5 seconds. */
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 5000);
+    void fetch(`${HELPER_ORIGIN}/health`, { cache: "no-store", signal: controller.signal })
+      .then((r) => r.ok, () => false)
+      .then((ok) => { if (live) setUp(ok); })
+      .finally(() => window.clearTimeout(timeout));
+    return () => { live = false; window.clearTimeout(timeout); controller.abort(); };
   }, []);
   return up;
 }

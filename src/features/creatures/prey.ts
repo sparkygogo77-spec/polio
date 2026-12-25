@@ -78,8 +78,16 @@ export function skin(base: string, spot?: string, share = 0, clump = 1): THREE.M
   return m;
 }
 const P = 1 / 16;
+/** The mobs' boxes by size: every cow draws with the same ones (kept, like their skins). */
+const boxes = new Map<string, THREE.BoxGeometry>();
+function boxOf(w: number, h: number, d: number): THREE.BoxGeometry {
+  const key = `${w}|${h}|${d}`;
+  let g = boxes.get(key);
+  if (!g) { boxes.set(key, g = new THREE.BoxGeometry(w * P, h * P, d * P)); g.userData.shared = true; }
+  return g;
+}
 export function cube(to: THREE.Object3D, m: THREE.Material, w: number, h: number, d: number, x: number, y: number, z: number) {
-  const b = new THREE.Mesh(new THREE.BoxGeometry(w * P, h * P, d * P), m);
+  const b = new THREE.Mesh(boxOf(w, h, d), m);
   b.position.set(x * P, y * P, z * P); b.castShadow = b.receiveShadow = true;
   to.add(b);
   return b;
@@ -157,6 +165,18 @@ function mobBody(kind: string, g: THREE.Group, legs: THREE.Object3D[]) {
   }
 }
 
+const BOX = new THREE.Box3();
+/** The nearest living hunter close enough to run from (8 blocks and three of its own widths), or null. */
+export function nearestHunter(hunters: readonly Hunter[], x: number, z: number): Hunter | null {
+  let best: Hunter | null = null, least = Infinity;
+  for (const h of hunters) {
+    if (h.dead) continue;
+    const dx = h.at.x - x, dz = h.at.z - z, d2 = dx * dx + dz * dz, far = 8 + h.radius * 3;
+    if (d2 < far * far && d2 < least) { best = h; least = d2; }
+  }
+  return best;
+}
+
 export class PreyAnimal {
   readonly mesh = new THREE.Group();
   heading = 0;
@@ -167,6 +187,10 @@ export class PreyAnimal {
   /** How far it has toppled (0 standing, 1 on its side) and how fast. */
   tip = 0;
   private spin = 0;
+  /** A carcass that has come to lie still: where, how big, which way and on what ground. Until one of them changes it is not measured again. */
+  private rest: { at: THREE.Vector3; size: THREE.Vector3; heading: number; ground: number } | null = null;
+  /** The height of the bed a sunk one has touched: it is lifted to lie on that, and sinks no more (it used to bob there). */
+  private bed: number | null = null;
   vy = 0;
   goal: [number, number] | null = null;
   pause = 0;
@@ -215,17 +239,32 @@ export class PreyAnimal {
    * hunter's small food runs from a hunter near it. Dead: topples onto its side (land), or sinks to the bed (water).
    */
   step(dt: number, w: World, hunters: readonly Hunter[], r: () => number) {
+    /* A bad or a stopped clock moves nothing (a NaN would stay in its place and its timers for good). */
+    if (!Number.isFinite(dt) || dt <= 0) return;
     if (this.kind === "wolf" && !this.dead) return;
     const p = this.mesh.position, g = w.ground(p.x, p.z) ?? p.y, top = w.water(p.x, p.z);
     if (this.dead) {
       this.deadFor += dt;
+      const lies = this.rest;
+      if (lies && this.tip >= 1 && Math.abs(g - lies.ground) < 1e-3 && lies.heading === this.heading && lies.at.equals(p) && lies.size.equals(this.mesh.scale)) return;
+      this.rest = null;
       /* Its weight tips it on: a fall that speeds up (θ'' ∝ sin θ) and stops with a small bounce on the ground. */
       if (this.tip < 1) { this.spin += (2.5 + 9 * Math.sin(this.tip * Math.PI / 2)) * dt; this.tip = Math.min(1, this.tip + this.spin * dt); if (this.tip >= 1 && this.spin > 1.5) { this.tip = 0.93; this.spin *= -0.25; } }
-      if (this.k.habitat === "water") { this.vy = Math.max(-1.5, this.vy - 2 * dt); p.y = Math.max(g, p.y + this.vy * dt); }
+      if (this.tip >= 1) this.spin = 0;
+      if (this.k.habitat === "water") {
+        if (this.bed !== null && Math.abs(g - this.bed) >= 1e-3) this.bed = null;
+        if (this.bed === null) { this.vy = Math.max(-1.5, this.vy - 2 * dt); p.y = Math.max(g, p.y + this.vy * dt); if (p.y <= g + 0.01) { this.bed = g; this.vy = 0; } }
+      }
       this.mesh.rotation.set(0, this.heading, (Math.PI / 2) * Math.min(1, this.tip));
       for (const l of this.legs) l.rotation.x *= 0.9;
       /* It lies on what is under it: its lowest corner on the ground. */
-      if (this.k.habitat === "land" || p.y <= g + 0.01) { this.mesh.updateMatrixWorld(true); const low = new THREE.Box3().setFromObject(this.mesh).min.y; p.y += Math.max(-dt * 12, Math.min(dt * 12, g - low)); }
+      if (this.k.habitat === "land" || this.bed !== null) {
+        this.mesh.updateMatrixWorld(true);
+        const off = g - BOX.setFromObject(this.mesh).min.y, most = dt * 12;
+        p.y += Math.max(-most, Math.min(most, off));
+        /* All the way there, on its side, its legs hanging still: it lies. */
+        if (Math.abs(off) <= most && this.tip >= 1 && this.legs.every((l) => Math.abs(l.rotation.x) < 1e-3)) this.rest = { at: p.clone(), size: this.mesh.scale.clone(), heading: this.heading, ground: g };
+      }
       return;
     }
     let speed = 0;
@@ -247,7 +286,7 @@ export class PreyAnimal {
         if (this.goal) speed = m.walk;
       }
     } else {
-      const near = hunters.filter((h) => !h.dead && Math.hypot(h.at.x - p.x, h.at.z - p.z) < 8 + h.radius * 3).sort((a, b) => Math.hypot(a.at.x - p.x, a.at.z - p.z) - Math.hypot(b.at.x - p.x, b.at.z - p.z))[0];
+      const near = nearestHunter(hunters, p.x, p.z);
       this.fleeing = !!near && this.k.speed > 0;
       if (this.fleeing && near) {
         const dx = p.x - near.at.x, dz = p.z - near.at.z, d = Math.max(0.1, Math.hypot(dx, dz));
@@ -305,7 +344,7 @@ export class PreyAnimal {
   fall(lying: boolean) { this.hp = 0; this.dead = true; this.goal = null; this.spin = 0.4; this.tip = lying ? 1 : 0; }
   dispose() {
     this.mesh.removeFromParent();
-    this.mesh.traverse((o) => { const mm = o as THREE.Mesh; if (mm.isMesh) { mm.geometry.dispose(); const mat = mm.material as THREE.Material; if (!mat.userData.shared) mat.dispose(); } });
+    this.mesh.traverse((o) => { const mm = o as THREE.Mesh; if (mm.isMesh) { if (!mm.geometry.userData.shared) mm.geometry.dispose(); const mat = mm.material as THREE.Material; if (!mat.userData.shared) mat.dispose(); } });
   }
 }
 
@@ -334,7 +373,9 @@ export class PreyField {
 
   /** Loads the chunks round each creature (their packs come in) and keeps the hunters' small food topped up. */
   sync(hunters: readonly Hunter[], w: World) {
-    for (const p of [...this.list]) if (p.dead && p.deadFor > 60) { p.dispose(); this.list = this.list.filter((x) => x !== p); }
+    let kept = 0;
+    for (const p of this.list) if (p.dead && p.deadFor > 60) p.dispose(); else this.list[kept++] = p;
+    this.list.length = kept;
     const live = hunters.filter((h) => !h.dead);
     /* The game's chunk spawns: each chunk the first time it is near a creature. */
     const C = SPAWN.chunk;
@@ -377,7 +418,7 @@ export class PreyField {
           if (!spot) break;
           const radius = Math.max(0.25, h.radius * k.size);
           const p = new PreyAnimal(`prey:${food}:${++this.n}`, food, k, radius, h.id, spot[0], spot[1], spot[2]);
-          p.heading = this.r() * Math.PI * 2;
+          p.mesh.rotation.y = p.heading = this.r() * Math.PI * 2;
           this.group.add(p.mesh); this.list.push(p);
         }
       }
@@ -410,7 +451,7 @@ export class PreyField {
         const y = hab === "land" ? g! : g! + (top! - g!) * 0.5;
         const baby = this.babies && hab === "land" && made === size - 1 && size > 2 && this.n % 4 !== 3;
         const p = new PreyAnimal(`prey:${kind}:${++this.n}`, kind, null, (Math.max(m.w, m.long) / 2) * (baby ? 0.5 : 1), "world", px, y, pz, baby);
-        p.heading = this.r() * Math.PI * 2;
+        p.mesh.rotation.y = p.heading = this.r() * Math.PI * 2;
         this.group.add(p.mesh); this.list.push(p); made++;
       }
       px += Math.floor(this.r() * 5) - Math.floor(this.r() * 5); pz += Math.floor(this.r() * 5) - Math.floor(this.r() * 5);
@@ -430,9 +471,10 @@ export class PreyField {
   }
   /** One frame for all; `eye` (the camera) hides those far off, like the game's render distance. */
   step(dt: number, w: World, hunters: readonly Hunter[], eye?: { x: number; z: number }) {
-    this.clock += dt;
+    const runs = Number.isFinite(dt) && dt > 0;
+    if (runs) this.clock += dt;
     for (const p of this.list) {
-      p.step(dt, w, hunters, this.r);
+      if (runs) p.step(dt, w, hunters, this.r);
       if (eye) p.mesh.visible = Math.hypot(p.at.x - eye.x, p.at.z - eye.z) < SPAWN.show;
     }
   }

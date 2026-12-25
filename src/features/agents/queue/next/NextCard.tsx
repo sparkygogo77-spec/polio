@@ -88,6 +88,8 @@ export function NextIcon({ chat, feed }: { chat: NextChat; feed: NextFeed | null
   const [asked, setAsked] = React.useState("");
   const icon = React.useRef<HTMLButtonElement>(null);
   const card = React.useRef<HTMLDivElement>(null);
+  /** Queue both's starts still to come. A second press replaces them; closing the card does not, as both were already asked for. */
+  const due = React.useRef(new Set<number>());
   React.useEffect(() => {
     if (!open) return;
     const away = (e: MouseEvent) => { if (!card.current?.contains(e.target as Node) && !icon.current?.contains(e.target as Node)) setOpen(false); };
@@ -104,6 +106,10 @@ export function NextIcon({ chat, feed }: { chat: NextChat; feed: NextFeed | null
     setOpen((o) => !o);
   };
   const go = (x: NextChat) => void start(x, note).then((w) => setSaid((m) => ({ ...m, [codeOf(x)]: w })));
+  const both = () => {
+    due.current.forEach((t) => window.clearTimeout(t)); due.current.clear();
+    cards.forEach((x, i) => { const t = window.setTimeout(() => { due.current.delete(t); go(x); }, i * 1200); due.current.add(t); });
+  };
   const has = cards.length > 0;
   return (
     <>
@@ -128,7 +134,7 @@ export function NextIcon({ chat, feed }: { chat: NextChat; feed: NextFeed | null
           <textarea data-next-note="" value={note} onChange={(e) => setNote(e.target.value)} rows={2} placeholder="A note that goes with the start (and with a rating)"
             style={{ resize: "vertical", minHeight: 34, padding: "5px 7px", borderRadius: 7, fontSize: 11, fontFamily: SANS, color: "#f6f1ff", background: "rgba(0,0,0,.4)", border: "1px solid rgba(255,255,255,.22)" }} />
           <span style={{ display: "flex", gap: 6, justifyContent: "flex-end" }}>
-            {cards.length > 1 ? <button type="button" data-next-both="" style={btn("#5dff9c")} onClick={() => cards.forEach((x, i) => setTimeout(() => go(x), i * 1200))}>Queue both</button> : null}
+            {cards.length > 1 ? <button type="button" data-next-both="" style={btn("#5dff9c")} onClick={both}>Queue both</button> : null}
             {has ? <button type="button" data-next-close="" title="Forget this card (it stays in lanes.json; only this card goes)" style={ghost} onClick={() => { closeCodes(cards.map(codeOf)); setOpen(false); }}>Close</button> : null}
           </span>
           <Assume feed={feed} x={chat} note={note} />

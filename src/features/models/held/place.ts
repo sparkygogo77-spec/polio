@@ -220,13 +220,21 @@ function rearSection(meshes: RearMesh[], z: number, bounds: THREE.Box3) {
   return { center, gap, top, z };
 }
 
+/* What the last `readSights` found: a box a kind, and the rear sight's meshes (their matrices are used again). */
+const front = new THREE.Box3(), rear = new THREE.Box3(), iron = new THREE.Box3();
+const receiver = new THREE.Box3(), optic = new THREE.Box3(), reticle = new THREE.Box3();
+const KINDS = [front, rear, iron, receiver, optic, reticle];
+const matrix = new THREE.Matrix4(), box = new THREE.Box3(), rearMatrices: THREE.Matrix4[] = [];
+let rearMeshes: RearMesh[] = [];
+
 /** Read edited boxes in holder space, before hand sway or camera projection.
- * Transform each local box once so rotating the wrist cannot inflate its bounds. */
-export function sightLine(root: THREE.Object3D, fit: GunFit) {
-  const front = new THREE.Box3(), rear = new THREE.Box3(), iron = new THREE.Box3();
-  const receiver = new THREE.Box3(), optic = new THREE.Box3(), reticle = new THREE.Box3();
-  const matrix = new THREE.Matrix4(), box = new THREE.Box3();
-  const rearMeshes: RearMesh[] = [];
+ * Transform each local box once so rotating the wrist cannot inflate its bounds.
+ * `sign` takes everything the sight line is worked out from. */
+function readSights(root: THREE.Object3D, fit: GunFit, sign: Sign) {
+  for (const b of KINDS) b.makeEmpty();
+  rearMeshes = [];
+  sign.length = 0;
+  sign.push(fit.sight[0], fit.sight[1], fit.sight[2]);
   root.traverseVisible(node => {
     if (!(node instanceof THREE.Mesh)) return;
     let target: THREE.Box3 | undefined;
@@ -249,8 +257,15 @@ export function sightLine(root: THREE.Object3D, fit: GunFit) {
       matrix.premultiply(part.matrix);
     }
     target.union(box.copy(geometry.boundingBox).applyMatrix4(matrix));
-    if (target === rear) rearMeshes.push({ geometry, matrix: matrix.clone() });
+    if (target === rear) rearMeshes.push({ geometry, matrix: (rearMatrices[rearMeshes.length] ??= new THREE.Matrix4()).copy(matrix) });
+    const { min, max } = geometry.boundingBox, points = geometry.attributes.position as THREE.BufferAttribute | undefined;
+    sign.push(node.uuid, KINDS.indexOf(target), geometry.uuid, points?.version ?? 0, points?.count ?? 0, geometry.index?.version ?? 0, geometry.index?.count ?? 0, min.x, min.y, min.z, max.x, max.y, max.z);
+    for (let i = 0; i < 16; i++) sign.push(matrix.elements[i]!);
   });
+}
+
+/** The sight line of what `readSights` found. */
+function solveSights(fit: GunFit) {
   const top = (b: THREE.Box3) => b.getCenter(new THREE.Vector3()).setY(b.max.y);
   const axis = new THREE.Vector3(1, 0, 0);
   if (!reticle.isEmpty()) return { point: reticle.getCenter(new THREE.Vector3()), axis, hasOptic: true, measured: true };
@@ -289,20 +304,46 @@ export function sightLine(root: THREE.Object3D, fit: GunFit) {
   return { point: bounds ? top(bounds) : v3(fit.sight), axis, hasOptic: false, measured: false };
 }
 
+/** What a sight line was worked out from: the meshes and shapes by uuid, and their numbers. */
+type Sign = (number | string)[];
+/** Each gun's last sight line and what it came from. Cutting the rear sight's triangles is the slow part, so
+ * it is done again only when a part of the sights was shown, hidden, moved or reshaped. */
+const solved = new WeakMap<THREE.Object3D, { sign: Sign; line: ReturnType<typeof solveSights> }>();
+let signNow: Sign = [];
+/** The kept line itself: read it, never change it. */
+function keptSightLine(root: THREE.Object3D, fit: GunFit) {
+  readSights(root, fit, signNow);
+  let kept = solved.get(root);
+  if (!kept || kept.sign.length !== signNow.length || kept.sign.some((n, i) => n !== signNow[i])) {
+    const spare = kept?.sign ?? [];
+    solved.set(root, kept = { sign: signNow, line: solveSights(fit) });
+    signNow = spare;
+  }
+  return kept.line;
+}
+
+/** The gun's sight line, in vectors of the caller's own. */
+export function sightLine(root: THREE.Object3D, fit: GunFit) {
+  const line = keptSightLine(root, fit);
+  return { ...line, point: line.point.clone(), axis: line.axis.clone() };
+}
+
+const point = new THREE.Vector3(), axis = new THREE.Vector3(), correction = new THREE.Quaternion(), part = new THREE.Quaternion();
 /** Apply once after Hands.pose resets the group. Move both arms with the gun.
  * At full aim only roll and motion along the sight line remain free. */
 export function posePreviewGun(group: THREE.Group, holder: THREE.Group, root: THREE.Object3D,
   fit: GunFit, timeSec: number, aim: number) {
   const breath = idleBreathPose(timeSec, aim);
-  group.position.add(new THREE.Vector3(breath.x, breath.y, breath.z));
+  group.position.x += breath.x; group.position.y += breath.y; group.position.z += breath.z;
   group.rotateX(breath.pitch);
   group.rotateZ(breath.roll);
   const blend = THREE.MathUtils.smoothstep(aim, 0, 1);
   if (!blend) return;
-  const { point, axis } = sightLine(root, fit);
+  const line = keptSightLine(root, fit);
+  point.copy(line.point); axis.copy(line.axis);
   axis.applyQuaternion(holder.quaternion).applyQuaternion(group.quaternion);
-  const correction = new THREE.Quaternion().setFromUnitVectors(axis, AHEAD);
-  group.quaternion.premultiply(new THREE.Quaternion().slerp(correction, blend));
+  correction.setFromUnitVectors(axis, AHEAD);
+  group.quaternion.premultiply(part.identity().slerp(correction, blend));
   point.applyMatrix4(holder.matrix).applyQuaternion(group.quaternion);
   group.position.x += (-point.x - group.position.x) * blend;
   group.position.y += (-point.y - group.position.y) * blend;

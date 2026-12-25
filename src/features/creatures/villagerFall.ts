@@ -18,6 +18,13 @@ type Joint = {
 const step = 1 / 120, halfTurn = Math.PI / 2;
 const down = new THREE.Vector3(), torque = new THREE.Vector3(), q = new THREE.Quaternion();
 const angles = new THREE.Euler(), corner = new THREE.Vector3(), contact = new THREE.Vector3();
+const supported = new THREE.Vector3(), hanging = new THREE.Vector3();
+
+const finite = (value: number, fallback = 0) => Number.isFinite(value) ? value : fallback;
+/** A joint that has gone non-finite goes back to rest. Finite vectors are left exactly as they are. */
+function mend(v: THREE.Vector3) {
+  if (!Number.isFinite(v.x) || !Number.isFinite(v.y) || !Number.isFinite(v.z)) v.set(0, 0, 0);
+}
 
 // Lowest supporting corner of the oriented boxes. Ignore pieces shot off since death.
 function lowest(parts: THREE.Mesh[], point: THREE.Vector3) {
@@ -55,8 +62,9 @@ export class Ragdoll {
     const state = this.fire ??= createBurnState();
     // The shared simulator rounds each call to whole ticks. Preserve sub-tick frames.
     const tick = VILLAGER_BURN_SIM_SPEC.tickSeconds;
-    this.burnCarry += dt;
+    this.burnCarry = finite(this.burnCarry) + dt;
     const seconds = Math.floor((this.burnCarry + 1e-9) / tick) * tick;
+    if (!Number.isFinite(seconds)) { this.burnCarry = 0; return state; }
     this.burnCarry -= seconds;
     return stepBurn(state, seconds, contacts);
   }
@@ -173,7 +181,15 @@ export class Ragdoll {
   }
 
   private integrate() {
-    this.elapsed += step;
+    // A bad kick (NaN force or direction) must not stay in the body for good.
+    this.elapsed = finite(this.elapsed) + step;
+    this.angle = finite(this.angle);
+    this.speed = finite(this.speed);
+    this.height = finite(this.height);
+    this.vy = finite(this.vy);
+    mend(this.axis);
+    if (!this.axis.lengthSq()) this.axis.set(1, 0, 0);
+    for (const { bend, speed } of this.joints) { mend(bend); mend(speed); }
     this.speed += (10 * Math.sin(this.angle) - 1.25 * this.speed) * step;
     this.angle += step * this.speed;
     if (this.angle >= halfTurn) {
@@ -213,6 +229,7 @@ export class Ragdoll {
         }
         speed.multiplyScalar(.91);
       }
+      mend(speed);
       bend.addScaledVector(speed, step);
       // Hips cannot scissor through the other thigh on a side landing.
       if (node.name.endsWith(" leg") && node.position.x && bend.z * Math.sign(node.position.x) < .025) {
@@ -242,7 +259,8 @@ export class Ragdoll {
     const root = this.root;
     root.quaternion.premultiply(this.tumble);
     root.updateWorldMatrix(true, true);
-    const supported = new THREE.Vector3(), hanging = new THREE.Vector3();
+    supported.set(0, 0, 0);
+    hanging.set(0, 0, 0);
     let mass = 0, free = 0, lift = -Infinity, surface = -Infinity;
     for (const mesh of this.parts) {
       if (!mesh.visible) continue;
@@ -253,9 +271,9 @@ export class Ragdoll {
         if (i === 8) box.getCenter(contact);
         else contact.set(i&1 ? box.max.x : box.min.x, i&2 ? box.max.y : box.min.y, i&4 ? box.max.z : box.min.z);
         contact.applyMatrix4(mesh.matrixWorld);
-        const {x,y,z} = contact, floor = terrain(x,z) ?? ground - 32;
+        const {x,y,z} = contact, floor = finite(terrain(x,z) ?? NaN, ground - 32);
         const level = water?.(x,z);
-        if (level != null && level > floor) surface = Math.max(surface, level);
+        if (level != null && Number.isFinite(level) && level > floor) surface = Math.max(surface, level);
         lift = Math.max(lift, floor - y);
         mass += weight;
         if (floor < ground - .35) { free += weight; hanging.addScaledVector(contact,weight); }
@@ -299,9 +317,11 @@ export class Ragdoll {
   }
 
   pose(dt: number, ground: number, recovery: number, terrain?: Surface, water?: Surface, contacts?: readonly Contact[]) {
+    const safeDt = Number.isFinite(dt) ? THREE.MathUtils.clamp(dt, 0, .1) : 0;
+    // The burn keeps the real frame time (it refuses a bad one itself), so a slow frame still burns its full length.
     if (this.fire || contacts?.length) this.stepBurn(dt, contacts);
     if (!terrain && this.settled !== undefined && !recovery) { this.root.position.y = ground + this.settled; return; }
-    this.carry += THREE.MathUtils.clamp(dt, 0, .1);
+    this.carry += safeDt;
     while (this.carry + 1e-9 >= step && this.elapsed < 2.4) { this.integrate(); this.carry -= step; }
     const weight = 1 - recovery * recovery * (3 - 2 * recovery);
     this.root.position.y = ground;
@@ -310,7 +330,13 @@ export class Ragdoll {
     const low = lowest(this.parts, contact);
     if (Number.isFinite(low)) this.root.position.y += ground - low + this.height * weight;
     if (terrain && !recovery && this.angle > 1.15) {
-      this.bank(Math.min(.05,dt), ground, terrain, water);
+      if (safeDt > 0) this.bank(Math.min(.05, safeDt), ground, terrain, water);
+      else if (this.fallY !== undefined) {
+        // No time passed: hold the body where it had rolled to, or the body snaps upright onto the ledge for a frame.
+        this.root.quaternion.premultiply(this.tumble);
+        this.root.position.y = this.fallY;
+        this.root.updateWorldMatrix(true, true);
+      }
       return;
     }
     if (this.elapsed >= 2.4 && !recovery) this.settled = this.root.position.y - ground;

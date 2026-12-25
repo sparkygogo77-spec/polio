@@ -29,20 +29,47 @@ export interface ApiStatus {
   handle?: string | null;
 }
 
-let statusCache: { at: number; value: ApiStatus } | null = null;
+const STATUS_MS = 10_000;
+const SEND_MS = 60_000;
+/** Media is uploaded, and a video or GIF processed, before the post goes up: wait just past the route's own `maxDuration` of 120 s. */
+const SEND_MEDIA_MS = 135_000;
 
-/** Does the server have keys? Asked once a minute at most. */
+class TimedOut extends Error {}
+
+/** Fetch and read the answer, all inside `ms`: a server can answer and then stall. Throws `TimedOut` when the time runs out. */
+async function fetchWithTimeout<T>(input: string, init: RequestInit, ms: number, read: (res: Response) => Promise<T>): Promise<T> {
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), ms);
+  try {
+    return await read(await fetch(input, { ...init, signal: stop.signal }));
+  } catch (err) {
+    throw stop.signal.aborted ? new TimedOut("The request took too long.") : err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+let statusCache: { at: number; value: ApiStatus } | null = null;
+let statusAsking: Promise<ApiStatus> | null = null;
+
+/** Does the server have keys? Asked once a minute at most, and once at a time; a failure to reach it is not kept. */
 export async function apiStatus(force = false): Promise<ApiStatus> {
   if (!force && statusCache && Date.now() - statusCache.at < 60_000) return statusCache.value;
+  statusAsking ??= askStatus().finally(() => { statusAsking = null; });
+  return statusAsking;
+}
+
+async function askStatus(): Promise<ApiStatus> {
   try {
-    const res = await fetch("/api/tweets/status", { cache: "no-store" });
-    const value = (await res.json()) as ApiStatus;
+    const value = await fetchWithTimeout("/api/tweets/status", { cache: "no-store" }, STATUS_MS, async (res) => {
+      if (!res.ok) throw new Error(`The server answered ${res.status}.`);
+      return (await res.json()) as ApiStatus;
+    });
     statusCache = { at: Date.now(), value };
     return value;
   } catch {
-    const value: ApiStatus = { configured: false, missing: ["unreachable"], mediaApi: "v2" };
-    statusCache = { at: Date.now(), value };
-    return value;
+    statusCache = null;
+    return { configured: false, missing: ["unreachable"], mediaApi: "v2" };
   }
 }
 
@@ -98,20 +125,23 @@ async function sendOne(post: Post, extra: Record<string, unknown>, onProgress?: 
   }
   form.append("payload", JSON.stringify({ text: post.text, media, ...extra }));
   onProgress?.(post.media.length ? "Uploading media…" : "Posting…");
-  let res: Response;
-  try {
-    res = await fetch("/api/tweets/send", { method: "POST", body: form });
-  } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : "The request did not get out.", retryable: true, reason: "network" };
-  }
+  const hasMedia = post.media.length > 0;
+  const ms = hasMedia ? SEND_MEDIA_MS : SEND_MS;
+  let status = 0;
   let data: { ok: boolean; id?: string; message?: string; retryable?: boolean; reason?: string };
   try {
-    data = (await res.json()) as typeof data;
-  } catch {
-    return { ok: false, error: `The server answered ${res.status} with no detail.`, retryable: res.status >= 500, reason: "bad-response" };
+    data = await fetchWithTimeout("/api/tweets/send", { method: "POST", body: form }, ms, async (res) => {
+      status = res.status;
+      return (await res.json()) as typeof data;
+    });
+  } catch (err) {
+    /* The post may be up already, only the answer late: trying again by itself could post it twice. */
+    if (err instanceof TimedOut) return { ok: false, error: `No answer after ${hasMedia ? "over two minutes" : "a minute"}. It may have posted anyway: check X before sending it again.`, retryable: false, reason: "timeout" };
+    if (status) return { ok: false, error: `The server answered ${status} with no detail.`, retryable: status >= 500, reason: "bad-response" };
+    return { ok: false, error: err instanceof Error ? err.message : "The request did not get out.", retryable: true, reason: "network" };
   }
   if (data.ok && data.id) return { ok: true, id: data.id };
-  return { ok: false, error: data.message ?? `The server answered ${res.status}.`, retryable: data.retryable ?? (res.status >= 500 || res.status === 429), reason: data.reason };
+  return { ok: false, error: data.message ?? `The server answered ${status}.`, retryable: data.retryable ?? (status >= 500 || status === 429), reason: data.reason };
 }
 
 /** Send a draft the way asked. The API way sends the whole thread, one post after another. */

@@ -1,12 +1,19 @@
 // Covers: src/features/play/adsViewmodelRules.ts
 import assert from "node:assert/strict";
 import {
-  adsPresets, resolveLeftHandOffset, sampleCoupledBreathing, solveAdsViewmodel, stepReloadBar,
+  adsPresets, resolveLeftHandOffset, sampleCoupledBreathing, sightGunLabel, solveAdsViewmodel, stepReloadBar,
 } from "../src/features/play/adsViewmodelRules.ts";
 
 /** @type {(keyof typeof adsPresets)[]} */
 const guns = ["m1911", "deagle", "mp5", "ak74u", "m16", "awm", "olympia", "raygun_pap", "wunderwaffe"];
 assert.deepEqual(Object.keys(adsPresets).sort(), guns.slice().sort());
+
+// The sight editor calls a gun by its own name; its aiming family's name is only the fallback.
+for (const [held, want] of [
+  ["BO2 AN-94", "BO2 AN-94"], ["BO2 AN-94 /models/an 94.glb", "BO2 AN-94"], ["AN-94 https://a.test/b.glb", "AN-94"],
+  ["AN-94 blob:http://a.test/1", "AN-94"], ["neon_gun_m16a2_v2.glb", "neon gun m16a2 v2"],
+  ["/models/an94.glb", "M16"], ["  ", "M16"], ["", "M16"], [null, "M16"], [undefined, "M16"],
+]) assert.equal(sightGunLabel("m16", held), want, String(held));
 
 for (const gun of guns) {
   let last = solveAdsViewmodel(gun, 0);

@@ -59,6 +59,9 @@ function skinSegs(meshes: THREE.SkinnedMesh[], most = 40): Seg[] {
   return out.sort((x, y) => y.size - x.size).slice(0, most).map(({ size: _s, ...s }) => s);
 }
 const rigs = new WeakMap<THREE.Object3D, Rig>();
+/* Scratch for `gazeOf`, `pitchOf` and `shapeOf`: filled and read within one call, never kept. */
+const _q0 = new THREE.Quaternion(), _q1 = new THREE.Quaternion(), _qInv = new THREE.Quaternion();
+const _v0 = new THREE.Vector3(), _sz = new THREE.Vector3(), _mid = new THREE.Vector3();
 
 /** 👁 SIGHT: a node's rest turn against its mesh: from the bind pose when it is a bone of a skin, else as it stands now against the model. */
 function restOf(o: THREE.Object3D, skins: THREE.SkinnedMesh[], root: THREE.Object3D): { q: THREE.Quaternion; mesh: THREE.Object3D } {
@@ -79,9 +82,9 @@ function restOf(o: THREE.Object3D, skins: THREE.SkinnedMesh[], root: THREE.Objec
  * turn, the eye's own roll in its clip), measured in its mesh's frame.
  */
 export function gazeOf(rest: V3, eye: THREE.Object3D, r: { q: THREE.Quaternion; mesh: THREE.Object3D }): V3 {
-  const qm = r.mesh.getWorldQuaternion(new THREE.Quaternion()), qe = eye.getWorldQuaternion(new THREE.Quaternion());
-  const turn = qm.clone().invert().multiply(qe).multiply(r.q.clone().invert());
-  const d = new THREE.Vector3(...rest).applyQuaternion(qm.clone().invert()).applyQuaternion(turn).applyQuaternion(qm).normalize();
+  const qm = r.mesh.getWorldQuaternion(_q0), turn = eye.getWorldQuaternion(_q1);
+  turn.premultiply(_qInv.copy(qm).invert()).multiply(_qInv.copy(r.q).invert());
+  const d = _v0.set(rest[0], rest[1], rest[2]).applyQuaternion(_qInv.copy(qm).invert()).applyQuaternion(turn).applyQuaternion(qm).normalize();
   return [d.x, d.y, d.z];
 }
 
@@ -142,18 +145,17 @@ export type Shape = {
   /** 🥊 CONTACT: its striking part grips (a jaw, fang, pincer, claw): it holds on to what it strikes. */
   grips: boolean;
 };
-const qa = new THREE.Quaternion(), qb = new THREE.Quaternion(), fw = new THREE.Vector3(), w0 = new THREE.Vector3(), w1 = new THREE.Vector3(), ws = new THREE.Vector3();
+const w0 = new THREE.Vector3(), w1 = new THREE.Vector3(), ws = new THREE.Vector3();
 
 /** 🥊 CONTACT: how far its head is tipped up (+) or down from rest now (the animation's nod, a strike's dip). */
 function pitchOf(rig: Rig, heading: number): number {
   const h = rig.head, m = rig.headMesh;
   if (!h || !m || !rig.headRest) return 0;
   /* Head against its mesh now, against rest: the turn the animation added (in the mesh's frame). */
-  m.getWorldQuaternion(qa);
-  h.getWorldQuaternion(qb);
-  const now = qa.clone().invert().multiply(qb), turn = now.multiply(rig.headRest.clone().invert());
+  const qm = m.getWorldQuaternion(_q0), turn = h.getWorldQuaternion(_q1);
+  turn.premultiply(_qInv.copy(qm).invert()).multiply(_qInv.copy(rig.headRest).invert());
   /* The body's forward, into the mesh's frame, turned, back to the world. */
-  fw.set(Math.sin(heading), 0, Math.cos(heading)).applyQuaternion(qa.clone().invert()).applyQuaternion(turn).applyQuaternion(qa);
+  const fw = _v0.set(Math.sin(heading), 0, Math.cos(heading)).applyQuaternion(_qInv.copy(qm).invert()).applyQuaternion(turn).applyQuaternion(qm);
   return Math.max(-1.2, Math.min(1.2, Math.asin(Math.max(-1, Math.min(1, fw.y / (fw.length() || 1))))));
 }
 
@@ -165,6 +167,8 @@ const arr = (p: THREE.Vector3): V3 => [p.x, p.y, p.z];
  * eyes turned out `axis` degrees each.
  */
 export function shapeOf(rig: Rig, root: THREE.Object3D, at: { x: number; y: number; z: number }, heading: number, headYaw: number, axis: number, r: number): Shape {
+  /* What it stands in may have moved since the last draw: every box below is measured from where that is now. */
+  root.parent?.updateWorldMatrix(true, false);
   root.updateMatrixWorld(true);
   const s = Math.sin(heading), c = Math.cos(heading);
   const local = (p: V3): [number, number] => { const dx = p[0] - at.x, dz = p[2] - at.z; return [c * dx - s * dz, s * dx + c * dz]; };
@@ -182,9 +186,27 @@ export function shapeOf(rig: Rig, root: THREE.Object3D, at: { x: number; y: numb
     }
     top = Math.max(top, y);
   };
+  /* 🥊 CONTACT: its body as capsules where the bones are now (skinned), else one round each mesh's longest side. */
+  const caps: Cap[] = [];
+  const cap = (a: THREE.Vector3, b: THREE.Vector3, rad: number) => caps.push([a.x - at.x, a.y - at.y, a.z - at.z, b.x - at.x, b.y - at.y, b.z - at.z, Math.max(0.03, rad)]);
+  /* The boxes of the meshes it strikes with, kept from this pass for the striking part below. */
+  const struck = new Map<THREE.Object3D, THREE.Box3>();
   for (const o of rig.parts) {
-    if (rig.skinned) { o.getWorldPosition(v); grow(v.x - pad, v.z - pad, v.x + pad, v.z + pad, v.y); }
-    else { box.setFromObject(o, false); if (!box.isEmpty()) grow(box.min.x, box.min.z, box.max.x, box.max.z, (box.min.y + box.max.y) / 2); }
+    if (rig.skinned) { o.getWorldPosition(v); grow(v.x - pad, v.z - pad, v.x + pad, v.z + pad, v.y); continue; }
+    /* A mesh's box is measured once, for its outline on the ground, its capsule and its striking part. */
+    box.setFromObject(o, false);
+    if (rig.strikers.includes(o)) struck.set(o, box.clone());
+    if (box.isEmpty()) continue;
+    grow(box.min.x, box.min.z, box.max.x, box.max.z, (box.min.y + box.max.y) / 2);
+    const sz = box.getSize(_sz), mid = box.getCenter(_mid), k = sz.x >= sz.y && sz.x >= sz.z ? "x" : sz.z >= sz.y ? "z" : "y";
+    const rad = (sz.x + sz.y + sz.z - sz[k]) / 4, half = Math.max(0, sz[k] / 2 - rad);
+    w0.copy(mid); w1.copy(mid); w0[k] -= half; w1[k] += half;
+    cap(w0, w1, rad);
+  }
+  if (rig.skinned) for (const sg of rig.segs) {
+    sg.a.getWorldPosition(w0); if (sg.b) sg.b.getWorldPosition(w1); else w1.copy(w0);
+    sg.a.getWorldScale(ws);
+    cap(w0, w1, sg.rad * ((Math.abs(ws.x) + Math.abs(ws.y) + Math.abs(ws.z)) / 3) / sg.bindScale);
   }
   if (!body.length) { body.push([-r, -r, r, r]); lo = [-r, -r]; hi = [r, r]; }
   const core = Math.max(0.15, Math.min(hi[0]! - lo[0]!, hi[1]! - lo[1]!) / 2);
@@ -195,7 +217,8 @@ export function shapeOf(rig: Rig, root: THREE.Object3D, at: { x: number; y: numb
   for (const o of rig.strikers) {
     const p = arr(o.getWorldPosition(v));
     o.traverse((k) => { if (k !== o && (k as THREE.Bone).isBone) { const q = arr(k.getWorldPosition(v)); if (local(q)[1] > local(p)[1]) { p[0] = q[0]; p[1] = q[1]; p[2] = q[2]; } } });
-    if ((o as THREE.Mesh).isMesh) { box.setFromObject(o, false); if (!box.isEmpty()) for (const x of [box.min.x, box.max.x]) for (const z of [box.min.z, box.max.z]) { const q: V3 = [x, (box.min.y + box.max.y) / 2, z]; if (local(q)[1] > local(p)[1]) { p[0] = q[0]; p[1] = q[1]; p[2] = q[2]; } } }
+    /* measured here only when the pass above did not (a skinned model's mesh, or one thinned out of a many-part body) */
+    if ((o as THREE.Mesh).isMesh) { const b = struck.get(o) ?? box.setFromObject(o, false); if (!b.isEmpty()) for (const x of [b.min.x, b.max.x]) for (const z of [b.min.z, b.max.z]) { const q: V3 = [x, (b.min.y + b.max.y) / 2, z]; if (local(q)[1] > local(p)[1]) { p[0] = q[0]; p[1] = q[1]; p[2] = q[2]; } } }
     const fw = local(p)[1];
     if (fw > best) { best = fw; tipAt = p; }
   }
@@ -226,21 +249,6 @@ export function shapeOf(rig: Rig, root: THREE.Object3D, at: { x: number; y: numb
   const ear: V3 = rig.ears.length ? arr(rig.ears[0]!.getWorldPosition(v)) : headP;
   return finish(eyes, ear);
   function finish(eyes: { at: V3; dir: V3 }[], ear: V3): Shape {
-  /* 🥊 CONTACT: its body as capsules where the bones are now (skinned), else one round each mesh's longest side. */
-  const caps: Cap[] = [];
-  const cap = (a: THREE.Vector3, b: THREE.Vector3, r: number) => caps.push([a.x - at.x, a.y - at.y, a.z - at.z, b.x - at.x, b.y - at.y, b.z - at.z, Math.max(0.03, r)]);
-  if (rig.skinned) for (const sg of rig.segs) {
-    sg.a.getWorldPosition(w0); if (sg.b) sg.b.getWorldPosition(w1); else w1.copy(w0);
-    sg.a.getWorldScale(ws);
-    cap(w0, w1, sg.rad * ((Math.abs(ws.x) + Math.abs(ws.y) + Math.abs(ws.z)) / 3) / sg.bindScale);
-  } else for (const o of rig.parts) {
-    box.setFromObject(o, false);
-    if (box.isEmpty()) continue;
-    const sz = box.getSize(new THREE.Vector3()), mid = box.getCenter(new THREE.Vector3()), k = sz.x >= sz.y && sz.x >= sz.z ? "x" : sz.z >= sz.y ? "z" : "y";
-    const r = (sz.x + sz.y + sz.z - sz[k]) / 4, half = Math.max(0, sz[k] / 2 - r);
-    w0.copy(mid); w1.copy(mid); w0[k] -= half; w1[k] += half;
-    cap(w0, w1, r);
-  }
   return { eyes, ear, feet: [at.x, at.y, at.z], tipAt, tip: local(tipAt), body, /* 🦖 C129FIGHT: a giant's outline is mostly wings, arms and tail: held apart by half of it, two of them stood 13 blocks short of touching and never landed a blow; their real shapes keep them apart */ core: r > 8 && caps.length ? core * 0.5 : core, headY: Math.max(0, headP[1] - at.y) || top - at.y, tipY: tipAt[1] - at.y, caps, pitch, grips: rig.strikers.some((o) => GRIP.test(o.name)) };
   }
 }

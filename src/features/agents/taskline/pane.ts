@@ -13,7 +13,9 @@ export async function readReply(response: Response, append: (text: string) => vo
       pending = lines.pop()!;
       for (const line of lines) {
         if (!line.trim()) continue;
-        const event = JSON.parse(line);
+        let event;
+        try { event = JSON.parse(line); } catch { throw Error("Received a malformed reply line from the Helper."); }
+        if (!event || typeof event !== "object") throw Error("Received a malformed reply line from the Helper.");
         if (event.error) throw Error(event.error);
         if (event.done === true) return;
         if (typeof event.text === "string") append(event.text);

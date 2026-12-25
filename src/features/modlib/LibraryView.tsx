@@ -55,6 +55,7 @@ async function call(path: string, body?: unknown): Promise<{ ok: boolean; error?
   try {
     const r = await fetch(`${HELPER_ORIGIN}${path}`, body === undefined ? { cache: "no-store" } : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     if (r.status === 403) return { ok: false, error: "old" };
+    if (!r.ok) { const j = (await r.json().catch(() => null)) as { error?: string } | null; return { ok: false, error: j?.error ?? `HTTP ${r.status}` }; }
     return (await r.json()) as { ok: boolean };
   } catch { return { ok: false, error: "off" }; }
 }
@@ -163,7 +164,8 @@ export async function saveFrom(url: string, name: string): Promise<string> {
     const file = /filename="([^"]+)"/.exec(r.headers.get("content-disposition") ?? "")?.[1] ?? name;
     const href = URL.createObjectURL(await r.blob());
     const a = document.createElement("a");
-    a.href = href; a.download = file; document.body.appendChild(a); a.click(); a.remove();
+    a.href = href; a.download = file;
+    try { document.body.appendChild(a); a.click(); } finally { a.remove(); }
     setTimeout(() => URL.revokeObjectURL(href), 60_000);
     return "";
   } catch { return "The Polio Helper didn't answer"; }

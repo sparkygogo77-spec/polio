@@ -9,6 +9,9 @@ import { SUN_DIR } from "../engine/sun";
 import { type ViewName, type CameraInfo, HOME, DIRS, round, partName } from "./common";
 import { ModelStage } from "../viewer";
 
+/* Scratch for the calls a drag or the pointer makes many times a second: filled and read within one call, never handed out. */
+const ndc = new THREE.Vector2(), right = new THREE.Vector3(), up = new THREE.Vector3(), seen = new THREE.Vector3();
+
 /** ⚙ ENGINE (tests): the picture's colour where a point of the model is drawn (null when it is off the picture). */
 export function pixelAt(this: ModelStage, p: readonly number[]): [number, number, number, number] | null {
   this.draw();
@@ -48,9 +51,13 @@ export function place(this: ModelStage, azimuth: number, polar: number, distance
 
 
 export function fitDistance(this: ModelStage, radius: number) {
-  const fov = THREE.MathUtils.degToRad(this.camera.fov);
-  const fovH = 2 * Math.atan(Math.tan(fov / 2) * this.camera.aspect);
-  return (radius * 1.15) / Math.sin(Math.min(fov, fovH) / 2);
+  /* A lens, picture shape or size that makes no sense must not put the camera at NaN: nothing brings it back from there. */
+  const lens = this.camera.fov, shape = this.camera.aspect;
+  const fov = THREE.MathUtils.degToRad(Number.isFinite(lens) ? THREE.MathUtils.clamp(lens, 1, 179) : 40);
+  const aspect = Number.isFinite(shape) && shape > 0 ? shape : 1;
+  const size = Number.isFinite(radius) ? Math.max(0, radius) : 0;
+  const fovH = 2 * Math.atan(Math.tan(fov / 2) * aspect);
+  return (size * 1.15) / Math.max(1e-4, Math.sin(Math.min(fov, fovH) / 2));
 }
 
 /** How nearly the view faces the way that file camera does (1 = the same way; null when there is no such camera). */
@@ -139,8 +146,8 @@ export function pan(this: ModelStage, dx: number, dy: number) {
   const h = this.renderer.domElement.clientHeight || 1;
   const dist = this.camera.position.distanceTo(this.controls.target);
   const per = (2 * dist * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2)) / h;
-  const right = new THREE.Vector3().setFromMatrixColumn(this.camera.matrix, 0).multiplyScalar(-dx * per);
-  const up = new THREE.Vector3().setFromMatrixColumn(this.camera.matrix, 1).multiplyScalar(dy * per);
+  right.setFromMatrixColumn(this.camera.matrix, 0).multiplyScalar(-dx * per);
+  up.setFromMatrixColumn(this.camera.matrix, 1).multiplyScalar(dy * per);
   const move = right.add(up);
   this.camera.position.add(move);
   this.controls.target.add(move);
@@ -167,10 +174,11 @@ export function cameraInfo(this: ModelStage): CameraInfo {
 }
 
 
-/** The ray from the camera through a point of the canvas (client coordinates). */
+/** The ray from the camera through a point of the canvas (client coordinates). A hidden canvas (0 px) gives the last ray again. */
 export function rayAt(this: ModelStage, clientX: number, clientY: number): THREE.Ray {
   const r = this.renderer.domElement.getBoundingClientRect();
-  const ndc = new THREE.Vector2(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
+  if (!(r.width > 0 && r.height > 0)) return this.ray.ray.clone();
+  ndc.set(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
   this.ray.setFromCamera(ndc, this.camera);
   return this.ray.ray.clone();
 }
@@ -179,7 +187,7 @@ export function rayAt(this: ModelStage, clientX: number, clientY: number): THREE
 /** A point in model space on the canvas (client coordinates), and whether it is in front of the camera. */
 export function toScreen(this: ModelStage, p: THREE.Vector3): { x: number; y: number; front: boolean } {
   const r = this.renderer.domElement.getBoundingClientRect();
-  const v = p.clone().project(this.camera);
+  const v = seen.copy(p).project(this.camera);
   return { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height, front: v.z < 1 && v.z > -1 };
 }
 
@@ -207,7 +215,8 @@ export function setView(this: ModelStage, position: THREE.Vector3, target: THREE
 /** The part under a point of the canvas (client coordinates), or null. */
 export function pick(this: ModelStage, clientX: number, clientY: number): { name: string; mesh: THREE.Mesh; point: THREE.Vector3; swatch?: string } | null {
   const r = this.renderer.domElement.getBoundingClientRect();
-  const ndc = new THREE.Vector2(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
+  if (!(r.width > 0 && r.height > 0)) return null;
+  ndc.set(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
   this.ray.setFromCamera(ndc, this.camera);
   const hit = this.ray.intersectObjects(this.meshes(), false).find((h) => (h.object as THREE.Mesh).visible);
   if (!hit) return null;

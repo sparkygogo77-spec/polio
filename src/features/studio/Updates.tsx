@@ -50,15 +50,24 @@ const SAVED: UpdatesAnswer = (() => {
   return { live: { commit: null, short: null, branch: null, builtAt: null }, source: "saved", changes: shaped.changes, counted: shaped.counted };
 })();
 
-/** Asked once per page load, again only when the panel is opened after ten minutes. */
+/** How long the list may take to come, in milliseconds. */
+const ASK_MS = 10_000;
+
+/** A good answer is kept ten minutes. One that failed is not kept: the next opening asks again. */
 let asked: { at: number; answer: Promise<UpdatesAnswer | null> } | null = null;
 function askUpdates(): Promise<UpdatesAnswer | null> {
   if (asked && Date.now() - asked.at < 10 * 60_000) return asked.answer;
   const key = heldKeys(["GITHUB_TOKEN"]).GITHUB_TOKEN;
-  const answer = fetch("/api/updates", { cache: "no-store", headers: key ? { "x-github-token": key } : {} })
-    .then((r) => (r.ok ? (r.json() as Promise<UpdatesAnswer>) : null))
-    .catch(() => null);
-  asked = { at: Date.now(), answer };
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), ASK_MS);
+  const answer = fetch("/api/updates", { cache: "no-store", headers: key ? { "x-github-token": key } : {}, signal: stop.signal })
+    .then((r) => (r.ok ? (r.json() as Promise<UpdatesAnswer | null>) : null))
+    .catch(() => null)
+    .finally(() => clearTimeout(timer));
+  const mine = { at: Date.now(), answer };
+  asked = mine;
+  /* Only this asking is forgotten, never a newer one that took its place. */
+  void answer.then((a) => { if (!a && asked === mine) asked = null; });
   return answer;
 }
 

@@ -19,6 +19,10 @@ import { feelIfAny, footfallByWeight } from "@/features/playtest/feel";
 import { ModelStage } from "../viewer";
 import { chainOpening, pairsOpening } from "@/features/creatures/stitch";
 
+/** Every shake wave's ring, on every stage: shared, so a wave that ends frees only its own material. */
+const WAVE_GEO = new THREE.RingGeometry(0.92, 1, 64);
+const HURT_RED = new THREE.Color("#ff1a1a");
+
 /** Camera shake: off, low or full (kept for every sandbox). */
 export function setShake(this: ModelStage, mode: ShakeMode) { this.shakeMode = mode; try { localStorage.setItem("polio.sandbox.shake.v1", mode); } catch { /* private window */ } this.onPicks?.({ shake: mode }); this.wakeFights(); }
 
@@ -86,6 +90,7 @@ export function fightEvent(this: ModelStage, e: FightEvent) {
 
 /** 🎬 MOBMOVE2: dust thrown out round a crash: spreads, lifts and fades in 0.8 s. */
 function dustPuff(stage: ModelStage, at: THREE.Vector3, r: number) {
+  if (stage.disposed) return;
   const n = 60, from = new Float32Array(n * 3);
   for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2, d = r * (0.3 + 0.5 * Math.random()); from.set([Math.cos(a) * d, Math.random() * r * 0.3, Math.sin(a) * d], i * 3); }
   const geo = new THREE.BufferGeometry().setAttribute("position", new THREE.BufferAttribute(from, 3));
@@ -93,9 +98,11 @@ function dustPuff(stage: ModelStage, at: THREE.Vector3, r: number) {
   const dust = new THREE.Points(geo, mat);
   dust.name = "sim_crash_dust"; dust.position.copy(at); stage.scene.add(dust);
   const start = performance.now();
+  const free = () => { stage.scene.remove(dust); geo.dispose(); mat.dispose(); };
   const frame = () => {
+    if (stage.disposed) { free(); return; }
     const k = (performance.now() - start) / 800;
-    if (k >= 1) { stage.scene.remove(dust); geo.dispose(); mat.dispose(); stage.dirty = true; return; }
+    if (k >= 1) { free(); stage.dirty = true; return; }
     dust.scale.set(1 + k, 1 + 2 * k, 1 + k); mat.opacity = 0.85 * (1 - k); stage.dirty = true;
     requestAnimationFrame(frame);
   };
@@ -120,8 +127,8 @@ export function damageLabel(this: ModelStage, at: THREE.Vector3, dmg: number, cr
 /** A shake wave: a ring on the ground that runs out to the mover's reach and fades. */
 export function wave(this: ModelStage, at: THREE.Vector3, mass: number, strength: number) {
   const g = this.ringLayer();
-  if (this.waves.length > 24) { const old = this.waves.shift()!; old.mesh.removeFromParent(); old.mesh.geometry.dispose(); (old.mesh.material as THREE.Material).dispose(); }
-  const mesh = new THREE.Mesh(new THREE.RingGeometry(0.92, 1, 64), new THREE.MeshBasicMaterial({ color: strength >= 1 ? 0xff7a2a : 0xffc46b, transparent: true, opacity: 0.85 * strength, depthWrite: false, side: THREE.DoubleSide }));
+  if (this.waves.length > 24) { const old = this.waves.shift()!; old.mesh.removeFromParent(); (old.mesh.material as THREE.Material).dispose(); }
+  const mesh = new THREE.Mesh(WAVE_GEO, new THREE.MeshBasicMaterial({ color: strength >= 1 ? 0xff7a2a : 0xffc46b, transparent: true, opacity: 0.85 * strength, depthWrite: false, side: THREE.DoubleSide }));
   mesh.rotation.x = -Math.PI / 2; mesh.position.copy(at).setY(at.y + 0.06); mesh.name = "sim_wave"; mesh.renderOrder = 5;
   g.add(mesh);
   this.waves.push({ mesh, age: 0, life: 0.5 + 0.25 * Math.cbrt(mass), reach: waveOf(mass) });
@@ -160,7 +167,7 @@ export function drawFightRings(this: ModelStage, dt: number) {
     const k = Math.min(1, v.age / v.life);
     v.mesh.scale.setScalar(0.3 + v.reach * (1 - (1 - k) * (1 - k)));
     (v.mesh.material as THREE.MeshBasicMaterial).opacity *= Math.max(0, 1 - dt * 2.2);
-    if (k >= 1) { v.mesh.removeFromParent(); v.mesh.geometry.dispose(); (v.mesh.material as THREE.Material).dispose(); this.waves.splice(this.waves.indexOf(v), 1); }
+    if (k >= 1) { v.mesh.removeFromParent(); (v.mesh.material as THREE.Material).dispose(); this.waves.splice(this.waves.indexOf(v), 1); }
   }
   this.shakeT += dt;
   this.shakeAmp *= Math.exp(-dt * 5);
@@ -426,7 +433,7 @@ export function flashHurt(this: ModelStage) {
       if (!mat?.emissive) continue;
       if (!w.reds.has(mat)) w.reds.set(mat, { c: mat.emissive.clone(), i: mat.emissiveIntensity });
       const was = w.reds.get(mat)!;
-      mat.emissive.copy(was.c).lerp(new THREE.Color("#ff1a1a"), red * 0.75);
+      mat.emissive.copy(was.c).lerp(HURT_RED, red * 0.75);
       mat.emissiveIntensity = was.i + (1 - was.i) * red;
     }
   });

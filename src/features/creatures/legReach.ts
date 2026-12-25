@@ -181,32 +181,38 @@ export function footOf(leg: LegChain): THREE.Vector3 {
   return worldOf(s.node, s.b);
 }
 
-/** FABRIK: joints moved so the last reaches `to` (as near as the leg's length allows), the first kept. */
-function fabrik(j: THREE.Vector3[], to: THREE.Vector3, lens?: readonly number[]): THREE.Vector3[] {
-  const len = lens ?? j.slice(1).map((p, i) => p.distanceTo(j[i]!));
-  const base = j[0]!.clone(), total = len.reduce((s, l) => s + l, 0), p = j.map((v) => v.clone());
+/* Scratch for the per-frame maths, used within one step and never kept or handed out. `setWorld` writes _m, _inv, _p, _q
+   and _s, so its callers pass it others. */
+const _m = new THREE.Matrix4(), _inv = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _p = new THREE.Vector3();
+const _dir = new THREE.Vector3(), _tmp = new THREE.Vector3(), _v0 = new THREE.Vector3(), _turn = new THREE.Quaternion();
+const UP: Readonly<THREE.Vector3> = new THREE.Vector3(0, 1, 0);
+
+/** FABRIK: moves the joints `p` in place so the last reaches `to` (as near as the leg's length allows), the first kept. */
+function fabrik(p: THREE.Vector3[], to: THREE.Vector3, len: readonly number[]): THREE.Vector3[] {
+  const base = _v0.copy(p[0]!), end = p[p.length - 1]!;
+  let total = 0;
+  for (const l of len) total += l;
   if (base.distanceTo(to) >= total) {
-    const d = to.clone().sub(base).normalize();
-    for (let i = 1; i < p.length; i++) p[i]!.copy(p[i - 1]!).addScaledVector(d, len[i - 1]!);
+    _dir.copy(to).sub(base).normalize();
+    for (let i = 1; i < p.length; i++) p[i]!.copy(p[i - 1]!).addScaledVector(_dir, len[i - 1]!);
     return p;
   }
-  for (let it = 0; it < 24 && (it === 0 || p.at(-1)!.distanceTo(to) > 1e-4); it++) {
-    p[p.length - 1]!.copy(to);
-    for (let i = p.length - 2; i >= 0; i--) { const d = p[i]!.clone().sub(p[i + 1]!).normalize(); p[i]!.copy(p[i + 1]!).addScaledVector(d, len[i]!); }
+  for (let it = 0; it < 24 && (it === 0 || end.distanceTo(to) > 1e-4); it++) {
+    end.copy(to);
+    for (let i = p.length - 2; i >= 0; i--) { _dir.copy(p[i]!).sub(p[i + 1]!).normalize(); p[i]!.copy(p[i + 1]!).addScaledVector(_dir, len[i]!); }
     p[0]!.copy(base);
-    for (let i = 1; i < p.length; i++) { const d = p[i]!.clone().sub(p[i - 1]!).normalize(); p[i]!.copy(p[i - 1]!).addScaledVector(d, len[i - 1]!); }
+    for (let i = 1; i < p.length; i++) { _dir.copy(p[i]!).sub(p[i - 1]!).normalize(); p[i]!.copy(p[i - 1]!).addScaledVector(_dir, len[i - 1]!); }
   }
   return p;
 }
 
-const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _p = new THREE.Vector3();
-/** Turn and move one part in the world (its own scale kept). */
+/** Turn and move one part in the world (its own scale kept). Only its local pose is written: its matrices and those under it wait for the caller. */
 function setWorld(node: THREE.Object3D, pos: THREE.Vector3, quat: THREE.Quaternion) {
+  node.updateWorldMatrix(true, false); /* a part above it may just have moved */
   node.matrixWorld.decompose(_p, _q, _s);
   _m.compose(pos, quat, _s);
-  if (node.parent) _m.premultiply(node.parent.matrixWorld.clone().invert());
+  if (node.parent) _m.premultiply(_inv.copy(node.parent.matrixWorld).invert());
   _m.decompose(node.position, node.quaternion, _p);
-  node.updateMatrixWorld(true);
 }
 
 type Kept = { pos: THREE.Vector3; quat: THREE.Quaternion; putPos: THREE.Vector3; putQuat: THREE.Quaternion };
@@ -240,14 +246,13 @@ export class LegReach {
   calmFor = 0.08;
   private last = new Map<LegChain, THREE.Vector3[]>();
   private calm = new Map<THREE.Object3D, { q: THREE.Quaternion; p: THREE.Vector3 }>();
-  /** The clip's pose of each part of a leg, eased from the last frame's (a seam or one-frame jolt becomes a short sweep). */
+  /** The clip's pose of each part of a leg, eased from the last frame's (a seam or one-frame jolt becomes a short sweep). `jointsOf` brings the matrices up to date. */
   private calmClip(leg: LegChain, dt: number) {
     const a = this.calmFor > 0 ? 1 - Math.exp(-Math.max(0, dt) / this.calmFor) : 1;
     for (const { node } of leg.segs) {
       const was = this.calm.get(node);
       if (was) { node.quaternion.copy(was.q.slerp(node.quaternion, a)); node.position.copy(was.p.lerp(node.position, a)); }
-      this.calm.set(node, { q: node.quaternion.clone(), p: node.position.clone() });
-      node.updateMatrixWorld(true);
+      else this.calm.set(node, { q: node.quaternion.clone(), p: node.position.clone() });
     }
   }
   /** Bend leg i so its foot is at targets[i] (null: leave it as the clip has it). With dt, knees are eased (above). */
@@ -260,19 +265,18 @@ export class LegReach {
       if (dt !== undefined) this.calmClip(leg, dt);
       const was = jointsOf(leg), last = leg.segs.length - 1;
       const space = leg.segs[0]!.node.parent;
-      let seed = was;
       const kept = dt !== undefined && space ? this.last.get(leg) : undefined;
-      if (kept && kept.length === was.length) {
-        space!.updateWorldMatrix(true, false);
-        const a = this.follow > 0 ? 1 - Math.exp(-Math.max(0, dt!) / this.follow) : 1;
-        /* the hip stays the clip's; every other joint from its last bend toward the clip's pose */
-        seed = was.map((p, n) => (n === 0 ? p.clone() : kept[n]!.clone().applyMatrix4(space!.matrixWorld).lerp(p, a)));
-      }
+      const eased = kept && kept.length === was.length ? kept : null;
+      if (eased) space!.updateWorldMatrix(true, false);
+      const a = this.follow > 0 && dt !== undefined ? 1 - Math.exp(-Math.max(0, dt) / this.follow) : 1;
+      /* the hip stays the clip's; every other joint from its last bend toward the clip's pose */
+      const seed = was.map((p, n) => (n === 0 || !eased ? p.clone() : eased[n]!.clone().applyMatrix4(space!.matrixWorld).lerp(p, a)));
       /* the bones' lengths are the clip's (a blended start would shrink them) */
-      const now = fabrik(seed, to, was.slice(1).map((p, n) => p.distanceTo(was[n]!)));
+      const now = fabrik(seed, to, leg.segs.map((_, n) => was[n + 1]!.distanceTo(was[n]!)));
       if (dt !== undefined && space) {
-        const inv = space.matrixWorld.clone().invert();
-        this.last.set(leg, now.map((p) => p.clone().applyMatrix4(inv)));
+        _inv.copy(space.matrixWorld).invert();
+        if (eased) eased.forEach((v, n) => v.copy(now[n]!).applyMatrix4(_inv));
+        else this.last.set(leg, now.map((p) => p.clone().applyMatrix4(_inv)));
       }
       /* every part as it stands before any is moved (a chain's child moves with its parent) */
       const before = leg.segs.map((s) => { const p = new THREE.Vector3(), q = new THREE.Quaternion(); s.node.matrixWorld.decompose(p, q, _s); return { p, q }; });
@@ -280,13 +284,15 @@ export class LegReach {
         const o = s.node;
         if (!this.kept.has(o)) this.kept.set(o, { pos: o.position.clone(), quat: o.quaternion.clone(), putPos: new THREE.Vector3(), putQuat: new THREE.Quaternion() });
         /* each part turns with its bone (joint k to joint k+1) about the joint it hangs from; the last about the foot */
-        const from = was[k + 1]!.clone().sub(was[k]!), want = now[k + 1]!.clone().sub(now[k]!);
+        const from = _dir.copy(was[k + 1]!).sub(was[k]!), want = _tmp.copy(now[k + 1]!).sub(now[k]!);
         if (from.lengthSq() < 1e-12 || want.lengthSq() < 1e-12) return;
-        const turn = new THREE.Quaternion().setFromUnitVectors(from.normalize(), want.normalize());
+        _turn.setFromUnitVectors(from.normalize(), want.normalize());
         const j = k === last ? k + 1 : k;
-        o.parent?.updateWorldMatrix(true, false);
-        setWorld(o, now[j]!.clone().add(before[k]!.p.clone().sub(was[j]!).applyQuaternion(turn)), turn.multiply(before[k]!.q));
+        _v0.copy(before[k]!.p).sub(was[j]!).applyQuaternion(_turn).add(now[j]!);
+        setWorld(o, _v0, _turn.multiply(before[k]!.q));
       });
+      /* the matrices once, from the top of each chain (a loose part is its own top) */
+      leg.segs.forEach((s, k) => { if (k === 0 || !isAncestor(leg.segs[k - 1]!.node, s.node)) s.node.updateMatrixWorld(true); });
       for (const s of leg.segs) { const k = this.kept.get(s.node)!; k.putPos.copy(s.node.position); k.putQuat.copy(s.node.quaternion); }
     });
   }
@@ -346,17 +352,17 @@ export class LegStand {
   /** 🔬 PHYSAUDIT2: with the frame time (seconds) the knees are eased as LegReach.reach does for the orb weaver, and the feet's spots as below; without it, as before. */
   stand(root: THREE.Object3D, ground: Ground, dt?: number): number | null {
     this.undo(root);
-    root.updateMatrixWorld(true);
+    /* feet() brings the matrices from the root to each foot up to date; the rest of the model's wait until the root is placed */
     const clip = this.reach.feet();
     const floor = Math.min(...clip.map((p) => p.y));
     const lift = clip.map((p) => Math.max(0, p.y - floor));
     const under = (p: THREE.Vector3) => ground(p.x, p.z);
     const g0 = clip.map(under);
     const known = clip.map((p, i) => [p, g0[i]] as const).filter(([, g]) => g !== null) as [THREE.Vector3, number][];
-    if (known.length < 3) return null;
+    if (known.length < 3) { root.updateMatrixWorld(true); return null; }
     /* tip: the plane through the ground under the feet (least squares y = a x + b z + c) */
     this.yaw.copy(root.quaternion);
-    const c = new THREE.Vector3();
+    const c = _v0.set(0, 0, 0);
     for (const [p] of known) c.add(p);
     c.divideScalar(known.length);
     let sxx = 0, sxz = 0, szz = 0, sxy = 0, szy = 0, gm = 0;
@@ -366,40 +372,42 @@ export class LegStand {
     const det = sxx * szz - sxz * sxz;
     if (Math.abs(det) > 1e-9) {
       const a = (sxy * szz - szy * sxz) / det, b = (szy * sxx - sxy * sxz) / det;
-      const up = new THREE.Vector3(0, 1, 0), n = new THREE.Vector3(-a, 1, -b).normalize();
-      const ang = Math.min(this.maxTilt, up.angleTo(n));
+      const n = _dir.set(-a, 1, -b).normalize();
+      const ang = Math.min(this.maxTilt, n.angleTo(UP));
       if (ang > 1e-4) {
-        const axis = up.clone().cross(n).normalize();
-        const tilt = new THREE.Quaternion().setFromAxisAngle(axis, ang);
-        root.quaternion.premultiply(tilt);
-        root.updateMatrixWorld(true);
+        root.quaternion.premultiply(_turn.setFromAxisAngle(_tmp.crossVectors(UP, n).normalize(), ang));
         /* keep the feet's middle where it was across the ground */
-        const now = this.reach.feet(), c2 = new THREE.Vector3();
+        const now = this.reach.feet(), c1 = _tmp.set(0, 0, 0), c2 = _v0.set(0, 0, 0);
         for (const p of now) c2.add(p);
         c2.divideScalar(now.length);
-        const c1 = clip.reduce((s, p) => s.add(p), new THREE.Vector3()).divideScalar(clip.length);
+        for (const p of clip) c1.add(p);
+        c1.divideScalar(clip.length);
         root.position.x += c1.x - c2.x; root.position.z += c1.z - c2.z;
-        root.updateMatrixWorld(true);
         this.put = root.quaternion.clone();
       }
     }
     /* height: the middle of where its feet must reach */
     let feet = this.reach.feet(), dy = 0, n = 0;
     feet.forEach((p, i) => { const g = under(p); if (g !== null) { dy += g + lift[i]! - p.y; n++; } });
-    if (n) { root.position.y += dy / n; root.updateMatrixWorld(true); }
+    if (n) root.position.y += dy / n;
+    root.updateMatrixWorld(true); /* placed: the whole model once */
     feet = this.reach.feet();
     /* 🔬 PHYSAUDIT2: a guest's feet go where the clip puts them, so a clip's one-frame jolt (a loop seam) moves the
        targets too, and easing the knees alone leaves the thighs flicking. With dt each foot's spot (in the body's space,
        so walking and turning carry it) and its lift ease toward the clip's over the same time the clip's pose does. */
     if (dt !== undefined && this.lastFeet?.length === feet.length) {
       const a = this.reach.calmFor > 0 ? 1 - Math.exp(-Math.max(0, dt) / this.reach.calmFor) : 1;
-      const inv = root.matrixWorld.clone().invert();
-      feet = feet.map((p, i) => this.lastFeet![i]!.lerp(p.clone().applyMatrix4(inv), a).clone().applyMatrix4(root.matrixWorld));
+      _inv.copy(root.matrixWorld).invert();
+      feet.forEach((p, i) => { p.copy(this.lastFeet![i]!.lerp(p.applyMatrix4(_inv), a)).applyMatrix4(root.matrixWorld); });
       lift.forEach((l, i) => { lift[i] = this.lastLift[i]! + (l - this.lastLift[i]!) * a; });
     }
-    if (dt !== undefined) { const inv = root.matrixWorld.clone().invert(); this.lastFeet = feet.map((p) => p.clone().applyMatrix4(inv)); this.lastLift = lift.slice(); }
-    else this.lastFeet = null;
-    const targets = feet.map((p, i) => { const g = under(p); return g === null ? null : new THREE.Vector3(p.x, g + lift[i]!, p.z); });
+    if (dt !== undefined) {
+      _inv.copy(root.matrixWorld).invert();
+      if (this.lastFeet?.length === feet.length) this.lastFeet.forEach((v, i) => v.copy(feet[i]!).applyMatrix4(_inv));
+      else this.lastFeet = feet.map((p) => p.clone().applyMatrix4(_inv));
+      this.lastLift = lift;
+    } else this.lastFeet = null;
+    const targets = feet.map((p, i) => { const g = under(p); return g === null ? null : p.setY(g + lift[i]!); });
     this.reach.reach(targets, dt);
     let worst = 0;
     this.reach.feet().forEach((p, i) => { const g = under(p); if (g !== null && lift[i]! < 0.05) worst = Math.max(worst, Math.abs(p.y - g)); });

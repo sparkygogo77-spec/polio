@@ -112,8 +112,10 @@ export async function openChart() {
   if (mine.at) return;
   try {
     const r = await fetch(`${HELPER_ORIGIN}/lanes/mobs`, { cache: "no-store", signal: AbortSignal.timeout(8000) });
-    const j = (await r.json()) as { ok?: boolean; file?: unknown };
-    const c = j.ok && j.file ? readChart(j.file) : null;
+    if (!r.ok) return;
+    const j = (await r.json().catch(() => null)) as { ok?: boolean; file?: unknown } | null;
+    if (!j?.ok || !j.file) return;
+    const c = readChart(j.file);
     if (!c?.at || useChart.getState().chart.at) return;
     const here = useChart.getState().chart;
     const chart: Chart = { ...c, mobs: { ...c.mobs, ...Object.fromEntries(Object.entries(here.mobs).map(([id, m]) => [id, { ...m, ...(c.mobs[id]?.height ? { height: c.mobs[id]!.height } : {}) }])) } };

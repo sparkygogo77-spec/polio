@@ -72,6 +72,8 @@ function RehashButton({ feed, now, tone, send }: { feed: LanesFeed | null; now: 
   const [busy, setBusy] = React.useState(false);
   /* 🎯 BOARDIN (J, 27 Nov: "the box is also stuck within the coordinator pane"): the box floats on the page, under the pill, never clipped by the pane. */
   const pillRef = React.useRef<HTMLButtonElement>(null);
+  const saidTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  React.useEffect(() => () => { if (saidTimer.current) clearTimeout(saidTimer.current); }, []);
   const [at, setAt] = React.useState<{ top: number; left: number } | null>(null);
   const showing = asking || !!said;
   React.useLayoutEffect(() => {
@@ -98,7 +100,8 @@ function RehashButton({ feed, now, tone, send }: { feed: LanesFeed | null; now: 
     const says = await send({ kind: "rehash", target: "old-questions", questions: r.questions, chats: r.chats, estTokens: r.estTokens });
     setBusy(false); setAsking(false);
     setSaid(says ? `Not queued. ${plainRefusal(says)}` : "Queued: the coordinator rehashes them on your next message.");
-    setTimeout(() => setSaid(""), 6000);
+    if (saidTimer.current) clearTimeout(saidTimer.current);
+    saidTimer.current = setTimeout(() => setSaid(""), 6000);
   };
   const pill: React.CSSProperties = { display: "inline-flex", alignItems: "center", gap: 5, height: 22, padding: "0 9px", borderRadius: 999, fontSize: 11, fontWeight: 800, fontFamily: SANS, color: asking ? "#04121c" : INK, background: asking ? tone : "rgba(255,255,255,.1)", border: `1px solid ${asking ? tone : "rgba(255,255,255,.35)"}`, opacity: r.questions ? 1 : 0.55 };
   return (

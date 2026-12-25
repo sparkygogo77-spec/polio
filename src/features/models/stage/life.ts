@@ -83,9 +83,16 @@ export function spawnFish(this: ModelStage, x: number, z: number) {
   this.placeFish();
 }
 
+/* Reused for every fish, every frame (`_fishS` and `_fishUp` never change). */
+const _fishM = new THREE.Matrix4(), _fishQ = new THREE.Quaternion(), _fishP = new THREE.Vector3(), _fishS = new THREE.Vector3(1, 1, 1), _fishUp = new THREE.Vector3(0, 1, 0);
 export function placeFish(this: ModelStage) {
-  const f = this.fish!, m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(1, 1, 1), up = new THREE.Vector3(0, 1, 0);
-  f.list.forEach((x, i) => { q.setFromAxisAngle(up, Math.atan2(x.v[0], x.v[2])); m.compose(new THREE.Vector3(...x.p), q, s); f.mesh.setMatrixAt(i, m); });
+  const f = this.fish!;
+  for (let i = 0; i < f.list.length; i++) {
+    const x = f.list[i]!;
+    _fishQ.setFromAxisAngle(_fishUp, Math.atan2(x.v[0], x.v[2]));
+    _fishP.set(x.p[0], x.p[1], x.p[2]);
+    f.mesh.setMatrixAt(i, _fishM.compose(_fishP, _fishQ, _fishS));
+  }
   f.mesh.instanceMatrix.needsUpdate = true;
 }
 
@@ -98,7 +105,8 @@ export function stepFishNow(this: ModelStage, dt: number) {
   const threats = [...this.guests.filter((g) => g.water).map((g) => ({ x: g.base.x, y: g.base.y, z: g.base.z, r: g.radius })), ...(this.world?.water && this.world ? [{ x: this.world.base.x, y: this.world.base.y, z: this.world.base.z, r: this.mainR * this.sized }] : [])];
   f.fleeing = stepFish(f.list, f.schools, { water: (a, b) => (gen.onMap(a, b) ? gen.waterAt(a, b) : null), ground: (a, b) => gen.groundAt(a, b) }, threats, dt, f.r);
   this.placeFish();
-  this.dirty = true;
+  /* Fish cast no shadow: draw again, but leave the sun's shadow map as it is (`dirty` would redraw it). */
+  this.isDirtyNow();
 }
 
 /** Tests: how many fish, how many fleeing, and the worst one out of the water (blocks over the surface; ≤ 0 = all in it). */

@@ -92,7 +92,7 @@ export function StuckMark({ chats, size = 12, priv = false }: { chats: LaneChat[
       {at && typeof document !== "undefined" ? createPortal(
         <span data-stuck-card="" role="tooltip" onClick={(e) => e.stopPropagation()}
           className="pointer-events-none flex flex-col gap-1.5 rounded-lg p-2 text-left font-normal"
-          style={{ position: "fixed", left: at.x, top: at.y, zIndex: 9999, width: 280, maxHeight: 260, overflowY: "auto", background: "rgba(8,2,6,.94)", border: `1px solid ${STUCK_RED}`, color: "#ffe9ec", fontSize: 11.5, lineHeight: 1.3, whiteSpace: "normal" }}>
+          style={{ position: "fixed", left: at.x, top: at.y, zIndex: 2620, width: 280, maxHeight: 260, overflowY: "auto", background: "rgba(8,2,6,.94)", border: `1px solid ${STUCK_RED}`, color: "#ffe9ec", fontSize: 11.5, lineHeight: 1.3, whiteSpace: "normal" }}>
           {list.map((c) => {
             const st = c.stuck!;
             const back = hhmm(st.until);

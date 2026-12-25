@@ -63,7 +63,7 @@ export function EmojiDrop({ id, label, emoji, tone, size = 24, face }: { id: str
   };
   const list = open && spot ? createPortal(
     <div ref={menu} data-emoji-menu="" role="menu" aria-label="Pick this coordinator's emoji" className="fixed flex flex-col"
-      style={{ ...spot, width: 288, zIndex: 2147483000, padding: 8, gap: 6, borderRadius: 10, background: "rgba(10,6,20,.97)", border: `1px solid ${tone}`, boxShadow: "0 8px 24px rgba(0,0,0,.5)", fontFamily: "Inter, system-ui, sans-serif" }}>
+      style={{ ...spot, width: 288, zIndex: 210, padding: 8, gap: 6, borderRadius: 10, background: "rgba(10,6,20,.97)", border: `1px solid ${tone}`, boxShadow: "0 8px 24px rgba(0,0,0,.5)", fontFamily: "Inter, system-ui, sans-serif" }}>
       <input data-emoji-type="" aria-label="Type or paste any emoji" placeholder="Type or paste any emoji, Enter" value={typed}
         onChange={(e) => setTyped(e.target.value)} onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter") { e.preventDefault(); void pick(firstEmoji(typed)); } }} onKeyUp={(e) => e.stopPropagation()}
         style={{ height: 26, padding: "0 8px", borderRadius: 6, border: "1px solid rgba(255,255,255,.25)", background: "rgba(0,0,0,.5)", color: "#f6f1ff", fontSize: 12, outline: "none" }} />

@@ -53,6 +53,12 @@ await ok("2. every old setting is there, in its group, and none twice", () => {
   assert.deepEqual(ids(html, "data-hand-knob").filter((k) => ["damage", "rate"].includes(k)), [], "the finish knobs do not repeat the shooting numbers");
   for (const w of ["Front style", "Rear style", "Front width", "Rear gap", "Elevation", "Windage", "Glow colour", "Merge with"]) assert.ok(section(html, "sights").includes(`"${w}"`), w);
 });
+await ok("2b. the sight editor names the gun itself, in Play and in a gun view with no kit", () => {
+  for (const kit of [fake("BO2 AN-94"), undefined]) {
+    const html = section(draw({ kit, name: "BO2 AN-94" }), "sights");
+    assert.ok(html.includes("Sight for BO2 AN-94") && html.includes("wear on BO2 AN-94<"), kit ? "in Play" : "no kit");
+  }
+});
 await ok("3. Burst brings its shots and gap; a sniper brings every scope number", async () => {
   const { useBallistics } = await import("../src/features/play/ballistics.ts");
   const html = draw({ kit: fake("AN-94 rifle") }); assert.ok(ids(html).includes("burstCount") && ids(html).includes("gapMs"));

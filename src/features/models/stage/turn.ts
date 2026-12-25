@@ -5,6 +5,7 @@ import type { ModelStage } from "../viewer";
 import { MOVE_TUNE } from "@/features/creatures/moveTune";
 import { comfortAmount } from "@/features/playtest/feel/comfort";
 import { drawAsOne } from "@/features/creatures/oneBody";
+import { disposePlay } from "./flycam";
 import { freeScene, giveKit } from "./kit";
 import * as smart from "./smart";
 import { hearStage } from "@/features/soundear/hearStage";
@@ -130,9 +131,11 @@ export function disposeStage(this: ModelStage) {
   this.zombieMode?.dispose();
   this.zombieMode = null;
   freeLab(this);
-  this.anvil?.forge.dispose(); this.rounds?.dispose(); this.tree?.dispose(); this.person?.dispose(); smart.freeSmart(this);
+  this.anvil?.dispose(); this.rounds?.dispose(); this.tree?.dispose(); this.person?.dispose(); smart.freeSmart(this);
   this.flyer?.end();
-  this.playArm?.dispose();
+  /* Before the creatures and the scene go: the kit puts back what your shots did to them. */
+  if (!disposePlay.call(this)) this.playArm?.dispose();
+  this.playArm = null;
   for (const d of this.labels.values()) d.remove();
   this.labels.clear();
   /* The sun goes on with the renderer to the next view: out of this scene before the scene is freed. */

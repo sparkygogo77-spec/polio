@@ -208,16 +208,20 @@ export function RemakeCard() {
     if (!nodeId) return;
     setPrompt(""); setDone(null); setBusy(false); setProbe({ state: "looking" });
     let live = true;
-    void fetch("/api/studio/remake", { method: "POST", headers: { "content-type": "application/json", ...openaiHeader() }, body: JSON.stringify({ probe: true, model: remakeModel() }) })
-      .then((r) => r.json())
+    const ac = new AbortController();
+    void fetch("/api/studio/remake", { method: "POST", signal: ac.signal, headers: { "content-type": "application/json", ...openaiHeader() }, body: JSON.stringify({ probe: true, model: remakeModel() }) })
+      .then((r) => {
+        if (!r.ok) throw new Error(`remake probe answered ${r.status}`);
+        return r.json();
+      })
       .then((r: { ok: boolean; reason?: string; message?: string; label?: string; said?: string | null }) => {
         if (!live) return;
         if (r.ok) setProbe({ state: "ready", label: r.label ?? modelLabel(remakeModel()), said: r.said ?? null });
         else if (r.reason === "no-key") setProbe({ state: "no-key", message: r.message ?? "No OpenAI key yet." });
         else setProbe({ state: "trouble", message: r.message ?? "OpenAI could not be asked." });
       })
-      .catch(() => { if (live) setProbe({ state: "trouble", message: "The server could not be reached." }); });
-    return () => { live = false; };
+      .catch(() => { if (live && !ac.signal.aborted) setProbe({ state: "trouble", message: "The server could not be reached." }); });
+    return () => { live = false; ac.abort(); };
   }, [nodeId]);
 
   React.useEffect(() => {

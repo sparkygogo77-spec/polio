@@ -25,7 +25,10 @@ import type { StyleSource } from "./send-out";
 import { useStudio } from "./board/store";
 import { websiteOf } from "./liveSite";
 
-/** Each repository's website, asked once per page load (and again when the keys change). */
+/** How long GitHub has to answer. */
+const ASK_MS = 10_000;
+
+/** Each repository's website, asked once per page load (and again when the keys change, or when the last ask failed). */
 const asked = new Map<string, Promise<string | null>>();
 
 function homepageOf(repo: string): Promise<string | null> {
@@ -33,12 +36,27 @@ function homepageOf(repo: string): Promise<string | null> {
   const key = `${repo}|${token ? "t" : ""}`;
   let p = asked.get(key);
   if (!p) {
-    p = fetch(`https://api.github.com/repos/${repo}`, {
-      headers: { accept: "application/vnd.github+json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
-    })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((j) => websiteOf((j as { homepage?: unknown } | null)?.homepage))
-      .catch(() => null);
+    p = (async () => {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), ASK_MS);
+      try {
+        const r = await fetch(`https://api.github.com/repos/${repo}`, {
+          headers: { accept: "application/vnd.github+json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
+          signal: ctrl.signal,
+        });
+        if (r.status === 404) return null;
+        if (!r.ok) throw new Error(`GitHub answered ${r.status}`);
+        /* Read before the timer is cleared, so an answer that stalls halfway ends too. */
+        const j = (await r.json()) as { homepage?: unknown } | null;
+        return websiteOf(j?.homepage);
+      } finally {
+        clearTimeout(timer);
+      }
+    })().catch(() => {
+      /* No real answer (offline, too slow, rate limited, GitHub down): forget it, so the next ask tries again. */
+      asked.delete(key);
+      return null;
+    });
     asked.set(key, p);
   }
   return p;

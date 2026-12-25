@@ -90,9 +90,9 @@ export function AuditView({ full = false }: { full?: boolean }) {
   React.useEffect(() => {
     let gone = false;
     void fetch("/api/studio/audit").then(async (res) => {
-      const j = (await res.json()) as { ok: boolean; receipt?: Receipt; why?: string };
+      const j = (await res.json().catch(() => null)) as { ok: boolean; receipt?: Receipt; why?: string } | null;
       if (gone) return;
-      if (j.ok && j.receipt) take(j.receipt); else setWhy(j.why ?? "No audit yet.");
+      if (res.ok && j?.ok && j.receipt) take(j.receipt); else setWhy(j?.why ?? `The server answered ${res.status}.`);
     }).catch((e: Error) => { if (!gone) setWhy(e.message); });
     return () => { gone = true; };
   }, [take]);
@@ -101,8 +101,8 @@ export function AuditView({ full = false }: { full?: boolean }) {
     setBusy(true); play("tap");
     try {
       const res = await fetch("/api/studio/audit", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "run" }) });
-      const j = (await res.json()) as { ok: boolean; receipt?: Receipt; why?: string };
-      if (j.ok && j.receipt) take(j.receipt); else setWhy(j.why ?? "The runner did not answer.");
+      const j = (await res.json().catch(() => null)) as { ok: boolean; receipt?: Receipt; why?: string } | null;
+      if (res.ok && j?.ok && j.receipt) take(j.receipt); else setWhy(j?.why ?? `The server answered ${res.status}.`);
     } catch (e) { setWhy((e as Error).message); }
     setBusy(false);
   };
@@ -120,8 +120,8 @@ export function AuditView({ full = false }: { full?: boolean }) {
     setBusy(true);
     try {
       const res = await fetch("/api/studio/audit", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "piece", name: piece.name, text: piece.text }) });
-      const j = (await res.json()) as { ok: boolean; path?: string; why?: string };
-      if (j.ok && j.path) { setWritten(j.path); play("tick"); } else setWhy(j.why ?? "Not written.");
+      const j = (await res.json().catch(() => null)) as { ok: boolean; path?: string; why?: string } | null;
+      if (res.ok && j?.ok && j.path) { setWritten(j.path); play("tick"); } else setWhy(j?.why ?? `The server answered ${res.status}.`);
     } catch (e) { setWhy((e as Error).message); }
     setBusy(false);
   };

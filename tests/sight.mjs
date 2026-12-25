@@ -111,7 +111,7 @@ const near = (a, b, e = 0.02) => Math.abs(a - b) <= e;
     !!b && b.from === "skeleton" && b.caps.length === 2 && near(b.low, 2) && near(g ?? 9, 0) && near(b.mid[0], 10) && none?.from === "circle",
     JSON.stringify(b && { low: b.low, high: b.high, mid: b.mid, r: b.r, g }));
   const stage = withParts(ROOT, "src/features/models/viewer.ts");
-  check("6b. The sandbox builds it from the rig (skeleton or parts) and sight and being seen read it", /bodyFrom\(id, \{[^]{0,160}rigOf\(c\.root, c\.skip\)\.skinned \? "skeleton" : "parts"\)/.test(stage) && /this\.bodyNow\(o\.id\)/.test(stage) && /bodyState/.test(stage));
+  check("6b. The sandbox builds it from the rig (skeleton or parts) and sight and being seen read it", /bodyFrom\(id, \{[^]{0,160}s\.skinned \? "skeleton" : "parts"\)/.test(stage) && /this\.bodyNow\(o\.id\)/.test(stage) && /bodyState/.test(stage));
 }
 
 /* 7. The view's own swimmer, resting in the sea, settles on the bed (and rises again to move). */

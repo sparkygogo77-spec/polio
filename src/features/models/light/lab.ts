@@ -71,8 +71,12 @@ export class LightLab {
   private u: Shared; private mats: Record<string, THREE.ShaderMaterial>;
   /* what is round the eye, for the hand and for metal */
   private pm: THREE.PMREMGenerator | null = null; private probeScene = new THREE.Scene(); private probeRT: THREE.WebGLRenderTarget | null = null; private probeAt = new THREE.Vector3(1e9, 0, 0); private probeT = 0; private probeKey = "";
-  private metal = new Map<THREE.MeshStandardMaterial, true>(); private seen = new WeakMap<THREE.Material, boolean>(); private scanT = 0; private patched = false;
+  /* metal is held weakly, so a gun put away for good can go; `metalIn` says what is in the set */
+  private metal = new Set<WeakRef<THREE.MeshStandardMaterial>>(); private metalIn = new WeakSet<THREE.Material>(); private seen = new WeakMap<THREE.Material, boolean>(); private scanT = 0; private patched = false;
   private keyLight = new THREE.DirectionalLight(0xffffff, 0); private keySun = 1;
+  /* `dressHand` runs every frame: what it works with is made once. `handKey`: what the hand's shadow was last drawn from */
+  private hq = new THREE.Quaternion(); private hqBack = new THREE.Quaternion(); private hDir = new THREE.Vector3(); private hEye = new THREE.Vector3(); private hL = new THREE.Vector4(); private hR = new THREE.Vector4();
+  private outLights: THREE.Light[] = []; private outLevels: number[] = []; private handKey: number | null = null; private handMap: THREE.WebGLShadowMap | null = null; private handSum = 0;
   /** the workshop's light is on the picture now */ active = false; private line = new SplitLine(() => this.st.renderer.domElement.parentElement); private skyWas = "";
 
   constructor(readonly st: ModelStage) {
@@ -145,12 +149,15 @@ export class LightLab {
       for (const x of Array.isArray(m.material) ? m.material : [m.material]) {
         const t = takes(x, m.name);
         if (t && on) { patchMaterial(x); m.layers.enable(LAB_LAYER); }
-        if (t && isMetal(x, this.seen) && !this.metal.has(x as THREE.MeshStandardMaterial)) { this.metal.set(x as THREE.MeshStandardMaterial, true); this.wearProbe(x as THREE.MeshStandardMaterial); }
+        if (t && isMetal(x, this.seen) && !this.metalIn.has(x)) { this.metalIn.add(x); this.metal.add(new WeakRef(x as THREE.MeshStandardMaterial)); this.wearProbe(x as THREE.MeshStandardMaterial); }
       }
     });
     this.patched = on;
   }
   private wearProbe(m: THREE.MeshStandardMaterial) { if (!this.probeRT) return; const first = !m.envMap; m.envMap = this.probeRT.texture; m.envMapIntensity = 1; if (first) m.needsUpdate = true; this.st.isDirtyNow(); }
+
+  /** How many of the metals found are still in use somewhere. */
+  private metalCount() { let n = 0; for (const ref of this.metal) if (ref.deref()) n++; return n; }
 
   /** What is round the eye, drawn again when it moved a block, the sun moved or a lamp did (at most three times a second). */
   private probe(p: THREE.Vector3, now: number) {
@@ -160,9 +167,22 @@ export class LightLab {
     this.pm ??= new THREE.PMREMGenerator(this.r);
     const lamps = this.u.lampsOn!.value; this.u.lampsOn!.value = 0; const old = this.probeRT, tone = this.r.toneMapping;
     this.probeRT = this.pm.fromScene(this.probeScene, 0, 0.1, 100, { size: 64 }); this.r.toneMapping = tone; this.u.lampsOn!.value = lamps;
-    for (const m of this.metal.keys()) this.wearProbe(m);
+    for (const ref of this.metal) { const m = ref.deref(); if (m) this.wearProbe(m); else this.metal.delete(ref); }
     old?.dispose();
   }
+
+  /** One thing in the hand: it takes and throws shadow, and how it stands goes into `handSum`. */
+  private handPart = (o: THREE.Object3D) => {
+    const m = o as THREE.SkinnedMesh & THREE.InstancedMesh;
+    if (m.isMesh) {
+      if (!(m.material as unknown as THREE.Material)?.transparent) { if (!m.castShadow) m.castShadow = true; if (!m.receiveShadow) m.receiveShadow = true; }
+      if (!m.castShadow) return;
+      this.sum(m.id); this.sum(m.geometry.id); this.sum((m.geometry.attributes.position as THREE.BufferAttribute | undefined)?.version ?? 0); this.sum(m.instanceMatrix?.version ?? 0);
+      const morph = m.morphTargetInfluences; if (morph) for (let i = 0; i < morph.length; i++) this.sum(morph[i]! * 1000);
+    } else if (!(o as THREE.Bone).isBone) return;
+    const e = o.matrixWorld.elements; for (let i = 0; i < 16; i++) this.sum(e[i]! * 1000);
+  };
+  private sum(n: number) { const h = Math.imul(this.handSum ^ Math.round(n), 0x9e3779b1); this.handSum = h ^ (h >>> 15); }
 
   /**
    * What you hold, lit by the world: its own studio lights go out while it is drawn, the sun (and the shadow of what
@@ -171,18 +191,24 @@ export class LightLab {
    */
   dressHand(scene: THREE.Scene, camera: THREE.Camera, draw: () => void) {
     if (!this.st.world || !this.probeRT || !this.st.shadersNow()) { draw(); return; }
-    const d = daylight(useDay.getState().hour), q = camera.getWorldQuaternion(new THREE.Quaternion()), was: [THREE.Light, number][] = [], env = scene.environment, level = scene.environmentIntensity;
-    for (const o of scene.children) { const l = o as THREE.Light; if (l.isLight && l !== this.keyLight && ((l as THREE.DirectionalLight).isDirectionalLight || (l as THREE.HemisphereLight).isHemisphereLight)) { was.push([l, l.intensity]); l.intensity = 0; } }
-    const dir = new THREE.Vector3(...d.dir), clear = this.voxels.built ? this.voxels.clear(camera.getWorldPosition(new THREE.Vector3()), dir) : 1; this.keySun += (clear - this.keySun) * 0.2;
-    if (this.keyLight.parent !== scene) scene.add(this.keyLight, this.keyLight.target);
-    this.keyLight.target.position.set(0, -0.3, -0.8); this.keyLight.position.copy(dir).applyQuaternion(q.clone().invert()).multiplyScalar(6).add(this.keyLight.target.position);
-    this.keyLight.color.setRGB(...d.colour); this.keyLight.intensity = 1.5 * (this.active ? SUN_GAIN : 1.7) * d.power * this.keySun;
-    scene.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && !(m.material as THREE.Material)?.transparent) { m.castShadow = true; m.receiveShadow = true; } });
+    const d = daylight(useDay.getState().hour), q = camera.getWorldQuaternion(this.hq), out = this.outLights, levels = this.outLevels, env = scene.environment, level = scene.environmentIntensity;
+    for (const o of scene.children) { const l = o as THREE.Light; if (l.isLight && l !== this.keyLight && ((l as THREE.DirectionalLight).isDirectionalLight || (l as THREE.HemisphereLight).isHemisphereLight)) { out.push(l); levels.push(l.intensity); l.intensity = 0; } }
+    const dir = this.hDir.set(d.dir[0], d.dir[1], d.dir[2]), clear = this.voxels.built ? this.voxels.clear(camera.getWorldPosition(this.hEye), dir) : 1; this.keySun += (clear - this.keySun) * 0.2;
+    if (this.keyLight.parent !== scene) { scene.add(this.keyLight, this.keyLight.target); this.handKey = null; }
+    this.keyLight.target.position.set(0, -0.3, -0.8); this.keyLight.position.copy(dir).applyQuaternion(this.hqBack.copy(q).invert()).multiplyScalar(6).add(this.keyLight.target.position);
+    this.keyLight.color.setRGB(d.colour[0], d.colour[1], d.colour[2]); this.keyLight.intensity = 1.5 * (this.active ? SUN_GAIN : 1.7) * d.power * this.keySun;
     scene.environment = this.probeRT.texture; /* a touch more of what is round it at night: what he holds must still read */ scene.environmentIntensity = d.moon ? 2.2 : 1.1; scene.quaternion.copy(q); scene.updateMatrixWorld(true);
-    const L = LAB.labL.value.clone(), R = LAB.labR.value.clone(); LAB.labL.value.set(0, 0, 0, 0); LAB.labR.value.set(0, 0, 0, 0);
-    this.r.shadowMap.needsUpdate = true;
-    try { draw(); } finally {
-      for (const [l, k] of was) l.intensity = k;
+    /* its shadow is drawn again only when the sun, the eye or something in the hand moved (a reload or a sway with the
+       eye still counts), to a thousandth: a third of a dot of the shadow picture */
+    this.handSum = 0; this.sum(dir.x * 1000); this.sum(dir.y * 1000); this.sum(dir.z * 1000); this.sum(this.keySun * 100); this.sum(q.x * 1000); this.sum(q.y * 1000); this.sum(q.z * 1000); this.sum(q.w * 1000);
+    scene.traverseVisible(this.handPart);
+    const key = this.handSum, shadows = this.r.shadowMap, L = this.hL.copy(LAB.labL.value), R = this.hR.copy(LAB.labR.value); LAB.labL.value.set(0, 0, 0, 0); LAB.labR.value.set(0, 0, 0, 0);
+    /* a graphics card that came back has a new shadowMap, and its pictures are empty */
+    const again = key !== this.handKey || shadows !== this.handMap || !this.keyLight.shadow.map;
+    if (again) { shadows.needsUpdate = true; this.handKey = null; }
+    try { draw(); if (again && !shadows.needsUpdate) { this.handKey = key; this.handMap = shadows; } } finally {
+      for (let i = 0; i < out.length; i++) out[i]!.intensity = levels[i]!;
+      out.length = levels.length = 0;
       scene.environment = env; scene.environmentIntensity = level; scene.quaternion.identity(); scene.updateMatrixWorld(true); this.keyLight.intensity = 0; LAB.labL.value.copy(L); LAB.labR.value.copy(R);
     }
   }
@@ -260,10 +286,10 @@ export class LightLab {
   timed(name: string, f: () => void) { if (this.active) this.clock.time(name, f); else f(); }
 
   cost(): Cost { const parts: Record<string, number> = {}; for (const [k, v] of Object.entries(this.clock.ms)) parts[k] = Math.round(v * 100) / 100; return { frame: Math.round(this.ms * 10) / 10, fps: this.ms ? Math.round(1000 / this.ms) : 0, gpu: Math.round(this.gpu() * 10) / 10, parts, tier: this.governor.tier, w: this.w, h: this.h, timed: this.clock.ok }; }
-  state() { return { on: useLab.getState().on, active: this.active, built: this.voxels.built, lamps: this.lampN, probe: !!this.probeRT, metal: this.metal.size, traced: [this.sw, this.sh], cost: this.cost(), keySun: this.keySun }; }
+  state() { return { on: useLab.getState().on, active: this.active, built: this.voxels.built, lamps: this.lampN, probe: !!this.probeRT, metal: this.metalCount(), traced: [this.sw, this.sh], cost: this.cost(), keySun: this.keySun }; }
 
   dispose() {
-    this.line.free(); this.clock.free(); this.voxels.dispose(); for (const t of [...this.g, this.last, this.air]) t.dispose(); for (const t of [this.round, this.mirror, this.sun, this.lampT]) t.free();
+    this.metal.clear(); this.metalIn = new WeakSet(); this.line.free(); this.clock.free(); this.voxels.dispose(); for (const t of [...this.g, this.last, this.air]) t.dispose(); for (const t of [this.round, this.mirror, this.sun, this.lampT]) t.free();
     for (const m of Object.values(this.mats)) m.dispose(); this.lamps.dispose(); this.quad.dispose(); this.pm?.dispose(); this.probeRT?.dispose(); this.keyLight.shadow.map?.dispose(); this.keyLight.removeFromParent();
     const b = this.probeScene.children[0] as THREE.Mesh; b.geometry.dispose(); (b.material as THREE.Material).dispose(); LAB.labL.value.set(0, 0, 0, 0); LAB.labR.value.set(0, 0, 0, 0);
   }

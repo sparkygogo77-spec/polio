@@ -14,7 +14,52 @@ import { loopClip } from "./blend";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { aim, bodyPos, breakBox, buildOf, cast, SENSE, STRIKE, frame, hipOf, place, remove, spawn, step, swing, walkPlayer, BLOCKS, SLOTS, type Creature, type Vec, type World } from "./brain";
 
-const V = (v: Vec) => new THREE.Vector3(v[0], v[1], v[2]);
+/* Scratch for one creature's drawing, never kept past it (no new vectors for every leg of every creature each frame). */
+const UP = new THREE.Vector3(0, 1, 0), AHEAD = new THREE.Vector3(0, 0, 1);
+const M = new THREE.Matrix4(), TURN = new THREE.Quaternion(), RING = new THREE.Quaternion(), DOT = new THREE.Object3D();
+const vec = () => new THREE.Vector3();
+const RIGHT = vec(), LEFT = vec(), OVER = vec(), FORE = vec(), BODY = vec(), WANT = vec(), GROUND = vec(), HIP = vec(), FOOT = vec(), DIR = vec(), BEND = vec(), KNEE = vec(), END = vec(), ALONG = vec();
+const put = (to: THREE.Vector3, v: Vec) => to.set(v[0], v[1], v[2]);
+
+/* 🧹 What a creature, a dropped model or a room had to itself on the graphics card, given back once however often it is asked. */
+type Freeable = { dispose: () => void };
+const gone = new WeakSet<object>();
+const free = (x: Freeable | null | undefined) => { if (x && !gone.has(x)) { gone.add(x); x.dispose(); } };
+/* A picture's bitmap, closed once: many textures and materials can share the one. */
+const closeBitmap = (t: THREE.Texture) => {
+  const d = t.source?.data as { close?: () => void } | null | undefined;
+  if (typeof d?.close === "function" && !gone.has(d)) { gone.add(d); d.close(); }
+};
+const matsOf = (o: THREE.Object3D) => ([(o as THREE.Mesh).material].flat() as (THREE.Material | undefined)[]).filter((m): m is THREE.Material => !!m);
+const texturesOf = (m: THREE.Material) => Object.values(m).filter((t): t is THREE.Texture => !!(t as THREE.Texture | null)?.isTexture);
+/** A creature's boxes and spheres and the colours that are its own; `sharedMats` (the stage's) stay. */
+export function disposeRigGroup(group: THREE.Object3D, sharedMats: Iterable<THREE.Material> = []) {
+  const keep = new Set(sharedMats);
+  group.removeFromParent();
+  group.traverse((o) => { free((o as THREE.Mesh).geometry); for (const m of matsOf(o)) if (!keep.has(m)) free(m); });
+}
+/** A model from a file, all of it: its clip's bindings, shapes, bones, materials and pictures. */
+export function disposeLoadedModel(obj: THREE.Object3D, mixer: THREE.AnimationMixer | null = null) {
+  mixer?.stopAllAction(); mixer?.uncacheRoot(obj);
+  obj.removeFromParent();
+  const pictures = new Set<THREE.Texture>();
+  obj.traverse((o) => {
+    free((o as THREE.Mesh).geometry); free((o as THREE.SkinnedMesh).skeleton);
+    if ((o as THREE.InstancedMesh).isInstancedMesh || (o as THREE.Light).isLight) free(o as unknown as Freeable);
+    for (const m of matsOf(o)) { for (const t of texturesOf(m)) pictures.add(t); free(m); }
+  });
+  /* the loader's pictures are bitmaps: they hold their memory until closed */
+  for (const t of pictures) { free(t); closeBitmap(t); }
+}
+/** A room's block grid and its lamps: the lights (one with a shadow picture) and the glowing stones. */
+export function disposeRoomResources(grid: THREE.GridHelper | null, lamps: readonly THREE.Object3D[]) {
+  if (grid) { grid.removeFromParent(); free(grid); }
+  for (const l of lamps) {
+    l.removeFromParent();
+    if ((l as THREE.Light).isLight) free(l as THREE.Light);
+    free((l as THREE.Mesh).geometry); for (const m of matsOf(l)) free(m);
+  }
+}
 
 /**
  * 🕳 SIMROOM: a dropped model's sliders. Its parts are found by their names (legs, arms, claws and the seven leg
@@ -104,7 +149,7 @@ export class CreatureStage {
   async addModel(url: string, name: string, /** ♊ NEONFIX: asked once the file is in; true = not wanted any more. */ stale?: () => boolean) {
     const g = await new GLTFLoader().loadAsync(url);
     /* ♊ NEONFIX: guards the room from a file that finished loading after its course was left or the room closed. */
-    if (stale?.()) return;
+    if (stale?.()) { disposeLoadedModel(g.scene, null); return; }
     const obj = g.scene;
     /* Stood on the course's start, a little ahead of the spider, feet on the floor. */
     const box = new THREE.Box3().setFromObject(obj), k = this.w.course.start, n = this.models.length;
@@ -121,7 +166,7 @@ export class CreatureStage {
     const parts = partsOf(obj), animated = new Set((g.animations[0]?.tracks ?? []).filter((t) => t.name.endsWith(".scale")).map((t) => t.name.slice(0, -6)));
     this.models.push({ name, obj, mixer, base: obj.scale.clone(), floorY: obj.position.y, minY: box.min.y, parts, animated, build: {} });
   }
-  clearModels() { for (const m of this.models) { m.mixer?.stopAllAction(); this.scene.remove(m.obj); } this.models = []; }
+  clearModels() { for (const m of this.models) disposeLoadedModel(m.obj, m.mixer); this.models = []; }
   private marker: THREE.Mesh;
   private brood: THREE.InstancedMesh;
   private you: THREE.Mesh;
@@ -209,15 +254,14 @@ export class CreatureStage {
   /** The course's rock (a new course throws the old away). Placed blocks are drawn on their own. */
   private buildRoom() {
     /* ♊ NEONFIX: guards the shared unit cube (the cave's rock and every placed block draw with it): a new course frees
-       only the room's own geometries; the cube goes in dispose(). */
-    for (const m of this.roomMeshes) { this.scene.remove(m); m.traverse((o) => { const g = (o as THREE.Mesh).geometry; if (g && g !== this.cube) g.dispose(); }); }
+       only the room's own geometries; the cube goes in dispose(). The rock's colours are the stage's, its edge lines' are not. */
+    for (const m of this.roomMeshes) { this.scene.remove(m); m.traverse((o) => { const g = (o as THREE.Mesh).geometry; if (g && g !== this.cube) g.dispose(); if ((o as THREE.LineSegments).isLineSegments) matsOf(o).forEach(free); if ((o as THREE.InstancedMesh).isInstancedMesh) (o as THREE.InstancedMesh).dispose(); }); }
     this.roomMeshes = []; this.walls = [];
-    if (this.grid) { this.scene.remove(this.grid); this.grid = null; }
+    disposeRoomResources(this.grid, this.lamps);
+    this.grid = null; this.lamps = [];
     this.clearModels();
     const course = this.w.course;
     this.courseSeen = course.id;
-    for (const l of this.lamps) this.scene.remove(l);
-    this.lamps = [];
     this.dark = !!course.lamps;
     if (course.lamps) { this.buildCave(); if (!this.firstPerson) this.home(); return; }
     for (const b of this.w.boxes) {
@@ -325,29 +369,28 @@ export class CreatureStage {
   }
   /** Lays a cylinder from a to b. */
   private bone(m: THREE.Mesh, a: THREE.Vector3, b: THREE.Vector3, girth = 1) {
-    const d = b.clone().sub(a), l = d.length();
+    const d = ALONG.copy(b).sub(a), l = d.length();
     m.visible = l > 0.01;
     m.position.copy(a).addScaledVector(d, 0.5);
     m.scale.set(girth, l, girth);
-    m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize());
+    m.quaternion.setFromUnitVectors(UP, d.normalize());
   }
   private drawCreature(r: Rig, dt: number) {
     const c = r.c, { r: right, u, f } = frame(c);
-    const R = V(right), U = V(u), F = V(f), B = V(bodyPos(c));
-    const m = new THREE.Matrix4().makeBasis(R, U, F);
-    const q = new THREE.Quaternion().setFromRotationMatrix(m);
+    const R = put(RIGHT, right), U = put(OVER, u), F = put(FORE, f), B = put(BODY, bodyPos(c)), left = LEFT.copy(R).negate();
+    const q = TURN.setFromRotationMatrix(M.makeBasis(R, U, F));
     /* SPIDER's clips: the clip body stands on the contact point, turned by the same frame; the box parts step aside. */
     const clips = this.look === "clips" && !!this.lib;
     if (clips && !r.clip) { r.clip = new ClipBody(this.lib!); this.scene.add(r.clip.holder); }
     if (!clips && r.clip) { r.clip.dispose(); r.clip = undefined; }
     /* 🦵 LEGFIX: (right, up, forward) is a mirror, not a turn: the clip spider is turned by (left, up, forward), so its
        head points where it walks and its left legs are on its left (it was drawn turned sideways). */
-    if (r.clip) { r.clip.holder.position.copy(V(c.pos)); r.clip.holder.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(R.clone().negate(), U, F)); r.clip.update(c, dt); }
+    if (r.clip) { r.clip.holder.position.set(c.pos[0], c.pos[1], c.pos[2]); r.clip.holder.quaternion.setFromRotationMatrix(M.makeBasis(left, U, F)); r.clip.update(c, dt); }
     for (const o of [r.body, r.abdomen, r.head]) o.visible = !clips;
     for (const L of r.legs) { L.femur.visible = !clips; L.tibia.visible = !clips; }
     r.body.position.copy(B); r.body.quaternion.copy(q);
     /* The abdomen on its own spring: it lags turns and swings on stops and landings; it breathes. */
-    const want = B.clone().addScaledVector(F, -2.4).addScaledVector(U, 0.45);
+    const want = WANT.copy(B).addScaledVector(F, -2.4).addScaledVector(U, 0.45);
     if (r.abdLag.lengthSq() === 0) r.abdLag.copy(want);
     r.abdLag.lerp(want, Math.min(1, dt * 9));
     r.abdomen.position.copy(r.abdLag);
@@ -366,7 +409,7 @@ export class CreatureStage {
     const rear = c.doing === "strike" ? Math.sin(Math.min(1, (0.7 - c.strikeT) / 0.4) * Math.PI) * 0.5 : 0;
     r.head.position.copy(B).addScaledVector(F, 1.55).addScaledVector(U, 0.15 + rear * 0.8);
     /* The eyes face +Z, so local +X is left. Turn right about -Y, then look up about local -X. */
-    r.head.quaternion.setFromRotationMatrix(m.makeBasis(R.clone().negate(), U, F));
+    r.head.quaternion.setFromRotationMatrix(M.makeBasis(left, U, F));
     r.head.rotateY(-c.head.yaw);
     r.head.rotateX(-c.head.pitch);
     /* 🕳 SIMROOM: the body, the abdomen and the head at the creature's size. */
@@ -375,33 +418,33 @@ export class CreatureStage {
     for (const e of r.eyes) (e.material as THREE.MeshBasicMaterial).color.setHex(eye);
     (r.body.material as THREE.MeshLambertMaterial).emissive.setHex(c.hurt > 0 ? 0x661010 : 0x000000);
     if (!clips) c.legs.forEach((l, i) => {
-      const L = r.legs[i]!, hip = V(hipOf(c, l));
+      const L = r.legs[i]!, hip = put(HIP, hipOf(c, l));
       L.stump.visible = l.gone; L.stump.position.copy(hip);
       if (l.gone) { L.femur.visible = false; L.tibia.visible = false; return; }
-      let foot = V(l.foot);
+      const foot = put(FOOT, l.foot);
       if (c.state === "dead") {
         /* Pressure gone: the legs curl in over the body. */
         const curl = Math.min(1, c.deadT / 0.9);
         const tw = c.deadT < 3 ? Math.sin(c.deadT * 23 + i) * 0.15 * (1 - c.deadT / 3) : 0;
-        foot = hip.clone().addScaledVector(R, l.side * (2.7 - curl * 1.5)).addScaledVector(U, -0.5 + curl * 0.35 + tw).addScaledVector(F, (1.5 - l.k) * (1.2 - curl * 0.6));
+        foot.copy(hip).addScaledVector(R, l.side * (2.7 - curl * 1.5)).addScaledVector(U, -0.5 + curl * 0.35 + tw).addScaledVector(F, (1.5 - l.k) * (1.2 - curl * 0.6));
       }
       /* Two-bone reach: the knee bends up and out. */
-      const bl = buildOf(c), a = 2.45 * c.size * bl.femur, b = 2.9 * c.size * bl.tibia, d = foot.clone().sub(hip), dl = Math.min(a + b - 0.01, Math.max(0.3, d.length()));
-      const dir = d.clone().normalize();
-      const out = R.clone().multiplyScalar(l.side).add(U.clone().multiplyScalar(1.4)).normalize();
-      const bend = out.sub(dir.clone().multiplyScalar(out.dot(dir))).normalize();
+      const bl = buildOf(c), a = 2.45 * c.size * bl.femur, b = 2.9 * c.size * bl.tibia, dir = DIR.copy(foot).sub(hip), dl = Math.min(a + b - 0.01, Math.max(0.3, dir.length()));
+      dir.normalize();
+      const bend = BEND.copy(R).multiplyScalar(l.side).addScaledVector(U, 1.4).normalize();
+      bend.addScaledVector(dir, -bend.dot(dir)).normalize();
       const x = (a * a - b * b + dl * dl) / (2 * dl), y = Math.sqrt(Math.max(0, a * a - x * x));
-      const knee = hip.clone().addScaledVector(dir, x).addScaledVector(bend, y);
-      this.bone(L.femur, hip, knee, c.size * bl.thick); this.bone(L.tibia, knee, hip.clone().addScaledVector(dir, dl), c.size * bl.thick);
+      const knee = KNEE.copy(hip).addScaledVector(dir, x).addScaledVector(bend, y);
+      this.bone(L.femur, hip, knee, c.size * bl.thick); this.bone(L.tibia, knee, END.copy(hip).addScaledVector(dir, dl), c.size * bl.thick);
     });
     r.silk.visible = !!c.silk;
-    if (c.silk) this.bone(r.silk, V(c.silk.anchor), B.clone().addScaledVector(F, -2.8));
+    if (c.silk) this.bone(r.silk, put(HIP, c.silk.anchor), END.copy(B).addScaledVector(F, -2.8));
     /* Health over its back (only once hurt). */
     const frac = c.hp / c.maxHp;
     /* The rings lie on the surface it is on; the sign floats over its head. */
     const alive = c.state !== "dead", show = this.rings && alive;
-    const ground = V(c.pos).addScaledVector(U, 0.06);
-    const ringQ = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), U);
+    const ground = put(GROUND, c.pos).addScaledVector(U, 0.06);
+    const ringQ = RING.setFromUnitVectors(AHEAD, U);
     const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 90);
     const attack = c.doing === "strike" || c.doing === "pounce", threat = c.doing === "threat" || c.doing === "backing off" || (c.mood !== "calm" && !!c.seen);
     const tone = attack ? 0xff2a1a : c.mood === "enraged" ? 0xff4d4d : threat ? 0xffb24d : c.mood === "hunting" ? 0xffb24d : 0x5dffa8;
@@ -420,7 +463,7 @@ export class CreatureStage {
     (r.sign.material as THREE.MeshBasicMaterial).color.setHex(attack ? (pulse > 0.5 ? 0xffffff : 0xff2a1a) : tone);
     r.sign.scale.setScalar(attack ? 1.35 : 1);
     r.hp.visible = frac < 1 && c.state !== "dead";
-    r.hp.position.copy(B).add(new THREE.Vector3(0, 3.2, 0));
+    r.hp.position.copy(B); r.hp.position.y += 3.2;
     r.hp.scale.set(Math.max(0.02, frac), 1, 1);
     r.hp.quaternion.copy(this.camera.quaternion);
     (r.hp.material as THREE.MeshBasicMaterial).color.setHex(frac > 0.5 ? 0x5dffa8 : frac > 0.25 ? 0xffcf5d : 0xff4d4d);
@@ -444,8 +487,7 @@ export class CreatureStage {
       /* Carried: it hangs in front of you, legs spread, until G puts it down. */
       if (!w.creatures.includes(this.carried) || !this.firstPerson) this.carried = null;
       else {
-        const d = new THREE.Vector3(); this.camera.getWorldDirection(d);
-        const at = this.camera.position.clone().addScaledVector(d, 6);
+        const d = this.camera.getWorldDirection(DIR), at = END.copy(this.camera.position).addScaledVector(d, 6);
         Object.assign(this.carried, { state: "air", n: null, vel: [0, 0, 0], pos: [at.x, at.y - 1, at.z] });
       }
     }
@@ -453,13 +495,12 @@ export class CreatureStage {
     this.light();
     this.aimOutline();
     /* Creatures that left the world lose their rig. */
-    this.rigs = this.rigs.filter((r) => { const on = w.creatures.includes(r.c); if (!on) { this.scene.remove(r.group); r.clip?.dispose(); } return on; });
+    this.rigs = this.rigs.filter((r) => { const on = w.creatures.includes(r.c); if (!on) { disposeRigGroup(r.group, Object.values(this.mats)); r.clip?.dispose(); } return on; });
     for (const c of w.creatures) this.drawCreature(this.rigOf(c), dt * (this.paused ? 0 : 1));
     this.marker.visible = !!w.marker;
     if (w.marker) { this.marker.position.set(w.marker[0], w.marker[1] + 0.08, w.marker[2]); this.marker.rotation.x = Math.PI / 2; }
-    const tmp = new THREE.Object3D();
     this.brood.count = Math.min(80, w.brood.length);
-    for (let i = 0; i < this.brood.count; i++) { const b = w.brood[i]!; tmp.position.set(b.pos[0], b.pos[1] + 0.2, b.pos[2]); tmp.updateMatrix(); this.brood.setMatrixAt(i, tmp.matrix); }
+    for (let i = 0; i < this.brood.count; i++) { const b = w.brood[i]!; DOT.position.set(b.pos[0], b.pos[1] + 0.2, b.pos[2]); DOT.updateMatrix(); this.brood.setMatrixAt(i, DOT.matrix); }
     this.brood.instanceMatrix.needsUpdate = true;
     this.you.visible = !!w.player && !this.firstPerson;
     if (w.player) this.you.position.set(w.player.pos[0], w.player.pos[1] + 0.9, w.player.pos[2]);
@@ -558,12 +599,14 @@ export class CreatureStage {
     this.camera.updateProjectionMatrix();
   }
   locked() { return document.pointerLockElement === this.renderer.domElement; }
+  /** Presses not let go of yet (dispose() takes their listeners off). */
+  private ups = new Set<(u: PointerEvent) => void>();
   private onDown = (e: PointerEvent) => {
     if (this.firstPerson) { if (!this.locked()) void this.renderer.domElement.requestPointerLock?.()?.catch?.(() => {}); return; }
     /* Shift-click (or a click without a drag) puts the target marker on whatever surface is under the mouse. */
     const sx = e.clientX, sy = e.clientY;
     const up = (u: PointerEvent) => {
-      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointerup", up); this.ups.delete(up);
       if (Math.hypot(u.clientX - sx, u.clientY - sy) > 4) return;
       const r = this.renderer.domElement.getBoundingClientRect();
       this.ray.setFromCamera(new THREE.Vector2(((u.clientX - r.left) / r.width) * 2 - 1, -((u.clientY - r.top) / r.height) * 2 + 1), this.camera);
@@ -576,7 +619,7 @@ export class CreatureStage {
       }
       if (hit) { const at = hit.point.toArray() as Vec; this.w.marker = at; this.onPick?.(at); }
     };
-    window.addEventListener("pointerup", up);
+    window.addEventListener("pointerup", up); this.ups.add(up);
   };
   private onMouse = (e: MouseEvent) => {
     if (!this.firstPerson || !this.locked()) return;
@@ -620,14 +663,35 @@ export class CreatureStage {
     const r = this.host.getBoundingClientRect(), w = Math.max(1, r.width), h = Math.max(1, r.height);
     this.renderer.setSize(w, h, false); this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
   }
+  private disposed = false;
   dispose() {
+    if (this.disposed) return;
+    this.disposed = true;
     cancelAnimationFrame(this.raf); this.ro.disconnect(); this.orbit.dispose();
     const el = this.renderer.domElement;
     el.removeEventListener("pointerdown", this.onDown); el.removeEventListener("mousedown", this.onMouse); el.removeEventListener("contextmenu", this.onMenu); el.removeEventListener("wheel", this.onWheel);
     window.removeEventListener("mousemove", this.onMove); window.removeEventListener("keydown", this.onKey, true); window.removeEventListener("keyup", this.onKeyUp, true);
     document.removeEventListener("pointerlockchange", this.onLockChange);
     if (document.pointerLockElement === el) document.exitPointerLock();
-    this.scene.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose?.(); });
+    for (const up of this.ups) window.removeEventListener("pointerup", up);
+    this.ups.clear();
+    this.clearModels();
+    disposeRoomResources(this.grid, this.lamps); this.grid = null; this.lamps = [];
+    const own = new Set<Freeable>([this.cube, ...Object.values(this.mats)]);
+    for (const r of this.rigs) disposeRigGroup(r.group, Object.values(this.mats));
+    /* All that is still in the scene, each once. The clip spider and the cave's stone are kept for the next room, which
+       puts them on its own graphics card again; let go of here, they do not hold on to this one. */
+    const rest = new Set<Freeable>();
+    this.scene.traverse((o) => {
+      const g = (o as THREE.Mesh).geometry; if (g) rest.add(g);
+      for (const m of matsOf(o)) { rest.add(m); for (const t of texturesOf(m)) rest.add(t); }
+      if ((o as THREE.InstancedMesh).isInstancedMesh || (o as THREE.Light).isLight) rest.add(o as unknown as Freeable);
+    });
+    for (const x of rest) if (!own.has(x)) x.dispose();
+    for (const r of this.rigs) r.clip?.dispose();
+    this.rigs = [];
+    for (const m of Object.values(this.mats)) m.dispose();
+    this.mats = {};
     /* ♊ NEONFIX: the shared cube is freed here only (also when nothing in the scene draws with it at the time). */
     this.cube.dispose();
     letGo(this.renderer); el.remove();

@@ -39,10 +39,11 @@ export function PromptTab() {
   /* The line's start follows the marks; whatever J typed after it stays. */
   React.useEffect(() => {
     if (!on) { wrote.current = ""; return; }
-    let tries = 20;
+    let tries = 20, timerId = 0, cancelled = false;
     const put = () => {
+      if (cancelled) return;
       const line = tab.current?.querySelector<HTMLTextAreaElement>("textarea[data-void-text-input]");
-      if (!line) { if (tries-- > 0) window.setTimeout(put, 80); return; }
+      if (!line) { if (tries-- > 0) timerId = window.setTimeout(put, 80); return; }
       const was = line.value;
       const rest = wrote.current && was.startsWith(wrote.current) ? was.slice(wrote.current.length) : was.trim() ? ` ${was}` : "";
       const next = start + rest.replace(/^\s+/, "");
@@ -53,6 +54,7 @@ export function PromptTab() {
       wrote.current = start;
     };
     put();
+    return () => { cancelled = true; window.clearTimeout(timerId); };
   }, [start, on, col?.id]);
   if (!on || typeof document === "undefined") return null;
   const tone = col?.colours.outer ?? "#2fd27a";
@@ -67,9 +69,9 @@ export function PromptTab() {
             style={{ display: "flex", alignItems: "center", gap: 3, height: 20, padding: "0 6px", borderRadius: 10, border: "1px solid #ffb45488", background: "#ffb4541c", color: INK, font: `700 11px ${SANS}`, cursor: "pointer" }}>{m.name}<X size={10} /></button>
         ))}
         <span style={{ marginLeft: "auto", display: "flex", gap: 2 }}>
-          <button type="button" data-prompt-expand="" aria-expanded={big} title={big ? "Just the line" : "Open the terminal: the coordinator's messages above the line"} onClick={() => useMarks.setState({ big: !big })}
+          <button type="button" data-prompt-expand="" aria-expanded={big} title={big ? "Just the line" : "Open the terminal: the coordinator's messages above the line"} aria-label={big ? "Just the line" : "Open the terminal: the coordinator's messages above the line"} onClick={() => useMarks.setState({ big: !big })}
             style={{ display: "grid", placeItems: "center", width: 22, height: 22, borderRadius: 6, border: 0, background: "transparent", color: DIM, cursor: "pointer" }}>{big ? <ChevronDown size={14} /> : <ChevronUp size={14} />}</button>
-          <button type="button" data-prompt-close="" title="Unmark all and put the tab away" onClick={clearMarks}
+          <button type="button" data-prompt-close="" title="Unmark all and put the tab away" aria-label="Unmark all and put the tab away" onClick={clearMarks}
             style={{ display: "grid", placeItems: "center", width: 22, height: 22, borderRadius: 6, border: 0, background: "transparent", color: DIM, cursor: "pointer" }}><X size={14} /></button>
         </span>
       </div>

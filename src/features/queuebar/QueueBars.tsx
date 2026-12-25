@@ -27,7 +27,7 @@ import { ghostKey, lightGhost, loadPending, pressOf, readStatus, showGhosts, use
 import { LOOKS_CSS, LOOK_NAMES, LookMark, keepLook, nextLook, readLook, type Look } from "./looks";
 import { RAINBOW, STAGES, chatOf, countWords, editsIn, sameBars, stageOf, waitingWords, type StageChat, type StageGroup } from "./stage";
 
-const READ_EVERY = 8_000;
+const READ_EVERY = 10_000;
 /** Each bar: small, so several sit beside the key (J: "per task"). */
 /* 🎛️ PANEL2 (J, 24 Nov: "the outline … looks old and grey like a dated windows icon"): thicker and brighter. */
 const BAR_W = 50, BAR_H = 16;

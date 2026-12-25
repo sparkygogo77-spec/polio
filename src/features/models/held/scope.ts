@@ -2,7 +2,9 @@ import * as THREE from "three";
 import { DSR50 } from "../../play/rifleDefaults";
 
 export function throughScope(name: string, aim: number, load: number, scope: boolean) {
-  return scope && DSR50.test(name) && aim * (1 - load) >= .85;
+  if (!scope || !Number.isFinite(aim) || !Number.isFinite(load)) return false;
+  const a = Math.min(1, Math.max(0, aim)), l = Math.min(1, Math.max(0, load));
+  return a * (1 - l) >= .85 && DSR50.test(name);
 }
 
 /** Replace the hand pass at eye relief. The world is already zoomed.
@@ -11,6 +13,7 @@ export class ScopeLens {
   private scene = new THREE.Scene();
   private camera = new THREE.Camera();
   private size = new THREE.Vector2();
+  private viewport = new THREE.Vector4();
   private mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
     uniforms: { size: { value: this.size } },
     transparent: true, depthTest: false, depthWrite: false,
@@ -25,7 +28,7 @@ export class ScopeLens {
       varying vec2 p;
       uniform vec2 size;
       void main() {
-        float radius = min(size.x, size.y) * .44;
+        float radius = max(1., min(size.x, size.y) * .44);
         float r = length(p) / radius;
         float edge = smoothstep(.80, 1., r);
         float line = min(abs(p.x), abs(p.y));
@@ -40,7 +43,8 @@ export class ScopeLens {
     this.scene.add(this.mesh);
   }
   render(renderer: THREE.WebGLRenderer) {
-    const viewport = renderer.getViewport(new THREE.Vector4());
+    const viewport = renderer.getViewport(this.viewport);
+    if (!(viewport.z > 0 && viewport.w > 0)) return; // a collapsed panel has nothing to draw on
     this.size.set(viewport.z, viewport.w);
     const auto = renderer.autoClear;
     renderer.autoClear = false;

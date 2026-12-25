@@ -66,6 +66,44 @@ export function modelsOf(rounds: readonly PictureRound[], questions: readonly De
   return out;
 }
 
+/** `term` from the start of a word, whatever joins its letters ("an-94" finds an94, AN_94). `whole`: a number at its end stops there (never 94 in 941). */
+function wordTest(term: string, whole: boolean): RegExp | null {
+  const chars = term.match(/[\p{L}\p{N}]/gu);
+  if (!chars) return null;
+  const digit = (c: string) => /\p{N}/u.test(c);
+  return new RegExp(`(?<!${digit(chars[0]!) ? "\\p{N}" : "[\\p{L}\\p{N}]"})${chars.join("[^\\p{L}\\p{N}]*")}${whole && digit(chars[chars.length - 1]!) ? "(?!\\p{N})" : ""}`, "iu");
+}
+
+/** A name as it is compared whole: no file ending, no case, nothing between its letters ("AN-94.glb" is "an94"). */
+const bareName = (s: string) => s.toLowerCase().replace(/\.(glb|gltf)$/, "").replace(/[^\p{L}\p{N}]/gu, "");
+
+/** The hits, best first: the name itself, the words together in a name, any other way a name has them, then only a round or lane. Each keeps its order. */
+function rankHits<T extends { names: readonly string[] }>(hits: readonly T[], q: string, phrase: RegExp | null, inName: (m: T) => boolean): T[] {
+  const bare = bareName(q), tiers: T[][] = [[], [], [], []];
+  for (const m of hits) tiers[bare && m.names.some((s) => bareName(s) === bare) ? 0 : phrase && m.names.some((s) => phrase.test(s)) ? 1 : inName(m) ? 2 : 3]!.push(m);
+  return tiers.flat();
+}
+
+/**
+ * The models a search finds, best first (`rankHits`). Letters and a number together ("an-94", "ak 47") name a thing, so they are read as words: the
+ * number whole and in the name, not a piece of some id ("titan-94", "…941823"). Nothing that way, and it is any piece of
+ * the name, round or lane, as every other search is; its words may also stand apart in the name ("red dot": "Dot sight, red").
+ */
+export function searchModels<T extends { names: readonly string[]; ids: readonly string[] }>(all: readonly T[], query: string): T[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return [...all];
+  if (/\p{L}/u.test(q) && /\p{N}/u.test(q)) for (const whole of [true, false]) {
+    const phrase = wordTest(q, whole), terms = q.split(/\s+/).flatMap((t) => wordTest(t, whole) ?? []);
+    const inName = (m: T) => terms.every((t) => m.names.some((s) => t.test(s)));
+    const hits = all.filter((m) => (phrase && [...m.names, ...m.ids].some((s) => phrase.test(s))) || inName(m));
+    if (hits.length) return rankHits(hits, q, phrase, inName);
+  }
+  const has = (s: string) => s.toLowerCase().includes(q);
+  const terms = q.split(/\s+/).flatMap((t) => wordTest(t, false) ?? []);
+  const inName = (m: T) => m.names.some(has) || (terms.length > 0 && terms.every((t) => m.names.some((s) => t.test(s))));
+  return rankHits(all.filter((m) => inName(m) || m.ids.some(has)), q, wordTest(q, false), inName);
+}
+
 /** His score for a take: the draft he is giving, else the saved one, under the round or any of its sets. */
 function useScore(): (m: HomeModel) => number | null {
   const drafts = useDrafts((s) => s.all), went = useVerdicts((s) => s.all);
@@ -103,13 +141,8 @@ export function ModelsPane() {
   }, [all]);
 
   const sorted = React.useMemo(() => {
-    const q = query.trim().toLowerCase();
-    const filtered = all.filter((m) => {
-      if (cat !== "All" && m.category !== cat) return false;
-      if (!q) return true;
-      return m.name.toLowerCase().includes(q) || shownName(m).toLowerCase().includes(q) || m.round.toLowerCase().includes(q) || m.lane.toLowerCase().includes(q);
-    });
-    const copy = [...filtered];
+    const inCat = all.filter((m) => cat === "All" || m.category === cat);
+    const copy = searchModels(inCat.map((m) => ({ m, names: [m.name, shownName(m)], ids: [m.round, m.lane] })), query).map((x) => x.m);
     if (sort === "newest") return copy;
     if (sort === "az") return copy.sort((a, b) => shownName(a).localeCompare(shownName(b)));
     if (sort === "top") return copy.sort((a, b) => (scoreOf(b) ?? -1) - (scoreOf(a) ?? -1) || b.at - a.at);
@@ -144,7 +177,7 @@ export function ModelsPane() {
 
   const go = (m: HomeModel) => leaveHome(() => void openHomeModel(m));
   const shelf = <div data-constructs="" className="flex flex-wrap items-center gap-2 rounded-xl p-2" style={{background:"#10251f", border:"1px solid #275845"}}>
-    <strong style={{fontSize:12,color:"#b6f5d2"}}>Lantern constructs</strong>
+    <strong className="min-w-0 break-words" style={{fontSize:12,color:"#b6f5d2"}}>Lantern constructs</strong>
     {constructs.map(([key, name]) => <button key={key} type="button" onClick={() => showConstruct(key)}
       className="rounded-md px-2 py-1 text-xs text-emerald-100 hover:bg-emerald-800 focus-visible:outline" style={{border:"1px solid #41715c"}}>{name}</button>)}
   </div>;
@@ -164,8 +197,8 @@ export function ModelsPane() {
     const score = scoreOf(m);
     return (
       <button key={m.id} type="button" data-home-model={m.id} title={`Open ${shownName(m)} (${m.round}) in your sandbox`} onClick={() => go(m)}
-        className="tactile hover:brightness-110"
-        style={{ all: "unset", cursor: "pointer", display: "flex", flexDirection: "column", gap: 5, padding: 6, borderRadius: 10, border: `1px solid ${score ? scoreColour(score) : EDGE}`, background: "rgba(10,8,26,0.58)", color: INK, font: `600 12px ${SANS}`, minWidth: 0 }}>
+        className="tactile will-change-auto appearance-none border-0 bg-transparent p-0 text-left [text-shadow:inherit] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent hover:brightness-110"
+        style={{ cursor: "pointer", display: "flex", flexDirection: "column", gap: 5, padding: 6, borderRadius: 10, border: `1px solid ${score ? scoreColour(score) : EDGE}`, background: "rgba(10,8,26,0.58)", color: INK, font: `600 12px ${SANS}`, minWidth: 0 }}>
         <span style={{ position: "relative", display: "block" }}>
           {m.picture ? <AskPic src={pictureUrl(base, m.picture)} kind="model" style={{ width: "100%", aspectRatio: "4 / 3", borderRadius: 7 }} />
             : <span style={{ display: "grid", placeItems: "center", width: "100%", aspectRatio: "4 / 3", borderRadius: 7, background: "rgba(255,255,255,0.05)", color: "#ffb454" }}><Box size={26} /></span>}
@@ -215,9 +248,9 @@ export function ModelsPane() {
       {shown.map((sec) => (
         <section key={sec.label || "all"} className="flex flex-col gap-2">
           {sec.label ? (
-            <div className="flex items-center gap-2 px-1">
-              <b style={{ font: `700 12px ${SANS}`, color: INK }}>{sec.label}</b>
-              <span style={{ font: `600 11px ${SANS}`, color: DIM }}>({sec.total})</span>
+            <div className="flex min-w-0 items-center gap-2 px-1">
+              <b className="min-w-0 truncate" title={sec.label} style={{ font: `700 12px ${SANS}`, color: INK }}>{sec.label}</b>
+              <span className="shrink-0 whitespace-nowrap" style={{ font: `600 11px ${SANS}`, color: DIM }}>({sec.total})</span>
             </div>
           ) : null}
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))", gap: 8 }}>

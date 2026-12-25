@@ -45,7 +45,8 @@ export function poseTile(url: string, px = PX, rig?: TileRig): Promise<string | 
   const key = `${px}|${rig?.id ?? ""}|${url}`;
   let p = made.get(key);
   if (!p) {
-    p = chain.then(() => draw(url, px, rig)).catch(() => null);
+    /* Only a drawn picture is kept: a failed one is let go, so a passing fault (a dropped load, no WebGL just then) can be tried again. */
+    p = chain.then(() => draw(url, px, rig)).catch(() => null).then((pic) => { if (pic === null) made.delete(key); return pic; });
     chain = p;
     made.set(key, p);
   }
@@ -55,10 +56,15 @@ export function poseTile(url: string, px = PX, rig?: TileRig): Promise<string | 
 /** Its parts' box as posed now (props named `_prey|chunk|fish…` and hanging lines left out). */
 export function bodyBox(root: THREE.Object3D): THREE.Box3 {
   root.updateMatrixWorld(true);
-  const b = new THREE.Box3();
+  const b = new THREE.Box3(), one = new THREE.Box3();
   root.traverseVisible((o) => {
     if (!(o as THREE.Mesh).isMesh || /prey|chunk|fish|crab_bit|splash|boat|silk|web|thread|rope/i.test(o.name + (o.parent?.name ?? ""))) return;
-    b.union(new THREE.Box3().setFromObject(o, false));
+    /* Each part's own shape only: `setFromObject` would also take in the hidden parts and props hung under it.
+       A boned or instanced mesh keeps a box of its own (its bones or copies counted), as `setFromObject` reads it. */
+    const m = o as THREE.Mesh & { boundingBox?: THREE.Box3 | null; computeBoundingBox?: () => void };
+    const from = m.boundingBox !== undefined ? m : m.geometry;
+    if (!from.boundingBox) from.computeBoundingBox?.();
+    if (from.boundingBox) b.union(one.copy(from.boundingBox).applyMatrix4(m.matrixWorld));
   });
   return b;
 }
@@ -73,16 +79,20 @@ export function signaturePose(url: string, root: THREE.Object3D, clips: readonly
   if (!(clip.duration > 0)) return { clip, time: 0 };
   /* The moment: of 16 through the clip, the one that stands tallest (a raised front, a rear-up). */
   const mixer = new THREE.AnimationMixer(root);
-  const a = mixer.clipAction(clip).play();
+  const size = new THREE.Vector3();
   let best = 0, bestT = 0;
-  for (let i = 0; i < 16; i++) {
-    const t = (clip.duration * (i + 0.5)) / 16;
-    a.time = t; mixer.update(0);
-    const tall = bodyBox(root).getSize(new THREE.Vector3()).y;
-    if (tall > best) { best = tall; bestT = t; }
+  try {
+    const a = mixer.clipAction(clip).play();
+    for (let i = 0; i < 16; i++) {
+      const t = (clip.duration * (i + 0.5)) / 16;
+      a.time = t; mixer.update(0);
+      const tall = bodyBox(root).getSize(size).y;
+      if (tall > best) { best = tall; bestT = t; }
+    }
+  } finally {
+    mixer.stopAllAction();
+    mixer.uncacheRoot(root);
   }
-  mixer.stopAllAction();
-  mixer.uncacheRoot(root);
   return { clip, time: bestT };
 }
 
@@ -108,6 +118,9 @@ export function lightFor(scene: THREE.Scene, box: THREE.Box3) {
   scene.add(rim);
 }
 
+/** The nearest the camera may stand to the box middle, so its near plane is always above 0. */
+const MIN_DIST = 1e-3;
+
 /**
  * 🖼 SHOWCASE (J, 2 Dec ~22:45: "i want the better angles of my models"): a three-quarter view from in front: the
  * front is where its head is (else the long side's end), the camera ~40° round from the head toward its side and a
@@ -116,6 +129,9 @@ export function lightFor(scene: THREE.Scene, box: THREE.Box3) {
  */
 export function frameCamera(root: THREE.Object3D, box: THREE.Box3, cam: THREE.PerspectiveCamera, still = false): THREE.Vector3 {
   const size = box.getSize(new THREE.Vector3()), mid = box.getCenter(new THREE.Vector3());
+  /* A box with no size, or a broken one (NaN, endless), still gets a real camera: framed as one block across. */
+  const across = size.length(), span = Number.isFinite(across) && across > 0 ? across : 1;
+  if (!Number.isFinite(mid.lengthSq())) mid.set(0, 0, 0);
   let head: THREE.Object3D | null = null;
   root.traverse((o) => { if (!head && HEAD.test(o.name)) head = o; });
   const hp = head ? (head as THREE.Object3D).getWorldPosition(new THREE.Vector3()) : null;
@@ -125,17 +141,20 @@ export function frameCamera(root: THREE.Object3D, box: THREE.Box3, cam: THREE.Pe
      (a lantern, a battery, its cover) faces the file's own forward, +Z (glTF's front, Blender's -Y), which is the side
      the Dark Lantern was already shown from; the sun (`hub/polish/sun.ts`) stands above and in front of that face.
      A long side's end was a flat cover's edge and a square lantern's back. Moving models with no head keep the long side. */
-  if (front.lengthSq() < 1e-6 && still) front.set(0, 0, 1);
-  if (front.lengthSq() < 1e-6) front.set(size.x >= size.z ? 1 : 0, 0, size.x >= size.z ? 0 : 1);
+  if (!(front.lengthSq() >= 1e-6) && still) front.set(0, 0, 1);
+  if (!(front.lengthSq() >= 1e-6)) front.set(size.x >= size.z ? 1 : 0, 0, size.x >= size.z ? 0 : 1);
   front.normalize();
   const sideways = new THREE.Vector3(-front.z, 0, front.x);
   const dir = front.clone().multiplyScalar(Math.cos(0.7)).addScaledVector(sideways, Math.sin(0.7)).setY(0.42).normalize();
   const corners = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => new THREE.Vector3(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z));
-  let dist = size.length() * 3;
+  const seen = new THREE.Vector3();
+  let dist = Math.max(span * 3, MIN_DIST);
   for (let k = 0; k < 24; k++) {
     cam.position.copy(mid).addScaledVector(dir, dist); cam.lookAt(mid); cam.near = dist / 100; cam.far = dist * 10; cam.updateProjectionMatrix(); cam.updateMatrixWorld();
-    const reach = Math.max(...corners.map((c) => { const p = c.clone().project(cam); return Math.max(Math.abs(p.x), Math.abs(p.y)); }));
-    dist *= reach / 0.9;
+    let reach = 0;
+    for (const c of corners) { seen.copy(c).project(cam); reach = Math.max(reach, Math.abs(seen.x), Math.abs(seen.y)); }
+    if (!(Number.isFinite(reach) && reach > 1e-4)) break;
+    dist = Math.max(dist * (reach / 0.9), MIN_DIST);
     if (Math.abs(reach - 0.9) < 0.01) break;
   }
   cam.position.copy(mid).addScaledVector(dir, dist);

@@ -146,18 +146,24 @@ export function usePromptPictures(text: string, setText: (v: string) => void, ke
   const next = React.useRef(0);
   const live = React.useRef({ text, pics });
   live.current = { text, pics };
+  /* A picture is read in its own time: by then the box may be gone, or be holding another draft. */
+  const keyRef = React.useRef(key); keyRef.current = key;
+  const aliveRef = React.useRef(true);
+  React.useLayoutEffect(() => { aliveRef.current = true; return () => { aliveRef.current = false; }; }, []);
 
   const [reading, setReading] = React.useState(0);
   const add = async (files: File[], el: HTMLTextAreaElement | HTMLInputElement | null) => {
     setReading(n => n + 1);
-    try { await insert(files, el); } finally { setReading(n => n - 1); }
+    try { await insert(files, el); } finally { if (aliveRef.current) setReading(n => n - 1); }
   };
   const insert = async (files: File[], el: HTMLTextAreaElement | HTMLInputElement | null) => {
+    const startKey = keyRef.current;
     const got: LinePic[] = [];
     next.current = Math.max(next.current, ...live.current.pics.map((p) => p.tag ?? 0));
     for (const f of files) {
       if (!f.type.startsWith("image/")) continue;
       const p = await readPicture(f);
+      if (!aliveRef.current || startKey !== keyRef.current) return;
       if (p && live.current.pics.length + got.length < MAX) got.push({ ...p, tag: ++next.current, line: 0 });
     }
     if (!got.length) return;
@@ -166,7 +172,7 @@ export function usePromptPictures(text: string, setText: (v: string) => void, ke
     for (const p of got) p.line = lineOfTag(at.text, p.tag!) ?? 0;
     setPics((was) => [...was, ...got]);
     setText(at.text);
-    if (el) requestAnimationFrame(() => { try { el.setSelectionRange(at.caret, at.caret); } catch { /* not a text field */ } });
+    if (el) requestAnimationFrame(() => { if (!el.isConnected) return; try { el.setSelectionRange(at.caret, at.caret); } catch { /* not a text field */ } });
   };
 
   const target = (e: { target: EventTarget }) => (e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLInputElement ? e.target : null);

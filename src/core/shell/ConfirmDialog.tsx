@@ -10,7 +10,10 @@ export function ConfirmDialog() {
   const resolve = useUi((s) => s.resolveConfirm);
   const okRef = React.useRef<HTMLButtonElement>(null);
   React.useEffect(() => {
-    if (req) window.setTimeout(() => okRef.current?.focus(), 30);
+    if (req) {
+      const t = window.setTimeout(() => okRef.current?.focus(), 30);
+      return () => window.clearTimeout(t);
+    }
   }, [req]);
   return (
     <Dialog

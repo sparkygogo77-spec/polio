@@ -109,6 +109,7 @@ const { SelectTool } = load("SelectTool.tsx", read("select/SelectTool.tsx"), {
 }, { window: win, document: {}, HTMLElement: Surface,
   requestAnimationFrame: fn => { frames.set(++id, fn); return id; }, cancelAnimationFrame: key => frames.delete(key) });
 win.setTimeout = () => {};
+win.clearTimeout = () => {};
 SelectTool({ on: true, stage: () => st, wrap: { current: canvas }, mark: { addPick: () => true } });
 assert.equal(overlay(), undefined, "no default highlight");
 for (const event of ["pointerleave", "pointercancel", "pick", "mode", "close"]) {

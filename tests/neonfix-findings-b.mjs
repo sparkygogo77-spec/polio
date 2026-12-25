@@ -57,7 +57,7 @@ try {
     /const gen = \+\+courseGen\.current/.test(course) && /if \(gen !== courseGen\.current\) return; await putIn\(m, false, gen\)/.test(course)
     && /await st\.addModel\(m\.url, m\.name, stale\); if \(stale\(\)\) return;/.test(put) && /stage\.current !== st/.test(put)
     && /gone = true; courseGen\.current \+= 1;/.test(t)
-    && /async addModel\([^)]*stale\?: \(\) => boolean\) \{\s*\n[^\n]*loadAsync[^\n]*\n[^\n]*\n\s*if \(stale\?\.\(\)\) return;/.test(src("creatures/CreatureStage.ts")));
+    && /async addModel\([^)]*stale\?: \(\) => boolean\) \{\s*\n[^\n]*loadAsync[^\n]*\n[^\n]*\n\s*if \(stale\?\.\(\)\) \{ disposeLoadedModel\(g\.scene, null\); return; \}/.test(src("creatures/CreatureStage.ts")));
 }
 /* 5 */
 {

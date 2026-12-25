@@ -59,7 +59,7 @@ function useWorkFields() {
     let active = true;
     let read = workReads.get(feed);
     if (!read) {
-      read = fetch(base.replace(/\/file$/, ""), { cache: "no-store" }).then(async r => {
+      read = fetch(base.replace(/\/file$/, ""), { cache: "no-store", signal: AbortSignal.timeout(10_000) }).then(async r => {
         if (!r.ok) throw new Error("Lanes unavailable");
         const { feed: raw } = await r.json();
         const result = new Map<string, WorkFields>();

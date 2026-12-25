@@ -8,6 +8,8 @@ import * as THREE from "three";
 
 const AIR = 15;
 const POOL = 28;
+/** A spot being worked out (never kept). */
+const spot = new THREE.Vector3();
 /** Every guest's breath by id (tests and the pane read it). */
 export const breaths = new Map<string, Breath>();
 if (typeof window !== "undefined") (window as unknown as { __breath?: Map<string, Breath> }).__breath = breaths;
@@ -24,6 +26,8 @@ export class Breath {
   private pos = new Float32Array(POOL * 3);
   private vel = new Float32Array(POOL);
   private next = 0;
+  /** Put away for good: a late frame draws nothing and hurts nobody. */
+  private disposed = false;
   constructor(id: string) { breaths.set(id, this); }
   /** Bubbles left of 10 (the game's air bar). */
   get bubbles() { return Math.ceil((this.air / AIR) * 10); }
@@ -32,6 +36,8 @@ export class Breath {
    * body stands in. Returns the drowning damage to take now (0 most frames).
    */
   step(dt: number, under: boolean, head: THREE.Vector3, top: number | null, world: THREE.Object3D | null, size: number): number {
+    if (this.disposed || !Number.isFinite(dt) || dt <= 0) return 0;
+    if (!Number.isFinite(size)) size = 1;
     let hurt = 0;
     if (under) {
       this.air = Math.max(0, this.air - dt);
@@ -43,7 +49,7 @@ export class Breath {
     return hurt;
   }
   private puff(head: THREE.Vector3, world: THREE.Object3D | null, size: number) {
-    if (!world) return;
+    if (!world || !Number.isFinite(head.x + head.y + head.z)) return;
     if (!this.pts || this.pts.parent !== world) {
       /* ♊ NEONSAND (🌋 GODWALK): the old world's bubbles are given back, not left on the card */
       if (this.pts) { this.pts.removeFromParent(); this.pts.geometry.dispose(); (this.pts.material as THREE.Material).dispose(); }
@@ -56,7 +62,7 @@ export class Breath {
       this.pts.name = "breath_bubbles";
       world.add(this.pts);
     }
-    const at = world.worldToLocal(head.clone());
+    const at = world.worldToLocal(spot.copy(head));
     const n = 2 + Math.round(2 * (1 - this.air / AIR));
     for (let k = 0; k < n; k++) {
       const i = this.next++ % POOL;
@@ -65,18 +71,28 @@ export class Breath {
       this.pos[i * 3 + 2] = at.z + (Math.random() - 0.5) * 0.4 * size;
       this.vel[i] = 1.6 + Math.random() * 0.8;
     }
+    this.sent();
     this.puffs++;
   }
   private rise(dt: number, top: number | null, size: number) {
     if (!this.pts) return;
-    const lim = top === null ? Infinity : (this.pts.parent ? this.pts.parent.worldToLocal(new THREE.Vector3(0, top, 0)).y : top);
+    const lim = top === null ? Infinity : (this.pts.parent ? this.pts.parent.worldToLocal(spot.set(0, top, 0)).y : top);
+    let moved = false;
     for (let i = 0; i < POOL; i++) {
       if (this.pos[i * 3 + 1]! < -1e3) continue;
+      moved = true;
       this.pos[i * 3 + 1] = this.pos[i * 3 + 1]! + this.vel[i]! * dt;
       this.pos[i * 3] = this.pos[i * 3]! + Math.sin(this.pos[i * 3 + 1]! * 3 + i) * 0.01 * size;
       if (this.pos[i * 3 + 1]! > lim) this.pos[i * 3 + 1] = -1e4;
     }
-    (this.pts.geometry.getAttribute("position") as THREE.BufferAttribute).needsUpdate = true;
+    if (moved) this.sent();
   }
-  dispose(id: string) { this.pts?.removeFromParent(); this.pts?.geometry.dispose(); (this.pts?.material as THREE.Material | undefined)?.dispose(); breaths.delete(id); }
+  /** The bubbles changed: the card takes them again (not on a frame with none, which would send the same ones). */
+  private sent() { (this.pts!.geometry.getAttribute("position") as THREE.BufferAttribute).needsUpdate = true; }
+  dispose(id: string) {
+    this.disposed = true;
+    this.pts?.removeFromParent(); this.pts?.geometry.dispose(); (this.pts?.material as THREE.Material | undefined)?.dispose();
+    this.pts = null;
+    breaths.delete(id);
+  }
 }

@@ -46,18 +46,26 @@ export function BuilderSiteButtons() {
   const [ask, setAsk] = React.useState<"refresh" | "publish" | null>(null);
   const status = repo && head !== undefined ? kitStatus(repo, sent, head) : null;
 
+  /* Only the newest read of the repository on show may land: an older one, or one from a site since left, is dropped. */
+  const readSeqRef = React.useRef(0);
+  const aliveRef = React.useRef(true);
+  React.useEffect(() => { aliveRef.current = true; return () => { aliveRef.current = false; readSeqRef.current++; }; }, []);
   const read = React.useCallback(async () => {
     if (!repo) return;
+    const seq = ++readSeqRef.current;
     const token = heldKeys(["GITHUB_TOKEN"]).GITHUB_TOKEN ?? "";
-    setHead(await headOf(repo, "HEAD", token).catch(() => null));
+    const next = await headOf(repo, "HEAD", token).catch(() => null);
+    if (!aliveRef.current || seq !== readSeqRef.current) return;
+    setHead(next);
   }, [repo]);
   /* Read on opening, when the window comes back, and every two minutes: one request each. */
   React.useEffect(() => {
+    setHead(undefined);
     void read();
     const t = window.setInterval(() => void read(), 120_000);
     const back = () => void read();
     window.addEventListener("focus", back);
-    return () => { window.clearInterval(t); window.removeEventListener("focus", back); };
+    return () => { readSeqRef.current++; window.clearInterval(t); window.removeEventListener("focus", back); };
   }, [read]);
   /* The record moved (Go live pushed on top of the kit, `kitAfterPush`): read the head it now names, rather than show "moved" against the old one. */
   const sentSha = sent?.sha;

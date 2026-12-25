@@ -216,7 +216,7 @@ export function PanelCycler() {
   /* The list floats over everything (J: "stuck in the page it doesnt pull over"): a portal, fixed under the cycler. */
   const drop = open && spot ? createPortal(
     <div ref={listBox} data-cpanel-cycler-list="" role="listbox" aria-label="Open pieces and models, by project" className="fixed flex flex-col overflow-y-auto"
-      style={{ ...spot, zIndex: 2147483000, padding: 6, gap: 6, borderRadius: 10, background: "rgba(10,6,20,.97)", border: `1px solid ${tint}`, boxShadow: "0 8px 24px rgba(0,0,0,.5)", fontFamily: SANS }}>
+      style={{ ...spot, zIndex: 210, padding: 6, gap: 6, borderRadius: 10, background: "rgba(10,6,20,.97)", border: `1px solid ${tint}`, boxShadow: "0 8px 24px rgba(0,0,0,.5)", fontFamily: SANS }}>
       {byProject(models).map((g) => (
         <section key={g.id} data-cpanel-cycler-group={g.id === "models" ? "models" : `models:${g.id}`} data-cpanel-cycler-models="" className="flex flex-col" style={{ gap: 2 }}>
           <h4 className="m-0" style={{ fontSize: 10.5, letterSpacing: ".05em", textTransform: "uppercase", color: g.colour }}>{g.name}</h4>

@@ -32,6 +32,13 @@ export const adsPresets = {
 };
 export type Gun = keyof typeof adsPresets;
 
+/** 🎯 The name to show for the gun in hand. `gun` is only its aiming family (an AN-94 aims like an M16), so the gun's own name comes
+ *  first and the family's is the fallback. `held` may carry the model's file after the name, as `GunPlay.gunName()` does. */
+export function sightGunLabel(gun: Gun, held?: string | null) {
+  const own = (held ?? "").replace(/\s*(?:(?:https?|blob|data):|\/)\S*.*$/i, "").replace(/\.(?:glb|gltf)$/i, "").replace(/_/g, " ").trim();
+  return own || adsPresets[gun].label;
+}
+
 /** Per-model size multiplier shared by the tuning slider and the Play hand pass. */
 export const defaultAdsSize = (name: string) => (/b23r/i.test(name) ? 0.72 : /1911/i.test(name) ? 0.6 : 1);
 

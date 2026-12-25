@@ -157,6 +157,8 @@ export class MountainLift {
   /** Its tumble while thrown (radians), drawn only. */
   tumble: V3 = [0, 0, 0];
   particles: Particle[] = [];
+  /** Where the oldest particle sits once the list is full (0 while it is not: then they lie oldest first). */
+  private oldest = 0;
   waves: Wave[] = [];
   /** The blocks bared under the cap (the crater it left). */
   cavity: { at: Cell; kind: Kind }[] = [];
@@ -480,9 +482,11 @@ export class MountainLift {
   }
 
   spawn(p: V3, v: V3, kind: Kind, size: number, life: number, drag = 0) {
-    if (this.particles.length >= MAX_DEBRIS) this.particles.shift();
-    this.particles.push({ p, v, kind, size, life, age: 0, settled: false, drag,
-      rot: [this.rnd() * 6, this.rnd() * 6, this.rnd() * 6], spin: [(this.rnd() - 0.5) * 10, (this.rnd() - 0.5) * 10, (this.rnd() - 0.5) * 10] });
+    const q: Particle = { p, v, kind, size, life, age: 0, settled: false, drag,
+      rot: [this.rnd() * 6, this.rnd() * 6, this.rnd() * 6], spin: [(this.rnd() - 0.5) * 10, (this.rnd() - 0.5) * 10, (this.rnd() - 0.5) * 10] };
+    /* full: the new one takes the oldest one's place, and the next oldest is the one after it */
+    if (this.particles.length >= MAX_DEBRIS) { this.particles[this.oldest] = q; this.oldest = (this.oldest + 1) % MAX_DEBRIS; }
+    else this.particles.push(q);
     this.tel.debrisSpawned++;
   }
 
@@ -491,6 +495,7 @@ export class MountainLift {
 
   /** One tick. */
   step(dt: number) {
+    if (!Number.isFinite(dt)) dt = 0;
     dt = Math.min(0.05, Math.max(0, dt));
     const s = this.settings, g = G * s.gravityScale;
     this.t += dt;
@@ -555,11 +560,14 @@ export class MountainLift {
       if (hit || this.t > 12 || this.bottomY() < -200) this.impact(len(this.vel));
     }
     this.tel.height = Math.round(this.off[1] * 10) / 10;
-    /* debris */
-    for (let i = this.particles.length - 1; i >= 0; i--) {
-      const q = this.particles[i]!;
+    /* debris: the live ones close up over the spent ones in one pass, in order */
+    const all = this.particles, total = all.length, seam = this.oldest;
+    let live = 0;
+    for (let i = 0; i < total; i++) {
+      const q = all[i]!;
       q.age += dt;
-      if (q.age >= q.life) { this.particles.splice(i, 1); continue; }
+      if (q.age >= q.life) { if (i < seam) this.oldest--; continue; }
+      all[live++] = q;
       if (q.settled) continue;
       if (q.kind === "energy") {
         const f = Math.max(0, 1 - (q.drag ?? 0) * dt);
@@ -579,6 +587,9 @@ export class MountainLift {
         if (Math.abs(q.v[1]) < 1.2) { q.settled = true; q.rot = [0, q.rot[1], 0]; }
       }
     }
+    all.length = live;
+    /* room again: back to oldest first, so new ones can go on the end */
+    if (live < MAX_DEBRIS && this.oldest > 0) { all.push(...all.splice(0, this.oldest)); this.oldest = 0; }
     for (let i = this.waves.length - 1; i >= 0; i--) {
       const w = this.waves[i]!;
       w.t += dt; w.r = w.max * Math.min(1, w.t / w.dur);
@@ -590,7 +601,7 @@ export class MountainLift {
 
   /** Back to nothing held (the terrain is the sink's to restore). */
   reset() {
-    this.chunk = []; this.particles = []; this.waves = []; this.cavity = [];
+    this.chunk = []; this.particles = []; this.oldest = 0; this.waves = []; this.cavity = [];
     this.state = "idle"; this.t = 0; this.off = [0, 0, 0]; this.vel = [0, 0, 0]; this.version++;
     this.touched();
     this.tel = this.blankTel();
@@ -693,6 +704,11 @@ export class MountainLiftView {
   readonly light = new THREE.PointLight(GRIP_GREEN, 0, 60, 1.6);
   private built = -1;
   private veinClock = 0;
+  /** The veins' points, written over in place: up to 60 veins of 5 pieces, two ends each. */
+  private veinBuf = new Float32Array(60 * 5 * 2 * 3);
+  private veinAttr = new THREE.BufferAttribute(this.veinBuf, 3).setUsage(THREE.DynamicDrawUsage);
+  private tops: ChunkCell[] = [];
+  private debrisCounts = new Map<Kind, number>();
   constructor(cap = MAX_DEBRIS) {
     this.group.name = "doom_mountain_lift";
     this.chunkGroup.name = "mountain_cap";
@@ -702,6 +718,7 @@ export class MountainLiftView {
     this.shellMat = new THREE.MeshBasicMaterial({ color: GRIP_GREEN, transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false });
     this.shell = new THREE.InstancedMesh(this.box, this.shellMat, 1); this.shell.count = 0; this.shell.name = "grip_shell"; this.shell.frustumCulled = false;
     this.veins = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0x9dffb4, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false }));
+    this.veins.geometry.setAttribute("position", this.veinAttr); this.veins.geometry.setDrawRange(0, 0);
     this.veins.name = "grip_veins"; this.veins.frustumCulled = false;
     for (const k of KINDS) {
       const m = new THREE.InstancedMesh(this.box, this.mats.get(k)!, cap); m.count = 0; m.frustumCulled = false; m.name = "debris_" + k;
@@ -737,23 +754,29 @@ export class MountainLiftView {
 
   /** Crackling veins: jagged green lines over the top of the gripped cap, new every few frames. */
   private crackle(e: MountainLift) {
-    const tops = e.chunk.filter((c) => c.surface);
-    const pts: number[] = [];
+    const tops = this.tops, buf = this.veinBuf;
+    tops.length = 0;
+    for (const c of e.chunk) if (c.surface) tops.push(c);
+    let write = 0;
     const n = Math.min(60, Math.max(8, Math.round(tops.length / 12)));
     for (let i = 0; i < n && tops.length; i++) {
       const c = tops[Math.floor(Math.random() * tops.length)]!;
       let x = c.o[0] + 0.5 - e.pivot[0], y = c.o[1] + 1.03 - e.pivot[1], z = c.o[2] + 0.5 - e.pivot[2];
       for (let s = 0; s < 5; s++) {
         const nx = x + (Math.random() - 0.5) * 2.4, nz = z + (Math.random() - 0.5) * 2.4, ny = y + (Math.random() - 0.5) * 0.8;
-        pts.push(x, y, z, nx, ny, nz); x = nx; y = ny; z = nz;
+        buf[write++] = x; buf[write++] = y; buf[write++] = z; buf[write++] = nx; buf[write++] = ny; buf[write++] = nz;
+        x = nx; y = ny; z = nz;
       }
     }
     const geo = this.veins.geometry;
-    geo.setAttribute("position", new THREE.Float32BufferAttribute(pts, 3));
-    geo.computeBoundingSphere();
+    geo.setDrawRange(0, write / 3);
+    if (write) { this.veinAttr.needsUpdate = true; geo.computeBoundingSphere(); }
+    tops.length = 0;
   }
 
   update(e: MountainLift, dt: number) {
+    if (!Number.isFinite(dt)) dt = 0;
+    dt = Math.min(0.05, Math.max(0, dt));
     if (this.built !== e.version) this.rebuild(e);
     const s = e.settings, st = e.state, held = st === "lifting" || st === "carrying" || st === "thrown";
     const gripped = st === "gripped" || st === "imploding";
@@ -778,7 +801,8 @@ export class MountainLiftView {
     this.light.intensity = (gripped ? 40 : held ? 15 : 0) * s.glow * flicker + (e.waves.length ? 400 * s.glow : 0);
     this.light.distance = radiusFor(s.strength) * 4;
     /* debris and energy */
-    const counts = new Map<Kind, number>();
+    const counts = this.debrisCounts;
+    counts.clear();
     for (const q of e.particles) {
       const m = this.debris.get(q.kind)!, i = counts.get(q.kind) ?? 0;
       if (i >= m.instanceMatrix.count) continue;
@@ -805,7 +829,7 @@ export class MountainLiftView {
   stats() {
     let cap = 0; for (const m of this.chunkMeshes.values()) cap += m.count;
     let debris = 0; for (const m of this.debris.values()) debris += m.count;
-    return { cap, shell: this.shell.count, debris, ring: this.ring.count, veins: (this.veins.geometry.getAttribute("position")?.count ?? 0) / 2, kinds: [...this.chunkMeshes.keys()] };
+    return { cap, shell: this.shell.count, debris, ring: this.ring.count, veins: this.veins.geometry.drawRange.count / 2, kinds: [...this.chunkMeshes.keys()] };
   }
 
   dispose() {

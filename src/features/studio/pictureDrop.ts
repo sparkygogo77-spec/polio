@@ -32,6 +32,10 @@ export const NOT_WHOLE = "That picture did not arrive whole (it was cut off on t
 export const UNREADABLE = "That picture could not be read by this browser, so nothing was kept.";
 export const NOT_REACHABLE = "The page that picture is on won't let it be copied from here. Save the picture and drop the file instead; nothing was kept.";
 
+export const TOO_SLOW = "That picture took too long to arrive, so nothing was kept. Drop it again, or save it and drop the file.";
+/** How long a linked picture may take to arrive, all of it, in milliseconds. */
+const FETCH_MS = 20_000;
+
 export interface Dropped {
   /** The Builder's own drag (the Render panel): its source and natural size. */
   studio: { src: string; w?: number; h?: number } | null;
@@ -124,9 +128,7 @@ const typeOf = (kind: ReturnType<typeof sniff>, fallback: string) =>
 
 async function decodeSize(blob: Blob): Promise<{ w: number; h: number }> {
   const bmp = await createImageBitmap(blob);
-  const size = { w: bmp.width, h: bmp.height };
-  bmp.close();
-  return size;
+  try { return { w: bmp.width, h: bmp.height }; } finally { bmp.close(); }
 }
 
 /** Check, then hand back: over the cap, cut off, or unreadable is said; nothing partial is returned. */
@@ -165,20 +167,26 @@ export async function pictureFrom(d: Dropped, pipes: Pipes = {}): Promise<Got | 
     return held(got.bytes, got.type, "Picture", pipes);
   }
   let r: Response;
-  try {
-    r = await f(src, { mode: "cors", credentials: "omit", cache: "no-store" });
-  } catch {
-    return { ok: false, says: NOT_REACHABLE };
-  }
-  if (!r.ok) return { ok: false, says: `That picture's address answered ${r.status}, so nothing was kept.` };
-  const said = Number(r.headers.get("content-length") ?? "");
-  if (Number.isFinite(said) && said > PICTURE_CAP) return { ok: false, says: OVER_CAP(said) };
+  let said: number;
   let bytes: Uint8Array;
+  /* The clock runs until the last byte: a host can answer and then stall. */
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), FETCH_MS);
   try {
-    bytes = new Uint8Array(await r.arrayBuffer());
-  } catch {
-    return { ok: false, says: NOT_WHOLE };
-  }
+    try {
+      r = await f(src, { mode: "cors", credentials: "omit", cache: "no-store", signal: stop.signal });
+    } catch {
+      return { ok: false, says: stop.signal.aborted ? TOO_SLOW : NOT_REACHABLE };
+    }
+    if (!r.ok) return { ok: false, says: `That picture's address answered ${r.status}, so nothing was kept.` };
+    said = Number(r.headers.get("content-length") ?? "");
+    if (Number.isFinite(said) && said > PICTURE_CAP) return { ok: false, says: OVER_CAP(said) };
+    try {
+      bytes = new Uint8Array(await r.arrayBuffer());
+    } catch {
+      return { ok: false, says: stop.signal.aborted ? TOO_SLOW : NOT_WHOLE };
+    }
+  } finally { clearTimeout(timer); }
   /* A length the server promised and did not deliver is a picture cut off on the way. */
   const encoded = !!r.headers.get("content-encoding");
   if (Number.isFinite(said) && said > 0 && !encoded && bytes.length < said) return { ok: false, says: NOT_WHOLE };

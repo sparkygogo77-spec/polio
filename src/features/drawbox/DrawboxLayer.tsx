@@ -159,15 +159,15 @@ function Controls({ b, n, vw, vh }: { b: DBox; n: number; vw: number; vh: number
         onChange={(e) => patchBox(b.id, { prompt: e.target.value })} onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter" || e.key === "Escape") (e.target as HTMLInputElement).blur(); }}
         style={{ flex: 1, minWidth: 0, background: "transparent", border: "none", outline: "none", color: "#fff", font: `12px ${MONO}` }} />
       <span title="Attempts: how many versions to make (1 to 6)" style={{ display: "flex", alignItems: "center", gap: 1, border: `1px solid ${LINE}`, borderRadius: 6 }}>
-        <button type="button" data-drawbox-less="" onClick={() => step(-1)} style={btn}>−</button>
+        <button type="button" data-drawbox-less="" aria-label="Fewer attempts" onClick={() => step(-1)} style={btn}>−</button>
         <span data-drawbox-iterations={b.iterations} style={{ minWidth: 16, textAlign: "center" }}>×{b.iterations}</span>
-        <button type="button" data-drawbox-more="" onClick={() => step(1)} style={btn}>+</button>
+        <button type="button" data-drawbox-more="" aria-label="More attempts" onClick={() => step(1)} style={btn}>+</button>
       </span>
       <label title="Its colour (it takes the panel's colour until you pick one)" style={{ width: 16, height: 16, borderRadius: 4, background: b.look.fill, border: `1px solid ${LINE}`, position: "relative", cursor: "pointer", flex: "none" }}>
         <input type="color" data-drawbox-colour="" value={hexOf(b.look.fill)} onChange={(e) => patchBox(b.id, { look: { ...b.look, fill: e.target.value }, custom: true })}
           style={{ position: "absolute", inset: 0, opacity: 0, cursor: "pointer" }} />
       </label>
-      <button type="button" data-drawbox-delete="" title="Delete this box (and the boxes in it)" onClick={() => { setBoxes((bs) => { const fam = familyOf(bs, b.id); return bs.filter((x) => !fam.includes(x.id)); }); select(null); }} style={{ ...btn, color: "#ff8a8a" }}>×</button>
+      <button type="button" data-drawbox-delete="" aria-label="Delete this box" title="Delete this box (and the boxes in it)" onClick={() => { setBoxes((bs) => { const fam = familyOf(bs, b.id); return bs.filter((x) => !fam.includes(x.id)); }); select(null); }} style={{ ...btn, color: "#ff8a8a" }}>×</button>
     </div>
   );
 }

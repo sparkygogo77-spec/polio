@@ -48,8 +48,24 @@ function chipAt(x: number, y: number, target: EventTarget | null): Hit | null {
 
 /** The picture a chip's face shows (a pasted picture is drawn as its face's background). */
 const faceOf = (el: HTMLElement): string => /url\("([^"]+)"\)/.exec(el.querySelector<HTMLElement>(":scope > span")?.style.backgroundImage ?? "")?.[1] ?? "";
-/** A picture that is not a part of the prompt yet, opened as a paste is: Done puts it at the caret. */
-const openCopy = async (src: string) => { if (src) await openPastePic(await (await fetch(src)).blob(), "from the prompt"); };
+/** A picture that is not a part of the prompt yet, opened as a paste is: Done puts it at the caret. False when it could not be read. */
+const openCopy = async (src: string): Promise<boolean> => {
+  if (!src) return false;
+  try {
+    const r = await fetch(src);
+    if (!r.ok) return false;
+    return await openPastePic(await r.blob(), "from the prompt");
+  } catch { return false; }
+};
+/** Pasted pictures being opened: a second press on one meanwhile does not open it twice. */
+const opening = new Set<string>();
+/** A pasted picture's chip opens in the editor, and leaves the prompt only once it is open there. */
+const openPic = async (hit: Hit) => {
+  const src = faceOf(hit.el);
+  if (!src || opening.has(hit.raw)) return;
+  opening.add(hit.raw);
+  try { if (await openCopy(src)) dropChip(hit.raw, hit.box); } finally { opening.delete(hit.raw); }
+};
 
 export function ChipLayer() {
   const [on, setOn] = React.useState<{ raw: string; at: DOMRect } | null>(null);
@@ -99,7 +115,7 @@ export function ChipLayer() {
       e.preventDefault(); e.stopPropagation();
       setOn(null);
       if (hit.kind === "files") { useDocOver.setState({ token: hit.raw, pinned: true }); return; }
-      if (hit.kind === "pic") { const src = faceOf(hit.el); dropChip(hit.raw, hit.box); void openCopy(src); return; }
+      if (hit.kind === "pic") { void openPic(hit); return; }
       /* In the prompt, the chip itself is edited; in a note that has gone, a copy of its picture is. */
       const inPrompt = hit.box ?? [...document.querySelectorAll<HTMLTextAreaElement>(BOX)].find((b) => b.value.includes(hit.raw));
       const url = useChips.getState().urls[hit.raw] ?? "";

@@ -91,6 +91,17 @@ function OneQuestion({ s, at, onBoard, tone, onShow, onChoose, onTweak, onDone, 
   const pp = usePromptPictures(own, setOwn, `chatq:${s.id}`);
   const [tweakOn, setTweakOn] = React.useState(false);
   const ownRef = React.useRef<HTMLInputElement>(null);
+  /* One focus timer for Reply and Tweak: a new press replaces the last, and unmounting cancels it. */
+  const focusTimer = React.useRef<number | null>(null);
+  const clearFocusTimer = () => {
+    if (focusTimer.current !== null) window.clearTimeout(focusTimer.current);
+    focusTimer.current = null;
+  };
+  const focusOwn = () => {
+    clearFocusTimer();
+    focusTimer.current = window.setTimeout(() => ownRef.current?.focus(), 60);
+  };
+  React.useEffect(() => clearFocusTimer, []);
   React.useEffect(() => { setSays(""); }, [s?.id]);
   const tones = useChatColour(s.chat ?? null);
   const options = optionsOf(s);
@@ -135,14 +146,14 @@ function OneQuestion({ s, at, onBoard, tone, onShow, onChoose, onTweak, onDone, 
         {options.map((o,k) => <Button key={o.key} size="xs" variant={active===o.key?"primary":"outline"}
           data-chat-question-letter={o.key} aria-pressed={active===o.key} title={[o.label,o.desc].filter(Boolean).join(": ")}
           onClick={() => { setSel(o.key); expand(true); letter(k); }}>{o.key.toUpperCase()}</Button>)}
-        <Button size="xs" onClick={() => { expand(true); setTweakOn(false); setTimeout(() => ownRef.current?.focus(), 60); }}>Reply</Button>
+        <Button size="xs" onClick={() => { expand(true); setTweakOn(false); focusOwn(); }}>Reply</Button>
       </CompactQuestion>
       {(expanded || onBoard) && <div className="flex flex-wrap items-center gap-1 py-1">
         <Button size="xs" onClick={() => { expand(false); if (onBoard) onDone(); }}>Close</Button>
         <DeleteQuestion id={s.id} title={s.title} what={s.kind === "round" ? "picture round" : "question"} />
         {active ? <VerdictButtons question={rateKey(s, options.find((x) => x.key === active) ?? {})} option={active} words={!isRated(s)} disabled={busy} size="tiny" subject={`${s.title} ${options.find((x) => x.key === active)?.label ?? ""}`} /> : null}
         <SendRound {...sendOf(s, onChoose)} />
-        <button type="button" data-chat-question-tweak="" title={`Type in the line: it goes to ${from} with this question${active ? ` and ${active.toUpperCase()}` : ""}`} onClick={() => { setTweakOn((t) => !t); if (!tweakOn) { onTweak(at); setTimeout(() => ownRef.current?.focus(), 60); } }} style={btn(tone)}>Tweak</button>
+        <button type="button" data-chat-question-tweak="" title={`Type in the line: it goes to ${from} with this question${active ? ` and ${active.toUpperCase()}` : ""}`} onClick={() => { setTweakOn((t) => !t); if (!tweakOn) { onTweak(at); focusOwn(); } }} style={btn(tone)}>Tweak</button>
         <button type="button" data-chat-question-skip="" disabled={busy} title={`Don't answer it: ${chat?.code || "the coordinator"} is told you skipped it`} onClick={() => void skip()} style={btn(tone)}>Skip</button>
         {/* 💬 QHUB6 Part 2 (J, 29 Nov 19:19: "i dont have the type answer option for the other question? I should always"):
             every card has it, a picture round's too; a round's words go to its chat as a note (a round has no free answer field). */}

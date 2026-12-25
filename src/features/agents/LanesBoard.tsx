@@ -34,7 +34,7 @@ import { badgeOf, scrub } from "./privacy";
 import { BOARD_TUNE, IDLE_FPS, type BoardLook } from "./boardTune";
 import { wantsDraw } from "./ring/frameGate";
 import { clearRing, colourOn, pressRing, useRingView } from "./ringView";
-import { placeLabels, stripUrl, sunFrameAt, SUN_LOOP, type Box, type LabelAsk } from "./orbArt";
+import { placeLabels, stripUrl, sunFrameAt, SUN_LOOP, type Box, type LabelAsk, type PlacedLabel } from "./orbArt";
 import { createPortal } from "react-dom";
 import { TuneDrawer, setTune, useTune } from "@/core/ui/tune/TuneDrawer";
 import {
@@ -1276,7 +1276,7 @@ const OrreryBoard = React.memo(function OrreryBoard({ beside, latest: besideRef 
   const px = (n: number) => (fitU > 0 ? n / fitU : n * 1.6);
   const scene: Item[] = [], hits: React.ReactNode[] = [], labels: React.ReactNode[] = [], glows: React.ReactNode[] = [];
   /* 🔭 RINGS: every name asks for a spot; the placer keeps them off each other, the suns and the planets. */
-  const asks: LabelAsk[] = [], drawLabel = new Map<string, (b: Box) => React.ReactNode>(), bodies: Box[] = [];
+  const asks: LabelAsk[] = [], drawLabel = new Map<string, (b: PlacedLabel) => React.ReactNode>(), bodies: Box[] = [];
   const LABEL = { ring: px(9), sun: px(10) };
   const textBox = (text: string, f: number) => ({ w: [...text].length * f * 0.62 + px(2), h: f * 1.3 });
   const sunArt = sunFrameAt(clock.current.still ? 0 : clock.current.t);
@@ -1362,6 +1362,14 @@ const OrreryBoard = React.memo(function OrreryBoard({ beside, latest: besideRef 
       ));
     }
 
+    /* Rings of one sun with the same badge in the same state share one label ("BADGE ×2"); another state keeps its own, so a red one is never hidden. */
+    const twins = new Map<string, { first: string; ids: string[]; names: string[] }>();
+    const badgeFor = (x: LaneChat) => { const now = productNow(x, priv); return { now, badge: now.code ?? markOf(now.name) }; };
+    for (const x of chats) {
+      if (onlyId && x.id !== onlyId) continue;
+      const { now, badge } = badgeFor(x), key = `${badge}|${x.state}`, g = twins.get(key);
+      if (g) { g.ids.push(x.id); g.names.push(now.name); } else twins.set(key, { first: x.id, ids: [x.id], names: [now.name] });
+    }
     chats.forEach((x, k) => {
       if (onlyId && x.id !== onlyId) return;
       /* 💍 RINGS: left alone past Tune's "Quiet after", a ring comes in towards its sun and dims; a colour J turned off dims further. */
@@ -1407,18 +1415,20 @@ const OrreryBoard = React.memo(function OrreryBoard({ beside, latest: besideRef 
       const lean = ((10 + (75 * k) / Math.max(1, chats.length - 1)) * Math.PI) / 180;
       /* 🔭 RINGS: the code word alone, small; the emoji and full name on hover. Spots run round the ring from its own lean. */
       /* 🧾 PRODUCTS: the label is what the chat works on now (its current product), its own badge when it has none. */
-      const now = productNow(x, priv), badge = now.code ?? markOf(now.name), tb = textBox(badge, LABEL.ring), gap = px(3);
+      const { now, badge } = badgeFor(x), twin = twins.get(`${badge}|${x.state}`)!, many = twin.ids.length > 1 ? ` ×${twin.ids.length}` : "", gap = px(3);
+      const letters = [...badge], full = badge + many, cut = letters.length > 13 ? `${letters.slice(0, 12).join("")}…${many}` : full;
       const round = Array.from({ length: 48 }, (_, q) => at(ringPoint(o.r, (q / 48) * 2 * Math.PI, o.tilt, o.axis)))
         .sort((a, b) => (b.x * Math.cos(lean) - b.y * Math.sin(lean)) - (a.x * Math.cos(lean) - a.y * Math.sin(lean)));
-      asks.push({ id: x.id, ...tb, spots: round.flatMap((p) => {
+      const formOf = (words: string) => { const tb = textBox(words, LABEL.ring); return { ...tb, spots: round.flatMap((p) => {
         const right = p.x >= place.x, up = p.y <= sunAt.y;
         const sx = right ? p.x + gap : p.x - gap - tb.w, sy = up ? p.y - gap - tb.h : p.y + gap;
         return [{ x: sx, y: sy }, { x: right ? p.x - gap - tb.w : p.x + gap, y: sy }, { x: sx, y: up ? p.y + gap : p.y - gap - tb.h }];
-      }) });
+      }) }; };
+      if (twin.first === x.id) asks.push({ id: x.id, ...formOf(full), ...(cut !== full ? { short: formOf(cut) } : {}) });
       drawLabel.set(x.id, (b) => (
-        <text key={`ring-name:${x.id}`} data-orrery-ring-name={x.id} x={fmt(b.x + px(1))} y={fmt(b.y + LABEL.ring * 0.98)} stroke="#05030a" strokeWidth={px(2.5)} paintOrder="stroke" fill={col} opacity={(on ? 1 : 0.85) * Math.max(fade, 0.3)}
+        <text key={`ring-name:${x.id}`} data-orrery-ring-name={x.id} x={fmt(b.x + px(1))} y={fmt(b.y + LABEL.ring * 0.98)} stroke="#05030a" strokeWidth={px(2.5)} paintOrder="stroke" fill={col} opacity={(on || twin.ids.includes(pointer ?? "") ? 1 : 0.85) * Math.max(fade, 0.3)}
           style={{ font: `800 ${fmt(LABEL.ring)}px ${mono}`, cursor: "pointer" }} data-orrery-press={x.id} onMouseEnter={enter(x.id)} onMouseLeave={leave(x.id)}>
-          <title>{`${now.emoji ? `${now.emoji} ` : ""}${now.name}${x.note ? `: ${x.note}` : ""}`}</title>{badge}
+          <title>{`${now.emoji ? `${now.emoji} ` : ""}${many ? twin.names.join(", ") : now.name}${x.note && !many ? `: ${x.note}` : ""}`}</title>{b.short ? cut : full}
         </text>
       ));
       if (pointer === x.id) hovered = { chat: x };

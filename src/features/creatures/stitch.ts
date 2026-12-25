@@ -11,7 +11,13 @@ import * as THREE from "three";
  * `undo` before the clip poses it again (a part without a position key keeps what was put on it).
  */
 type Link = { a: THREE.Object3D; b: THREE.Object3D; pa: THREE.Vector3; pb: THREE.Vector3 };
-type Rider = { o: THREE.Object3D; on: THREE.Object3D };
+/** `i`: where `on` is in the chain. */
+type Rider = { o: THREE.Object3D; on: THREE.Object3D; i: number };
+/** What a part was moved by since the last `undo` (`on`), kept for the next frame's. */
+type Put = { o: THREE.Object3D; d: THREE.Vector3; on: boolean };
+/** A clip that plays now: its turns for each part of the chain; `at`: its time and weight. */
+type Play = { r: (THREE.Interpolant | null)[]; at: Float64Array };
+const NONE: (THREE.Interpolant | null)[] = [];
 
 const SEG = /_seg_?(\d+)$/i;
 const HEAD = /(^|_)(head|skull)$/i;
@@ -46,6 +52,39 @@ function toLocal(o: THREE.Object3D, p: THREE.Vector3): THREE.Vector3 {
 /** A point the part holds, in its parent's space as it is posed now. */
 function toParent(o: THREE.Object3D, p: THREE.Vector3, out = new THREE.Vector3()): THREE.Vector3 {
   return out.copy(p).multiply(o.scale).applyQuaternion(o.quaternion).add(o.position);
+}
+
+/**
+ * A clip's turn for one part at `at[0]`, in the track's own buffer. The usual kinds (straight between two keys, or held
+ * from one key to the next) are worked out here with three's own sums (Interpolant.evaluate, Quaternion.slerpFlat), to the last bit: handed to three, the time
+ * and the share between the keys are each boxed as a new number for every part, some 5 kB a frame for a croc.
+ */
+function sample(f: THREE.Interpolant, at: Float64Array): ArrayLike<number> {
+  const held = f instanceof THREE.DiscreteInterpolant;
+  if (!held && !(f instanceof THREE.QuaternionLinearInterpolant)) return f.evaluate(at[0]!) as ArrayLike<number>;
+  const T = f.parameterPositions as Float32Array, V = f.sampleValues as Float32Array, out = f.resultBuffer as Float32Array;
+  const time = at[0]!, last = T.length - 1;
+  /* the first key after this time */
+  let lo = 0, hi = T.length;
+  while (lo < hi) { const m = (lo + hi) >>> 1; if (time < T[m]!) hi = m; else lo = m + 1; }
+  if (held || lo === 0 || lo > last) {
+    const o = lo === 0 ? 0 : (lo - 1) * 4;
+    out[0] = V[o]!; out[1] = V[o + 1]!; out[2] = V[o + 2]!; out[3] = V[o + 3]!;
+    return out;
+  }
+  const b = lo * 4, a = b - 4, t0 = T[lo - 1]!;
+  let x = V[a]!, y = V[a + 1]!, z = V[a + 2]!, w = V[a + 3]!;
+  let x1 = V[b]!, y1 = V[b + 1]!, z1 = V[b + 2]!, w1 = V[b + 3]!;
+  if (w !== w1 || x !== x1 || y !== y1 || z !== z1) {
+    let t = (time - t0) / (T[lo]! - t0), s = 1 - t, dot = x * x1 + y * y1 + z * z1 + w * w1;
+    if (dot < 0) { x1 = -x1; y1 = -y1; z1 = -z1; w1 = -w1; dot = -dot; }
+    const near = dot >= 0.9995;
+    if (!near) { const theta = Math.acos(dot), sin = Math.sin(theta); s = Math.sin(s * theta) / sin; t = Math.sin(t * theta) / sin; }
+    x = x * s + x1 * t; y = y * s + y1 * t; z = z * s + z1 * t; w = w * s + w1 * t;
+    if (near) { const k = 1 / Math.sqrt(x * x + y * y + z * z + w * w); x *= k; y *= k; z *= k; w *= k; }
+  }
+  out[0] = x; out[1] = y; out[2] = z; out[3] = w;
+  return out;
 }
 
 /** The loose chain of a body: its `_seg_N` siblings in order, the head (and a tail) at the ends they touch. */
@@ -151,7 +190,17 @@ export class Stitch {
   readonly chain: THREE.Object3D[];
   private links: Link[] = [];
   private riders: Rider[] = [];
-  private put = new Map<THREE.Object3D, THREE.Vector3>();
+  /* All that a frame needs is made once and used again: these grow to the body's parts and the clips that blend, no more. */
+  private put: Put[] = [];
+  private putOf = new Map<THREE.Object3D, Put>();
+  /** How far `apply` moved each part of the chain. */
+  private moved: THREE.Vector3[] = [];
+  private plays: Play[] = [];
+  /** Each part's blended turn (four numbers each), and whether this frame has one for it. */
+  private done = new Float64Array(0);
+  private has: boolean[] = [];
+  private _a = new THREE.Vector3();
+  private _b = new THREE.Vector3();
   private mid = 0;
   /** Tests only (`globalThis.__polioBodyPairs` set before it loads): its touching parts at rest, any rig. */
   readonly pairs: THREE.Object3D[][];
@@ -168,6 +217,9 @@ export class Stitch {
     }
     this.mid = Math.floor(ch.length / 2);
     this.rest = ch.map((o) => o.quaternion.clone());
+    this.moved = ch.map(() => new THREE.Vector3());
+    this.done = new Float64Array(ch.length * 4);
+    this.has = ch.map(() => false);
     /* the other loose parts beside the chain (legs, arms) ride on the chain part nearest them at rest */
     const parent = ch[0]!.parent!;
     for (const o of parent.children) {
@@ -177,7 +229,7 @@ export class Stitch {
       const at = c.getCenter(new THREE.Vector3());
       let best = -1, far = Infinity;
       boxes.forEach((b, i) => { const d = b.distanceToPoint(at); if (d < far) { far = d; best = i; } });
-      if (best >= 0) this.riders.push({ o, on: ch[best]! });
+      if (best >= 0) this.riders.push({ o, on: ch[best]!, i: best });
     }
   }
   /** Tests: `globalThis.__polioNoStitch = true` shows the body as it was before (the gap measured red). */
@@ -193,76 +245,95 @@ export class Stitch {
   blend(plays: readonly { clip: THREE.AnimationClip; time: number; weight: number }[]) {
     const ch = this.chain;
     if (!this.on) return;
-    const on = plays.filter((p) => p.weight > 0.001);
-    if (on.length < 2) return;
+    let n = 0;
+    for (let k = 0; k < plays.length; k++) if (plays[k]!.weight > 0.001) n++;
+    if (n < 2) return;
     if (!this.rest.length) return;
-    const ins = on.map((p) => {
-      let r = this.reads.get(p.clip);
-      if (!r) {
-        r = ch.map((o) => { const t = p.clip.tracks.find((k) => k.name === `${THREE.PropertyBinding.sanitizeNodeName(o.name)}.quaternion`); return t ? (t as unknown as { createInterpolant(): THREE.Interpolant }).createInterpolant() : null; });
-        this.reads.set(p.clip, r);
-      }
-      return { r, time: p.time, weight: p.weight };
-    });
-    const q = new THREE.Quaternion(), sum = new THREE.Quaternion(), done: THREE.Quaternion[] = [];
-    const one = (i: number, ref: THREE.Quaternion | null) => {
-      sum.set(0, 0, 0, 0);
-      let w = 0;
-      for (const p of ins) {
-        const f = p.r[i];
+    n = 0;
+    for (let k = 0; k < plays.length; k++) {
+      const p = plays[k]!;
+      if (!(p.weight > 0.001)) continue;
+      const to = (this.plays[n++] ??= { r: NONE, at: new Float64Array(2) });
+      to.r = this.reads.get(p.clip) ?? this.read(p.clip); to.at[0] = p.time; to.at[1] = p.weight;
+    }
+    this.has.fill(false);
+    this.turn(this.mid, -1, n);
+    for (let i = this.mid + 1; i < ch.length; i++) this.turn(i, this.has[i - 1] ? i - 1 : -1, n);
+    for (let i = this.mid - 1; i >= 0; i--) this.turn(i, this.has[i + 1] ? i + 1 : -1, n);
+    /* a clip that is gone is not held on to from here */
+    for (let k = 0; k < n; k++) this.plays[k]!.r = NONE;
+  }
+  /** A clip's turns for each part of the chain, found the first time it blends. */
+  private read(clip: THREE.AnimationClip): (THREE.Interpolant | null)[] {
+    const r = this.chain.map((o) => { const t = clip.tracks.find((k) => k.name === `${THREE.PropertyBinding.sanitizeNodeName(o.name)}.quaternion`); return t ? (t as unknown as { createInterpolant(): THREE.Interpolant }).createInterpolant() : null; });
+    this.reads.set(clip, r);
+    return r;
+  }
+  /**
+   * Part `i` turned by the first `n` plays, each taken the way round that is nearer part `ref`'s turn (its neighbour's;
+   * -1 = none). The sums stay in plain numbers here: one handed to a call or back from it can be a new thing in memory.
+   */
+  private turn(i: number, ref: number, n: number) {
+    const done = this.done, rest = this.rest[i]!, j = ref * 4;
+    let x = 0, y = 0, z = 0, w = 0, all = 0;
+    /* the plays, then (k = n) the part at rest for the weight they leave */
+    for (let k = 0; k <= n; k++) {
+      let qx: number, qy: number, qz: number, qw: number, s: number;
+      if (k < n) {
+        const p = this.plays[k]!, f = p.r[i];
         if (!f) continue;
-        const v = f.evaluate(p.time);
-        q.set(v[0]!, v[1]!, v[2]!, v[3]!);
-        add(q, p.weight);
-        w += p.weight;
+        const v = sample(f, p.at);
+        qx = v[0]!; qy = v[1]!; qz = v[2]!; qw = v[3]!; s = p.at[1]!; all += s;
+      } else {
+        if (!(all < 1)) break;
+        qx = rest.x; qy = rest.y; qz = rest.z; qw = rest.w; s = 1 - all;
       }
-      if (w < 1) add(q.copy(this.rest[i]!), 1 - w);
-      if (sum.lengthSq() < 1e-12) return;
-      sum.normalize();
-      ch[i]!.quaternion.copy(sum);
-      done[i] = sum.clone();
-      function add(x: THREE.Quaternion, k: number) {
-        const r = ref ?? (sum.lengthSq() > 0 ? sum : null);
-        const s = r && x.dot(r) < 0 ? -k : k;
-        sum.x += x.x * s; sum.y += x.y * s; sum.z += x.z * s; sum.w += x.w * s;
-      }
-    };
-    one(this.mid, null);
-    for (let i = this.mid + 1; i < ch.length; i++) one(i, done[i - 1] ?? null);
-    for (let i = this.mid - 1; i >= 0; i--) one(i, done[i + 1] ?? null);
+      /* with no neighbour's turn, the way round of the sum so far (nothing yet: 0, as it is) */
+      const dot = ref >= 0 ? qx * done[j]! + qy * done[j + 1]! + qz * done[j + 2]! + qw * done[j + 3]! : qx * x + qy * y + qz * z + qw * w;
+      if (dot < 0) s = -s;
+      x += qx * s; y += qy * s; z += qz * s; w += qw * s;
+    }
+    const sq = x * x + y * y + z * z + w * w;
+    if (sq < 1e-12) return;
+    const l = 1 / Math.sqrt(sq), o = i * 4;
+    done[o] = x * l; done[o + 1] = y * l; done[o + 2] = z * l; done[o + 3] = w * l;
+    this.chain[i]!.quaternion.fromArray(done, o);
+    this.has[i] = true;
   }
   /** Takes off what the last stitch moved (before the clip poses it again). */
-  undo() { for (const [o, d] of this.put) o.position.sub(d); this.put.clear(); }
+  undo() { for (let i = 0; i < this.put.length; i++) { const p = this.put[i]!; if (p.on) { p.o.position.sub(p.d); p.on = false; } } }
   private move(o: THREE.Object3D, d: THREE.Vector3) {
-    if (d.lengthSq() < 1e-12) return;
+    if (d.x * d.x + d.y * d.y + d.z * d.z < 1e-12) return;
     o.position.add(d);
-    const had = this.put.get(o);
-    if (had) had.add(d); else this.put.set(o, d.clone());
+    let p = this.putOf.get(o);
+    if (!p) { p = { o, d: new THREE.Vector3(), on: false }; this.putOf.set(o, p); this.put.push(p); }
+    if (p.on) p.d.add(d); else { p.d.copy(d); p.on = true; }
   }
   /** Joins the chain again as posed now, from its middle outward; legs and arms follow the part they ride on. */
   apply() {
     if (!this.links.length || !this.on) return;
-    const moved = new Map<THREE.Object3D, THREE.Vector3>();
-    const a = new THREE.Vector3(), b = new THREE.Vector3();
+    const a = this._a, b = this._b;
+    this.moved[this.mid]!.set(0, 0, 0);
     /* toward the last part: link i joins part i+1 to part i */
     for (let i = this.mid; i < this.links.length; i++) {
       const l = this.links[i]!, d = toParent(l.a, l.pa, a).sub(toParent(l.b, l.pb, b));
-      this.move(l.b, d); moved.set(l.b, d.clone());
+      this.move(l.b, d); this.moved[i + 1]!.copy(d);
     }
     /* toward the first part: link i joins part i to part i+1 */
     for (let i = this.mid - 1; i >= 0; i--) {
       const l = this.links[i]!, d = toParent(l.b, l.pb, a).sub(toParent(l.a, l.pa, b));
-      this.move(l.a, d); moved.set(l.a, d.clone());
+      this.move(l.a, d); this.moved[i]!.copy(d);
     }
-    for (const r of this.riders) { const d = moved.get(r.on); if (d) this.move(r.o, d); }
+    for (let i = 0; i < this.riders.length; i++) { const r = this.riders[i]!; this.move(r.o, this.moved[r.i]!); }
   }
   /** After the head was turned (`HeadLook`): only its own joint is met again. */
   rejoin(o: THREE.Object3D | null) {
     if (!o || !this.on) return;
-    const l = this.links.find((x) => x.a === o || x.b === o);
+    let l: Link | null = null;
+    for (const x of this.links) if (x.a === o || x.b === o) { l = x; break; }
     if (!l) return;
     const own = l.a === o ? l.pa : l.pb, other = l.a === o ? l.b : l.a, at = l.a === o ? l.pb : l.pa;
-    const d = toParent(other, at, new THREE.Vector3()).sub(toParent(o, own, new THREE.Vector3()));
+    const d = toParent(other, at, this._a).sub(toParent(o, own, this._b));
     this.move(o, d);
     for (const r of this.riders) if (r.on === o) this.move(r.o, d);
   }

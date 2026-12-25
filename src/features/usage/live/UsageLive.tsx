@@ -20,6 +20,8 @@ import { modelCode, weekWords, type WeekStep } from "./liveMath";
 
 const INK = "#ece6ff", MUTED = "#b9b0d6", GRID = "rgba(190,170,255,0.16)", AMBER = "#ffc46b", WEEK = "#ff8ad8";
 const READ_MS = 20_000;
+/** One source gets this long (headers and body) before the next is tried. */
+const READ_TIMEOUT_MS = 8_000;
 
 /** The usage read, from the Builder on this PC, else the Helper (sticky once a source returns chats so the chart never flickers). */
 let stickyUsageUrl: string | null = null;
@@ -27,27 +29,37 @@ export async function readUsage(): Promise<UsageRead> {
   const baseUrls = ["/api/lanes/usage", `${HELPER_ORIGIN}/lanes/usage`];
   const urls = stickyUsageUrl ? [stickyUsageUrl, ...baseUrls.filter((u) => u !== stickyUsageUrl)] : baseUrls;
   for (const url of urls) {
+    const stop = new AbortController();
+    const timeout = setTimeout(() => stop.abort(), READ_TIMEOUT_MS);
     try {
-      const r = await fetch(url, { cache: "no-store" });
+      const r = await fetch(url, { cache: "no-store", signal: stop.signal });
       const j = (await r.json().catch(() => null)) as UsageRead | null;
       if (j && j.ok) {
         if (j.chats?.length) stickyUsageUrl = url;
         return j;
       }
-    } catch { /* not here: the next door */ }
+    } catch { /* not here, or too slow: the next door */ }
+    finally { clearTimeout(timeout); }
   }
   return { ok: false, error: "Neither this PC's Builder nor the Polio Helper answered: open the Helper to see the graphs." };
 }
 
 /** One read shared by every chart on the page. */
 const useUsage = create<{ chats: UsageChat[]; week: WeekRead | null; seeded: boolean }>(() => ({ chats: [], week: null, seeded: false }));
-let users = 0, timer = 0;
-const pull = async () => { if (document.hidden || useUsage.getState().seeded) return; const u = await readUsage(); if (u.ok && !useUsage.getState().seeded) useUsage.setState({ chats: u.chats, week: u.week ?? null }); };
+let users = 0, timer = 0, pulling = false;
+const pull = async () => {
+  if (pulling || document.hidden || useUsage.getState().seeded) return;
+  pulling = true;
+  try {
+    const u = await readUsage();
+    if (u.ok && !useUsage.getState().seeded) useUsage.setState({ chats: u.chats, week: u.week ?? null });
+  } finally { pulling = false; }
+};
 function useUsageLive() {
   React.useEffect(() => {
     (window as unknown as { __usagelive?: unknown }).__usagelive = { seed: (s: { chats: UsageChat[]; week?: WeekRead | null }) => useUsage.setState({ chats: s.chats, week: s.week ?? null, seeded: true }) };
     if (++users === 1) { void pull(); timer = shownInterval(() => void pull(), READ_MS); }
-    return () => { if (--users === 0) window.clearInterval(timer); };
+    return () => { if (--users === 0) { window.clearInterval(timer); timer = 0; } };
   }, []);
   return useUsage();
 }

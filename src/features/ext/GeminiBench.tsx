@@ -53,20 +53,31 @@ export function GeminiBench({ models, keySet }: { models: { model: string; name:
   const [said, setSaid] = React.useState("");
   const [busy, setBusy] = React.useState(false);
   const [askYes, setAskYes] = React.useState(false);
+  const aliveRef = React.useRef(true);
+  /** A run is out: `busy` greys the button only after the next draw, and a second press before that would pay twice. */
+  const runningRef = React.useRef(false);
+  /** When the price came up: the button turns into the yes in the same place, so a double press must not be that yes. */
+  const askedAtRef = React.useRef(0);
+  React.useEffect(() => { aliveRef.current = true; return () => { aliveRef.current = false; }; }, []);
   const read = React.useCallback(async (page?: AbortSignal) => {
     const j = await call(undefined, page);
+    if (page?.aborted || !aliveRef.current) return j;
     if (j.ok) { setJobs((j.jobs as Job[]) ?? []); setRuns((j.runs as Run[]) ?? []); }
     return j;
   }, []);
-  React.useEffect(() => { void read(); }, [read]);
+  React.useEffect(() => { const ac = new AbortController(); void read(ac.signal); return () => ac.abort(); }, [read]);
   const live = busy || runs[0]?.rows.some((r) => r.now.state === "running");
   React.useEffect(() => { if (!live) return; return pollHelper(async (signal) => !!(await read(signal)).ok, { every: 3000, max: 15_000, wait: 20_000 }); }, [live, read]);
   const picked = jobs.filter((j) => !off.includes(j.id));
   const run = async () => {
+    if (runningRef.current || (askYes && performance.now() - askedAtRef.current < 800)) return;
+    runningRef.current = true;
     setBusy(true); setSaid(model === PRACTICE ? "Practice run: nothing is spent…" : "Running… each row fills in as it finishes.");
-    const j = await call({ model, jobs: picked.map((x) => x.id), ...(askYes ? { yes: true } : {}) });
-    setBusy(false);
-    if (j.needsYes) { setAskYes(true); setSaid(String(j.says)); return; }
+    let j: Awaited<ReturnType<typeof call>>;
+    try { j = await call({ model, jobs: picked.map((x) => x.id), ...(askYes ? { yes: true } : {}) }); }
+    finally { runningRef.current = false; if (aliveRef.current) setBusy(false); }
+    if (!aliveRef.current) return;
+    if (j.needsYes) { askedAtRef.current = performance.now(); setAskYes(true); setSaid(String(j.says)); return; }
     setAskYes(false);
     setSaid(j.ok ? "" : `Not run: ${j.error}.`);
     void read();

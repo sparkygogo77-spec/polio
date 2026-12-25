@@ -42,9 +42,39 @@ const tooShort = (what: string) =>
 const unreachable = (who: string, err: unknown) =>
   `This browser could not reach ${who}${err instanceof Error && err.message ? ` (${err.message})` : ""}. That is the connection, not the key.`;
 
+/** The helper below is the only thing here that aborts, so an abort is always the clock running out. */
+const timedOut = (err: unknown) => err instanceof Error && err.name === "AbortError";
+
+const tooSlow = (who: string): Tried => ({
+  ok: false,
+  reason: "timeout",
+  source: "browser",
+  message: `${who} took too long to answer. That is the connection, not the key. Try again.`,
+});
+
+/**
+ * A fetch that gives up. The clock covers the body as well as the headers: the
+ * body is read through a clone before the timer is cleared, so an answer that
+ * stalls halfway is a timeout too, and the caller's `json()` never waits.
+ */
+async function fetchWithTimeout(input: string, init: RequestInit, ms = 10_000): Promise<Response> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), ms);
+  try {
+    const res = await fetch(input, { ...init, signal: ctrl.signal });
+    await res.clone().arrayBuffer().catch((err) => {
+      /* A body that breaks for any other reason still leaves a status to report. */
+      if (timedOut(err)) throw err;
+    });
+    return res;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function tryClaude(key: string): Promise<Tried> {
   try {
-    const res = await fetch(`https://api.anthropic.com/v1/models/${MODEL}`, {
+    const res = await fetchWithTimeout(`https://api.anthropic.com/v1/models/${MODEL}`, {
       headers: {
         "x-api-key": key,
         "anthropic-version": "2023-06-01",
@@ -60,13 +90,14 @@ async function tryClaude(key: string): Promise<Tried> {
     if (res.status === 404) return { ok: false, reason: "forbidden", source: "browser", message: `The key works, but ${MODEL} is not one this account can use.` };
     return { ok: false, reason: "error", source: "browser", message: `Anthropic answered ${res.status}${data.error?.message ? `: ${data.error.message}` : ""}.` };
   } catch (err) {
+    if (timedOut(err)) return tooSlow("Anthropic");
     return { ok: false, reason: "network", source: "browser", message: unreachable("Anthropic", err) };
   }
 }
 
 async function tryGithub(token: string): Promise<Tried> {
   try {
-    const res = await fetch("https://api.github.com/user", {
+    const res = await fetchWithTimeout("https://api.github.com/user", {
       headers: { authorization: `Bearer ${token}`, accept: "application/vnd.github+json", "x-github-api-version": "2022-11-28" },
     });
     const data = (await res.json().catch(() => ({}))) as { login?: string; message?: string };
@@ -80,13 +111,14 @@ async function tryGithub(token: string): Promise<Tried> {
     if (res.status === 401) return { ok: false, reason: "auth", source: "browser", message: "GitHub rejected the token. Check it is copied whole and has not expired." };
     return { ok: false, reason: "error", source: "browser", message: `GitHub answered ${res.status}${data.message ? `: ${data.message}` : ""}.` };
   } catch (err) {
+    if (timedOut(err)) return tooSlow("GitHub");
     return { ok: false, reason: "network", source: "browser", message: unreachable("GitHub", err) };
   }
 }
 
 async function tryVercel(token: string): Promise<Tried> {
   try {
-    const res = await fetch("https://api.vercel.com/v2/user", { headers: { authorization: `Bearer ${token}` } });
+    const res = await fetchWithTimeout("https://api.vercel.com/v2/user", { headers: { authorization: `Bearer ${token}` } });
     const data = (await res.json().catch(() => ({}))) as { user?: { username?: string; email?: string }; error?: { message?: string } };
     if (res.ok) {
       const who = data.user?.username ?? data.user?.email ?? "someone";
@@ -95,6 +127,7 @@ async function tryVercel(token: string): Promise<Tried> {
     if (res.status === 401 || res.status === 403) return { ok: false, reason: "auth", source: "browser", message: "Vercel rejected the token. Check it is copied whole and has not expired." };
     return { ok: false, reason: "error", source: "browser", message: `Vercel answered ${res.status}${data.error?.message ? `: ${data.error.message}` : ""}.` };
   } catch (err) {
+    if (timedOut(err)) return tooSlow("Vercel");
     return { ok: false, reason: "network", source: "browser", message: unreachable("Vercel", err) };
   }
 }

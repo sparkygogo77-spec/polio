@@ -8,6 +8,23 @@ import { materialOf, type Material } from "./shred.ts";
 const dirt = materialOf("dirt").colour;
 const capped = (name: string) => /^(?:gen_)?(?:grass|snowy[ _-]?grass|mycelium|podzol)(?:_block)?$/i.test(name);
 
+/** One vertex-coloured copy of each soil material, kept for as long as the material it copies. */
+const soilMaterials = new Map<string, THREE.Material>();
+function soilMaterial(base: THREE.Material) {
+  let copy = soilMaterials.get(base.uuid);
+  if (!copy) {
+    const made = copy = base.clone();
+    soilMaterials.set(base.uuid, made);
+    const gone = () => { base.removeEventListener("dispose", gone); soilMaterials.delete(base.uuid); made.dispose(); };
+    base.addEventListener("dispose", gone);
+  } else if (copy.userData.soilOf === base.version) return copy;
+  else copy.copy(base);
+  copy.vertexColors = true;
+  copy.userData.soilOf = base.version;
+  copy.needsUpdate = true;
+  return copy;
+}
+
 /** Crop each face to its place in the original cube, in Three's +X,-X,+Y,-Y,+Z,-Z order. */
 function soilBox(matrix: THREE.Matrix4, origin: THREE.Vector3, textured: boolean, cap: string) {
   const center = new THREE.Vector3().setFromMatrixPosition(matrix).sub(origin).addScalar(.5);
@@ -33,7 +50,7 @@ function soilBox(matrix: THREE.Matrix4, origin: THREE.Vector3, textured: boolean
   return textured ? atlasUv(g, tiles) : g;
 }
 
-type Piece = { p: THREE.Vector3; v: THREE.Vector3; r: THREE.Euler; spin: THREE.Vector3; size: number; shape: THREE.Vector3; age: number; life: number; bounce: number; still: boolean };
+type Piece = { p: THREE.Vector3; v: THREE.Vector3; r: THREE.Euler; spin: THREE.Vector3; size: number; shape: THREE.Vector3; age: number; life: number; bounce: number; still: boolean; /** Which throw this is: slots are written over, so the object alone does not say. */ born: number };
 
 // Reused by synchronous cuts so shotgun pellets do not allocate a list per hit.
 const gaps = new Float64Array(16 ** 3);
@@ -108,6 +125,14 @@ export class ChipVolume {
 /** Like ChipGrid, cut aligned sixteenths and pack the remainder into boxes. The original
  * instance holds the first box so BlockEdits can still index and break it normally.
  * The other boxes borrow its geometry, texture and lighting in one extra draw. */
+const waiting = new Set<ChippedBlock>();
+/** Every block cut since the last frame, rebuilt once however many pellets hit it. */
+function rebuildCuts() {
+  if (!waiting.size) return;
+  for (const cut of waiting) cut.rebuild();
+  waiting.clear();
+}
+
 export class ChippedBlock {
   readonly volume: ChipVolume;
   private original = new THREE.Matrix4();
@@ -116,6 +141,8 @@ export class ChippedBlock {
   private soil?: THREE.Mesh<THREE.BufferGeometry, THREE.Material>;
   private source: THREE.InstancedMesh;
   private index: number;
+  private mat: Material | null = null;
+  private group: THREE.Group | null = null;
 
   constructor(source: THREE.InstancedMesh, index: number, volume = new ChipVolume()) {
     this.volume = volume;
@@ -133,14 +160,26 @@ export class ChippedBlock {
   chip(at: THREE.Vector3, dir: THREE.Vector3, energy: number, damage: number, mat: Material, group: THREE.Group) {
     const entry = at.clone().sub(new THREE.Vector3().setFromMatrixPosition(this.original)).addScalar(.5).multiplyScalar(16);
     this.volume.carve(entry, dir, energy, damage, mat);
-    return this.draw(mat, group);
+    const drawn = this.draw(mat, group);
+    if (waiting.delete(this)) this.rebuild();
+    return drawn;
   }
 
+  /** Marks the block for the next `Debris.step`, which runs after the frame's shots and before it is drawn. */
   draw(mat: Material, group: THREE.Group) {
     if (this.volume.collapsed) return false;
+    this.mat = mat;
+    this.group = group;
+    waiting.add(this);
+    return true;
+  }
+
+  rebuild() {
+    const { mat, group } = this;
+    if (!mat || !group || this.volume.collapsed || !this.intact()) return;
     const surface = capped(mat.name) || capped(this.source.name);
     const boxes = this.boxes(surface);
-    if (!boxes.length) return false;
+    if (!boxes.length) return;
     // Keep a zero-area line at the cell centre. BlockEdits skips fully zeroed slots.
     if (surface) this.first.makeScale(0, 1/16, 0).copyPosition(this.original);
     else this.first.copy(boxes[0]!);
@@ -152,20 +191,22 @@ export class ChippedBlock {
       const origin = new THREE.Vector3().setFromMatrixPosition(this.original);
       const cap = mat.name === "grass" ? GRASS_TOP : mat.colour;
       const geometry = mergeGeometries(boxes.map(box => soilBox(box, origin, textured, cap)));
+      // The block's own tint goes in the vertices, so every cut can share one material.
+      if (this.source.instanceColor) {
+        this.source.getColorAt(this.index, TINT);
+        const paint = geometry.attributes.color!;
+        for (let i = 0; i < paint.count; i++) paint.setXYZ(i, paint.getX(i) * TINT.r, paint.getY(i) * TINT.g, paint.getZ(i) * TINT.b);
+      }
       if (this.soil) {
         this.soil.geometry.dispose();
         this.soil.geometry = geometry;
       } else {
-        const material = base.clone();
-        material.vertexColors = true;
-        if (this.source.instanceColor && "color" in material && material.color instanceof THREE.Color)
-          this.source.getColorAt(this.index, material.color);
-        this.soil = new THREE.Mesh(geometry, material);
+        this.soil = new THREE.Mesh(geometry, soilMaterial(base));
         this.soil.name = "chipped_block";
         this.soil.receiveShadow = this.source.receiveShadow;
         group.add(this.soil);
       }
-      return true;
+      return;
     }
     if (!this.rest || this.rest.instanceMatrix.count < boxes.length - 1) {
       this.rest?.removeFromParent();
@@ -175,7 +216,7 @@ export class ChippedBlock {
       this.rest.receiveShadow = this.source.receiveShadow;
       group.add(this.rest);
     }
-    const colour = new THREE.Color();
+    const colour = TINT.setRGB(1, 1, 1);
     if (this.source.instanceColor) this.source.getColorAt(this.index, colour);
     this.rest.count = boxes.length - 1;
     for (let i = 1; i < boxes.length; i++) {
@@ -185,7 +226,6 @@ export class ChippedBlock {
     this.rest.instanceMatrix.needsUpdate = true;
     if (this.rest.instanceColor) this.rest.instanceColor.needsUpdate = true;
     this.rest.computeBoundingSphere();
-    return true;
   }
 
   private boxes(surface: boolean) {
@@ -215,6 +255,7 @@ export class ChippedBlock {
   }
 
   dispose() {
+    waiting.delete(this);
     if (this.intact()) {
       this.source.setMatrixAt(this.index, this.original);
       this.source.instanceMatrix.needsUpdate = true;
@@ -223,10 +264,10 @@ export class ChippedBlock {
     this.rest?.dispose();
     this.soil?.removeFromParent();
     this.soil?.geometry.dispose();
-    this.soil?.material.dispose();
   }
 }
 const TMP = new THREE.Matrix4();
+const TINT = new THREE.Color();
 
 type Solid = ((x: number, y: number, z: number) => boolean) | null;
 type Floor = ((x: number, z: number) => number) | null;
@@ -234,6 +275,16 @@ const dusty = new Set(["stone", "dirt", "grass", "sand", "gravel", "brick", "pla
 const glints = new Set(["steel", "ore", "bedrock", "glass"]);
 const rand = THREE.MathUtils.randFloat;
 const axis = new THREE.Vector3(1, 0, 0);
+const CUBE = new THREE.Vector3(1, 1, 1), STREAK = new THREE.Vector3(4, 1, 1), CHUNK = new THREE.Vector3(1, .85, 1);
+const SPLINTER = new THREE.Vector3(1, .3, .4), FLAKE = new THREE.Vector3(1, .75, .18);
+/** A colour written as text, read once. */
+const named = new Map<string, THREE.Color>();
+function colourOf(c: THREE.Color | string) {
+  if (typeof c !== "string") return c;
+  let hit = named.get(c);
+  if (!hit) named.set(c, hit = new THREE.Color(c));
+  return hit;
+}
 
 /** Neutral linear grain multiplies the instance tint. Keep texture generation independent of gameplay RNG. */
 function grainTexture(dust: boolean) {
@@ -263,9 +314,16 @@ function layer(geometry: THREE.BoxGeometry, material: THREE.Material, capacity: 
   mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   mesh.setColorAt(0, new THREE.Color());
   mesh.instanceColor!.setUsage(THREE.DynamicDrawUsage);
-  return { mesh, slots: new Array<Piece | null>(capacity).fill(null), next: 0, live: 0 };
+  return { mesh, slots: new Array<Piece | null>(capacity).fill(null), spare: new Array<Piece | null>(capacity).fill(null), next: 0, live: 0 };
 }
 type Layer = ReturnType<typeof layer>;
+/** The piece that belongs to slot `k`, made the first time and written over from then on. */
+function pieceAt(pool: Layer, k: number) {
+  return pool.slots[k] = pool.spare[k] ??= {
+    p: new THREE.Vector3(), v: new THREE.Vector3(), r: new THREE.Euler(), spin: new THREE.Vector3(), shape: new THREE.Vector3(),
+    size: 0, age: 0, life: 0, bounce: 0, still: false, born: 0,
+  };
+}
 
 function move(d: Piece, dt: number, solid: Solid, floor: Floor) {
   // Subdivide long frames so a fast streak can't skip a whole voxel.
@@ -324,6 +382,7 @@ export class Debris {
   private q = new THREE.Quaternion();
   private s = new THREE.Vector3();
   private c = new THREE.Color();
+  private normal = new THREE.Vector3();
   /** Cumulative shard count across resets. */
   thrown = 0;
   readonly max: number;
@@ -337,7 +396,8 @@ export class Debris {
       blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, toneMapped: false,
     }), max, name + "_sparks");
     this.layers = [this.shards, this.dust, this.sparks];
-    this.mesh.castShadow = true;
+    // Hundreds of moving chips would redraw the shadow map for specks nobody sees a shadow under.
+    this.mesh.castShadow = false;
     this.mesh.add(this.dustMesh, this.sparkMesh);
   }
   get mesh() { return this.shards.mesh; }
@@ -351,56 +411,59 @@ export class Debris {
   throw(at: THREE.Vector3, push: THREE.Vector3, material: Material, n: number, scatter = 1.6, colour?: THREE.Color | string, chip = false) {
     if (!this.max || n <= 0) return;
     const { name } = material;
-    const normal = push.clone().normalize();
+    const normal = this.normal.copy(push).normalize();
     // GunPlay offsets chips .06 along the face normal. Sample just inside the struck cell.
     const y = at.y - .06001 * normal.y;
     const soil = capped(name);
     const top = soil && (!chip || y - Math.floor(y) >= .75);
-    const base = soil ? dirt : colour ?? material.colour;
-    const fine = name === "sand" || name === "gravel";
-    const shape = name === "wood" || name === "log" ? new THREE.Vector3(1, .3, .4)
-      : name === "glass" || name === "steel" ? new THREE.Vector3(1, .75, .18)
-      : new THREE.Vector3(1, .85, 1);
-    const spread = chip ? .025 : .15;
+    const base = colourOf(soil ? dirt : colour ?? material.colour);
     const blast = !chip && (push.lengthSq() >= 25 || scatter >= 3);
-    const emit = (pool: Layer, amount: number) => {
-      const dust = pool === this.dust, spark = pool === this.sparks;
-      for (let i = 0; i < amount; i++) {
-        const k = pool.next;
-        pool.next = (k + 1) % pool.slots.length;
-        if (!pool.slots[k]) pool.live++;
-        const p = at.clone().add(this.s.random().subScalar(.5).multiplyScalar(2 * spread));
-        // Scatter in the tangent plane to keep chips moving out of the struck face.
-        const v = new THREE.Vector3().randomDirection();
-        v.addScaledVector(normal, -v.dot(normal)).multiplyScalar(scatter * (spark ? 2 : 1));
-        v.addScaledVector(push, rand(.8, 1.2));
-        v.y += rand(.6, 1.4);
-        if (dust) {
-          v.clampLength(0, 3).multiplyScalar(.65);
-          v.y = Math.abs(v.y) + .35;
-        } else if (spark) v.addScaledVector(normal, rand(3, 6));
-        const size = dust ? rand(.12, .24) : spark ? rand(.018, .04)
-          : rand(1, fine ? 1.35 : chip ? 2.25 : 3) / 16;
-        pool.slots[k] = {
-          p, v, size, shape: dust ? new THREE.Vector3(1, 1, 1) : spark ? new THREE.Vector3(4, 1, 1) : shape,
-          r: new THREE.Euler(rand(0, 3), rand(0, 3), rand(0, 3)),
-          spin: new THREE.Vector3().randomDirection().multiplyScalar(rand(5, 13)),
-          age: 0, life: dust ? rand(.45, .85) : spark ? rand(.25, .55) : material.life * rand(.7, 1.3),
-          bounce: spark ? .65 : material.bounce, still: false,
-        };
-        if (spark) this.c.set(name === "glass" ? 0xcfffff : i % 2 ? 0xffae42 : 0xfff4da);
-        else this.c.set(top && i % 2 === 0 ? material.colour : base).offsetHSL(0, 0, rand(-.055, .055));
-        pool.mesh.setColorAt(k, this.c);
-        if (pool === this.shards) this.thrown++;
-      }
-      pool.mesh.instanceColor!.needsUpdate = true;
-    };
-    emit(this.shards, n);
-    if (!chip || soil || dusty.has(name)) emit(this.dust, Math.ceil(n / 2));
-    if (blast || glints.has(name)) emit(this.sparks, Math.ceil(n * .75));
+    this.emit(this.shards, n, at, push, material, scatter, base, top, chip);
+    if (!chip || soil || dusty.has(name)) this.emit(this.dust, Math.ceil(n / 2), at, push, material, scatter, base, top, chip);
+    if (blast || glints.has(name)) this.emit(this.sparks, Math.ceil(n * .75), at, push, material, scatter, base, top, chip);
+  }
+
+  private emit(pool: Layer, amount: number, at: THREE.Vector3, push: THREE.Vector3, material: Material, scatter: number, base: THREE.Color, top: boolean, chip: boolean) {
+    const { name } = material, { normal } = this;
+    const dust = pool === this.dust, spark = pool === this.sparks;
+    const fine = name === "sand" || name === "gravel";
+    const shape = dust ? CUBE : spark ? STREAK : name === "wood" || name === "log" ? SPLINTER : name === "glass" || name === "steel" ? FLAKE : CHUNK;
+    const spread = chip ? .025 : .15;
+    for (let i = 0; i < amount; i++) {
+      const k = pool.next;
+      pool.next = (k + 1) % pool.slots.length;
+      if (!pool.slots[k]) pool.live++;
+      const d = pieceAt(pool, k), { v } = d;
+      d.p.copy(at).add(this.s.random().subScalar(.5).multiplyScalar(2 * spread));
+      // Scatter in the tangent plane to keep chips moving out of the struck face.
+      v.randomDirection();
+      v.addScaledVector(normal, -v.dot(normal)).multiplyScalar(scatter * (spark ? 2 : 1));
+      v.addScaledVector(push, rand(.8, 1.2));
+      v.y += rand(.6, 1.4);
+      if (dust) {
+        v.clampLength(0, 3).multiplyScalar(.65);
+        v.y = Math.abs(v.y) + .35;
+      } else if (spark) v.addScaledVector(normal, rand(3, 6));
+      d.size = dust ? rand(.12, .24) : spark ? rand(.018, .04)
+        : rand(1, fine ? 1.35 : chip ? 2.25 : 3) / 16;
+      d.shape.copy(shape);
+      d.r.set(rand(0, 3), rand(0, 3), rand(0, 3));
+      d.spin.randomDirection().multiplyScalar(rand(5, 13));
+      d.age = 0;
+      d.life = dust ? rand(.45, .85) : spark ? rand(.25, .55) : material.life * rand(.7, 1.3);
+      d.bounce = spark ? .65 : material.bounce;
+      d.still = false;
+      d.born++;
+      if (spark) this.c.set(name === "glass" ? 0xcfffff : i % 2 ? 0xffae42 : 0xfff4da);
+      else this.c.copy(top && i % 2 === 0 ? colourOf(material.colour) : base).offsetHSL(0, 0, rand(-.055, .055));
+      pool.mesh.setColorAt(k, this.c);
+      if (pool === this.shards) this.thrown++;
+    }
+    pool.mesh.instanceColor!.needsUpdate = true;
   }
 
   step(dt: number, solid: Solid, floor: Floor) {
+    rebuildCuts();
     for (const pool of this.layers) {
       if (!pool.live) continue;
       const { mesh, slots } = pool;

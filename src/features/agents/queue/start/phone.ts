@@ -21,7 +21,7 @@ export const doorOf = (raw: unknown): string => { const u = (raw as { url?: unkn
 let door: Promise<string> | null = null, doorNow = ALL_CHATS;
 /** Reads the address before the press: a phone opens an app only straight from a finger's press. */
 export function readDoor(helper: string): Promise<string> {
-  return (door ??= fetch(`${helper}/lanes/file/open/research/phone-start.json`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((j) => (doorNow = doorOf(j)), () => { door = null; return ALL_CHATS; }));
+  return (door ??= fetch(`${helper}/lanes/file/open/research/phone-start.json`, { cache: "no-store", signal: AbortSignal.timeout(8_000) }).then((r) => (r.ok ? r.json() : null)).then((j) => (doorNow = doorOf(j)), () => { door = null; return ALL_CHATS; }));
 }
 
 async function copy(words: string): Promise<boolean> {

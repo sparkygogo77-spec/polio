@@ -186,6 +186,7 @@ type Bolt = { t: number; from: V3; dir: V3; dist: number; hitId: string | null; 
 type Arc = { t: number; life: number; hops: Hop[]; seed: number };
 type Scorch = { at: V3; t: number; colour: number };
 const box = new THREE.BoxGeometry(1, 1, 1);
+const FORWARD = new THREE.Vector3(0, 0, 1), LEVEL = new THREE.Quaternion();
 const glowMat = () => new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, fog: false });
 
 /** Draws and runs the special weapons' shots. One per play hand; `arm()` on every equip, `frame()` every drawn frame. */
@@ -211,6 +212,16 @@ export class SpecialWeaponsFx {
   private m = new THREE.Matrix4();
   private q = new THREE.Quaternion();
   private c = new THREE.Color();
+  /* Working values, overwritten by every call that uses them: never keep one, and copy what outlives the call. */
+  private at = new THREE.Vector3();
+  private to = new THREE.Vector3();
+  private dir = new THREE.Vector3();
+  private size = new THREE.Vector3();
+  private turn = new THREE.Quaternion();
+  private bounds = new THREE.Box3();
+  private part = new THREE.Box3();
+  private aim = new THREE.Ray();
+  private caster = new THREE.Raycaster();
 
   constructor() {
     this.group.name = "special_weapons_fx";
@@ -281,26 +292,40 @@ export class SpecialWeaponsFx {
     this.flash(muzzle, ARC.glow, 3.2);
   }
 
+  /** The box round a body, its matrices brought up to date once (Box3.setFromObject would work each of them out again). */
+  private boxOf(root: THREE.Object3D) {
+    root.updateMatrixWorld(true);
+    this.bounds.makeEmpty();
+    root.traverse(this.addPart);
+    return this.bounds;
+  }
+  private addPart = (o: THREE.Object3D) => {
+    const m = o as THREE.SkinnedMesh; if (!m.geometry) return;
+    /* a skinned or instanced mesh has a box of its own; any other uses its shape's */
+    const own = m.boundingBox !== undefined ? m : m.geometry;
+    if (own.boundingBox === null) own.computeBoundingBox();
+    this.bounds.union(this.part.copy(own.boundingBox!).applyMatrix4(m.matrixWorld));
+  };
+
   private mob(b: Being): Mob {
-    b.root.updateMatrixWorld(true);
-    const bb = new THREE.Box3().setFromObject(b.root), c = bb.getCenter(new THREE.Vector3()), s = bb.getSize(new THREE.Vector3());
+    const bb = this.boxOf(b.root), c = bb.getCenter(this.at), s = bb.getSize(this.size);
     return { id: b.id, at: [c.x, c.y, c.z], size: bb.isEmpty() ? 0 : Math.min(s.x, s.z) / 2, alive: b.alive ? b.alive() : true };
   }
 
   /** What the crosshair ray meets first: a mob (its box) or the world. */
   private cast(eye: THREE.Vector3, look: THREE.Vector3, reach: number, ctx: SpecialCtx): { point: THREE.Vector3; id: string | null } {
-    const ray = new THREE.Ray(eye, look), bb = new THREE.Box3(), at = new THREE.Vector3();
+    const ray = this.aim.set(eye, look), at = this.at;
     let best = { d: reach, id: null as string | null };
     for (const c of ctx.creatures()) {
       if (c.alive && !c.alive()) continue;
-      c.root.updateMatrixWorld(true); bb.setFromObject(c.root).expandByScalar(0.1);
+      const bb = this.boxOf(c.root).expandByScalar(0.1);
       if (bb.isEmpty() || !ray.intersectBox(bb, at)) continue;
       const d = at.distanceTo(eye);
       if (d < best.d) best = { d, id: c.id };
     }
     const roots = ctx.roots.filter((r): r is THREE.Object3D => !!r);
     if (roots.length) {
-      const rc = new THREE.Raycaster(eye, look, 0.05, best.d);
+      const rc = this.caster; rc.set(eye, look); rc.near = 0.05; rc.far = best.d;
       const w = rc.intersectObjects(roots, true).find((h) => (h.object as THREE.Mesh).isMesh && h.object.visible);
       if (w && w.distance < best.d) best = { d: w.distance, id: null };
     }
@@ -313,10 +338,10 @@ export class SpecialWeaponsFx {
   /** The splash: hurts every mob near the impact but the one the round hit, and leaves a scorch mark. */
   private impact(b: Bolt, ctx: SpecialCtx) {
     const at = along(b.from, b.dir, b.dist), beings = ctx.creatures();
-    const hits = splashHits(at, beings.map((x) => this.mob(x)), this.ray, b.hitId);
+    const mobs = beings.map((x) => this.mob(x)), hits = splashHits(at, mobs, this.ray, b.hitId);
     for (const h of hits) {
-      const being = beings.find((x) => x.id === h.id); if (!being) continue;
-      const m = this.mob(being), dx = m.at[0] - at[0], dz = m.at[2] - at[2], n = Math.hypot(dx, dz) || 1;
+      const i = mobs.findIndex((x) => x.id === h.id), being = beings[i], m = mobs[i]; if (!being || !m) continue;
+      const dx = m.at[0] - at[0], dz = m.at[2] - at[2], n = Math.hypot(dx, dz) || 1;
       being.hurt([dx / n, dz / n], 1, { point: new THREE.Vector3(...m.at), damage: h.damage, zone: "body" });
       this.stats.splashHits++;
     }
@@ -324,7 +349,7 @@ export class SpecialWeaponsFx {
     this.scorches.push({ at, t: 0, colour: b.colours.scorch });
     if (this.scorches.length > 24) this.scorches.shift();
     this.sound(plasmaSplash(1));
-    this.flash(new THREE.Vector3(...at), b.colours.core, 4);
+    this.flash(this.at.set(...at), b.colours.core, 4);
   }
 
   private put(im: THREE.InstancedMesh, i: number, p: THREE.Vector3, q: THREE.Quaternion, s: THREE.Vector3, colour: number, k: number) {
@@ -335,22 +360,20 @@ export class SpecialWeaponsFx {
   }
   /** A blocky ring: `n` boxes laid round a circle square to `dir`. */
   private ring(im: THREE.InstancedMesh, i: number, at: V3, dir: V3, radius: number, colour: number, k: number, n = 10, thick = 0.05) {
-    const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3(...dir));
-    const side = 2 * Math.PI * radius / n * 1.05;
+    const q = this.turn.setFromUnitVectors(FORWARD, this.dir.set(...dir)), size = this.size.set(2 * Math.PI * radius / n * 1.05, thick, thick);
     for (let j = 0; j < n; j++) {
-      const a = (j / n) * Math.PI * 2, local = new THREE.Vector3(Math.cos(a) * radius, Math.sin(a) * radius, 0).applyQuaternion(q);
-      const tile = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), a + Math.PI / 2);
-      i = this.put(im, i, local.add(new THREE.Vector3(...at)), q.clone().multiply(tile), new THREE.Vector3(side, thick, thick), colour, k);
+      const a = (j / n) * Math.PI * 2, p = this.at.set(Math.cos(a) * radius, Math.sin(a) * radius, 0).applyQuaternion(q);
+      p.x += at[0]; p.y += at[1]; p.z += at[2];
+      i = this.put(im, i, p, this.q.setFromAxisAngle(FORWARD, a + Math.PI / 2).premultiply(q), size, colour, k);
     }
     return i;
   }
   /** A bolt between points: boxes stretched along each segment. */
   private zig(im: THREE.InstancedMesh, i: number, pts: V3[], width: number, colour: number, k: number) {
-    const z = new THREE.Vector3(0, 0, 1);
     for (let j = 0; j + 1 < pts.length; j++) {
-      const a = new THREE.Vector3(...pts[j]!), b = new THREE.Vector3(...pts[j + 1]!), d = b.clone().sub(a), L = d.length();
+      const a = this.at.set(...pts[j]!), b = this.to.set(...pts[j + 1]!), d = this.dir.subVectors(b, a), L = d.length();
       if (L < 1e-4) continue;
-      i = this.put(im, i, a.add(b).multiplyScalar(0.5), this.q.setFromUnitVectors(z, d.divideScalar(L)), new THREE.Vector3(width, width, L + width), colour, k);
+      i = this.put(im, i, a.add(b).multiplyScalar(0.5), this.q.setFromUnitVectors(FORWARD, d.divideScalar(L)), this.size.set(width, width, L + width), colour, k);
     }
     return i;
   }
@@ -364,7 +387,7 @@ export class SpecialWeaponsFx {
       const r = ringsAt(b.from, b.dir, b.dist, b.t, this.ray);
       if (!b.done) {
         for (const ring of r.rings) { p = this.ring(this.plasma, p, ring.at, b.dir, ring.radius, b.colours.rim, ring.glow); p = this.ring(this.plasma, p, ring.at, b.dir, ring.radius * 0.55, b.colours.core, ring.glow * 0.9, 6, 0.04); }
-        p = this.put(this.plasma, p, new THREE.Vector3(...r.head), new THREE.Quaternion(), new THREE.Vector3(0.09, 0.09, 0.09), 0xffffff, 1);
+        p = this.put(this.plasma, p, this.at.set(...r.head), LEVEL, this.size.set(0.09, 0.09, 0.09), 0xffffff, 1);
         if (r.arrived) { b.done = true; b.t = 0; this.impact(b, ctx); }
       }
     }
@@ -386,7 +409,7 @@ export class SpecialWeaponsFx {
     for (const sc of this.scorches) {
       sc.t += dt;
       const k = 1 - sc.t / this.ray.scorch, flick = 0.8 + 0.2 * Math.sin(sc.t * 17 + sc.at[0]);
-      s = this.put(this.scorchMesh, s, new THREE.Vector3(sc.at[0], sc.at[1] + 0.03, sc.at[2]), new THREE.Quaternion(), new THREE.Vector3(1.4, 0.02, 1.4), sc.colour, k * 0.55 * flick);
+      s = this.put(this.scorchMesh, s, this.at.set(sc.at[0], sc.at[1] + 0.03, sc.at[2]), LEVEL, this.size.set(1.4, 0.02, 1.4), sc.colour, k * 0.55 * flick);
     }
     this.scorches = this.scorches.filter((sc) => sc.t < this.ray.scorch);
     /* the wunderwaffe's arcs: the zigzag reshapes every 45 ms (flicker), each hop lights in turn, all fade */

@@ -15,10 +15,19 @@ import {
   collapseSkeleton, createSkeleton, launchFragment, solveMobDeath, stepFragment,
   type BoneId, type DeathPlan, type Fragment, type Hit, type MobKind, type Scenario, type Vector,
 } from "./boneBreak.ts";
-import type { BonePose, BoneSpec, Creature, Physics, Vec3 } from "@/features/physics/api";
+import type { BodyState, BonePose, BoneSpec, Creature, Physics, Vec3 } from "@/features/physics/api";
 
 type Ground = (x: number, z: number) => number | null;
-type Part = { node: THREE.Object3D; mid0: THREE.Vector3; world0: THREE.Matrix4; local0: THREE.Matrix4 };
+/** `top`: it hangs off no other part. */
+type Part = { node: THREE.Object3D; mid0: THREE.Vector3; world0: THREE.Matrix4; local0: THREE.Matrix4; top: boolean };
+
+/* Scratch for the per-frame work below: filled and read within one call, never kept. */
+const mat = new THREE.Matrix4(), inverse = new THREE.Matrix4(), turn = new THREE.Quaternion();
+const spot = new THREE.Vector3(), scaling = new THREE.Vector3(), over = new THREE.Vector3(), supported = new THREE.Vector3();
+const ONE = new THREE.Vector3(1, 1, 1), UPRIGHT = new THREE.Quaternion();
+/** Three points of each bone (its ends and middle) for `edgeForces`; the objects are reused. */
+type EdgeSample = { body: BonePose["body"]; state: BodyState; at: Vec3; floor: number };
+const edgeSamples: EdgeSample[] = [];
 
 /** The parts of a body that become bones: each node that holds meshes (a tiny one rides with the part it hangs off). */
 export function partsOf(body: THREE.Object3D, skip: readonly THREE.Object3D[] = []): { node: THREE.Object3D; box: THREE.Box3 }[] {
@@ -175,7 +184,8 @@ export class Ragdoll {
       /* Where it hangs off its parent: its own node (its joint), loose: a dead limb swings almost free. */
       return { name: f.node.name || `part${i}`, parent, a: b.a, b: b.b, radius: b.radius, joint: "ball", balanceMass: i === 0, swing: 1.3, twist: 0.9 };
     });
-    this.parts = found.map((f) => ({ node: f.node, mid0: boneOf(f.box).mid, world0: f.node.matrixWorld.clone(), local0: f.node.matrix.clone() }));
+    const inPart = (o: THREE.Object3D) => { for (let p = o.parent; p; p = p.parent) if (index.has(p)) return true; return false; };
+    this.parts = found.map((f) => ({ node: f.node, mid0: boneOf(f.box).mid, world0: f.node.matrixWorld.clone(), local0: f.node.matrix.clone(), top: !inPart(f.node) }));
     const { createPhysics } = await import("@/features/physics/engine");
     const p = await createPhysics({jointStiffness: 0.04});
     this.physics = p;
@@ -200,30 +210,38 @@ export class Ragdoll {
   }
 
   private edgeForces(p: Physics, poses: BonePose[], dt: number) {
-    const contactPoint = new THREE.Vector3();
-    const samples = poses.flatMap(({body,a,b}) => {
+    let used = 0, bank = -Infinity;
+    for (const {body,a,b} of poses) {
       const state = p.body(body);
-      if (!state) return [];
-      return [a,state.at,b].map(at => ({body,state,at, floor:this.floor(at[0],at[2]) ?? -Infinity}));
-    });
-    const bank = Math.max(...samples.map(s => s.floor));
+      if (!state) continue;
+      for (let i = 0; i < 3; i++) {
+        const at = i === 0 ? a : i === 1 ? state.at : b;
+        const floor = this.floor(at[0],at[2]) ?? -Infinity;
+        bank = Math.max(bank,floor);
+        const s = edgeSamples[used];
+        if (s) { s.body = body; s.state = state; s.at = at; s.floor = floor; }
+        else edgeSamples.push({body,state,at,floor});
+        used++;
+      }
+    }
+    edgeSamples.length = used;
     let total = 0, hanging = 0;
-    const over = new THREE.Vector3(), supported = new THREE.Vector3();
-    for (const {at,state,floor} of samples) {
+    over.set(0,0,0); supported.set(0,0,0);
+    for (const {at,state,floor} of edgeSamples) {
       total += state.mass;
       const free = bank-floor > .35;
       if (free) hanging += state.mass;
-      (free ? over : supported).addScaledVector(contactPoint.fromArray(at),state.mass);
+      (free ? over : supported).addScaledVector(spot.fromArray(at),state.mass);
     }
     const tipping = hanging > total*.45 && hanging < total-1e-6;
     if (tipping) over.divideScalar(hanging).sub(supported.divideScalar(total-hanging)).setY(0).normalize();
-    for (const {body,at,state,floor} of samples) {
+    for (const {body,at,state,floor} of edgeSamples) {
       const top = this.water?.(at[0],at[2]);
       if (top != null && at[1] <= top && top > floor) {
-        const [x,y,z] = state.vel;
+        const [x,y,z] = state.vel, mass = state.mass;
         const splash = this.wetBones.has(body) ? 0 : Math.max(0,-y)*.4;
         this.wetBones.add(body);
-        p.push(body,[-x*dt, (8.8-3*y)*dt/3+splash,-z*dt].map(v=>v*state.mass) as Vec3,at);
+        p.push(body,[-x*dt*mass, ((8.8-3*y)*dt/3+splash)*mass,-z*dt*mass],at);
       } else if (tipping && bank-floor > .35 && at[1] > floor+.1) {
         // Apply gravity at the unsupported endpoint so the supported end pivots.
         const k = state.mass*dt/3;
@@ -277,18 +295,20 @@ export class Ragdoll {
   }
 
   private apply(poses: BonePose[]) {
-    const m = new THREE.Matrix4(), inv = new THREE.Matrix4(), q = new THREE.Quaternion();
-    this.parts.forEach((part, i) => {
-      const pose = poses[i]; if (!pose) return;
+    for (let i = 0; i < this.parts.length; i++) {
+      const part = this.parts[i]!, pose = poses[i]; if (!pose) continue;
       /* Now = (its body now) × (its body at death)⁻¹ × (the part at death). */
-      const mid = new THREE.Vector3((pose.a[0] + pose.b[0]) / 2, (pose.a[1] + pose.b[1]) / 2, (pose.a[2] + pose.b[2]) / 2);
-      q.set(pose.rot[0], pose.rot[1], pose.rot[2], pose.rot[3]);
-      m.compose(mid, q, new THREE.Vector3(1, 1, 1)).multiply(inv.makeTranslation(-part.mid0.x, -part.mid0.y, -part.mid0.z)).multiply(part.world0);
+      spot.set((pose.a[0] + pose.b[0]) / 2, (pose.a[1] + pose.b[1]) / 2, (pose.a[2] + pose.b[2]) / 2);
+      turn.set(pose.rot[0], pose.rot[1], pose.rot[2], pose.rot[3]);
+      mat.compose(spot, turn, ONE).multiply(inverse.makeTranslation(-part.mid0.x, -part.mid0.y, -part.mid0.z)).multiply(part.world0);
       const parent = part.node.parent;
-      if (parent) { parent.updateMatrixWorld(true); m.premultiply(inv.copy(parent.matrixWorld).invert()); }
-      m.decompose(part.node.position, part.node.quaternion, part.node.scale);
-      part.node.updateMatrixWorld(true);
-    });
+      // Only the way up to the root: parts run parents first, so what is below is not needed yet.
+      if (parent) { parent.updateWorldMatrix(true, false); mat.premultiply(inverse.copy(parent.matrixWorld).invert()); }
+      mat.decompose(part.node.position, part.node.quaternion, part.node.scale);
+      part.node.updateWorldMatrix(true, false);
+    }
+    // Everything hanging off the parts, once each, for shots and contacts before the next draw.
+    for (const part of this.parts) if (part.top) part.node.updateMatrixWorld(true);
   }
 
   /** Lets the engine go (the body stays where it lies). */
@@ -664,7 +684,7 @@ export class StandingVillager {
   private zones = new Map<THREE.Mesh, BurnZone>();
   private tints = new Map<THREE.Mesh, Tinted>();
   private splats: Splat[] = [];
-  private fx?: THREE.InstancedMesh;
+  private fx?: THREE.InstancedMesh<THREE.BoxGeometry, THREE.MeshBasicMaterial>;
   private fxCap = 0;
   private t = 0;
   private lean = 0;
@@ -820,7 +840,7 @@ export class StandingVillager {
 
   private stepSplats(dt: number, floor?: (x: number, z: number) => number | null) {
     if (!this.splats.length) { if (this.fx) this.fx.visible = false; return; }
-    const groundY = this.root.getWorldPosition(new THREE.Vector3()).y;
+    const groundY = this.root.getWorldPosition(spot).y;
     for (const p of this.splats) {
       p.age += dt;
       if (p.landed) continue;
@@ -834,24 +854,31 @@ export class StandingVillager {
     while (top.parent) top = top.parent;
     const need = this.splats.length;
     if (!this.fx || this.fxCap < need) {
-      this.fx?.removeFromParent(); this.fx?.dispose();
+      this.dropFx();
       const fx = this.fx = new THREE.InstancedMesh(cube, new THREE.MeshBasicMaterial({ vertexColors: false }), this.fxCap = Math.max(32, need));
       fx.name = "villager_blood"; fx.frustumCulled = false; fx.castShadow = false; fx.raycast = () => {};
       fx.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(this.fxCap * 3), 3);
       top.add(fx);
     }
-    const fx = this.fx, m = new THREE.Matrix4(), inv = top.matrixWorld.clone().invert(), sc = new THREE.Vector3(), q = new THREE.Quaternion();
+    const fx = this.fx;
+    inverse.copy(top.matrixWorld).invert();
     fx.visible = need > 0;
     fx.count = need;
     this.splats.forEach((p, i) => {
       const fade = p.age > SPLAT_LIFE - 1 ? Math.max(0, SPLAT_LIFE - p.age) : 1;
       // Blood flattens into a pool where it lands; a bone chip stays a chip.
-      if (p.landed && p.kind === "blood") sc.set(p.size * 2.2, p.size * .15, p.size * 2.2); else sc.setScalar(p.size);
-      fx.setMatrixAt(i, m.compose(p.at, q, sc.multiplyScalar(fade)).premultiply(inv));
+      if (p.landed && p.kind === "blood") scaling.set(p.size * 2.2, p.size * .15, p.size * 2.2); else scaling.setScalar(p.size);
+      fx.setMatrixAt(i, mat.compose(p.at, UPRIGHT, scaling.multiplyScalar(fade)).premultiply(inverse));
       fx.setColorAt(i, splatMaterials[p.kind].color);
     });
     fx.instanceMatrix.needsUpdate = true;
     if (fx.instanceColor) fx.instanceColor.needsUpdate = true;
+  }
+
+  /** The blood mesh and its own material go; its box is shared by every effect here and stays. */
+  private dropFx() {
+    this.fx?.removeFromParent(); this.fx?.material.dispose(); this.fx?.dispose();
+    this.fx = undefined; this.fxCap = 0;
   }
 
   /** Blood and bone flying or lying now (tests, the panel). */
@@ -865,7 +892,7 @@ export class StandingVillager {
     this.held.clear(); this.flinches = [];
     for (const t of this.tints.values()) { t.mesh.material = t.original; for (const m of t.copies) m.dispose(); }
     this.tints.clear();
-    this.fx?.removeFromParent(); this.fx?.dispose(); this.fx = undefined; this.fxCap = 0;
+    this.dropFx();
     this.splats = [];
     if (standingVillagers.get(this.root) === this) standingVillagers.delete(this.root);
   }

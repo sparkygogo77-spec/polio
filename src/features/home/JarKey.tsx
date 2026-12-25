@@ -17,11 +17,14 @@ const GREEN = "#5be39a", AMBER = "#ffcf6a", RED = "#ff8a8a", TEAL = "#31e3d2", D
 type Status = { ok?: boolean; error?: string; state?: "idle" | "running" | "done" | "failed"; says?: string; steps?: { at: number; words: string }[]; result?: "installed" | "waiting" | "same"; inGame?: string; backup?: string; tests?: string; endedAt?: number; startedAt?: number };
 const URL_NOW = `${HELPER_ORIGIN}/jars/now`;
 
-async function ask(body?: unknown, page: AbortSignal = AbortSignal.timeout(10_000)): Promise<Status | null> {
+async function ask(body?: unknown, page: AbortSignal = AbortSignal.timeout(body === undefined ? 10_000 : 15_000)): Promise<Status | null> {
   try {
-    const r = await fetch(URL_NOW, body === undefined ? { cache: "no-store", signal: page } : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    const r = await fetch(URL_NOW, body === undefined ? { cache: "no-store", signal: page } : { method: "POST", signal: page, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     if (r.status === 404 || r.status === 403) return null;
-    return (await r.json()) as Status;
+    /* 409 is the Helper's own refusal (a jar is already being built): keep its words for the card. Any other failure is no answer. */
+    if (r.status === 409) return (await r.json().catch(() => null)) as Status | null;
+    if (!r.ok) return null;
+    return (await r.json().catch(() => null)) as Status | null;
   } catch { return null; }
 }
 

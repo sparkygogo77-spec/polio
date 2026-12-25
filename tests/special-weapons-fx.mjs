@@ -121,5 +121,88 @@ const ok = (v, what, more = "") => { if (!v) bad++; console.log(v ? "ok  " : "FA
   fx.dispose();
 }
 
+/* ───────── LIVE-12: reused working values draw and hurt exactly as fresh ones did ───────── */
+{
+  /* The maths as it was, a new vector for everything: what the shared working values must match to the last bit. */
+  const V = (...a) => new THREE.Vector3(...a), Q = () => new THREE.Quaternion();
+  class Fresh extends SpecialWeaponsFx {
+    mob(b) {
+      b.root.updateMatrixWorld(true);
+      const bb = new THREE.Box3().setFromObject(b.root), c = bb.getCenter(V()), s = bb.getSize(V());
+      return { id: b.id, at: [c.x, c.y, c.z], size: bb.isEmpty() ? 0 : Math.min(s.x, s.z) / 2, alive: b.alive ? b.alive() : true };
+    }
+    ring(im, i, at, dir, radius, colour, k, n = 10, thick = 0.05) {
+      const q = Q().setFromUnitVectors(V(0, 0, 1), V(...dir)), side = 2 * Math.PI * radius / n * 1.05;
+      for (let j = 0; j < n; j++) {
+        const a = (j / n) * Math.PI * 2, local = V(Math.cos(a) * radius, Math.sin(a) * radius, 0).applyQuaternion(q), tile = Q().setFromAxisAngle(V(0, 0, 1), a + Math.PI / 2);
+        i = this.put(im, i, local.add(V(...at)), q.clone().multiply(tile), V(side, thick, thick), colour, k);
+      }
+      return i;
+    }
+    zig(im, i, pts, width, colour, k) {
+      for (let j = 0; j + 1 < pts.length; j++) {
+        const a = V(...pts[j]), b = V(...pts[j + 1]), d = b.clone().sub(a), L = d.length();
+        if (L < 1e-4) continue;
+        i = this.put(im, i, a.add(b).multiplyScalar(0.5), Q().setFromUnitVectors(V(0, 0, 1), d.divideScalar(L)), V(width, width, L + width), colour, k);
+      }
+      return i;
+    }
+  }
+  /** A fight of several overlapping shots, the clock and dice fixed: every box drawn on every frame, and every hurt. */
+  const play = (Fx) => {
+    const now = performance.now, dice = Math.random; let clock = 5000, n = 0;
+    performance.now = () => clock; Math.random = () => (n = (n + 0.381966) % 1);
+    try {
+      const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(70, 1, 0.05, 500), hurts = [], frames = [], most = { bolts: 0, arcs: 0, splashes: 0, stunned: 0 };
+      camera.position.set(0.3, 1.9, 0.2); camera.lookAt(0, 1, -10); camera.updateMatrixWorld();
+      /* turned, scaled bodies with a part hung on them; one is skinned */
+      const mobs = [[0, -10], [1.6, -10.4], [3.9, -11], [-1.9, -9.2], [30, -10]].map(([x, z], i) => {
+        const root = new THREE.Group(), head = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 0.5)); root.position.set(x, 0.9, z); root.rotation.set(0.1 * i, 0.7 * i, 0); root.scale.setScalar(1 + i * 0.1);
+        let body = new THREE.Mesh(new THREE.BoxGeometry(0.8, 1.8, 0.8));
+        if (i === 1) {
+          const g = body.geometry, count = g.attributes.position.count, bone = new THREE.Bone();
+          g.setAttribute("skinIndex", new THREE.Uint16BufferAttribute(new Array(count * 4).fill(0), 4)); g.setAttribute("skinWeight", new THREE.Float32BufferAttribute(Array.from({ length: count * 4 }, (_, j) => (j % 4 ? 0 : 1)), 4));
+          body = new THREE.SkinnedMesh(g); body.add(bone); body.bind(new THREE.Skeleton([bone])); bone.position.y = 0.2;
+        }
+        head.position.set(0.1, 1.2, 0.2); body.add(head); root.add(body); scene.add(root);
+        return { id: "m" + i, root, alive: () => true, hurt: (dir, by, hit) => { hurts.push([i, ...dir, by, hit.damage, ...hit.point.toArray()]); root.position.x += dir[0] * 0.18; root.position.z += dir[1] * 0.18; } };
+      });
+      const wall = new THREE.Mesh(new THREE.BoxGeometry(60, 20, 1)); wall.position.z = -16; scene.add(wall); wall.updateMatrixWorld(true);
+      const fx = new Fx(); let shots = 0;
+      for (let i = 0; i < 90; i++) {
+        clock += 1000 / 60;
+        if (i === 0 || i === 30) fx.arm(i ? "neon_gun_wunderwaffe_v1" : "neon_gun_raygun_pap_v1");
+        if (i % 30 > 0 && i % 5 === 1) shots++;
+        if (i === 60) fx.arm("neon_gun_raygun_v1");
+        if (i === 70) camera.lookAt(-9, 3, -10); /* past the mobs, into the wall */
+        fx.frame({ dt: 1 / 60, camera, scene, roots: [wall, null], creatures: () => mobs, shots, firstPerson: i % 2 === 0 });
+        const info = fx.info(); for (const k in most) most[k] = Math.max(most[k], k === "stunned" ? info.stunned.length : info[k]);
+        const drawn = fx.group.children.filter((o) => o.isInstancedMesh).map((im) => [im.count, ...im.instanceMatrix.array.slice(0, im.count * 16), ...(im.instanceColor?.array.slice(0, im.count * 3) ?? [])]);
+        frames.push([...drawn, fx.light ? [fx.light.intensity, ...fx.light.position.toArray()] : [], [JSON.stringify(info)]]);
+      }
+      const all = frames.flat(2); fx.dispose();
+      return { frames, hurts, most, info: fx.info(), finite: all.every((v) => typeof v === "string" || Number.isFinite(v)) };
+    } finally { performance.now = now; Math.random = dice; }
+  };
+  const was = play(Fresh), is = play(SpecialWeaponsFx);
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b), off = is.frames.findIndex((f, i) => !same(f, was.frames[i]));
+  ok(is.most.bolts > 1 && is.most.arcs > 1 && is.most.splashes > 1 && is.most.stunned > 1 && is.info.splashHits > 0 && is.info.chainHops > 0, `90 frames of overlapping bolts, splashes, arcs and stuns (${JSON.stringify(is.most)})`);
+  ok(is.finite, "every box drawn has real numbers");
+  ok(off < 0, "every bolt, splash, chain and crackle box is drawn exactly as with fresh vectors", `first differs on frame ${off}`);
+  ok(is.hurts.length > 0 && same(is.hurts, was.hurts), `the same ${is.hurts.length} hurts: who, which way, how much, where`);
+
+  /* one measure of each mob per splash, and one matrix pass per stunned mob per frame */
+  const scene = new THREE.Scene(), root = new THREE.Mesh(new THREE.BoxGeometry(1, 2, 1)), fx = new SpecialWeaponsFx(); scene.add(root);
+  let passes = 0, points = [];
+  for (const k of ["updateMatrixWorld", "updateWorldMatrix"]) { const real = root[k]; root[k] = function (...a) { passes++; return real.apply(this, a); }; }
+  const being = { id: "a", root, alive: () => true, hurt: (_, __, hit) => points.push(hit.point) }, ctx = { dt: 1 / 60, camera: new THREE.PerspectiveCamera(), scene, roots: [], creatures: () => [being], shots: 0 };
+  fx.impact({ from: [0, 0, 5], dir: [0, 0, -1], dist: 4, hitId: null, colours: { core: 1, rim: 1, scorch: 1 } }, ctx);
+  ok(passes === 1 && points.length === 1, "a splash measures each mob once", `${passes}`);
+  const kept = points[0].toArray().join(); passes = 0; fx.stunned.set("a", 1); fx.frame(ctx);
+  ok(passes === 1, "a stunned mob is measured once a frame", `${passes}`);
+  ok(points[0].toArray().join() === kept, "the point a hurt was given is its own, not a working value");
+  fx.dispose();
+}
+
 console.log(bad ? `\n${bad} FAILED` : "\nall ok");
 process.exit(bad ? 1 : 0);

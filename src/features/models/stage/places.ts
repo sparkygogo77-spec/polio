@@ -503,23 +503,38 @@ export function rideWorld(this: ModelStage, dt = 0) {
 }
 
 
+/** The World with a villager's house in it, by the drawn world and then by the villager; it asks him for his walls live. */
+const housed = new WeakMap<World, WeakMap<NonNullable<ModelStage["person"]>, World>>();
+/** The World of a scene that is not blocks, by that scene (by the stage while it has none). */
+const loose = new WeakMap<object, World>();
+
 /**
  * 🌍 ONEWORLD: the one World this sandbox stands in: the seeded world or the place it draws, else (a loaded scene
- * model) its ground by ray casts. The player (Play, Fly, Held) walks, swims and flies on it.
+ * model) its ground by ray casts. The player (Play, Fly, Held) walks, swims and flies on it. The same object every time
+ * while the world and the villager stay (it is asked for many times a frame).
  */
 export function oneWorld(this: ModelStage): World {
   /* 🎪 SANDSTAGE: the villager's house stands in the world: you bump into it and stand on its roof */
   const p = this.person;
   if (this.gen && p?.hasHouse) {
-    const w = this.gen.world, o = Object.create(w) as { -readonly [K in keyof World]: World[K] };
+    const w = this.gen.world;
+    let byPerson = housed.get(w);
+    if (!byPerson) housed.set(w, byPerson = new WeakMap());
+    const had = byPerson.get(p);
+    if (had) return had;
+    const o = Object.create(w) as { -readonly [K in keyof World]: World[K] };
     o.solid = (x, y, z) => p.wallAt(x, y, z) || w.solid(x, y, z);
     o.fillAt = (x, y, z) => (p.wallAt(x, y, z) ? "solid" : w.fillAt(x, y, z));
     o.blockAt = (x, y, z) => (p.wallAt(x, y, z) ? "oak_planks" : w.blockAt(x, y, z));
     o.heightAt = (x, z) => Math.max(w.heightAt(x, z), p.roofAt(x, z) ?? -Infinity);
+    byPerson.set(p, o);
     return o;
   }
   if (this.gen) return this.gen.world;
-  return looseWorld((x, z) => this.groundAt(x, z), () => null);
+  const key = this.world ?? this;
+  let open = loose.get(key);
+  if (!open) loose.set(key, open = looseWorld((x, z) => this.groundAt(x, z), () => null));
+  return open;
 }
 
 /** 🎬 SIMSTUDIO part 2: the scene's ground (not water) under a spot, asked once per 2-block cell. */

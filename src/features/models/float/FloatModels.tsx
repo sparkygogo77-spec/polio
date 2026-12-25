@@ -246,6 +246,14 @@ function AttachmentLabels({ getStage, host }: { getStage: () => ModelStage | nul
   </>;
 }
 
+/* The sandbox's placed buttons (Doom and J's own) go under Rounds while any of it is out: a round on the anvil, a picture
+ * round, the grid of every open question, or the unfolded bar (it folds itself when a picture opens). RoundUi stands at 5; the buttons' layer (7) also holds the sandbox's windows and menus, so it stops being a layer
+ * of its own the whole time Rounds is open, and the buttons, their names and the launcher's key go down to 4. What is in use
+ * stays over Rounds: the right-click shade, the pick banner and its label, and a drag's landing ring at 7; a button's own menu
+ * (1000, 1001) and the dragged copy (999) already carry their own height in SandUi. */
+const ROUNDS_OPEN = "[data-float-model]:has([data-sandrounds]:not([data-round='']),[data-sandrounds-picture],[data-sandrounds-icons],[data-sandrounds-bar]:not([hidden])>span>[aria-expanded=true]) [data-sandui]";
+const ROUNDS_OVER_BADGES_CSS = `${ROUNDS_OPEN}{z-index:auto!important}${ROUNDS_OPEN} :is([data-sandui-placed],[data-sandui-placed]+span,[data-sandui-edit-folder]){z-index:4!important}${ROUNDS_OPEN} :is([data-sandui-menu-shade],[data-sandui-picking],[data-sandui-picking-label],[data-sandui-snap],[data-sandui-said]){z-index:7}`;
+
 /* ───────────── 🔁 PREVIEW CYCLE (J, 20 Dec 2026: "give me the chance to create a cycle gun previews go through") ─────────────
  * One pill on the console line. It opens the steps (order, seconds, pauses, part spin) with Play, Step and Stop. The clock
  * and the movement are `previewCycle.ts`; it keeps running with the box shut. */
@@ -373,7 +381,7 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
     let late = 0;
     const ro = new ResizeObserver(() => { const r = el.getBoundingClientRect(); setBoxSize((b) => (Math.abs(b.w - r.width) < 2 && Math.abs(b.h - r.height) < 2 ? b : { w: r.width, h: r.height })); window.clearTimeout(late); late = window.setTimeout(() => live.get(m.id)?.stage.onChange(), 120); /* 🖍 MARKNOTES: the notes' boxes are laid again beside their marks */ });
     ro.observe(el);
-    return () => ro.disconnect();
+    return () => { ro.disconnect(); window.clearTimeout(late); };
   }, []);
   const [session, setSession] = React.useState<Mark3d | null>(null);
   const bg = useFloatModels((s) => s.bg);
@@ -945,6 +953,7 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
       <PhoneHand on={ctrl && !!session} stage={getStage} mark={session} model={m.name} />
       <SelectTool on={ctrl && !!session && panel && selMode === "select"} stage={getStage} mark={session} wrap={wrap} model={m.name} />
       {/* 🧭 SANDUI: the sandbox's right-click menu, its pop-up interfaces, placed buttons and new models coming in */}
+      {ctrl && inSandbox && session ? <style>{ROUNDS_OVER_BADGES_CSS}</style> : null}
       {ctrl && inSandbox && session ? <SandUi stage={getStage} wrap={wrap} model={m.name} mainUrl={m.url!} right={paneOn ? paneWidth + 16 : 8} /> : null}
       {ctrl && inSandbox && session ? <AnvilUi stage={getStage} wrap={wrap} model={m.name} mark={session} marks={marks.count} marking={panel} onMark={() => { setDesk(false); setPanel(true); openMarkup("model"); }} folder={cycle} right={paneOn ? paneWidth + 16 : 8} /> : null}
       {/* 🧱 SANDROUNDS: the round over the anvil, its cards, and the person who lives here */}

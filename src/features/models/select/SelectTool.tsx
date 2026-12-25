@@ -203,6 +203,7 @@ export function SelectTool({ on, stage, mark, wrap, model }: { on: boolean; stag
       const at = Math.max(0, Math.min(l.rungs.length - 1, l.at + by));
       if (at !== l.at) set({ ...l, at });
     };
+    let flashTimer: number | null = null;
     const pick = (): boolean => {
       const l = litRef.current, mk = markRef.current;
       const r = l?.rungs[l.at];
@@ -211,7 +212,8 @@ export function SelectTool({ on, stage, mark, wrap, model }: { on: boolean; stag
       leave();
       const made = mk.addPick({ what: r.what, kind: r.kind, box, blocks: r.blocks, parts: r.parts, obj: r.obj, cells: r.thing?.cells }, heldOf(r)?.line ?? outline(st, box));
       setFlash(made ? `Marked ${r.what}` : "Mark up is full (30 marks): send first");
-      window.setTimeout(() => setFlash(""), 1600);
+      if (flashTimer !== null) window.clearTimeout(flashTimer);
+      flashTimer = window.setTimeout(() => { flashTimer = null; setFlash(""); }, 1600);
       return !!made;
     };
 
@@ -294,6 +296,8 @@ export function SelectTool({ on, stage, mark, wrap, model }: { on: boolean; stag
     };
     return () => {
       cancelAnimationFrame(frame); cancelAnimationFrame(ticker);
+      /* its timer is gone, so the message goes too, or it would still be up when Select comes back on */
+      if (flashTimer !== null) { window.clearTimeout(flashTimer); flashTimer = null; setFlash(""); }
       el.removeEventListener("pointermove", move, true);
       canvas.removeEventListener("pointerleave", leave);
       el.removeEventListener("pointerleave", leave);

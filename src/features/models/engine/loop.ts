@@ -51,6 +51,7 @@ const shared = new FramePump();
 /** Only split a late frame. Bound the extra CPU work on a busy machine, and
  * keep the full clip interval even if the browser missed several frames. */
 export function simulationSteps(seconds: number, world: boolean): number {
+  if (!Number.isFinite(seconds) || seconds <= 0) return 1;
   return world ? Math.max(1, Math.min(3, Math.ceil(seconds * 15))) : 1;
 }
 
@@ -72,9 +73,12 @@ export class StageLoop {
   }
   stop() {
     this.running = false;
+    this.previous = null;
     this.pump.remove(this.frame);
   }
   private frame = (now: number) => {
+    // One bad timestamp would stay in `previous` and break every later step.
+    if (!Number.isFinite(now)) return;
     const previous = this.previous ?? now;
     this.previous = Math.max(previous, now);
     // Keep the original one-second ceiling. Time off-screen never becomes a game step.

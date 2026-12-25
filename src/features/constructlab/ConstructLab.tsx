@@ -196,7 +196,17 @@ function LabFor({ id, onPick, onBack, compact }: { id: string; onPick: (id: stri
   React.useEffect(() => { const t = window.setTimeout(() => { try { localStorage.setItem(storeKey(c.id), JSON.stringify(v)); } catch { /* this visit only */ } }, 300); return () => window.clearTimeout(t); }, [c, v]);
   /* 🧰 SANDPANELS: the strip and the ram follow the sliders a beat behind, so a drag never waits on their drawing. */
   const later = React.useDeferredValue(v);
-  const grab = (on: boolean) => { if (on) setGhost(v); else setTimeout(() => setGhost(null), 1200); };
+  const ghostTimerRef = React.useRef<number | null>(null);
+  const clearGhostTimer = () => {
+    if (ghostTimerRef.current !== null) window.clearTimeout(ghostTimerRef.current);
+    ghostTimerRef.current = null;
+  };
+  React.useEffect(() => clearGhostTimer, []);
+  const grab = (on: boolean) => {
+    clearGhostTimer();
+    if (on) setGhost(v);
+    else ghostTimerRef.current = window.setTimeout(() => { ghostTimerRef.current = null; setGhost(null); }, 1200);
+  };
   const fileChanged = c.settings.filter((s) => s.where === "file" && Math.abs((v[s.key] ?? s.game) - s.game) > 1e-9);
   const wish = proposal(c, v);
 

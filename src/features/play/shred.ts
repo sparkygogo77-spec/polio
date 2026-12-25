@@ -56,9 +56,12 @@ export class Damage {
   constructor(cap = 4000) { this.cap = cap; }
   get size() { return this.map.size; }
   get(key: string) { return this.map.get(key) ?? 0; }
-  /** `energy` lands on the block at `key` of `material`. */
+  /** `energy` lands on the block at `key` of `material`. No energy, or a broken number, leaves it as it was; so does
+   *  anything at all on what never breaks (steel, bedrock). */
   hit(key: string, material: Material, energy: number): HitResult {
-    const had = this.map.get(key) ?? 0, now = had + Math.max(0, energy);
+    const had = this.map.get(key) ?? 0;
+    if (!Number.isFinite(energy) || energy <= 0 || material.hp === Infinity) return { broke: false, damage: had, left: 0, material };
+    const now = had + energy;
     if (now >= material.hp) {
       this.map.delete(key);
       /* what it took to break it is spent; what is over goes on, less what the material keeps */
@@ -72,8 +75,8 @@ export class Damage {
   reset() { this.map.clear(); }
 }
 
-/** How far a blast of `power` reaches (cells). */
-export const blastRadius = (power: number) => 0.6 + 1.5 * Math.sqrt(Math.max(0, power));
+/** How far a blast of `power` reaches (cells); a broken number reaches no further than no power does. */
+export const blastRadius = (power: number) => !Number.isFinite(power) || power < 0 ? 0.6 : 0.6 + 1.5 * Math.sqrt(power);
 /** Its energy at `d` from the centre: full at the centre, nothing at the edge. */
 export const falloff = (power: number, d: number) => { const R = blastRadius(power); return d >= R ? 0 : power * (1 - d / R) ** 2; };
 
@@ -82,9 +85,10 @@ export type BlastCell = { at: [number, number, number]; d: number; energy: numbe
  * A blast at `centre` (cell units) with `power`: every cell within reach in order of distance, what reached it (the
  * falloff times what got through the cells on the way) and whether it broke. `solid(x,y,z)` and `kind(x,y,z)` read the
  * world; `damage` keeps what each block has taken (pass the world's own, so blasts add to earlier shots). `flat`: one
- * layer only (a board).
+ * layer only (a board). No power, or a broken power or place, reaches nothing.
  */
 export function propagate(centre: [number, number, number], power: number, solid: (x: number, y: number, z: number) => boolean, kind: (x: number, y: number, z: number) => string, damage: Damage, flat = false): BlastCell[] {
+  if (!Number.isFinite(power) || power <= 0 || !centre.every(Number.isFinite)) return [];
   const R = blastRadius(power), r = Math.ceil(R);
   const [cx, cy, cz] = centre.map(Math.floor) as [number, number, number];
   const cells: { x: number; y: number; z: number; d: number }[] = [];

@@ -55,6 +55,8 @@ const listeners = new Set<(d: ImportDraft | null) => void>();
 
 /** Hand a chosen file to the flow. The wheel's Import piece calls this. */
 export function openImport(d: ImportDraft) {
+  /* A file still open here is being replaced: let go of it, unless it is the same one. */
+  if (draft && draft.url !== d.url) URL.revokeObjectURL(draft.url);
   draft = d;
   listeners.forEach((l) => l(draft));
 }

@@ -642,6 +642,11 @@ function RepoRow({ project, active, mine }: { project: Project; active: boolean;
   const [draft, setDraft] = React.useState(repoLabel(project));
   const [branch, setBranch] = React.useState(project.repo?.branch ?? "main");
   const [saved, setSaved] = React.useState(false);
+  const savedTimerRef = React.useRef<number | null>(null);
+  React.useEffect(() => () => {
+    if (savedTimerRef.current !== null) window.clearTimeout(savedTimerRef.current);
+    savedTimerRef.current = null;
+  }, []);
   const [listing, setListing] = React.useState(false);
 
   React.useEffect(() => { setDraft(repoLabel(project)); setBranch(project.repo?.branch ?? "main"); }, [project]);
@@ -670,7 +675,11 @@ function RepoRow({ project, active, mine }: { project: Project; active: boolean;
     }
     else return;
     setSaved(true);
-    window.setTimeout(() => setSaved(false), 1200);
+    if (savedTimerRef.current !== null) window.clearTimeout(savedTimerRef.current);
+    savedTimerRef.current = window.setTimeout(() => {
+      savedTimerRef.current = null;
+      setSaved(false);
+    }, 1200);
   };
   const commit = () => commitWith(draft, branch);
   const pick = (r: Mine) => {

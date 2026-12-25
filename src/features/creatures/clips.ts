@@ -63,6 +63,7 @@ export class ClipBody {
   private pair: number[] = [];
   /** Its shortest leg's length at scale 1. */
   private unit = 0;
+  private disposed = false;
   constructor(private lib: Library) {
     this.inner = lib.scene.clone(true);
     this.inner.traverse((o) => { if (/spiderling|dragline/.test(o.name)) o.visible = false; });
@@ -73,6 +74,11 @@ export class ClipBody {
     this.mixer = new THREE.AnimationMixer(this.inner);
   }
   update(c: Creature, dt: number) {
+    if (this.disposed) return;
+    /* one bad frame time, speed or size must not reach the mixer: its clock would stay broken for good */
+    const stepDt = Number.isFinite(dt) && dt > 0 ? dt : 0;
+    const speed = Number.isFinite(c.speed) ? c.speed : 0;
+    const scale = Number.isFinite(this.lib.scale) && this.lib.scale > 0 ? this.lib.scale : 1;
     const want = clipFor(c);
     if (want.name !== this.now) {
       const raw = this.lib.clips.get(want.name) ?? this.lib.clips.get("spider_idle");
@@ -90,10 +96,10 @@ export class ClipBody {
       this.now = want.name;
     }
     const pace = PACE[this.now];
-    if (this.action) this.action.timeScale = pace ? Math.max(0.3, Math.min(3, Math.abs(c.speed) / (pace * this.lib.scale))) * Math.sign(c.speed || 1) : 1;
+    if (this.action) this.action.timeScale = pace ? Math.max(0.3, Math.min(3, Math.abs(speed) / (pace * scale))) * Math.sign(speed || 1) : 1;
     this.legs?.undo();
-    this.mixer.update(dt);
-    this.reachFeet(c, dt);
+    this.mixer.update(stepDt);
+    this.reachFeet(c, stepDt);
   }
   /**
    * 🦵 LEGFIX (SPIDERSTEP's Not done: "its drawn feet are still the recording, so they do not match the planted feet"):
@@ -115,5 +121,15 @@ export class ClipBody {
     /* 🔬 PHYSAUDIT: with the frame time the knees ease (no front-leg flicks from the clip's jolts) */
     legs.reach(targets, dt);
   }
-  dispose() { this.mixer.stopAllAction(); this.holder.removeFromParent(); }
+  /** Safe to call twice. The model's shapes and paints belong to the shared library, so they stay. */
+  dispose() {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.legs?.undo();
+    this.mixer.stopAllAction();
+    this.mixer.uncacheRoot(this.inner);
+    this.action = null;
+    this.now = "";
+    this.holder.removeFromParent();
+  }
 }

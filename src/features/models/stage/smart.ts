@@ -43,11 +43,20 @@ useApex((a, b) => handPick((chart ??= savedChart()), a, b));
 /** Are the brains on in this sandbox (and has it land to think about)? */
 export function smartOn(st: ModelStage): boolean { return !!st.gen && !!all.get(st)?.on; }
 
+/** Pieces of land (and their house flags) kept at once; past this the oldest is dropped, one at a time. */
+const KEPT = 200;
+function keep<T>(m: Map<string, T>, key: string, v: T) {
+  if (m.size >= KEPT) m.delete(m.keys().next().value!);
+  m.set(key, v);
+}
+/** A frame's seconds, or 0 when it is broken (NaN, endless, backwards). */
+const secs = (dt: number) => (Number.isFinite(dt) && dt > 0 ? dt : 0);
+
 /**
  * The land as the brains read it: ground, water and cover by the block, worked out once for each 32 × 32 piece and kept
  * (a sight line reads hundreds of blocks; a place's ground is a walk down a column each time).
  */
-class LandMap {
+export class LandMap {
   private houses = new Map<string, boolean>();
   /** 🌋 Houses in this 16 × 16 piece of a place (doors, planks, panes, cut stone). */
   village = (x: number, z: number): boolean => {
@@ -57,22 +66,21 @@ class LandMap {
     if (h === undefined) {
       let n = 0;
       for (let a = 0; a < CHUNK && n < 12; a++) for (let b = 0; b < CHUNK && n < 12; b++) { const X = cx * CHUNK + a, Z = cz * CHUNK + b, j = Math.round(pl.groundAt(X + 0.5, Z + 0.5) - 1 - pl.yOf(0)); if (/planks|door|glass|cut_sandstone|smooth_sandstone|bell|_slab|_stairs|_wall/.test(pl.name(X + pl.ox, j, Z + pl.oz))) n++; }
-      this.houses.set(key, (h = n >= 12));
+      keep(this.houses, key, (h = n >= 12));
     }
     return h;
   };
   /** 🌋 Blocks went here: this piece is read again when next asked for. */
-  forget(x: number, z: number) { this.pieces.delete(`${Math.floor(x / CHUNK)},${Math.floor(z / CHUNK)}`); }
+  forget(x: number, z: number) { const key = `${Math.floor(x / CHUNK)},${Math.floor(z / CHUNK)}`; this.pieces.delete(key); this.houses.delete(key); }
   private pieces = new Map<string, { g: Float32Array; w: Float32Array; c: Uint8Array | null }>();
   constructor(readonly gen: GenWorld | PlaceWorld) {}
   private piece(cx: number, cz: number) {
     const key = `${cx},${cz}`;
     let p = this.pieces.get(key);
     if (!p) {
-      if (this.pieces.size > 200) this.pieces.clear();
       p = { g: new Float32Array(CHUNK * CHUNK), w: new Float32Array(CHUNK * CHUNK), c: null };
       for (let i = 0; i < CHUNK; i++) for (let k = 0; k < CHUNK; k++) { const x = cx * CHUNK + i + 0.5, z = cz * CHUNK + k + 0.5; p.g[k * CHUNK + i] = this.gen.groundAt(x, z); p.w[k * CHUNK + i] = this.gen.waterAt(x, z) ?? NaN; }
-      this.pieces.set(key, p);
+      keep(this.pieces, key, p);
     }
     return p;
   }
@@ -132,6 +140,8 @@ export function stepSmart(this: ModelStage, dt: number) {
   const s = smartOf(this), gen = this.gen;
   const prey = preyFieldOf(this.scene);
   if (!s.on || !gen) { if (s.t) { s.t = 0; s.mainDone = null; for (const g of this.guests) g.smart = null; for (const p of prey.list) p.order = null; if (this.person) this.person.scare = null; } return; }
+  /* A broken frame time: everyone keeps the orders they have. */
+  if (!Number.isFinite(dt) || dt < 0) return;
   s.t += dt;
   prey.babies = true;
   if (s.map?.gen !== gen) { s.map = new LandMap(gen as GenWorld | PlaceWorld); s.field = new SmartField(); }
@@ -169,6 +179,7 @@ function shareNeeds(mind: Mind, n: { hunger: number; tired: number; fear: number
 
 /** The first creature acts out its order. True: it did (its plain mind waits); false: its own quiet day. */
 export function smartMain(this: ModelStage, t: number): boolean {
+  t = secs(t);
   const s = all.get(this), L = this.life, w = this.world;
   if (!s?.on || !this.gen || !L || !w || !L.auto || this.status.dead || this.fallMain || this.mainHold > 0) return false;
   if (this.mainTask && !this.mainTask.own) return false;
@@ -194,7 +205,7 @@ export function smartMain(this: ModelStage, t: number): boolean {
   const as = o.act === "drink" && /^lifts/.test(o.say) ? "look" : o.act, eat = as === "eat" || as === "drink" ? clipFor("eat", names) : null;
   if (s.mainAs !== as || L.state === "move") { this.lifeRest(1e9, (as === "sleep" ? clipFor("sleep", names) : null) ?? undefined); if (as === "roar") { const r = names.find((n) => /roar|trumpet|bellow|howl|threat/i.test(n)); if (r) this.layerClip(r); } s.mainAs = as; }
   if (eat && !L.layers.has(eat)) this.layerClip(eat);
-  if (o.face) { const turn = turnTo(L.heading, Math.atan2(o.face[0] - w.base.x, o.face[1] - w.base.z)), most = (0.9 * t) / Math.sqrt(this.sized); /* 🦣 MOTION96: never chase a spot it stands on */ const near = Math.hypot(o.face[0] - w.base.x, o.face[1] - w.base.z) < Math.max(0.8, this.mainR * this.sized); if (!near && Math.abs(turn) > 0.12) L.heading += Math.max(-most, Math.min(most, turn)); this.mainLook = new THREE.Vector3(o.face[0], w.base.y + 1, o.face[1]); } else this.mainLook = null;
+  if (o.face) { const turn = turnTo(L.heading, Math.atan2(o.face[0] - w.base.x, o.face[1] - w.base.z)), most = (0.9 * t) / Math.sqrt(this.sized > 1e-4 ? this.sized : 1e-4); /* 🦣 MOTION96: never chase a spot it stands on */ const near = Math.hypot(o.face[0] - w.base.x, o.face[1] - w.base.z) < Math.max(0.8, this.mainR * this.sized); if (!near && Math.abs(turn) > 0.12) L.heading += Math.max(-most, Math.min(most, turn)); (this.mainLook ??= new THREE.Vector3()).set(o.face[0], w.base.y + 1, o.face[1]); } else this.mainLook = null;
   return true;
 }
 
@@ -222,6 +233,7 @@ export function drawSmart(this: ModelStage, dt: number) {
   const s = all.get(this);
   if (!s) return;
   if (!s.on || !this.gen) { s.view?.clear(); return; }
+  dt = secs(dt);
   s.view ??= new SmartView(this.scene, this.host);
   const c = this.cursor, at = c && performance.now() - c.at < 60000 ? { x: c.x, y: c.y } : null;
   s.view.card(s.field, this.camera, this.renderer.domElement, at);

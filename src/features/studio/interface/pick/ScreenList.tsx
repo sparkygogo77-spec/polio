@@ -27,7 +27,12 @@ export function ScreenList() {
   const [screens, setScreens] = React.useState<BuilderScreen[] | null>(null);
   const nodes = useStudio((s) => s.nodes);
   React.useEffect(() => {
-    if (at && !screens) void loadBuilderScreens().then(setScreens);
+    if (!at || screens) return;
+    let alive = true;
+    loadBuilderScreens()
+      .then((list) => { if (alive) setScreens(list); })
+      .catch(() => { if (alive) setScreens([]); });
+    return () => { alive = false; };
   }, [at, screens]);
   React.useEffect(() => {
     if (!at) return;

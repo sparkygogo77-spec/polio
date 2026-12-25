@@ -6,6 +6,34 @@ import { Sun } from "../engine/sun";
 import { SOLID } from "./common";
 import { ModelStage } from "../viewer";
 import { createFpsMonitor, duplicateMobWarning, type FrameTimes } from "../../play/fpsMonitor";
+import { drawWanted } from "../../phone/pen/want";
+
+/**
+ * 📸 PERF-LIVE-01: keeping each frame after it is shown (`preserveDrawingBuffer`) costs a copy of the whole picture per frame, so
+ * a stage does without. It is kept for the phone's live mirror (`phone/pen/PhoneHand.tsx` copies the canvas between frames, many
+ * times a second) and for test browsers. `window.__stageCapture` (true / false), set before a stage opens, decides it outright.
+ */
+const keepsPicture = () => (window as unknown as { __stageCapture?: boolean }).__stageCapture ?? (!!navigator.webdriver || drawWanted());
+
+/** A canvas that does not keep its picture. `fresh`: drawn in this very turn of the page, so it still holds it. */
+type Loose = { stage: ModelStage | null; fresh: boolean; drawing: boolean; fade: () => void };
+const loose = new WeakMap<object, Loose>();
+/** Before a read: the picture is drawn again when the page has moved on since the last draw. Nothing for any other canvas. */
+export function flushForRead(canvas: object) {
+  const c = loose.get(canvas);
+  if (!c?.stage || c.fresh || c.drawing) return;
+  /* the same picture again, not a new one: the phone's mirror sends a frame each time this count moves */
+  const { counts } = c.stage, drawn = counts.drawn;
+  try { c.stage.draw(); } finally { counts.drawn = drawn; }
+}
+/** The canvas's own readers (the agents' screenshots, a part's picture, Mark up) flush first. */
+function flushReads(canvas: HTMLCanvasElement) {
+  const c: Loose = { stage: null, fresh: false, drawing: false, fade: () => { c.fresh = false; } };
+  loose.set(canvas, c);
+  const { toDataURL, toBlob } = canvas;
+  canvas.toDataURL = function (...a) { flushForRead(this); return toDataURL.apply(this, a); };
+  canvas.toBlob = function (...a) { flushForRead(this); return toBlob.apply(this, a); };
+}
 
 // StageLoop calls stepTurn for every awake view with the same RAF timestamp.
 // setAnimationLoop(null) below is teardown only. Resolve the viewer lazily
@@ -122,13 +150,34 @@ function watchStages() {
     return state;
   }
   ModelStage.prototype.stepTurn = measuredTurn;
+
+  const draw = ModelStage.prototype.draw;
+  ModelStage.prototype.draw = function () {
+    const c = loose.get(this.renderer.domElement);
+    if (!c) return draw.call(this);
+    c.stage = this;
+    c.drawing = true;
+    try { return draw.call(this); }
+    finally { c.drawing = false; c.fresh = true; queueMicrotask(c.fade); }
+  };
+  /* A copy onto another canvas is asked of that one, so it is caught there: only while a stage is open. */
+  const paint = typeof CanvasRenderingContext2D === "undefined" ? null : CanvasRenderingContext2D.prototype;
+  const drawImage = paint?.drawImage;
+  if (paint && drawImage) paint.drawImage = function (this: CanvasRenderingContext2D, ...a: unknown[]) {
+    if (a[0] instanceof HTMLCanvasElement) flushForRead(a[0]);
+    return (drawImage as (...b: unknown[]) => void).apply(this, a);
+  } as typeof drawImage;
   return {
     acquire(kit: Kit) { leases.set(kit, null); users++; },
     release(kit: Kit) {
+      const c = loose.get(kit.renderer.domElement);
+      if (c) c.stage = null;
       leases.get(kit)?.();
       if (!leases.delete(kit)) return;
       if (--users) return;
       ModelStage.prototype.stepTurn = turn;
+      ModelStage.prototype.draw = draw;
+      if (paint && drawImage) paint.drawImage = drawImage;
       document.removeEventListener("visibilitychange", restart);
       gc?.disconnect();
       if (owned && window.__fpsMonitor === monitor) delete window.__fpsMonitor;
@@ -146,7 +195,9 @@ function watchStages() {
 export type Kit = { renderer: THREE.WebGLRenderer; env: THREE.Texture; light: TrueLight | null; floating: boolean; sun: Sun };
 export const spare: Kit[] = [];
 export function makeKit(floating: boolean): Kit {
-  const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, alpha: floating, premultipliedAlpha: true });
+  const keeps = keepsPicture();
+  const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: keeps, alpha: floating, premultipliedAlpha: true });
+  if (!keeps) flushReads(renderer.domElement);
   /* ⚙ ENGINE: the sun's shadows, drawn again only when something that casts moved (engine/sun.ts). */
   /* 🔮 FABLEVIEW: on the live site a program's log is not read back after every link (three.js does by default, and each
      read waits for that program: 0.9 s of a sandbox's opening). A local dev build still reads them, so a broken shader shows. */
@@ -166,7 +217,9 @@ export function environmentFor(renderer: THREE.WebGLRenderer, floating: boolean)
   finally { room.dispose(); pm.dispose(); }
 }
 export function takeKit(floating: boolean): Kit {
-  const at = spare.findIndex((k) => k.floating === floating);
+  let at = spare.findIndex((k) => k.floating === floating);
+  /* the phone's mirror was switched on or off since the spare was made: a canvas cannot change over, so a new one takes its place */
+  if (at >= 0 && loose.has(spare[at]!.renderer.domElement) === keepsPicture()) { dropKit(spare.splice(at, 1)[0]!); at = -1; }
   const kit = at < 0 ? makeKit(floating) : spare.splice(at, 1)[0]!;
   if (at >= 0 && kit.light) Object.assign(kit.light.bloom, REVIEW_BLOOM);
   if (typeof window !== "undefined") (live ??= watchStages()).acquire(kit);
@@ -181,6 +234,10 @@ export function giveKit(kit: Kit) {
   r.clear();
   r.domElement.remove();
   if (!r.getContext().isContextLost() && !spare.some((k) => k.floating === kit.floating)) { spare.push(kit); return; }
+  dropKit(kit);
+}
+function dropKit(kit: Kit) {
+  const r = kit.renderer;
   kit.light?.dispose();
   kit.sun.dispose();
   kit.env.dispose();
