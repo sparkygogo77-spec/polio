@@ -573,12 +573,14 @@ function pushOf(fwd: Vec3, right: Vec3, input: Input, crouched: boolean, speed: 
 /** A ground speed slider (blocks/s, the top speed) as the game's movement-speed attribute (0.1 walking). */
 const attributeOf = (topSpeed: number) => (topSpeed / 20) * (1 - VANILLA.groundKeep) / VANILLA.input;
 
-/** Moves the player one step of `dt` seconds: whole game ticks are run inside, and the feet are shown between ticks. */
+/** Moves the player one step of `dt` seconds: whole game ticks are run inside, and the feet are shown between ticks.
+ *  A bad frame time (not a number, endless, or backwards) counts as no time; a bad look keeps the last good one. */
 export function step(world: World, p: Player, input: Input, dt: number) {
   const T = TUNE;
-  p.yaw = input.yaw;
-  p.pitch = Math.max(-Math.PI / 2 + 0.001, Math.min(Math.PI / 2 - 0.001, input.pitch));
-  p.time += dt;
+  const safeDt = Number.isFinite(dt) && dt > 0 ? Math.min(FRAME_CAP, dt) : 0;
+  if (Number.isFinite(input.yaw)) p.yaw = input.yaw;
+  if (Number.isFinite(input.pitch)) p.pitch = Math.max(-Math.PI / 2 + 0.001, Math.min(Math.PI / 2 - 0.001, input.pitch));
+  p.time += safeDt;
 
   /* Which way is up. Near the moon (within moonPull of its ground) down is towards the moon; the frame turns over in
      moonTurn seconds, carried round the shortest way (straight under the moon: a forward roll). Per step: it is how the
@@ -590,11 +592,11 @@ export function step(world: World, p: Player, input: Input, dt: number) {
   const up = p.frame[1], off = Math.acos(Math.max(-1, Math.min(1, dot(up, wantUp))));
   if (off > 1e-6) {
     const axis = off > Math.PI - 1e-3 ? p.frame[0] : unit(cross(up, wantUp));
-    const a = Math.min(off, (Math.PI / Math.max(0.05, T.moonTurn)) * dt);
+    const a = Math.min(off, (Math.PI / Math.max(0.05, T.moonTurn)) * safeDt);
     p.frame = [unit(turn(p.frame[0], axis, a)), unit(turn(p.frame[1], axis, a)), unit(turn(p.frame[2], axis, a))];
   }
   /* A flip turns the body round its own middle; it is only drawn, so it turns every step. */
-  if (p.flip) { p.flip.turned += T.flipSpin * dt; if (p.flip.turned >= 360 || p.onGround) p.flip = null; }
+  if (p.flip) { p.flip.turned += T.flipSpin * safeDt; if (p.flip.turned >= 360 || p.onGround) p.flip = null; }
 
   /* Keys seen down at any step since the last tick count at the next tick (a quick tap between ticks is not lost). */
   const s = p.seen;
@@ -608,7 +610,7 @@ export function step(world: World, p: Player, input: Input, dt: number) {
   for (const i of [0, 1, 2] as const) if (p.vel[i] !== c.shownVel[i]) p.dm[i] = p.vel[i] * TICK;
   p.pos = [...c.at] as Vec3;
 
-  c.acc += dt;
+  c.acc += safeDt;
   while (c.acc >= TICK - 1e-9) {
     c.acc -= TICK;
     c.prev = [...p.pos] as Vec3;
@@ -1081,9 +1083,10 @@ export const FRAME_CAP = 0.25;
  *  Returns what is left over for the next frame. */
 export function catchUp(acc: number, frameSeconds: number, run: (dt: number) => void): number {
   const dt = 1 / STEPS_PER_SECOND;
-  acc += Math.max(0, Math.min(FRAME_CAP, frameSeconds));
-  while (acc >= dt) { run(dt); acc -= dt; }
-  return acc;
+  const safeFrame = Number.isFinite(frameSeconds) ? Math.max(0, Math.min(FRAME_CAP, frameSeconds)) : 0;
+  let left = (Number.isFinite(acc) ? acc : 0) + safeFrame;
+  while (left >= dt) { run(dt); left -= dt; }
+  return left;
 }
 
 /**

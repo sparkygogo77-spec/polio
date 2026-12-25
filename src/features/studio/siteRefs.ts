@@ -44,6 +44,8 @@ const OFFSITE = /^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i;
 const NEVER_COPIED = /^(?:api|_next|builder|builds)(?:\/|$)/;
 /** A file copied in from the Builder is small, or something is wrong. */
 const MOST = 5_000_000;
+/** How long one file (up to 5 MB, maybe on a slow line) may take, so a stalled one is named missing instead of holding up the publish. */
+const FETCH_TIMEOUT_MS = 60_000;
 
 const decode = (s: string) => s.replace(/&quot;/g, '"').replace(/&#39;|&#x27;/g, "'").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">");
 
@@ -126,13 +128,22 @@ export async function completeSite(files: RefFile[], o: { fetchOwn: FetchOwn; li
 
 /** The Builder's own plain files, fetched from where it is running: a page or an error is not a file. */
 export const fetchOwnFromBuilder: FetchOwn = async (path) => {
-  const res = await fetch(`/${path.split("/").map(encodeURIComponent).join("/")}`, { cache: "force-cache" });
-  if (!res.ok) return null;
-  if (/text\/html/i.test(res.headers.get("content-type") ?? "")) return null;
-  const buf = new Uint8Array(await res.arrayBuffer());
-  let bin = "";
-  for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
-  return { base64: btoa(bin), bytes: buf.length };
+  const ac = new AbortController();
+  const timer = setTimeout(() => ac.abort(), FETCH_TIMEOUT_MS);
+  try {
+    const res = await fetch(`/${path.split("/").map(encodeURIComponent).join("/")}`, { cache: "force-cache", signal: ac.signal });
+    if (!res.ok) return null;
+    if (/text\/html/i.test(res.headers.get("content-type") ?? "")) return null;
+    /* Too big to copy: stop the download rather than read it. */
+    if (Number(res.headers.get("content-length")) > MOST) { ac.abort(); return null; }
+    const buf = new Uint8Array(await res.arrayBuffer());
+    let bin = "";
+    for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+    return { base64: btoa(bin), bytes: buf.length };
+  } catch (e) {
+    if (ac.signal.aborted) return null;
+    throw e;
+  } finally { clearTimeout(timer); }
 };
 
 /** The warning, in plain words: what will be missing on the live site, where it is used, and what to do. */

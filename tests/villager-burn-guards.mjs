@@ -1,5 +1,5 @@
 /**
- * LIVE-47, LIVE-47R: burning villagers and pigs (play/villagerBurn.ts) survive broken or endless step times and broken multiplayer
+ * LIVE-47, LIVE-47R, LIVE-47R2: burning villagers and pigs (play/villagerBurn.ts) survive broken or endless step times and broken multiplayer
  * snapshots, and burn exactly as before otherwise.
  *
  *   node --import ./tests/lib/ts-resolve.mjs tests/villager-burn-guards.mjs
@@ -86,23 +86,29 @@ test("a good snapshot comes back exactly, at every moment of a burn", () => {
 
 test("a very long clock comes back to the tick, and burns on from there", () => {
   const good = wire(stepBurn(lit(), 1));
-  // Past 2^48 seconds a double's steps are wider than a tick, so there it is only held to one tick.
-  const most = Number.MAX_SAFE_INTEGER, exact = 2 ** 48 * 20;
-  const clocks = [1e9 - 1, 1e9, 1e9 + 1, 2_000_000_000, 2_000_000_001, 2 ** 32 + 3, 1e12 + 7, 2 ** 52 + 1, exact - 1, exact];
-  for (let i = 1; i <= 2000; i++) clocks.push(Math.floor(exact * ((i * 0.6180339887) % 1)));
+  const most = Number.MAX_SAFE_INTEGER;
+  const clocks = [1e9 - 1, 1e9, 1e9 + 1, 2_000_000_000, 2_000_000_001, 2 ** 32 + 3, 1e12 + 7, 2 ** 52 + 1, 9_007_199_254_740_987];
+  for (let i = 1; i <= 2000; i++) clocks.push(Math.floor(most * ((i * 0.6180339887) % 1)), most - i + 1);
   for (const t of clocks) {
-    const snap = { ...good, t, f: t - 20 };
-    assert.deepEqual(wire(applyBurnSnapshot(snap)), snap, `${t} ticks`);
+    const snap = { ...good, t, f: t - 20 }, back = wire(cloneBurnState(applyBurnSnapshot(snap)));
+    assert.ok(back.t === t && back.f === t - 20, `${t} came back ${back.t}, singed ${back.f}`);
+    assert.deepEqual(back, snap, `${t} ticks`);
   }
-  for (let i = 0; i < 2000; i++) {
-    const t = most - i * 1e12, back = wire(applyBurnSnapshot({ ...good, t }));
-    assert.ok(Math.abs(back.t - t) <= 1, `${t} came back ${back.t}`);
-  }
-  // An hour, and three years: the same second of burning either way.
+  // An hour, three years, and nearly the last tick there is: the same three seconds of burning each time.
   const at = t => { const s = stepBurn(applyBurnSnapshot({ ...good, t, f: t - 20 }), 3), w = wire(s); return { ...w, t: w.t - t, f: w.f - t }; };
   assert.deepEqual(at(2_000_000_000), at(72_000));
+  assert.deepEqual(at(9_007_199_254_740_900), at(72_000));
+  assert.equal(at(72_000).t, 60);
+  assert.equal(wire(stepBurn(applyBurnSnapshot({ ...good, t: most }), 1)).t, most, "the clock stops at the last exact tick");
   for (const t of [NaN, Infinity, -Infinity, -1, "5", null]) assert.equal(applyBurnSnapshot({ ...good, t }).t, 0, `${t}`);
   assert.equal(applyBurnSnapshot({ ...good, t: 1e300 }).t, most / 20);
+});
+
+test("seconds set by hand still count", () => {
+  const s = stepBurn(lit(), 1);
+  s.t = 50; s.firstSingeAt = 49;
+  assert.deepEqual([wire(s).t, wire(s).f, saveWindowLeft(s)], [1000, 980, 1.2]);
+  assert.equal(stepBurn(s, .05).t, 50.05);
 });
 
 test("only a real whole number in range points at a zone or a mood; the rest is dropped and never throws", () => {

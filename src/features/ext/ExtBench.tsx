@@ -14,6 +14,9 @@ const mono = "ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace";
 const COLOUR: Record<string, string> = { claude: "#d97757", ergo: "#ff9900", gemini: "#4f8bff" };
 const VERDICTS = [["Keep", "#3ef08a"], ["Retry", "#ffb020"], ["Clarify", "#7cc8ff"]] as const;
 
+/** How long a verdict waits on the Helper before it gives up. */
+const PRESS_TIMEOUT_MS = 10_000;
+
 /** The best in each measure gets the colour: least time, cost, steps and errors. */
 export function bestOf(rows: BenchRow[], k: "seconds" | "costUSD" | "steps" | "errors"): string | null {
   const have = rows.filter((r) => typeof r[k] === "number");
@@ -26,15 +29,29 @@ export function ExtBench({ onClose }: { onClose?: () => void }) {
   const [picked, setPicked] = React.useState<Record<string, string>>({});
   const [said, setSaid] = React.useState("");
   React.useEffect(() => pollHelper((signal) => readBench(HELPER_ORIGIN, signal), { every: 15_000 }), []);
+  const aliveRef = React.useRef(true);
+  const inFlightRef = React.useRef<Set<string>>(new Set());
+  React.useEffect(() => { aliveRef.current = true; return () => { aliveRef.current = false; }; }, []);
   const rows = bench?.rows ?? [];
   const verdict = async (r: BenchRow, v: string) => {
+    if (inFlightRef.current.has(r.agent)) return;
     let option = `${r.name}: ${v}`;
     if (v === "Clarify") { const line = window.prompt(`What should ${r.name} change?`); if (!line?.trim()) return; option = `${r.name}: Clarify — ${line.trim()}`; }
+    inFlightRef.current.add(r.agent);
+    const ac = new AbortController();
+    const timer = setTimeout(() => ac.abort(), PRESS_TIMEOUT_MS);
     try {
-      const res = await fetch(`${HELPER_ORIGIN}/lanes/press`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ kind: "choose", target: bench?.round ?? "extbench-1", option }), cache: "no-store" });
-      const j = await res.json().catch(() => null);
+      const res = await fetch(`${HELPER_ORIGIN}/lanes/press`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ kind: "choose", target: bench?.round ?? "extbench-1", option }), cache: "no-store", signal: ac.signal });
+      // A stall while the answer is still arriving is a timeout too, not an empty answer.
+      const j = await res.json().catch((e) => { if (ac.signal.aborted) throw e; return null; });
+      if (!aliveRef.current) return;
       if (res.ok && j?.ok) { setPicked((p) => ({ ...p, [r.agent]: v })); setSaid(`Sent: ${option}`); } else setSaid(`Not sent: ${j?.error ?? `the Helper answered ${res.status}`}.`);
-    } catch { setSaid("Not sent: the Polio Helper isn't answering on this PC."); }
+    } catch {
+      if (aliveRef.current) setSaid(ac.signal.aborted ? "Not confirmed: the Polio Helper took over 10 seconds to answer." : "Not sent: the Polio Helper isn't answering on this PC.");
+    } finally {
+      clearTimeout(timer);
+      inFlightRef.current.delete(r.agent);
+    }
   };
   const cell = (r: BenchRow, k: "seconds" | "costUSD" | "steps" | "faces" | "errors", text: string) => {
     const best = k !== "faces" && bestOf(rows, k) === r.agent;

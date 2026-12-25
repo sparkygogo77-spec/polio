@@ -27,13 +27,17 @@ export interface ZoneBurn { heat: number; char: number; burning: boolean }
 export interface Contact { zone: BurnZone; source: HeatSource }
 export interface BurnState {
   kind: BurnKind;
-  /** Seconds since the sim started (always a whole number of ticks). */
+  /** Seconds since the sim started (always a whole number of ticks): `ticks` as seconds. */
   t: number;
+  /** The clock itself, in whole ticks: what snapshots carry, exact up to Number.MAX_SAFE_INTEGER. */
+  ticks: number;
   zones: Record<BurnZone, ZoneBurn>;
   /** The zone the fire started on, for this burn. */
   origin: BurnZone | null;
   /** When the first zone of this burn started singeing; null while not burning. */
   firstSingeAt: number | null;
+  /** The same moment in whole ticks. */
+  firstSingeTick: number | null;
   /** True once the save window has passed: the fire feeds itself. */
   sustained: boolean;
   ai: BurnAi;
@@ -46,13 +50,14 @@ export interface BurnState {
 }
 
 const TICK = 0.05;
-/** Ticks a second. Clocks cross to and from snapshots by this whole number: 0.05 is not exact, and slips on long ones. */
+/** Ticks a second. Ticks become seconds by this whole number: 0.05 is not exact, and slips on long clocks. */
 const PER_SECOND = 20;
 /** Most ticks one stepBurn call runs (two minutes); time past that is dropped. */
 const MAX_TICKS = 2400;
 const IGNITE = 1;
 const MAX_HEAT = 2;
 const SAVE_WINDOW = 2.2;
+const SAVE_TICKS = Math.round(SAVE_WINDOW * PER_SECOND);
 const OUT_BELOW = 0.6;
 
 /** Anatomy: which zones touch, so fire can only climb along the body. */
@@ -102,11 +107,20 @@ const SPEED: Record<BurnAi, number> = {
 const round = (n: number) => Math.round(n * 1e6) / 1e6;
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
 
+/** The whole ticks behind a clock: the kept count, or worked out from the seconds if those were set by hand. */
+const ticksOf = (seconds: number, kept: number) => kept / PER_SECOND === seconds ? kept : Math.round(seconds * PER_SECOND);
+/** Ticks since the first singe. */
+const sinceSinge = (s: BurnState, at: number) => ticksOf(s.t, s.ticks) - ticksOf(at, s.firstSingeTick ?? -1);
+function advance(s: BurnState) {
+  s.ticks = Math.min(ticksOf(s.t, s.ticks) + 1, Number.MAX_SAFE_INTEGER);
+  s.t = s.ticks / PER_SECOND;
+}
+
 export function createBurnState(kind: BurnKind = "villager"): BurnState {
   const zones = {} as Record<BurnZone, ZoneBurn>;
   for (const z of BURN_ZONES) zones[z] = { heat: 0, char: 0, burning: false };
   return {
-    kind, t: 0, zones, origin: null, firstSingeAt: null, sustained: false,
+    kind, t: 0, ticks: 0, zones, origin: null, firstSingeAt: null, firstSingeTick: null, sustained: false,
     ai: "idle", hp: MAX_HP[kind], rolling: 0, drops: [], ignitionOrder: [],
   };
 }
@@ -131,7 +145,7 @@ export const isBurning = (s: BurnState) => burningZones(s).length > 0;
 /** Seconds left in the save window, or 0 once it is gone (or nothing burns). */
 export function saveWindowLeft(s: BurnState): number {
   if (s.firstSingeAt === null || s.sustained) return 0;
-  return round(Math.max(0, SAVE_WINDOW - (s.t - s.firstSingeAt)));
+  return round(Math.max(0, SAVE_WINDOW - sinceSinge(s, s.firstSingeAt) / PER_SECOND));
 }
 
 export function panicInfo(s: BurnState) {
@@ -144,7 +158,7 @@ function ignite(s: BurnState, zone: BurnZone) {
   z.burning = true;
   z.heat = Math.max(z.heat, IGNITE);
   s.ignitionOrder.push(zone);
-  if (s.firstSingeAt === null) { s.firstSingeAt = s.t; s.origin = zone; }
+  if (s.firstSingeAt === null) { s.firstSingeAt = s.t; s.firstSingeTick = ticksOf(s.t, s.ticks); s.origin = zone; }
 }
 
 function putOut(s: BurnState, zone: BurnZone) {
@@ -153,7 +167,7 @@ function putOut(s: BurnState, zone: BurnZone) {
 
 function afterPutOut(s: BurnState) {
   if (isBurning(s) || s.ai === "down") return;
-  s.firstSingeAt = null;
+  s.firstSingeAt = s.firstSingeTick = null;
   s.sustained = false;
   s.rolling = 0;
   s.ai = BURN_ZONES.some(z => s.zones[z].char > 0) ? "recovering" : "idle";
@@ -185,7 +199,7 @@ export function extinguish(s: BurnState, how: Extinguisher): boolean {
 
 /** Advance one fixed tick. Contacts are what touches the body this tick. */
 function tick(s: BurnState, contacts: readonly Contact[]) {
-  if (s.ai === "down") { s.t = round(s.t + TICK); return; }
+  if (s.ai === "down") { advance(s); return; }
   const before = BURN_ZONES.map(z => s.zones[z].burning);
   const gain = Object.fromEntries(BURN_ZONES.map(z => [z, 0])) as Record<BurnZone, number>;
 
@@ -223,10 +237,10 @@ function tick(s: BurnState, contacts: readonly Contact[]) {
     if (before[i]) dmg += RATES.damagePerZone * (z === "head" ? RATES.headDamageMul : 1);
   });
   s.hp = round(Math.max(0, s.hp - dmg * TICK));
-  s.t = round(s.t + TICK);
+  advance(s);
   if (s.rolling > 0) s.rolling = round(Math.max(0, s.rolling - TICK));
 
-  if (s.firstSingeAt !== null && !s.sustained && s.t - s.firstSingeAt >= SAVE_WINDOW - 1e-9) s.sustained = true;
+  if (s.firstSingeAt !== null && !s.sustained && sinceSinge(s, s.firstSingeAt) >= SAVE_TICKS) s.sustained = true;
 
   if (s.hp <= 0) { die(s); return; }
   if (isBurning(s)) {
@@ -298,10 +312,10 @@ export function exportBurnSnapshot(s: BurnState): BurnSnapshot {
   return {
     v: 1,
     k: s.kind === "pig" ? 1 : 0,
-    t: Math.round(s.t * PER_SECOND),
+    t: ticksOf(s.t, s.ticks),
     z: BURN_ZONES.map(z => [q(s.zones[z].heat, MAX_HEAT), q(s.zones[z].char, 1), s.zones[z].burning ? 1 : 0]),
     o: s.origin ? BURN_ZONES.indexOf(s.origin) : -1,
-    f: s.firstSingeAt === null ? -1 : Math.round(s.firstSingeAt * PER_SECOND),
+    f: s.firstSingeAt === null ? -1 : ticksOf(s.firstSingeAt, s.firstSingeTick ?? -1),
     s: s.sustained ? 1 : 0,
     a: AI_ORDER.indexOf(s.ai),
     h: Math.round(s.hp * 10),
@@ -314,8 +328,7 @@ export function exportBurnSnapshot(s: BurnState): BurnSnapshot {
 /** A number off the wire: kept in range, or `fallback` if it is not a real number. */
 const wire = (v: unknown, hi: number, fallback = 0) =>
   typeof v === "number" && Number.isFinite(v) ? clamp(v, 0, hi) : fallback;
-/** A clock off the wire, in whole ticks. It comes back to the tick up to 2^48 seconds (nine million years); past that
- * a number of seconds cannot tell two ticks apart, and it comes back within one. */
+/** A clock off the wire, in whole ticks. */
 const wireTicks = (v: unknown) => Math.round(wire(v, Number.MAX_SAFE_INTEGER));
 /** What an index off the wire points at: only a real whole number inside the list (not "length", not an object). */
 const pick = <T>(from: readonly T[], i: unknown): T | undefined =>
@@ -326,13 +339,15 @@ const list = (v: unknown): unknown[] => Array.isArray(v) ? v : [];
 export function applyBurnSnapshot(snap: BurnSnapshot): BurnState {
   const s = createBurnState(snap.k === 1 ? "pig" : "villager");
   const ticks = wireTicks(snap.t), zones = list(snap.z);
+  s.ticks = ticks;
   s.t = ticks / PER_SECOND;
   BURN_ZONES.forEach((z, i) => {
     const [h, c, b] = list(zones[i]);
     s.zones[z] = { heat: dq(wire(h, 255), MAX_HEAT), char: dq(wire(c, 255), 1), burning: b === 1 };
   });
   s.origin = pick(BURN_ZONES, snap.o) ?? null;
-  s.firstSingeAt = Number.isFinite(snap.f) && snap.f >= 0 ? Math.min(wireTicks(snap.f), ticks) / PER_SECOND : null;
+  s.firstSingeTick = Number.isFinite(snap.f) && snap.f >= 0 ? Math.min(wireTicks(snap.f), ticks) : null;
+  s.firstSingeAt = s.firstSingeTick === null ? null : s.firstSingeTick / PER_SECOND;
   s.sustained = snap.s === 1;
   s.ai = pick(AI_ORDER, snap.a) ?? "idle";
   s.hp = wire(snap.h, MAX_HP[s.kind] * 10, MAX_HP[s.kind] * 10) / 10;

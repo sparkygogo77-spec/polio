@@ -76,8 +76,8 @@ export async function readWhole(d: DocRef): Promise<string | null> {
   const timer = setTimeout(() => stop.abort(), READ_MS);
   try {
     const r = await fetch(`${HELPER_ORIGIN}/lanes/doc?folder=${encodeURIComponent(d.folder)}&file=${encodeURIComponent(d.file)}`, { cache: "no-store", signal: stop.signal });
-    const j = r.ok ? ((await r.json()) as { ok?: boolean; text?: unknown }) : null;
-    if (!j?.ok || typeof j.text !== "string") return failed();
+    const j = r.ok ? ((await r.json()) as { ok?: unknown; text?: unknown }) : null;
+    if (j?.ok !== true || typeof j.text !== "string") return failed();
     const text = j.text;
     useDocs.setState((s) => ({ whole: { ...s.whole, [id]: text } }));
     return text;

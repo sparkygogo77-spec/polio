@@ -51,13 +51,22 @@ export function loadBoard(build: string): Board {
   }
 }
 
+const SCREENS_TIMEOUT_MS = 10_000;
+async function fetchBuilderScreens(): Promise<BuilderScreen[]> {
+  const ac = new AbortController();
+  const timer = setTimeout(() => ac.abort(), SCREENS_TIMEOUT_MS);
+  try {
+    const r = await fetch("/interface/screens.json", { signal: ac.signal });
+    if (!r.ok) throw new Error(`screens.json answered ${r.status}`);
+    const j = (await r.json()) as { screens?: BuilderScreen[] };
+    return j.screens ?? [];
+  } finally { clearTimeout(timer); }
+}
+
 let builderScreens: Promise<BuilderScreen[]> | null = null;
-/** The Builder's own screens, from the interface map (outermost first: Builds, Builder, its tabs, Mark up, Agents, Models). */
+/** The Builder's own screens, from the interface map (outermost first: Builds, Builder, its tabs, Mark up, Agents, Models). A failed load gives [] and isn't kept, so the next call asks again. */
 export function loadBuilderScreens(): Promise<BuilderScreen[]> {
-  builderScreens ??= fetch("/interface/screens.json")
-    .then((r) => (r.ok ? r.json() : { screens: [] }))
-    .then((j: { screens?: BuilderScreen[] }) => j.screens ?? [])
-    .catch(() => { builderScreens = null; return []; });
+  builderScreens ??= fetchBuilderScreens().catch(() => { builderScreens = null; return []; });
   return builderScreens;
 }
 

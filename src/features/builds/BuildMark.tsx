@@ -27,12 +27,20 @@ interface Version {
   builtAt: string | null;
 }
 
+const ASK_MS = 10_000;
 let asked: Promise<Version | null> | null = null;
+/** Only a good answer is kept: after a failed one, the next to ask asks again. */
 function version(): Promise<Version | null> {
-  asked ??= fetch("/api/version", { cache: "no-store" })
-    .then((r) => (r.ok ? (r.json() as Promise<Version>) : null))
-    .catch(() => null);
+  asked ??= ask().then((v) => { if (!v) asked = null; return v; });
   return asked;
+}
+async function ask(): Promise<Version | null> {
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), ASK_MS);
+  try {
+    const r = await fetch("/api/version", { cache: "no-store", signal: stop.signal });
+    return r.ok ? ((await r.json()) as Version) : null;
+  } catch { return null; } finally { clearTimeout(timer); }
 }
 
 /** How long ago, in the fewest words: "just now", "4 min ago", "3 h ago", "2 d ago". */
