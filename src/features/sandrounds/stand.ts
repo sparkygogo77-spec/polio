@@ -22,6 +22,7 @@ import { placeSeed, newSeed } from "./store";
 import { BACK, ledges, pondPlace, pondR, whereOf, isDuel, isSeaVessel, arenaOf, arenaPlace, clearR, ringR, spotsOf, type Arena, type Ledge, type Where } from "./scene";
 import { Cast } from "./cast";
 import { arrivalScale, isGiantModel, selectArrivalActors } from "@/features/creatures/giant";
+import { classifyLoaded } from "@/features/creatures/behave";
 
 export type StandItem = { key: string; label: string; name: string; url: string; words: string; feel?: unknown; why?: string; /** the move a round of moves asks about */ clip?: string; /** 🔊 SOUNDEAR: the sound a round of sounds asks about ("trex/attack"), heard on that move */ sound?: string; /** explicit boss/giant metadata so giant models never auto-spawn mini-clones or shrink */ giant?: boolean; scale?: number };
 export type Cell = {
@@ -666,6 +667,8 @@ export class RoundStand {
       if (!c.root || c.gone) continue;
       c.shot?.step(dt);
       if (c.ledge || c.led || c.shot?.paused || c.shot?.busy) continue;
+      /* Scenery, buildings, maps, machines and items never wander around the arrival ground. */
+      if (classifyLoaded(c.item.name, c.item.url, c.size, c.root) !== null) continue;
       /* a character: it stands, looks about, walks a few steps, stands again */
       const walk = c.shot?.clips.find((x) => /(^|_)walk(_|$|ing)/i.test(x.name)), p = c.box.position;
       if (!c.go) {

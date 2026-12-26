@@ -18,12 +18,12 @@ import type { ModelStage } from "../viewer";
 export function creatureOf(this: ModelStage, id: string): { root: THREE.Object3D; at: THREE.Vector3; heading: number; headYaw: number; r: number; k: number; name: string; key: string; skip: (o: THREE.Object3D) => boolean; speed: number } | null {
   const w = this.world;
   if (id === "main") {
-    if (!w) return null;
+    if (!w || this.mainIsItem?.()) return null;
     const name = w.look.name || "creature";
     return { root: w.look, at: w.base, heading: this.life?.heading ?? 0, headYaw: this.mainHead?.yaw ?? 0, r: this.mainR * this.sized, k: this.sized, name, key: "main:" + name, skip: (o) => w.props.includes(o) || STAGE_PIECE.test(o.name), speed: this.life?.state === "move" ? 1.5 : 0 };
   }
   const g = this.guest(id);
-  if (!g) return null;
+  if (!g || g.item || g.isCityScenery || g.block) return null;
   const own = g as unknown as { headLook?: { yaw: number }; props?: THREE.Object3D[] };
   return { root: g.root, at: g.base, heading: g.heading, headYaw: own.headLook?.yaw ?? 0, r: g.radius, k: g.size, name: g.name + " " + g.url, key: g.id, skip: (o) => !!own.props?.includes(o) || STAGE_PIECE.test(o.name), speed: g.speedNow() };
 }
@@ -128,8 +128,11 @@ export function touchApart(this: ModelStage) {
     // re-read positions after each separation, including chain collisions.
     all.push({ id, x: at.x, z: at.z, r, gy: at.y, y: 0, heading, caps: [], mass, set });
   };
-  if (w) add("main", w.base, this.mainR * this.sized, this.life?.heading ?? 0, this.life ? massOf(this.mainR * this.sized) : 1e9, (x, z) => { w.base.x = x; w.base.z = z; });
-  for (const g of this.guests) add(g.id, g.base, g.radius, g.heading, g.mass, (x, z) => { g.base.x = x; g.base.z = z; g.root.position.x = x; g.root.position.z = z; if (g.fighter) { g.fighter.x = x; g.fighter.z = z; } });
+  if (w && !this.mainIsItem?.()) add("main", w.base, this.mainR * this.sized, this.life?.heading ?? 0, this.life ? massOf(this.mainR * this.sized) : 1e9, (x, z) => { w.base.x = x; w.base.z = z; });
+  for (const g of this.guests) {
+    if (g.item || g.isCityScenery || g.block) continue;
+    add(g.id, g.base, g.radius, g.heading, g.mass, (x, z) => { g.base.x = x; g.base.z = z; g.root.position.x = x; g.root.position.z = z; if (g.fighter) { g.fighter.x = x; g.fighter.z = z; } });
+  }
   for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) {
     const a = all[i]!, b = all[j]!;
     const dx = b.x - a.x, dz = b.z - a.z, reach = a.r + b.r + 0.5;

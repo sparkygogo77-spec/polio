@@ -29,7 +29,8 @@ import { Stitch, chainOpening, pairsOpening } from "./stitch";
 import { BITE, biteStyleOf, startBite, stepBite, type Bite } from "./bite";
 import { LegStand } from "./legReach";
 import { footPace, noseWay } from "./gait";
-import { Patrol, mayBe, sheetOf, type Sheet, isItem, isBlock, isScenery, taggedScenery } from "./behave";
+import { Patrol, mayBe, sheetOf, type Sheet, classifyLoaded, fileOf } from "./behave";
+import { isStaticPropOrStructure } from "./brain";
 import { Ragdoll } from "./ragdoll";
 import { Drips } from "./drip";
 
@@ -392,6 +393,22 @@ export function setPieces(scene: THREE.Object3D, body: THREE.Object3D, clips: re
 /** A take's stage, by name (the spider takes' "<clip> cave", "<clip> web", "spider_web_<stage>", "lantern", "cave fill"). */
 export const STAGE_PIECE = /(^|[ _])(cave|hammock|web|larder|lantern|fill|stage|backdrop)([ _.]|$)|^spider_web_/i;
 
+/** Measure a loaded scene's horizontal + vertical body bounds (skipping effect meshes) for the oversized-scenery safety net. */
+export function measureFootprint(root: THREE.Object3D): [number, number, number] {
+  root.updateMatrixWorld(true);
+  const box = new THREE.Box3(), tmp = new THREE.Box3();
+  root.traverse((o) => {
+    if (!(o as THREE.Mesh).isMesh) return;
+    for (let p: THREE.Object3D | null = o; p; p = p.parent) if (EFFECT.test(p.name)) return;
+    const b = ownBox(o, tmp);
+    if (!b.isEmpty()) box.union(b);
+  });
+  if (box.isEmpty()) return [0, 0, 0];
+  const s = box.getSize(new THREE.Vector3());
+  if (![s.x, s.y, s.z].every(Number.isFinite)) return [0, 0, 0];
+  return [s.x, s.y, s.z];
+}
+
 /** How wide a model stands (half its longer side on the ground), from its body's own meshes: props and set pieces left out. */
 export function bodyRadius(root: THREE.Object3D, props: readonly THREE.Object3D[]): number {
   root.updateMatrixWorld(true);
@@ -630,23 +647,27 @@ export class Guest {
     /* 🦖 BEHAVE: its behaviour sheet; one of the water (a reef crab: J, "shouldnt be able to leave water") is never let out of it. */
     this.sheet = sheetOf(name + " " + url);
     try { this.who = name + " " + decodeURIComponent(url); } catch { this.who = name + " " + url; }
-    /* 🌫 SANDREAL3: a lantern, a ring, an item: no mind of its own (`behave.ts` ITEM). */
-    this.isCityScenery = isScenery(name, url) || taggedScenery(root);
-    this.item = isItem(name, url) || this.isCityScenery;
-    this.block = isBlock(name, url);
+    /* 🌫 SANDREAL3 + 🏙️ CITY96 + runtime footprint safety net (>= 5.5 m non-creature => scenery). */
+    const dims = measureFootprint(root);
+    const loadedKind = classifyLoaded(name, url, dims, root);
+    this.isCityScenery = loadedKind === "scenery";
+    this.block = loadedKind === "block";
+    this.item = loadedKind !== null;
     if (this.item) this.auto = false;
-    this.water = water || this.sheet?.habitat === "water";
+    this.water = !this.item && (water || this.sheet?.habitat === "water");
     this.breath = new Breath(id);
     clips = mergeParts(clips);
     this.clips = clips;
     this.mixer = new THREE.AnimationMixer(root);
     this.r = rng(seed);
-    /* A creature is drawn as a shell (J, 1 Dec: no inner box faces when the camera comes near). */
-    root.traverse((o) => { const m = o as THREE.Mesh; if (!m.isMesh) return; m.castShadow = m.receiveShadow = true; for (const mat of (Array.isArray(m.material) ? m.material : [m.material])) if (mat && mat.side !== THREE.FrontSide) { mat.side = THREE.FrontSide; mat.needsUpdate = true; } });
-    /* 🐺 PACKHUNT: no round boulder, no sculpted wolf among its props. */
-    blockProps(root, clips);
-    /* J (03:25: "what happened to my spider recolor?"): every spider wears his colours. */
-    wearJSpider(root as unknown as Parameters<typeof wearJSpider>[0]);
+    /* A creature is drawn as a shell (J, 1 Dec: no inner box faces when the camera comes near); keep double-sided faces on scenery/items. */
+    root.traverse((o) => { const m = o as THREE.Mesh; if (!m.isMesh) return; m.castShadow = m.receiveShadow = true; if (!this.item) for (const mat of (Array.isArray(m.material) ? m.material : [m.material])) if (mat && mat.side !== THREE.FrontSide) { mat.side = THREE.FrontSide; mat.needsUpdate = true; } });
+    if (!this.item) {
+      /* 🐺 PACKHUNT: no round boulder, no sculpted wolf among its props. */
+      blockProps(root, clips);
+      /* J (03:25: "what happened to my spider recolor?"): every spider wears his colours. */
+      wearJSpider(root as unknown as Parameters<typeof wearJSpider>[0]);
+    }
     let look: THREE.Object3D | null = null;
     root.traverse((o) => { if (!look && /_(root|body)$/i.test(o.name)) look = o; });
     const body: THREE.Object3D = look ?? root.children[0] ?? root;
@@ -655,6 +676,23 @@ export class Guest {
     if (prefix) root.traverse((o) => { if (!motion && o.name.toLowerCase() === `${prefix}_motion`) motion = o; });
     if (!motion) { let o: THREE.Object3D = body; while (o.parent && o.parent !== root) o = o.parent; motion = o; }
     this.motion = THREE.PropertyBinding.sanitizeNodeName((motion as THREE.Object3D).name);
+    if (this.item) {
+      this.sort = { moves: [], rests: clips.map((c) => c.name), acts: [], speed: {}, dir: {}, once: [], forward: null };
+      this.forward = 0;
+      this.gaitK = 1;
+      this.face = 0;
+      this.heading = 0;
+      this.body = body;
+      this.bend = new Bend(body);
+      this.stitch = new Stitch(body);
+      this.props = [];
+      this.own = { r: Math.max(0.3, Math.max(dims[0], dims[2]) / 2) };
+      this.headLook = new HeadLook(body);
+      this.mind = new Mind(natureOf(name + " " + url, this.own.r), rng(seed * 7 + 3));
+      this.mind.held = true;
+      body.traverse((o) => { if (o.name) this.nodes.push(o.name); });
+      return;
+    }
     /* A clip whose travel climbs (a sleep that goes up the wall into its hammock) is never one it does by itself;
        🕷 SPIDERACT: nor one that tips it onto a wall or ceiling, or moves a prey prop (life.ts `needsPlace`). */
     const san = THREE.PropertyBinding.sanitizeNodeName, propNames = propsOf(root, body).map((o) => san(o.name));
@@ -695,16 +733,26 @@ export class Guest {
     const gltf = await loadBody(new GLTFLoader(), url);
     const seed = [...id].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) >>> 0, 11);
     /* 🕷 MOBSET: the species' whole movement set (borrowed from a same-rig sibling, else made). */
-    /* 💍 ITEMFIX (J: "my rings are for some reason letting villagers be because they ate?"): a thing keeps only its own
-       clips: no walk, eat or sleep borrowed from a creature or made for it. */
-    const clips = isItem(name, url) || taggedScenery(gltf.scene) ? mergeParts(gltf.animations ?? []) : await fillClips(url, gltf.scene, mergeParts(gltf.animations ?? [])).catch(() => gltf.animations ?? []);
+    /* 💍 ITEMFIX + runtime footprint safety net: scenery, items, blocks, and oversized non-creature GLBs skip fillClips completely (ZERO made_eat/made_sleep/made_walk!). */
+    const dims = measureFootprint(gltf.scene);
+    const loadedKind = classifyLoaded(name, url, dims, gltf.scene);
+    const skipFill = loadedKind !== null || isStaticPropOrStructure(name) || isStaticPropOrStructure(fileOf(url));
+    const ownClips = mergeParts(gltf.animations ?? []);
+    const clips = skipFill ? ownClips : await fillClips(url, gltf.scene, ownClips).catch(() => ownClips);
     const g = new Guest(id, name, url, gltf.scene, clips, opts.floor, opts.y, seed, !!opts.water);
-    g.measureSwims();
-    if (g.isCityScenery && clips[0]) g.hold(clips[0].name);
-    else g.restNow(1 + g.r() * 2);
+    if (!g.item) g.measureSwims();
+    if (g.isCityScenery) {
+      const ambient = clips.find((c) => /(^|[_ .-])(idle|ambient|loop|rest)([_ .-]|$)/i.test(c.name)) ?? clips[0];
+      if (ambient) g.hold(ambient.name);
+    } else if (g.item) {
+      const idle = clips.find((c) => /(^|[_ .-])(idle|rest)([_ .-]|$)/i.test(c.name));
+      if (idle) g.hold(idle.name);
+    } else {
+      g.restNow(1 + g.r() * 2);
+    }
     g.mixer.update(0);
     g.lift = -footGap(g.root, g.body, g.props);
-    g.measureTall();
+    if (!g.item) g.measureTall();
     g.weigh();
     if (g.block) g.blockSize();
     return g;
@@ -734,7 +782,7 @@ export class Guest {
   get collisionHeight() { return this.restTall > 0 ? this.restTall * this.size : 2 * this.radius; }
   get radius() { return this.own.r * this.size; }
 
-  setSize(f: number) { this.size = Math.max(0.05, f); this.root.scale.setScalar(this.size); this.weigh(); }
+  setSize(f: number) { if (!Number.isFinite(f) || f <= 0) return; this.size = Math.max(0.05, f); this.root.scale.setScalar(this.size); this.weigh(); }
   private r0: number | null = null;
   /** 🐂 SANDLAB (J, 9 Dec: "hitbox"): its hit radius against its body's own (1 = as measured); a number sets it. */
   hitbox(k?: number): number {
@@ -864,6 +912,7 @@ export class Guest {
   }
 
   private restNow(seconds?: number, name?: string) {
+    if (this.isCityScenery) { this.state = "rest"; this.target = null; this.cur = 0; return; }
     const r = name ?? pick(this.r, this.sort.rests);
     this.state = "rest"; this.target = null; this.cur = 0;
     this.restLeft = seconds ?? restBy(this.status.mood, restFor(this.r));
@@ -902,7 +951,7 @@ export class Guest {
 
   /** Walks to a spot over the ground with its slowest move (J, 0g: "click on the floor and it will travel to it"). */
   walkTo(x: number, z: number, move?: string) {
-    if (this.status.dead || this.state === "fall") return false;
+    if (this.status.dead || this.state === "fall" || this.isCityScenery || this.item) return false;
     /* A creature of the water goes to the water nearest the spot: never onto land. */
     if (this.water && this.wet && this.wet.water(x, z) === null) { const w = this.wet.nearest(x, z, this.deepNeed); if (!w) return false; [x, z] = w; }
     const fast = fastMove(this.status.mood) || !!this.task || this.hurry > 1;
@@ -922,7 +971,7 @@ export class Guest {
    * 🌊 SIMVIEW3: on one part of its body (J: "getting hurt in specific area"): that part alone flashes red.
    */
   hurt(by = 4, part?: string, blow?: Blow): boolean {
-    if (this.status.dead || this.isCityScenery) return false;
+    if (this.status.dead || this.isCityScenery || this.item) return false;
     this.flash(part);
     this.mind?.feel("hit");
     /* 🦖 C129FIGHT (J: "hed be dead by this many bullets"): every round counts. The game's half second of safety after a
@@ -996,6 +1045,7 @@ export class Guest {
    * viewer hands the nearest); the others it acts out where it is, then it carries on by itself.
    */
   doScene(s: Scene, opts: { part?: string; foe?: Foe | null } = {}) {
+    if (this.isCityScenery || this.item) return;
     const names = this.clips.map((c) => c.name);
     if (s !== "die" && this.status.dead) this.revive();
     this.scene = s;
@@ -1020,7 +1070,7 @@ export class Guest {
 
   /** J (03:28: "if i click on something while on its pane it should attack and try to kill it"): it goes for a creature. */
   go(kind: "fight" | "chase" | "flee", foe: Foe, byMind = false) {
-    if (this.status.dead || foe.id === this.id) return;
+    if (this.status.dead || this.isCityScenery || this.item || foe.id === this.id) return;
     this.mind.held = !byMind;
     this.foe = foe; this.task = { kind, left: kind === "fight" ? 60 : kind === "chase" ? 14 : 9 }; this.scene = kind; this.strikeLeft = 0;
     if (kind === "fight") {
@@ -1050,13 +1100,13 @@ export class Guest {
   /** 🧰 SANDPANELS: the held clip lets go; it lives on its own again. */
   letLive() {
     if (!this.holding) return;
-    if (this.isCityScenery) return;
+    if (this.isCityScenery || this.item) return;
     this.holding = ""; this.auto = true; this.mind.held = false;
     this.restNow(1);
   }
 
   play(name: string) {
-    if (this.isCityScenery) { this.hold(name); return; }
+    if (this.isCityScenery || this.item) { this.hold(name); return; }
     const c = this.clips.find((x) => x.name === name);
     if (!c || this.status.dead) return;
     /* A clip you press overrides its mind for that one thing (it picks again when it is done). */
@@ -1356,7 +1406,7 @@ export class Guest {
   step(dt: number, ground: (x: number, z: number) => number | null) {
     this.groundFn = ground;
     if (this.block) { this.stillBlock(ground); return; }
-    if (this.isCityScenery) {
+    if (this.isCityScenery || this.item) {
       this.scenery.hide();
       this.root.position.copy(this.base);
       if (this.floor) this.root.position.y += this.lift * this.size;

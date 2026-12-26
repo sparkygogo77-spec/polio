@@ -42,13 +42,14 @@ export function setRings(this: ModelStage, id: string, on: boolean) {
 /** What the first model is in a fight (it has no fight engine of its own: it stands ready, so it can still dodge). */
 export function mainFighter(this: ModelStage): Fighter | null {
   const w = this.world;
-  if (!w) return null;
+  if (!w || this.mainIsItem?.()) return null;
   const r = this.mainR * this.sized;
   return { ...makeFighter({ id: "main", name: `${this.mainName()} ${this.src ?? ""}`, x: w.base.x, z: w.base.z, heading: this.life?.heading ?? 0, r, walk: 0, hp: this.status.hp, maxHp: this.status.maxHp, fear: 0.15, anger: 0.5 }, () => 0.5), phase: this.status.dead ? "dead" : this.mainTask?.winding ? "windup" : (this.mainTask?.swing ?? 0) > 0 ? "strike" : "circle" };
 }
 
 /** A blow on the first model: health, the knockback, and (not busy) it turns on the one that hit it. */
 export function hurtMain(this: ModelStage, by: number, blow?: Blow): boolean {
+  if (this.mainIsItem?.()) return false;
   if (blow?.hit) { this.mainKnock[0] += blow.hit.dir[0] * blow.hit.knock; this.mainKnock[1] += blow.hit.dir[1] * blow.hit.knock; }
   if (this.hurt(by, "own") && blow?.hit) { const part = blow.part ?? nearestPart(this.root, blow.hit.at); if (part) hitPart(this.status, part, by); }
   if (!this.status.dead && blow && !this.mainTask && this.life) { this.attack("main", blow.from); const task = this.mainTask as ModelStage["mainTask"]; if (task) task.own = true; this.mainWhy = `hit by ${blow.from}: fighting back`; }
@@ -361,7 +362,7 @@ export function hurt(this: ModelStage, given?: number, how?: "own"): boolean {
   const w = this.world;
   /* 🦖 C129FIGHT: every round counts, as on any other mob. */
   const by = given === undefined ? 4 : how || given >= 1e5 ? given : given * YOUR_HIT;
-  if (!w || !this.root || this.status.dead) return false;
+  if (!w || !this.root || this.status.dead || this.mainIsItem?.()) return false;
   w.hurtAt = performance.now();
   /* 🌊 SIMVIEW2 (the Creatures room's health): each hit takes some; at none it dies. */
   if (this.life && hit(this.status, by)) { this.flashHurt(); this.dieNow(); this.dirty = true; return true; }

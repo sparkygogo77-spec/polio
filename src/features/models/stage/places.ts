@@ -180,7 +180,7 @@ export async function setWorld(this: ModelStage, w: { envUrl: string; water: boo
   /* J, 1 Dec ~19:45 (camera inside the mammoth, "a mess of inner box faces … just the shell?"): a creature is drawn as a shell, front faces only. */
   if (!item) root.traverse((o) => { const m = o as THREE.Mesh; if (!m.isMesh) return; for (const mat of (Array.isArray(m.material) ? m.material : [m.material])) if (mat && mat.side !== THREE.FrontSide) { mat.side = THREE.FrontSide; mat.needsUpdate = true; } });
   /* 🐺 PACKHUNT: no round boulder, no sculpted wolf among its props. */
-  blockProps(root, [...this.allClips, ...this.clips]);
+  if (!item) blockProps(root, [...this.allClips, ...this.clips]);
   const restAt = body.getWorldPosition(new THREE.Vector3());
   const own = new THREE.Box3().setFromObject(root);
   const span = own.getSize(new THREE.Vector3());
@@ -188,8 +188,8 @@ export async function setWorld(this: ModelStage, w: { envUrl: string; water: boo
   /* J (2 Dec: "the spider should be freeroaming"): the clip's set pieces (a cave, a web no clip moves) are dropped. */
   if (!item) for (const p of setPieces(root, body, [...this.allClips, ...this.clips])) p.visible = false;
   /* 🌊 SIMVIEW3 (J, 03:25: "what happened to my spider recolor?"): a spider in its world wears J's colours; its head looks at you. */
-  wearJSpider(root as unknown as Parameters<typeof wearJSpider>[0]);
-  this.mainHead = new HeadLook(body);
+  if (!item) wearJSpider(root as unknown as Parameters<typeof wearJSpider>[0]);
+  this.mainHead = item ? null : new HeadLook(body);
   this.mainR = bodyRadius(body, props);
   this.mainBend = null;
   this.mainLegs = null;
@@ -209,7 +209,9 @@ export async function setWorld(this: ModelStage, w: { envUrl: string; water: boo
   this.footLift = 0;
   if (!item && w.floor && this.mixer) { this.mixer.update(0); root.position.copy(this.world.base); this.footLift = -footGap(root, body, props); }
   if (!this.life) {
-    const first = scenery ? this.world.clips[0] : this.world.clips.find((c) => (item ? /idle|rest/i : /swim|walk|idle|roam|crawl/i).test(c.name)) ?? (item ? undefined : this.world.clips[0]);
+    const first = scenery
+      ? (this.world.clips.find((c) => /(^|[_ .-])(idle|ambient|loop|rest)([_ .-]|$)/i.test(c.name)) ?? this.world.clips[0])
+      : this.world.clips.find((c) => (item ? /idle|rest/i : /swim|walk|idle|roam|crawl/i).test(c.name)) ?? (item ? undefined : this.world.clips[0]);
     if (first) this.playOnly(first.name);
   }
   /* 💍 ITEMFIX: a block is placed as a block (solid, still); an item goes on the anvil. */
@@ -356,8 +358,8 @@ export function pastEdge(this: ModelStage, x: number, z: number, r: number, land
 export function roomForGiants(this: ModelStage) {
   const g = this.gen;
   if (!(g instanceof GenWorld) || !this.world) return;
-  let r = this.mainR * this.sized;
-  for (const x of this.guests) if (!x.item && x.radius > r) r = x.radius;
+  let r = this.mainIsItem() ? 1 : this.mainR * this.sized;
+  for (const x of this.guests) if (!x.item && !x.isCityScenery && x.radius > r) r = x.radius;
   const n = roomFor(r);
   if (n > g.radius) setWorldSize.call(this, n);
 }
@@ -432,7 +434,11 @@ export function rideWorld(this: ModelStage, dt = 0) {
   /* 🌊 SIMVIEW part 2: the generated world grows round what the camera looks at; light and far plane go with it. */
   if (this.gen) { const t = this.controls.target; if (this.gen.follow(t.x, t.z)) { this.sun.stale = true; this.dirty = true; } this.whole.center.copy(t); }
   /* 🌳 BIOMES: the place's stand-in mobs live (creeper at the person, villagers away from creepers and creatures) */
-  if (this.gen instanceof PlaceWorld && dt > 0) { const t = this.controls.target; this.gen.step(Math.min(dt, 0.1), { x: w.person.position.x, z: w.person.position.z }, [{ x: w.base.x, z: w.base.z }, ...this.guests.map((g) => ({ x: g.base.x, z: g.base.z }))], { x: t.x, z: t.z }); }
+  if (this.gen instanceof PlaceWorld && dt > 0) {
+    const t = this.controls.target;
+    const living = [...(this.mainIsItem() ? [] : [{ x: w.base.x, z: w.base.z }]), ...this.guests.filter((g) => !g.item && !g.isCityScenery && !g.block).map((g) => ({ x: g.base.x, z: g.base.z }))];
+    this.gen.step(Math.min(dt, 0.1), { x: w.person.position.x, z: w.person.position.z }, living, { x: t.x, z: t.z });
+  }
   /* 🎬 SIMSTUDIO part 2 (J: "every model is bound by its display box (sea floor, walls)"): the clip moves the body, the
      box pulls it back in: the root is shifted by however far the body went out, so it slides along a wall or the floor. */
   const root = this.root, laid = !!this.anvil?.has(root);

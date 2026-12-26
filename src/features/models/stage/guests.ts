@@ -5,7 +5,8 @@
  */
 import { isSpider, wearLook } from "@/features/creatures/spiderBiome";
 import * as THREE from "three";
-import { Guest, type Other } from "@/features/creatures/guest";
+import { Guest, measureFootprint, type Other } from "@/features/creatures/guest";
+import { classifyLoaded, isScenery } from "@/features/creatures/behave";
 import { massOf } from "@/features/creatures/fight";
 import { natureOf } from "@/features/creatures/mind";
 import { savedSize } from "@/features/creatures/sizes";
@@ -27,15 +28,16 @@ function fileName(url: string): string {
 }
 /** 🏙️ WAVE24: is an extra model a city, building, prop or item? The same whole-word rule as the first model (`life.ts`). */
 export function guestIsStatic(name: string, url = ""): boolean {
-  return isStaticPropOrStructure(name) || isStaticPropOrStructure(fileName(url));
+  return isScenery(name, url) || isStaticPropOrStructure(name) || isStaticPropOrStructure(fileName(url));
 }
 /**
- * 🏙️ WAVE24 (J: "my cities are stil walking around"): an extra city or prop becomes scenery, as a tagged city already is:
- * no mind, wandering, fights or bob. It stands in its rest pose, as its clips may be a creature's, borrowed on loading.
+ * 🏙️ WAVE24 (J: "my cities are stil walking around"): an extra city, map, landmark or prop becomes scenery, as a tagged
+ * city already is: no mind, wandering, fights or bob. Oversized non-creature GLBs (>= 5.5 m) auto-promote too.
  */
 export function keepStatic(g: Guest): boolean {
-  if (g.isCityScenery || g.block) return true;
-  if (!guestIsStatic(g.name, g.url)) return false;
+  if (g.isCityScenery || g.block || g.item) return true;
+  const bySize = g.root ? classifyLoaded(g.name, g.url, measureFootprint(g.root), g.root) === "scenery" : false;
+  if (!bySize && !guestIsStatic(g.name, g.url)) return false;
   Object.assign(g, { isCityScenery: true, item: true, auto: false, state: "rest", target: null, task: null, foe: null, fighter: null });
   g.mixer.stopAllAction();
   return true;
@@ -70,6 +72,8 @@ export async function applyGuests(this: ModelStage, list: { id: string; name: st
     if (w && w.url === g.url) continue;
     if (w) kept.set(g.id, { x: g.base.x, z: g.base.z, heading: g.heading, size: g.size });
     g.dispose();
+    this.shapes?.delete(g.id);
+    this.hunterOf?.delete(g.id + g.url);
     this.guests = this.guests.filter((x) => x !== g);
   }
   const ground = (x: number, z: number) => this.groundAt(x, z);
@@ -84,7 +88,7 @@ export async function applyGuests(this: ModelStage, list: { id: string; name: st
     this.sun.dress(g.root);
     this.guests.push(g);
     /* 🕸 SPIDERBIOME: a spider that comes into a place wears the look the place's spiders wear. */
-    if (this.spiderPick && isSpider(g.root as never)) wearLook(g.root as never, this.spiderPick.look);
+    if (!g.item && this.spiderPick && isSpider(g.root as never)) wearLook(g.root as never, this.spiderPick.look);
     const gen = this.gen;
     if (gen) g.wet = { water: (x, z) => gen.waterAt(x, z), nearest: (x, z, deep) => gen.nearestWater(x, z, deep) };
     const first = this.startClips.get(g.id);
@@ -143,8 +147,8 @@ export function sandboxOthers(this: ModelStage): Other[] {
   const hunter = (key: string, name: string, r: number) => { let h = this.hunterOf.get(key); if (h === undefined) { h = natureOf(name, r).hunter; this.hunterOf.set(key, h); } return h; };
   /* 🔨 ANVIL: nor the view's own model when it is one. */
   if (w && !this.mainIsItem()) { const n = this.mainName(); out.push({ id: "main", name: n, at: w.base.clone(), radius: this.mainR * this.sized, dead: this.status.dead, hunter: hunter("main:" + n, n, this.mainR) }); }
-  /* 🌫 SANDREAL3: an item (a lantern) is no creature: nobody takes it for kin, prey or a threat. */
-  for (const g of this.guests) if (!g.item) out.push({ id: g.id, name: g.name, at: g.base.clone(), radius: g.radius, dead: g.status.dead, hunter: hunter(g.id + g.url, g.name + " " + g.url, g.radius) });
+  /* 🌫 SANDREAL3: an item or scenery model is no creature: nobody takes it for kin, prey or a threat. */
+  for (const g of this.guests) if (!g.item && !g.isCityScenery && !g.block) out.push({ id: g.id, name: g.name, at: g.base.clone(), radius: g.radius, dead: g.status.dead, hunter: hunter(g.id + g.url, g.name + " " + g.url, g.radius) });
   /* 🦖 BEHAVE: the prey animals set out for the hunters (`prey.ts`). */
   out.push(...preyFieldOf(this.scene).others());
   return out;
@@ -156,7 +160,7 @@ export function stepPrey(this: ModelStage, dt: number) {
   if (!gen) return;
   const world = { ground: (x: number, z: number) => this.groundAt(x, z), water: (x: number, z: number) => gen.waterAt(x, z), onMap: (x: number, z: number) => gen.onMap(x, z) };
   const w = this.world;
-  const hunters = [...(w && !this.mainIsItem() ? [{ id: "main", name: this.mainName(), at: w.base, radius: this.mainR * this.sized, dead: this.status.dead }] : []), ...this.guests.filter((g) => !g.item).map((g) => ({ id: g.id, name: g.name + " " + g.url, at: g.base, radius: g.radius, dead: g.status.dead }))];
+  const hunters = [...(w && !this.mainIsItem() ? [{ id: "main", name: this.mainName(), at: w.base, radius: this.mainR * this.sized, dead: this.status.dead }] : []), ...this.guests.filter((g) => !g.item && !g.isCityScenery && !g.block).map((g) => ({ id: g.id, name: g.name + " " + g.url, at: g.base, radius: g.radius, dead: g.status.dead }))];
   if (!pf.list.length || Math.random() < dt) pf.sync(hunters, world);
   /* 🐺 PACKHUNT: a wolf pack comes for a mammoth; it turns on the wolf that comes in (unless you set it on something). */
   const turn = (id: string, on: string | undefined) => (wolf: string) => { if (!on || on.startsWith("prey:wolf:")) this.attack(id, wolf); };
@@ -183,6 +187,10 @@ export function stepGuests(this: ModelStage, dt: number) {
   const was = this.guests.map((g) => [g.base.x, g.base.z] as const);
   const mainWas = this.world ? [this.world.base.x, this.world.base.z] as const : null;
   for (const g of this.guests) {
+    if (g.isCityScenery || g.block || g.item) {
+      g.step(safeDt, ground);
+      continue;
+    }
     if (!g.lookAt) g.lookAt = () => this.gazeOf(g.id);
     if (!g.others) g.others = () => this.perceivedBy(g.id);
     g.foeOf ??= (id) => this.foe(id);
@@ -194,25 +202,31 @@ export function stepGuests(this: ModelStage, dt: number) {
      by a knockback; bodies that touch are pushed apart by weight (the lighter further), never through each other. */
   for (const g of this.guests) { for (const e of g.events) this.fightEvent(e); g.events.length = 0; }
   if (w && (this.mainKnock[0] || this.mainKnock[1])) {
+    if (this.mainIsItem?.()) this.mainKnock = [0, 0];
     const travel = -Math.expm1(-4 * safeDt) / 4;
     w.base.x += this.mainKnock[0] * travel; w.base.z += this.mainKnock[1] * travel;
     const k = Math.exp(-safeDt * 4); this.mainKnock[0] *= k; this.mainKnock[1] *= k;
     if (Math.hypot(this.mainKnock[0], this.mainKnock[1]) < 0.02) this.mainKnock = [0, 0];
   }
   // Resolve each pair once per iteration. Keep the visual offset for animated pivots.
+  // Scenery maps/structures skip circular separation so they never walk their mesh tree or fling mobs across the world.
   const av = this.anvil && !this.anvil.has(this.root) ? this.anvil.group.position : null;
   const radius = this.mainR * this.sized;
+  const mainMobile = !!w && !this.mainIsScenery?.();
   const bodies: Body[] = [];
-  if (w) bodies.push({ x: w.base.x, z: w.base.z, r: this.apartR("main", radius), fixed: !this.life, mass: massOf(radius), bottom: w.base.y, top: w.base.y + 2 * radius });
+  if (mainMobile && w) bodies.push({ x: w.base.x, z: w.base.z, r: this.apartR("main", radius), fixed: !this.life, mass: massOf(radius), bottom: w.base.y, top: w.base.y + 2 * radius });
+  const sepGuests: Guest[] = [];
   for (const g of this.guests) {
+    if (g.isCityScenery) continue;
     const bottom = g.base.y + (g.fighter?.y ?? 0);
-    bodies.push({ x: g.base.x, z: g.base.z, r: this.apartR(g.id, g.radius), mass: g.mass, fixed: g.block || g.isCityScenery, bottom, top: bottom + (g.block ? 1 : g.collisionHeight) });
+    sepGuests.push(g);
+    bodies.push({ x: g.base.x, z: g.base.z, r: g.block || g.item ? g.radius : this.apartR(g.id, g.radius), mass: g.mass, fixed: g.block || g.item, bottom, top: bottom + (g.block ? 1 : g.collisionHeight) });
   }
   if (av) bodies.push({ x: av.x, z: av.z, r: 0.6, fixed: true, bottom: av.y, top: av.y + 1 });
   if (separate(bodies, 4)) {
     let i = 0;
-    if (w) { const b = bodies[i++]!; w.base.x = b.x; w.base.z = b.z; }
-    for (const g of this.guests) {
+    if (mainMobile && w) { const b = bodies[i++]!; w.base.x = b.x; w.base.z = b.z; }
+    for (const g of sepGuests) {
       const b = bodies[i++]!;
       g.root.position.x += b.x - g.base.x; g.root.position.z += b.z - g.base.z;
       g.base.x = b.x; g.base.z = b.z;
@@ -275,6 +289,7 @@ export function who(this: ModelStage, clientX: number, clientY: number): { id: s
 
 /** J (0g: "click on the sandbox on the floor and it will travel to it"): the model walks there with its own move. */
 export function walkTo(this: ModelStage, id: string, x: number, z: number): boolean {
+  if (id === "main" ? this.mainIsItem?.() : this.guest(id)?.item) return false;
   /* 🐊 CROCWALK (J, 3 Dec: "its not moving to my thing", paused): sending one somewhere plays the clock again, as
      pressing a clip does; paused, it stood there under its marker. */
   this.paused = false;
@@ -314,7 +329,7 @@ export function ping(this: ModelStage, id: string, x: number, z: number): number
   this.scene.add(group);
   this.pingMark = { group, left: 15 };
   /* The others: each to its own place on a circle round the spot (so they gather, not pile up). */
-  const others = [...(id === "main" ? [] : ["main"]), ...this.guests.filter((g) => g.id !== id && !g.status.dead && !g.task).map((g) => g.id)];
+  const others = [...(id === "main" || this.mainIsItem?.() ? [] : ["main"]), ...this.guests.filter((g) => g.id !== id && !g.item && !g.isCityScenery && !g.block && !g.status.dead && !g.task).map((g) => g.id)];
   others.forEach((o, i) => {
     const or = o === "main" ? this.mainR * this.sized : this.guest(o)?.radius ?? 2;
     const a = (i / Math.max(1, others.length)) * Math.PI * 2, d = r + sender + or;

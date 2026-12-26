@@ -10,6 +10,7 @@ import { lateSize } from "@/core/lib/lateSize";
 import { letGo } from "@/features/hub/floor/contextCare";
 import { partKind } from "./room";
 import { ClipBody, loadLibrary, type Library } from "./clips";
+import { classifyLoaded } from "./behave";
 import { loopClip } from "./blend";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { aim, bodyPos, breakBox, buildOf, cast, SENSE, STRIKE, frame, hipOf, place, remove, spawn, step, swing, walkPlayer, BLOCKS, SLOTS, type Creature, type Vec, type World } from "./brain";
@@ -161,9 +162,15 @@ export class CreatureStage {
     obj.position.set(x - (box.min.x + box.max.x) / 2, floor - box.min.y, z - (box.min.z + box.max.z) / 2);
     obj.traverse((o) => { if ((o as THREE.Mesh).isMesh) { o.castShadow = true; o.receiveShadow = true; } });
     this.scene.add(obj);
+    const dims: [number, number, number] = [box.max.x - box.min.x, box.max.y - box.min.y, box.max.z - box.min.z];
+    const loadedKind = classifyLoaded(name, url, dims, obj);
+    const firstClip = loadedKind === "scenery"
+      ? (g.animations.find((c) => /(^|[_ .-])(idle|ambient|loop|rest)([_ .-]|$)/i.test(c.name)) ?? g.animations[0])
+      : g.animations[0];
     let mixer: THREE.AnimationMixer | null = null;
-    if (g.animations[0]) { mixer = new THREE.AnimationMixer(obj); mixer.clipAction(loopClip(g.animations[0], (n, d, t) => new THREE.AnimationClip(n, d, t))).play(); }
-    const parts = partsOf(obj), animated = new Set((g.animations[0]?.tracks ?? []).filter((t) => t.name.endsWith(".scale")).map((t) => t.name.slice(0, -6)));
+    if (firstClip) { mixer = new THREE.AnimationMixer(obj); mixer.clipAction(loopClip(firstClip, (n, d, t) => new THREE.AnimationClip(n, d, t))).play(); }
+    const parts = loadedKind === "scenery" ? [] : partsOf(obj);
+    const animated = new Set((firstClip?.tracks ?? []).filter((t) => t.name.endsWith(".scale")).map((t) => t.name.slice(0, -6)));
     this.models.push({ name, obj, mixer, base: obj.scale.clone(), floorY: obj.position.y, minY: box.min.y, parts, animated, build: {} });
   }
   clearModels() { for (const m of this.models) disposeLoadedModel(m.obj, m.mixer); this.models = []; }

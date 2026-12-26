@@ -15,6 +15,7 @@
  */
 
 import { seat, stepSpider, type StepShape } from "./spiderStep.ts";
+import { isCreatureName, thingOf } from "./behave.ts";
 
 export type Vec = [number, number, number];
 export type Box = { min: Vec; max: Vec; kind: "rock" | "ledge" | "pillar" | "block"; mat?: string };
@@ -811,6 +812,8 @@ const STATIC_WORDS = /^(city|cities|citadel|neighbou?rhoods?|nuketown|cruise|cru
 export function isStaticPropOrStructure(nameOrKind: string): boolean {
   if (!nameOrKind) return false;
   if (/(^|[\\/\s])([a-z0-9]+_)*gun_/i.test(nameOrKind)) return true;
+  if (thingOf(nameOrKind) !== null) return true;
+  if (isCreatureName(nameOrKind)) return false;
   /* a model chat names its takes after its lane ("ringten", "city2"): the word without the take is read too */
   return wordsOfName(nameOrKind).some((w) => STATIC_WORDS.test(w) || STATIC_WORDS.test(w.replace(/(ten|\d+)$/, "")));
 }

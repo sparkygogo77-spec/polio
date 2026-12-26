@@ -114,12 +114,12 @@ function bodiesOf(this: ModelStage): Body[] {
   const out: Body[] = [], w = this.world!, L = this.life;
   const senses = (key: string, name: string, r: number, k: number) => (this.senseOver[key] && Object.keys(this.senseOver[key]!).length ? sensesOf(name, r, this.senseOver[key], k) : undefined);
   const word = (name: string, url: string) => { const k = kindFor(name, url); return k.id === "other" ? plainName(name).replace(/^the /, "") : k.label; };
-  if (!this.mainIsItem()) {
+  if (!this.mainIsItem() && !this.mainIsScenery?.()) {
     const name = `${this.mainName()} ${w.look.name}`, r = this.mainR * this.sized, wet = kindFor(name, this.src ?? "").lives;
     out.push({ id: "main", name, url: this.src ?? "", label: word(name, this.src ?? ""), x: w.base.x, y: w.base.y, z: w.base.z, heading: L?.heading ?? 0, r, speed: L?.state === "move" ? L.cur ?? 0 : 0, hp: this.status.maxHp ? this.status.hp / this.status.maxHp : 1, dead: this.status.dead,
       busy: this.mainTask?.foe.id ?? null, senses: senses("main:" + (w.look.name || "creature"), name, r, this.sized), lives: w.water && wet !== "shore" ? "water" : undefined, deep: wet === "water" || w.water ? Math.min(mainNeed.call(this), 30) : undefined, mood: this.status.mood, resting: /sleep/i.test(L?.baseName ?? ""), driven: !L || !L.auto });
   }
-  for (const g of this.guests) if (!g.item) {
+  for (const g of this.guests) if (!g.item && !g.isCityScenery && !g.block) {
     const kind = kindFor(g.name, g.url), o = g.smart;
     out.push({ id: g.id, name: g.name, url: g.url, label: word(g.name, g.url), x: g.base.x, y: g.base.y, z: g.base.z, heading: g.heading, r: g.radius, speed: g.speedNow(), hp: g.status.maxHp ? g.status.hp / g.status.maxHp : 1, dead: g.status.dead,
       busy: g.foe?.id ?? (o && (o.act === "eat" || o.act === "flank" || o.act === "drive") ? o.target : null), senses: senses(g.id, g.name + " " + g.url, g.radius, g.size), lives: g.water ? "water" : kind.lives === "shore" && g.keepsDry ? "land" : kind.lives === "water" ? "shore" : undefined, deep: g.water ? g.needDepth : undefined,
@@ -152,7 +152,7 @@ export function stepSmart(this: ModelStage, dt: number) {
   f.step(dt, bodiesOf.call(this), s.land);
   godOrders(this, f);
   for (const g of this.guests) {
-    const m = g.item ? null : f.mobs.get(g.id);
+    const m = g.item || g.isCityScenery || g.block ? null : f.mobs.get(g.id);
     g.smart = m && !m.b.driven ? m.order : null;
     if (m) shareNeeds(g.mind, m.needs, g.minded ? m.order : null);
   }
@@ -181,7 +181,7 @@ function shareNeeds(mind: Mind, n: { hunger: number; tired: number; fear: number
 export function smartMain(this: ModelStage, t: number): boolean {
   t = secs(t);
   const s = all.get(this), L = this.life, w = this.world;
-  if (!s?.on || !this.gen || !L || !w || !L.auto || this.status.dead || this.fallMain || this.mainHold > 0) return false;
+  if (!s?.on || !this.gen || !L || !w || !L.auto || this.mainIsScenery?.() || this.status.dead || this.fallMain || this.mainHold > 0) return false;
   if (this.mainTask && !this.mainTask.own) return false;
   const o = s.field.mobs.get("main")?.order;
   if (!o) return false;

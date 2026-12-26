@@ -133,7 +133,7 @@ export const SHEETS: Sheet[] = [
  * it is asked; no thought over it, no wandering, no following its kind, and the creatures do not take it for kin or prey.
  */
 /* 🔨 ANVIL (J, 11 Dec 2026: "the guns are in the sand box acting like mobs"): a gun is an item too (gun1911b_F). */
-export const ITEM = /lantern|(^|[\s_/.-])(ring|item|tool|sword|weapon|shield|staff|wand)s?([\s_/.-]|$)|(^|[\s_/.-])(gun|pistol|revolver|rifle|shotgun)s?(\d|[\s_/.-]|$)|(^|[^\d])1911|(^|[\s_/.-])(gundepth|arsenal)([\s_/.-]|$)|(^|[\s_/.-])gun1911|deagle|desert[\s_-]?eagle|(^|[\s_/.-])(an94|awm|fiveseven)([\s_/.-]|$)/i;
+export const ITEM = /lantern|(^|[\s_/.-])(ring|item|tool|sword|greatsword|chainsaw|halberd|knife|knives|tomahawk|weapon|shield|staff|wand|gauntlet|glove|optic|reflex|holo|acog|suppressor|silencer|peq\d*|foregrip|attach|attachment|killstreak|tablet|rcxd|drone|cruise|camera|sentry|crossbow|launcher|minigun|jet|arsenal|gundepth)s?([\s_/.-]|$)|(^|[\s_/.-])(tactical[_ -]?kit|missile[_ -]?kit)([\s_/.-]|$)|(^|[\s_/.-])(gun|pistol|revolver|rifle|shotgun|smg|sniper|carbine|lmg|rpg)s?(\d|[\s_/.-]|$)|(^|[^\d])1911|(^|[\s_/.-])gun1911|deagle\d*|desert[\s_-]?eagle|(^|[\s_/.-])(an94|awm|awp|barrett|m82|m107|m24|l96|intervention|cheytac|msr|kar98k?|svd|dragunov|fiveseven|raygun|thundergun|wavegun|blundergat|wunderwaffe|paralyzer|scavenger|ballista|dsr\d*|xpr\d*|svu|locus|spas\d*|mp5|mp7|mp40|msmc|mtar|pdw\d*|skorpion|chicom|kap40|tac45|ksg|r870|m8a1|m27|m14|m16a?2?|mg42|ppsh\d*|thompson|garand|famas|galil|aug|commando|scarh|ak47|ak74u|fal|hamr|lsat|swat556|type25|vector|peacekeeper|stakeout|stoner\d*|executioner|python|olympia|cz75|b23r|magnum)([\s_/.-]|$)/i;
 /** By the model's name and its file's own name only: never the folders (J's whole library sits in "LanternLive" and
  *  the Helper's project is "lanterns"). True for anything without a life of its own: an item, a block or scenery
  *  (🏙️ CITY96). Whether it is a held item (anvil, pickup) is `itemKind` in `models/anvil/items.ts`, never this. */
@@ -147,29 +147,33 @@ export function isItem(name: string, url = ""): boolean {
      take, so each word of the name is also read without a trailing "ten", number or plural;
    - a block was nothing to it (gold_block_A, polished_deepslate_B, quartz_pillar_C): a block is a thing too, and is told
      by the game's block words and by the light lab's own block list (`models/light/kit`). */
-const ITEM_WORD = /^(lantern|ring|item|tool|sword|weapon|shield|staff|wand|gun|pistol|revolver|rifle|shotgun|gundepth|arsenal|deagle|an94|awm|fiveseven|gauntlet|glove)$/i;
+const ITEM_WORD = /^(lantern|ring|item|tool|sword|greatsword|chainsaw|halberd|knife|knives|tomahawk|weapon|shield|staff|wand|gun|pistol|revolver|rifle|shotgun|smg|sniper|carbine|lmg|rpg|crossbow|launcher|minigun|jet|gundepth|arsenal|deagle|an94|awm|fiveseven|gauntlet|glove|optic|reflex|holo|acog|suppressor|silencer|peq|foregrip|attach|attachment|killstreak|tablet|rcxd|drone|cruise|camera|sentry|sentries|raygun|thundergun|wavegun|blundergat|wunderwaffe|paralyzer|scavenger|ballista|dsr|xpr|svu|locus)$/i;
+const CONSTRUCT_WORD = /^constructs?\d*$/i;
 const BLOCK_WORD = /^(block|slab|stairs?|planks?|bricks?|tiles?|pillar|ore|cobblestone|deepslate|blackstone|quartz|obsidian|terracotta|concrete|wool|glowstone|netherrack|basalt|lava)$/i;
 /** The light lab's blocks (`models/light/kit/kit.ts` KIT ids): kept here as words so this file stays import-free. */
 export const LAB_BLOCKS = ["diamond_block", "iron_block", "gold_block", "nether_bricks", "polished_blackstone", "polished_blackstone_bricks", "chiseled_polished_blackstone", "polished_deepslate", "deepslate_bricks", "deepslate_tiles", "chiseled_deepslate", "quartz_block", "chiseled_quartz_block", "quartz_bricks", "quartz_pillar", "smooth_quartz", "lava_still"];
 /** A name's words: split at spaces, marks and case changes ("RingTen" is ring, ten). */
 const wordsOf = (s: string) => s.replace(/\.(glb|gltf|blend|bbmodel)$/i, "").replace(/([a-z])([A-Z])/g, "$1 $2").split(/[\s_/.\-]+/).filter(Boolean);
 /** A word without the take it carries: "ringten" ring, "gun10" gun, "lanterns" lantern. */
-const stem = (w: string) => w.replace(/(ten|\d+)$/i, "").replace(/s$/i, "");
+const stem = (w: string) => w.replace(/(?:ten|\d)+$/i, "").replace(/s$/i, "");
 /** A file's own name from a path, a Helper URL (`…?path=creatures%2F…`) or one encoded again whole (🏙️ CITY96: a link
  *  passed through a query of its own came in as `http%3A%2F%2F…`, and its file name was never read). */
-const fileOf = (url: string) => {
-  let s = url;
+export const fileOf = (url: string) => {
+  let s = url ?? "";
   for (let i = 0; i < 3 && /%[0-9a-f]{2}/i.test(s.split(/[?#]/)[0] ?? ""); i++) { try { const d = decodeURIComponent(s); if (d === s) break; s = d; } catch { break; } }
   const path = /[?&]path=([^&#]*)/.exec(s)?.[1];
   if (path !== undefined) { s = path; for (let i = 0; i < 2 && /%[0-9a-f]{2}/i.test(s); i++) { try { s = decodeURIComponent(s); } catch { break; } } }
   return s.split(/[?#]/)[0]!.split(/[\\/]/).pop() ?? "";
 };
+const stripExt = (s: string) => s.replace(/\.(glb|gltf|blend|bbmodel)$/i, "");
 /** One name (or file name): "item", "block" or null. */
 function thingOfName(s: string): "item" | "block" | null {
   if (!s) return null;
-  if (ITEM.test(s)) return "item";
-  const words = wordsOf(s);
+  const clean = stripExt(s);
+  if (ITEM.test(clean)) return "item";
+  const words = wordsOf(clean);
   if (words.some((w) => ITEM_WORD.test(w) || ITEM_WORD.test(stem(w)))) return "item";
+  if (!CREATURE_GUARD.test(clean) && words.some((w) => CONSTRUCT_WORD.test(w))) return "item";
   const low = words.map((w) => w.toLowerCase()), joined = low.join("_");
   if (LAB_BLOCKS.some((b) => joined === b || joined.startsWith(`${b}_`))) return "block";
   if (low.some((w) => BLOCK_WORD.test(w))) return "block";
@@ -183,14 +187,24 @@ function thingOfName(s: string): "item" | "block" | null {
 /* 🏙️ CITY96 (J, 17 Dec: "why are my floating cities acting like animals"): architecture is scenery: it keeps its own
    authored loop (a mill turning, a mail boat rising) where it was put, and is no animal (no mind, needs, thoughts,
    wandering, senses or fights) and no item (no anvil, no pickup). Told by its file's own name or its label, by the
-   exported families below, or (any future export, whatever its name) by a tag in the GLB: `extras.kind` on the scene
-   or a top node, which three.js hands over as `userData.kind` ("scenery", "architecture", "building" or "structure"). */
-const ARCHITECTURE = /(?:^|[_ .-])(?:(?:astra|neon|fable|opus)\d*[_ -]city|city[_ -](?:cathedral|hall|houses|market|smithy|stall|plaza|citadel|bridge|gate|tower|keep|wall|square|fountain)|plaza|citadel|village|cathedral|smithy|aqueduct|guildhall|fountain|watchtower|bakery|barn|mill|fortress|castle|building|structure)(?:[_ .-]|$)/i;
-const CREATURE_GUARD = /(?:^|[_ .-])(?:guard|golem|knight|giant|dragon|spider|crab|titan|mob|zombie|lizard|rat|wolf|mammoth|cthulhu|godzilla|villager|soldier|person)(?:[_ .-]|$)/i;
+   exported families below, by a tag in the GLB (`userData.kind`), or by the runtime footprint safety net (>= 5.5 m). */
+const ARCHITECTURE = /(?:^|[_ .-])(?:(?:astra|neon|fable|opus)\d*[_ -]city|city[_ -](?:cathedral|hall|houses|market|smithy|stall|plaza|citadel|bridge|gate|tower|keep|wall|square|fountain)|map|maps|landmark|landmarks|arena|arenas|base|bases|interior|interiors|monolith|monoliths|ravine|ravines|nuketown|hijacked|firing[_ -]?range|proving[_ -]?grounds?|raid|standoff|kino|temple|temples|cave|caves|citadel|citadels|fortress|fortresses|courtyard|courtyards|estate|estates|theater|theatre|theaters|theatres|yacht|yachts|cruise[_ -]?ship|cruiseship|cruiseliner|machine|machines|packapunch|pack[_ -]?a[_ -]?punch|juggernog|speedcola|speed[_ -]?cola|quickrevive|quick[_ -]?revive|doubletap|double[_ -]?tap|mysterybox|mystery[_ -]?box|forge|forges|anvil|anvils|pedestal|pedestals|batteries|altar|altars|rover|rovers|lander|landers|pod|pods|plaza|village|cathedral|smithy|aqueduct|guildhall|fountain|watchtower|bakery|barn|mill|castle|building|buildings|structure|structures|city|cities|house|houses|tower|towers|bridge|bridges|wall|walls|prop|props|neighbou?rhoods?|scenery|architecture)(?:[_ .-]|$)/i;
+const CREATURE_GUARD = /(?:^|[_ .-])(?:guard|golem|knight|giant|dragon|spider|spiderlegs|spidercrab|crab|titan|titanoboa|mob|mobs|mobten|mobredo|boss|bosses|layered|anatomy|crawler|hound|wraith|stalker|borer|howler|leviathan|warden|archon|queen|sentinel|behemoth|colossus|cow|pig|sheep|chicken|creeper|zombie|villager|villageten|bluevillager|hero|exosuit|spacesuit|ironman|sovereign[_ -]?suit|suit|lizard|lizardman|rat|wolf|wolves|mammoth|elephant|cthulhu|godzilla|trex|t-?rex|tyranno|theropod|croc|crocodile|alligator|gator|shark|megalodon|kraken|squid|whale|snake|boa|wasp|bat|nightbat|bigfoot|orangutan|horse|dray|fish|eel|dino|dinosaur|raptor|beast|creature|animal|monster|demon|berserker|ravager|rotwalker|wendigo|brute|duel|soldier|person|humanoid|playerskin|player[_ -]?skin|npc|vesper|regent)(?:[_ .-]|$)/i;
 const SCENERY_TAG = /^(scenery|architecture|building|structure)$/i;
-/** The model's name or file says it is architecture. Never a folder, never a creature like city_guard. */
+/** Any untagged, non-creature model whose horizontal footprint reaches this many blocks auto-classifies as scenery. */
+export const SCENERY_FOOTPRINT_M = 5.5;
+/** The model's name or file explicitly identifies a living creature, boss, mob, layered anatomy, or humanoid suit. */
+export function isCreatureName(name: string, url = ""): boolean {
+  const f = stripExt(fileOf(url)), n = (name ?? "").trim();
+  return CREATURE_GUARD.test(f) || CREATURE_GUARD.test(n) || sheetOf(`${n} ${f}`) !== null;
+}
+/** The model's name or file says it is architecture/scenery. Never a folder, never a creature like city_guard or mob_cave_howler. */
 export function isScenery(name: string, url = ""): boolean {
-  const f = fileOf(url), n = name.trim();
+  const f = stripExt(fileOf(url)), n = (name ?? "").trim();
+  const model = f || stripExt(n);
+  if (/(?:^|[_ .-])(?:tower|map|landmark|machine|arena)s?(?:[_ .-]v?\d+)?$/i.test(model)) return true;
+  if (/(?:^|[_ .-])zombie[_ .-](?:map|machine|arena)(?:[_ .-]|$)/i.test(model)) return true;
+  if (f && !CREATURE_GUARD.test(f) && ARCHITECTURE.test(f)) return true;
   if (CREATURE_GUARD.test(f) || CREATURE_GUARD.test(n)) return false;
   return ARCHITECTURE.test(f) || ARCHITECTURE.test(n);
 }
@@ -202,10 +216,33 @@ export function taggedScenery(o: Tagged | null | undefined, depth = 2): boolean 
   if (typeof k === "string" && SCENERY_TAG.test(k)) return true;
   return depth > 0 && (o.children ?? []).some((c) => taggedScenery(c, depth - 1));
 }
+/** Runtime geometry safety net: any non-creature GLB with a >= 5.5 m horizontal footprint auto-promotes to scenery. */
+export function isOversizedScenery(name: string, url: string, width: number, depth: number, threshold = SCENERY_FOOTPRINT_M): boolean {
+  if (!Number.isFinite(width) || !Number.isFinite(depth) || width < 0 || depth < 0 || !Number.isFinite(threshold) || threshold <= 0) return false;
+  if (Math.max(width, depth) < threshold) return false;
+  return !isCreatureName(name, url);
+}
 export function thingOf(name: string, url = ""): "item" | "block" | "scenery" | null {
   if (isScenery(name, url)) return "scenery";
   const a = thingOfName(name), b = thingOfName(fileOf(url));
   return a === "item" || b === "item" ? "item" : a ?? b;
+}
+/** Full classification for a loaded model: name, GLB tag, or oversized horizontal footprint safety net. */
+export function classifyLoaded(
+  name: string,
+  url = "",
+  dims?: readonly [number, number, number] | { x: number; y?: number; z: number } | null,
+  root?: Tagged | null,
+): "item" | "block" | "scenery" | null {
+  if (isScenery(name, url) || taggedScenery(root)) return "scenery";
+  const byName = thingOf(name, url);
+  if (byName !== null) return byName;
+  if (dims && typeof dims === "object") {
+    const w = "x" in dims ? dims.x : dims[0];
+    const d = "z" in dims ? dims.z : dims[2];
+    if (isOversizedScenery(name, url, w, d)) return "scenery";
+  }
+  return null;
 }
 /** 💍 ITEMFIX: a block: placed as a block, solid, still. */
 export const isBlock = (name: string, url = "") => thingOf(name, url) === "block";

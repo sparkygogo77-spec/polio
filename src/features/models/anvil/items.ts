@@ -4,15 +4,14 @@
  * game, how a dropped one lies, and the name of the villager who stands by. No three.js here: tests/anvil-rules.mjs runs
  * this file as it is.
  */
-import { sheetOf, thingOf } from "../../creatures/behave.ts";
+import { fileOf, sheetOf, thingOf } from "../../creatures/behave.ts";
 
 export type ItemRef = { id: string; name: string; url: string };
 export type ItemKind = "gun" | "lantern" | "thing";
 
 /** A file's own name, without its folder, query or ending. */
 export function baseName(url: string): string {
-  const path = (() => { try { return new URL(url, "http://x").searchParams.get("path") ?? url; } catch { return url; } })();
-  return decodeURIComponent(path.split(/[?#]/)[0] ?? "").split(/[\\/]/).pop()!.replace(/\.(glb|gltf|blend)$/i, "");
+  return fileOf(url).replace(/\.(glb|gltf|blend)$/i, "");
 }
 
 /** What an item is, or null for anything that lives (or a whole scene). */
@@ -24,7 +23,7 @@ export function itemKind(name: string, url = ""): ItemKind | null {
   const thing = thingOf(name, url) ?? (own ? thingOf(own) : null);
   if (thing !== "item") return null;
   const s = `${name} ${baseName(url)} ${own ?? ""}`;
-  return /gun|pistol|revolver|rifle|1911|deagle|an94|awm|fiveseven|magnum|m16|m14|mp40|mp5|olympia|raygun|spas|thompson|ak47|ak74u|shotgun|smg|carbine/i.test(s) ? "gun" : /lantern/i.test(s) ? "lantern" : "thing";
+  return /gun|pistol|revolver|rifle|1911|deagle|an94|awm|awp|barrett|m82|m107|m24|l96|intervention|cheytac|msr|kar98|svd|dragunov|fiveseven|magnum|m16|m14|mp40|mp5|mp7|olympia|raygun|thundergun|wavegun|blundergat|wunderwaffe|paralyzer|scavenger|ballista|dsr|xpr|svu|locus|spas|thompson|ak47|ak74u|shotgun|smg|sniper|carbine|lmg|rpg|crossbow|minigun/i.test(s) ? "gun" : /lantern/i.test(s) ? "lantern" : "thing";
 }
 /** It goes on the anvil: an item that is not in a creature's own folder (that one has its own scene). */
 export function onAnvil(name: string, url = ""): boolean {
