@@ -97,20 +97,21 @@ export const nameOf = (c: AgentChat, typed: readonly PanelName[]): string => { c
 /** The desktop apps' own titles, by every id the panel may know the chat by. Titles made from Neon's or the chat's words are no app's. */
 export function deskTitles(chats: readonly AgentChat[]): Record<string, string> {
   const out: Record<string, string> = {};
-  const agyPrefixCount = new Map<string, number>();
+  const agySessions = new Map<string, Set<string>>();
   for (const c of chats) {
-    if (c.app === "antigravity" && c.titleFrom === "app" && c.title !== NO_NAME && /^[0-9a-f]{8}-/i.test(c.sessionId)) {
+    if (c?.app === "antigravity" && /^[0-9a-f]{8}-/i.test(c.sessionId)) {
       const pfx = c.sessionId.slice(0, 8).toLowerCase();
-      agyPrefixCount.set(pfx, (agyPrefixCount.get(pfx) ?? 0) + 1);
+      const ids = agySessions.get(pfx) ?? new Set<string>();
+      agySessions.set(pfx, ids.add(c.sessionId.toLowerCase()));
     }
   }
   for (const c of chats) {
-    if (c.titleFrom !== "app" || c.title === NO_NAME) continue;
+    if (c?.titleFrom !== "app" || c.title === NO_NAME) continue;
     for (const id of [c.id, c.sessionId, c.desktopId]) if (id) out[id] ??= c.title;
     if (c.app === "claude" && c.sessionId) out[`cli_${c.sessionId}`] ??= c.title;
     if (c.app === "antigravity" && /^[0-9a-f]{8}-/i.test(c.sessionId)) {
       const pfx = c.sessionId.slice(0, 8).toLowerCase();
-      if (agyPrefixCount.get(pfx) === 1) {
+      if (agySessions.get(pfx)?.size === 1) {
         out[`helium-${pfx}`] ??= c.title;
         out[`neon-worker-${pfx}`] ??= c.title;
       }

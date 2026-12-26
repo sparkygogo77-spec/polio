@@ -104,6 +104,7 @@ const APART = .75;
 /** The floor a mob at height `near` stands on: under a cave's roof, not on top of it (heightAt is the highest block). */
 export function floorNear(world: Pick<PlayCtx["world"], "heightAt" | "solid">, x: number, z: number, near: number) {
   const top = world.heightAt(x,z);
+  if (!Number.isFinite(top)) return near;
   if (!(top > near+3)) return top;
   for (let y = Math.floor(near+1.5); y > near-24; y--)
     if (world.solid(x,y-.5,z) && !world.solid(x,y+.5,z) && !world.solid(x,y+1.5,z)) return y;

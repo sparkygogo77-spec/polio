@@ -566,7 +566,8 @@ function readTitlesNow(handoversDir?: string, dirs?: Partial<DesktopTitleDirs>):
   };
 
   const agyPrefixCounts = new Map<string, number>();
-  for (const id of antigravity.keys()) {
+  // Count each conversation once, including seats whose annotations have not arrived.
+  for (const id of new Set([...antigravity.keys(), ...seats.map.values()])) {
     if (UUID_RE.test(id)) {
       const pfx = id.slice(0, 8).toLowerCase();
       agyPrefixCounts.set(pfx, (agyPrefixCounts.get(pfx) ?? 0) + 1);
@@ -574,13 +575,8 @@ function readTitlesNow(handoversDir?: string, dirs?: Partial<DesktopTitleDirs>):
   }
   // A seat without an annotation can still collide with another conversation.
   const seatedConvPrefixes = new Map(seats.prefixes);
-  for (const [prefix, seat] of seatedConvPrefixes) {
-    const id = seats.map.get(seat)!;
-    const count = agyPrefixCounts.get(prefix) ?? 0;
-    if (count > 1 || (count && !antigravity.has(id))) {
-      seatedConvPrefixes.delete(prefix);
-      agyPrefixCounts.delete(prefix);
-    }
+  for (const prefix of seatedConvPrefixes.keys()) {
+    if (agyPrefixCounts.get(prefix) !== 1) seatedConvPrefixes.delete(prefix);
   }
   for (const [id, entry] of antigravity) {
     put(id, entry);

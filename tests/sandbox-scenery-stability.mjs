@@ -600,4 +600,43 @@ function makeTestModel(name, dims = [2, 2, 2], clipNames = ["idle"], extraParts 
 check("5a. sniper files enter the gun path even with a generic label", ["barrett_m82", "svd", "awp", "xpr50"].every(n => A.itemKind("take", helper(n + ".glb")) === "gun") && A.itemKind("gun", "100%/gun.glb") === "gun");
 check("5b. ignore sniper folders and unrelated substrings", ADS.sniperSight("1911 " + helper("snipers/locus/gun_1911.glb"), "", false) === null && ADS.sniperSight("express rifle", "", false) === null && ADS.sniperSight("take " + helper("guns/xpr50.glb"), "", false) === "sniper_scope");
 check("5c. zombie maps and perk machines are scenery", B.isScenery("zombie_map_kino") && B.isScenery("zombie_perk_machine") && B.isScenery("shark_tower") && !B.isScenery("arena_guard"));
+check("5d. Generic takes get the gun grip and stay out of creature AI", ["barrett_m82", "svd", "awp", "xpr50", "m240b", "m249", "scavenger"].every(n => FIT.heldKind("take", helper(n + ".glb")) === "gun" && B.isItem("take",helper(n + ".glb"))));
+
+{
+  // 5e. Opus Low real-model-file regressions: vehicles, power batteries, killstreaks, scary mobs & SCAR-H
+  const vehicles = [
+    ["Humvee", "gemini-overnight-v1/vehicles-cod/gemini_nx_vehicle_humvee_turret_v1.glb"],
+    ["Stryker", "gemini-overnight-v1/vehicles-cod-c/gemini_nx_vehicle_stryker_apc_v1.glb"],
+    ["Bradley", "gemini-overnight-v1/vehicles-cod-d/gemini_nx_vehicle_bradley_ifv_v1.glb"],
+    ["Lunar Crawler", "gemini-overnight-v1/vehicles-lunar-b/gemini_nx_vehicle_lunar_crawler_v1.glb"],
+    ["Hind Gunship", "gemini-overnight-v1/vehicles-cod-d/gemini_nx_vehicle_hind_gunship_v1.glb"],
+    ["Sovereign Gunship", "gemini-overnight-v1/vehicles-lunar-c/gemini_nx_vehicle_sovereign_gunship_v1.glb"],
+  ];
+  const badVeh = vehicles.filter(([n, rel]) => B.thingOf(n, helper(rel)) !== "scenery" || FIT.heldKind(n, helper(rel)) !== null);
+  check("5e. vehicles (incl. Lunar Crawler & gunships) classify as scenery and never heldKind gun", badVeh.length === 0, badVeh.map(([n]) => n).join(", "));
+
+  const batteries = [
+    ["Crimson Rage Battery", "gemini-overnight-v1/batteries-corps-a/gemini_nx_battery_crimson_rage_v1.glb"],
+    ["Blue Hope Battery", "gemini-overnight-v1/batteries-corps-b/gemini_nx_battery_blue_hope_v1.glb"],
+  ];
+  const badBat = batteries.filter(([n, rel]) => B.thingOf(n, helper(rel)) !== "scenery");
+  check("5f. power batteries classify as scenery", badBat.length === 0, badBat.map(([n]) => n).join(", "));
+
+  const streaks = [
+    ["Claw Walker", "gemini-overnight-v1/killstreaks-d/gemini_nx_streak_claw_walker_bo2_v1.glb"],
+    ["Dragonfire", "gemini-overnight-v1/killstreaks-d/gemini_nx_streak_dragonfire_bo2_v1.glb"],
+    ["Lodestar", "gemini-overnight-v1/killstreaks-d/gemini_nx_streak_lodestar_bo2_v1.glb"],
+  ];
+  const badStreak = streaks.filter(([n, rel]) => B.thingOf(n, helper(rel)) !== "item");
+  check("5g. killstreaks-d classify as item (never alive)", badStreak.length === 0, badStreak.map(([n]) => n).join(", "));
+
+  const scaryMobs = [
+    ["Cave Howler", "gemini-overnight-v1/mobs-scary/gemini_nx_mob_cave_howler_v2.glb"],
+    ["Hollow Crawler", "gemini-overnight-v1/mobs-scary-b/gemini_nx_mob_hollow_crawler_v1.glb"],
+  ];
+  const badMob = scaryMobs.filter(([n, rel]) => FIT.heldKind(n, helper(rel)) !== null || B.thingOf(n, helper(rel)) !== null);
+  check("5h. mobs-scary stay creatures and never match heldKind gun via 'scar'", badMob.length === 0, badMob.map(([n]) => n).join(", "));
+
+  check("5i. real SCAR-H still matches heldKind gun", FIT.heldKind("SCAR-H", helper("gemini-overnight-v1/guns-v/gun_nx_scarh_bo2_v1.glb")) === "gun");
+}
 process.exit(done());

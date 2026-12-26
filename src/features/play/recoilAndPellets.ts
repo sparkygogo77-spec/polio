@@ -60,13 +60,13 @@ export const GUN_FEEL: Record<GunClass, GunFeel> = {
 /** The class a gun's name (take and file) and its recoil profile put it in. */
 export function gunClassOf(name: string, weapon: Weapon | null = null): GunClass {
   const n = name.toLowerCase();
-  if (weapon === "raygun" || weapon === "rpg" || /ray[ _-]?gun|wunder|rail[ _-]?gun|plasma/.test(n)) return "special";
-  if (weapon === "awm" || /awm|awp|ballista|dsr|sniper|locus|precision|barrett|m82|m107|kar98|m24(?!9)|l96|intervention|cheytac|msr|svd|dragunov|(?:^|[^a-z0-9])xpr(?![a-z])|svu/.test(n)) return "sniper";
-  if (weapon === "olympia" || weapon === "trench" || /olympia|spas|shotgun|trench|r870|m870|remington|krm|ksg|brecci|benelli[ _-]?m4/.test(n)) return "shotgun";
+  if (weapon === "raygun" || weapon === "rpg" || /ray[ _-]?gun|wunder|rail[ _-]?gun|plasma|bfg|thundergun|wavegun|blundergat|paralyzer|shrinkray|sliquifier|winters[ _-]?howl|acidgat|magmagat|jetgun|smaw|rpg|chinalake|m72[ _-]?law|strela|warmachine|grim[ _-]?reaper|crossbow/.test(n)) return "special";
+  if (weapon === "awm" || /awm|awp|ballista|dsr|sniper|locus|precision|barrett|m82|m107|kar98|m24(?!\d)|l96|intervention|cheytac|msr|svd|dragunov|psg[-_ ]?1|wa2000|ptrs[-_ ]?41|(?:^|[^a-z0-9])(?:xpr|svu|scavenger)(?![a-z])/.test(n)) return "sniper";
+  if (weapon === "olympia" || weapon === "trench" || /olympia|spas|shotgun|trench|r870|m870|remington(?!.*(?:nma|revolver|44|magnum))|krm|ksg|brecci|benelli[ _-]?m4|aa[-_ ]?12|m1216|hs[-_ ]?10|stakeout|(?:^|[^a-z0-9])s12(?![a-z0-9])/.test(n)) return "shotgun";
   if (weapon === "b23r" || weapon === "m1911" || weapon === "pistol" || weapon === "deagle") return "pistol";
   if (weapon === "ak74u" && /74u|aks/.test(n)) return "smg";
-  if (/mp5|mp7|mp40|smg|uzi|thompson|vector|peacekeeper|skorpion|pdw|msmc|p90|mac[-_ ]?10/.test(n)) return "smg";
-  if (weapon === "m16_burst" || weapon === "ak74u" || weapon === "rifle" || /an[-_ ]?94|m14|m16|m4(?!\d)|m249|lmg|(?:^|[^a-z0-9])fal(?![a-z0-9])|ar[-_ ]?15|ak[-_ ]?47|scar|famas|garand|galil|xm4|maddox|krig|stg|carbine|rifle/.test(n)) return "rifle";
+  if (/mp5|mp7|mp40|smg|uzi|thompson|vector|peacekeeper|skorpion|pdw|msmc|p90|ak[s_-]*74u|mac[-_ ]?10|mac[-_ ]?11|(?:^|[^a-z0-9])mpl(?![a-z0-9])|kiparis|pm[-_ ]?63|ppsh[-_ ]?41|type[-_ ]?100|chicom|spectre/.test(n)) return "smg";
+  if (weapon === "m16_burst" || weapon === "ak74u" || weapon === "rifle" || /an[-_ ]?94|m14|m16|m4(?!\d)|m24[09]|lmg|(?:^|[^a-z0-9])fal(?![a-z0-9])|fn[-_ ]?fal|ar[-_ ]?15|ak[-_ ]?47|scar|famas|garand|galil|xm4|maddox|krig|stg|carbine|rifle|m60|rpk|hk21|g3a3|m27|fg42|qbb|smr|enfield|m1919|gewehr[-_ ]?43|hamr|m8a1|lsat|mtar|swat[-_ ]?556|type[-_ ]?25|(?:^|[^a-z0-9])aug(?![a-z0-9])|commando|mg42|stoner[-_ ]?63|g11|mk48|death[-_ ]?machine/.test(n)) return "rifle";
   return "pistol";
 }
 /** A class's feel leaning the way this weapon's own profile pulls (an AK walks right, an Olympia too). */

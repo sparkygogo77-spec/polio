@@ -211,6 +211,12 @@ console.log("PASS 2. iron Ballista stays 'iron' and optic lens centering ignores
   assert.equal(adsGunOf("gun_m249_saw.glb"), "m16");
   assert.equal(recoilWeaponOf("gun_m249_saw.glb"), "rifle");
   assert.equal(gunKick("gun_m249_saw.glb").family, "m16");
+  const scav = "gun_nx_scavenger_bo1_v1.glb";
+  assert.deepEqual([adsGunOf(scav), recoilWeaponOf(scav), gunClassOf(scav), gunKick(scav).family, defaultAdsPersp(scav)], ["awm","awm","sniper","sniper",.82]);
+  const lmg = "M240B";
+  assert.deepEqual([adsGunOf(lmg), recoilWeaponOf(lmg), gunClassOf(lmg), gunKick(lmg).family, defaultAdsPersp(lmg), sniperSight(lmg,"",false)], ["m16","rifle","rifle","m16",.74,null]);
+  const pistol = GunPlay.prototype.gunName.call({take:"A",url:"/file?path=snipers%2Flocus%2Fgun_1911.glb"});
+  assert.deepEqual([adsGunOf(pistol), gunKick(pistol).family], ["m1911","1911"]);
   assert.equal(adsGunOf("Desert Eagle .50"), "deagle");
   for (const [name, ads, recoil, family, kind] of [
     ["Remington M870 Express", "olympia", "trench", "shotgun", "shotgun"],
@@ -226,6 +232,31 @@ console.log("PASS 2. iron Ballista stays 'iron' and optic lens centering ignores
   assert.equal(defaultAdsPersp("Remington M870 Express"), 0.74);
   assert.equal(defaultAdsPersp("astra96_gun_mag96_dustfall_1.glb"), 0.42);
   assert.equal(gunKick("neon_gun_benelli_m4_v1.glb").count, 9);
+  assert.equal(gunClassOf("Sample 1911"), "pistol");
+  for (const [name, expected] of [
+    ["gun_nx_m60_bo1_v1.glb", "rifle"],
+    ["gun_nx_rpk_bo1_v1.glb", "rifle"],
+    ["gun_nx_hk21_bo1_v1.glb", "rifle"],
+    ["gun_nx_g3a3_bo1_v1.glb", "rifle"],
+    ["gun_nx_m27_bo2_v1.glb", "rifle"],
+    ["gun_nx_fnfal_bo1_v1.glb", "rifle"],
+    ["gun_nx_psg1_bo1_v1.glb", "sniper"],
+    ["gun_nx_wa2000_bo1_v1.glb", "sniper"],
+    ["gun_nx_aa12_tactical_v1.glb", "shotgun"],
+    ["gun_nx_m1216_bo2_v1.glb", "shotgun"],
+    ["gun_nx_remington_nma_bo2_v1.glb", "pistol"],
+    ["gun_nx_ak74u_bo1_v1.glb", "smg"],
+  ]) {
+    assert.equal(gunClassOf(name), expected, `gunClassOf(${name})`);
+    if (expected === "sniper") {
+      assert.deepEqual([adsGunOf(name), recoilWeaponOf(name), gunKick(name).family, defaultAdsPersp(name), sniperSight(name,"",false)],
+        ["awm","awm","sniper",.82,"sniper_scope"], name);
+    } else if (expected === "shotgun") {
+      assert.deepEqual([adsGunOf(name), recoilWeaponOf(name), gunKick(name).count], ["olympia","trench",9], name);
+    } else if (expected === "rifle") {
+      assert.deepEqual([adsGunOf(name), recoilWeaponOf(name), gunKick(name).family], ["m16","rifle","m16"], name);
+    }
+  }
 }
 console.log("PASS 3. multi-axis recoil impulse/damping/recovery, NaN safety & weapon-class routing");
 

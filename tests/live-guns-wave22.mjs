@@ -236,7 +236,7 @@ await check("hotbar: a shelf gun can be picked by id, and a new take of the same
 });
 await check("gun.ts: a different gun puts the old model away at once, and a late load never lands in the new gun's hand", () => {
   assert.match(gunSrc, /if \(url !== this\.url\) this\.dropModel\(\);/);
-  assert.match(gunSrc, /if \(this\.take !== t \|\| this\.url !== url\) return;/);
+  assert.match(gunSrc, /if \(this\.take !== t \|\| this\.url !== url \|\| this\.cache\.get\(url\) !== p\) return;/);
   assert.match(hotbarSrc, /export function heldKey/);
 });
 

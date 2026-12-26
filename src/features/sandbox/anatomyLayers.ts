@@ -703,6 +703,7 @@ export function classifyAnatomyNodes(root: THREE.Object3D | null | undefined): A
       tokens.includes("fr") ||
       tokens.includes("bl") ||
       tokens.includes("br") ||
+      (tokens.includes("leg") && (tokens.includes("front") || tokens.includes("rear"))) ||
       tokens.includes("dorsal") ||
       tokens.includes("ventral") ||
       tokens.includes("hoof") ||
@@ -1149,6 +1150,7 @@ type Paint = THREE.Mesh["material"];
 const originals = new WeakMap<THREE.Material, Paint>();
 const masks = new WeakMap<Paint, THREE.Material>();
 const savedMeshState = new WeakMap<THREE.Mesh, {
+  pivot: boolean;
   raycast: THREE.Mesh["raycast"];
   ownRaycast: boolean;
   release?: () => void;
@@ -1197,7 +1199,8 @@ function restoreMesh(mesh: THREE.Mesh) {
 }
 
 function hideMesh(mesh: THREE.Mesh, pivot: boolean) {
-  if (!savedMeshState.has(mesh)) {
+  // A live edit can turn a hidden leaf into a parent or remove its last child.
+  if (savedMeshState.get(mesh)?.pivot !== pivot) {
     restoreMesh(mesh);
     // A hit flashes the part red before it peels. Mask its own paint, not the
     // flash, or the flash ending would bring the peeled part back.
@@ -1205,6 +1208,7 @@ function hideMesh(mesh: THREE.Mesh, pivot: boolean) {
     mesh.userData.__anatomyBaseline = { visible: mesh.visible };
     mesh.userData.__anatomyHidden = true;
     const saved = {
+      pivot,
       raycast: mesh.raycast,
       ownRaycast: Object.hasOwn(mesh, "raycast"),
       release: undefined as (() => void) | undefined,

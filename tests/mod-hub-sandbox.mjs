@@ -694,6 +694,22 @@ test("Placed and broken blocks, the boss's size and gun tuning never leak into t
   assert.equal(plain.stage.size, 1);
 });
 
+test("Night mobs keep finite feet when a terrain sample is missing and recover on valid ground", () => {
+  const pack = new NightPack();
+  let height = NaN;
+  const ctx = { dt:.05, camera:new THREE.PerspectiveCamera(), scene:new THREE.Scene(),
+    eye:new THREE.Vector3(0,3.62,0), world:{heightAt:()=>height, solid:()=>false} };
+  try {
+    pack.spawn(ctx, NIGHT_MOB_SPAWN_EGGS);
+    const check = y => pack.targets.forEach(m => assert.equal(m.root.position.y, y + (m.name === "Phantom" ? 2 : 0)));
+    check(2);
+    for (height of [Infinity, -Infinity, null, NaN]) { pack.step(ctx); check(2); }
+    height = 1;
+    pack.step(ctx);
+    check(1);
+  } finally { pack.dispose(); }
+});
+
 test("The Wound Lab has its cow, and cave mobs stand on the cave's floor, not its roof", () => {
   const gore = liveRig();
   applyPresetToLiveSandbox("pixelgore_wound_lab", { stage: gore.stage });

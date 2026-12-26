@@ -1014,13 +1014,13 @@ export class Wounds {
     for (const mask of this.torsos.values()) torsoCarved += torsoCountGone(mask);
     return { holes: this.holes.length, loose: this.bits.filter((b) => b.on).length, bursts: this.bursts, made: this.made, stopped: this.stopped, headless: this.gone.filter(g => !g.limb).length, torsoCarved };
   }
-  dispose() {
+  /** Release the previous arena's actors and effects, keeping the render pools for the next round. */
+  resetWorld() {
     for (const root of this.corpseVisuals.keys()) this.restoreCorpse(root);
     this.releaseBody();
     this.targets.clear();
     this.heads.clear();
     this.bodies.clear();
-    this.bodyWorld = undefined;
     this.fourLegged.clear();
     this.torsos.clear();
     for (const [root,patient] of this.patients) {
@@ -1032,7 +1032,21 @@ export class Wounds {
     }
     this.patients.clear();
     for (const jaw of [...this.jaws.keys()]) this.healJaw(jaw);
-    for (const g of this.gone) g.undo(); this.gone = []; for (const h of this.holes) h.removeFromParent(); this.holes = []; this.group.removeFromParent(); this.mesh.material.dispose(); this.mesh.dispose(); for (const m of this.mats.values()) m.dispose(); this.mats.clear(); for (const m of this.holeMats.values()) { m.map?.dispose(); m.dispose(); } this.holeMats.clear();
+    for (const g of this.gone) g.undo();
+    this.gone = [];
+    for (const h of this.holes) h.removeFromParent();
+    this.holes = [];
+    this.bits.forEach((bit, i) => {
+      bit.on = false;
+      this.mesh.setMatrixAt(i, M.makeScale(0, 0, 0));
+    });
+    this.mesh.instanceMatrix.needsUpdate = true;
+    this.next = this.cut = this.bursts = this.made = this.stopped = 0;
+  }
+  dispose() {
+    this.resetWorld();
+    this.bodyWorld = undefined;
+    this.group.removeFromParent(); this.mesh.material.dispose(); this.mesh.dispose(); for (const m of this.mats.values()) m.dispose(); this.mats.clear(); for (const m of this.holeMats.values()) { m.map?.dispose(); m.dispose(); } this.holeMats.clear();
     for (const g of this.pits.values()) g.dispose(); this.pits.clear(); this.pitMat.dispose(); this.view = undefined; this.warm = undefined;
     for (const m of retired.splice(0)) m.dispose(); }
 }

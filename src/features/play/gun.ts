@@ -34,6 +34,7 @@ import { HandLamp, wearSet, type Worn } from "./gunSet.ts";
 import { hear, loadThing, shoot } from "@/features/soundear/ear";
 import { GUN_CUES, isGun, thingOf } from "@/features/soundear/earRules";
 import { useTune, partWords, partOff, partValues } from "../models/anvil/tune";
+import { fileOf } from "../creatures/behave.ts";
 import { SniperAds } from "./SniperAdsPanel";
 import { AN94, rifleDefaults } from "./rifleDefaults";
 import { ScopeLens, throughScope } from "../models/held/scope";
@@ -45,7 +46,7 @@ import { adsEyeDistance, aimBreath, blowback, stepAim, adsPresets, resolveLeftHa
 import { computeRayGunSplash, type SurfaceBlock } from "./craterSim";
 import { getPhysicsSettings, PHYSICS_DEFAULTS, splashRadius, type PhysicsSettings } from "./physicsSettings.ts";
 import { resolveRayGunImpact, type RayGunMob, type RayGunOutcome, type V3 } from "./woundRules.ts";
-import { brassPlan, generateKickSequence, gunFeel, simulateShot, weapons as recoilWeapons, type GunClass, type Weapon as RecoilWeapon } from "./recoilAndPellets.ts";
+import { brassPlan, generateKickSequence, gunClassOf, gunFeel, simulateShot, weapons as recoilWeapons, type GunClass, type Weapon as RecoilWeapon } from "./recoilAndPellets.ts";
 import { BodyLag, pressCheck, rackReach, reloadBeat, reloadHold, sprintingAt, sprintPose, stepSprint, type GunPose } from "./handMoves.ts";
 import { detectSpecialWeapon } from "./specialWeaponsFx";
 import { Damage, blastHurt, blastRadius, materialOf, propagate, type Material } from "./shred.ts";
@@ -120,12 +121,18 @@ export function adsGunOf(name: string): AdsGun {
   if (/olympia|shotgun|buckshot|pump|spas|m870|r870|krm|ksg|brecci|benelli[ _-]?m4|trench/.test(n)) return "olympia";
   if (/wunder/.test(n)) return "wunderwaffe";
   if (/ray[ _-]?gun|plasma/.test(n)) return "raygun_pap";
-  if (/awm|awp|sniper|bolt|barrett|m82|m107|m24(?!9)|l96|ballista|intervention|cheytac|msr|dsr|kar98|svd|dragunov|(?:^|[^a-z0-9])xpr(?![a-z])|svu|locus|precision.?rifle/.test(n)) return "awm";
+  if (/awm|awp|sniper|bolt|barrett|m82|m107|m24(?!\d)|l96|ballista|intervention|cheytac|msr|dsr|kar98|svd|dragunov|(?:^|[^a-z0-9])(?:xpr|svu|scavenger)(?![a-z])|locus|precision.?rifle/.test(n)) return "awm";
   if (/deagle|desert.?eagle|magnum|mag96|revolver|\.50/.test(n)) return "deagle";
   if (/ak.?74|74u|ak47|ak-47|kalash|\bak\b/.test(n)) return "ak74u";
   if (/mp5|mp7|mp40|smg|uzi|thompson|vector|peacekeeper|skorpion|pdw|msmc|p90|mac[-_ ]?10/.test(n)) return "mp5";
-  if (AN94.test(n) || /m16|m4(?!\d)|ar.?15|m14|scar|garand|famas|carbine|rifle|galil|stg|krig|xm4|maddox|m249|lmg|(?:^|[^a-z0-9])fal(?![a-z0-9])/.test(n)) return "m16";
-  return "m1911";
+  if (AN94.test(n) || /m16|m4(?!\d)|ar.?15|m14|scar|garand|famas|carbine|rifle|galil|stg|krig|xm4|maddox|m24[09]|lmg|(?:^|[^a-z0-9])fal(?![a-z0-9])/.test(n)) return "m16";
+  switch (gunClassOf(n)) {
+    case "rifle": return "m16";
+    case "smg": return "mp5";
+    case "shotgun": return "olympia";
+    case "sniper": return "awm";
+    default: return "m1911";
+  }
 }
 /** Momentum follows the weapon even when range or pellet splitting reduces damage. */
 export function gunCaliber(name: string, preset = recoilWeaponOf(name)): Caliber {
@@ -149,14 +156,19 @@ export function recoilWeaponOf(name: string): RecoilWeapon | null {
   if (/trench|shotgun|buckshot|pump|spas|m870|r870|krm|ksg|brecci|benelli[ _-]?m4/.test(n)) return "trench";
   if (/ray[ _-]?gun|plasma/.test(n)) return "raygun";
   if (/rpg|launcher/.test(n)) return "rpg";
-  if (/awm|awp|sniper|bolt|barrett|m82|m107|m24(?!9)|l96|ballista|intervention|cheytac|msr|dsr|kar98|svd|dragunov|(?:^|[^a-z0-9])xpr(?![a-z])|svu|locus|precision.?rifle/.test(n)) return "awm";
+  if (/awm|awp|sniper|bolt|barrett|m82|m107|m24(?!\d)|l96|ballista|intervention|cheytac|msr|dsr|kar98|svd|dragunov|(?:^|[^a-z0-9])(?:xpr|svu|scavenger)(?![a-z])|locus|precision.?rifle/.test(n)) return "awm";
   if (/m16/.test(n)) return "m16_burst";
   if (/deagle|desert.?eagle|magnum|mag96|revolver|\.50/.test(n)) return "deagle";
   if (/ak.?74|74u|ak47|ak-47|kalash|\bak\b/.test(n)) return "ak74u";
-  if (AN94.test(n) || /m4(?!\d)|ar.?15|m14|scar|garand|famas|carbine|rifle|galil|stg|krig|xm4|maddox|m249|lmg|(?:^|[^a-z0-9])fal(?![a-z0-9])/.test(n)) return "rifle";
+  if (AN94.test(n) || /m4(?!\d)|ar.?15|m14|scar|garand|famas|carbine|rifle|galil|stg|krig|xm4|maddox|m24[09]|lmg|(?:^|[^a-z0-9])fal(?![a-z0-9])/.test(n)) return "rifle";
   if (/1911/.test(n)) return "m1911";
   if (/glock|p226|beretta|pistol/.test(n)) return "pistol";
-  return null;
+  switch (gunClassOf(n)) {
+    case "rifle": return "rifle";
+    case "shotgun": return "trench";
+    case "sniper": return "awm";
+    default: return null;
+  }
 }
 /** A saved number, or `d` when it is missing, NaN or infinite. */
 const finiteOr = (v: unknown, d: number) => (typeof v === "number" && Number.isFinite(v) ? v : d);
@@ -888,7 +900,7 @@ export class GunPlay {
     if (by) { if (this.slide) this.slide.position.x += by; for (const o of this.riders) o.position.x += by; }
     this.slideShift = distance;
   }
-  gunName() { return this.as ?? this.take + " " + this.url; }
+  gunName() { return this.as ?? this.take + " " + fileOf(this.url); }
   gunId() { return this.as ?? this.url; }
   settings() { return useBallistics.getState().load(this.gunId(), this.gunName()); }
   cancelFire() { this.trigger.cancel(); this.queued = -1; }
@@ -1421,6 +1433,30 @@ export class GunPlay {
   }
   /** 💥 BLAST96: forget the damage blocks have taken and every piece in the air (a new world, a test). */
   resetShred() { this.clearEmbedded(); this.clearCuts(); this.volumes.clear(); this.damage.reset(); this.debris.reset(); this.shred = BLAST_STATS(); }
+
+  resetWorld() {
+    this.last = null;
+    this.cancelFire();
+    this.dropModel();
+    // Invalidate a pending take even when the next slot has no gun.
+    this.take = this.url = "";
+    releaseGunInHand(this.handOwner);
+    this.unwear?.();
+    this.unwear = null;
+    this.eyeWas = null;
+    this.pace.set(0, 0, 0);
+    this.weight.reset();
+    this.state.refill();
+    this.flash.visible = false;
+    this.worldLight.intensity = this.blastUntil = this.impacts = 0;
+    this.struck = "";
+    for (const f of this.live) this.done(f);
+    this.live = [];
+    for (const h of this.holes) h.removeFromParent();
+    this.holes = [];
+    this.resetShred();
+    this.wounds.resetWorld();
+  }
 
   /** A point on the model, through the hand view's screen and out into the world, `dist` blocks from the eye. */
   private toWorld(p: THREE.Vector3, cam: THREE.PerspectiveCamera, dist: number) {

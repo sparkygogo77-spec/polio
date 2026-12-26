@@ -1,7 +1,7 @@
 /**
  * 💥 BLAST96 (J, 17 Dec 2026: "give me animations for every gun dozens of simulated kicks in the way the recoil for each gun
  * works depending on how explosive the shot, some are going to be very accurate and not have a lot of kick variation"):
- * each gun family's kick, its pellets and how hard each round lands. Import-free (tests run it as it is).
+ * each gun family's kick, its pellets and how hard each round lands. Use the live class for names without a dedicated kick.
  *
  * - `GUN_KICKS`: one row a family. `charge` is how explosive the round is (it scales the kick and the spread of kicks),
  *   `variation` how much one kick differs from the next (an AWM or an MP5 barely; a shotgun or an AK a lot), `rise`,
@@ -10,6 +10,8 @@
  *   MP5). A shot takes kick `index % 48`.
  * - `shotMotion` / `shotPattern` / `shotProfile` keep the names `gun.ts` and the held view already call.
  */
+import { gunClassOf } from "./recoilAndPellets.ts";
+
 export type GunKick = {
   family: string; count: number; cone: number; energy: number; charge: number;
   strength: number; variation: number; rise: number; side: number; roll: number; back: number;
@@ -26,20 +28,24 @@ export const GUN_KICKS: { test: RegExp; row: GunKick }[] = [
   { test: /ray[ _-]?gun|plasma/, row: ROW("raygun", { strength: 0.78, variation: 0.09, rise: 0.95, back: 0.58, roll: 0.65, side: 0 }) },
   { test: /^blast$/, row: ROW("blast", { energy: 3, charge: 1 }) },
   { test: /olympia|shotgun|buckshot|pump|spas|m870|r870|trench|krm|ksg|brecci|benelli[ _-]?m4/, row: ROW("shotgun", { count: 9, cone: 0.069, energy: 0.55, charge: 0.8, strength: 1.42, variation: 0.32, rise: 1.15, side: 0.15, roll: 1.3, back: 1.5, near: 4, far: 24, floor: 0.12 }) },
-  { test: /awm|awp|sniper|precision|bolt|barrett|m82|m107|m24(?!9)|l96|ballista|dsr|intervention|cheytac|msr|kar98|svd|dragunov|(?:^|[^a-z0-9])xpr(?![a-z])|svu|locus/, row: ROW("sniper", { energy: 3.6, charge: 0.5, strength: 1.25, variation: 0.05, rise: 1.1, side: 0, roll: 0.3, back: 1.6, near: 60, far: 140, floor: 0.7 }) },
+  { test: /awm|awp|sniper|precision|bolt|barrett|m82|m107|m24(?!\d)|l96|ballista|dsr|intervention|cheytac|msr|kar98|svd|dragunov|(?:^|[^a-z0-9])(?:xpr|svu|scavenger)(?![a-z])|locus/, row: ROW("sniper", { energy: 3.6, charge: 0.5, strength: 1.25, variation: 0.05, rise: 1.1, side: 0, roll: 0.3, back: 1.6, near: 60, far: 140, floor: 0.7 }) },
   { test: /deagle|desert.?eagle|magnum|mag96|revolver|\.50/, row: ROW("magnum", { energy: 1.9, charge: 0.6, strength: 1.3, variation: 0.24, rise: 1.35, side: 0.1, roll: 0.9, back: 1, near: 10, far: 50, floor: 0.4 }) },
   { test: /aks|ak.?74|74u|ak47|ak-47|kalash|\bak\b|galil|stg/, row: ROW("ak", { energy: 1.35, charge: 0.4, strength: 0.95, variation: 0.2, rise: 1.05, side: 0.35, roll: 0.7, back: 0.9, near: 20, far: 80, floor: 0.5 }) },
-  { test: /an[-_ ]?94|m16|m4(?!\d)|ar.?15|carbine|rifle|m14|scar|famas|garand|krig|xm4|maddox|m249|lmg|(?:^|[^a-z0-9])fal(?![a-z0-9])/, row: ROW("m16", { energy: 1.3, charge: 0.3, strength: 0.85, variation: 0.07, rise: 0.9, side: 0.05, roll: 0.4, back: 0.9, near: 25, far: 90, floor: 0.55 }) },
+  { test: /an[-_ ]?94|m16|m4(?!\d)|ar.?15|carbine|rifle|m14|scar|famas|garand|krig|xm4|maddox|m24[09]|lmg|(?:^|[^a-z0-9])fal(?![a-z0-9])/, row: ROW("m16", { energy: 1.3, charge: 0.3, strength: 0.85, variation: 0.07, rise: 0.9, side: 0.05, roll: 0.4, back: 0.9, near: 25, far: 90, floor: 0.55 }) },
   { test: /mp5|mp7|peacekeeper|skorpion|pdw|msmc|p90|mac[-_ ]?10/, row: ROW("mp5", { energy: 0.7, charge: 0.15, strength: 0.62, variation: 0.08, rise: 0.7, side: 0.05, roll: 0.3, back: 0.7, near: 10, far: 45, floor: 0.35 }) },
   { test: /mp40|smg|uzi|thompson|vector/, row: ROW("mp40", { energy: 0.75, charge: 0.2, strength: 0.72, variation: 0.16, rise: 0.8, side: -0.12, roll: 0.5, back: 0.8, near: 10, far: 40, floor: 0.35 }) },
   { test: /glock|p226|beretta|m9\b/, row: ROW("pistol", { energy: 0.9, strength: 0.85, variation: 0.12 }) },
 ];
+const familyByClass = { rifle: "m16", smg: "mp5", shotgun: "shotgun", sniper: "sniper", pistol: "", special: "" };
 const PISTOL = ROW("1911", {});
 
 /** The family row for a gun's name (its take and file, any case). */
 export function gunKick(name: string): GunKick {
   const n = name.toLowerCase();
-  return (GUN_KICKS.find((k) => k.test.test(n))?.row) ?? PISTOL;
+  const match = GUN_KICKS.find((k) => k.test.test(n));
+  if (match) return match.row;
+  const family = familyByClass[gunClassOf(n)];
+  return GUN_KICKS.find(k => k.row.family === family)?.row ?? PISTOL;
 }
 
 /** A small seeded generator (mulberry32), so a family's kicks are the same every time. */

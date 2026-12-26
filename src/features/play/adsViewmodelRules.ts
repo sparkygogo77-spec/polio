@@ -43,7 +43,7 @@ export function sightGunLabel(gun: Gun, held?: string | null) {
 export const defaultAdsSize = (name: string) => (/b23r/i.test(name) ? 0.72 : /1911/i.test(name) ? 0.6 : 1);
 
 const PISTOL_ADS_RE = /b23r|1911|deagle|desert.?eagle|magnum|mag96|revolver|glock|p226|beretta|pistol|handgun|five.?seven|m9\b|ray[ _-]?gun|plasma/i;
-const SNIPER_IRON_RE = /sniper|awm|awp|ballista|dsr|kar98|barrett|m82|m107|m24(?!9)|l96|intervention|cheytac|msr|svd|dragunov|(?:^|[^a-z0-9])xpr(?![a-z])|svu|locus|precision.?rifle/i;
+const SNIPER_IRON_RE = /sniper|awm|awp|ballista|dsr|kar98|barrett|m82|m107|m24(?!\d)|l96|intervention|cheytac|msr|svd|dragunov|psg[-_ ]?1|wa2000|ptrs[-_ ]?41|(?:^|[^a-z0-9])(?:xpr|svu|scavenger)(?![a-z])|locus|precision.?rifle/i;
 
 /** Minimum safe distance (metres) from the 1P camera to the rear sight so ADS never clips past the near plane. */
 export const MIN_ADS_EYE_DIST = 0.14;

@@ -942,6 +942,36 @@ test("PlayKit advances bodies once per frame across hotbar slots without a panel
     kit.show(false);
     assert.equal(w.group.visible,false);
     assert.equal(w.bodies.get("mob").draggedBy,null);
+    kit.show(true);
+    const hole = new THREE.Mesh();
+    scene.add(hole);
+    kit.gun.holes.push(hole);
+    const { gunInHand, setGunInHand, releaseGunInHand } = await import("../src/features/play/inHand.ts");
+    const other = Symbol("second view");
+    const pending = "/late.glb";
+    const late = new THREE.Group();
+    setGunInHand("/other.glb", other);
+    kit.gun.cache.set(pending, Promise.resolve({scene:late, clips:[]}));
+    kit.gun.setTake("late", pending);
+    kit.gun.state.mag = 0;
+    kit.gun.recoil.yaw = 1;
+    kit.loadout([kit.hotbar.held]);
+    await Promise.resolve();
+    try {
+      assert.equal(kit.gun.model, null, "a late load cannot enter a bare-handed arena");
+      assert.equal(kit.gun.file(), "");
+      assert.equal(gunInHand(), "/other.glb");
+    } finally { releaseGunInHand(other); }
+    assert.equal(kit.gun.last, null);
+    assert.equal(hole.parent, null);
+    assert.equal(kit.gun.recoil.moving(), false);
+    assert.ok(kit.gun.state.mag > 0);
+    assert.equal(w.targets.size, 0);
+    assert.equal(w.bodies.corpses.size, 0);
+    assert.equal(w.info().holes + w.info().loose + w.info().torsoCarved, 0);
+    shoot();
+    tick(0);
+    assert.equal(w.bodies.get("mob").burnTimer,.05, "new arena retains the live terrain callback");
   } finally {
     kit?.dispose();
     hooks.deregister();

@@ -54,7 +54,7 @@ export function restoreProfile(sight: Sight, saved: unknown): Profile {
 export function sniperSight(name: string, optic: string, dot: boolean, hasOptic?: boolean): Sight | null {
   // The held gun passes a label followed by a Helper URL. Ignore collection and folder names.
   name = (name ?? "").replace(/(?:https?:\/\/|[A-Z]:[\\/]|\/)[^ ]*$/i, url => fileOf(url));
-  if (!/sniper|awm|awp|barrett|m82|m107|m24(?!9)|l96|ballista|intervention|cheytac|msr|dsr|kar98|svd|dragunov|(?:^|[^a-z0-9])(?:xpr(?:50)?|svu|locus|scavenger)(?![a-z])|precision.?rifle/i.test(name)) return null;
+  if (!/sniper|awm|awp|barrett|m82|m107|m24(?!\d)|l96|ballista|intervention|cheytac|msr|dsr|kar98|svd|dragunov|psg[-_ ]?1|wa2000|ptrs[-_ ]?41|(?:^|[^a-z0-9])(?:xpr(?:50)?|svu|locus|scavenger)(?![a-z])|precision.?rifle/i.test(name)) return null;
   if (optic === "off") return "iron";
   const words = optic || name;
   if (/acog/i.test(words)) return "acog";

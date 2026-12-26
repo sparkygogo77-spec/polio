@@ -807,6 +807,10 @@ try {
     assert.equal(rulesMod.deskTitleFor({ id: "helium-6e22f763" }, map), "⚡ Neon C106 — DSR-50 5-Way Benchmark 🎯");
     assert.equal(rulesMod.deskTitleFor({ id: "neon-worker-6E22F763" }, map), "⚡ Neon C106 — DSR-50 5-Way Benchmark 🎯");
     assert.equal(rulesMod.deskTitleFor({ id: "helium-deadbeef" }, map), null, "colliding 8-hex prefix not mapped");
+    const partial = rulesMod.deskTitles(parsed.map(c => c.sessionId === AGY_COLLIDE_B ? {...c, titleFrom:"prompt"} : c));
+    assert.equal(partial["helium-deadbeef"], undefined);
+    assert.equal(partial[AGY_COLLIDE_A], "Collision A");
+    assert.equal(rulesMod.deskTitles([...parsed, ...parsed])["helium-6e22f763"], map["helium-6e22f763"]);
     assert.equal(rulesMod.deskTitleFor({ id: CLAUDE_LOCAL1, namedAt: nowIso }, map), null, "namedAt wins");
   });
 
@@ -1057,6 +1061,20 @@ try {
     assert.equal(bow.length, 1);
     assert.equal(bow[0].name, "BOW");
     assert.equal(bow[0].kit, "archery");
+  });
+
+  await test("two seats sharing a worker prefix stay ambiguous even while titles are missing", () => {
+    const dir = join(tmpRoot, "seat-collision");
+    mkdirSync(dir);
+    const seats = [AGY_COLLIDE_B, AGY_COLLIDE_A].map((conversationId, i) => ({ id: "seat-" + i, conversationId }));
+    writeFileSync(join(dir, "seats.json"), JSON.stringify({ seats }));
+    const dirs = { ...desktopDirs, antigravityAnnotations: dir, antigravityDb: join(dir, "missing.db") };
+    assert.equal(srvTitles.readAllDesktopTitles(dir, dirs).seatedConvPrefixes.has("deadbeef"), false);
+    writeFileSync(join(dir, AGY_COLLIDE_A + ".pbtxt"), 'title:"First arrival"');
+    const map = srvTitles.readAllDesktopTitles(dir, dirs);
+    assert.equal(map.resolve("seat-1"), "First arrival");
+    assert.equal(map.resolve("helium-deadbeef"), "");
+    assert.equal(map.seatedConvPrefixes.has("deadbeef"), false);
   });
 
   console.log(`\ncpanel-desktop-titles: ${passed} passed`);

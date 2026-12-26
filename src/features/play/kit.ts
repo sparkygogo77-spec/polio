@@ -767,7 +767,7 @@ export class PlayKit {
     this.nightQueue = [];
     this.actors = [];
     this.rival = undefined;
-    this.gun.wounds.releaseBody();
+    this.gun.resetWorld();
     this.hits.length = 0;
     this.blast?.mesh.dispose();
     this.blast = undefined;

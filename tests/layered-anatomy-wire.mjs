@@ -660,7 +660,11 @@ test("Four-tier assets honor explicit prefixes, guns, bosses and suits stay inta
     const { root } = loadRealGlbSceneGraph(overnight + `anatomy-c/gemini_nx_layered_${name}_anatomy_v1.glb`);
     const c = classifyAnatomyNodes(root);
     assert.ok(c.isLayered);
-    assert.equal(c.isQuadruped, quad);
+    assert.equal(c.isQuadruped, quad, name);
+    if (name === "creeper") {
+      assert.equal(classifyAnatomyRegion("outer_leg_front_l"), "left_arm");
+      assert.equal(classifyAnatomyRegion("outer_leg_rear_l"), "left_leg");
+    }
     assert.deepEqual(Object.values(c.tierCounts), counts);
     assert.ok(c.meshes.every(m => !m.fallback));
     assert.equal(c.presentRegions.length, 6);
@@ -770,6 +774,28 @@ test("Restore preserves untouched FX, hidden parents, and controller disposal is
   assert.equal(fresh.getState().regions.head.depth, 0);
   assert.equal(fx.visible, false);
   assert.equal(fx.layers.mask, 32);
+});
+
+test("A peeled leaf can gain and lose a visible child without hiding it or retaining its mask", () => {
+  const root = new THREE.Group();
+  const skin = Object.assign(new THREE.Mesh(), {name:"outer_head"});
+  const bone = Object.assign(new THREE.Mesh(), {name:"inner_skull"});
+  root.add(skin, bone);
+  const ctrl = getAnatomyController(root);
+  const original = skin.material;
+  ctrl.setTier("outer", false);
+  assert.equal(skin.visible, false);
+  skin.add(bone);
+  ctrl.getSummary();
+  assert.equal(skin.visible, true);
+  assert.equal(skin.material.visible, false);
+  assert.equal(bone.visible, true);
+  root.add(bone);
+  ctrl.getSummary();
+  assert.equal(skin.visible, false);
+  assert.equal(skin.material, original);
+  ctrl.dispose();
+  assert.equal(skin.visible, true);
 });
 
 test("Repeated stage probes avoid rescanning and see replaced models", () => {

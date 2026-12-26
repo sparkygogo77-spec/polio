@@ -15,9 +15,11 @@ export const pathOf = (url: string) => { try { const u = new URL(url, "http://x"
 export function heldKind(name: string, url = ""): HeldKind | null {
   const bits = pathOf(url).split(/[\\/]/), file = (bits.pop() ?? "").replace(/\.(glb|gltf)$/i, ""), folder = bits.slice(1).join("/");
   const own = `${name} ${file}`.toLowerCase(), all = `${own} ${folder}`.toLowerCase();
+  if (/(?:^|[^a-z0-9])(?:mob|mobs|boss|bosses|vehicle|vehicles)(?![a-z])/.test(own)) return null;
   if (/glove|gauntlet/.test(own)) return "glove";
   if (/forge|construct/.test(own)) return null;
-  if (/gun(?!dam)|pistol|revolver|rifle|1911|ak[s_-]*74u|ak[_-]?47|olympia|magnum|m16a?2?|m14|mp5|mp40|deagle|an94|awm|five-?seven|shotgun|carbine|smg|sniper|raygun|spas|famas|scar|glock|python|colt|beretta|thompson|garand|b23r|galil|ballista|dsr|stg|peacekeeper|krig|xm4|maddox|mp7/.test(all)) return "gun";
+  if (/(?:^|[^a-z0-9])(?:barrett|m82|m107|m24(?:0b?|9)?|l96|awp|svd|svu|xpr(?:50)?|locus|scavenger|dragunov|kar98k?|cheytac|msr|intervention)(?![a-z])/.test(own)) return "gun";
+  if (/gun(?!dam|ship)|pistol|revolver|rifle|1911|ak[s_-]*74u|ak[_-]?47|olympia|magnum|m16a?2?|m14|mp5|mp40|deagle|an94|awm|five-?seven|shotgun|carbine|smg|sniper|raygun|spas|famas|(?:^|[^a-z0-9])scar(?:[_-]?[hl])?(?![a-z])|glock|python|colt|beretta|thompson|garand|b23r|galil|ballista|dsr|stg|peacekeeper|krig|xm4|maddox|mp7/.test(all)) return "gun";
   if (/lantern|battery|(^|[\s_-])(lamp|torch)/.test(own)) return "lantern";
   /* 💍 ITEMFIX: a model chat's takes carry its lane's name (ringten_photo): still a ring, worn on the fist */
   if (/(^|[\s_./-])rings?(ten)?([\s_./-]|\d|$)/.test(all)) return "ring";
