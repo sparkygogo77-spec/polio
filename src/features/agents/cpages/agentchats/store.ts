@@ -6,6 +6,7 @@ import { lookAtHelper, useHelperWatch, watchHelper } from "@/features/home/helpe
 import { HELPER_ORIGIN } from "../../context";
 import { pollHelper, READ_WAIT_MS } from "../../since";
 import type { LaneChat, LanesFeed } from "../../lanes";
+import { exactDesktopTitle, type TitleCarrier } from "../../desktopTitle";
 import { deskTitleFor, deskTitles, readChats, troubleOf, type AgentChat, type Filter, type Trouble } from "./rules";
 
 const LIST = `${HELPER_ORIGIN}/lanes/agent-chats?hours=48`, LIST_EVERY_MS = 5_000;
@@ -58,11 +59,7 @@ export function useChatsLive(shown: boolean): void {
 /** The titles for the panel's other pages, and the number on this page's key, while the page itself is shut. */
 const TITLES_EVERY_MS = 150_000;
 type Titled = LaneChat & { deskTitle?: string };
-export const deskTitleOf = (x: object): string => {
-  const o = x as { desktopTitle?: string; deskTitle?: string; appTitle?: string; namedAt?: string };
-  if (o.namedAt) return "";
-  return (o.desktopTitle || o.deskTitle || o.appTitle || "").trim();
-};
+export const deskTitleOf = (x: object): string => exactDesktopTitle(x as TitleCarrier);
 
 /** The feed with each chat's desktop title on its row (`deskTitle` + `desktopTitle`, for showing only; its own names still match questions to it). `off`: a private screen. */
 export function useDesktopTitles(feed: LanesFeed | null, off: boolean): LanesFeed | null {

@@ -945,10 +945,15 @@ export function veilFeed(feed: LanesFeed, on: boolean, badge: (x: LaneChat) => s
     coordinators: feed.coordinators.map((c) => ({
       ...c,
       desktopTitle: undefined,
+      appTitle: undefined,
+      deskTitle: undefined,
+      title: undefined,
       chats: c.chats.map((x) => ({
         ...x,
         desktopTitle: undefined,
         appTitle: undefined,
+        deskTitle: undefined,
+        title: undefined,
         realName: x.realName ?? x.name,
         name: badge(x) || "a chat",
       })),

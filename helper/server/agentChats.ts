@@ -418,10 +418,10 @@ function codexChat(dirs: ChatDirs, r: Obj, neon: Neon[], now: number, codexIndex
   if (!SESSION.test(session) || source.startsWith("{") || (r.thread_source && r.thread_source !== "user")) return null;
   const file = codexFile(dirs, str(r.rollout_path)), startedAt = num(r.created_at) * 1000, at = num(r.updated_at) * 1000;
   const prompt = str(r.first_user_message), title = str(r.title).trim(), hidden = source === "exec", n = hidden ? neonFor(neon, session, prompt || title, startedAt, /\b(?:opus|fable|sonnet|haiku)/i) : null;
-  /* Prefer Codex Desktop's exact sidebar name (`session_index.jsonl` or `threads.name`), choosing the fresher one when both exist. */
+  /* Prefer Codex Desktop's exact sidebar name (`session_index.jsonl` or `threads.name`), the index first: `updated_at` moves on every message, so it cannot say which name is newer. */
   const idx = codexIndex.get(session), sqlName = str(r.name).trim();
   const idxName = idx && !idx.generic ? idx.title : "";
-  const desktopName = idxName && (!sqlName || idx!.at >= at) ? idxName : (sqlName || idxName);
+  const desktopName = idxName || sqlName;
   /* Until a chat is named, Codex keeps the whole prompt as its title. */
   const own = desktopName || (title && !oneLine(prompt).startsWith(oneLine(title).slice(0, 60)) ? title : ""), fromNeon = n ? neonName(n) : "";
   return {

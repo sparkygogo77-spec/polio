@@ -223,21 +223,25 @@ function parseSessionFile(
 export function readCodexTelemetry(
   handoversDir?: string,
   now = Date.now(),
-  opts?: { codexHome?: string; codexIndex?: string; codexDb?: string },
+  opts?: {
+    codexHome?: string; codexIndex?: string; codexDb?: string;
+    /** Already read by the caller (`readUsage`), so one answer never reads them twice. */
+    codexTitles?: ReadonlyMap<string, TitleEntry>; seatIds?: ReadonlySet<string>;
+  },
 ): CodexTelemetry {
   const codexHome = opts?.codexHome ?? join(homedir(), ".codex");
   const root = join(codexHome, "sessions");
   if (!existsSync(root)) return { plan: null, sessions: [], activeCount: 0, totalTokensRecent: 0 };
 
-  const codexTitles = readCodexDesktopTitles({
+  const codexTitles = opts?.codexTitles ?? readCodexDesktopTitles({
     codexIndex: opts?.codexIndex ?? join(codexHome, "session_index.jsonl"),
     codexDb: opts?.codexDb ?? join(codexHome, "state_5.sqlite"),
   });
 
-  const seatIds = new Set<string>();
+  const seatIds = new Set<string>(opts?.seatIds);
   const promptNames = new Map<string, string>();
   if (handoversDir) {
-    try {
+    if (!opts?.seatIds) try {
       const seats = JSON.parse(readFileSync(join(handoversDir, "seats.json"), "utf8")) as {
         seats?: { id?: string; conversationId?: string }[];
       };

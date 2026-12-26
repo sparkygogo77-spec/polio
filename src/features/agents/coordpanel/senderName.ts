@@ -86,6 +86,24 @@ export function chatName(chat: NamedChat | null | undefined): string {
   return own;
 }
 
+/**
+ * The group chat's profiles as they are drawn: the Helper writes the desktop title over a profile's name, so a chat J named
+ * himself gets his name back, and a private screen (`priv`) gets its code word, else its model. Nothing to change: the same list.
+ */
+export function shownProfiles<P extends { id: string; name?: string; desktopTitle?: string }>(
+  profiles: P[], find: (id?: string | null) => NamedChat | undefined, priv = false,
+): P[] {
+  let changed = false;
+  const out = profiles.map((p): P => {
+    const chat = find(p.id), typed = chat?.namedAt ? chatName(chat) : "";
+    if (!typed && !priv) return p;
+    changed = true;
+    const { code, model } = p as { code?: string; model?: string };
+    return { ...p, desktopTitle: undefined, name: typed || code?.trim() || chat?.code?.trim() || MODEL_INFO[modelKeyOf({ fromId: p.id, model }, p)].name };
+  });
+  return changed ? out : profiles;
+}
+
 function familyOf(fromId: string, model: string | undefined, profile?: ChatProfile | null): ModelKey {
   /* "Sonnet 5.6 (on Opus Low)" is Sonnet's run. */
   const ran = model?.replace(/\s*\(on\b[^)]*\)/i, "");

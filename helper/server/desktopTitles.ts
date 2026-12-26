@@ -48,6 +48,8 @@ export interface DesktopTitleMap {
   seatConversationIds: Map<string, string>;
   /** Lowercase 8-hex prefix of a seated coordinator conversationId -> seat id. */
   seatedConvPrefixes: Map<string, string>;
+  /** Every seat id and seated conversation id in seats.json (also seats that lack one of the two). */
+  seatIds: ReadonlySet<string>;
   /** Lightweight stamp reflecting source files so downstream HTTP caches invalidate on live renames. */
   stamp: string;
   /** Resolve exact desktop title for a chat/session id and optional alternate identifiers. */
@@ -165,7 +167,12 @@ export function parsePbtxtViewTimeMs(raw: string): number {
 const safeReaddir = (dir: string): string[] => { try { return readdirSync(dir); } catch { return []; } };
 const safeStat = (file: string) => { try { return statSync(file); } catch { return null; } };
 
+/** The Windows app folders hardly ever change, so their names are looked up once a minute. */
+const DIRS_TTL_MS = 60_000;
+let keptDirs: { at: number; dirs: DesktopTitleDirs } | null = null;
+
 export function defaultDesktopTitleDirs(): DesktopTitleDirs {
+  if (keptDirs && Date.now() - keptDirs.at < DIRS_TTL_MS) return keptDirs.dirs;
   const home = homedir();
   const local = process.env.LOCALAPPDATA || join(home, "AppData", "Local");
   const packages = join(local, "Packages");
@@ -177,13 +184,15 @@ export function defaultDesktopTitleDirs(): DesktopTitleDirs {
   ];
   const codexHome = join(home, ".codex");
   const agyHome = join(home, ".gemini", "antigravity");
-  return {
+  const dirs: DesktopTitleDirs = {
     antigravityAnnotations: join(agyHome, "annotations"),
     antigravityDb: join(agyHome, "conversation_summaries.db"),
     claudeDesktop: roaming.map((r) => join(r, "Claude", "claude-code-sessions")),
     codexIndex: join(codexHome, "session_index.jsonl"),
     codexDb: join(codexHome, "state_5.sqlite"),
   };
+  keptDirs = { at: Date.now(), dirs };
+  return dirs;
 }
 
 /* ------------------------------------------------------------ Read-only SQLite helper (immutable when WAL at rest) */
@@ -202,7 +211,8 @@ function sqliteAtRest(file: string): boolean {
   }
 }
 
-function querySqlite(file: string, sql: string): Record<string, unknown>[] {
+/** The rows, or `null` when the database could not be read just now (busy, locked): never the same as an empty table. */
+function querySqlite(file: string, sql: string): Record<string, unknown>[] | null {
   if (!safeStat(file)?.isFile()) return [];
   let db: { close(): void } | null = null;
   try {
@@ -218,7 +228,7 @@ function querySqlite(file: string, sql: string): Record<string, unknown>[] {
     db = d;
     return d.prepare(sql).all();
   } catch {
-    return [];
+    return null;
   } finally {
     try { db?.close(); } catch { /* already closed */ }
   }
@@ -230,7 +240,22 @@ const pbtxtCache = new Map<string, { stamp: string; title: string; at: number }>
 const claudeFileCache = new Map<string, { stamp: string; id: string; cli: string; title: string; at: number }>();
 const codexIndexCache = new Map<string, { stamp: string; rows: Map<string, TitleEntry> }>();
 const sqliteCache = new Map<string, { stamp: string; rows: Map<string, TitleEntry> }>();
-const seatsCache = new Map<string, { stamp: string; map: Map<string, string>; prefixes: Map<string, string> }>();
+const seatsCache = new Map<string, { stamp: string; map: Map<string, string>; prefixes: Map<string, string>; ids: Set<string> }>();
+
+/** Oldest out first, so a Helper that runs for weeks does not keep every file it ever saw. */
+const CACHE_MAX = 6_000;
+function keep<V>(cache: Map<string, V>, key: string, value: V): V {
+  if (!cache.has(key) && cache.size >= CACHE_MAX) {
+    const oldest = cache.keys().next().value;
+    if (oldest !== undefined) cache.delete(oldest);
+  }
+  cache.set(key, value);
+  return value;
+}
+
+/** The live titles of this PC, kept for a moment: the group chat asks on the Helper's main thread every 2.5 s per open panel. */
+const TITLES_TTL_MS = 1_500;
+const keptTitles = new Map<string, { at: number; titles: DesktopTitleMap }>();
 
 export function forgetDesktopTitleCaches(): void {
   pbtxtCache.clear();
@@ -238,6 +263,8 @@ export function forgetDesktopTitleCaches(): void {
   codexIndexCache.clear();
   sqliteCache.clear();
   seatsCache.clear();
+  keptTitles.clear();
+  keptDirs = null;
 }
 
 function sqliteStamp(file: string): string {
@@ -265,10 +292,10 @@ export function readAntigravityAnnotations(annotationsDir: string): Map<string, 
         const raw = readFileSync(file, "utf8");
         const title = parsePbtxtTitle(raw);
         const viewAt = parsePbtxtViewTimeMs(raw);
-        hit = { stamp, title, at: Math.max(viewAt, Math.round(st.mtimeMs)) };
-        pbtxtCache.set(file, hit);
+        hit = keep(pbtxtCache, file, { stamp, title, at: Math.max(viewAt, Math.round(st.mtimeMs)) });
       } catch {
-        continue;
+        /* Locked mid-write: its last title stands until the next read. */
+        if (!hit) continue;
       }
     }
     if (hit.title) out.set(id, { title: hit.title, source: "pbtxt", at: hit.at });
@@ -282,11 +309,13 @@ export function readAntigravityDbTitles(dbFile: string): Map<string, TitleEntry>
   if (!stamp) return new Map();
   const hit = sqliteCache.get(dbFile);
   if (hit && hit.stamp === stamp) return hit.rows;
-  const rows = new Map<string, TitleEntry>();
-  for (const r of querySqlite(
+  const found = querySqlite(
     dbFile,
     "SELECT conversation_id, title, last_modified_time FROM conversation_summaries WHERE nesting_depth = 0 AND parent_conversation_id = '' AND title IS NOT NULL AND title != ''",
-  )) {
+  );
+  if (!found) return hit?.rows ?? new Map();
+  const rows = new Map<string, TitleEntry>();
+  for (const r of found) {
     const id = typeof r.conversation_id === "string" ? r.conversation_id.trim() : "";
     const title = safeDesktopTitle(r.title);
     if (!UUID_RE.test(id) || !title) continue;
@@ -325,13 +354,11 @@ export function readClaudeDesktopTitles(roots: readonly string[]): Map<string, T
               const id = typeof j.sessionId === "string" ? j.sessionId.trim() : file.slice(0, -5);
               const cli = typeof j.cliSessionId === "string" ? j.cliSessionId.trim() : "";
               const title = safeDesktopTitle(j.title);
-              const activity = typeof j.lastActivityAt === "number" && Number.isFinite(j.lastActivityAt) && j.lastActivityAt > 0
-                ? j.lastActivityAt
-                : Math.round(st.mtimeMs);
-              hit = { stamp, id, cli, title, at: activity };
-              claudeFileCache.set(full, hit);
+              const activity = typeof j.lastActivityAt === "number" && Number.isFinite(j.lastActivityAt) ? j.lastActivityAt : 0;
+              /* A rename in the app writes the file but leaves lastActivityAt alone. */
+              hit = keep(claudeFileCache, full, { stamp, id, cli, title, at: Math.max(activity, Math.round(st.mtimeMs)) });
             } catch {
-              continue;
+              if (!hit) continue;
             }
           }
           if (!hit.title) continue;
@@ -375,7 +402,9 @@ export function readCodexSessionIndex(indexFile: string): Map<string, TitleEntry
         }
       } catch { /* skip malformed line */ }
     }
-  } catch { /* unreadable mid-write */ }
+  } catch {
+    return hit?.rows ?? new Map();
+  }
   codexIndexCache.set(indexFile, { stamp, rows });
   return rows;
 }
@@ -386,11 +415,13 @@ export function readCodexDbTitles(dbFile: string): Map<string, TitleEntry> {
   if (!stamp) return new Map();
   const hit = sqliteCache.get(dbFile);
   if (hit && hit.stamp === stamp) return hit.rows;
-  const rows = new Map<string, TitleEntry>();
-  for (const r of querySqlite(
+  const found = querySqlite(
     dbFile,
     "SELECT id, name, updated_at, thread_source FROM threads WHERE name IS NOT NULL AND name != ''",
-  )) {
+  );
+  if (!found) return hit?.rows ?? new Map();
+  const rows = new Map<string, TitleEntry>();
+  for (const r of found) {
     const id = typeof r.id === "string" ? r.id.trim() : "";
     const threadSource = typeof r.thread_source === "string" ? r.thread_source : "";
     if (!id || (threadSource && threadSource !== "user")) continue;
@@ -414,24 +445,24 @@ export function readCodexDesktopTitles(dirs?: Partial<Pick<DesktopTitleDirs, "co
   const out = new Map<string, TitleEntry>(fromIndex);
   for (const [id, entry] of fromDb) {
     const prev = out.get(id);
-    if (!prev || (prev.generic && !entry.generic) || (prev.generic === entry.generic && entry.at > prev.at)) {
-      out.set(id, entry);
-    }
+    /* Its `updated_at` moves on every message, not on a rename, so it says nothing about whose name is newer. */
+    if (!prev || (prev.generic && !entry.generic)) out.set(id, entry);
   }
   return out;
 }
 
-function readSeatConversationIds(handoversDir?: string): { map: Map<string, string>; prefixes: Map<string, string>; stamp: string } {
-  const empty = { map: new Map<string, string>(), prefixes: new Map<string, string>(), stamp: "" };
+function readSeatConversationIds(handoversDir?: string): { map: Map<string, string>; prefixes: Map<string, string>; ids: Set<string>; stamp: string } {
+  const empty = { map: new Map<string, string>(), prefixes: new Map<string, string>(), ids: new Set<string>(), stamp: "" };
   if (!handoversDir) return empty;
   const file = join(handoversDir, "seats.json");
   const st = safeStat(file);
   if (!st?.isFile()) return empty;
   const stamp = `${st.size}:${Math.round(st.mtimeMs)}`;
   const hit = seatsCache.get(file);
-  if (hit && hit.stamp === stamp) return { map: hit.map, prefixes: hit.prefixes, stamp };
+  if (hit && hit.stamp === stamp) return hit;
   const map = new Map<string, string>();
   const prefixes = new Map<string, string>();
+  const ids = new Set<string>();
   try {
     const raw = JSON.parse(readFileSync(file, "utf8").replace(/^\uFEFF/, "")) as {
       seats?: { id?: unknown; conversationId?: unknown }[];
@@ -439,13 +470,29 @@ function readSeatConversationIds(handoversDir?: string): { map: Map<string, stri
     for (const s of raw.seats ?? []) {
       const id = typeof s?.id === "string" ? s.id.trim() : "";
       const conv = typeof s?.conversationId === "string" ? s.conversationId.trim() : "";
+      if (id) ids.add(id);
+      if (conv) ids.add(conv);
       if (!id || !conv) continue;
       map.set(id, conv);
       if (UUID_RE.test(conv)) prefixes.set(conv.slice(0, 8).toLowerCase(), id);
     }
-  } catch { /* ignore */ }
-  seatsCache.set(file, { stamp, map, prefixes });
-  return { map, prefixes, stamp };
+  } catch {
+    return hit ?? empty;
+  }
+  const read = { stamp, map, prefixes, ids };
+  seatsCache.set(file, read);
+  return read;
+}
+
+/** A 32-bit FNV-1a over every id and its title: any rename changes it, also one that moves no count and no newest time. */
+function titlesHash(byId: ReadonlyMap<string, TitleEntry>): string {
+  let h = 0x811c9dc5;
+  const add = (s: string) => {
+    for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193);
+    h = Math.imul(h ^ 0xffff, 0x01000193);
+  };
+  for (const [key, entry] of byId) { add(key); add(entry.title); }
+  return (h >>> 0).toString(16);
 }
 
 /**
@@ -453,6 +500,15 @@ function readSeatConversationIds(handoversDir?: string): { map: Map<string, stri
  * Pass `dirs` in tests to isolate completely from the host user profile.
  */
 export function readAllDesktopTitles(handoversDir?: string, dirs?: Partial<DesktopTitleDirs>): DesktopTitleMap {
+  if (dirs !== undefined) return readTitlesNow(handoversDir, dirs);
+  const key = handoversDir ?? "", was = keptTitles.get(key);
+  if (was && Date.now() - was.at < TITLES_TTL_MS) return was.titles;
+  const titles = readTitlesNow(handoversDir);
+  keptTitles.set(key, { at: Date.now(), titles });
+  return titles;
+}
+
+function readTitlesNow(handoversDir?: string, dirs?: Partial<DesktopTitleDirs>): DesktopTitleMap {
   const d = { ...defaultDesktopTitleDirs(), ...dirs };
   const agyPb = readAntigravityAnnotations(d.antigravityAnnotations);
   const agyDb = readAntigravityDbTitles(d.antigravityDb);
@@ -509,6 +565,7 @@ export function readAllDesktopTitles(handoversDir?: string, dirs?: Partial<Deskt
     `cl:${claude.size}:${[...claude.values()].reduce((m, e) => Math.max(m, e.at), 0)}`,
     `cdx:${codex.size}:${[...codex.values()].reduce((m, e) => Math.max(m, e.at), 0)}`,
     `s:${seats.stamp}`,
+    `h:${titlesHash(byId)}`,
   ].join("|");
 
   const resolve = (
@@ -548,6 +605,7 @@ export function readAllDesktopTitles(handoversDir?: string, dirs?: Partial<Deskt
     codex,
     seatConversationIds: seats.map,
     seatedConvPrefixes: seats.prefixes,
+    seatIds: seats.ids,
     stamp,
     resolve,
   };

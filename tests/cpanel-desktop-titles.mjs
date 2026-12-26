@@ -17,7 +17,7 @@
  *   - UI truncation & tooltip wiring across C-Panel views
  */
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import "./lib/ts-resolve.mjs";
@@ -848,6 +848,141 @@ try {
     assert.match(nowGraph, /withSingleEmoji\(/);
     assert.match(nowGraph, /title=\{b\.label\}/);
     assert.match(nowGraph, /textOverflow:\s*"ellipsis"/);
+  });
+
+  /* ========================================================================
+   * 8. Review regressions (Carbon High): live renames, locked files, J's own names, Private mode, icons
+   * ======================================================================== */
+  await test("a rename that moves no newest time still changes the stamp and the group chat's answer", () => {
+    srvTitles.forgetDesktopTitleCaches();
+    const file = join(claudeDeskB, `${CLAUDE_LOCAL1}.json`), row = JSON.parse(readFileSync(file, "utf8"));
+    /* A newer idle chat holds the highest time, so neither the count nor the newest time can give the rename away. */
+    const other = join(claudeDeskB, "local_newest0-0000-4000-8000-000000000000.json");
+    writeFileSync(other, JSON.stringify({ sessionId: "local_newest0-0000-4000-8000-000000000000", title: "Newest idle chat", lastActivityAt: now + 9_000_000 }));
+    const before = srvTitles.readAllDesktopTitles(handoversDir, desktopDirs);
+    const text1 = gcSrv.groupChatText(gcFile, desktopDirs);
+    writeFileSync(file, JSON.stringify({ ...row, title: "🗝️ Renamed while idle" }));
+    const after = srvTitles.readAllDesktopTitles(handoversDir, desktopDirs);
+    assert.equal(after.resolve(CLAUDE_LOCAL1), "🗝️ Renamed while idle");
+    assert.notEqual(after.stamp, before.stamp);
+    const text2 = gcSrv.groupChatText(gcFile, desktopDirs);
+    assert.notEqual(text2, text1);
+    assert.match(text2, /Renamed while idle/);
+    /* Its own time follows the file, not only lastActivityAt. */
+    assert.ok(after.claude.get(CLAUDE_LOCAL1).at >= Math.round(statSync(file).mtimeMs));
+    writeFileSync(file, JSON.stringify(row));
+    rmSync(other);
+  });
+
+  await test("a locked or half-written source keeps its last titles and is read again once free", () => {
+    srvTitles.forgetDesktopTitleCaches();
+    const { DatabaseSync } = process.getBuiltinModule("node:sqlite");
+    const dbFile = join(tmpRoot, "lock.sqlite"), id = CODEX_2;
+    createSqliteDb(dbFile, [
+      "CREATE TABLE threads (id TEXT, name TEXT, updated_at INTEGER, thread_source TEXT);",
+      `INSERT INTO threads VALUES ('${id}', 'First name', 1, 'user');`,
+    ]);
+    const touch = (f, s) => utimesSync(f, new Date(now + s * 1000), new Date(now + s * 1000));
+    const holder = new DatabaseSync(dbFile);
+    try {
+      /* Locked before it was ever read: nothing, and that nothing is not kept. */
+      holder.exec("BEGIN EXCLUSIVE");
+      assert.equal(srvTitles.readCodexDbTitles(dbFile).size, 0);
+      holder.exec("COMMIT");
+      assert.equal(srvTitles.readCodexDbTitles(dbFile).get(id)?.title, "First name", "same stamp, lock gone: read again");
+      /* Locked with a new stamp: the last titles stand. */
+      holder.exec("BEGIN EXCLUSIVE");
+      touch(dbFile, 60);
+      assert.equal(srvTitles.readCodexDbTitles(dbFile).get(id)?.title, "First name");
+      holder.exec("COMMIT");
+    } finally { holder.close(); }
+
+    const dir = join(tmpRoot, "half", "org", "proj"), file = join(dir, "local_half0000.json");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(file, JSON.stringify({ sessionId: "local_half0000", title: "Whole title", lastActivityAt: now }));
+    assert.equal(srvTitles.readClaudeDesktopTitles([join(tmpRoot, "half")]).get("local_half0000")?.title, "Whole title");
+    writeFileSync(file, '{"sessionId":"local_half0000","ti');
+    assert.equal(srvTitles.readClaudeDesktopTitles([join(tmpRoot, "half")]).get("local_half0000")?.title, "Whole title");
+  });
+
+  await test("Codex: a later message in state_5.sqlite never brings an old name back over session_index.jsonl", () => {
+    srvTitles.forgetDesktopTitleCaches();
+    const { DatabaseSync } = process.getBuiltinModule("node:sqlite");
+    const db = new DatabaseSync(codexDbFile);
+    db.exec(`UPDATE threads SET updated_at = ${nowSec + 500} WHERE id = '${CODEX_1}'`);
+    db.close();
+    assert.equal(srvTitles.readCodexDesktopTitles({ codexIndex: codexIndexFile, codexDb: codexDbFile }).get(CODEX_1)?.title, "⚔️ Codex — Fix Bow Physics & Recoil 🎯");
+    const res = agentChats.readAgentChats({
+      projects: join(tmpRoot, "none"), desktop: [], neonLog: join(handoversDir, "neon-runs.json"), codexHome,
+      codexIndex: codexIndexFile, codexDb: codexDbFile, antigravityAnnotations: agyAnnDir, antigravityDb: agyDbFile,
+    }, 24, now);
+    assert.equal(res.chats.find((c) => c.id === `codex:${CODEX_1}`)?.title, "⚔️ Codex — Fix Bow Physics & Recoil 🎯");
+  });
+
+  await test("a name J typed (namedAt) stands from lanes.json through the usage answer to every label", () => {
+    srvTitles.forgetDesktopTitleCaches();
+    const lanesFile = join(handoversDir, "lanes.json"), was = readFileSync(lanesFile, "utf8");
+    const lanes = JSON.parse(was), chats = lanes.coordinators[0].chats;
+    Object.assign(chats.find((c) => c.id === CLAUDE_LOCAL1), { code: "MYDOOR", emoji: "🎯", namedAt: nowIso });
+    Object.assign(chats.find((c) => c.id === `codex:${CODEX_1}`), { code: "MYBOW", emoji: "🏹", namedAt: nowIso });
+    chats.push({ id: "antigravity-neon-1", kind: "coordinator", code: "MYLEAD", emoji: "🧭", name: "Neon", namedAt: nowIso, lastSeen: nowIso });
+    writeFileSync(lanesFile, JSON.stringify(lanes));
+    const u = usageMod.readUsage(handoversDir, { desktopDirs, codexHome });
+    const feed = modelUsage.usageFeedOf(JSON.parse(JSON.stringify(u)));
+    /* What the browser held from before the rename, with the desktop titles in it. */
+    const old = { chats: [{ id: CLAUDE_LOCAL1, name: "Old desktop title", desktopTitle: "Old desktop title" }, { id: CODEX_1, name: "Old bow", desktopTitle: "Old bow" }] };
+    const merged = new Map(modelUsage.recentUsage(old, feed, new Map(), now).chats.map((c) => [c.id, c]));
+    /* usage.json still says C129DOOR and C190: the row J renamed is the newer word. */
+    for (const [id, name] of [[CLAUDE_LOCAL1, "MYDOOR"], [CODEX_1, "MYBOW"], ["antigravity-neon-1", "MYLEAD"]]) {
+      const c = u.chats.find((x) => x.id === id);
+      assert.equal(c.namedAt, nowIso, id);
+      assert.equal(c.desktopTitle, undefined, id);
+      assert.equal(c.name, name);
+      for (const x of [c, modelUsage.usageIndex(feed).get(id), merged.get(id)]) {
+        assert.equal(dt.displayChatTitle(x), name);
+        assert.equal(x.desktopTitle, undefined);
+      }
+    }
+    assert.equal(u.chats.filter((c) => c.id === CODEX_1).length, 1);
+    /* The group chat's profiles: the Helper wrote the desktop title over the name; J's name comes back. */
+    const profiles = [{ id: "antigravity-neon-1", code: "C190", name: "⚡ Desktop", desktopTitle: "⚡ Desktop" }, { id: "other", name: "🌙 Other", desktopTitle: "🌙 Other" }];
+    const find = senderMod.chatFinder(chats);
+    const shown = senderMod.shownProfiles(profiles, find);
+    assert.equal(shown[0].name, "MYLEAD");
+    assert.equal(shown[0].desktopTitle, undefined);
+    assert.equal(shown[1], profiles[1]);
+    assert.equal(senderMod.shownProfiles([profiles[1]], find)[0].desktopTitle, "🌙 Other");
+    writeFileSync(lanesFile, was);
+  });
+
+  await test("Private mode: no desktop, app or row title comes through a veiled feed or profile", () => {
+    const secret = "Secret Project";
+    const row = { id: "local_s", code: "NEON", emoji: "⚡", name: secret, title: secret, desktopTitle: secret, deskTitle: secret, appTitle: secret, chats: [] };
+    const veiled = lanesUi.veilFeed({ coordinators: [{ ...row, name: "Lead", chats: [row, { ...row, id: "local_t", code: "", emoji: "" }] }] }, true, (x) => `${x.emoji} ${x.code}`.trim());
+    const [lead] = veiled.coordinators;
+    for (const x of [lead, ...lead.chats]) {
+      assert.doesNotMatch(dt.displayChatTitle(x), /Secret/);
+      assert.doesNotMatch(senderMod.chatName(x), /Secret/);
+      assert.equal(dt.exactDesktopTitle(x), "");
+    }
+    const profiles = [{ id: "antigravity-neon-1", code: "C190", name: secret, desktopTitle: secret }, { id: "C96", name: secret, desktopTitle: secret, model: "Codex" }];
+    for (const p of senderMod.shownProfiles(profiles, () => undefined, true)) assert.doesNotMatch(JSON.stringify(p), /Secret/);
+    for (const f of ["cpages/Conversation.tsx", "taskline/GroupChat.tsx"]) {
+      assert.match(readFileSync(new URL(`../src/features/agents/${f}`, import.meta.url), "utf8"), /veilFeed\(read, ?priv, ?badgeOf\)/, f);
+    }
+  });
+
+  await test("icons: one in front, and every later emoji keeps its own colour mark", () => {
+    const title = "⚡ Neon: ⚔️ swords & 🛡️ shields";
+    assert.equal(rulesMod.withoutEmoji(title, "⚡️"), "Neon: ⚔️ swords & 🛡️ shields");
+    assert.deepEqual(manager.labelParts({ name: "x", emoji: "⚡", desktopTitle: title }), { emoji: "⚡", words: "Neon: ⚔️ swords & 🛡️ shields" });
+    assert.equal(dt.withoutLeadingEmoji("⚔️ Codex 🛡️", "⚔"), "Codex 🛡️");
+    assert.equal(dt.withoutLeadingEmoji("👩‍💻 Desk", "👩"), null, "part of a joined emoji is not its front");
+    assert.equal(dt.withoutLeadingEmoji("⚡", "⚡"), null);
+    assert.equal(dt.leadingIcon("⚔️ Codex"), "⚔️");
+    assert.equal(dt.leadingIcon("Codex ⚔️"), "");
+    const deck = readFileSync(new URL("../src/features/agents/coordpanel/UnifiedGroupDeck.tsx", import.meta.url), "utf8");
+    assert.match(deck, /withSingleEmoji\(MODEL_INFO\[item\.modelKey\]\.icon, item\.speaker\)/);
   });
 
   console.log(`\ncpanel-desktop-titles: ${passed} passed`);

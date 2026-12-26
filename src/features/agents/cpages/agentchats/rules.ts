@@ -1,8 +1,10 @@
 /**
  * 📖 C129PAGE (J, 23 Dec 2026: "find out why the chats neon starts dont show up here in my desktop app … i cant read them
  * well enough anywhere", "I need my chats in the cpanel to match the names of the ones in the desktop apps amongst all 3
- * models"): the rules of the All chats page. Import-free: `tests/agent-chats-page.mjs` runs it under Node.
+ * models"): the rules of the All chats page. Pure: `tests/agent-chats-page.mjs` runs it under Node.
  */
+import { withoutLeadingEmoji } from "../../desktopTitle.ts";
+
 export type App = "claude" | "codex" | "antigravity";
 export type Starter = "neon" | "app" | "terminal" | "unknown";
 export type RunState = "working" | "done" | "failed" | "stopped" | "unknown";
@@ -127,8 +129,7 @@ export const deskTitleFor = (x: { id: string; namedAt?: string }, titles: Record
 };
 /** A title that starts with the chat's own emoji, without it (the panel draws the emoji itself). */
 export function withoutEmoji(title: string, emoji: string | undefined): string {
-  const bare = (s: string) => s.replace(/\uFE0F/g, ""), e = bare((emoji ?? "").trim()), t = bare(title.trim());
-  return e && t.startsWith(e) ? t.slice(e.length).replace(/^[\s·:|-]+/, "") || title : title;
+  return withoutLeadingEmoji(title, emoji) ?? title;
 }
 
 /* ------------------------------------------------------------ what the Helper said */

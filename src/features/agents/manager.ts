@@ -11,7 +11,7 @@
 import { askedChats, byLatest, chatsAbout, isNeonCoordinator, isOpen, type ChatState, type Check, type Decision, type LaneChat, type LaneCoordinator, type LanesFeed, type PictureRound } from "./lanes.ts";
 import { askTime, waitingOf, type Ask } from "./inbox/inbox.ts";
 import { plainWord as plain } from "./plainWord.ts";
-import { exactDesktopTitle, withSingleEmoji } from "./desktopTitle.ts";
+import { exactDesktopTitle, withSingleEmoji, withoutLeadingEmoji } from "./desktopTitle.ts";
 export type { Check, PictureRound, RoundOption } from "./lanes.ts";
 
 /* ------------------------------------------------------------ colour (rules §2) */
@@ -291,11 +291,8 @@ export function labelParts(x: { name: string; code?: string; emoji?: string; rea
   const dt = exactDesktopTitle(x);
   const emoji = (x.emoji ?? "").trim();
   if (dt) {
-    const bare = (s: string) => s.replace(/\uFE0F/g, "");
-    if (emoji && bare(dt).startsWith(bare(emoji))) {
-      return { emoji, words: bare(dt).slice(bare(emoji).length).replace(/^[\s·:|-]+/, "") || dt };
-    }
-    return { emoji: "", words: dt };
+    const rest = withoutLeadingEmoji(dt, emoji);
+    return rest ? { emoji, words: rest } : { emoji: "", words: dt };
   }
   const whole = labelOf(x);
   return emoji && whole.startsWith(emoji) ? { emoji, words: whole.slice(emoji.length).trim() } : { emoji: "", words: whole };

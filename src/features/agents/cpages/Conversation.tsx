@@ -11,14 +11,14 @@ import { pollHelper, readSince, sinceStart } from "../since";
 import { saveSmall } from "@/core/keepSmall";
 import { FullReportDrawer } from "../coordpanel/FullReportDrawer";
 import { fullReportOf, hasJMention, ideaWordsFor, isOriginRef, mentionsJ, normalizeMessages, normalizeProfiles, originsOf, plainSummary, reportMeta, splitMentions, type ChatMessage, type Origin } from "../coordpanel/groupChatModel";
-import { chatFinder, chatName, isBareFamily, labelWithIcon, replySender, replySpeaker, senderName, type SenderInput } from "../coordpanel/senderName";
+import { chatFinder, chatName, isBareFamily, labelWithIcon, replySender, replySpeaker, senderName, shownProfiles, type SenderInput } from "../coordpanel/senderName";
 import { AT_J_GOLD, AtJFilter, OriginChips } from "../coordpanel/UnifiedGroupDeck";
 import { useLive, usePrivate } from "../feed";
-import { scrub } from "../privacy";
+import { badgeOf, scrub } from "../privacy";
 import { useTokenStore, useTokensLive } from "../graph/useTokens";
 import { tok, type TokenChat } from "../graph/tokenLay";
 import { dotsOf, doneWords } from "../coordpanel/taskDots";
-import { chatsAbout, isOpen, pictureUrl, type LaneChat, type LanesFeed } from "../lanes";
+import { chatsAbout, isOpen, pictureUrl, veilFeed, type LaneChat, type LanesFeed } from "../lanes";
 import type { Slide } from "../manager";
 import { chooseIn, useSlides } from "@/features/hub/sandui/Questions";
 import { CompactQuestion } from "../coordpanel/QuestionInChat";
@@ -79,15 +79,21 @@ export function SenderUsage({id}:{id?:string|null}) {
 /** A pane's recent activity in plain words; nothing at all stays nothing. */
 export const laneLine = (words: string, max = 140) => words.trim() ? plainSummary(words,max) : "";
 
+/** The feed as this screen may draw it: while private, badges in place of every name and desktop title. */
+function useShownFeed(priv: boolean) {
+  const read = useLive(s => s.lanes.feed);
+  return React.useMemo(() => read && veilFeed(read, priv, badgeOf), [read, priv]);
+}
+
 export function LaneStrip({profiles=[],enabled=triggers}:{profiles?:Profile[];enabled?:Trigger[]} = {}) {
   useTokensLive();
   const tokens = useTokenStore(s => s.byId);
-  const feed = useLive(s => s.lanes.feed), priv = usePrivate(s => s.on);
+  const priv = usePrivate(s => s.on), feed = useShownFeed(priv);
   const people = React.useMemo(() => new Map(feed?.coordinators?.flatMap(c => (c?.chats ?? []).filter(x=>x?.id).map(x => [x.id, x] as const))), [feed]);
   const now = Date.now();
   const lead = "antigravity-neon-1";
   const [peek,setPeek]=React.useState(false);
-  const profilesById = new Map(profiles.filter(p=>p?.id).map(p=>[p.id,p]));
+  const profilesById = new Map(shownProfiles(profiles.filter(p=>p?.id), id => id ? people.get(id) : undefined, priv).map(p=>[p.id,p]));
   const ids = new Set([...people.keys(),...Object.keys(tokens),...profilesById.keys()]);
   const lanes = [...ids].flatMap(id=>{
     const chat: Chat | undefined = tokens[id];
@@ -305,7 +311,7 @@ export function Conversation({now,embedded=false}:{now:number;embedded?:boolean}
   const font=useChatText(s=>s.font);
   React.useEffect(loadSentNotes,[]);
   const [previews,setPreviews]=React.useState<Record<string,string[]>>({});
-  const [profiles,setProfiles]=usePollRows<Profile>();
+  const [readProfiles,setProfiles]=usePollRows<Profile>();
   const [recipient,setRecipient]=React.useState("all");
   const [context,setContext]=React.useState("");
   const [removed,remove]=React.useState<string[]>([]);
@@ -315,16 +321,17 @@ export function Conversation({now,embedded=false}:{now:number;embedded?:boolean}
     const timer=window.setInterval(update,500);
     return ()=>window.clearInterval(timer);
   },[]);
-  const feed=useLive(s=>s.lanes.feed), priv=usePrivate(s=>s.on);
+  const priv=usePrivate(s=>s.on), feed=useShownFeed(priv);
   const tokens=useTokenStore(s=>s.byId);
   const answers=useAnswers(), sent=useSentNotes(s=>s.list);
   const people=feed?.coordinators?.flatMap(c=>c?.chats ?? []).filter(c=>c?.id&&!c.archived&&!c.hidden)??[];
   const astraCoord=people.find(c=>c.code==="C96");
-  const neonCoord=people.find(c=>c.id==="antigravity-neon-1"||/\bneon\b/i.test(c.code??"")||/\bneon\b/i.test(c.name??""));
+  const neonCoord=people.find(c=>c.id==="antigravity-neon-1"||/\bneon\b/i.test(c.code??"")||/\bneon\b/i.test(c.realName??c.name??""));
   const [whoTo,setWhoTo]=React.useState<TargetKey>(defaultTarget);
   const [groupMsgs,setGroupMsgs]=usePollRows<GroupMsg>();
-  const astraLabel=astraName(astraCoord?.name, astraCoord ? deskTitleOf(astraCoord) : undefined);
-  const neonDesktop=neonCoord ? deskTitleOf(neonCoord) : "";
+  const typedName=(c?:LaneChat)=>c?.namedAt?chatName(c):"";
+  const astraLabel=typedName(astraCoord)||astraName(priv ? undefined : astraCoord?.name, astraCoord ? deskTitleOf(astraCoord) : undefined);
+  const neonDesktop=neonCoord ? typedName(neonCoord)||deskTitleOf(neonCoord) : "";
   const activeId = whoTo==="neon" ? (neonCoord?.id||"antigravity-neon-1") : whoTo==="astra" ? (astraCoord?.id||"C96") : recipient;
   const activeName = whoTo==="neon" ? (neonDesktop || "⚡ NEON") : whoTo==="astra" ? (astraCoord && deskTitleOf(astraCoord) ? astraLabel : `✦ ${astraLabel}`) : recipient==="all"?"💬 All Coordinators":recipient;
   const activeShort = whoTo==="neon" ? (neonDesktop || "Neon") : whoTo==="astra" ? astraLabel : recipient==="all"?"all coordinators":recipient;
@@ -378,7 +385,7 @@ export function Conversation({now,embedded=false}:{now:number;embedded?:boolean}
       const match=own.findIndex(m=>(!n.to || (m.to||"all")===n.to.id) && m.text?.replace(/\n/g," ")===n.text && Math.abs(Date.parse(m.at)-Date.parse(n.at))<30000);
       const m=match<0?undefined:own.splice(match,1)[0];
       if(m) aliases.set("gc:"+m.id,n.id);
-      return {id:n.id,sender:undefined,root:thread(n.text)||n.id,at:m?.at??n.at,who:"You",meta:"",raw:"",shortened:false,text:clean(m?.text??n.text),from:ref(n.text),mark:n.to?.label||"Saved",accent:"",remote:m};
+      return {id:n.id,sender:undefined,root:thread(n.text)||n.id,at:m?.at??n.at,who:"You",meta:"",raw:"",shortened:false,text:clean(m?.text??n.text),from:ref(n.text),mark:(!priv&&n.to?.label)||"Saved",accent:"",remote:m};
     });
     const replies=(answers??[]).map(a=>{
       const parent=sent.find(n=>n.replyNumber===a.n||n.at===a.at);
@@ -412,9 +419,10 @@ export function Conversation({now,embedded=false}:{now:number;embedded?:boolean}
         from:parent?(aliases.get(parent)??parent):r.from,
         note:r.who==="You"?noteStyle(r.text.replace(chipPattern,"").trim(),++number,font):undefined};
     });
-  },[answers,sent,groupMsgs,font]);
+  },[answers,sent,groupMsgs,font,priv]);
   /* Every chat of the feed names its messages, the archived ones too: they still sent them. */
   const chatOf=React.useMemo(()=>chatFinder<LaneChat>(feed?.coordinators?.flatMap(x=>x?.chats ?? []) ?? []),[feed]);
+  const profiles=React.useMemo(()=>shownProfiles(readProfiles,chatOf,priv),[readProfiles,chatOf,priv]);
   const rows=React.useMemo(()=>{
     const profileById=new Map(profiles.map(p=>[p.id,p]));
     return unnamed.map(r=>{

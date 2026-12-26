@@ -50,6 +50,7 @@ import {
   type UnifiedPaneInput,
   type UnifiedStack,
 } from "./swarmStackModel";
+import { withSingleEmoji } from "../desktopTitle";
 import { openDoc } from "./files/DocOver";
 import { FullReportDrawer } from "./FullReportDrawer";
 
@@ -373,7 +374,7 @@ function UnifiedItemCard({
     >
       <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 5, fontSize: 10.5, minWidth: 0 }}>
         <b title={item.speaker} style={{ color: col, maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-          {MODEL_INFO[item.modelKey].icon} {item.speaker}
+          {withSingleEmoji(MODEL_INFO[item.modelKey].icon, item.speaker)}
         </b>
         {item.coordinator && item.coordinator !== "Group" && item.coordinator !== item.speaker && (
           <span style={{ padding: "0 5px", borderRadius: 5, background: "rgba(255,255,255,.08)", color: "#cbd5e1", fontSize: 9.5, fontWeight: 700 }}>

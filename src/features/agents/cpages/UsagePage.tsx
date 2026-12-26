@@ -8,6 +8,7 @@
 import { useState } from "react";
 import { Button, VirtualList } from "@/core/ui";
 import { useUsageFeed } from "../coordpanel/UsageStrip";
+import { displayChatTitle } from "../desktopTitle";
 import { aggregateUsage, classifyModel, filters, matchesFilter, models, usageWindows, type UsageWindow, type Filter, type Session } from "./modelUsage";
 import { cardFacts } from "../../usage/cardFacts";
 import { TokenBar } from "../../usage/live/Bars";
@@ -42,7 +43,7 @@ export function mergeUsageChats(
     if (merged.has(id)) continue;
     const { icon, colour } = models[classifyModel(session)];
     const meta = session as Session & { desktopTitle?: string; sessionName?: string; name?: string; title?: string; code?: string };
-    const name = [meta.desktopTitle, meta.sessionName, meta.name, meta.title, meta.code].find(v => typeof v === "string" && v.trim())?.trim();
+    const name = meta.namedAt ? displayChatTitle(meta, id) : [meta.desktopTitle, meta.sessionName, meta.name, meta.title, meta.code].find(v => typeof v === "string" && v.trim())?.trim();
     merged.set(id, { id, label: name || id, emoji: icon, colour });
   }
   return Array.from(merged.values(), c => {

@@ -127,6 +127,31 @@ export function withSingleEmoji(emoji: string | null | undefined, title: string)
   return `${e} ${t}`;
 }
 
+/** The emoji a title opens with, whole (skin tone, joined parts and variation mark included); "" when it opens with words. */
+export function leadingIcon(title: string): string {
+  return LEADING_ICON_RE.exec(title.trim())?.[0] ?? "";
+}
+
+/**
+ * The title without `emoji` in front, or null when it does not open with it or is nothing else. The variation mark may be
+ * there on one side only (`⚔` and `⚔️`); the rest of the title stays exactly as written, its own marks too.
+ */
+export function withoutLeadingEmoji(title: string, emoji: string | null | undefined): string | null {
+  const e = Array.from((emoji ?? "").replace(/\uFE0F/g, "").trim());
+  if (!e.length) return null;
+  const t = title.trim();
+  let i = 0;
+  for (const ch of e) {
+    if (!t.startsWith(ch, i)) return null;
+    i += ch.length;
+    while (t[i] === "\uFE0F") i++;
+  }
+  const rest = t.slice(i);
+  /* 👩 is not the front of 👩‍💻, nor 👍 of 👍🏽. */
+  if (/^(?:\u200D|\p{EMod})/u.test(rest)) return null;
+  return rest.replace(/^[\s·:|-]+/, "") || null;
+}
+
 /**
  * Secondary short code pill to show beside a full desktop title only when it adds new info
  * (e.g. `C187` is hidden if the title already contains `(C187)` or equals `C187`).

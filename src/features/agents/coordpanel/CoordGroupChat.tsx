@@ -18,6 +18,7 @@ import { useTokenStore } from "../graph/useTokens";
 import { useUsageFeed } from "./UsageStrip";
 import { deskTitleOf } from "../cpages/agentchats/store";
 import { displayChatTitle, hasLeadingIcon, secondaryCodeBadge, withSingleEmoji } from "../desktopTitle";
+import { chatFinder, chatName, shownProfiles } from "./senderName";
 import { FullReportDrawer } from "./FullReportDrawer";
 import { AtJBadge, AtJFilter, MentionText, OriginChips, UnifiedGroupDeck, atJRing, type FindIdea } from "./UnifiedGroupDeck";
 import type { UnifiedPaneInput } from "./swarmStackModel";
@@ -548,7 +549,7 @@ const findIdea: FindIdea = async (id) => {
 
 export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef, fill = false }: { onOpenRef?: (ref: { kind: string; id: string; label: string }) => void; fill?: boolean }) {
   const header = useChatHeader(fill);
-  const [coords, setCoords] = usePollRows<CoordProfile>();
+  const [readCoords, setCoords] = usePollRows<CoordProfile>();
   const [messages, setMessages] = usePollRows<GroupMessage>();
   const [layout, setLayout] = React.useState<LayoutKey>("pills");
   const [target, setTarget] = React.useState<string>("all");
@@ -566,6 +567,9 @@ export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef, fill
   const feedRef = React.useRef<HTMLDivElement>(null);
   const lanesFeed = useLive((s) => s.lanes.feed);
   const { index: usageById } = useUsageFeed();
+  /* Every chat by id, so a coordinator J renamed goes by that name here too. */
+  const chatOf = React.useMemo(() => chatFinder((lanesFeed?.coordinators ?? []).flatMap((c) => c.chats ?? [])), [lanesFeed]);
+  const coords = React.useMemo(() => shownProfiles(readCoords, chatOf), [readCoords, chatOf]);
   useHighlightListener();
   React.useEffect(() => setColors(loadBubbleColors(ls())), []);
   const pickColor = (k: ModelKey, c: string | null) => setColors((map) => saveBubbleColor(ls(), map, k, c));
@@ -680,19 +684,20 @@ export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef, fill
     const out: UnifiedPaneInput[] = [];
     const seen = new Set<string>();
     for (const grp of lanesFeed?.coordinators ?? []) {
+      const lead = chatOf(grp.id), leadName = lead?.namedAt ? chatName(lead) : "";
       for (const ch of grp.chats ?? []) {
         if (!ch?.id || ch.archived || ch.hidden) continue;
         seen.add(ch.id);
         const u = usageById.get(ch.id);
-        const dt = ch.desktopTitle || deskTitleOf(ch) || u?.desktopTitle || undefined;
+        const dt = ch.namedAt ? undefined : deskTitleOf(ch) || u?.desktopTitle || undefined;
         out.push({
           id: ch.id,
           code: ch.code,
-          name: dt || ch.name,
+          name: dt || (ch.namedAt && ch.code) || ch.name,
           desktopTitle: dt,
           area: ch.area,
           role: ch.note,
-          coordinator: grp.desktopTitle || grp.name || grp.id,
+          coordinator: leadName || grp.desktopTitle || grp.name || grp.id,
           runBy: grp.id,
           model: u?.model || ch.model,
           effort: u?.effort || ch.effort,
@@ -725,7 +730,7 @@ export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef, fill
       });
     }
     return out;
-  }, [lanesFeed, usageById]);
+  }, [lanesFeed, usageById, chatOf]);
 
   const usageSessions = React.useMemo<TokenCostInput[]>(
     () => [...usageById.values()].map((u) => ({

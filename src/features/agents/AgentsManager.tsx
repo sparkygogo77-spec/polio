@@ -88,6 +88,7 @@ import { StartPage } from "./queue/start/StartPage";
 import { startCardsOf } from "./queue/queue";
 import { AgentChatsPage } from "./cpages/agentchats/AgentChatsPage";
 import { NO_NAME, isRawId, withoutEmoji } from "./cpages/agentchats/rules";
+import { leadingIcon } from "./desktopTitle";
 import { deskTitleOf, useDesktopTitles } from "./cpages/agentchats/store";
 import { NotesPage, PagesFrame, PanelGuard, QuestionsPage, UsagePage, lastWrote, useCPages } from "./cpages";
 import { useStartSwap } from "./queue/start/swap";
@@ -413,7 +414,11 @@ function Emoji({ e, size, tone }: { e: string; size: number; tone?: string | nul
  * app lists wears that title; every other one, and one J named himself, its row's own name. */
 function labelParts(x: LaneChat): { emoji: string; words: string } {
   const t = deskTitleOf(x), emoji = (x.emoji ?? "").trim();
-  if (t) return { emoji, words: withoutEmoji(t, emoji) };
+  if (t) {
+    /* A title that opens with an icon of its own shows that one, not the row's beside it. */
+    const words = withoutEmoji(t, emoji), own = words === t ? leadingIcon(t) : "";
+    return own ? { emoji: own, words: withoutEmoji(t, own) } : { emoji, words };
+  }
   /* A row named by its bare id says its code word, or that it has no name. */
   return isRawId(x.realName ?? x.name) ? { emoji, words: x.code && !isRawId(x.code) ? x.code : NO_NAME } : rowParts(x);
 }

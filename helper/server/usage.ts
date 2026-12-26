@@ -25,6 +25,8 @@ export type UsageChat = {
   desktopTitle?: string;
   /** Secondary descriptive title (e.g. from lanes.json or astra-usage-log.json). */
   title?: string;
+  /** When J typed this chat's name himself: that name then beats the desktop app's title everywhere. */
+  namedAt?: string;
   runBy: string | null; from: string | null; to: string | null;
   /** Context at the chat's end (tokens), as usage.json measured it. */
   contextEnd: number | null;
@@ -181,9 +183,10 @@ export function readUsage(
         const prev = rows.get(c.id) ?? {};
         rows.set(c.id, {
           ...prev,
-          ...(c.name !== undefined ? { name: c.name } : {}),
-          ...(c.code !== undefined ? { code: c.code } : {}),
-          ...(c.emoji !== undefined ? { emoji: c.emoji } : {}),
+          /* A name J typed sits on the coordinator's own chat row, and stays. */
+          ...(c.name !== undefined && !prev.namedAt ? { name: c.name } : {}),
+          ...(c.code !== undefined && !prev.namedAt ? { code: c.code } : {}),
+          ...(c.emoji !== undefined && !prev.namedAt ? { emoji: c.emoji } : {}),
           ...(c.title !== undefined ? { title: c.title } : {}),
           ...(c.desktopTitle !== undefined ? { desktopTitle: c.desktopTitle } : {}),
           ...(c.appTitle !== undefined ? { appTitle: c.appTitle } : {}),
@@ -202,6 +205,8 @@ export function readUsage(
     const r = rows.get(id);
     if (r && n.contextTokens !== undefined) rows.set(id, { ...r, contextTokens: n.contextTokens });
   }
+  /** A chat's row; Codex threads may stand on the list as `codex:<uuid>`. */
+  const rowOf = (id: string): Record<string, unknown> => rows.get(id) ?? rows.get(`codex:${id}`) ?? {};
   const presentSeats = new Set<string>();
   for (const c of Object.values(u.chats ?? {})) {
     const id = str(c?.id).trim();
@@ -222,12 +227,14 @@ export function readUsage(
     ].find((v) => isRealDesktopTitle(v)) ?? "";
     const rowTitle = cleanTitle(c.title) || cleanTitle(row.title);
     const rawName = cleanTitle(c.name) || cleanTitle(row.name);
-    const manualNamed = !!cleanTitle(row.namedAt);
-    const code = clean(str(c.code)) || clean(str(row.code));
+    const namedAt = cleanTitle(row.namedAt) || cleanTitle(c.namedAt), manualNamed = !!namedAt;
+    /* usage.json can still carry the code from before J's rename. */
+    const code = row.namedAt ? clean(str(row.code)) || clean(str(c.code)) : clean(str(c.code)) || clean(str(row.code));
+    const emoji = str(row.namedAt ? row.emoji || c.emoji : c.emoji || row.emoji).slice(0, 8);
     const name = manualNamed
       ? (code || rawName || explicitDesktop)
       : (explicitDesktop || (!isSyntheticChatTitle(rawName) ? rawName : "") || (isRealDesktopTitle(rowTitle) ? rowTitle : "") || rawName);
-    return { desktopTitle: explicitDesktop, title: rowTitle, code, name };
+    return { desktopTitle: manualNamed ? "" : explicitDesktop, title: rowTitle, code, name, emoji, namedAt };
   };
 
   const chats: UsageChat[] = [];
@@ -242,13 +249,14 @@ export function readUsage(
       if (seatOwner && presentSeats.has(seatOwner)) continue;
     }
     seen.add(id);
-    const row = rows.get(id) ?? {};
+    const row = rowOf(id);
     const t = c.tokens as { total?: unknown } | undefined;
     /* The model and effort its calls really ran win over what its row asked for. */
     const asked = meta(row), seenMeta = { ...asked, model: clean(str(c.model)) || asked.model, effort: clean(str(c.effortUsed)) || asked.effort };
     const resolved = resolveTitles(id, c, row);
     chats.push({
-      id, kind: c.kind === "coordinator" ? "coordinator" : "lane", n: num(c.n), code: resolved.code, name: resolved.name, emoji: str(c.emoji || row.emoji).slice(0, 8),
+      id, kind: c.kind === "coordinator" ? "coordinator" : "lane", n: num(c.n), code: resolved.code, name: resolved.name, emoji: resolved.emoji,
+      ...(resolved.namedAt ? { namedAt: resolved.namedAt } : {}),
       ...(resolved.desktopTitle ? { desktopTitle: resolved.desktopTitle } : {}),
       ...(resolved.title ? { title: resolved.title } : {}),
       colour: str(row.colour) || str(c.colour), runBy: str(c.runBy) || str(row.runBy) || null, from: str(c.from) || null, to: str(c.to) || null,
@@ -259,7 +267,7 @@ export function readUsage(
   /* A chat on lanes.json that usage.json has not read yet (all models: Opus, Fable, Codex/Astra, Neon, Dot). */
   for (const [id, r] of rows) {
     if (seen.has(id)) continue;
-    const isTracked = id.startsWith("local_") || id.startsWith("antigravity-") || id.startsWith("neon:") || id.startsWith("helium-") || id.startsWith("neon-worker-") || id.startsWith("cli_") || /^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(id);
+    const isTracked = id.startsWith("local_") || id.startsWith("antigravity-") || id.startsWith("neon:") || id.startsWith("helium-") || id.startsWith("neon-worker-") || id.startsWith("cli_") || id.startsWith("claude:") || id.startsWith("antigravity:") || /^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(id);
     if (!isTracked) continue;
     const ctx = num(r.contextTokens);
     const recentMs = Date.parse(str(r.lastSeen) || str(r.started));
@@ -270,7 +278,8 @@ export function readUsage(
     const isCoord = r.kind === "coordinator" || /\bcoordinator\b/i.test(str(r.role) + " " + str(r.area) + " " + str(r.note));
     const resolved = resolveTitles(id, {}, r);
     chats.push({
-      id, kind: isCoord ? "coordinator" : "lane", n: num(r.num), code: resolved.code, name: resolved.name, emoji: str(r.emoji).slice(0, 8),
+      id, kind: isCoord ? "coordinator" : "lane", n: num(r.num), code: resolved.code, name: resolved.name, emoji: resolved.emoji,
+      ...(resolved.namedAt ? { namedAt: resolved.namedAt } : {}),
       ...(resolved.desktopTitle ? { desktopTitle: resolved.desktopTitle } : {}),
       ...(resolved.title ? { title: resolved.title } : {}),
       colour: str(r.colour), runBy: str(r.runBy) || null, from: str(r.started) || null, to: str(r.lastSeen) || null, contextEnd: ctx, contextPeak: null, compactions: 0, tokens: null, live: st === "working" || st === "work", kit: clean(str(r.kit)), ...meta(r),
@@ -278,10 +287,13 @@ export function readUsage(
     });
   }
   /* Live Codex (Astra / GPT-6.3) Desktop & background exec sessions from ~/.codex/sessions */
+  const ownCodexFiles = !opts?.codexHome || !!(opts.desktopDirs?.codexIndex && opts.desktopDirs.codexDb);
   const codex = readCodexTelemetry(handovers, Date.now(), {
     codexHome: opts?.codexHome,
     codexIndex: opts?.desktopDirs?.codexIndex,
     codexDb: opts?.desktopDirs?.codexDb,
+    ...(ownCodexFiles ? { codexTitles: desktopTitles.codex } : {}),
+    seatIds: desktopTitles.seatIds,
   });
   const sessionIds = new Set(codex.sessions.map(s => s.id));
   let archivedTokens = 0;
@@ -298,16 +310,19 @@ export function readUsage(
       contextEnd: null, contextWindow: null, from: null, lastSeen: run.completedAt, roleNote: run.workloadClass,
     });
   }
+  const chatById = new Map(chats.map((c) => [c.id, c]));
   for (const cs of codex.sessions) {
     const csDesktop = cs.desktopTitle || desktopTitles.resolve(cs.id);
     if (seen.has(cs.id)) {
-      const existing = chats.find((x) => x.id === cs.id);
+      const existing = chatById.get(cs.id);
       if (existing) {
         if (cs.tokens != null && existing.tokens == null) existing.tokens = cs.tokens;
         if (cs.contextEnd != null) existing.contextEnd = cs.contextEnd;
         if (cs.live) existing.live = true;
         if (cs.kind === "coordinator") existing.kind = "coordinator";
-        if (csDesktop) {
+        if (existing.namedAt) {
+          /* J typed its name: no title from the app goes over it. */
+        } else if (csDesktop) {
           existing.desktopTitle = csDesktop;
           if (!existing.name || isSyntheticChatTitle(existing.name) || existing.name === existing.code) existing.name = csDesktop;
         } else if (cs.name && (!existing.name || isSyntheticChatTitle(existing.name))) {
@@ -317,15 +332,16 @@ export function readUsage(
       continue;
     }
     seen.add(cs.id);
+    const csRow = rowOf(cs.id), named = cleanTitle(csRow.namedAt) ? resolveTitles(cs.id, {}, csRow) : null;
     chats.push({
       id: cs.id,
       kind: cs.kind,
       n: null,
-      code: cs.code,
-      name: csDesktop || cs.name,
-      ...(csDesktop ? { desktopTitle: csDesktop } : {}),
-      emoji: cs.kind === "coordinator" ? "👑" : "🟢",
-      colour: "#34e3a2",
+      code: named?.code || cs.code,
+      name: named?.name || csDesktop || cs.name,
+      ...(named ? { namedAt: named.namedAt } : csDesktop ? { desktopTitle: csDesktop } : {}),
+      emoji: named?.emoji || (cs.kind === "coordinator" ? "👑" : "🟢"),
+      colour: str(csRow.colour) || "#34e3a2",
       runBy: cs.kind === "coordinator" ? null : "antigravity-neon-1",
       from: cs.from,
       to: cs.lastSeen,

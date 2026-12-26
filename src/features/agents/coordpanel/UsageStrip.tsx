@@ -64,7 +64,7 @@ export function useUsageFeed() {
     for (const group of feed?.coordinators ?? []) {
       if (group?.id) {
         const meta = records.get(group.id);
-        const dt = deskTitleOf(group) || meta?.desktopTitle || undefined;
+        const dt = meta?.namedAt ? undefined : deskTitleOf(group) || meta?.desktopTitle || undefined;
         if (meta || dt) {
           records.set(group.id, {
             ...meta,
@@ -78,12 +78,15 @@ export function useUsageFeed() {
       for (const lane of group.chats ?? []) {
         if (!lane?.id) continue;
         const meta = records.get(lane.id);
-        const dt = deskTitleOf(lane) || meta?.desktopTitle || undefined;
+        /* A name J typed stands: the usage feed's desktop title does not come back over it. */
+        const namedAt = lane.namedAt || meta?.namedAt || undefined;
+        const dt = namedAt ? undefined : deskTitleOf(lane) || meta?.desktopTitle || undefined;
         records.set(lane.id, {
           ...meta,
           id: lane.id,
           desktopTitle: dt,
-          name: dt || meta?.name || lane.name,
+          namedAt,
+          name: dt || (lane.namedAt ? lane.code || lane.name : meta?.name || lane.name),
           title: lane.title || meta?.title,
           code: lane.code || meta?.code,
           emoji: lane.emoji || meta?.emoji,
