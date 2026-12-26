@@ -61,12 +61,12 @@ export const GUN_FEEL: Record<GunClass, GunFeel> = {
 export function gunClassOf(name: string, weapon: Weapon | null = null): GunClass {
   const n = name.toLowerCase();
   if (weapon === "raygun" || weapon === "rpg" || /wunder|rail[ _-]?gun|plasma/.test(n)) return "special";
-  if (weapon === "awm" || /ballista|dsr|sniper|locus|precision|barrett|m82|m107|kar98/.test(n)) return "sniper";
-  if (weapon === "olympia" || weapon === "trench" || /olympia|spas|shotgun|trench|r870|remington|krm/.test(n)) return "shotgun";
+  if (weapon === "awm" || /ballista|dsr|sniper|locus|precision|barrett|m82|m107|kar98|m24(?!9)|l96|intervention|cheytac|msr|svd|dragunov|xpr|svu/.test(n)) return "sniper";
+  if (weapon === "olympia" || weapon === "trench" || /olympia|spas|shotgun|trench|r870|m870|remington|krm|ksg|brecci/.test(n)) return "shotgun";
   if (weapon === "b23r" || weapon === "m1911" || weapon === "pistol" || weapon === "deagle") return "pistol";
   if (weapon === "ak74u" && /74u|aks/.test(n)) return "smg";
-  if (/mp5|mp7|mp40|smg|uzi|thompson|vector|peacekeeper/.test(n)) return "smg";
-  if (weapon === "m16_burst" || weapon === "ak74u" || weapon === "rifle" || /an[-_ ]?94|m14|m16|scar|famas|garand|galil|xm4|maddox|krig|stg/.test(n)) return "rifle";
+  if (/mp5|mp7|mp40|smg|uzi|thompson|vector|peacekeeper|skorpion|pdw|msmc|p90|mac[-_ ]?10/.test(n)) return "smg";
+  if (weapon === "m16_burst" || weapon === "ak74u" || weapon === "rifle" || /an[-_ ]?94|m14|m16|m4a?1?|ar[-_ ]?15|ak[-_ ]?47|scar|famas|garand|galil|xm4|maddox|krig|stg|fal|carbine|rifle/.test(n)) return "rifle";
   return "pistol";
 }
 /** A class's feel leaning the way this weapon's own profile pulls (an AK walks right, an Olympia too). */

@@ -25,7 +25,7 @@ export function sightFov(aim: number, base = HAND_FOV) {
   return THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(D(base) / 2) / magnification));
 }
 /** A gun's kick (`play/gunRules.ts` Recoil). */
-export type Kick = { pitch: number; back: number; up: number; roll: number };
+export type Kick = { pitch: number; back: number; up: number; roll: number; yaw?: number; side?: number };
 const STILL: Kick = { pitch: 0, back: 0, up: 0, roll: 0 };
 /** Where the grip is from the hip and where the sights are when aiming, for a short gun and a long one. */
 /* 🎛 SANDGUN (J, 15 Dec: "the hand is covering too much and the gun looks small"): the hip grip nearer the eye and further right,
@@ -171,12 +171,13 @@ export function placeGun(holder: THREE.Object3D, f: GunFit, e: number, kick: Kic
   holder.rotateZ(D(-9 * e * load - 4 * shake.rack));
   holder.rotateZ(D((f.long ? 14 : 24) * load * (1-.88*e))); holder.rotateX(D((f.long ? 26 : 38) * load * (1-.72*e)));
   holder.rotateZ(D(kick.pitch * k * (single ? 1.2 : 1))); holder.rotateX(D(kick.roll * 0.45));
+  if (kick.yaw) holder.rotateY(D(kick.yaw * 0.35));
   /* before the sight is placed, so it still comes up to the middle however the wrist is turned; not in a reload or an inspect */
   const flick = adsFlickPose(e, f.long, settle);
   holder.rotateY(D(flick.yawDeg * free)); holder.rotateZ(D(flick.pitchDeg * free)); holder.rotateX(D(flick.rollDeg * free));
   const at = (p: V3 | THREE.Vector3) => (Array.isArray(p) ? v3(p) : p.clone()).multiplyScalar(scale).applyQuaternion(holder.quaternion);
   const a = hip.clone().sub(at(f.grip)), b = ads.clone().sub(at(eye));
-  holder.position.lerpVectors(a, b, e).add(new THREE.Vector3(shake.x, kick.up + shake.y - .085*e*load + flick.liftY*free, kick.back + shake.z + flick.pullZ*free));
+  holder.position.lerpVectors(a, b, e).add(new THREE.Vector3(shake.x + (kick.side ?? 0), kick.up + shake.y - .085*e*load + flick.liftY*free, kick.back + shake.z + flick.pullZ*free));
   holder.updateMatrix();
 }
 
@@ -223,7 +224,10 @@ function rearSection(meshes: RearMesh[], z: number, bounds: THREE.Box3) {
 /* What the last `readSights` found: a box a kind, and the rear sight's meshes (their matrices are used again). */
 const front = new THREE.Box3(), rear = new THREE.Box3(), iron = new THREE.Box3();
 const receiver = new THREE.Box3(), optic = new THREE.Box3(), reticle = new THREE.Box3();
-const KINDS = [front, rear, iron, receiver, optic, reticle];
+const opticLens = new THREE.Box3(), opticBody = new THREE.Box3();
+const KINDS = [front, rear, iron, receiver, optic, reticle, opticLens, opticBody];
+const OPTIC_LENS_RE = /(lens|glass|tube|bore|window)/i;
+const OPTIC_MOUNT_RE = /(mount|clamp|rail|riser|turret|knob|screw|cap|base|lug|bracket)/i;
 const matrix = new THREE.Matrix4(), box = new THREE.Box3(), rearMatrices: THREE.Matrix4[] = [];
 let rearMeshes: RearMesh[] = [];
 
@@ -238,8 +242,11 @@ function readSights(root: THREE.Object3D, fit: GunFit, sign: Sign) {
   root.traverseVisible(node => {
     if (!(node instanceof THREE.Mesh)) return;
     let target: THREE.Box3 | undefined;
+    let isLens = false, isMount = false;
     for (let part: THREE.Object3D | null = node; part && part !== root.parent; part = part.parent) {
       const name = part.name;
+      if (OPTIC_LENS_RE.test(name)) isLens = true;
+      if (OPTIC_MOUNT_RE.test(name)) isMount = true;
       if (/reticle/i.test(name)) target = reticle;
       else if (/optic|scope|red_?dot/i.test(name)) target = optic;
       else if (/sight|bead/i.test(name)) {
@@ -256,7 +263,12 @@ function readSights(root: THREE.Object3D, fit: GunFit, sign: Sign) {
       if (part.matrixAutoUpdate) part.updateMatrix();
       matrix.premultiply(part.matrix);
     }
-    target.union(box.copy(geometry.boundingBox).applyMatrix4(matrix));
+    box.copy(geometry.boundingBox).applyMatrix4(matrix);
+    target.union(box);
+    if (target === optic) {
+      if (isLens && !isMount) opticLens.union(box);
+      if (!isMount) opticBody.union(box);
+    }
     if (target === rear) rearMeshes.push({ geometry, matrix: (rearMatrices[rearMeshes.length] ??= new THREE.Matrix4()).copy(matrix) });
     const { min, max } = geometry.boundingBox, points = geometry.attributes.position as THREE.BufferAttribute | undefined;
     sign.push(node.uuid, KINDS.indexOf(target), geometry.uuid, points?.version ?? 0, points?.count ?? 0, geometry.index?.version ?? 0, geometry.index?.count ?? 0, min.x, min.y, min.z, max.x, max.y, max.z);
@@ -269,7 +281,10 @@ function solveSights(fit: GunFit) {
   const top = (b: THREE.Box3) => b.getCenter(new THREE.Vector3()).setY(b.max.y);
   const axis = new THREE.Vector3(1, 0, 0);
   if (!reticle.isEmpty()) return { point: reticle.getCenter(new THREE.Vector3()), axis, hasOptic: true, measured: true };
-  if (!optic.isEmpty()) return { point: optic.getCenter(new THREE.Vector3()), axis, hasOptic: true, measured: true };
+  if (!optic.isEmpty()) {
+    const bore = !opticLens.isEmpty() ? opticLens : !opticBody.isEmpty() ? opticBody : optic;
+    return { point: bore.getCenter(new THREE.Vector3()), axis, hasOptic: true, measured: true };
+  }
   if (!rear.isEmpty()) {
     const point = rear.getCenter(new THREE.Vector3()), h = rear.max.y - rear.min.y;
     const frontPt = front.isEmpty() ? null : top(front);
@@ -329,10 +344,31 @@ export function sightLine(root: THREE.Object3D, fit: GunFit) {
 }
 
 const point = new THREE.Vector3(), axis = new THREE.Vector3(), correction = new THREE.Quaternion(), part = new THREE.Quaternion();
+const adsEuler = new THREE.Euler(), adsQuat = new THREE.Quaternion(), adsPivot = new THREE.Vector3();
+
+/** Rotate a gun holder around its ADS eye point in view space (pitch, yaw, roll in degrees) weighted by adsBlend. */
+export function applyAdsPoseAngles(holder: THREE.Object3D, eyeAt: THREE.Vector3, adsBlend: number, pose: Pick<HipPose, "pitch" | "yaw" | "roll">) {
+  const w = THREE.MathUtils.clamp(adsBlend, 0, 1);
+  if (w <= 0) return;
+  const pitch = Number.isFinite(pose.pitch) ? pose.pitch : 0;
+  const yaw = Number.isFinite(pose.yaw) ? pose.yaw : 0;
+  const roll = Number.isFinite(pose.roll) ? pose.roll : 0;
+  if (!pitch && !yaw && !roll) return;
+  adsPivot.copy(eyeAt).applyMatrix4(holder.matrix);
+  adsEuler.set(D(-pitch * w), D(yaw * w), D(-roll * w), "YXZ");
+  adsQuat.setFromEuler(adsEuler);
+  holder.quaternion.premultiply(adsQuat);
+  holder.position.sub(adsPivot).applyQuaternion(adsQuat).add(adsPivot);
+  holder.updateMatrix();
+}
+
+export type PreviewAdsTune = { adsSize?: number; adsDist?: number; adsX?: number; adsY?: number; extraDist?: number };
+
 /** Apply once after Hands.pose resets the group. Move both arms with the gun.
- * At full aim only roll and motion along the sight line remain free. */
+ * At full aim only roll and motion along the sight line remain free.
+ * Applies all 7 PoseControls ADS sliders (size, out, down, reach, pitch, yaw, roll) plus optional GunTune ADS values. */
 export function posePreviewGun(group: THREE.Group, holder: THREE.Group, root: THREE.Object3D,
-  fit: GunFit, timeSec: number, aim: number) {
+  fit: GunFit, timeSec: number, aim: number, tune?: PreviewAdsTune) {
   const breath = idleBreathPose(timeSec, aim);
   group.position.x += breath.x; group.position.y += breath.y; group.position.z += breath.z;
   group.rotateX(breath.pitch);
@@ -347,6 +383,31 @@ export function posePreviewGun(group: THREE.Group, holder: THREE.Group, root: TH
   point.applyMatrix4(holder.matrix).applyQuaternion(group.quaternion);
   group.position.x += (-point.x - group.position.x) * blend;
   group.position.y += (-point.y - group.position.y) * blend;
-  // A long receiver can put the rear post behind the near plane even with a centered axis.
+  const adsPose = poseFor("ads");
+  const sizeFactor = THREE.MathUtils.clamp((tune?.adsSize ?? 1) * (1 + adsPose.size / 100), 0.35, 2.2);
+  const effectiveScale = 1 + (sizeFactor - 1) * blend;
+  if (Math.abs(effectiveScale - 1) > 1e-6) {
+    adsPivot.copy(line.point).applyMatrix4(holder.matrix);
+    holder.scale.multiplyScalar(effectiveScale);
+    holder.position.sub(adsPivot).multiplyScalar(effectiveScale).add(adsPivot);
+    holder.updateMatrix();
+  }
+  if (adsPose.pitch || adsPose.yaw || adsPose.roll) {
+    adsPivot.copy(line.point).applyMatrix4(holder.matrix).applyQuaternion(group.quaternion).add(group.position);
+    adsEuler.set(D(-adsPose.pitch * blend), D(adsPose.yaw * blend), D(-adsPose.roll * blend), "YXZ");
+    adsQuat.setFromEuler(adsEuler);
+    group.quaternion.premultiply(adsQuat);
+    group.position.sub(adsPivot).applyQuaternion(adsQuat).add(adsPivot);
+  }
+  const dx = ((tune?.adsX ?? 0) + adsPose.out * 0.005) * blend;
+  const dy = ((tune?.adsY ?? 0) - adsPose.down * 0.005) * blend;
+  const dz = -((tune?.adsDist ?? 0) + adsPose.reach * 0.01) * blend - (tune?.extraDist ?? 0);
+  if (dx || dy || dz) {
+    group.position.x += dx;
+    group.position.y += dy;
+    group.position.z += dz;
+  }
+  // A long receiver or negative adsDist can put the rear post behind the near plane even with a centered axis.
+  point.copy(line.point).applyMatrix4(holder.matrix).applyQuaternion(group.quaternion);
   group.position.z -= Math.max(0, group.position.z + point.z + 0.12) * blend;
 }

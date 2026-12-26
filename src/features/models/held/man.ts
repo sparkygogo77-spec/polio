@@ -105,7 +105,7 @@ export class HeldMan {
       P.position.lerp(main.clone().sub(v3(f.grip).multiplyScalar(z).applyQuaternion(P.quaternion)), Math.max(k, slide.track)); P.updateMatrix();
       /* One update of the gun's matrices a frame: a resized gun gets it from scaleWorldGun, any other here. The
          answers below are in the gun's own space, so they hold after it is resized. */
-      const { tpScale = 1, tpWidth = 1 } = i, sized = tpScale !== 1 || tpWidth !== 1;
+      const { tpScale = 1, tpWidth = 1 } = i, sized = (Number.isFinite(tpScale) && tpScale !== 1) || (Number.isFinite(tpWidth) && tpWidth !== 1);
       scaleWorldGun(this, e, tpScale, tpWidth);
       if (!sized) c.root.updateWorldMatrix(true, true);
       const R = c.follow.now(f.grip, false).applyMatrix4(P.matrix), mag = c.follow.magOut(false);

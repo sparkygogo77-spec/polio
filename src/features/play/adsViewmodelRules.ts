@@ -42,16 +42,25 @@ export function sightGunLabel(gun: Gun, held?: string | null) {
 /** Per-model size multiplier shared by the tuning slider and the Play hand pass. */
 export const defaultAdsSize = (name: string) => (/b23r/i.test(name) ? 0.72 : /1911/i.test(name) ? 0.6 : 1);
 
-/** 🎯 C138 (J: "they all look bulky"): how far the rear end shrinks when no slider has been moved. An optic keeps its own picture, a pistol or
- *  ray gun takes a little (held at arm's length), a long gun's irons the most, so the front post and barrel show past the rear sight. */
-export const defaultAdsPersp = (name: string, hasOptic = false) => hasOptic ? 0
-  : /b23r|1911|deagle|desert.?eagle|magnum|revolver|glock|p226|beretta|pistol|ray[ _-]?gun|plasma/i.test(name) ? 0.42 : 0.74;
+const PISTOL_ADS_RE = /b23r|1911|deagle|desert.?eagle|magnum|revolver|glock|p226|beretta|pistol|handgun|five.?seven|m9\b|ray[ _-]?gun|plasma/i;
+const SNIPER_IRON_RE = /sniper|awm|awp|ballista|dsr|kar98|barrett|m82|m107|m24(?!9)|l96|intervention|cheytac|msr|svd|dragunov|precision.rifle/i;
 
-/** Camera to rear sight in view metres. Short SMGs can measure under 50 cm. */
-export function adsEyeDistance(gun: Gun, long: boolean) {
+/** Minimum safe distance (metres) from the 1P camera to the rear sight so ADS never clips past the near plane. */
+export const MIN_ADS_EYE_DIST = 0.14;
+
+/** 🎯 C138 (J: "they all look bulky"): how far the rear end shrinks when no slider has been moved. An optic keeps its own picture, a pistol or
+ *  ray gun takes a little (held at arm's length), a long gun's irons more, and iron-sight snipers the most so the front post stays crisp. */
+export const defaultAdsPersp = (name: string, hasOptic = false) => hasOptic ? 0
+  : PISTOL_ADS_RE.test(name) ? 0.42
+  : SNIPER_IRON_RE.test(name) ? 0.82
+  : 0.74;
+
+/** Camera to rear sight in view metres. Short SMGs can measure under 50 cm; oversized pistol GLBs stay at arm's length. */
+export function adsEyeDistance(gun: Gun, long: boolean, name = "") {
   if (gun === "awm") return .24;
-  if (long || gun === "mp5" || gun === "ak74u" || gun === "m16" || gun === "olympia") return .205;
-  return .62;
+  if (gun === "mp5" || gun === "ak74u" || gun === "m16" || gun === "olympia") return .205;
+  if (gun === "deagle" || gun === "raygun_pap" || (name && PISTOL_ADS_RE.test(name))) return .62;
+  return long ? .205 : .62;
 }
 
 /** Move the rear sight away twice as fast as focal length grows, so it shrinks on screen. */
@@ -62,6 +71,46 @@ export function solveAdsPerspective(baseFov: number, eyeDist: number, persp: num
   const halfAngle = base * Math.PI / 360;
   const fov = Math.atan(Math.tan(halfAngle) / (1 + 0.4 * amount)) * 360 / Math.PI;
   return { fov, extraDist: clampTo(eyeDist, 0.02, 2, 0.2) * 0.8 * amount };
+}
+
+/** Clamp the final view-space rear-sight Z so negative adsDist or sniper lean/pull cannot clip behind the camera near plane. */
+export function clampAdsRearZ(rearCamZ: number, aimBlend: number, minDist = MIN_ADS_EYE_DIST) {
+  const blend = unit(aimBlend);
+  if (!blend || !Number.isFinite(rearCamZ)) return 0;
+  const safeMin = clampTo(minDist, 0.05, 0.5, MIN_ADS_EYE_DIST);
+  const over = rearCamZ + safeMin;
+  return over > 0 ? -over * blend : 0;
+}
+
+/** Combined optical ADS solver: weapon-class eye relief, telephoto rear-sight perspective shrink, and near-plane protection. */
+export function solveAdsOptics(opts: {
+  baseFov: number; gun: Gun; long: boolean; name?: string; hasOptic?: boolean;
+  eyeOverride?: number; adsDist?: number; adsPersp?: number; aimBlend: number; camPull?: number;
+}) {
+  const name = opts.name ?? "";
+  const blend = unit(opts.aimBlend);
+  const baseEye = typeof opts.eyeOverride === "number" && Number.isFinite(opts.eyeOverride)
+    ? clampTo(opts.eyeOverride, MIN_ADS_EYE_DIST, 2, 0.205)
+    : adsEyeDistance(opts.gun, opts.long, name);
+  const distOffset = clampTo(opts.adsDist, -0.6, 0.6, 0);
+  const requestedEye = baseEye + distOffset;
+  const safeEye = Math.max(MIN_ADS_EYE_DIST, requestedEye);
+  const persp = typeof opts.adsPersp === "number" && Number.isFinite(opts.adsPersp)
+    ? clampTo(opts.adsPersp, -0.5, 1, 0)
+    : defaultAdsPersp(name, !!opts.hasOptic);
+  const { fov, extraDist } = solveAdsPerspective(opts.baseFov, safeEye, persp, blend);
+  const pull = clampTo(opts.camPull, -0.3, 0.3, 0);
+  const rawDist = requestedEye + extraDist - pull;
+  const finalDist = Math.max(MIN_ADS_EYE_DIST, rawDist);
+  return {
+    eyeDist: baseEye,
+    safeEye,
+    persp,
+    fov,
+    extraDist,
+    finalDist,
+    clamped: rawDist < MIN_ADS_EYE_DIST,
+  };
 }
 
 /** Frame-independent ease out. Snap the tail so a resting sight stops drifting. */

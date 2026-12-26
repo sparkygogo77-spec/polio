@@ -15,9 +15,9 @@ const { FpHands, scaleWorldGun, placeGun } = await import("../src/features/model
 const { HeldMan } = await import("../src/features/models/held/man.ts");
 const { HeldCopy } = await import("../src/features/models/held/item.ts");
 const { partValues, setValue, resetPart } = await import("../src/features/models/anvil/tune.ts");
-const { ADS_TUNE_SLIDERS } = await import("../src/features/models/held/GunTune.tsx");
+const { SCALE_TUNE_SLIDERS } = await import("../src/features/models/held/GunTune.tsx");
 for (const [id, min, max] of [["fpScale", .4, 2], ["tpScale", .4, 2], ["fpWidth", .6, 1.6], ["tpWidth", .6, 1.6]]) {
-  const s = ADS_TUNE_SLIDERS.find(s => s.id === id);
+  const s = SCALE_TUNE_SLIDERS.find(s => s.id === id);
   assert.deepEqual([s.min, s.max, s.fallback], [min, max, 1]);
 }
 
