@@ -6,9 +6,12 @@
  */
 import { classifyMobKind, type WeaponKind } from "../creatures/boneBreak.ts";
 import { getPhysicsSettings, losesLimb, type PhysicsSettings } from "./physicsSettings.ts";
+import { WEAPON_SHAPE_PROFILES, type WeaponShape } from "./pixelGore.ts";
 
 export type Round = {
   weaponKind?: WeaponKind;
+  /** PixelGore+ weapon wound geometry shape (defaults to "bullet" when omitted). */
+  shape?: WeaponShape;
   impact?: number;
   hitZone?: string;
   /** 1 is a 1911 up close */ force: number;
@@ -16,6 +19,13 @@ export type Round = {
   /** Optional bullet caliber in mm (4-25) from the Ballistics panel */ bulletMm?: number;
   /** Optional explicit head-burst permission (pistols NEVER burst heads!) */ canBurstHead?: boolean;
 };
+/** Resolves a round's effective PixelGore+ wound shape (defaults to "bullet"). */
+export function roundShape(round: Round): WeaponShape {
+  if (round.shape) return round.shape;
+  if (round.weaponKind === "sword") return "slash";
+  if (round.weaponKind === "explosion") return "blast";
+  return "bullet";
+}
 /** A round by the gun's name: the game's own forces. */
 export function roundOf(gun: string, quiet = false): Round {
   const g = gun.toLowerCase();
@@ -28,8 +38,10 @@ export function roundOf(gun: string, quiet = false): Round {
         : /an-?94|ak|rifle|m4|m16|m14/.test(g)
           ? { force: 2.4, hole: 0.09, bulletMm: 7.62, canBurstHead: false }
           : { force: 1, hole: 0.075, bulletMm: 9.0, canBurstHead: false };
-  if (/sword|katana|sabre/.test(g)) return { weaponKind: "sword", force: 1.6, hole: .12, canBurstHead: false };
-  if (/explosion|grenade|tnt/.test(g)) return { weaponKind: "explosion", force: 6, hole: .25, canBurstHead: false };
+  if (/axe|hatchet|cleaver|halberd/.test(g)) return { weaponKind: "sword", shape: "cleave", force: 2.1, hole: .14, canBurstHead: false };
+  if (/sword|katana|sabre/.test(g)) return { weaponKind: "sword", shape: "slash", force: 1.6, hole: .12, canBurstHead: false };
+  if (/hammer|mace|club|maul|bat/.test(g)) return { weaponKind: "heavy", shape: "crush", force: 2.2, hole: .16, canBurstHead: false };
+  if (/explosion|grenade|tnt/.test(g)) return { weaponKind: "explosion", shape: "blast", force: 6, hole: .25, canBurstHead: false };
   if (/smg|mp[- ]?(5|40)|thompson|vector|uzi|p90/.test(g)) r.weaponKind = "smg";
   else if (/pistol|1911|glock|deagle|eagle|magnum|revolver/.test(g)) r.weaponKind = "pistol";
   return quiet ? { ...r, force: r.force * 0.8 } : r;
@@ -61,8 +73,11 @@ export type LimbJoint = "elbow" | "shoulder" | "knee" | "hip";
 /** One hit takes the limb off: a sniper, a slug or a blade, never a pistol or a rifle round. J's "Force to lose a limb" slider (`s`, the saved one unless given) scales what it needs. */
 export function allowsLimbSever(round: Round, s: Readonly<PhysicsSettings> = getPhysicsSettings()): boolean {
   const need = s.dismemberForceThreshold;
-  if (round.weaponKind === "sword") return (round.impact ?? round.force) >= .85 * need;
-  return round.force >= 4 * need || (round.bulletMm ?? 0) >= 12 * need;
+  const shape = round.shape;
+  if (shape === "cleave") return (round.impact ?? round.force) >= WEAPON_SHAPE_PROFILES.cleave.severThresholdMul * need;
+  if (round.weaponKind === "sword" || shape === "slash") return (round.impact ?? round.force) >= .85 * need;
+  const mul = shape ? WEAPON_SHAPE_PROFILES[shape].severThresholdMul : 1;
+  return round.force >= 4 * mul * need || (round.bulletMm ?? 0) >= 12 * mul * need;
 }
 
 /** Names run from the triangle up to the root. Stop before a torso's ancestors. */

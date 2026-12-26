@@ -20,6 +20,7 @@ export interface WhatsNewEntry {
 }
 
 export const WHATS_NEW: WhatsNewEntry[] = [
+  { id:"c186-pixelgore-plus-sandbox",find:"[data-mod-physics]",text:"Added PixelGore+ in Crater / Mod Physics: 4×4×4 voxel torso carving exposing ribs, spine, heart, lungs & guts; 5 weapon wound shapes (Bullet, Sword Slash, Axe Cleave, Blunt Crush, Blast); weight-based corpse dragging, 4-stage decay to skeleton/dust, fire charring, water buoyancy, scavenging, gut-to-loot, and arterial bleed-out with paper clotting.",since:"C186_PIXELGORE_PLUS" },
   { id:"c181-learning-studio-anatomy-ocmap",find:"[data-topbar-pages]",text:"New 3D Learning Studio (/learn), Adult Human Anatomy 3D (/anatomy — clickable glowing blood vessel and nervous system lines with explanations), Orange County 3D Map (/oc-map — terrain elevations, live and storm rain zones, and population by all 34 cities or 86 ZIP codes), plus multi-tab floating Research Papers with sourced citations.",since:"C181_LEARNING_SWARM" },
   { id:"c161-night-land",find:"[data-part-picture]",text:"Pictures dropped on a part are always saved, and slow GIF posts and paid pictures are no longer cut off.",since:"C161_LAND" },
   { id:"c138-ads-crisp-flick",find:"[data-gun-settings-button]",text:"Aiming down sights shows more of the gun: iron sights look smaller at the back so the front post and barrel show, open notches (the STG-44) are looked through instead of blocked, and the gun flicks up to your eye and locks in. CoD Crisp is a new aiming look in Gun settings, under Aiming.",since:"C138_ADS" },

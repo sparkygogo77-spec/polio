@@ -4,6 +4,7 @@
  */
 import { create } from "zustand";
 import { MOMENTUM_SIM_SPEC, type MomentumHit, type MomentumTarget } from "./momentumKnockback.ts";
+import { WEAPON_SHAPES, type WeaponShape } from "./pixelGore.ts";
 
 /** Label, lowest, highest, step, default, unit. The defaults are the game's own numbers today. */
 export const PHYSICS_FIELDS = {
@@ -89,3 +90,86 @@ export const losesLimb = (strength: number, s: Readonly<PhysicsSettings>) => str
 export const capPistolShake = (deg: number, s: Readonly<PhysicsSettings>) => Math.max(-s.pistolShakeCapDeg, Math.min(s.pistolShakeCapDeg, deg));
 /** A legless zombie's speed, from its walking speed. */
 export const cappedCrawlSpeed = (walking: number, s: Readonly<PhysicsSettings>) => Math.max(0.05, walking * s.zombieCrawlSpeedCap);
+
+/* ───────────── 🩸 PIXELGORE+ SETTINGS (separate store so PHYSICS_KEYS stays untouched) ───────────── */
+
+export type PixelGoreSettings = {
+  weaponShape: WeaponShape;
+  torsoVoxelCarving: boolean;
+  corpseDragging: boolean;
+  corpseDecay: boolean;
+  /** Minutes from fresh to dust (0 = frozen). */
+  decayMinutes: number;
+  scavenging: boolean;
+  gutToLoot: boolean;
+  bleedOut: boolean;
+  fireAndWater: boolean;
+};
+
+export const PIXELGORE_FIELDS = {
+  weaponShape: { label: "Weapon Wound Shape", kind: "shape" as const, def: "bullet" as WeaponShape },
+  torsoVoxelCarving: { label: "Torso Voxel Carving", kind: "toggle" as const, def: true },
+  corpseDragging: { label: "Corpse Dragging", kind: "toggle" as const, def: true },
+  corpseDecay: { label: "Corpse Decay", kind: "toggle" as const, def: true },
+  decayMinutes: { label: "Decay speed", kind: "slider" as const, min: 0, max: 30, step: 0.5, def: 5, unit: " min" },
+  scavenging: { label: "Scavenging", kind: "toggle" as const, def: true },
+  gutToLoot: { label: "Gut-to-Loot", kind: "toggle" as const, def: false },
+  bleedOut: { label: "Bleed-Out", kind: "toggle" as const, def: true },
+  fireAndWater: { label: "Fire & Water", kind: "toggle" as const, def: true },
+} as const;
+
+export type PixelGoreKey = keyof PixelGoreSettings;
+export const PIXELGORE_KEYS = Object.keys(PIXELGORE_FIELDS) as PixelGoreKey[];
+
+export const PIXELGORE_DEFAULTS: Readonly<PixelGoreSettings> = Object.freeze({
+  weaponShape: "bullet",
+  torsoVoxelCarving: true,
+  corpseDragging: true,
+  corpseDecay: true,
+  decayMinutes: 5,
+  scavenging: true,
+  gutToLoot: false,
+  bleedOut: true,
+  fireAndWater: true,
+});
+
+export const PIXELGORE_STORAGE_KEY = "polio.pixelgore.v1";
+
+/** Validates any partial/untrusted PixelGore+ settings input against strict bounds. */
+export function validPixelGore(input: unknown, base: Readonly<PixelGoreSettings> = PIXELGORE_DEFAULTS): PixelGoreSettings {
+  const from = (input && typeof input === "object" ? input : {}) as Partial<Record<PixelGoreKey, unknown>>;
+  const out: PixelGoreSettings = { ...base };
+  if (typeof from.weaponShape === "string" && (WEAPON_SHAPES as readonly string[]).includes(from.weaponShape)) {
+    out.weaponShape = from.weaponShape as WeaponShape;
+  }
+  if (typeof from.decayMinutes === "number" && Number.isFinite(from.decayMinutes)) {
+    const f = PIXELGORE_FIELDS.decayMinutes;
+    out.decayMinutes = Math.min(f.max, Math.max(f.min, from.decayMinutes));
+  }
+  for (const key of ["torsoVoxelCarving", "corpseDragging", "corpseDecay", "scavenging", "gutToLoot", "bleedOut", "fireAndWater"] as const) {
+    if (typeof from[key] === "boolean") out[key] = from[key];
+  }
+  return out;
+}
+
+export function readPixelGore(): PixelGoreSettings {
+  try { return validPixelGore(JSON.parse(localStorage.getItem(PIXELGORE_STORAGE_KEY) ?? "{}")); }
+  catch { return { ...PIXELGORE_DEFAULTS }; }
+}
+
+export const usePixelGoreSettings = create<PixelGoreSettings>(() => readPixelGore());
+export const getPixelGoreSettings = (): PixelGoreSettings => usePixelGoreSettings.getState();
+
+export function updatePixelGoreSettings(patch: Partial<PixelGoreSettings>): PixelGoreSettings {
+  const next = validPixelGore(patch, getPixelGoreSettings());
+  usePixelGoreSettings.setState(next);
+  try { localStorage.setItem(PIXELGORE_STORAGE_KEY, JSON.stringify(next)); } catch { /* session only */ }
+  return next;
+}
+
+export function resetPixelGoreSettings(): PixelGoreSettings {
+  const next = { ...PIXELGORE_DEFAULTS };
+  usePixelGoreSettings.setState(next);
+  try { localStorage.removeItem(PIXELGORE_STORAGE_KEY); } catch { /* session only */ }
+  return next;
+}

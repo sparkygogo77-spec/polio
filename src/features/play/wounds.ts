@@ -10,6 +10,23 @@ import { boneForZone, classifyMobKind, solveMobDeath, slamThreshold, type Hit } 
 import type { DetachedLimb } from "./woundRules.ts";
 import { deathPose, type Death } from "./killCam.ts";
 import { HOLES, LOOSE, allowsHeadBurst, allowsLimbSever, limbJointOf, headBlocks, headShots, hideOf, madeOf, matterOf, zoneOf, type Round, type Zone } from "./woundRules.ts";
+import { getPixelGoreSettings } from "./physicsSettings.ts";
+import {
+  TORSO_EMPTY,
+  TORSO_FULL,
+  TORSO_MATTER_COLORS,
+  WEAPON_SHAPE_PROFILES,
+  blastTorso,
+  carveTorso as carveTorsoGrid,
+  cleaveTorso,
+  skeletonizeTorso,
+  torsoCountGone,
+  torsoExposedMatter,
+  torsoMatterCounts,
+  type DecayStage,
+  type TorsoMatter,
+  type WeaponShape,
+} from "./pixelGore.ts";
 
 type Bit = { on: boolean; p: THREE.Vector3; v: THREE.Vector3; r: THREE.Euler; w: THREE.Vector3; s: number; t: number; life: number };
 type Struck = { id: string; root: THREE.Object3D; name?: string; alive?: () => boolean };
@@ -27,8 +44,9 @@ const noRay = () => {};
 type View = { renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.Camera; target: THREE.WebGLRenderTarget | null };
 
 /** The stepped inside of a hole, all its blocks in one shape. One hole wide and one deep: the mesh is scaled to the round.
- *  A crater (a torso opened up) is as deep as it is wide, with three rings of rib and flesh going in. */
-function pitGeometry(outer: string, mid: string, core: string, rib?: string) {
+ *  A crater (a torso opened up) is as deep as it is wide, with three rings of rib and flesh going in.
+ *  Supports PixelGore+ weapon shapes: bullet, slash, cleave, crush, and blast. */
+function pitGeometry(outer: string, mid: string, core: string, rib?: string, shape: WeaponShape = "bullet") {
   const at: number[] = [], normal: number[] = [], tint: number[] = [], index: number[] = [];
   const p = UNIT.attributes.position!, n = UNIT.attributes.normal!, crater = rib !== undefined;
   const block = (colour: string, sx: number, sy: number, sz: number, x: number, y: number, z: number) => {
@@ -39,23 +57,72 @@ function pitGeometry(outer: string, mid: string, core: string, rib?: string) {
     }
     for (const i of UNIT.index!.array) index.push(from + i);
   };
-  // Where two colours would share a face, one block stands `e` (sideways) or `ez` (in depth) short of the other, or they flicker.
-  // A plain hole is squashed flat by its mesh, so its step in depth is bigger here to come out the same.
-  const e = 0.006, ez = crater ? e : 0.03;
-  // Four collar walls round the pocket.
-  const span = 0.62, t = 0.18, off = span * 0.44, d = crater ? 0.34 : 1;
-  block(mid, span, t, d * 0.72, 0, off, -d * 0.18);
-  block(outer, span, t, d * 0.72, 0, -off, -d * 0.18);
-  block(mid, t, span * 0.68, d * 0.72 - ez * 2, off, 0, -d * 0.18);
-  block(outer, t, span * 0.68, d * 0.72 - ez * 2, -off, 0, -d * 0.18);
-  if (!crater) block(core, 0.42 - e * 2, 0.42 - e * 2, 1, 0, 0, -0.42);
-  else {
-    block(core, 0.28, 0.28, 0.06, 0, 0, -0.53);
-    for (let layer = 0; layer < 3; layer++) {
-      const wide = 0.62 - layer * 0.13, edge = (wide - 0.08) / 2, z = -(0.08 + layer * 0.17);
-      for (const side of [-1, 1]) {
-        block(layer === 1 ? rib : mid, wide - e * 2, 0.08, 0.19, 0, side * edge, z);
-        block(layer === 2 ? "#36080c" : outer, 0.08, wide - 0.12, 0.19 - e * 2, side * (edge - e * 2), 0, z);
+  const e = 0.006;
+
+  if (shape === "slash") {
+    // Elongated narrow horizontal gash with tapered ends and deep dark seam
+    block(outer, 0.86, 0.18, 0.56, 0, 0.24, -0.22);
+    block(mid, 0.86, 0.18, 0.56, 0, -0.24, -0.22);
+    block(outer, 0.14, 0.34, 0.42, 0.44, 0, -0.18);
+    block(outer, 0.14, 0.34, 0.42, -0.44, 0, -0.18);
+    block(core, 0.72, 0.26, 0.78, 0, 0, -0.36);
+    if (rib) block(rib, 0.42, 0.08, 0.14, 0, 0.04, -0.42);
+  } else if (shape === "cleave") {
+    // Deep vertical V-split axe cleave with stepped inward cheeks and exposed bone at bottom of cleft
+    block(outer, 0.22, 0.88, 0.58, 0.26, 0, -0.20);
+    block(outer, 0.22, 0.88, 0.58, -0.26, 0, -0.20);
+    block(mid, 0.16, 0.78, 0.52, 0.14, 0, -0.42);
+    block(mid, 0.16, 0.78, 0.52, -0.14, 0, -0.42);
+    block(core, 0.18, 0.72, 0.36, 0, 0, -0.62);
+    block(rib ?? "#e9e2cf", 0.08, 0.52, 0.12, 0, 0, -0.54);
+  } else if (shape === "crush") {
+    // Broad bruised shallow concave dent
+    const bruise = "#4a2138";
+    block(bruise, 0.82, 0.16, 0.34, 0, 0.34, -0.10);
+    block(bruise, 0.82, 0.16, 0.34, 0, -0.34, -0.10);
+    block(outer, 0.16, 0.54, 0.32, 0.34, 0, -0.10);
+    block(outer, 0.16, 0.54, 0.32, -0.34, 0, -0.10);
+    block(mid, 0.56, 0.52, 0.26, 0, 0, -0.24);
+    block(core, 0.34, 0.32, 0.18, 0, 0, -0.30);
+  } else if (shape === "blast") {
+    // Wide ragged crater exposing layered voxel ribs, vertical spine, and deep dark organ/heart core
+    const bone = rib ?? "#e9e2cf";
+    const spine = "#d8d0be";
+    const organ = "#6e0e14";
+    // Ragged outer collar
+    block(outer, 0.78, 0.18, 0.28, 0.03, 0.38, -0.10);
+    block(mid, 0.74, 0.18, 0.28, -0.04, -0.38, -0.10);
+    block(mid, 0.18, 0.62, 0.26, 0.38, -0.03, -0.10);
+    block(outer, 0.18, 0.62, 0.26, -0.38, 0.03, -0.10);
+    // Inner flesh cavity walls
+    block(mid, 0.62, 0.12, 0.42, 0, 0.26, -0.26);
+    block(mid, 0.62, 0.12, 0.42, 0, -0.26, -0.26);
+    // Layered voxel ribs crossing the cavity
+    for (const ry of [-0.18, 0, 0.18]) {
+      block(bone, 0.56, 0.07, 0.10, 0, ry, -0.28);
+    }
+    // Central vertical spine column behind the ribs
+    block(spine, 0.12, 0.56, 0.12, 0, 0, -0.44);
+    // Deep organ/heart core tucked beside the spine
+    block(organ, 0.18, 0.20, 0.14, -0.11, 0.05, -0.40);
+    block(core, 0.46, 0.46, 0.08, 0, 0, -0.56);
+  } else {
+    // Default "bullet" path: exact 5-block dent or 3-ring crater (preserves existing wound-rounds / zombie-jaw invariants)
+    const ez = crater ? e : 0.03;
+    const span = 0.62, t = 0.18, off = span * 0.44, d = crater ? 0.34 : 1;
+    block(mid, span, t, d * 0.72, 0, off, -d * 0.18);
+    block(outer, span, t, d * 0.72, 0, -off, -d * 0.18);
+    block(mid, t, span * 0.68, d * 0.72 - ez * 2, off, 0, -d * 0.18);
+    block(outer, t, span * 0.68, d * 0.72 - ez * 2, -off, 0, -d * 0.18);
+    if (!crater) block(core, 0.42 - e * 2, 0.42 - e * 2, 1, 0, 0, -0.42);
+    else {
+      block(core, 0.28, 0.28, 0.06, 0, 0, -0.53);
+      for (let layer = 0; layer < 3; layer++) {
+        const wide = 0.62 - layer * 0.13, edge = (wide - 0.08) / 2, z = -(0.08 + layer * 0.17);
+        for (const side of [-1, 1]) {
+          block(layer === 1 ? rib : mid, wide - e * 2, 0.08, 0.19, 0, side * edge, z);
+          block(layer === 2 ? "#36080c" : outer, 0.08, wide - 0.12, 0.19 - e * 2, side * (edge - e * 2), 0, z);
+        }
       }
     }
   }
@@ -162,6 +229,17 @@ export class Wounds {
   private jaws = new Map<THREE.Object3D, { root: THREE.Object3D; was: number; alive?: Struck["alive"]; died: boolean }>();
   private gone: Gone[] = [];
   private patients = new Map<THREE.Object3D, Patient>();
+  /** PixelGore+: per-creature 4×4×4 voxel torso masks (64-bit BigInt). */
+  private torsos = new Map<string, bigint>();
+  /** PixelGore+: lightweight corpse decay & fire-char visual state with original mesh restore snapshots. */
+  private corpseVisuals = new Map<
+    THREE.Object3D,
+    {
+      stage: DecayStage;
+      charred: 0 | 1 | 2 | 3;
+      saved: Map<THREE.Mesh, { color?: THREE.Color; visible: boolean; opacity: number; transparent: boolean }>;
+    }
+  >();
 
   private remember(c: Struck, injury: Injury) {
     injuries.set(c.root,injury);
@@ -191,9 +269,131 @@ export class Wounds {
       v.renderer = renderer; v.scene = scene; v.camera = camera; v.target = renderer.getRenderTarget();
     };
   }
-  private pit(outer: string, mid: string, core: string, rib?: string) {
-    const key = `${outer},${mid},${core},${rib ?? ""}`;
-    let g = this.pits.get(key); if (!g) this.pits.set(key, (g = pitGeometry(outer, mid, core, rib))); return g;
+  private pit(outer: string, mid: string, core: string, rib?: string, shape: WeaponShape = "bullet") {
+    const key = `${shape}:${outer},${mid},${core},${rib ?? ""}`;
+    let g = this.pits.get(key); if (!g) this.pits.set(key, (g = pitGeometry(outer, mid, core, rib, shape))); return g;
+  }
+
+  /** PixelGore+: returns the current 64-bit voxel torso mask for creature `id` (0n = intact). */
+  torsoMaskOf(id: string): bigint {
+    return this.torsos.get(id) ?? TORSO_FULL;
+  }
+
+  /**
+   * PixelGore+: carves creature `id`'s 4×4×4 voxel torso grid using the weapon's shape
+   * (bullet tunnel, sword/axe cleave, crush dent, or ragged blast crater) and returns carved anatomy counts.
+   */
+  carveTorso(
+    id: string,
+    origin: readonly [number, number, number],
+    dir: readonly [number, number, number],
+    power: number,
+    shape: WeaponShape = "bullet",
+    four = false,
+  ): {
+    mask: bigint;
+    prevMask: bigint;
+    newlyCarved: number;
+    totalCarved: number;
+    matter: Record<TorsoMatter, number>;
+    exposed: TorsoMatter[];
+  } {
+    const prevMask = this.torsos.get(id) ?? TORSO_FULL;
+    const profile = WEAPON_SHAPE_PROFILES[shape];
+    const breaksSpine = power >= profile.breaksSpineMinForce;
+    let next: bigint;
+    if (shape === "slash") {
+      next = cleaveTorso(prevMask, origin, [0, 1, 0], 0.14, Math.min(0.95, 0.45 + power * 0.16), breaksSpine, four);
+    } else if (shape === "cleave") {
+      next = cleaveTorso(prevMask, origin, [1, 0, 0], 0.18, Math.min(1.05, 0.55 + power * 0.18), breaksSpine, four);
+    } else if (shape === "blast") {
+      next = blastTorso(prevMask, origin, Math.min(0.85, 0.34 + power * 0.08), breaksSpine, four);
+    } else if (shape === "crush") {
+      next = blastTorso(prevMask, origin, Math.min(0.55, 0.24 + power * 0.06), breaksSpine, four);
+    } else {
+      next = carveTorsoGrid(prevMask, origin, dir, power, four);
+    }
+    this.torsos.set(id, next);
+    const matter = torsoMatterCounts(next, prevMask, four);
+    const newlyCarved = torsoCountGone(next & ~prevMask);
+    const totalCarved = torsoCountGone(next);
+    return { mask: next, prevMask, newlyCarved, totalCarved, matter, exposed: torsoExposedMatter(next, four) };
+  }
+
+  /**
+   * PixelGore+: lightweight corpse decay & fire-char tint helper for a creature's meshes.
+   * Restores original material colours on `"fresh"` (with `charred = 0`) or `dispose()`.
+   */
+  setCorpseStage(
+    root: THREE.Object3D,
+    stage: DecayStage,
+    charred: 0 | 1 | 2 | 3 = 0,
+    id?: string,
+  ): { stage: DecayStage; charred: 0 | 1 | 2 | 3; tintHex: string; torsoMask?: bigint } {
+    let rec = this.corpseVisuals.get(root);
+    if (!rec) {
+      const saved = new Map<THREE.Mesh, { color?: THREE.Color; visible: boolean; opacity: number; transparent: boolean }>();
+      root.traverse((o) => {
+        if (!(o instanceof THREE.Mesh) || o.name.startsWith("wound") || o.parent?.name.startsWith("wound")) return;
+        const mat = Array.isArray(o.material) ? o.material[0] : o.material;
+        const col = mat && "color" in mat && mat.color instanceof THREE.Color ? mat.color.clone() : undefined;
+        saved.set(o, {
+          color: col,
+          visible: o.visible,
+          opacity: mat ? mat.opacity : 1,
+          transparent: mat ? mat.transparent : false,
+        });
+      });
+      rec = { stage, charred, saved };
+      this.corpseVisuals.set(root, rec);
+    }
+    rec.stage = stage;
+    rec.charred = charred;
+
+    // Stage tint target & blend strength
+    const stageTarget =
+      stage === "rotting" ? new THREE.Color("#5d6b45")
+        : stage === "skeletal" ? new THREE.Color("#e6e0cd")
+          : stage === "dust" ? new THREE.Color("#3b3532")
+            : new THREE.Color("#ffffff");
+    const stageBlend = stage === "rotting" ? 0.45 : stage === "skeletal" ? 0.72 : stage === "dust" ? 0.85 : 0;
+    const charColor = new THREE.Color("#1c1917");
+    const charBlend = charred === 0 ? 0 : charred === 1 ? 0.28 : charred === 2 ? 0.58 : 0.86;
+
+    const preview = new THREE.Color("#ffffff").lerp(stageTarget, stageBlend).lerp(charColor, charBlend);
+
+    for (const [mesh, orig] of rec.saved) {
+      const mat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+      if (mat && "color" in mat && mat.color instanceof THREE.Color && orig.color) {
+        mat.color.copy(orig.color);
+        if (stageBlend > 0) mat.color.lerp(stageTarget, stageBlend);
+        if (charBlend > 0) mat.color.lerp(charColor, charBlend);
+      }
+      if (stage === "dust") {
+        mesh.visible = false;
+      } else {
+        mesh.visible = orig.visible;
+        if (mat) {
+          mat.opacity = orig.opacity;
+          mat.transparent = orig.transparent;
+        }
+      }
+    }
+
+    let torsoMask: bigint | undefined;
+    if (id !== undefined) {
+      const cur = this.torsos.get(id) ?? TORSO_FULL;
+      if (stage === "skeletal") {
+        torsoMask = skeletonizeTorso(cur, false);
+        this.torsos.set(id, torsoMask);
+      } else if (stage === "dust") {
+        torsoMask = TORSO_EMPTY;
+        this.torsos.set(id, torsoMask);
+      } else {
+        torsoMask = cur;
+      }
+    }
+    return { stage, charred, tintHex: "#" + preview.getHexString(), torsoMask };
   }
   private mat(c: string) { let m = this.mats.get(c); if (!m) this.mats.set(c, (m = new THREE.MeshLambertMaterial({ color: c }))); return m; }
   private bit(at: THREE.Vector3, v: THREE.Vector3, s: number, colour: THREE.ColorRepresentation, life: number) {
@@ -253,11 +453,34 @@ export class Wounds {
       this.remember(c,{kind,scenario,hit:strike});
     }
     const crater = zone === "body" && blood && hit.object instanceof THREE.Mesh ? hit.object : undefined;
+    const pg = getPixelGoreSettings();
+    const shape: WeaponShape = round.shape ?? (round.weaponKind === "sword" ? "slash" : round.weaponKind === "explosion" ? "blast" : pg.weaponShape);
+    const shapeProfile = WEAPON_SHAPE_PROFILES[shape];
     // A zombie's jaw has no room for a hole: it is knocked further open and chips fly.
     if (jaw && kind === "zombie") this.dropJaw(c, bone, round.force);
-    else this.hole(bone, hit.point, n, width, blood ? [blood, ...inside.slice(1)] : inside, false, crater, thin);
+    else this.hole(bone, hit.point, n, width, blood ? [blood, ...inside.slice(1)] : inside, false, crater, thin, shape);
     this.made++;
-    this.spray(hit.point, n, crater ? 12 : 5, crater ? .075 : .06, blood ? [blood, ...inside] : inside, crater ? 3.6 : 2.4);
+    const baseSpray = Math.max(2, Math.round((crater ? 12 : 5) * shapeProfile.sprayMultiplier));
+    let sprayColours = blood ? [blood, ...inside] : inside;
+    if (zone === "body" && pg.torsoVoxelCarving) {
+      const torsoBox = hit.object instanceof THREE.Mesh && !(hit.object instanceof THREE.SkinnedMesh)
+        ? new THREE.Box3().setFromObject(hit.object)
+        : box;
+      const bSize = torsoBox.getSize(new THREE.Vector3());
+      const ox = THREE.MathUtils.clamp((hit.point.x - torsoBox.min.x) / Math.max(0.05, bSize.x), 0, 1);
+      const oy = THREE.MathUtils.clamp((hit.point.y - torsoBox.min.y) / Math.max(0.05, bSize.y), 0, 1);
+      // In Three.js mobs face +Z (chest at max.z, spine at min.z); TorsoGrid uses z=0 front chest -> z=1 back spine.
+      const oz = THREE.MathUtils.clamp(1 - (hit.point.z - torsoBox.min.z) / Math.max(0.05, bSize.z), 0, 1);
+      const localDir = dir.clone().applyQuaternion(c.root.getWorldQuaternion(Q).invert());
+      const carved = this.carveTorso(c.id, [ox, oy, oz], [localDir.x, localDir.y, -localDir.z], round.force, shape, kind === "animal" || kind === "mammoth");
+      if (carved.newlyCarved > 0) {
+        const organColours = (Object.entries(carved.matter) as [TorsoMatter, number][])
+          .filter(([, count]) => count > 0)
+          .map(([m]) => TORSO_MATTER_COLORS[m]);
+        if (organColours.length) sprayColours = blood ? [blood, ...organColours] : organColours;
+      }
+    }
+    this.spray(hit.point, n, baseSpray, crater ? .075 : .06, sprayColours, crater ? 3.6 : 2.4);
     // Trace back from beyond the struck mesh. A gap or open surface has no invented exit.
     if (round.force >= 2 && zone !== "head") {
       const depth = box.getSize(new THREE.Vector3()).length() + .05;
@@ -265,7 +488,7 @@ export class Wounds {
       const exit = new THREE.Raycaster(hit.point.clone().addScaledVector(dir,depth),back,0,depth-.01)
         .intersectObject(hit.object,false).find(x=>surfaceNormal(x,back).dot(dir)>.02);
       if (exit && hit.point.distanceTo(exit.point) <= round.force * .7) {
-        this.hole(boneAt(exit),exit.point,surfaceNormal(exit,back),width*1.6,blood?[blood,...inside]:inside,false,undefined,thin);
+        this.hole(boneAt(exit),exit.point,surfaceNormal(exit,back),width*1.6,blood?[blood,...inside]:inside,false,undefined,thin,shape);
         this.spray(exit.point,dir,8,.07,inside,4);
       }
     }
@@ -417,8 +640,8 @@ export class Wounds {
     g.position.copy(at); pin(g, on); return g;
   }
   /** Crisp 16x16 pixel-art jagged wound decal matching the real Minecraft mod look (works in browser & Node tests). */
-  private holeMat(colours: string[], dent: boolean, variant: number) {
-    const key = `${dent ? "d" : "w"}:${colours.join(",")}:${variant}`;
+  private holeMat(colours: string[], dent: boolean, variant: number, shape: WeaponShape = "bullet") {
+    const key = `${shape}:${dent ? "d" : "w"}:${colours.join(",")}:${variant}`;
     let m = this.holeMats.get(key);
     if (m) return m;
     const S = 16, data = new Uint8Array(S * S * 4);
@@ -427,6 +650,7 @@ export class Wounds {
       return [Math.round(col.r * 255), Math.round(col.g * 255), Math.round(col.b * 255)];
     };
     const outer = rgb(colours[0] ?? "#7a1010"), rim = rgb(colours[1] ?? "#4a0909"), core = rgb(dent ? "#282522" : "#120404");
+    const bruise = rgb("#4b213b");
     const seed = (variant * 73 + 19) & 255;
     const h = (x: number, y: number) => Math.sin((x + seed) * 12.9898 + (y + seed * 0.5) * 78.233) * 43758.5453;
     const rnd = (x: number, y: number) => { const v = h(x, y); return v - Math.floor(v); };
@@ -436,13 +660,44 @@ export class Wounds {
         const dist = Math.hypot(dx, dy);
         const angle = Math.atan2(dy, dx);
         const jag = (rnd(x, y) - 0.5) * 2.1 + Math.sin(angle * 5 + seed) * 0.85;
-        const r = dist + jag;
         let px: number[] | null = null;
-        if (r < (dent ? 2.8 : 2.9)) px = core;
-        else if (r < (dent ? 4.4 : 4.8)) px = rim;
-        else if (r < (dent ? 5.4 : 6.4)) px = outer;
-        else if (!dent && dist < 7.6 && rnd(x * 3, y * 3) > 0.84) px = outer;
-        if (variant >= 4 && Math.max(Math.abs(dx), Math.abs(dy)) < 4) px = null;
+        if (shape === "slash") {
+          const adx = Math.abs(dx), ady = Math.abs(dy + dx * 0.14);
+          const taper = Math.max(0, 1 - adx / 7.5);
+          const band = ady + (rnd(x, y) - 0.5) * 0.9;
+          if (adx < 6.8 && band < 1.1 * taper) px = core;
+          else if (adx < 7.2 && band < 2.2 * taper + 0.5) px = rim;
+          else if (adx < 7.6 && band < 3.4 * taper + 0.7) px = outer;
+          else if (!dent && ady < 4.5 && rnd(x * 3, y * 3) > 0.88) px = outer;
+        } else if (shape === "cleave") {
+          const adx = Math.abs(dx), ady = Math.abs(dy);
+          const taper = Math.max(0, 1 - ady / 7.6);
+          const band = adx + (rnd(x, y) - 0.5) * 1.0;
+          if (ady < 6.8 && band < 1.4 * taper + 0.35) px = core;
+          else if (ady < 7.3 && band < 2.9 * taper + 0.6) px = rim;
+          else if (ady < 7.7 && band < 4.2 * taper + 0.7) px = outer;
+          else if (!dent && adx < 5.0 && rnd(x * 3, y * 3) > 0.86) px = outer;
+        } else if (shape === "crush") {
+          const r = Math.hypot(dx * 0.88, dy * 0.95) + jag * 0.8;
+          if (r < 2.6) px = core;
+          else if (r < 4.8) px = rim;
+          else if (r < 6.8) px = bruise;
+          else if (r < 7.5 && rnd(x * 2, y * 2) > 0.55) px = bruise;
+        } else if (shape === "blast") {
+          const r = dist + jag * 1.15;
+          if (r < 7.4 && Math.max(Math.abs(dx), Math.abs(dy)) >= 4.2) {
+            px = r < 5.4 ? rim : outer;
+          } else if (dist < 7.8 && rnd(x * 3, y * 3) > 0.78) {
+            px = outer;
+          }
+        } else {
+          const r = dist + jag;
+          if (r < (dent ? 2.8 : 2.9)) px = core;
+          else if (r < (dent ? 4.4 : 4.8)) px = rim;
+          else if (r < (dent ? 5.4 : 6.4)) px = outer;
+          else if (!dent && dist < 7.6 && rnd(x * 3, y * 3) > 0.84) px = outer;
+          if (variant >= 4 && Math.max(Math.abs(dx), Math.abs(dy)) < 4) px = null;
+        }
         if (px) {
           const o = (y * S + x) * 4;
           data[o] = px[0]!; data[o + 1] = px[1]!; data[o + 2] = px[2]!; data[o + 3] = 255;
@@ -459,26 +714,43 @@ export class Wounds {
     this.holeMats.set(key, m);
     return m;
   }
-  /** 3D stepped recessed bloody dark voxel indent (replaces flat 2D sticker holes with real 3D bullet depth!). */
-  private hole(on: THREE.Object3D, at: THREE.Vector3, n: THREE.Vector3, s: number, colours: string[], dent: boolean, crater?: THREE.Mesh, thin?: number) {
+  /** 3D stepped recessed bloody dark voxel indent (replaces flat 2D sticker holes with real 3D weapon-shaped wound depth!). */
+  private hole(on: THREE.Object3D, at: THREE.Vector3, n: THREE.Vector3, s: number, colours: string[], dent: boolean, crater?: THREE.Mesh, thin?: number, shape: WeaponShape = "bullet") {
     const g = new THREE.Group(); g.name = "wound_hole";
+    g.userData.weaponShape = shape;
     const w = crater ? Math.min(s * 2.3, .38) : Math.min(s, 0.22, thin === undefined ? Infinity : Math.min(0.085, thin * 0.28));
     const depth = Math.min(dent ? w * 0.14 : w * 0.34, (thin ?? Infinity) * 0.18);
     const outerCol = dent ? (colours[0] ?? "#3a3632") : (colours[0] ?? "#7a1010");
     const midCol = dent ? "#24211e" : (colours[1] ?? "#4a0808");
     const coreCol = dent ? "#181614" : "#120202";
     const variant = this.cut++ % 4;
-    // Outer flush jagged pixel-art splatter lip. A crater's is open in the middle, so its steps show from an angle.
-    const lip = crater ? w * 1.15 : w;
-    const decal = new THREE.Mesh(SQUARE, this.holeMat(colours, dent, crater ? variant + 4 : variant));
-    decal.scale.set(lip, lip, 1); decal.position.z = 0.003;
-    // Collar walls, core and (in a crater) the rings of rib and flesh: one drawn thing, really recessed.
-    const inside = new THREE.Mesh(this.pit(outerCol, midCol, coreCol, crater ? colours[2] ?? midCol : undefined), this.pitMat);
-    inside.scale.set(w, w, crater ? w : depth);
+    const openCenter = Boolean(crater) || shape === "blast";
+    const ribCol = openCenter || shape === "cleave" ? (colours[2] ?? "#e9e2cf") : undefined;
+
+    let sx = w, sy = w, sz = crater ? w : depth;
+    let decalSx = crater ? w * 1.15 : w, decalSy = crater ? w * 1.15 : w;
+    if (shape !== "bullet") {
+      const profile = WEAPON_SHAPE_PROFILES[shape];
+      const maxSpan = thin !== undefined ? Math.min(0.18, thin * 0.55) : 0.48;
+      const maxDepth = thin !== undefined ? thin * 0.24 : 0.42;
+      sx = Math.min(maxSpan, w * profile.widthScale);
+      sy = Math.min(maxSpan, w * profile.heightScale);
+      sz = Math.min(maxDepth, (openCenter ? w : depth) * profile.depthScale);
+      const lipMul = openCenter ? 1.18 : 1.08;
+      decalSx = sx * lipMul;
+      decalSy = sy * lipMul;
+    }
+
+    // Outer flush jagged pixel-art splatter lip. A crater or blast is open in the middle, so its internal ribs/organs show.
+    const decal = new THREE.Mesh(SQUARE, this.holeMat(colours, dent, openCenter ? variant + 4 : variant, shape));
+    decal.scale.set(decalSx, decalSy, 1); decal.position.z = 0.003;
+    // Collar walls, core and (in a crater/blast) layered ribs, spine & organs: one drawn thing, really recessed.
+    const inside = new THREE.Mesh(this.pit(outerCol, midCol, coreCol, ribCol, shape), this.pitMat);
+    inside.scale.set(sx, sy, sz);
     decal.raycast = inside.raycast = g.raycast = noRay;
     g.add(decal, inside);
     g.position.copy(at); g.lookAt(W.copy(at).add(n)); pin(g, on);
-    if (crater) { const close = openCrater(crater, g, w, this.view); g.addEventListener("removed", close); }
+    if (crater) { const close = openCrater(crater, g, Math.max(sx, sy), this.view); g.addEventListener("removed", close); }
     this.holes.push(g); if (this.holes.length > HOLES) this.holes.shift()!.removeFromParent();
   }
 
@@ -573,8 +845,22 @@ export class Wounds {
     if (moving) this.mesh.instanceMatrix.needsUpdate = true;
     return moving;
   }
-  info() { return { holes: this.holes.length, loose: this.bits.filter((b) => b.on).length, bursts: this.bursts, made: this.made, stopped: this.stopped, headless: this.gone.filter(g => !g.limb).length }; }
+  info() {
+    let torsoCarved = 0;
+    for (const mask of this.torsos.values()) torsoCarved += torsoCountGone(mask);
+    return { holes: this.holes.length, loose: this.bits.filter((b) => b.on).length, bursts: this.bursts, made: this.made, stopped: this.stopped, headless: this.gone.filter(g => !g.limb).length, torsoCarved };
+  }
   dispose() {
+    for (const rec of this.corpseVisuals.values()) {
+      for (const [mesh, orig] of rec.saved) {
+        const mat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+        if (mat && "color" in mat && mat.color instanceof THREE.Color && orig.color) mat.color.copy(orig.color);
+        if (mat) { mat.opacity = orig.opacity; mat.transparent = orig.transparent; }
+        mesh.visible = orig.visible;
+      }
+    }
+    this.corpseVisuals.clear();
+    this.torsos.clear();
     for (const [root,patient] of this.patients) {
       patient.falling?.undo();
       if (injuries.get(root) === patient.injury) {

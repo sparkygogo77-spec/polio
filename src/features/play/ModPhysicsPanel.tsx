@@ -11,6 +11,13 @@ import { WALL_JUMP_RANGES, useWallJump, type CameraFlipMode, type GunFlipStyle }
 import { bindPortalReflect, usePortalReflect } from "./portalReflect";
 import { bindTreePhysics } from "./treePhysics";
 import { usePowerSlam } from "./powerSlam";
+import {
+  PIXELGORE_FIELDS,
+  resetPixelGoreSettings,
+  updatePixelGoreSettings,
+  usePixelGoreSettings,
+} from "./physicsSettings";
+import { WEAPON_SHAPE_PROFILES, WEAPON_SHAPES, type WeaponShape } from "./pixelGore";
 
 import { RingLab, CraterSimulator } from "./SandboxLabs";
 const panels = {
@@ -54,6 +61,61 @@ const gunFlipStyles: { value: GunFlipStyle; label: string }[] = [
   { value: "barrel360", label: "360° Spin" },
   { value: "whip", label: "Cant" },
 ];
+
+const pixelGoreShapes: { value: WeaponShape; label: string }[] = WEAPON_SHAPES.map(shape => ({
+  value: shape,
+  label: WEAPON_SHAPE_PROFILES[shape].label,
+}));
+
+const pixelGoreToggles = [
+  "torsoVoxelCarving",
+  "corpseDragging",
+  "corpseDecay",
+  "scavenging",
+  "gutToLoot",
+  "bleedOut",
+  "fireAndWater",
+] as const;
+
+export function PixelGoreControls() {
+  const pg = usePixelGoreSettings();
+  const decayField = PIXELGORE_FIELDS.decayMinutes;
+  return <details open className="space-y-1.5 border-t border-border pt-2" data-pixelgore-controls="">
+    <summary className="flex cursor-pointer items-center justify-between gap-1 font-medium">
+      <span>PixelGore+</span>
+      <span className="text-small font-normal text-fg-muted">{WEAPON_SHAPE_PROFILES[pg.weaponShape].label}</span>
+    </summary>
+    <div className="space-y-2 pt-1">
+      <div className="flex items-center justify-between gap-1">
+        <span className="text-small text-fg-muted">Weapon Wound Shape</span>
+        <Button size="xs" variant="subtle" onClick={() => resetPixelGoreSettings()} title="Reset PixelGore+ defaults">Reset</Button>
+      </div>
+      <Segmented size="xs" aria-label="Weapon Wound Shape" className="h-auto min-h-6 flex-wrap justify-between"
+        value={pg.weaponShape}
+        onChange={v => updatePixelGoreSettings({ weaponShape: v as WeaponShape })}
+        options={pixelGoreShapes} />
+      <div className="space-y-1">
+        {pixelGoreToggles.map(key => {
+          const label = PIXELGORE_FIELDS[key].label;
+          return <label key={key} className="flex items-center justify-between gap-2 text-small">
+            <span>{label}</span>
+            <Switch size="sm" aria-label={label} checked={pg[key]}
+              onCheckedChange={checked => updatePixelGoreSettings({ [key]: checked })} />
+          </label>;
+        })}
+      </div>
+      <div>
+        <div className="flex justify-between gap-1 text-small text-fg-muted">
+          <span>{decayField.label}</span>
+          <b className="shrink-0 text-fg">{pg.decayMinutes <= 0 ? "Frozen" : `${pg.decayMinutes.toFixed(1)}${decayField.unit}`}</b>
+        </div>
+        <Slider aria-label={decayField.label} min={decayField.min} max={decayField.max} step={decayField.step}
+          value={[pg.decayMinutes]}
+          onValueChange={([v]) => updatePixelGoreSettings({ decayMinutes: v! })} />
+      </div>
+    </div>
+  </details>;
+}
 
 function WallJumpControls({ player }: { player?: Player }) {
   const w = useWallJump();
@@ -394,7 +456,12 @@ export function ModPhysicsPanel({ stage, hidden, speed, superSpeed, openPanels, 
         {toggle("waterRunEnabled", "Water Running")}
       </section>
     ),
-    Crater: <CraterSimulator kit={stage?.playKit()}/>,
+    Crater: (
+      <>
+        <CraterSimulator kit={stage?.playKit()}/>
+        <PixelGoreControls />
+      </>
+    ),
     Ring: <>
       <RingLab kit={stage?.playKit()}/>
       <section className="space-y-1">
