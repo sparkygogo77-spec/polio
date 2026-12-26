@@ -5,6 +5,7 @@ import { gradientSky, REVIEW_BLOOM, TrueLight } from "../float/light";
 import { Sun } from "../engine/sun";
 import { SOLID } from "./common";
 import { ModelStage } from "../viewer";
+import { restoreAnatomyNodes } from "@/features/sandbox/anatomyLayers";
 import { createFpsMonitor, duplicateMobWarning, type FrameTimes } from "../../play/fpsMonitor";
 import { drawWanted } from "../../phone/pen/want";
 
@@ -246,6 +247,7 @@ function dropKit(kit: Kit) {
 }
 /** Everything a scene holds on the GPU (geometries, materials and their pictures), let go of. */
 export function freeScene(obj: THREE.Object3D, keep?: THREE.Texture) {
+  restoreAnatomyNodes(obj); /* a peeled part wears a mask: its own material back first, so it is let go of too */
   const mats = new Set<THREE.Material>();
   obj.traverse((o) => {
     const m = o as THREE.Mesh;

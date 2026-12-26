@@ -21,7 +21,7 @@ import type { ModelStage } from "../viewer";
 import { openAnvil } from "../anvil/store";
 import { heldFor } from "./anvil";
 import { freeScene } from "./kit";
-import { worldTargets } from "./targets";
+import { worldTargets, peelTargets } from "./targets";
 
 
 /** 🖼 SHOWCASE (tests): the water being drawn (colour, see-through, both sides, tinted per block, has sides) and each
@@ -153,7 +153,7 @@ export function playDress(this: ModelStage) {
       for (const g of this.guests) if (!g.isCityScenery) out.push({ id: g.id, root: g.root, name: g.name, alive: () => !g.status.dead, hurt: (d, by = 1) => { g.hurt(by, undefined, { from: "you", hit: { kind: "hit", from: "you", to: g.id, at: [g.root.position.x, g.root.position.z], gap: 0, damage: by, knock: 0.4, dir: d, mass: 70, speed: 4, blocked: false } }); } });
       /* 🌍 SANDWORLD (note 63): the villagers, a place's stand-ins and the zombies take your shots too */
       out.push(...worldTargets(this));
-      return out;
+      return peelTargets(this, out);
     };
     const fk = feelOf(this), body = f.player.body;
     const cfg = useModPhysics.getState(), wallCfg = useWallJump.getState(), comfort = comfortAmount(), dt = Math.min(.1, passed);

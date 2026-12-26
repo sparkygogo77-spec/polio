@@ -97,7 +97,7 @@ function shell(root: THREE.Object3D): Shelled {
   });
   mat.name = "status-outline";
   const meshes: THREE.Mesh[] = [];
-  root.traverse((o) => { if ((o as THREE.Mesh).isMesh && !o.userData.outlineShell && o.visible) meshes.push(o as THREE.Mesh); });
+  root.traverse((o) => { if ((o as THREE.Mesh).isMesh && !o.userData.outlineShell && (o.visible || o.userData.__anatomyBaseline?.visible)) meshes.push(o as THREE.Mesh); });
   const shells = meshes.map((o) => shellFor(o, mat)).filter((s): s is THREE.Mesh => !!s);
   const out = { mat, shells, tint: "" as string | null };
   done.set(root, out);
@@ -134,7 +134,10 @@ function updateBody(root: THREE.Object3D, status: Status, on: boolean, st: Model
   if (t === sh.tint) return;
   sh.tint = t;
   if (t) (sh.mat.uniforms.tint!.value as THREE.Color).set(t);
-  for (const s of sh.shells) s.visible = !!t;
+  for (const s of sh.shells) {
+    s.userData.outlineOn = !!t;
+    s.visible = !!t && !s.parent?.userData.__anatomyHidden;
+  }
   st.dirty = true;
 }
 /** Shells made for new creatures and every rim set to its creature's status now. */

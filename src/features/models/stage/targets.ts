@@ -10,6 +10,7 @@ import type { Creature } from "@/features/play/kit";
 import type { Companion } from "@/features/creatures/companion/companion";
 import type { Standins } from "@/features/creatures/standins";
 import type { ModelStage } from "../viewer";
+import { applyLiveAnatomyHit } from "@/features/sandbox/anatomyLayers";
 
 const villager = (id: string, man: Companion): Creature => ({
   id, root: man.person, name: `villager ${man.name}`, alive: () => man.alive,
@@ -25,6 +26,18 @@ export function worldTargets(st: ModelStage): Creature[] {
   for (const m of mobs?.list ?? []) if (m.root.visible) out.push({ id: `standin_${m.kind}_${mobs!.list.indexOf(m)}`, root: m.root, name: m.kind, alive: () => m.down === null, hurt: (d, by, hit) => mobs!.hurt(m, d, by, hit?.burst ? 1e6 : hit?.damage, hit?.zone) });
   for (const z of st.zombieMode?.handTargets() ?? []) out.push(z);
   return out;
+}
+
+/** The same targets; a hit on one with layered anatomy also peels it where the round went in. */
+export function peelTargets(st: ModelStage, list: Creature[]): Creature[] {
+  return list.map((t) => ({
+    ...t,
+    hurt: (d, by, hit) => {
+      if (t.alive?.() === false) return;
+      t.hurt(d, by, hit);
+      if (applyLiveAnatomyHit(t.root, hit)) { st.dirty = true; st.rest(false); }
+    },
+  }));
 }
 
 /** The selectable bodies among them (Select in Mark models): each villager and stand-in by the name it goes by. */

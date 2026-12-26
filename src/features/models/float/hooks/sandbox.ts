@@ -10,7 +10,19 @@ import type { HookCtx } from "../FloatModels";
 import { preyFieldOf } from "@/features/creatures/prey";
 import { landNow, pastEdge } from "../../stage/places";
 import { worldTargets } from "../../stage/targets";
+import type { ModelStage } from "../../viewer";
+import { hasLayeredAnatomy, getAnatomyController, resolveAnatomyRegion, snapshotAnatomyController, type AnatomyPresetId, type AnatomyRegion, type AnatomyTier } from "@/features/sandbox/anatomyLayers";
 import * as THREE from "three";
+
+function anatomyRootOf(st: ModelStage | undefined, member = "main"): THREE.Object3D | null {
+  if (!st) return null;
+  if (!member) return null;
+  if (member === "main") return st.root;
+  const exact = st.guests.find(g => g.id === member);
+  if (exact) return exact.root;
+  const matches = st.guests.filter(g => g.name === member);
+  return matches.length === 1 ? matches[0]!.root : null;
+}
 
 export function sandboxHooks(c: HookCtx) {
   const { live, page, toSandbox } = c;
@@ -18,7 +30,61 @@ export function sandboxHooks(c: HookCtx) {
     /* 🌍 SANDWORLD (tests/sandworld.mjs): who in the sandbox your gun hits (villagers, stand-ins, zombies), and one hit on one
        of them the way a round from your gun lands (its damage at range, the wound's zone) */
     targets: (id: string) => { const st = live.get(id)?.stage; if (!st) return null; return worldTargets(st).map((t) => { const p = t.root.getWorldPosition(new THREE.Vector3()); return { id: t.id, name: t.name ?? "", alive: t.alive?.() ?? true, at: p.toArray().map((v) => Math.round(v * 100) / 100) }; }); },
-    hitTarget: (id: string, target: string, damage: number, zone = "body", dir: [number, number] = [1, 0]) => { const st = live.get(id)?.stage; const t = st && worldTargets(st).find((x) => x.id === target); if (!t) return false; const p = t.root.getWorldPosition(new THREE.Vector3()); p.y += zone === "head" ? 1.6 : 1; t.hurt(dir, zone === "head" ? 2 : 1, { point: p, damage, zone }); return true; },
+    hitTarget: (id: string, target: string, damage: number, zone = "body", dir: [number, number] = [1, 0]) => {
+      const st = live.get(id)?.stage;
+      const t = st && worldTargets(st).find((x) => x.id === target);
+      if (!t || !Number.isFinite(damage) || damage <= 0 || !Array.isArray(dir) ||
+          dir.length !== 2 || !Number.isFinite(dir[0]) || !Number.isFinite(dir[1]) ||
+          typeof zone !== "string" || !zone.trim() || t.alive?.() === false) return false;
+      const p = t.root.getWorldPosition(new THREE.Vector3());
+      p.y += zone === "head" ? 1.6 : 1;
+      t.hurt(dir, zone === "head" ? 2 : 1, { point: p, damage, zone });
+      if (hasLayeredAnatomy(t.root)) {
+        const ctrl = getAnatomyController(t.root);
+        ctrl.hit(resolveAnatomyRegion(zone, ctrl.getClassification()), damage);
+        st.dirty = true;
+        st.rest(false);
+      }
+      return true;
+    },
+    /* 🦴 LAYERED ANATOMY (tests/layered-anatomy-wire.mjs): live tier X-Ray & progressive regional wound peel on layered anatomy GLBs. */
+    anatomyInfo: (id: string, member = "main") => {
+      const root = anatomyRootOf(live.get(id)?.stage, member);
+      return root ? snapshotAnatomyController(getAnatomyController(root)) : null;
+    },
+    anatomyLayers: (id: string, patch: Partial<Record<AnatomyTier, boolean>> & { preset?: AnatomyPresetId }, member = "main") => {
+      const st = live.get(id)?.stage, root = anatomyRootOf(st, member);
+      if (!st || !root || !hasLayeredAnatomy(root) || !patch || typeof patch !== "object") return null;
+      const ctrl = getAnatomyController(root);
+      if (patch.preset) ctrl.applyPreset(patch.preset);
+      else ctrl.setTiers(patch);
+      st.dirty = true; st.rest(false);
+      return snapshotAnatomyController(ctrl);
+    },
+    anatomyPeel: (id: string, region: AnatomyRegion | string, step = 1, member = "main") => {
+      const st = live.get(id)?.stage, root = anatomyRootOf(st, member);
+      if (!st || !root || !hasLayeredAnatomy(root) || typeof region !== "string" || !region.trim() || !Number.isFinite(step)) return null;
+      const ctrl = getAnatomyController(root);
+      ctrl.peel(resolveAnatomyRegion(region, ctrl.getClassification()), step);
+      st.dirty = true; st.rest(false);
+      return snapshotAnatomyController(ctrl);
+    },
+    anatomyHit: (id: string, region: AnatomyRegion | string, damage = 25, member = "main") => {
+      const st = live.get(id)?.stage, root = anatomyRootOf(st, member);
+      if (!st || !root || !hasLayeredAnatomy(root) || typeof region !== "string" || !region.trim() || !Number.isFinite(damage) || damage <= 0) return null;
+      const ctrl = getAnatomyController(root);
+      ctrl.hit(resolveAnatomyRegion(region, ctrl.getClassification()), damage);
+      st.dirty = true; st.rest(false);
+      return snapshotAnatomyController(ctrl);
+    },
+    anatomyReset: (id: string, member = "main") => {
+      const st = live.get(id)?.stage, root = anatomyRootOf(st, member);
+      if (!st || !root || !hasLayeredAnatomy(root)) return null;
+      const ctrl = getAnatomyController(root);
+      ctrl.reset();
+      st.dirty = true; st.rest(false);
+      return snapshotAnatomyController(ctrl);
+    },
     /* 🏠 HUB 5: the creature's own scene round it, and each clip's measured speed. */
     world: (id: string) => live.get(id)?.stage.worldState() ?? null,
     /* 👀 LOOKCURSOR (tests/lookcursor-live.mjs): each creature's look (foe, cursor or own) and the pointer's ground spot. */

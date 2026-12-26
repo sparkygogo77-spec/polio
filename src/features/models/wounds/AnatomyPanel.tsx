@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Button, Slider } from "@/core/ui";
 import { anatomyFrame, anatomyPixels, anatomyPresets, anatomyView, type AnatomyView } from "./anatomyView";
+import { AnatomyLayersLiveSection } from "@/features/sandbox/AnatomyLayersStrip";
 
 const layers = { showSkull: "Skull", showBrain: "Brain", showBones: "Bones", showBlood: "Blood" } as const;
 
@@ -51,6 +52,7 @@ export function AnatomyPanel({ onChange }: { onChange?: (view: AnatomyView) => v
           <Button key={key} size="xs" aria-pressed={view[key]} variant={view[key] ? "subtle" : "default"}
             onClick={() => change({ ...view, [key]: !view[key] })}>{layers[key]}</Button>)}
       </div>
+      <AnatomyLayersLiveSection />
     </section>
   );
 }

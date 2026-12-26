@@ -15,6 +15,7 @@ import { Pause, Play } from "lucide-react";
 import type { ModelStage } from "./viewer";
 import type { Mark3d } from "@/features/markup/model/session";
 import { MarkPins } from "@/features/markup/model/MarkPins";
+import { AnatomyLayersStrip } from "@/features/sandbox/AnatomyLayersStrip";
 
 type Line = { time: number; duration: number; paused: boolean; fps: number };
 
@@ -79,7 +80,11 @@ export function PlayBar({ stage, className, style, slim, onEvent, marks }: { sta
     window.addEventListener("keyup", up);
     return () => { window.removeEventListener("keydown", down); window.removeEventListener("keyup", up); };
   }, [has, stage]);
-  if (!line) return null;
+  if (!line) return (
+    <div ref={boxRef} className={`${className ?? ""} empty:!hidden`} style={{ display: "flex", justifyContent: "flex-end", ...style }}>
+      <AnatomyLayersStrip key="anatomy" stage={stage} slim={slim} />
+    </div>
+  );
   /* 🦶 GROUNDUP (J: "it is reversing only for hte crab ... or ALL of them i shoud be able to toggle"): with more than one
      model in the sandbox, the scrubber moves the one whose pane is open, or all of them. */
   const st0 = stage(), many = !!st0?.hasGuests?.();
@@ -120,6 +125,7 @@ export function PlayBar({ stage, className, style, slim, onEvent, marks }: { sta
       ) : null}
       <span data-model-play-fps={FPS} title={`Recorded at ${FPS} frames a second (read from the take's keys)`} style={{ fontSize: 10, color: "#a99fc4", whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>{FPS} fps</span>
       <span ref={textRef} data-model-play-frame="" style={{ fontSize: 11.5, color: "#d9d0ee", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{`${frame} / ${frames}`}</span>
+      <AnatomyLayersStrip key="anatomy" stage={stage} slim={slim} />
     </div>
   );
 }

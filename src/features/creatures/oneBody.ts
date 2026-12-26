@@ -22,10 +22,13 @@ let drawing = false;
 // shells on their respective meshes for inspection and per-part editing.
 const outlines = new WeakMap<THREE.Mesh, THREE.Mesh>();
 export function registerOutline(part: THREE.Mesh, shell: THREE.Mesh) { outlines.set(part, shell); }
+/** Peeled off by the anatomy layers (`anatomyLayers.ts`): not drawn, and not a new look to make the body again for. */
+const peeled = (m: THREE.Mesh) => m.userData.__anatomyHidden === true;
 /** A hit's flash: what each part wears for a moment, and what it wore before. The one body wears the flash too, whole:
  * without this a hit took every part off the body and drew each by itself for the flash (209 draws, twice with shadows). */
 const flashes = new WeakMap<THREE.Mesh, { red: THREE.Material; was: THREE.Material | THREE.Material[] }>();
 export function flashPart(mesh: THREE.Mesh, red: THREE.Material) {
+  if (peeled(mesh)) return;
   flashes.set(mesh, { red, was: flashes.get(mesh)?.was ?? mesh.material });
   mesh.material = red;
 }
@@ -95,7 +98,7 @@ export function joinParts(meshes: THREE.Mesh[]): { geometry: THREE.BufferGeometr
 /** A part that can be drawn with the others: a plain mesh with one plain material. */
 const joins = (m: THREE.Mesh) => {
   const mat = wornBy(m);
-  return m.isMesh && !(m as THREE.SkinnedMesh).isSkinnedMesh && !(m as unknown as THREE.InstancedMesh).isInstancedMesh && !Array.isArray(mat) && !!mat
+  return m.isMesh && !peeled(m) && !(m as THREE.SkinnedMesh).isSkinnedMesh && !(m as unknown as THREE.InstancedMesh).isInstancedMesh && !Array.isArray(mat) && !!mat
     && !mat.transparent && !mat.clippingPlanes?.length && !m.geometry.morphAttributes.position && !!m.geometry.attributes.position?.count;
 };
 
@@ -183,11 +186,11 @@ export class OneBody {
     /* most of what shows is flashing: the whole body wears the flash, in one draw. A flash on one part: that part by itself. */
     let red: THREE.Material | null = null, lit = 0, calm = 0;
     this.parts.forEach((p, i) => {
-      let there = seen && p.mesh.visible, o: THREE.Object3D | null = p.mesh.parent;
+      let there = seen && p.mesh.visible && !peeled(p.mesh), o: THREE.Object3D | null = p.mesh.parent;
       while (there && o && o !== this.root) { there = o.visible; o = o.parent; }
-      const on = o === this.root;
+      const on = peeled(p.mesh) || o === this.root;
       this.there[i] = there && on;
-      const plain = wornBy(p.mesh) === p.mat, flashing = plain && p.mesh.material !== p.mat;
+      const plain = peeled(p.mesh) || wornBy(p.mesh) === p.mat, flashing = plain && p.mesh.material !== p.mat;
       /* off the body, painted or cloaked: it draws by itself, as any mesh */
       p.own = !plain || !on;
       if (p.own) painted++;

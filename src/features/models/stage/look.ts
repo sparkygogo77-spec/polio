@@ -15,6 +15,7 @@ import { actorKind, guestKinds, mainKind, modelKinds } from "./places";
 import { canSpawnActor, isBossKind } from "@/features/creatures/biomegen";
 import { onAnvil } from "../anvil/items";
 import type { ModelStage } from "../viewer";
+import { anatomyPaint, setAnatomyPaint } from "@/features/sandbox/anatomyLayers";
 import { dayFrame } from "../engine/day";
 import { GameLook, LOOK, WIND, keepLook, type SkyWhen } from "../gameLook";
 
@@ -328,7 +329,7 @@ export function parts(this: ModelStage): string[] {
 }
 
 export function ownMaterials(this: ModelStage, m: THREE.Mesh): THREE.Material[] {
-  return ([] as THREE.Material[]).concat(this.originals.get(m) ?? m.material);
+  return ([] as THREE.Material[]).concat(this.originals.get(m) ?? anatomyPaint(m));
 }
 
 /** The model's materials with their colours now (the palette, and what a part is made of). */
@@ -434,8 +435,8 @@ export function recolourPart(this: ModelStage, mesh: string, was: string, hex: s
 export function setLook(this: ModelStage, look: Look) {
   this.look = look;
   for (const m of this.meshes()) {
-    if (!this.originals.has(m)) this.originals.set(m, m.material);
-    m.material = look === "solid" ? SOLID : this.originals.get(m)!;
+    if (!this.originals.has(m)) this.originals.set(m, anatomyPaint(m));
+    setAnatomyPaint(m, look === "solid" ? SOLID : this.originals.get(m)!);
   }
   this.dirty = true;
   this.onChange();
@@ -444,7 +445,7 @@ export function setLook(this: ModelStage, look: Look) {
 
 /** The materials a look swapped out, back on their meshes, so they are freed with the model. */
 export function restoreLooks(this: ModelStage) {
-  for (const [m, mat] of this.originals) m.material = mat;
+  for (const [m, mat] of this.originals) setAnatomyPaint(m, mat);
   this.originals.clear();
 }
 

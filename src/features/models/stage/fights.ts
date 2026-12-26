@@ -18,6 +18,7 @@ import { type ReplayFrame } from "./common";
 import { feelIfAny, footfallByWeight } from "@/features/playtest/feel";
 import { ModelStage } from "../viewer";
 import { chainOpening, pairsOpening } from "@/features/creatures/stitch";
+import { anatomyPaint } from "@/features/sandbox/anatomyLayers";
 
 /** Every shake wave's ring, on every stage: shared, so a wave that ends frees only its own material. */
 const WAVE_GEO = new THREE.RingGeometry(0.92, 1, 64);
@@ -430,7 +431,7 @@ export function flashHurt(this: ModelStage) {
   this.root.traverse((o) => {
     const m = o as THREE.Mesh;
     if (!m.isMesh) return;
-    for (const mat of (Array.isArray(m.material) ? m.material : [m.material]) as THREE.MeshStandardMaterial[]) {
+    for (const mat of ([] as THREE.Material[]).concat(anatomyPaint(m)) as THREE.MeshStandardMaterial[]) {
       if (!mat?.emissive) continue;
       if (!w.reds.has(mat)) w.reds.set(mat, { c: mat.emissive.clone(), i: mat.emissiveIntensity });
       const was = w.reds.get(mat)!;
