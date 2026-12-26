@@ -50,6 +50,7 @@ import {
   type UnifiedPaneInput,
   type UnifiedStack,
 } from "./swarmStackModel";
+import { withSingleEmoji } from "../desktopTitle";
 import { openDoc } from "./files/DocOver";
 import { FullReportDrawer } from "./FullReportDrawer";
 
@@ -371,9 +372,9 @@ function UnifiedItemCard({
         gap: 4,
       }}
     >
-      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 5, fontSize: 10.5 }}>
-        <b style={{ color: col }}>
-          {MODEL_INFO[item.modelKey].icon} {item.speaker}
+      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 5, fontSize: 10.5, minWidth: 0 }}>
+        <b title={item.speaker} style={{ color: col, maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+          {withSingleEmoji(MODEL_INFO[item.modelKey].icon, item.speaker)}
         </b>
         {item.coordinator && item.coordinator !== "Group" && item.coordinator !== item.speaker && (
           <span style={{ padding: "0 5px", borderRadius: 5, background: "rgba(255,255,255,.08)", color: "#cbd5e1", fontSize: 9.5, fontWeight: 700 }}>
@@ -711,7 +712,7 @@ function CoordinatorCard({ group, open, isOpen, onToggle, showAll, card }: {
   return (
     <section data-coord-group={group.key} data-coord-open={open ? "1" : "0"} style={{ flexShrink: 0, borderRadius: 14, background: "rgba(8,13,26,.72)", border: `1px solid ${working ? "rgba(52,227,162,.45)" : "rgba(148,163,184,.28)"}` }}>
       <button type="button" data-coord-head="" aria-expanded={open} onClick={() => onToggle(rollup.id, !open)} style={{ ...HEAD_BUTTON, padding: "8px 10px" }}>
-        <b data-coord-name="" style={{ fontSize: 12.5 }}><span aria-hidden>{open ? "▾" : "▸"}</span> {group.icon} {group.label}</b>
+        <b data-coord-name="" title={group.label} style={{ fontSize: 12.5, maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}><span aria-hidden>{open ? "▾" : "▸"}</span>{group.icon ? ` ${group.icon}` : ""} {group.label}</b>
         <span style={{ color: "#94a3b8", fontSize: 10, fontWeight: 700 }}>
           {working ? `${countWords(active.length, "active wave")} ` : ""}· {countWords(rollup.counts.total, "item")}
         </span>
@@ -795,7 +796,7 @@ export function UnifiedGroupDeck({
     [forJ, messagesForJ, messages, panes, profiles, feed],
   );
 
-  const groups = React.useMemo(() => groupStacksByCoordinator(stacks), [stacks]);
+  const groups = React.useMemo(() => groupStacksByCoordinator(stacks, profiles), [stacks, profiles]);
   const coordinators = React.useMemo(() => groups.filter((g) => g.key !== "group").sort((a, b) => a.key.localeCompare(b.key, undefined, { numeric: true })), [groups]);
 
   const q = search.trim().toLowerCase();
@@ -883,10 +884,15 @@ export function UnifiedGroupDeck({
             key={c.key}
             type="button"
             data-coord-pill={c.key}
+            title={c.label}
             aria-pressed={coordFilter === c.key}
             onClick={() => setCoordFilter(coordFilter === c.key ? "all" : c.key)}
             style={{
               flex: "none",
+              maxWidth: 200,
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              whiteSpace: "nowrap",
               padding: "2px 7px",
               borderRadius: 999,
               border: "1px solid rgba(255,255,255,.16)",

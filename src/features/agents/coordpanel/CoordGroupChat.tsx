@@ -16,6 +16,9 @@ import { questionCards, LaneStrip, badge } from "../cpages/Conversation";
 import { useLive } from "../feed";
 import { useTokenStore } from "../graph/useTokens";
 import { useUsageFeed } from "./UsageStrip";
+import { deskTitleOf } from "../cpages/agentchats/store";
+import { displayChatTitle, hasLeadingIcon, secondaryCodeBadge, withSingleEmoji } from "../desktopTitle";
+import { chatFinder, chatName, shownProfiles } from "./senderName";
 import { FullReportDrawer } from "./FullReportDrawer";
 import { AtJBadge, AtJFilter, MentionText, OriginChips, UnifiedGroupDeck, atJRing, type FindIdea } from "./UnifiedGroupDeck";
 import type { UnifiedPaneInput } from "./swarmStackModel";
@@ -52,6 +55,7 @@ export type CoordProfile = {
   seat: string;
   code: string;
   name: string;
+  desktopTitle?: string;
   icon: string;
   colour: string;
   model: string;
@@ -134,7 +138,7 @@ export function groupNotes(messages: {id:string; fromId?:string; text:string}[],
   return notes;
 }
 
-export type Profile = Pick<CoordProfile, "id" | "name" | "statusLine"> & {
+export type Profile = Pick<CoordProfile, "id" | "name" | "desktopTitle" | "statusLine"> & {
   state?: string; startedAt?: string | number; since?: string | number;
 };
 const triggerKey = "polio.groupchat.statusTriggers.v1";
@@ -447,9 +451,13 @@ function Bubble({ m, byId, colors, notes, messages, depth, onReply, onReact, onO
   const back = !isJ && detail.direction === "return" && m.summary ? plainSummary(m.summary) : "";
   const origins = React.useMemo(() => originsOf(m, new Map(messages.map((x) => [x.id, x]))), [m, messages]);
   const refs = m.refs?.filter((r) => !isOriginRef(r)) ?? [];
-  /* "Opus · Opus 5.6" is one name said twice. */
-  const model = m.model || sender?.model || "", name = sender?.name ?? MODEL_INFO[key].name;
-  const named = model.toLowerCase().includes(name.toLowerCase());
+  /* "Opus · Opus 5.6" is one name said twice, unless sender carries an exact Desktop title. */
+  const model = m.model || sender?.model || "";
+  const desktop = sender?.desktopTitle?.trim() || "";
+  const name = desktop || sender?.name || MODEL_INFO[key].name;
+  const named = !desktop && model.toLowerCase().includes(name.toLowerCase());
+  const bubbleLabel = named ? model : name;
+  const senderBadge = withSingleEmoji(sender?.icon ?? MODEL_INFO[key].icon, bubbleLabel);
   const line = detailLine(detail), did = line.startsWith(detail.fromLabel) ? line.slice(detail.fromLabel.length).replace(/^[\s·]+/, "") : line;
   const codes = codeEntriesOf(m).length, docs = docEntriesOf(m).length;
   const tabBtn = (t: Exclude<Tab, null>, label: string, n: number) => <button type="button" data-msg-tab={t} aria-pressed={tab === t} onClick={() => setTab(tab === t ? null : t)}
@@ -458,14 +466,14 @@ function Bubble({ m, byId, colors, notes, messages, depth, onReply, onReact, onO
   return <div data-gc-message={m.id} data-gc-model={key} style={{ overflowWrap: "anywhere", flexShrink: 0, display: "flex", flexDirection: "column", alignItems: isJ ? "flex-end" : "flex-start", gap: 2 }}>
     <div style={{ fontSize: 10, color: "#9aa3b8", padding: "0 6px", maxWidth: "92%", overflowWrap: "anywhere" }}>
       {note ? <b style={{ color: note.color }}>{note.label} · You</b>
-        : <b style={{ color }}>{sender?.icon ?? MODEL_INFO[key].icon} {named ? model : name}</b>}
+        : <b title={bubbleLabel} style={{ color, display: "inline-block", maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", verticalAlign: "bottom" }}>{senderBadge}</b>}
       {forJ ? <>{" "}<AtJBadge /></> : null}
       {!isJ && model && !named ? <span style={{ color: "#64748b" }}> · {model}</span> : null}
       {" · "}<span data-gc-detail={detail.direction} title={line}>{did}</span>
       {" · "}{new Date(m.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
     </div>
     {quoted ? <div style={{ maxWidth: "82%", fontSize: 10.5, color: "#9aa3b8", padding: "3px 8px", borderLeft: `2px solid ${bubbleColorFor(modelKeyOf(quoted, byId.get(quoted.fromId)), colors)}`, background: "rgba(255,255,255,.04)", borderRadius: 6 }}>
-      Replying to {byId.get(quoted.fromId)?.name ?? quoted.fromId}: {clipWords(quoted.fromId === "j" ? quoted.text : plainSummary(quoted.text), 75)}
+      Replying to {byId.get(quoted.fromId)?.desktopTitle ?? byId.get(quoted.fromId)?.name ?? quoted.fromId}: {clipWords(quoted.fromId === "j" ? quoted.text : plainSummary(quoted.text), 75)}
     </div> : null}
     <div data-gc-bubble={key} data-for-j={forJ ? "" : undefined} style={{ ...atJRing(forJ), position: "relative", maxWidth: "88%", padding: "8px 11px", borderRadius: isJ ? "14px 14px 4px 14px" : "14px 14px 14px 4px",
       background: note ? note.background : look.background, border: note ? "1px solid " + note.color : look.border, borderLeft: isJ ? undefined : `3px solid ${look.stripe}`, lineHeight: 1.4 }}>
@@ -524,7 +532,7 @@ function ThreadComposer({ root, parentId, coords, onPost }: { root: GroupMessage
     <select aria-label="Who answers next in this thread" value={as} onChange={(e) => setAs(e.target.value)}
       style={{ minWidth: 0, maxWidth: 110, fontSize: 10.5, borderRadius: 6, background: "#0b1222", color: "#e2e8f0", border: "1px solid rgba(255,255,255,.16)" }}>
       <option value="j">You</option>
-      {coords.filter((c) => c.id !== "j").map((c) => <option key={c.id} value={c.id}>Hand to {c.name}</option>)}
+      {coords.filter((c) => c.id !== "j").map((c) => <option key={c.id} value={c.id}>Hand to {c.desktopTitle || c.name}</option>)}
     </select>
     <input value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.stopPropagation()} placeholder="Reply in thread…"
       style={{ flex: 1, minWidth: 0, padding: "4px 9px", borderRadius: 999, border: "1px solid rgba(255,255,255,.18)", background: "rgba(0,0,0,.35)", color: "#fff", fontSize: 11 }} />
@@ -541,7 +549,7 @@ const findIdea: FindIdea = async (id) => {
 
 export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef, fill = false }: { onOpenRef?: (ref: { kind: string; id: string; label: string }) => void; fill?: boolean }) {
   const header = useChatHeader(fill);
-  const [coords, setCoords] = usePollRows<CoordProfile>();
+  const [readCoords, setCoords] = usePollRows<CoordProfile>();
   const [messages, setMessages] = usePollRows<GroupMessage>();
   const [layout, setLayout] = React.useState<LayoutKey>("pills");
   const [target, setTarget] = React.useState<string>("all");
@@ -559,6 +567,9 @@ export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef, fill
   const feedRef = React.useRef<HTMLDivElement>(null);
   const lanesFeed = useLive((s) => s.lanes.feed);
   const { index: usageById } = useUsageFeed();
+  /* Every chat by id, so a coordinator J renamed goes by that name here too. */
+  const chatOf = React.useMemo(() => chatFinder((lanesFeed?.coordinators ?? []).flatMap((c) => c.chats ?? [])), [lanesFeed]);
+  const coords = React.useMemo(() => shownProfiles(readCoords, chatOf), [readCoords, chatOf]);
   useHighlightListener();
   React.useEffect(() => setColors(loadBubbleColors(ls())), []);
   const pickColor = (k: ModelKey, c: string | null) => setColors((map) => saveBubbleColor(ls(), map, k, c));
@@ -673,17 +684,20 @@ export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef, fill
     const out: UnifiedPaneInput[] = [];
     const seen = new Set<string>();
     for (const grp of lanesFeed?.coordinators ?? []) {
+      const lead = chatOf(grp.id), leadName = lead?.namedAt ? chatName(lead) : "";
       for (const ch of grp.chats ?? []) {
         if (!ch?.id || ch.archived || ch.hidden) continue;
         seen.add(ch.id);
         const u = usageById.get(ch.id);
+        const dt = ch.namedAt ? undefined : deskTitleOf(ch) || u?.desktopTitle || undefined;
         out.push({
           id: ch.id,
           code: ch.code,
-          name: ch.name,
+          name: dt || (ch.namedAt && ch.code) || ch.name,
+          desktopTitle: dt,
           area: ch.area,
           role: ch.note,
-          coordinator: grp.name || grp.id,
+          coordinator: leadName || grp.desktopTitle || grp.name || grp.id,
           runBy: grp.id,
           model: u?.model || ch.model,
           effort: u?.effort || ch.effort,
@@ -700,10 +714,12 @@ export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef, fill
       if (seen.has(id)) continue;
       const isActive = u.live === true || (typeof u.live === "object" && !!u.live?.busy) || /^(active|work|working|running|busy)$/i.test(String(u.state || u.status || ""));
       if (!isActive) continue;
+      const label = displayChatTitle(u, u.model || id);
       out.push({
         id,
-        code: id,
-        name: u.model || id,
+        code: u.code || id,
+        name: label,
+        desktopTitle: u.desktopTitle || undefined,
         model: u.model,
         effort: u.effort,
         state: u.state || "running",
@@ -714,7 +730,7 @@ export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef, fill
       });
     }
     return out;
-  }, [lanesFeed, usageById]);
+  }, [lanesFeed, usageById, chatOf]);
 
   const usageSessions = React.useMemo<TokenCostInput[]>(
     () => [...usageById.values()].map((u) => ({
@@ -744,7 +760,11 @@ export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef, fill
         {header.compact ? (
           <select aria-label="Group recipient" className="min-w-0 flex-1 rounded bg-panel text-fg" value={target} onChange={e => setTarget(e.target.value)}>
             <option value="all">Group ({messages.length})</option>
-            {coords.map(c => <option key={c.id} value={c.id}>{c.name} ({c.code}){c.questions ? " · " + c.questions + " questions" : ""}</option>)}
+            {coords.map(c => {
+              const title = c.desktopTitle || c.name;
+              const codeBadge = secondaryCodeBadge(title, c.code);
+              return <option key={c.id} value={c.id}>{title}{codeBadge ? ` (${codeBadge})` : ""}{c.questions ? " · " + c.questions + " questions" : ""}</option>;
+            })}
           </select>
         ) : (
           <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
@@ -754,13 +774,16 @@ export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef, fill
             </button>
             {coords.map((c) => {
               const col = bubbleColorFor(modelKeyOf({ fromId: c.id, model: c.model }, c), colors);
-              return <button key={c.id} type="button" onClick={() => setTarget(c.id)} title={`${c.name} (${c.code}) — ${c.role} · ${c.model}`}
-                style={{ display: "inline-flex", alignItems: "center", gap: 4, padding: "3px 8px", borderRadius: 999, fontWeight: 700, fontSize: 11, cursor: "pointer",
+              const title = c.desktopTitle || c.name;
+              const codeBadge = secondaryCodeBadge(title, c.code);
+              const showIcon = !!c.icon && !hasLeadingIcon(title);
+              return <button key={c.id} type="button" onClick={() => setTarget(c.id)} title={`${title}${codeBadge ? ` (${codeBadge})` : ""}${c.role ? ` — ${c.role}` : ""}${c.model ? ` · ${c.model}` : ""}`}
+                style={{ display: "inline-flex", alignItems: "center", gap: 4, maxWidth: 240, padding: "3px 8px", borderRadius: 999, fontWeight: 700, fontSize: 11, cursor: "pointer",
                   border: `1px solid ${target === c.id ? col : "rgba(255,255,255,.14)"}`, background: target === c.id ? `${col}28` : "rgba(255,255,255,.04)", color: "#eef2ff" }}>
-                <span>{c.icon}</span>
-                <span>{c.name}</span>
-                <span style={{ opacity: 0.65, fontSize: 10 }}>{c.code}</span>
-                {c.questions > 0 ? <span style={{ padding: "0 4px", borderRadius: 99, background: col, color: "#05070d", fontSize: 9.5, fontWeight: 900 }}>{c.questions}</span> : null}
+                {showIcon ? <span className="shrink-0">{c.icon}</span> : null}
+                <span className="min-w-0 truncate">{title}</span>
+                {codeBadge ? <span className="shrink-0" style={{ opacity: 0.65, fontSize: 10 }}>{codeBadge}</span> : null}
+                {c.questions > 0 ? <span className="shrink-0" style={{ padding: "0 4px", borderRadius: 99, background: col, color: "#05070d", fontSize: 9.5, fontWeight: 900 }}>{c.questions}</span> : null}
               </button>;
             })}
           </div>

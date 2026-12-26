@@ -4,7 +4,8 @@ import * as React from "react";
 import { teamSummary, workerEvents, workersOf } from "./workerReports";
 import { WorkerList } from "./WorkerList";
 import { useLive, usePrivate } from "../feed";
-import { scrub } from "../privacy";
+import { badgeOf, scrub } from "../privacy";
+import { veilFeed } from "../lanes";
 import { useTokenStore } from "../graph/useTokens";
 import { nowOf, type LiveChat } from "../replies/coordLive";
 import { useAnswers } from "../replies/NoteTicks";
@@ -12,6 +13,7 @@ import { HELPER_ORIGIN } from "../context";
 import { keepSentNotes, loadSentNotes, useSentNotes } from "../coordpanel/sentNotes";
 import { saveSmall } from "@/core/keepSmall";
 import { chatFinder, replySender, replySpeaker } from "../coordpanel/senderName";
+import { displayChatTitle, isRealDesktopTitle } from "../desktopTitle";
 import { EFFORT_INFO, MODEL_INFO, bubbleColorFor, effortOf, loadBubbleColors, modelKeyOfWords, type ColorMap } from "../coordpanel/groupChatModel";
 
 const key = "polio.group.style.v1";
@@ -31,11 +33,19 @@ function Effort({text}:{text:string}){
 }
 /** A chat's own icon stays with its name ("🏷 ICONS3"); a model's mark does not, since each row already draws one. */
 const ownIcon = (label:string,n:{icon:string;name:string}) => n.icon&&label.startsWith(n.icon)?n.icon+" "+n.name:n.name;
-export const astraName = (name?:string) => name?.match(/Astra A\d+/i)?.[0] ?? "Astra A1";
+export const astraName = (name?: string, desktopTitle?: string) => {
+  if (isRealDesktopTitle(desktopTitle)) return desktopTitle.trim();
+  const explicit = name?.match(/Astra A\d+/i)?.[0];
+  if (explicit) return explicit;
+  if (isRealDesktopTitle(name)) return name.trim();
+  return "Astra A1";
+};
 
 export function GroupChat({guide,start="Chat"}:{guide?:(id:string)=>void;start?:string}={}){
- const feed=useLive(s=>s.lanes.feed);
+ const read=useLive(s=>s.lanes.feed);
  const priv=usePrivate(s=>s.on);
+ /* While private, badges in place of every name and desktop title. */
+ const feed=React.useMemo(()=>read&&veilFeed(read,priv,badgeOf),[read,priv]);
  const answers=useAnswers();
  const tokens=useTokenStore(s=>s.byId);
  const sent=useSentNotes(s=>s.list);
@@ -62,14 +72,14 @@ export function GroupChat({guide,start="Chat"}:{guide?:(id:string)=>void;start?:
  const coord=chats.find(c=>c.code==="C96");
  const events=React.useMemo(()=>workerEvents(coord?.history??[]),[coord?.history]);
  const workers=workersOf(events,now);
- const name=astraName(coord?.name);
+ const name=coord?.namedAt&&coord.code?coord.code:astraName(priv?undefined:coord?.name, coord?.desktopTitle);
  const active=chats.flatMap(c=>{
    const live=nowOf(tokens[c.id] as LiveChat|undefined,now);
    const own=c===coord;
    const last=own?c.history.at(-1):null;
    const recent=last && now-Date.parse(last.at)<15*60000 && /\| (Working|Test) \|/.test(last.text);
    if(!live?.busy&&!own)return [];
-   return [{id:c.id,name:own?name:c.code||c.name,icon:c.emoji||"●",model:c.model,
+   return [{id:c.id,name:own?name:displayChatTitle(c),icon:c.emoji||"●",model:c.model,
      busy:!!live?.busy||!!recent,detail:live?.doing||last?.text.replace(/^\[Work\] /,"")||"Last checkpoint unavailable"}];
  });
  const laneIds=["PANEL96","CITY96","ONEVIEW","ARMORY96","MOTION96"];
@@ -100,7 +110,7 @@ export function GroupChat({guide,start="Chat"}:{guide?:(id:string)=>void;start?:
  /* Kept between renders: this view redraws on a 5 s tick and on every key typed into a reply. */
  const rows=React.useMemo(()=>[
   ...events.map(e=>({id:"agent-"+e.index,thread:e.id,n:0,at:e.at,who:e.id,text:e.task+"\n"+e.detail,meta:e.model+" · "+e.state})),
-  ...sent.map(n=>({id:n.id,thread:rootOf(n.text)||n.id,at:n.at,who:"You",text:n.text,meta:n.to?.label||"Sent",n:0})),
+  ...sent.map(n=>({id:n.id,thread:rootOf(n.text)||n.id,at:n.at,who:"You",text:n.text,meta:(!priv&&n.to?.label)||"Sent",n:0})),
   ...(answers??[]).map(a=>{
    const {speaker,rest}=replySpeaker(a.words);
    /* A bare "Astra ·" about no other chat is the coordinator this view is named after. */
@@ -108,9 +118,11 @@ export function GroupChat({guide,start="Chat"}:{guide?:(id:string)=>void;start?:
    const sentNote=sent.find(n=>n.replyNumber===a.n||n.at===a.at);
    return {id:"#"+a.n,n:a.n,thread:rootOf(rest)||(sentNote&&(rootOf(sentNote.text)||sentNote.id))||"#"+a.n,at:a.at,who,text:rest,meta:"#"+a.n+(a.done?" · Done":" · Open")};
   })
- ].sort((a,b)=>Date.parse(b.at)-Date.parse(a.at)),[events,sent,answers,chatOf,coord,name]);
+ ].sort((a,b)=>Date.parse(b.at)-Date.parse(a.at)),[events,sent,answers,chatOf,coord,name,priv]);
  const speakers=Array.from(new Set([name,"Neon",MODEL_INFO.opus.name,"You",...active.map(a=>a.name),...rows.map(r=>r.who)]));
- const [person,pick]=React.useState(name);
+ const [picked,pick]=React.useState(name);
+ /* A name picked before Private went on (or before a rename) is no longer in the list. */
+ const person=speakers.includes(picked)?picked:name;
  /* A colour J saved for plain "Neon" still counts for a Neon that now reads by its own name. */
  const style=(who:string)=>styles[who]??(isNeon(who)?styles.Neon:undefined)??defaults(who,models);
  const edit=(patch:Partial<Style>)=>{

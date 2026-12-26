@@ -6,9 +6,11 @@
  * it ended, hollow, and stays out of the trendline: its real peak was higher and was not recorded.
  */
 import { colourFor } from "../livework/live.ts";
+import { displayChatTitle, exactDesktopTitle } from "../desktopTitle.ts";
 
 export type UsageChat = {
   id: string; kind: "coordinator" | "lane"; n: number | null; code: string; name: string; emoji: string; colour: string;
+  desktopTitle?: string; title?: string; namedAt?: string;
   runBy: string | null; from: string | null; to: string | null; contextEnd: number | null; contextPeak: number | null;
   compactions: number; tokens: number | null; live: boolean;
   /** 📊 USAGEVIEW4: the kit(s) its lanes.json row names; missing from an older Helper. */
@@ -26,8 +28,13 @@ export type Point = { id: string; label: string; emoji: string; colour: string; 
 export type Trend = { slopePerDay: number; a: number; b: number; from: number; to: number; count: number; verdict: "falls" | "rises" | "flat" };
 
 const DAY = 86_400_000;
-export const coordLabel = (c: UsageChat) => (c.n !== null ? `C${c.n}` : c.code || c.name || "Coordinator");
-export const chatLabel = (c: UsageChat) => c.code || c.name || "chat";
+export const coordLabel = (c: UsageChat) => {
+  const dt = exactDesktopTitle(c);
+  if (dt) return dt;
+  if (c.n !== null && !c.name?.trim()) return `C${c.n}`;
+  return displayChatTitle(c, c.n !== null ? `C${c.n}` : "Coordinator");
+};
+export const chatLabel = (c: UsageChat) => displayChatTitle(c, "chat");
 export const colourOfChat = (c: UsageChat) => colourFor(c.id, c.colour);
 
 /** Each coordinator, oldest first: its peak (measured) or its end after a compaction (not a peak). */

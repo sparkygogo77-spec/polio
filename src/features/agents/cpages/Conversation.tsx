@@ -11,14 +11,14 @@ import { pollHelper, readSince, sinceStart } from "../since";
 import { saveSmall } from "@/core/keepSmall";
 import { FullReportDrawer } from "../coordpanel/FullReportDrawer";
 import { fullReportOf, hasJMention, ideaWordsFor, isOriginRef, mentionsJ, normalizeMessages, normalizeProfiles, originsOf, plainSummary, reportMeta, splitMentions, type ChatMessage, type Origin } from "../coordpanel/groupChatModel";
-import { chatFinder, chatName, isBareFamily, labelWithIcon, replySender, replySpeaker, senderName, type SenderInput } from "../coordpanel/senderName";
+import { chatFinder, chatName, isBareFamily, labelWithIcon, replySender, replySpeaker, senderName, shownProfiles, type SenderInput } from "../coordpanel/senderName";
 import { AT_J_GOLD, AtJFilter, OriginChips } from "../coordpanel/UnifiedGroupDeck";
 import { useLive, usePrivate } from "../feed";
-import { scrub } from "../privacy";
+import { badgeOf, scrub } from "../privacy";
 import { useTokenStore, useTokensLive } from "../graph/useTokens";
 import { tok, type TokenChat } from "../graph/tokenLay";
 import { dotsOf, doneWords } from "../coordpanel/taskDots";
-import { chatsAbout, isOpen, pictureUrl, type LaneChat, type LanesFeed } from "../lanes";
+import { chatsAbout, isOpen, pictureUrl, veilFeed, type LaneChat, type LanesFeed } from "../lanes";
 import type { Slide } from "../manager";
 import { chooseIn, useSlides } from "@/features/hub/sandui/Questions";
 import { CompactQuestion } from "../coordpanel/QuestionInChat";
@@ -32,6 +32,7 @@ import { useAnswers } from "../replies/NoteTicks";
 import { HELPER_ORIGIN } from "../context";
 import { keepSentNotes, loadSentNotes, useSentNotes } from "../coordpanel/sentNotes";
 import { astraName } from "../taskline/GroupChat";
+import { deskTitleOf } from "./agentchats/store";
 
 const badgeName = (n:{icon:string;name:string}) => [n.icon,n.name].filter(Boolean).join(" ");
 type Reply = { id:string; root:string; who:string; text:string };
@@ -78,15 +79,21 @@ export function SenderUsage({id}:{id?:string|null}) {
 /** A pane's recent activity in plain words; nothing at all stays nothing. */
 export const laneLine = (words: string, max = 140) => words.trim() ? plainSummary(words,max) : "";
 
+/** The feed as this screen may draw it: while private, badges in place of every name and desktop title. */
+function useShownFeed(priv: boolean) {
+  const read = useLive(s => s.lanes.feed);
+  return React.useMemo(() => read && veilFeed(read, priv, badgeOf), [read, priv]);
+}
+
 export function LaneStrip({profiles=[],enabled=triggers}:{profiles?:Profile[];enabled?:Trigger[]} = {}) {
   useTokensLive();
   const tokens = useTokenStore(s => s.byId);
-  const feed = useLive(s => s.lanes.feed), priv = usePrivate(s => s.on);
+  const priv = usePrivate(s => s.on), feed = useShownFeed(priv);
   const people = React.useMemo(() => new Map(feed?.coordinators?.flatMap(c => (c?.chats ?? []).filter(x=>x?.id).map(x => [x.id, x] as const))), [feed]);
   const now = Date.now();
   const lead = "antigravity-neon-1";
   const [peek,setPeek]=React.useState(false);
-  const profilesById = new Map(profiles.filter(p=>p?.id).map(p=>[p.id,p]));
+  const profilesById = new Map(shownProfiles(profiles.filter(p=>p?.id), id => id ? people.get(id) : undefined, priv).map(p=>[p.id,p]));
   const ids = new Set([...people.keys(),...Object.keys(tokens),...profilesById.keys()]);
   const lanes = [...ids].flatMap(id=>{
     const chat: Chat | undefined = tokens[id];
@@ -109,7 +116,9 @@ export function LaneStrip({profiles=[],enabled=triggers}:{profiles?:Profile[];en
     ],enabled).map(e=>e.text).filter(Boolean);
     const line = laneLine([...new Set([...current, log.at(-1)])].filter(Boolean).join(" · "));
     const dots = dotsOf(chat,[],now).filter(d=>!d.merge);
-    return [{id, since, name:badge(id,(profile?.name && !isBareFamily(profile.name) ? profile.name : "") || chatName(person) || profile?.name || person?.name), running, dots, line, log,
+    const desktop = profile?.desktopTitle || (person ? deskTitleOf(person) : "");
+    const rawLabel = desktop || (profile?.name && !isBareFamily(profile.name) ? profile.name : "") || chatName(person) || profile?.name || person?.name;
+    return [{id, since, name:desktop || badge(id,rawLabel), running, dots, line, log,
       tokens:chat?.total, pct:chat?.contextPct ?? person?.contextPct}];
   }).sort((a,b)=>a.since-b.since);
   const idle=lanes.filter(l=>!l.running).length;
@@ -121,7 +130,7 @@ export function LaneStrip({profiles=[],enabled=triggers}:{profiles?:Profile[];en
     <div aria-label="Live lanes" className="flex flex-col gap-2 w-full pb-1 text-plain">
     {visible.map(l => <div key={l.id} data-live-lane={l.id} className="w-full min-w-0 rounded-xl border border-border bg-panel px-2 py-1 text-fg">
       <div className="flex flex-wrap items-center gap-2">
-        <b className="truncate">{scrub(priv,l.name)}</b>
+        <b className="min-w-0 truncate" title={scrub(priv,l.name)}>{scrub(priv,l.name)}</b>
         <span className={"inline-flex items-center gap-1 whitespace-nowrap "+(l.running?"text-up":"text-fg-muted")}><span className={l.running?"animate-pulse":""}>●</span> {l.running?"Running":"Idle"}</span>
         <span className="rounded-full bg-accent-soft px-2 tabular-nums text-fg-muted">{l.tokens==null?"—":tok(l.tokens)} tok{l.pct != null && " · "+l.pct+"% ctx"}</span>
       </div>
@@ -302,7 +311,7 @@ export function Conversation({now,embedded=false}:{now:number;embedded?:boolean}
   const font=useChatText(s=>s.font);
   React.useEffect(loadSentNotes,[]);
   const [previews,setPreviews]=React.useState<Record<string,string[]>>({});
-  const [profiles,setProfiles]=usePollRows<Profile>();
+  const [readProfiles,setProfiles]=usePollRows<Profile>();
   const [recipient,setRecipient]=React.useState("all");
   const [context,setContext]=React.useState("");
   const [removed,remove]=React.useState<string[]>([]);
@@ -312,18 +321,20 @@ export function Conversation({now,embedded=false}:{now:number;embedded?:boolean}
     const timer=window.setInterval(update,500);
     return ()=>window.clearInterval(timer);
   },[]);
-  const feed=useLive(s=>s.lanes.feed), priv=usePrivate(s=>s.on);
+  const priv=usePrivate(s=>s.on), feed=useShownFeed(priv);
   const tokens=useTokenStore(s=>s.byId);
   const answers=useAnswers(), sent=useSentNotes(s=>s.list);
   const people=feed?.coordinators?.flatMap(c=>c?.chats ?? []).filter(c=>c?.id&&!c.archived&&!c.hidden)??[];
   const astraCoord=people.find(c=>c.code==="C96");
-  const neonCoord=people.find(c=>c.id==="antigravity-neon-1"||/\bneon\b/i.test(c.code??"")||/\bneon\b/i.test(c.name??""));
+  const neonCoord=people.find(c=>c.id==="antigravity-neon-1"||/\bneon\b/i.test(c.code??"")||/\bneon\b/i.test(c.realName??c.name??""));
   const [whoTo,setWhoTo]=React.useState<TargetKey>(defaultTarget);
   const [groupMsgs,setGroupMsgs]=usePollRows<GroupMsg>();
-  const astraLabel=astraName(astraCoord?.name);
+  const typedName=(c?:LaneChat)=>c?.namedAt?chatName(c):"";
+  const astraLabel=typedName(astraCoord)||astraName(priv ? undefined : astraCoord?.name, astraCoord ? deskTitleOf(astraCoord) : undefined);
+  const neonDesktop=neonCoord ? typedName(neonCoord)||deskTitleOf(neonCoord) : "";
   const activeId = whoTo==="neon" ? (neonCoord?.id||"antigravity-neon-1") : whoTo==="astra" ? (astraCoord?.id||"C96") : recipient;
-  const activeName = whoTo==="neon" ? "⚡ NEON" : whoTo==="astra" ? `✦ ${astraLabel}` : recipient==="all"?"💬 All Coordinators":recipient;
-  const activeShort = whoTo==="neon" ? "Neon" : whoTo==="astra" ? astraLabel : recipient==="all"?"all coordinators":recipient;
+  const activeName = whoTo==="neon" ? (neonDesktop || "⚡ NEON") : whoTo==="astra" ? (astraCoord && deskTitleOf(astraCoord) ? astraLabel : `✦ ${astraLabel}`) : recipient==="all"?"💬 All Coordinators":recipient;
+  const activeShort = whoTo==="neon" ? (neonDesktop || "Neon") : whoTo==="astra" ? astraLabel : recipient==="all"?"all coordinators":recipient;
   const opus=people.filter(c=>c.code==="RELAY96" && /opus/i.test(c.model??"") && nowOf(tokens[c.id] as LiveChat|undefined,now)?.busy);
   const [draft,write]=React.useState(""),[quote,reply]=React.useState<Reply|null>(null),[search,find]=React.useState("");
   const [limit,more]=React.useState(40),[busy,pending]=React.useState(false),[notice,notify]=React.useState("");
@@ -374,7 +385,7 @@ export function Conversation({now,embedded=false}:{now:number;embedded?:boolean}
       const match=own.findIndex(m=>(!n.to || (m.to||"all")===n.to.id) && m.text?.replace(/\n/g," ")===n.text && Math.abs(Date.parse(m.at)-Date.parse(n.at))<30000);
       const m=match<0?undefined:own.splice(match,1)[0];
       if(m) aliases.set("gc:"+m.id,n.id);
-      return {id:n.id,sender:undefined,root:thread(n.text)||n.id,at:m?.at??n.at,who:"You",meta:"",raw:"",shortened:false,text:clean(m?.text??n.text),from:ref(n.text),mark:n.to?.label||"Saved",accent:"",remote:m};
+      return {id:n.id,sender:undefined,root:thread(n.text)||n.id,at:m?.at??n.at,who:"You",meta:"",raw:"",shortened:false,text:clean(m?.text??n.text),from:ref(n.text),mark:(!priv&&n.to?.label)||"Saved",accent:"",remote:m};
     });
     const replies=(answers??[]).map(a=>{
       const parent=sent.find(n=>n.replyNumber===a.n||n.at===a.at);
@@ -408,9 +419,10 @@ export function Conversation({now,embedded=false}:{now:number;embedded?:boolean}
         from:parent?(aliases.get(parent)??parent):r.from,
         note:r.who==="You"?noteStyle(r.text.replace(chipPattern,"").trim(),++number,font):undefined};
     });
-  },[answers,sent,groupMsgs,font]);
+  },[answers,sent,groupMsgs,font,priv]);
   /* Every chat of the feed names its messages, the archived ones too: they still sent them. */
   const chatOf=React.useMemo(()=>chatFinder<LaneChat>(feed?.coordinators?.flatMap(x=>x?.chats ?? []) ?? []),[feed]);
+  const profiles=React.useMemo(()=>shownProfiles(readProfiles,chatOf,priv),[readProfiles,chatOf,priv]);
   const rows=React.useMemo(()=>{
     const profileById=new Map(profiles.map(p=>[p.id,p]));
     return unnamed.map(r=>{
@@ -491,7 +503,7 @@ export function Conversation({now,embedded=false}:{now:number;embedded?:boolean}
       ))}
       </div>}
       {whoTo==="group" && (recipient!=="all" || (embedded && profiles.length>0)) && <select aria-label="Group recipient" className="min-w-0 max-w-[35%] rounded-full border border-accent/40 bg-panel px-2 py-1 font-mono text-plain text-accent" value={recipient} onChange={e=>setRecipient(e.target.value)}>
-        <option value="all">All</option>{recipient!=="all" && !profiles.some(p=>p.id===recipient) && <option value={recipient}>{recipient}</option>}{profiles.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}
+        <option value="all">All</option>{recipient!=="all" && !profiles.some(p=>p.id===recipient) && <option value={recipient}>{recipient}</option>}{profiles.map(p=><option key={p.id} value={p.id}>{p.desktopTitle || p.name}</option>)}
       </select>}
       <AtJFilter count={forJ} on={onlyJ} onToggle={()=>{stick.current=true;setOnlyJ(!onlyJ)}}/>
       {header.toggle("options", search ? "Filtered" : "Options")}

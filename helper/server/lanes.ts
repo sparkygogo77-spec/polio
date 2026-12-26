@@ -45,6 +45,7 @@ import { foldAnswers, verdictsOf, type SyncedVerdicts } from "./answered.ts";
 import { triesOf } from "./tries.ts";
 import { tagWordsOfPresses } from "../../src/features/verdict/verdictRules.ts";
 import { LanesWriter } from "../../src/features/agents/lanesDelta.ts";
+import { readAllDesktopTitles, type DesktopTitleDirs, type DesktopTitleMap } from "./desktopTitles.ts";
 
 export type LanesFiles = { file: string; beats: string };
 /** `inbox` (📨 INBOX): the Since list, the guides and the Mark up pictures, read beside the feed (`inbox.ts`). */
@@ -117,7 +118,45 @@ export function withLiveNumbers(feed: unknown, live: Map<string, LiveNumbers>): 
 /** Where the hooks keep their session files, beside the beats folder (agents/lanes → agents/hooks/sessions). */
 export const sessionsDirFor = (beats: string) => join(dirname(beats), "hooks", "sessions");
 
-export function readLanes(at: LanesFiles, now = Date.now()): LanesRead {
+/** Attach exact live Desktop App titles (Antigravity, Claude, Codex) onto feed rows without mutating the cached copy. */
+export function withDesktopTitles(feed: unknown, titles: DesktopTitleMap): unknown {
+  const f = feed as { coordinators?: unknown } | null;
+  if (!titles.byId.size || !f || typeof f !== "object" || !Array.isArray(f.coordinators)) return feed;
+  let changed = false;
+  const resolveRow = (x: Record<string, unknown>): string => {
+    if (typeof x.namedAt === "string" && x.namedAt.trim()) return "";
+    const id = typeof x.id === "string" ? x.id : "";
+    if (!id) return "";
+    return titles.resolve(id, {
+      cli: typeof x.cliSessionId === "string" ? x.cliSessionId : typeof x.cli === "string" ? x.cli : undefined,
+      sessionId: typeof x.sessionId === "string" ? x.sessionId : undefined,
+      conversationId: typeof x.conversationId === "string" ? x.conversationId : undefined,
+      desktopId: typeof x.desktopId === "string" ? x.desktopId : undefined,
+    });
+  };
+  const coordinators = (f.coordinators as unknown[]).map((c) => {
+    if (!c || typeof c !== "object") return c;
+    const k = c as Record<string, unknown>;
+    const coordTitle = resolveRow(k);
+    let chatsChanged = false;
+    const chats = Array.isArray(k.chats)
+      ? (k.chats as unknown[]).map((row) => {
+          if (!row || typeof row !== "object") return row;
+          const r = row as Record<string, unknown>;
+          const dt = resolveRow(r);
+          if (!dt || r.desktopTitle === dt) return row;
+          chatsChanged = true;
+          return { ...r, desktopTitle: dt };
+        })
+      : k.chats;
+    if (!chatsChanged && (!coordTitle || k.desktopTitle === coordTitle)) return c;
+    changed = true;
+    return { ...k, ...(coordTitle ? { desktopTitle: coordTitle } : {}), chats };
+  });
+  return changed ? { ...f, coordinators } : feed;
+}
+
+export function readLanes(at: LanesFiles, now = Date.now(), opts?: { desktopDirs?: Partial<DesktopTitleDirs> }): LanesRead {
   let feed: unknown = null;
   try { feed = readKept(at.file, (t) => blankKeys(forBuilder(JSON.parse(t)))); } catch { /* not there, or caught mid-write: the board keeps what it has */ }
   /* 🧪 SANDBOXQ 3: every <lane>-try.json under handovers/open/ joins the feed's checks, so it reaches its chat's cube. */
@@ -133,6 +172,7 @@ export function readLanes(at: LanesFiles, now = Date.now()): LanesRead {
         } catch { /* no neon-prompts.json yet */ }
       }
   if (feed) feed = withLiveNumbers(feed, liveNumbersOf(sessionsDirFor(at.beats), now));
+  if (feed) feed = withDesktopTitles(feed, readAllDesktopTitles(dirname(at.file), opts?.desktopDirs));
   /* ❓ QFIX item 7: J's own answer presses close their rounds and questions in what the Builder reads (`answered.ts`). */
   let tagWords: string[] = [];
   let verdicts: SyncedVerdicts | undefined;
@@ -196,7 +236,7 @@ export function publicHistory(raw: unknown): { at: unknown; text: unknown }[] {
 export const STEP_KEYS = ["steps", "budget", "contextTokens", "contextPct"] as const;
 const plainNumber = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null);
 /** What a chat shows the Builder. Since piece G its note and latest line too; since VOID (15 Nov) its log, each line as its time, words and kind only; anything else on it (a pid) stays here. */
-const CHAT_KEYS = ["id", "name", "lane", "code", "emoji", "state", "sentAt", "lastSeen", "helper", "note", "last", "kind", "runBy", "turns", "model", "effort", "hidden", "archived", "archivedAt", "report", "messages", "area", "log", "naming", "badge", "namedAt", "colour", "seat", "products", "kit", "stuck", "statusAt", "title", "after", "toMerge", "assume", "alt", "veered", "veer", "prompt", "started", ...STEP_KEYS]; // 🌉 HELPER2: statusAt (MCPANEL3), title / after / toMerge (STARTER's queue line). ⏭ NEXTCARDS: assume / alt (the task card). 🚨 STUCK: what stops the chat (Pleo hooks, lib.markStuck). 🌳 SKILLTREE: kit. 🪑 SEAT (28 Nov): the green seat makes a coordinator current in the Builder (manager.ts columnsOf)
+const CHAT_KEYS = ["id", "name", "desktopTitle", "appTitle", "lane", "code", "emoji", "state", "sentAt", "lastSeen", "helper", "note", "last", "kind", "runBy", "turns", "model", "effort", "hidden", "archived", "archivedAt", "report", "messages", "area", "log", "naming", "badge", "namedAt", "colour", "seat", "products", "kit", "stuck", "statusAt", "title", "after", "toMerge", "assume", "alt", "veered", "veer", "prompt", "started", ...STEP_KEYS]; // 🌉 HELPER2: statusAt (MCPANEL3), title / after / toMerge (STARTER's queue line). ⏭ NEXTCARDS: assume / alt (the task card). 🚨 STUCK: what stops the chat (Pleo hooks, lib.markStuck). 🌳 SKILLTREE: kit. 🪑 SEAT (28 Nov): the green seat makes a coordinator current in the Builder (manager.ts columnsOf)
 /** A chat's log (ECHO writes one short line per step): each line as its time, words and kind, nothing else. */
 export function logLines(raw: unknown): { at: unknown; text: unknown; kind: unknown }[] {
   if (!Array.isArray(raw)) return [];
@@ -274,7 +314,7 @@ export function forBuilder(raw: unknown): unknown {
     coordinators: (r.coordinators as unknown[]).map((c) => {
       if (!c || typeof c !== "object") return c;
       const k = c as Record<string, unknown>;
-      return { ...pick(k, ["id", "name", "note", "retired", "seat", "colour", "kind", "model", "lastSeen"]), chats: Array.isArray(k.chats) ? k.chats.map((x) => (x && typeof x === "object" ? { ...pick(x as Record<string, unknown>, CHAT_KEYS), ...workFields(x as Record<string, unknown>), ...Object.fromEntries(STEP_KEYS.filter((s) => s in x).map((s) => [s, plainNumber((x as Record<string, unknown>)[s])])), ...("history" in x ? { history: allHistory((x as { history?: unknown }).history) } : {}), ...("log" in x ? { log: logLines((x as { log?: unknown }).log) } : {}), ...("files" in x ? { files: filesOf((x as { files?: unknown }).files) } : {}), ...withStatusAt(x as Record<string, unknown>) } : x)) : k.chats };
+      return { ...pick(k, ["id", "name", "code", "emoji", "title", "desktopTitle", "appTitle", "note", "retired", "seat", "colour", "kind", "model", "lastSeen"]), chats: Array.isArray(k.chats) ? k.chats.map((x) => (x && typeof x === "object" ? { ...pick(x as Record<string, unknown>, CHAT_KEYS), ...workFields(x as Record<string, unknown>), ...Object.fromEntries(STEP_KEYS.filter((s) => s in x).map((s) => [s, plainNumber((x as Record<string, unknown>)[s])])), ...("history" in x ? { history: allHistory((x as { history?: unknown }).history) } : {}), ...("log" in x ? { log: logLines((x as { log?: unknown }).log) } : {}), ...("files" in x ? { files: filesOf((x as { files?: unknown }).files) } : {}), ...withStatusAt(x as Record<string, unknown>) } : x)) : k.chats };
     }),
   };
 }

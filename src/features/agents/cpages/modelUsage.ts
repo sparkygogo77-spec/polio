@@ -1,4 +1,6 @@
 /** Shared by the coordinator strip and the panel. All token totals include output. */
+import { isRealDesktopTitle, isSyntheticChatTitle } from "../desktopTitle.ts";
+
 export const models = {
   neon: { name: "Neon", icon: "⚡", colour: "#34d399" },
   heliumLow: { name: "Helium (Low)", icon: "🎈", colour: "#67e8f9" },
@@ -18,6 +20,10 @@ export type UsageWindow = typeof usageWindows[number];
 
 export interface Session {
   id?: string | null; model?: string | null; effort?: string | null;
+  name?: string | null; code?: string | null; emoji?: string | null; title?: string | null;
+  desktopTitle?: string | null; appTitle?: string | null; sessionName?: string | null;
+  /** When J typed its name himself; that name then beats the desktop app's title. */
+  namedAt?: string | null;
   status?: string; state?: string; live?: boolean | { busy: boolean; doingAt?: number }; tokens?: number | null; total?: number;
   input?: number; cached?: number; out?: number;
   tokens10m?: number; tokens1h?: number; sessionTokens?: number;
@@ -95,6 +101,36 @@ export function usageFeedOf(raw: unknown): UsageFeed {
   return f as UsageFeed;
 }
 
+function mergeTitleFields(prior: Session | undefined, next: Session): Pick<Session, "desktopTitle" | "appTitle" | "name" | "title" | "code" | "emoji" | "namedAt"> {
+  /* J's own name: neither the title kept from before his rename nor the Codex copy of the same chat goes over it. */
+  const named = next.namedAt ? next : prior?.namedAt ? prior : null;
+  if (named) {
+    const other = named === next ? prior : next;
+    return {
+      desktopTitle: undefined, appTitle: undefined, namedAt: named.namedAt,
+      name: named.name || named.code || other?.name || undefined,
+      title: named.title || other?.title || undefined,
+      code: named.code || other?.code || undefined,
+      emoji: named.emoji || other?.emoji || undefined,
+    };
+  }
+  const desktopTitle = [next.desktopTitle, prior?.desktopTitle, next.appTitle, prior?.appTitle].find(isRealDesktopTitle) ?? undefined;
+  const nextName = typeof next.name === "string" ? next.name.trim() : "";
+  const priorName = typeof prior?.name === "string" ? prior.name.trim() : "";
+  const name = desktopTitle
+    || (nextName && !isSyntheticChatTitle(nextName) ? nextName : "")
+    || (priorName && !isSyntheticChatTitle(priorName) ? priorName : "")
+    || nextName || priorName || undefined;
+  return {
+    desktopTitle,
+    appTitle: next.appTitle || prior?.appTitle || undefined,
+    name,
+    title: next.title || prior?.title || undefined,
+    code: next.code || prior?.code || undefined,
+    emoji: next.emoji || prior?.emoji || undefined,
+  };
+}
+
 /** Codex sessions also occur in chats. Keep their window size and percentage, and the lane's effort. */
 export function usageIndex(feed: UsageFeed) {
   const index = new Map<string, Session>();
@@ -107,7 +143,7 @@ export function usageIndex(feed: UsageFeed) {
       const unpacked = unpackTokens(chat.tokens);
       const normTokens = unpacked.total ?? prior?.tokens;
       const normOut = valid(chat.out) ? chat.out : unpacked.out ?? prior?.out;
-      index.set(chat.id, { ...prior, ...chat, model: chat.model || prior?.model,
+      index.set(chat.id, { ...prior, ...chat, ...mergeTitleFields(prior, chat), model: chat.model || prior?.model,
         effort: chat.effort || prior?.effort, tokens: normTokens, out: normOut,
         total: valid(chat.total) ? chat.total : prior?.total, contextEnd: valid(chat.contextEnd) ? chat.contextEnd : prior?.contextEnd });
     }
@@ -117,7 +153,8 @@ export function usageIndex(feed: UsageFeed) {
     if (!word(run?.id)) continue;
     const prior = index.get(run.id);
     const total = Math.max(count(prior?.total), count(prior?.tokens), count(run.tokens));
-    index.set(run.id, { ...prior, id: run.id, model: "Astra", effort: run.effort || prior?.effort,
+    const mergedTitles = mergeTitleFields(prior, { code: run.code, title: run.title, name: run.title || run.code });
+    index.set(run.id, { ...prior, ...mergedTitles, id: run.id, model: "Astra", effort: run.effort || prior?.effort,
       state: "returned", live: false, total, tokens: total, contextPct: pct(run.contextPct) ?? prior?.contextPct });
   }
   return index;
@@ -212,7 +249,7 @@ export function recentUsage(previous: UsageFeed, next: UsageFeed, seen: Map<stri
   const rows = usageIndex({ chats: previous.chats });
   for (const [id, chat] of usageIndex({ chats: next.chats, codex: next.codex })) {
     const prior = rows.get(id);
-    rows.set(id, { ...prior, ...chat, model: chat.model || prior?.model, effort: chat.effort || prior?.effort,
+    rows.set(id, { ...prior, ...chat, ...mergeTitleFields(prior, chat), model: chat.model || prior?.model, effort: chat.effort || prior?.effort,
       tokens: chat.tokens ?? prior?.tokens, contextEnd: chat.contextEnd ?? prior?.contextEnd });
     seen.set(id, now);
   }

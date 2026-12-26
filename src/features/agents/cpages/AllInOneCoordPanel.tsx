@@ -18,6 +18,7 @@ import { CoordGroupChat, useHighlightListener } from "../coordpanel/CoordGroupCh
 import { OPEN_PANEL_EVENT, withPinnedProviders } from "../coordpanel/groupChatModel";
 import { useHelperWatch, watchHelper } from "@/features/home/helperWatch";
 import type { Lag } from "@/features/home/helperRules";
+import { displayChatTitle, secondaryCodeBadge } from "../desktopTitle";
 
 type ProviderQuota = {
   id: string; name: string; icon: string; colour: string; model: string;
@@ -26,7 +27,7 @@ type ProviderQuota = {
   status: string; note: string;
 };
 type UsageChat = Session & {
-  id: string; kind: "coordinator" | "lane"; code: string; name: string; emoji: string;
+  id: string; kind: "coordinator" | "lane"; code: string; name: string; desktopTitle?: string; title?: string; emoji: string;
   colour: string; model: string; live: Session["live"]; state?:string; status?:string; tokens: number | null; contextEnd: number | null;
   to?: string; lastSeen: string; kit: string;
 };
@@ -129,7 +130,7 @@ export function AllInOneCoordPanel({ children }: { children?: React.ReactNode })
   const [showStatus, setShowStatus] = React.useState(false);
   React.useEffect(() => watchHelper(), []);
   /* Every running chat, whatever the model filter below shows. */
-  const status = liveChecklist(lag, helper, chats.filter((c) => isRunning(c)).map((c) => c.code || c.name || c.id));
+  const status = liveChecklist(lag, helper, chats.filter((c) => isRunning(c)).map((c) => displayChatTitle(c)));
 
   React.useEffect(() => {
     try {
@@ -210,7 +211,7 @@ export function AllInOneCoordPanel({ children }: { children?: React.ReactNode })
     return chats.filter(c => {
       const family = classifyModel(c);
       return filter === "all" || (filter === "codex" && (family === "medium" || family === "high")) ||
-        [family, models[family].name, c.model, c.code, c.name, c.id].join(" ").toLowerCase().includes(filter.toLowerCase());
+        [family, models[family].name, c.model, c.code, c.desktopTitle, c.name, c.title, c.id].join(" ").toLowerCase().includes(filter.toLowerCase());
     }).sort((a, b) => Number(isRunning(b)) - Number(isRunning(a)) ||
       Number(b.kind === "coordinator") - Number(a.kind === "coordinator") ||
       (Date.parse(b.lastSeen || b.to || "") || 0) - (Date.parse(a.lastSeen || a.to || "") || 0) || a.id.localeCompare(b.id));
@@ -258,16 +259,19 @@ export function AllInOneCoordPanel({ children }: { children?: React.ReactNode })
             const col = c.colour || family.colour;
             const ctxPct = pct(c.contextPct) ?? (valid(c.contextEnd) && c.contextWindow && c.contextWindow > 0
               ? pct(c.contextEnd / c.contextWindow * 100) : null);
+            const label = displayChatTitle(c);
+            const codeBadge = secondaryCodeBadge(label, c.code);
             return (
               <div key={c.id} style={{ padding: "6px 8px", borderRadius: 9, background: `${col}14`, border: `1px solid ${col}55`, display: "flex", flexDirection: "column", gap: 3 }}>
-                <div className="flex flex-wrap items-center justify-between gap-1.5" style={{ fontSize: 11.5 }}>
-                  <span className="font-bold [overflow-wrap:anywhere]" style={{ color: col }}>
-                    {c.live ? "🟢 LIVE · " : "⚡ ACTIVE · "}{c.kind === "coordinator" ? "👑 " : ""}{c.code || c.name || c.id}
+                <div className="flex items-center justify-between gap-1.5" style={{ fontSize: 11.5, minWidth: 0 }}>
+                  <span className="min-w-0 flex-1 truncate font-bold" title={label} style={{ color: col }}>
+                    {c.live ? "🟢 LIVE · " : "⚡ ACTIVE · "}{c.kind === "coordinator" ? "👑 " : ""}{label}
                   </span>
+                  {codeBadge ? <span className="shrink-0 rounded px-1" style={{ fontSize: 9.5, background: "rgba(255,255,255,.08)", color: "#cbd5e1" }}>{codeBadge}</span> : null}
                   <span className="shrink-0" style={{ fontSize: 10, color: "#e2e8f0", fontWeight: 700 }}>{family === models.other ? c.model || family.name : family.name} · {agoShort(c.lastSeen || c.to)}</span>
                 </div>
                 <div className="flex items-center justify-between gap-2" style={{ fontSize: 11, color: "#e2e8f0" }}>
-                  <span className="truncate">{c.kit || c.name}</span>
+                  <span className="truncate" title={c.kit || label}>{c.kit || (c.name && c.name !== label ? c.name : "")}</span>
                   <span className="shrink-0 tabular-nums" style={{ color: "#93c5fd" }}>{fmtTok(c.total ?? c.tokens)} tok{ctxPct != null ? ` · ${Math.round(ctxPct)}% ctx` : ""}</span>
                 </div>
               </div>
@@ -306,11 +310,14 @@ export function AllInOneCoordPanel({ children }: { children?: React.ReactNode })
             <VirtualList className="h-auto max-h-[35vh]" items={filteredChats} estimateSize={34} getKey={c => c.id} renderItem={c => {
               const family = models[classifyModel(c)];
               const width = Math.min(100, Math.max(0, value(c) / maxTok * 100));
+              const label = displayChatTitle(c);
+              const codeBadge = secondaryCodeBadge(label, c.code);
               return (
                 <div className="py-1 text-plain tabular-nums">
-                  <div className="flex flex-wrap justify-between gap-x-2">
-                    <span className="[overflow-wrap:anywhere]">{c.code || c.name || c.id}</span>
-                    <span style={{ color: family.colour }}>{family === models.other ? c.model || family.name : family.name} &middot; {fmtTok(value(c))} {c.total == null && c.tokens == null ? "ctx" : "tok"}</span>
+                  <div className="flex items-center justify-between gap-x-2" style={{ minWidth: 0 }}>
+                    <span className="min-w-0 flex-1 truncate" title={label}>{label}</span>
+                    {codeBadge ? <span className="shrink-0 rounded px-1" style={{ fontSize: 9.5, background: "rgba(255,255,255,.08)", color: "#94a3b8" }}>{codeBadge}</span> : null}
+                    <span className="shrink-0" style={{ color: family.colour }}>{family === models.other ? c.model || family.name : family.name} &middot; {fmtTok(value(c))} {c.total == null && c.tokens == null ? "ctx" : "tok"}</span>
                   </div>
                   <div className="h-1 rounded-full bg-white/10">
                     <div className="h-full rounded-full" style={{ width: width + "%", background: family.colour }} />
@@ -351,16 +358,19 @@ export function AllInOneCoordPanel({ children }: { children?: React.ReactNode })
         {(showInactive ? [...activeNow, ...inactiveChats] : activeNow).map((c) => {
           const col = c.colour || (/astra|codex|gpt/i.test(c.model) ? "#34e3a2" : /neon|gemini/i.test(c.model) ? "#4da3ff" : /fable/i.test(c.model) ? "#ffd447" : "#ff8562");
           const ctxPct = c.contextEnd ? Math.min(100, Math.round((c.contextEnd / 258400) * 100)) : null;
+          const label = displayChatTitle(c);
+          const codeBadge = secondaryCodeBadge(label, c.code);
           return (
             <div key={c.id} style={{ padding: "5px 7px", borderRadius: 8, background: "rgba(255,255,255,.04)", borderLeft: `3px solid ${col}`, display: "flex", flexDirection: "column", gap: 2 }}>
-              <div className="flex items-center justify-between gap-1.5" style={{ fontSize: 11.5 }}>
-                <span className="truncate font-bold" style={{ color: col }}>
-                  {c.live ? "● " : ""}{c.kind === "coordinator" ? "👑 " : ""}{c.code || c.name}
+              <div className="flex items-center justify-between gap-1.5" style={{ fontSize: 11.5, minWidth: 0 }}>
+                <span className="min-w-0 flex-1 truncate font-bold" title={label} style={{ color: col }}>
+                  {c.live ? "● " : ""}{c.kind === "coordinator" ? "👑 " : ""}{label}
                 </span>
+                {codeBadge ? <span className="shrink-0 rounded px-1" style={{ fontSize: 9.5, background: "rgba(255,255,255,.08)", color: "#94a3b8" }}>{codeBadge}</span> : null}
                 <span className="shrink-0" style={{ fontSize: 10, color: "#94a3b8" }}>{c.model || "Agent"} · {agoShort(c.lastSeen)}</span>
               </div>
               <div className="flex items-center justify-between gap-2" style={{ fontSize: 10.5, color: "#cbd5e1" }}>
-                <span className="truncate">{c.kit || c.name}</span>
+                <span className="truncate" title={c.kit || label}>{c.kit || (c.name && c.name !== label ? c.name : "")}</span>
                 <span className="shrink-0 tabular-nums" style={{ color: "#93c5fd" }}>{fmtTok(c.tokens)} tok{ctxPct != null ? ` · ${ctxPct}% ctx` : ""}</span>
               </div>
             </div>

@@ -11,6 +11,7 @@
 import { askedChats, byLatest, chatsAbout, isNeonCoordinator, isOpen, type ChatState, type Check, type Decision, type LaneChat, type LaneCoordinator, type LanesFeed, type PictureRound } from "./lanes.ts";
 import { askTime, waitingOf, type Ask } from "./inbox/inbox.ts";
 import { plainWord as plain } from "./plainWord.ts";
+import { exactDesktopTitle, withSingleEmoji, withoutLeadingEmoji } from "./desktopTitle.ts";
 export type { Check, PictureRound, RoundOption } from "./lanes.ts";
 
 /* ------------------------------------------------------------ colour (rules §2) */
@@ -205,8 +206,8 @@ export function columnsOf(feed: LanesFeed | null, gone: Record<string, boolean> 
     const neonByChat = new Map<string, string>();
     for (const nc of neonCoords) {
       if (cols.some((col) => col.id === nc.id)) continue;
-      const syn: LaneChat = { id: nc.id, name: nc.name, lane: nc.id, state: "work", sentAt: null, lastSeen: "", history: [], helper: false, kind: "coordinator", code: "NEON", emoji: "⚡", colour: nc.colour ?? "blue", seat: nc.seat ?? "blue" };
-      const col = blank(nc.id, numberOf(nc.name) ?? 999, nc.name, syn);
+      const syn: LaneChat = { id: nc.id, name: nc.name, ...(nc.desktopTitle ? { desktopTitle: nc.desktopTitle } : {}), lane: nc.id, state: "work", sentAt: null, lastSeen: "", history: [], helper: false, kind: "coordinator", code: nc.code || "NEON", emoji: "⚡", colour: nc.colour ?? "blue", seat: nc.seat ?? "blue" };
+      const col = blank(nc.id, numberOf(nc.name) ?? 999, nc.desktopTitle || nc.name, syn);
       col.label = "NEON";
       cols.push(col);
       for (const x of nc.chats) neonByChat.set(x.id, nc.id);
@@ -224,7 +225,7 @@ export function columnsOf(feed: LanesFeed | null, gone: Record<string, boolean> 
   } else {
     const live = feed.coordinators.filter((c) => !c.retired);
     const list: LaneCoordinator[] = live.length ? live : feed.coordinators.slice(0, 1);
-    cols = list.map((c, i) => { const col = blank(c.id, numberOf(c.name) ?? i + 1, c.name, null); fill(col, c.chats); return col; });
+    cols = list.map((c, i) => { const col = blank(c.id, numberOf(c.name) ?? i + 1, c.desktopTitle || c.name, null); fill(col, c.chats); return col; });
     if (cols[0]) cols[0].current = true;
   }
 
@@ -257,12 +258,18 @@ export const currentOf = (cols: Column[]): Column | null => cols.find((c) => c.c
  * the same on its C badge, its head and its label. It is the name J gave it with the badge's rename (its code word,
  * or any code word its row carries); while the code word is the generic "COORDINATOR" (or none), its C-number ("C34").
  */
-export function coordName(col: { label: string; coord: { code?: string; namedAt?: string } | null }): string {
+export function coordName(col: { label: string; coord: { code?: string; namedAt?: string; desktopTitle?: string; deskTitle?: string; appTitle?: string } | null }): string {
   const code = (col.coord?.code ?? "").trim();
-  return code && (col.coord?.namedAt || !/^coordinator$/i.test(code)) ? code : col.label;
+  if (code && col.coord?.namedAt) return code;
+  const dt = exactDesktopTitle(col.coord);
+  if (dt) return dt;
+  return code && !/^coordinator$/i.test(code) ? code : col.label;
 }
-export function coordLabel(col: { label: string; name: string; coord: { code?: string; emoji?: string; namedAt?: string } | null }): string {
-  const name = coordName(col), emoji = (col.coord?.emoji ?? "").trim();
+export function coordLabel(col: { label: string; name: string; coord: { code?: string; emoji?: string; namedAt?: string; desktopTitle?: string; deskTitle?: string; appTitle?: string } | null }): string {
+  const dt = exactDesktopTitle(col.coord);
+  const emoji = (col.coord?.emoji ?? "").trim();
+  if (dt) return withSingleEmoji(emoji, dt);
+  const name = coordName(col);
   return col.coord ? [emoji, name].filter(Boolean).join(" ") : `${col.label} · ${col.name}`;
 }
 
@@ -280,8 +287,14 @@ export function areasIn(chats: { area?: string }[]): { area: string; count: numb
 }
 
 /** Mark 26: a label in parts, so the emoji can sit on its own light chip: "🎛️" + "STAGE · Console stage". */
-export function labelParts(x: { name: string; code?: string; emoji?: string; realName?: string }): { emoji: string; words: string } {
-  const emoji = (x.emoji ?? "").trim(), whole = labelOf(x);
+export function labelParts(x: { name: string; code?: string; emoji?: string; realName?: string; desktopTitle?: string; deskTitle?: string; appTitle?: string; namedAt?: string }): { emoji: string; words: string } {
+  const dt = exactDesktopTitle(x);
+  const emoji = (x.emoji ?? "").trim();
+  if (dt) {
+    const rest = withoutLeadingEmoji(dt, emoji);
+    return rest ? { emoji, words: rest } : { emoji: "", words: dt };
+  }
+  const whole = labelOf(x);
   return emoji && whole.startsWith(emoji) ? { emoji, words: whole.slice(emoji.length).trim() } : { emoji: "", words: whole };
 }
 
@@ -538,8 +551,10 @@ export function columnWidth(space: number, count: number, gap = 8): number {
 
 /* ------------------------------------------------------------ BAM: the manager as J drew it (2026-11-11, `21.webp`) */
 
-/** "🎛️ STAGE · Console stage" (mark 22): the console's badge beside the plain name, so a pane is matched across the two; the name alone when the code says the same. */
-export function labelOf(x: { name: string; code?: string; emoji?: string; realName?: string }): string {
+/** "🎛️ STAGE · Console stage" (mark 22): exact desktop title when present; else the console's badge beside the plain name, so a pane is matched across the two; the name alone when the code says the same. */
+export function labelOf(x: { name: string; code?: string; emoji?: string; realName?: string; desktopTitle?: string; deskTitle?: string; appTitle?: string; namedAt?: string }): string {
+  const dt = exactDesktopTitle(x);
+  if (dt) return dt;
   const name = x.realName ?? x.name, code = (x.code ?? "").trim();
   const badge = [x.emoji ?? "", code].filter(Boolean).join(" ").trim();
   if (!code || plain(code) === plain(name) || plain(x.name) === plain(badge)) return x.name;

@@ -8,6 +8,7 @@
 import * as React from "react";
 import { ChevronDown, ChevronRight, MoreHorizontal, NotebookPen } from "lucide-react";
 import type { ToChat } from "./allChats";
+import { hasLeadingIcon, secondaryCodeBadge, withSingleEmoji } from "../desktopTitle";
 
 const STATE_DOT: Record<string, string> = { coordinator: "#21ff5a", work: "#35c8ff", need: "#ff8f8f", done: "rgba(255,255,255,.45)", park: "#ffc46b", rest: "rgba(255,255,255,.3)" };
 const SHOWN = 6;
@@ -20,15 +21,21 @@ export function ToWhom({ list, pick, onPick, tone }: { list: ToChat[]; pick: str
     .sort((a, b) => Number(b.id === pick) - Number(a.id === pick) || Number(b.coordinator) - Number(a.coordinator));
   const shown = [head, ...live.slice(0, SHOWN)], hidden = list.filter((c) => !shown.includes(c));
   const on = pick ?? head.id;
-  const chip = (c: ToChat) => (
-    <button key={c.id} type="button" data-void-to-chat={c.id} aria-pressed={on === c.id} title={`Write to ${[c.emoji, c.code].filter(Boolean).join(" ")}${c.coordinator ? " (the coordinator)" : ""}`}
-      onClick={() => { onPick(c.id === head.id ? null : c.id); setMore(false); }}
-      style={{ display: "inline-flex", alignItems: "center", gap: 3, maxWidth: "100%", flexShrink: 0, height: 20, padding: "0 6px", borderRadius: 6, fontSize: 10.5, fontWeight: 800, whiteSpace: "nowrap", cursor: "pointer",
-        color: on === c.id ? "#000" : "#e9e4f5", background: on === c.id ? tone : "rgba(255,255,255,.06)", border: `1px solid ${on === c.id ? tone : "rgba(255,255,255,.16)"}` }}>
-      <span aria-hidden style={{ width: 6, height: 6, borderRadius: 3, background: STATE_DOT[c.state] ?? "rgba(255,255,255,.4)" }} />
-      {c.emoji ? <span aria-hidden>{c.emoji}</span> : null}<span className="truncate">{c.code}</span>
-    </button>
-  );
+  const chip = (c: ToChat) => {
+    const label = c.desktopTitle || c.code;
+    const codeBadge = secondaryCodeBadge(label, c.code);
+    const fullTip = withSingleEmoji(c.emoji, label) + (codeBadge ? ` (${codeBadge})` : "") + (c.coordinator ? " (the coordinator)" : "");
+    const showEmoji = !!c.emoji && !hasLeadingIcon(label);
+    return (
+      <button key={c.id} type="button" data-void-to-chat={c.id} aria-pressed={on === c.id} title={`Write to ${fullTip}`}
+        onClick={() => { onPick(c.id === head.id ? null : c.id); setMore(false); }}
+        style={{ display: "inline-flex", alignItems: "center", gap: 3, maxWidth: 220, flexShrink: 0, height: 20, padding: "0 6px", borderRadius: 6, fontSize: 10.5, fontWeight: 800, whiteSpace: "nowrap", cursor: "pointer",
+          color: on === c.id ? "#000" : "#e9e4f5", background: on === c.id ? tone : "rgba(255,255,255,.06)", border: `1px solid ${on === c.id ? tone : "rgba(255,255,255,.16)"}` }}>
+        <span aria-hidden style={{ width: 6, height: 6, flexShrink: 0, borderRadius: 3, background: STATE_DOT[c.state] ?? "rgba(255,255,255,.4)" }} />
+        {showEmoji ? <span aria-hidden className="shrink-0">{c.emoji}</span> : null}<span className="min-w-0 truncate">{label}</span>
+      </button>
+    );
+  };
   return (
     <div data-void-to-whom={list.length} style={{ position: "relative", display: "flex", minWidth: 0, maxWidth: "100%", alignItems: "center", gap: 4 }}>
       <span style={{ fontSize: 10.5, color: "#8c85a0", fontWeight: 700 }}>To</span>

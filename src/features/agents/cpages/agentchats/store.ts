@@ -6,6 +6,7 @@ import { lookAtHelper, useHelperWatch, watchHelper } from "@/features/home/helpe
 import { HELPER_ORIGIN } from "../../context";
 import { pollHelper, READ_WAIT_MS } from "../../since";
 import type { LaneChat, LanesFeed } from "../../lanes";
+import { exactDesktopTitle, type TitleCarrier } from "../../desktopTitle";
 import { deskTitleFor, deskTitles, readChats, troubleOf, type AgentChat, type Filter, type Trouble } from "./rules";
 
 const LIST = `${HELPER_ORIGIN}/lanes/agent-chats?hours=48`, LIST_EVERY_MS = 5_000;
@@ -58,15 +59,39 @@ export function useChatsLive(shown: boolean): void {
 /** The titles for the panel's other pages, and the number on this page's key, while the page itself is shut. */
 const TITLES_EVERY_MS = 150_000;
 type Titled = LaneChat & { deskTitle?: string };
-export const deskTitleOf = (x: object): string => (x as { deskTitle?: string }).deskTitle ?? "";
+export const deskTitleOf = (x: object): string => exactDesktopTitle(x as TitleCarrier);
 
-/** The feed with each chat's desktop title on its row (`deskTitle`, for showing only; its own names still match questions to it). `off`: a private screen. */
+/** The feed with each chat's desktop title on its row (`deskTitle` + `desktopTitle`, for showing only; its own names still match questions to it). `off`: a private screen. */
 export function useDesktopTitles(feed: LanesFeed | null, off: boolean): LanesFeed | null {
   const titles = useAgentChats((s) => s.titles);
-  const ids = React.useMemo(() => (feed?.coordinators ?? []).flatMap((c) => c.chats).filter((x) => !x.archived && !x.id.startsWith("pending:")).map((x) => x.id).sort().join(), [feed]);
+  const ids = React.useMemo(() => (feed?.coordinators ?? []).flatMap((c) => [c.id, ...c.chats.filter((x) => !x.archived && !x.id.startsWith("pending:")).map((x) => x.id)]).sort().join(), [feed]);
   React.useEffect(() => { if (ids && !off) return pollHelper(readList, { every: TITLES_EVERY_MS, max: TITLES_EVERY_MS }); }, [ids, off]);
   return React.useMemo(() => {
-    if (!feed || off || !Object.keys(titles).length) return feed;
-    return { ...feed, coordinators: feed.coordinators.map((c) => ({ ...c, chats: c.chats.map((x): Titled => { const t = deskTitleFor(x, titles); return t ? { ...x, deskTitle: t } : x; }) })) };
+    if (!feed) return feed;
+    if (off) {
+      return {
+        ...feed,
+        coordinators: feed.coordinators.map((c) => ({
+          ...c,
+          desktopTitle: undefined,
+          chats: c.chats.map((x): Titled => ({ ...x, desktopTitle: undefined, deskTitle: undefined, appTitle: undefined })),
+        })),
+      };
+    }
+    if (!Object.keys(titles).length) return feed;
+    return {
+      ...feed,
+      coordinators: feed.coordinators.map((c) => {
+        const ct = deskTitleFor(c, titles) || c.desktopTitle;
+        return {
+          ...c,
+          ...(ct ? { desktopTitle: ct } : {}),
+          chats: c.chats.map((x): Titled => {
+            const t = deskTitleFor(x, titles) || (!x.namedAt ? x.desktopTitle : null);
+            return t ? { ...x, deskTitle: t, desktopTitle: t } : x;
+          }),
+        };
+      }),
+    };
   }, [feed, off, titles]);
 }

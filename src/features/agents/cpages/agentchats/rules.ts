@@ -1,8 +1,10 @@
 /**
  * 📖 C129PAGE (J, 23 Dec 2026: "find out why the chats neon starts dont show up here in my desktop app … i cant read them
  * well enough anywhere", "I need my chats in the cpanel to match the names of the ones in the desktop apps amongst all 3
- * models"): the rules of the All chats page. Import-free: `tests/agent-chats-page.mjs` runs it under Node.
+ * models"): the rules of the All chats page. Pure: `tests/agent-chats-page.mjs` runs it under Node.
  */
+import { withoutLeadingEmoji } from "../../desktopTitle.ts";
+
 export type App = "claude" | "codex" | "antigravity";
 export type Starter = "neon" | "app" | "terminal" | "unknown";
 export type RunState = "working" | "done" | "failed" | "stopped" | "unknown";
@@ -95,15 +97,39 @@ export const nameOf = (c: AgentChat, typed: readonly PanelName[]): string => { c
 /** The desktop apps' own titles, by every id the panel may know the chat by. Titles made from Neon's or the chat's words are no app's. */
 export function deskTitles(chats: readonly AgentChat[]): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const c of chats) if (c.titleFrom === "app" && c.title !== NO_NAME) for (const id of [c.id, c.sessionId, c.desktopId]) if (id) out[id] ??= c.title;
+  const agyPrefixCount = new Map<string, number>();
+  for (const c of chats) {
+    if (c.app === "antigravity" && c.titleFrom === "app" && c.title !== NO_NAME && /^[0-9a-f]{8}-/i.test(c.sessionId)) {
+      const pfx = c.sessionId.slice(0, 8).toLowerCase();
+      agyPrefixCount.set(pfx, (agyPrefixCount.get(pfx) ?? 0) + 1);
+    }
+  }
+  for (const c of chats) {
+    if (c.titleFrom !== "app" || c.title === NO_NAME) continue;
+    for (const id of [c.id, c.sessionId, c.desktopId]) if (id) out[id] ??= c.title;
+    if (c.app === "claude" && c.sessionId) out[`cli_${c.sessionId}`] ??= c.title;
+    if (c.app === "antigravity" && /^[0-9a-f]{8}-/i.test(c.sessionId)) {
+      const pfx = c.sessionId.slice(0, 8).toLowerCase();
+      if (agyPrefixCount.get(pfx) === 1) {
+        out[`helium-${pfx}`] ??= c.title;
+        out[`neon-worker-${pfx}`] ??= c.title;
+      }
+    }
+  }
   return out;
 }
 /** The desktop title for one of the panel's own rows; none when J typed its name himself (`namedAt`). */
-export const deskTitleFor = (x: { id: string; namedAt?: string }, titles: Record<string, string>): string | null => (x.namedAt ? null : titles[x.id] ?? null);
+export const deskTitleFor = (x: { id: string; namedAt?: string }, titles: Record<string, string>): string | null => {
+  if (x.namedAt) return null;
+  if (titles[x.id]) return titles[x.id]!;
+  if (x.id.startsWith("cli_") && titles[x.id.slice(4)]) return titles[x.id.slice(4)]!;
+  const low = x.id.toLowerCase();
+  if (/^(?:helium|neon-worker)-[0-9a-f]{8}$/.test(low) && titles[low]) return titles[low]!;
+  return null;
+};
 /** A title that starts with the chat's own emoji, without it (the panel draws the emoji itself). */
 export function withoutEmoji(title: string, emoji: string | undefined): string {
-  const bare = (s: string) => s.replace(/\uFE0F/g, ""), e = bare((emoji ?? "").trim()), t = bare(title.trim());
-  return e && t.startsWith(e) ? t.slice(e.length).replace(/^[\s·:|-]+/, "") || title : title;
+  return withoutLeadingEmoji(title, emoji) ?? title;
 }
 
 /* ------------------------------------------------------------ what the Helper said */
