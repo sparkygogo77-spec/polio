@@ -35,7 +35,7 @@ const RoundIcon = React.memo(function RoundIcon({ s, what, size, on, pick, look 
 });
 
 /** The icons, in a grid sized by how many there are: a filter over them, the title of the one pointed at, and only the rows in view drawn. */
-export function IconGrid({ slides, on, room, onPick, style }: { slides: Slide[]; on: string | null; room: { w: number; h: number }; onPick: (s: Slide) => void; style: React.CSSProperties }) {
+export function IconGrid({ slides, on, room, onPick, onClose, style }: { slides: Slide[]; on: string | null; room: { w: number; h: number }; onPick: (s: Slide) => void; onClose: () => void; style: React.CSSProperties }) {
   const [find, setFind] = React.useState(""), [seen, setSeen] = React.useState<Slide | null>(null), [top, setTop] = React.useState(0);
   const list = React.useRef<HTMLDivElement>(null), picking = React.useRef(onPick); picking.current = onPick;
   const pick = React.useCallback((s: Slide) => picking.current(s), []);
@@ -47,9 +47,9 @@ export function IconGrid({ slides, on, room, onPick, style }: { slides: Slide[];
   React.useEffect(() => { if (list.current) list.current.scrollTop = 0; setTop(0); setSeen(null); }, [find]);
   const title = (seen ?? all.find((x) => x.s.id === on)?.s)?.title;
   return (
-    <div data-sandrounds-icons={slides.length} role="group" aria-label="Open questions" {...stop} style={{ position: "absolute", pointerEvents: "auto", zIndex: 6, padding: 6, borderRadius: 10, background: BG, border: `1px solid ${EDGE}`, display: "flex", flexDirection: "column", gap: 5, width: Math.min(room.w, Math.max(200, g.cols * pitch - GAP + 22)), maxHeight: room.h, color: INK, font: FONT, ...style }}>
+    <div data-sandrounds-icons={slides.length} role="group" aria-label="Open questions" {...stop} onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Escape") { e.preventDefault(); if (find) setFind(""); else onClose(); } }} style={{ position: "absolute", pointerEvents: "auto", zIndex: 6, padding: 6, borderRadius: 10, background: BG, border: `1px solid ${EDGE}`, display: "flex", flexDirection: "column", gap: 5, width: Math.min(room.w, Math.max(200, g.cols * pitch - GAP + 22)), maxHeight: room.h, color: INK, font: FONT, ...style }}>
       <div className="flex items-center" style={{ gap: 6, flex: "none" }}>
-        <input data-sandrounds-icons-find="" type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Filter rounds…" aria-label="Filter rounds" onKeyDown={(e) => { if (e.key !== "Escape" || find) e.stopPropagation(); if (e.key === "Escape") setFind(""); }}
+        <input data-sandrounds-icons-find="" type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Filter rounds…" aria-label="Filter rounds"
           style={{ flex: 1, minWidth: 0, height: 26, borderRadius: 6, padding: "0 8px", background: "rgba(255,255,255,.06)", border: `1px solid ${EDGE}`, color: INK, font: FONT }} />
         <span data-sandrounds-icons-count="" style={{ color: DIM, fontVariantNumeric: "tabular-nums" }}>{find ? `${shown.length} of ${slides.length}` : slides.length}</span>
       </div>

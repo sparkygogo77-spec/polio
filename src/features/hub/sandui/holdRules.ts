@@ -122,8 +122,9 @@ export const BUTTON_SIZE = 40;
 const LABEL_PAD = 18;
 const pitch = BUTTON_SIZE + 8;
 
+const labelSide = (labelH: number) => labelH ? 30 : 0;
 const hitsAvoid = (s: Slot, avoid: readonly AvoidRect[], pad = 10, labelH = LABEL_PAD) =>
-  avoid.some((a) => s.left < a.right + pad && a.left - pad < s.left + BUTTON_SIZE && s.top < a.bottom + pad && a.top - pad < s.top + BUTTON_SIZE + labelH);
+  avoid.some((a) => s.left - labelSide(labelH) < a.right + pad && a.left - pad < s.left + BUTTON_SIZE + labelSide(labelH) && s.top < a.bottom + pad && a.top - pad < s.top + BUTTON_SIZE + labelH);
 
 /** 🟢 C128: the nearest place to `p` a whole pitch clear of every other button and any active HUD rect (`avoid`, e.g. Play hotbar). */
 function clearOf(p: Slot, box: { w: number; h: number }, occupied: readonly Slot[], avoid: readonly AvoidRect[] = [], labelH = LABEL_PAD): Slot {
@@ -134,7 +135,7 @@ function clearOf(p: Slot, box: { w: number; h: number }, occupied: readonly Slot
   const lefts = [
     p.left,
     ...occupied.flatMap(o => [o.left - pitch, o.left + pitch]),
-    ...avoid.flatMap(a => [a.left - BUTTON_SIZE - 12, a.right + 12]),
+    ...avoid.flatMap(a => [a.left - BUTTON_SIZE - labelSide(labelH) - 12, a.right + labelSide(labelH) + 12]),
   ].filter(x => x >= rail && x <= right);
   const tops = [
     p.top,
@@ -157,7 +158,8 @@ export function buttonSlots<T extends { x: number; y: number; pinned?: boolean; 
 ) {
   const occupied: Slot[] = [];
   const visible = [...buttons].sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || Number(!!b.docked) - Number(!!a.docked)).flatMap(b => {
-    const raw = snapMagneticEdge({ left: b.x * box.w - BUTTON_SIZE / 2, top: b.y * box.h - BUTTON_SIZE / 2 },
+    const x = Number.isFinite(b.x) ? b.x : 0.5, y = Number.isFinite(b.y) ? b.y : 0.5;
+    const raw = snapMagneticEdge({ left: x * box.w - BUTTON_SIZE / 2, top: y * box.h - BUTTON_SIZE / 2 },
       box, occupied, b.docked ? b.edge ?? "left" : "free");
     const pos = !b.pinned && !b.inFolder && avoid.length && hitsAvoid(raw, avoid, 10, b.docked ? 0 : LABEL_PAD)
       ? { ...raw, ...clearOf(raw, box, occupied, avoid, b.docked ? 0 : LABEL_PAD) }

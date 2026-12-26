@@ -2002,6 +2002,7 @@ export function LearningHubPage(_props: RouteProps) {
           <div className="ls-live-grid">
             {LIVE_LEARNING_MODULES.map((mod) => {
               const isResearch = mod.status === "LIVE RESEARCH";
+              const glbLabel = mod.glbPath?.replaceAll("\\", "/").replace(/^.*\/LanternLive\//i, "");
               const glbCopied = copiedKey === `glb-${mod.id}`;
               return (
                 <article key={mod.id} className="ls-live-card">
@@ -2054,8 +2055,8 @@ export function LearningHubPage(_props: RouteProps) {
 
                     {mod.glbPath && (
                       <div className="ls-glb-row">
-                        <span className="ls-glb-path" title={mod.glbPath}>
-                          GLB: {mod.glbPath.replace(/^.*\/LanternLive\//i, "")}
+                        <span className="ls-glb-path" title={glbLabel}>
+                          GLB: {glbLabel}
                         </span>
                         <button
                           type="button"

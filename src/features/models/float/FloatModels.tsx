@@ -17,7 +17,7 @@ import { createPortal } from "react-dom";
 import { AppWindow, Camera, ChevronLeft, ChevronRight, Circle, GripHorizontal, Palette, PenLine, Plus, Square, X } from "lucide-react";
 import { FrameMeter } from "../FrameMeter";
 import { CONSOLE_CSS, CONSOLE_LOOK, consolePlace, foldOnEntry } from "./consoleLook";
-import { drawnBoxes, rateSpot } from "./clear";
+import { RATE_CARDS, drawnBoxes, rateSpot } from "./clear";
 import { closeMarkup, openMarkup, useIterations, useMarkup, withIterations, type Iterations } from "@/features/markup/store";
 import { IterPick } from "./IterPick";
 import { SelectChips, SelectTool, type SelectMode } from "../select/SelectTool";
@@ -1140,9 +1140,9 @@ function RateCorner({ model, right, children }: { model: React.RefObject<HTMLDiv
       const n = rateSpot(obstacles, host, Math.min(right, Math.max(8, host.width - 336)),
         toolbar?.getBoundingClientRect().width || 320, toolbar?.getBoundingClientRect().height || 40);
       setAt((o) => (o.top === n.top && o.right === n.right ? o : n));
-      const kids = me.current ? [...me.current.children].map((c) => c.getBoundingClientRect()).filter((b) => b.width > 0 && b.height > 0) : [];
+      const kids = me.current ? drawnBoxes(me.current, RATE_CARDS) : [];
       const lowest = kids.length ? Math.max(...kids.map((b) => b.bottom)) : 0;
-      if (lowest > host.top) root.style.setProperty("--rate-corner-bottom", `${Math.ceil(lowest - host.top + 8)}px`);
+      if (lowest > host.top) root.style.setProperty("--rate-corner-bottom", `${Math.ceil(lowest - root.getBoundingClientRect().top + 8)}px`);
       else root.style.removeProperty("--rate-corner-bottom");
     };
     fit();

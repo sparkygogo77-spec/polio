@@ -90,14 +90,14 @@ export function handPanelSpot(
   const clipHotbar = (r: number, t: number): HandSpot => {
     const me = rectAt(r, t, panel.h);
     if (!hotbar || !(me.left < hotbar.right + gap && hotbar.left < me.right + gap && me.top < hotbar.bottom && me.bottom > hotbar.top)) {
-      const avail = Math.max(minH, Math.floor(footY - gap - t));
+      const avail = Math.max(0, Math.floor(footY - gap - t));
       return avail < panel.h ? { right: r, top: t, room: avail } : { right: r, top: t };
     }
     const above = Math.floor(hotbar.top - gap - t);
     const belowTop = Math.ceil(hotbar.bottom + gap);
     const below = Math.floor(footY - gap - belowTop);
-    if (above >= minH && above >= Math.min(150, below)) return { right: r, top: t, room: Math.max(80, above) };
-    return { right: r, top: belowTop, room: Math.max(80, below) };
+    if (above >= minH || above >= below) return { right: r, top: t, room: Math.max(0, above) };
+    return { right: r, top: belowTop, room: Math.max(0, below) };
   };
 
   let right = base.right;
@@ -110,7 +110,10 @@ export function handPanelSpot(
       right = besideRight;
     } else {
       // 2. Narrow viewport: drop cleanly underneath the top-right Rate / Models here stack.
-      const underTop = Math.ceil(Math.max(...over.map((o) => o.bottom)) + gap);
+      let underTop = top;
+      for (const card of [...live].sort((a, b) => a.top - b.top)) {
+        if (hits(rectAt(right, underTop), card)) underTop = Math.ceil(card.bottom + gap);
+      }
       const ceiling = hotbar && host.w - right - panel.w < hotbar.right + gap && hotbar.left < host.w - right + gap ? hotbar.top : footY;
       if (underTop + minH <= ceiling - gap) {
         top = underTop;
@@ -125,6 +128,13 @@ export function handPanelSpot(
   return clipHotbar(right, top);
 }
 /** The boxes of `sel` that are drawn now. */
+/** The rating corner is the model's immediate sibling. The comparison layer spans the canvas. */
+export function rateCornerFor(root: Element) {
+  const next = root.closest("[data-float-model]")?.nextElementSibling;
+  return next?.matches("[data-rate-corner]") ? next : null;
+}
+export const RATE_CARDS = ":scope > :not([data-round-diff-overlay])";
+
 export const drawnBoxes = (root: ParentNode, sel: string): DOMRect[] => [...root.querySelectorAll<HTMLElement>(sel)].map((e) => e.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0);
 /** What stands along the bottom of the sandbox: the model bar, the mark bar, the round's moves, Rig's keys, Play's hotbar, the anvil's bar. */
 export const FOOT_BARS = "[data-model-board-foot],[data-model-board-markup],[data-sandrounds-moves],[data-rig-timeline],[data-play-hotbar],[data-anvil-bar],[data-builder-markup-strip]";

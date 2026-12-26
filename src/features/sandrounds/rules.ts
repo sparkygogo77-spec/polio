@@ -38,7 +38,8 @@ export function anvilGridMidY(
   maxNearbyGroundY = anvilTopY - 1,
   grassClearance = TALL_GRASS_CLEARANCE,
 ): number {
-  const floorY = Math.max(anvilTopY + 0.75, maxNearbyGroundY + grassClearance);
+  const ground = Number.isFinite(maxNearbyGroundY) ? maxNearbyGroundY : anvilTopY - 1;
+  const floorY = Math.max(anvilTopY + 0.75, ground + grassClearance);
   return floorY + (rows * cellH) / 2;
 }
 /** Whether something standing at (dx, dz) from the anvil shows round or behind a staged grid. The view looks along -z, so

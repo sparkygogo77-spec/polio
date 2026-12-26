@@ -21,7 +21,7 @@ import { AttachmentRoundTuning, HandToggle } from "../models/held/GunTune";
 import type { PlayKit } from "./kit";
 import { DoomBeamLabBody } from "./DoomBeamLabPanel";
 import { chip, DIM, INK, Knobs, NAMES, ON, partsOf, SHADOW } from "./gunSettings/Knobs";
-import { drawnBoxes, handPanelSpot, type Span } from "@/features/models/float/clear";
+import { drawnBoxes, handPanelSpot, rateCornerFor, RATE_CARDS, type Span } from "@/features/models/float/clear";
 
 type Icon = React.ComponentType<{ style?: React.CSSProperties }>;
 export const HAND_ICONS: Record<string, Icon> = {
@@ -141,22 +141,23 @@ export function HandPanel() {
       const cssPx = (prop: string, fallback = 0) => parseFloat(cs.getPropertyValue(prop)) || fallback;
       const baseRight = cssPx("--pane-right") + cssPx("--lab-w") + cssPx("--rate-w") + 12;
       const baseTop = Math.max(52, cssPx("--sandrounds-bottom"), cssPx("--rounds-foot", 8) + 34);
-      const rateEls = drawnBoxes(document, "[data-rate-corner] > *").filter((b) => b.right > host.left && b.left < host.right);
+      const corner = rateCornerFor(me);
+      const rateEls = corner ? drawnBoxes(corner, RATE_CARDS) : [];
       const chargeEls = drawnBoxes(root, "[data-charge-pane]");
       const obstacles = [...rateEls, ...chargeEls].map(toLocal);
-      const hbRect = document.querySelector<HTMLElement>("[data-play-hotbar]")?.getBoundingClientRect();
+      const hbRect = root.querySelector<HTMLElement>("[data-play-hotbar]")?.getBoundingClientRect();
       const hotbar = hbRect && hbRect.width > 0 && hbRect.height > 0 ? toLocal(hbRect) : null;
       const footY = Math.min(host.height, ...drawnBoxes(root, "[data-model-board-foot],[data-model-board-markup]").map((b) => b.top - host.top).filter((y) => y > baseTop + 60));
       const iconsH = me.querySelector("[data-hand-icons]")?.getBoundingClientRect().height ?? 0;
       const bodyEl = me.querySelector<HTMLElement>("[data-hand-body]");
-      const naturalH = Math.max(iconsH, bodyEl ? Math.min(380, innerHeight * 0.52) : r.height);
+      const naturalH = Math.max(iconsH, bodyEl ? Math.min(380, innerHeight * 0.52) + (me.dataset.handPanel === "strip" ? iconsH + 8 : 0) : r.height);
       const next = handPanelSpot({ w: host.width, h: host.height }, { w: r.width, h: naturalH, minH: Math.max(80, iconsH + 6) }, obstacles, hotbar, footY, { right: baseRight, top: baseTop });
       const same = fitRef.current && fitRef.current.right === next.right && fitRef.current.top === next.top && fitRef.current.room === next.room;
       if (!same) setFitAt(next);
     };
     fit(); const t = window.setInterval(fit, 350); window.addEventListener("resize", fit); return () => { window.clearInterval(t); window.removeEventListener("resize", fit); };
   }, []);
-  const room = fitAt?.room != null ? fitAt.room - (panel.current ? Math.max(0, (panel.current.querySelector("[data-hand-body]")?.getBoundingClientRect().top ?? 0) - panel.current.getBoundingClientRect().top) : 0) : null;
+  const room = fitAt?.room;
   const st = c.stage(), kit = st?.playKit() ?? null;
   const now = React.useCallback(() => c?.stage()?.playKit() ?? null, [c]);
   const draw = React.useCallback(() => { const s = c?.stage(); if (s) s.isDirty = true; redraw(); }, [c]);
@@ -231,8 +232,8 @@ export function HandPanel() {
         style={{ position: "absolute", inset: 0, zIndex: 3, cursor: "grab", touchAction: "none" }} /> : null}
       <FeelToast />
       <div ref={panel} data-hand-panel={shape} data-hand-open={cat?.id ?? ""} data-hand-item={item.name} onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()}
-        style={{ position: "absolute", zIndex: 5, ...(pos ? { left: pos.x, top: pos.y } : { right: fitAt ? fitAt.right : "calc(var(--pane-right, 0px) + var(--lab-w, 0px) + var(--rate-w, 0px) + 12px)", top: fitAt ? fitAt.top : "max(52px, var(--sandrounds-bottom, 0px), var(--rate-corner-bottom, 0px), calc(var(--rounds-foot, 8px) + 34px))", maxHeight: fitAt?.room }), display: "flex", flexDirection: wide ? "column" : "row-reverse", alignItems: "flex-end", gap: 8, maxWidth: "46%", fontFamily: "Inter,system-ui,sans-serif", color: INK, userSelect: "none" }}>
-        <div data-hand-icons="" style={{ display: "flex", flexDirection: wide ? "row" : "column", gap: 6, alignSelf: "flex-start", marginLeft: wide ? "auto" : 0 }}>
+        style={{ position: "absolute", zIndex: 5, ...(pos ? { left: pos.x, top: pos.y } : { right: fitAt ? fitAt.right : "calc(var(--pane-right, 0px) + var(--lab-w, 0px) + var(--rate-w, 0px) + 12px)", top: fitAt ? fitAt.top : "max(52px, var(--sandrounds-bottom, 0px), var(--rate-corner-bottom, 0px), calc(var(--rounds-foot, 8px) + 34px))", maxHeight: fitAt?.room, overflowY: fitAt?.room != null ? "auto" : undefined }), display: "flex", flexDirection: wide ? "column" : "row-reverse", alignItems: "flex-end", gap: 8, maxWidth: "46%", fontFamily: "Inter,system-ui,sans-serif", color: INK, userSelect: "none" }}>
+        <div data-hand-icons="" style={{ flexShrink: 0, display: "flex", flexDirection: wide ? "row" : "column", gap: 6, alignSelf: "flex-start", marginLeft: wide ? "auto" : 0 }}>
           {grip}
           {cats.map((x, i) => <button key={x.id} type="button" data-hand-cat={x.id} title={x.label} aria-label={x.label} aria-pressed={cat?.id === x.id} onClick={() => show(cat?.id === x.id ? null : x.id)} style={{ ...chip(cat?.id === x.id), ...(shape === "arc" ? { transform: `translateX(${-Math.round(26 * Math.sin((Math.PI * (i + 0.5)) / cats.length))}px)` } : {}) }}><IconFor icon={x.icon} /></button>)}
           {canLook ? <button type="button" data-hand-look="" title={over ? "Put it back in your hand" : "Look it over: drag it round"} aria-label={over ? "Put it back in your hand" : "Look it over"} aria-pressed={!!over} onClick={() => { if (over) look(null); else { if (!cat) show("gun"); look({ yaw: 0, pitch: 0, zoom: 1 }); } }} style={chip(!!over)}>{over ? <Undo2 style={{ width: 15, height: 15 }} /> : <Eye style={{ width: 15, height: 15 }} />}</button> : null}

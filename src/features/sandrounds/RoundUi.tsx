@@ -393,7 +393,7 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
     ask: (by) => { const r = rounds[turn(ri < 0 ? 0 : ri + by, rounds.length)]; if (r) goTo(r.s.id, r.items[0]!.key, open ? view : "grid", by); },
   };
   React.useEffect(() => {
-    if (!open || pic) return;
+    if (!open || pic || icons) return;
     const k = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       if (t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable)) return;
@@ -413,7 +413,7 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
     };
     window.addEventListener("keydown", k, true);
     return () => window.removeEventListener("keydown", k, true);
-  }, [open, pic, stage]);
+  }, [open, pic, icons, stage]);
 
   /* a press on a model in the grid (the sandbox hands it on: `pressRound`) */
   const self = React.useRef<HTMLDivElement>(null);
@@ -727,7 +727,7 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
       })()}
       {/* one bar: the sandbox's own play line waits while a round's model has its bar */}
       {clips.length && !marking && !inHand ? <style>{"[data-float-model] [data-model-play]{display:none!important}"}</style> : null}
-      {icons && !inHand && !marking ? <IconGrid slides={slides} on={open ?? pic} room={{ w: Math.min(room, 420), h: Math.max(60, tall) }} style={{ left: free.left, top: free.top }}
+      {icons && !inHand && !marking ? <IconGrid onClose={() => setIcons(false)} slides={slides} on={open ?? pic} room={{ w: Math.min(room, 420), h: Math.max(60, tall) }} style={{ left: free.left, top: free.top }}
         onPick={(x) => { const r = every.find((q) => q.s.id === x.id); if (r) goTo(r.s.id, r.items[0]!.key, "grid"); else { if (open) shut1(); setIcons(false); setPic(x.id); } }} /> : null}
       {picSlide && !icons && !inHand && !marking && room > 260 ? <PictureRound key={picSlide.id} slide={picSlide} base={base} box={{ left: free.w - free.right - Math.min(460, room * 0.42), top: free.top, width: Math.min(460, room * 0.42), height: tall }} onClose={() => setPic(null)} /> : null}
 

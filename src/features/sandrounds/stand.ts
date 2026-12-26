@@ -223,7 +223,7 @@ export class RoundStand {
     for (let dx = -Math.ceil(halfSpanX); dx <= Math.ceil(halfSpanX); dx += 1) {
       for (let dz = -2; dz <= 3; dz += 1) {
         const gy = this.st.groundAt(a.top.x + dx, a.top.z + dz);
-        if (gy !== null && gy > maxGroundY) maxGroundY = gy;
+        if (gy !== null && Number.isFinite(gy) && gy > maxGroundY) maxGroundY = gy;
       }
     }
     this.mid.set(a.top.x, anvilGridMidY(a.top.y, rows, CH, maxGroundY), a.top.z);
@@ -787,7 +787,8 @@ export class RoundStand {
   /* ---- arrival: the open rounds alive, the view drifting round them */
   async arrive(items: ArriveItem[], opts?: { allowGiants?: boolean }): Promise<void> {
     if (this.st.world?.water || !this.st.anvilOf()) return;
-    this.endDrift(); this.cast.clear(); this.takeBack(); this.clearOld(); this.away();
+    this.ver++; // An arrival with no actors never calls openGround to cancel the old loads.
+    this.endDrift(); this.cast.clear(); this.takeBack(); this.restoreStageProps(); this.clearOld(); this.away();
     const a = this.st.anvil!.group.position;
     const rawAlive = items.filter((x) => whereOf([x]) !== "anvil");
     const { actors: alive } = selectArrivalActors(rawAlive, { mainUrl: this.st.src ?? undefined, mainName: this.st.name || undefined, allowGiants: opts?.allowGiants === true });

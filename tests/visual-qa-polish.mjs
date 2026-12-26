@@ -165,7 +165,8 @@ check("2d. Crater Simulator collapsible headers are full-width block rows & Weap
 
   const physSrc = read("src/features/play/ModPhysicsPanel.tsx");
   assert.match(physSrc, /grid-cols-3/);
-  assert.match(physSrc, /\[data-rate-corner\]/);
+  assert.match(physSrc, /rateCornerFor\(host\)\?\.querySelectorAll\(RATE_CARDS\)/);
+  assert.match(read("src/features/models/float/clear.ts"), /matches\("\[data-rate-corner\]"\)/);
 });
 
 /* ========================================================================== */
@@ -438,6 +439,88 @@ check("7h. The workspace tab rail keeps one padding, so tabs do not jump while i
   const src = read("src/features/agents/pages/PagesHost.tsx");
   assert.match(src, /padding: "8px 3px", scrollPaddingBlock: 22/);
   assert.doesNotMatch(src, /padding: `\$\{railScroll/);
+});
+
+check("8a. Arrival cancels pending grid loads and restores the backdrop even with no actors", () => {
+  const { st, r, gen, person, guest, plank } = gunStage();
+  st.moveOnPurpose = () => {};
+  r.show("A", "grid");
+  const before = r.ver;
+  void r.arrive([]);
+  assert.equal(r.id, "arrival");
+  assert.ok(r.ver > before);
+  for (const o of [person, guest.root, plank]) assert.ok(o.visible && !o.userData.stageHidden);
+  assert.equal(gen.foliageClearZones.length, 0);
+  assert.equal(r.rim.value, 0);
+  r.dispose(); gen.dispose();
+});
+
+check("8b. A bad ground sample cannot send the grid and camera to infinity", () => {
+  for (const y of [null, NaN, Infinity, -Infinity]) {
+    assert.equal(anvilGridMidY(65, 2, 0.5, y), anvilGridMidY(65, 2, 0.5));
+  }
+});
+
+check("8c. Hand controls clear a second card after moving down, and stay reachable on short screens", () => {
+  const rate = { left: 260, right: 628, top: 40, bottom: 140 };
+  const charge = { ...rate, top: 160, bottom: 210 };
+  const base = { right: 12, top: 52 };
+  const stacked = handPanelSpot({ w: 640, h: 500 }, { w: 240, h: 90 }, [rate, charge], null, 500, base);
+  assert.ok(stacked.top >= 218);
+  const short = handPanelSpot({ w: 640, h: 320 }, { w: 240, h: 260, minH: 210 }, [], { left: 100, right: 540, top: 248, bottom: 312 }, 320, base);
+  assert.ok(short.top + short.room <= 240);
+});
+
+check("8d. Corrupt saved shortcut positions stay on screen and the whole label clears the hotbar", () => {
+  const box = { w: 800, h: 500 };
+  for (const x of [NaN, undefined, null, Infinity]) {
+    const { pos } = buttonSlots([{ x, y: x }], box).visible[0];
+    assert.ok(pos.left >= 0 && pos.left <= 760 && pos.top >= 0 && pos.top <= 460);
+  }
+  const bar = { left: 250, right: 550, top: 400, bottom: 480 };
+  const { pos } = buttonSlots([{ x: 230 / 800, y: 420 / 500 }], box, [bar]).visible[0];
+  assert.ok(pos.left + BUTTON_SIZE + 30 <= bar.left || pos.top + BUTTON_SIZE + 18 <= bar.top);
+});
+
+check("8e. Learning GLB tooltip uses the same relative path as its label, including Windows separators", () => {
+  const src = read("src/features/learning/LearningHubPage.tsx");
+  assert.doesNotMatch(src, /title=\{mod\.glbPath\}/);
+  assert.match(src, /title=\{glbLabel\}/);
+  assert.match(src, /GLB: \{glbLabel\}/);
+  assert.ok(src.includes('replaceAll("\\\\", "/")'));
+  assert.match(src, /copyTextSafe\(mod.glbPath\)/);
+});
+
+const { rateCornerFor, RATE_CARDS } = await import("../src/features/models/float/clear.ts");
+check("8f. Each sandbox measures its own toolbar and drawer without the full-height comparison overlay", () => {
+  const corner = { matches: s => s === "[data-rate-corner]" };
+  const host = sibling => ({ closest: s => s === "[data-float-model]" ? { nextElementSibling: sibling } : null });
+  assert.equal(rateCornerFor(host(corner)), corner);
+  assert.equal(rateCornerFor(host({ matches: () => false })), null);
+  assert.equal(rateCornerFor(host(null)), null);
+  assert.equal(RATE_CARDS, ":scope > :not([data-round-diff-overlay])");
+  const hand = read("src/features/play/HandPanel.tsx");
+  assert.match(hand, /rateCornerFor\(me\)/);
+  assert.match(hand, /root\.querySelector<HTMLElement>\("\[data-play-hotbar\]"\)/);
+  assert.match(hand, /overflowY: fitAt\?\.room != null \? "auto"/);
+  assert.match(read("src/features/models/float/FloatModels.tsx"), /drawnBoxes\(me\.current, RATE_CARDS\)/);
+});
+
+check("8g. Escape clears the filter, then closes the icon board without changing the underlying round", () => {
+  const board = read("src/features/sandrounds/Board.tsx");
+  const handler = board.match(/data-sandrounds-icons=.*?onKeyDown=\{(.+?)\} style=/)?.[1];
+  assert.ok(handler);
+  const actions = [];
+  const key = new Function("find", "setFind", "onClose", "return " + handler);
+  for (const find of ["gun", ""]) {
+    key(find, s => actions.push(s), () => actions.push("close"))({
+      key: "Escape", stopPropagation() { actions.push("stop"); }, preventDefault() {},
+    });
+  }
+  assert.deepEqual(actions, ["stop", "", "stop", "close"]);
+  const ui = read("src/features/sandrounds/RoundUi.tsx");
+  assert.match(ui, /<IconGrid onClose=\{\(\) => setIcons\(false\)\}/);
+  assert.match(ui, /if \(!open \|\| pic \|\| icons\) return;/);
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

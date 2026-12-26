@@ -1,5 +1,6 @@
 "use client";
 
+import { rateCornerFor, RATE_CARDS } from "@/features/models/float/clear";
 import * as React from "react";
 import { GripVertical, Orbit, X } from "lucide-react";
 import { Button, Kbd, Segmented, Slider, Switch } from "@/core/ui";
@@ -391,7 +392,7 @@ export function ModPhysicsPanel({ stage, hidden, speed, superSpeed, openPanels, 
       const rounds = root.querySelector<HTMLElement>("[data-sandrounds-bar]");
       let dockTop = rounds ? Math.max(8, (rounds.getBoundingClientRect().bottom - rect.top) * scale + 8) : 8;
       let rateBottom = 0, rateLeft = right;
-      for (const card of document.querySelectorAll("[data-rate-corner] > *")) {
+      for (const card of rateCornerFor(host)?.querySelectorAll(RATE_CARDS) ?? []) {
         const r = card.getBoundingClientRect();
         if (!r.width || !r.height) continue;
         rateBottom = Math.max(rateBottom, (r.bottom - rect.top) * scale);
@@ -416,7 +417,7 @@ export function ModPhysicsPanel({ stage, hidden, speed, superSpeed, openPanels, 
     resize.observe(host);
     resize.observe(rail);
     for (const panel of stack.children) resize.observe(panel);
-    for (const neighbour of [bar, gun, root.querySelector("[data-minimap]"), root.querySelector("[data-sandbox-panels]"), root.querySelector("[data-change-boxes]"), root.querySelector("[data-sandrounds-bar]"), document.querySelector("[data-rate-corner]")]) {
+    for (const neighbour of [bar, gun, root.querySelector("[data-minimap]"), root.querySelector("[data-sandbox-panels]"), root.querySelector("[data-change-boxes]"), root.querySelector("[data-sandrounds-bar]"), rateCornerFor(host)]) {
       if (!neighbour) continue;
       resize.observe(neighbour);
       moved.observe(neighbour, { attributes: true, attributeFilter: ["style"], childList: true });
