@@ -9,13 +9,13 @@ import { injuries, Ragdoll, SkeletonRig, type Injury } from "../creatures/ragdol
 import { boneForZone, classifyMobKind, solveMobDeath, slamThreshold, type Hit } from "../creatures/boneBreak.ts";
 import type { DetachedLimb } from "./woundRules.ts";
 import { deathPose, type Death } from "./killCam.ts";
-import { HOLES, LOOSE, allowsHeadBurst, allowsLimbSever, limbJointOf, headBlocks, headShots, hideOf, madeOf, matterOf, zoneOf, type Round, type Zone } from "./woundRules.ts";
+import { roundShape, HOLES, LOOSE, allowsHeadBurst, allowsLimbSever, limbJointOf, headBlocks, headShots, hideOf, madeOf, matterOf, zoneOf, type Round, type Zone } from "./woundRules.ts";
 import { getPixelGoreSettings } from "./physicsSettings.ts";
 import {
   TORSO_EMPTY,
   TORSO_FULL,
   TORSO_MATTER_COLORS,
-  WEAPON_SHAPE_PROFILES,
+  WEAPON_SHAPE_PROFILES, WEAPON_SHAPES, CorpseSim,
   blastTorso,
   carveTorso as carveTorsoGrid,
   cleaveTorso,
@@ -30,6 +30,8 @@ import {
 
 type Bit = { on: boolean; p: THREE.Vector3; v: THREE.Vector3; r: THREE.Euler; w: THREE.Vector3; s: number; t: number; life: number };
 type Struck = { id: string; root: THREE.Object3D; name?: string; alive?: () => boolean };
+type Dragger = { x: number; y: number; z: number; eyeLift?: number };
+const validDragger = (p: Dragger) => p && [p.x, p.y, p.z, p.eyeLift ?? 1.62].every(Number.isFinite);
 type Gone = { root: THREE.Object3D; undo: () => void; alive?: () => boolean; died: boolean; t: number; limb?: THREE.Group; velocity?: THREE.Vector3; spin?: THREE.Vector3 };
 type Patient = { injury: Injury; alive?: Struck["alive"]; age: number; falling?: Ragdoll | ReturnType<typeof standInFall>; started?: boolean };
 /** `jaw`: it struck the jaw. `zone` still says "head" then, so the gun pays a headshot for it. */
@@ -86,9 +88,6 @@ function pitGeometry(outer: string, mid: string, core: string, rib?: string, sha
     block(core, 0.34, 0.32, 0.18, 0, 0, -0.30);
   } else if (shape === "blast") {
     // Wide ragged crater exposing layered voxel ribs, vertical spine, and deep dark organ/heart core
-    const bone = rib ?? "#e9e2cf";
-    const spine = "#d8d0be";
-    const organ = "#6e0e14";
     // Ragged outer collar
     block(outer, 0.78, 0.18, 0.28, 0.03, 0.38, -0.10);
     block(mid, 0.74, 0.18, 0.28, -0.04, -0.38, -0.10);
@@ -97,14 +96,14 @@ function pitGeometry(outer: string, mid: string, core: string, rib?: string, sha
     // Inner flesh cavity walls
     block(mid, 0.62, 0.12, 0.42, 0, 0.26, -0.26);
     block(mid, 0.62, 0.12, 0.42, 0, -0.26, -0.26);
-    // Layered voxel ribs crossing the cavity
-    for (const ry of [-0.18, 0, 0.18]) {
-      block(bone, 0.56, 0.07, 0.10, 0, ry, -0.28);
+    // Only a fleshy torso crater exposes anatomy, never stone, wood or exit marks.
+    if (rib) {
+      for (const ry of [-0.18, 0, 0.18]) {
+        block(rib, 0.56, 0.07, 0.10, 0, ry, -0.28);
+      }
+      block("#d8d0be", 0.12, 0.56, 0.12, 0, 0, -0.44);
+      block("#6e0e14", 0.18, 0.20, 0.14, -0.11, 0.05, -0.40);
     }
-    // Central vertical spine column behind the ribs
-    block(spine, 0.12, 0.56, 0.12, 0, 0, -0.44);
-    // Deep organ/heart core tucked beside the spine
-    block(organ, 0.18, 0.20, 0.14, -0.11, 0.05, -0.40);
     block(core, 0.46, 0.46, 0.08, 0, 0, -0.56);
   } else {
     // Default "bullet" path: exact 5-block dent or 3-ring crater (preserves existing wound-rounds / zombie-jaw invariants)
@@ -232,14 +231,154 @@ export class Wounds {
   /** PixelGore+: per-creature 4×4×4 voxel torso masks (64-bit BigInt). */
   private torsos = new Map<string, bigint>();
   /** PixelGore+: lightweight corpse decay & fire-char visual state with original mesh restore snapshots. */
-  private corpseVisuals = new Map<
-    THREE.Object3D,
-    {
-      stage: DecayStage;
-      charred: 0 | 1 | 2 | 3;
-      saved: Map<THREE.Mesh, { color?: THREE.Color; visible: boolean; opacity: number; transparent: boolean }>;
+  private corpseVisuals = new Map<THREE.Object3D, {
+    stage: DecayStage;
+    charred: number;
+    saved: Map<THREE.Mesh, { visible: boolean; original: Skin; worn: Skin; colors: (THREE.Color | undefined)[] }>;
+  }>();
+  private fourLegged = new Set<string>();
+  private targets = new Map<string, Struck>();
+  private bodies = new CorpseSim();
+  bodyWorld?: () => Pick<import("../world/world").World, "waterAt" | "blockAt" | "solid"> | undefined;
+  private pull?: { id: string; player: Dragger };
+
+  releaseBody() {
+    if (this.pull) this.bodies.releaseDrag(this.pull.id, "local");
+    this.pull = undefined;
+  }
+
+  dragNearest(player: Dragger) {
+    this.releaseBody();
+    if (!validDragger(player) || !getPixelGoreSettings().corpseDragging) return false;
+    let nearest = 3, id: string | undefined;
+    for (const body of this.bodies.corpses.values()) {
+      const [x, y, z] = body.pos;
+      if (body.draggedBy || this.targets.get(body.id)?.alive?.() !== false) continue;
+      const distance = Math.hypot(x - player.x, y - (player.y - (player.eyeLift ?? 1.62)), z - player.z);
+      if (distance <= nearest) { nearest = distance; id = body.id; }
     }
-  >();
+    if (!id || !this.bodies.startDrag(id, "local").ok) return false;
+    this.pull = { id, player };
+    return true;
+  }
+
+  private forgetTarget(id: string, root: THREE.Object3D) {
+    if (this.pull?.id === id) this.releaseBody();
+    this.restoreCorpse(root);
+    this.targets.delete(id);
+    this.bodies.corpses.delete(id);
+    this.torsos.delete(id);
+    this.fourLegged.delete(id);
+    this.heads.delete(id);
+    this.clearHoles(root);
+  }
+
+  private clearHoles(root: THREE.Object3D) {
+    this.holes = this.holes.filter(h => {
+      if (!root.getObjectById(h.id)) return true;
+      h.removeFromParent();
+      return false;
+    });
+  }
+
+  private stepBodies(dt: number, floor: (x: number, z: number) => number) {
+    const pg = getPixelGoreSettings();
+    if (!pg.corpseDragging) this.releaseBody();
+    const world = this.bodies.corpses.size || this.pull ? this.bodyWorld?.() : undefined;
+    let moving = false;
+    for (const [id, target] of this.targets) {
+      const { root, alive } = target;
+      const dead = alive?.() === false;
+      if (!root.parent || (!dead && (this.bodies.get(id) || this.corpseVisuals.has(root)))) {
+        this.forgetTarget(id, root);
+        moving = true;
+        continue;
+      }
+      if (!dead || this.corpseVisuals.get(root)?.stage === "dust") continue;
+      const pos = root.getWorldPosition(new THREE.Vector3());
+      if (![pos.x, pos.y, pos.z].every(Number.isFinite)) {
+        this.forgetTarget(id, root);
+        continue;
+      }
+      const kind = target.name || root.name || id;
+      const body = this.bodies.get(id) ?? this.bodies.spawn({ id, kind, torsoMask: this.torsoMaskOf(id),
+        bloodColor: madeOf(kind).blood, pos: pos.toArray() });
+      if (body.four) this.fourLegged.add(id);
+      body.pos = pos.toArray();
+      if (this.pull?.id === id) {
+        const { x, y, z, eyeLift = 1.62 } = this.pull.player;
+        if (!validDragger(this.pull.player) || body.draggedBy !== "local" ||
+            Math.hypot(x - pos.x, y - eyeLift - pos.y, z - pos.z) > 5) this.releaseBody();
+        else {
+          const ground = floor(pos.x, pos.z);
+          let delta = 0;
+          // Validate the whole pull before recording any trail or moving the body.
+          const result = this.bodies.stepDrag(id, [x, pos.y, z], dt, "local", (nx, nz) => {
+            const steps = Math.ceil(Math.hypot(nx - pos.x, nz - pos.z) * 10);
+            for (let i = 1; i <= steps; i++) {
+              const px = pos.x + (nx - pos.x) * i / steps, pz = pos.z + (nz - pos.z) * i / steps;
+              delta = floor(px, pz) - ground;
+              if (!Number.isFinite(delta) || Math.abs(delta) > 1 || world?.solid(px, pos.y + .25, pz)) return false;
+            }
+            return true;
+          });
+          if (!body.draggedBy) this.releaseBody();
+          if (result.moved) {
+            const next = new THREE.Vector3(...body.pos);
+            next.y += delta;
+            body.pos = next.toArray();
+            root.position.copy(root.parent.worldToLocal(next));
+            root.updateWorldMatrix(false, true);
+            if (result.trailAdded)
+              this.bit(pos.setY(ground + .015), new THREE.Vector3(), .04, body.bloodColor!, 8);
+          }
+          moving = true;
+        }
+      }
+    }
+    if (this.bodies.corpses.size || this.bodies.bloodTrail.length) {
+      const bodies = [...this.bodies.corpses.values()];
+      const terrain = world ?? (bodies.length && pg.fireAndWater ? this.bodyWorld?.() : undefined);
+      this.bodies.step(dt, {
+        enableDecay: pg.corpseDecay, decayMinutes: pg.decayMinutes, enableFireWater: pg.fireAndWater,
+        groundAt: floor,
+        waterAt: (x, z) => terrain?.waterAt(x, z) ?? null,
+        fireAt: ({ pos: [x, y, z] }) => /^(?:minecraft:)?(?:fire|soul_fire|lava)$/.test(terrain?.blockAt(x, y, z) ?? ""),
+      });
+      for (const body of bodies) {
+        const root = this.targets.get(body.id)!.root;
+        if (pg.fireAndWater && body.inWater && root.parent) {
+          const pos = root.getWorldPosition(new THREE.Vector3());
+          if (pos.y !== body.pos[1]) {
+            root.position.copy(root.parent.worldToLocal(pos.setY(body.pos[1])));
+            root.updateWorldMatrix(false, true);
+            moving = true;
+          }
+        }
+        const rec = this.corpseVisuals.get(root);
+        if ((rec?.stage ?? "fresh") !== body.stage || (rec?.charred ?? 0) !== body.charred) {
+          this.setCorpseStage(root, body.stage, body.charred, body.id);
+          if (body.removed && this.pull?.id === body.id) this.releaseBody();
+          moving = true;
+        }
+      }
+    }
+    return moving;
+  }
+
+  private restoreCorpse(root: THREE.Object3D) {
+    const rec = this.corpseVisuals.get(root);
+    if (!rec) return;
+    for (const [mesh, { visible, original, worn, colors }] of rec.saved) {
+      mesh.visible = visible;
+      ownSkin(mesh, current => current === worn ? original : current);
+      list(worn).forEach((mat, i) => {
+        if (mat !== list(original)[i]) mat.dispose();
+        else if (colors[i]) (mat as THREE.MeshBasicMaterial).color.copy(colors[i]);
+      });
+    }
+    this.corpseVisuals.delete(root);
+  }
 
   private remember(c: Struck, injury: Injury) {
     injuries.set(c.root,injury);
@@ -299,6 +438,13 @@ export class Wounds {
     exposed: TorsoMatter[];
   } {
     const prevMask = this.torsos.get(id) ?? TORSO_FULL;
+    if (!WEAPON_SHAPES.includes(shape)) shape = "bullet";
+    if (!Number.isFinite(power) || power <= 0 || !Array.isArray(origin) || !Array.isArray(dir) ||
+        origin.length !== 3 || dir.length !== 3 || ![...origin, ...dir].every(Number.isFinite)) {
+      return { mask: prevMask, prevMask, newlyCarved: 0, totalCarved: torsoCountGone(prevMask),
+        matter: torsoMatterCounts(prevMask, prevMask, four), exposed: torsoExposedMatter(prevMask, four) };
+    }
+    if (four) this.fourLegged.add(id);
     const profile = WEAPON_SHAPE_PROFILES[shape];
     const breaksSpine = power >= profile.breaksSpineMinForce;
     let next: bigint;
@@ -331,17 +477,33 @@ export class Wounds {
     id?: string,
   ): { stage: DecayStage; charred: 0 | 1 | 2 | 3; tintHex: string; torsoMask?: bigint } {
     let rec = this.corpseVisuals.get(root);
+    if (stage === "dust" || rec?.stage === "dust") {
+      this.restoreCorpse(root);
+      rec = undefined;
+      if (stage === "dust") this.clearHoles(root);
+    }
+    if (stage === "fresh" && !charred) {
+      this.restoreCorpse(root);
+      return { stage, charred, tintHex: "#ffffff", torsoMask: id === undefined ? undefined : this.torsoMaskOf(id) };
+    }
     if (!rec) {
-      const saved = new Map<THREE.Mesh, { color?: THREE.Color; visible: boolean; opacity: number; transparent: boolean }>();
-      root.traverse((o) => {
+      const saved: Map<THREE.Mesh, { visible: boolean; original: Skin; worn: Skin; colors: (THREE.Color | undefined)[] }> = new Map();
+      root.traverse(o => {
         if (!(o instanceof THREE.Mesh) || o.name.startsWith("wound") || o.parent?.name.startsWith("wound")) return;
-        const mat = Array.isArray(o.material) ? o.material[0] : o.material;
-        const col = mat && "color" in mat && mat.color instanceof THREE.Color ? mat.color.clone() : undefined;
-        saved.set(o, {
-          color: col,
-          visible: o.visible,
-          opacity: mat ? mat.opacity : 1,
-          transparent: mat ? mat.transparent : false,
+        ownSkin(o, original => {
+          // Crater skins are already private and carry a live shader patch.
+          const copies = list(original).map(mat => {
+            if (stage === "dust" || uncut.has(mat)) return mat;
+            const copy = mat.clone();
+            copy.onBeforeCompile = mat.onBeforeCompile;
+            copy.customProgramCacheKey = mat.customProgramCacheKey;
+            copy.onBeforeRender = mat.onBeforeRender;
+            return copy;
+          });
+          const worn = copies.every((m, i) => m === list(original)[i]) ? original : Array.isArray(original) ? copies : copies[0]!;
+          const colors = copies.map(m => stage !== "dust" && "color" in m && m.color instanceof THREE.Color ? m.color.clone() : undefined);
+          saved.set(o, { visible: o.visible, original, worn, colors });
+          return worn;
         });
       });
       rec = { stage, charred, saved };
@@ -363,28 +525,18 @@ export class Wounds {
     const preview = new THREE.Color("#ffffff").lerp(stageTarget, stageBlend).lerp(charColor, charBlend);
 
     for (const [mesh, orig] of rec.saved) {
-      const mat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
-      if (mat && "color" in mat && mat.color instanceof THREE.Color && orig.color) {
-        mat.color.copy(orig.color);
-        if (stageBlend > 0) mat.color.lerp(stageTarget, stageBlend);
-        if (charBlend > 0) mat.color.lerp(charColor, charBlend);
-      }
-      if (stage === "dust") {
-        mesh.visible = false;
-      } else {
-        mesh.visible = orig.visible;
-        if (mat) {
-          mat.opacity = orig.opacity;
-          mat.transparent = orig.transparent;
-        }
-      }
+      list(orig.worn).forEach((mat, i) => {
+        const color = orig.colors[i];
+        if (color) (mat as THREE.MeshBasicMaterial).color.copy(color).lerp(stageTarget, stageBlend).lerp(charColor, charBlend);
+      });
+      mesh.visible = stage !== "dust" && orig.visible;
     }
 
     let torsoMask: bigint | undefined;
     if (id !== undefined) {
       const cur = this.torsos.get(id) ?? TORSO_FULL;
       if (stage === "skeletal") {
-        torsoMask = skeletonizeTorso(cur, false);
+        torsoMask = skeletonizeTorso(cur, this.fourLegged.has(id));
         this.torsos.set(id, torsoMask);
       } else if (stage === "dust") {
         torsoMask = TORSO_EMPTY;
@@ -408,6 +560,11 @@ export class Wounds {
 
   /** A round lands on a creature. `hit`: the triangle met. */
   strike(c: Struck, hit: THREE.Intersection, dir: THREE.Vector3, round: Round): Wound {
+    if (!c?.root || !hit?.object || !round || !Number.isFinite(round.force) || round.force <= 0 || !Number.isFinite(round.hole) || round.hole <= 0 ||
+        (round.impact != null && !Number.isFinite(round.impact)) || (round.bulletMm != null && !Number.isFinite(round.bulletMm)) ||
+        (this.corpseVisuals.get(c.root)?.stage === "dust" && c.alive?.() === false) ||
+        !hit?.point?.toArray().every(Number.isFinite) || !dir?.toArray().every(Number.isFinite) || !dir.lengthSq())
+      return { zone: "body", stopped: true, burst: false };
     const name = c.name || c.root.name || c.id, box = visibleBody(c.root), tall = Math.max(0.1, box.max.y - box.min.y), share = (hit.point.y - box.min.y) / tall, { stuff, blood } = madeOf(name);
     const width = round.hole * Math.min(3, Math.max(1, Math.sqrt(tall/2.2)));
     const bone = boneAt(hit), names: string[] = [];
@@ -428,6 +585,12 @@ export class Wounds {
     }
     /* the hide stops a weak round: a dent and dust, as in the game */
     if (round.force < hideOf(tall, stuff)) { this.stopped++; this.hole(bone, hit.point, n, width * 0.7, ["#3a3632"], true, undefined, thin); this.spray(hit.point, n, 3, 0.05, ["#8d857a"], 1.6); return { zone, jaw, stopped: true, burst: false }; }
+    const prior = this.targets.get(c.id);
+    if (prior && (prior.root !== c.root || (c.alive?.() && (this.bodies.get(c.id) || this.corpseVisuals.has(c.root)))))
+      this.forgetTarget(c.id, prior.root);
+    // Remove the tint before a new opening is cloned. The next frame reapplies it to the new skin.
+    this.restoreCorpse(c.root);
+    this.targets.set(c.id, c);
     const kind = classifyMobKind(name);
     const weaponKind = round.weaponKind ?? "bullet";
     const scenario = zone === "head" && weaponKind === "bullet" ? "headshot" : weaponKind;
@@ -454,7 +617,7 @@ export class Wounds {
     }
     const crater = zone === "body" && blood && hit.object instanceof THREE.Mesh ? hit.object : undefined;
     const pg = getPixelGoreSettings();
-    const shape: WeaponShape = round.shape ?? (round.weaponKind === "sword" ? "slash" : round.weaponKind === "explosion" ? "blast" : pg.weaponShape);
+    const shape = roundShape(round, pg.weaponShape);
     const shapeProfile = WEAPON_SHAPE_PROFILES[shape];
     // A zombie's jaw has no room for a hole: it is knocked further open and chips fly.
     if (jaw && kind === "zombie") this.dropJaw(c, bone, round.force);
@@ -462,17 +625,17 @@ export class Wounds {
     this.made++;
     const baseSpray = Math.max(2, Math.round((crater ? 12 : 5) * shapeProfile.sprayMultiplier));
     let sprayColours = blood ? [blood, ...inside] : inside;
-    if (zone === "body" && pg.torsoVoxelCarving) {
-      const torsoBox = hit.object instanceof THREE.Mesh && !(hit.object instanceof THREE.SkinnedMesh)
-        ? new THREE.Box3().setFromObject(hit.object)
-        : box;
-      const bSize = torsoBox.getSize(new THREE.Vector3());
-      const ox = THREE.MathUtils.clamp((hit.point.x - torsoBox.min.x) / Math.max(0.05, bSize.x), 0, 1);
-      const oy = THREE.MathUtils.clamp((hit.point.y - torsoBox.min.y) / Math.max(0.05, bSize.y), 0, 1);
-      // In Three.js mobs face +Z (chest at max.z, spine at min.z); TorsoGrid uses z=0 front chest -> z=1 back spine.
-      const oz = THREE.MathUtils.clamp(1 - (hit.point.z - torsoBox.min.z) / Math.max(0.05, bSize.z), 0, 1);
-      const localDir = dir.clone().applyQuaternion(c.root.getWorldQuaternion(Q).invert());
-      const carved = this.carveTorso(c.id, [ox, oy, oz], [localDir.x, localDir.y, -localDir.z], round.force, shape, kind === "animal" || kind === "mammoth");
+    if (zone === "body" && blood && pg.torsoVoxelCarving && hit.object instanceof THREE.Mesh) {
+      const mesh = hit.object;
+      const source = mesh instanceof THREE.SkinnedMesh ? mesh : mesh.geometry;
+      if (!source.boundingBox) source.computeBoundingBox();
+      const bounds = source.boundingBox!;
+      const size = bounds.getSize(new THREE.Vector3()).max(V.setScalar(1e-6));
+      // The hit and its ray must use the same normalized mesh space, excluding prior decals.
+      const inverse = mesh.matrixWorld.clone().invert();
+      const point = hit.point.clone().applyMatrix4(inverse).sub(bounds.min).divide(size).clampScalar(0, 1);
+      const ray = dir.clone().transformDirection(inverse).divide(size);
+      const carved = this.carveTorso(c.id, [point.x, point.y, 1 - point.z], [ray.x, ray.y, -ray.z], round.force, shape, kind === "animal" || kind === "mammoth");
       if (carved.newlyCarved > 0) {
         const organColours = (Object.entries(carved.matter) as [TorsoMatter, number][])
           .filter(([, count]) => count > 0)
@@ -725,7 +888,7 @@ export class Wounds {
     const coreCol = dent ? "#181614" : "#120202";
     const variant = this.cut++ % 4;
     const openCenter = Boolean(crater) || shape === "blast";
-    const ribCol = openCenter || shape === "cleave" ? (colours[2] ?? "#e9e2cf") : undefined;
+    const ribCol = crater || shape === "cleave" ? (colours[2] ?? "#e9e2cf") : undefined;
 
     let sx = w, sy = w, sz = crater ? w : depth;
     let decalSx = crater ? w * 1.15 : w, decalSy = crater ? w * 1.15 : w;
@@ -750,13 +913,14 @@ export class Wounds {
     decal.raycast = inside.raycast = g.raycast = noRay;
     g.add(decal, inside);
     g.position.copy(at); g.lookAt(W.copy(at).add(n)); pin(g, on);
-    if (crater) { const close = openCrater(crater, g, Math.max(sx, sy), this.view); g.addEventListener("removed", close); }
+    if (crater) { const close = openCrater(crater, g, new THREE.Vector3(sx, sy, sz), this.view); g.addEventListener("removed", close); }
     this.holes.push(g); if (this.holes.length > HOLES) this.holes.shift()!.removeFromParent();
   }
 
   /** One frame: blocks fall, bounce and lie; a creature brought back gets its head back. True while something moves. */
   step(dt: number, floor: (x: number, z: number) => number): boolean {
-    let moving = false;
+    if (!Number.isFinite(dt) || dt < 0) return false;
+    let moving = this.stepBodies(dt, floor);
     if (this.warm && this.view) { this.warm.removeFromParent(); this.warm = undefined; }
     for (const [root,patient] of this.patients) {
       const { injury, alive, falling, started } = patient;
@@ -851,15 +1015,13 @@ export class Wounds {
     return { holes: this.holes.length, loose: this.bits.filter((b) => b.on).length, bursts: this.bursts, made: this.made, stopped: this.stopped, headless: this.gone.filter(g => !g.limb).length, torsoCarved };
   }
   dispose() {
-    for (const rec of this.corpseVisuals.values()) {
-      for (const [mesh, orig] of rec.saved) {
-        const mat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
-        if (mat && "color" in mat && mat.color instanceof THREE.Color && orig.color) mat.color.copy(orig.color);
-        if (mat) { mat.opacity = orig.opacity; mat.transparent = orig.transparent; }
-        mesh.visible = orig.visible;
-      }
-    }
-    this.corpseVisuals.clear();
+    for (const root of this.corpseVisuals.keys()) this.restoreCorpse(root);
+    this.releaseBody();
+    this.targets.clear();
+    this.heads.clear();
+    this.bodies.clear();
+    this.bodyWorld = undefined;
+    this.fourLegged.clear();
     this.torsos.clear();
     for (const [root,patient] of this.patients) {
       patient.falling?.undo();
@@ -980,7 +1142,7 @@ function skinOf(h: THREE.Intersection): THREE.Color {
 const MAX_CUTS = 8;
 /** `frame`: from the struck mesh's own space into the hole's. Fixed for a hole on the mesh itself; for one on a bone it is
  *  worked out again only when the bone or the mesh has moved (`at`, `on`). */
-type Cut = { hole: THREE.Object3D; width: number; frame: THREE.Matrix4; at?: THREE.Matrix4; on?: THREE.Matrix4 };
+type Cut = { hole: THREE.Object3D; width: THREE.Vector3; frame: THREE.Matrix4; at?: THREE.Matrix4; on?: THREE.Matrix4 };
 type Skin = THREE.Material | THREE.Material[];
 type Opening = { cuts: Cut[]; wear: () => void; restore: () => void };
 const openings = new WeakMap<THREE.Mesh, Opening>();
@@ -1037,7 +1199,7 @@ function craterSkin(source: THREE.Material, frames: { value: THREE.Matrix4[] }, 
   return mat;
 }
 
-function openCrater(mesh: THREE.Mesh, hole: THREE.Object3D, width: number, view?: View) {
+function openCrater(mesh: THREE.Mesh, hole: THREE.Object3D, width: THREE.Vector3, view?: View) {
   let state = openings.get(mesh);
   if (state) state.wear(); // a look put on over it since may have taken it off
   else {
@@ -1087,7 +1249,7 @@ function openCrater(mesh: THREE.Mesh, hole: THREE.Object3D, width: number, view?
   };
 }
 /** A hole's own matrix, turned round (in place) to lead into it, one hole wide. */
-function intoHole(m: THREE.Matrix4, width: number) { return m.invert().premultiply(M.makeScale(1 / width, 1 / width, 1 / width)); }
+function intoHole(m: THREE.Matrix4, width: THREE.Vector3) { return m.invert().premultiply(M.makeScale(1 / width.x, 1 / width.y, 1 / width.z)); }
 
 /** Has the graphics card build a cut skin's shader on the side, as this scene draws it. Until it is ready the creature
  *  keeps its own skin with the hole's splatter on it, so a shot never waits for a shader. */

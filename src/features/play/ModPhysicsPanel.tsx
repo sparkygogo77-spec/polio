@@ -78,8 +78,15 @@ const pixelGoreToggles = [
   "fireAndWater",
 ] as const;
 
-export function PixelGoreControls() {
+export function PixelGoreControls({ stage }: { stage?: ModelStage | null }) {
+  const [dragNote, setDragNote] = React.useState("");
+  const wounds = stage?.playKit()?.gun.wounds;
+  const release = () => { wounds?.releaseBody(); setDragNote(""); };
   const pg = usePixelGoreSettings();
+  React.useEffect(() => {
+    if (!pg.corpseDragging) release();
+    return () => wounds?.releaseBody();
+  }, [wounds, pg.corpseDragging]);
   const decayField = PIXELGORE_FIELDS.decayMinutes;
   return <details open className="space-y-1.5 border-t border-border pt-2" data-pixelgore-controls="">
     <summary className="flex cursor-pointer items-center justify-between gap-1 font-medium">
@@ -89,7 +96,7 @@ export function PixelGoreControls() {
     <div className="space-y-2 pt-1">
       <div className="flex items-center justify-between gap-1">
         <span className="text-small text-fg-muted">Weapon Wound Shape</span>
-        <Button size="xs" variant="subtle" onClick={() => resetPixelGoreSettings()} title="Reset PixelGore+ defaults">Reset</Button>
+        <Button size="xs" variant="subtle" onClick={() => { release(); resetPixelGoreSettings(); }} title="Reset PixelGore+ defaults">Reset</Button>
       </div>
       <Segmented size="xs" aria-label="Weapon Wound Shape" className="grid h-auto min-h-6 grid-cols-3 gap-1 p-1"
         value={pg.weaponShape}
@@ -114,6 +121,16 @@ export function PixelGoreControls() {
           value={[pg.decayMinutes]}
           onValueChange={([v]) => updatePixelGoreSettings({ decayMinutes: v! })} />
       </div>
+      {pg.corpseDragging && wounds && <div className="flex flex-wrap items-center gap-1">
+        <Button size="xs" onClick={() => {
+          const player = stage?.flyer?.player;
+          const ok = player && wounds.dragNearest(player);
+          setDragNote(ok ? "" : "Move within 3 blocks of a downed target.");
+          stage?.rest(false);
+        }}>Drag nearest</Button>
+        <Button size="xs" variant="subtle" onClick={release}>Release</Button>
+        {dragNote && <span role="status" className="text-small">{dragNote}</span>}
+      </div>}
     </div>
   </details>;
 }
@@ -467,7 +484,7 @@ export function ModPhysicsPanel({ stage, hidden, speed, superSpeed, openPanels, 
     Crater: (
       <>
         <CraterSimulator kit={stage?.playKit()}/>
-        <PixelGoreControls />
+        <PixelGoreControls stage={stage} />
       </>
     ),
     Ring: <>

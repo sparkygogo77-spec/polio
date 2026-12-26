@@ -579,6 +579,10 @@ export class PlayKit {
   readonly special = new SpecialWeaponsFx();
 
   constructor() {
+    this.gun.wounds.bodyWorld = () => {
+      const ctx = this.ctx;
+      return ctx ? this.worldFor(ctx.world, () => ctx.eye.y - 1.62) : undefined;
+    };
     this.hand.name = "play_hand";
     this.armInner = this.arm.group.children[0]!;
     /* armRest = T(0.64, −0.6, −0.72) · RotY(45°) · tail: keep the tail, the swing moves the head. */
@@ -602,6 +606,8 @@ export class PlayKit {
       if (this.tablet.visible && this.tablet.parent !== camera) camera.add(this.tablet);
     }
     if (this.edits.group.parent !== scene) scene.add(this.edits.group);
+    // Wounds belong to the world, even when the gun's effects are hidden.
+    if (this.gun.wounds.group.parent !== scene) scene.add(this.gun.wounds.group);
   }
   private showHands() {
     const on = this.shown && !this.overriding;
@@ -618,9 +624,11 @@ export class PlayKit {
       this.liveKillCam.recorder.clear();
       this.recordAt = 0;
       this.rival = undefined;
+      this.gun.wounds.releaseBody();
       this.ctx = null;
     }
     this.shown = on;
+    this.gun.wounds.group.visible = on;
     this.showHands();
     this.edits.group.visible = on;
     if (!on) { this.doom.use(false); this.attacking = false; this.edits.stopDig(); this.edits.show(null); }
@@ -759,6 +767,7 @@ export class PlayKit {
     this.nightQueue = [];
     this.actors = [];
     this.rival = undefined;
+    this.gun.wounds.releaseBody();
     this.hits.length = 0;
     this.blast?.mesh.dispose();
     this.blast = undefined;
@@ -915,6 +924,9 @@ export class PlayKit {
       this.recordActors(ctx);
     }
     this.blastFrame(ctx);
+    // Gun.frame already steps wounds when the gun is active.
+    const woundsBusy = (this.overriding || !this.holdsGun()) &&
+      this.gun.wounds.step(dt, (x, z) => ctx.world.heightAt(x, z));
     if (this.overriding) {
       this.edits.step(dt, ctx.eye, ctx.world);
       if (this.death) this.drawKillCam(ctx, this.liveKillCam.step(dt));
@@ -1001,7 +1013,7 @@ export class PlayKit {
     }
     camera.updateMatrixWorld();
     const settling = Math.abs(p.sway[0]) + Math.abs(p.sway[1]) > 1e-4 || Math.abs(p.lantern[0]) + Math.abs(p.lantern[1]) > 1e-3 || p.swing > 0 || this.motion.bob > 1e-3;
-    return !!this.blast || this.hotbar.held.id === "lab-ring" || this.night.targets.length > 0 || settling || busyBlocks || this.attacking || gunBusy || doomBusy || specialBusy;
+    return !!this.blast || this.hotbar.held.id === "lab-ring" || this.night.targets.length > 0 || settling || busyBlocks || this.attacking || gunBusy || woundsBusy || doomBusy || specialBusy;
   }
 
   /** Where the lantern is on screen (−1..1 across and up): its box's corners projected. Null when not shown. */

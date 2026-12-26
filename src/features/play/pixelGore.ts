@@ -30,6 +30,12 @@ export const TORSO_MATTER_COLORS: Readonly<Record<TorsoMatter, string>> = Object
   meat: "#a02a26",
 });
 
+function validPoint(p: readonly number[]): boolean {
+  return Array.isArray(p) && p.length === 3 && Number.isFinite(p[0]) && Number.isFinite(p[1]) && Number.isFinite(p[2]);
+}
+function finite(v: number | undefined, fallback: number) {
+  return typeof v === "number" && Number.isFinite(v) ? v : fallback;
+}
 function clampCell(v: number): number {
   const n = Math.floor(v);
   return n < 0 ? 0 : n >= TORSO_N ? TORSO_N - 1 : n;
@@ -48,6 +54,7 @@ export function torsoBit(x: number, y: number, z: number): bigint {
 }
 
 export function torsoGone(mask: bigint, x: number, y: number, z: number): boolean {
+  if (![x, y, z].every(Number.isInteger)) return true;
   if (x < 0 || y < 0 || z < 0 || x >= TORSO_N || y >= TORSO_N || z >= TORSO_N) return true;
   return (mask & torsoBit(x, y, z)) !== 0n;
 }
@@ -185,6 +192,7 @@ export function carveTorso(
   four = false,
 ): bigint {
   const base = mask & TORSO_EMPTY;
+  if (!validPoint(origin) || !validPoint(dir) || !Number.isFinite(power) || power <= 0) return base;
   const [ox, oy, oz] = origin;
   const [dx, dy, dz] = dir;
   const len = Math.hypot(dx, dy, dz);
@@ -238,6 +246,7 @@ export function cleaveTorso(
   four = false,
 ): bigint {
   const base = mask & TORSO_EMPTY;
+  if (!validPoint(origin) || !validPoint(planeNormal) || !Number.isFinite(halfThick) || !Number.isFinite(reach) || halfThick <= 0 || reach <= 0) return base;
   const [ox, oy, oz] = origin;
   let [nx, ny, nz] = planeNormal;
   const nLen = Math.hypot(nx, ny, nz);
@@ -282,6 +291,7 @@ export function blastTorso(
   four = false,
 ): bigint {
   const base = mask & TORSO_EMPTY;
+  if (!validPoint(center) || !Number.isFinite(radius) || radius <= 0) return base;
   const [cx, cy, cz] = center;
   const rad = Math.max(0.1, Number.isFinite(radius) ? radius : 0.45);
   let added = 0n;
@@ -432,11 +442,11 @@ export const WEAPON_SHAPE_PROFILES: Readonly<Record<WeaponShape, WeaponShapeProf
 
 export function weaponShapeOf(name: string, explicit?: WeaponShape): WeaponShape {
   if (explicit && WEAPON_SHAPES.includes(explicit)) return explicit;
-  const g = name.toLowerCase();
+  const g = (name ?? "").toLowerCase();
+  if (/explosion|grenade|tnt|rocket|rpg|c4|blast(?!er)|mortar/.test(g)) return "blast";
   if (/axe|hatchet|cleaver|halberd/.test(g)) return "cleave";
   if (/sword|katana|sabre|blade|knife|dagger|machete/.test(g)) return "slash";
-  if (/hammer|mace|club|maul|bat|fist|slam|blunt/.test(g)) return "crush";
-  if (/explosion|grenade|tnt|rocket|rpg|c4|blast|mortar/.test(g)) return "blast";
+  if (/hammer|mace|club|maul|(?:^|[^a-z])bat(?:$|[^a-z])|fist|slam|blunt/.test(g)) return "crush";
   return "bullet";
 }
 
@@ -583,8 +593,8 @@ export function dragSpeedMultiplierForMass(massKg: number): number {
 }
 
 export function createCorpse(init: CorpseInit): CorpseRecord {
-  const kind = init.kind;
-  const massKg = init.massKg ?? massForMob(kind);
+  const kind = init.kind ?? "";
+  const massKg = init.massKg && Number.isFinite(init.massKg) && init.massKg > 0 ? init.massKg : massForMob(kind);
   const n = kind.toLowerCase();
   const four = init.four ?? /cow|bull|pig|sheep|wolf|fox|horse|bear|mammoth|spider|goat|cat|dog|croc/.test(n);
   const dryOrHard = /skeleton|bone|golem|stone|zombie|husk|drowned|mummy|anvil|crate/.test(n);
@@ -597,7 +607,7 @@ export function createCorpse(init: CorpseInit): CorpseRecord {
     kind,
     massKg,
     four,
-    pos: [p[0], p[1], p[2]],
+    pos: [finite(p[0], 0), finite(p[1], 0), finite(p[2], 0)],
     vel: [0, 0, 0],
     torsoMask: (init.torsoMask ?? TORSO_FULL) & TORSO_EMPTY,
     bleeding,
@@ -621,7 +631,7 @@ export function createCorpse(init: CorpseInit): CorpseRecord {
 }
 
 export function startDrag(corpse: CorpseRecord, draggerId: string): { ok: boolean; speedMultiplier: number; massKg: number } {
-  if (corpse.removed || corpse.stage === "dust") {
+  if (!draggerId || (corpse.draggedBy && corpse.draggedBy !== draggerId) || corpse.removed || corpse.stage === "dust") {
     return { ok: false, speedMultiplier: 1, massKg: corpse.massKg };
   }
   corpse.draggedBy = draggerId;
@@ -631,6 +641,7 @@ export function startDrag(corpse: CorpseRecord, draggerId: string): { ok: boolea
 
 export function releaseDrag(corpse: CorpseRecord): boolean {
   const was = corpse.draggedBy !== null;
+  if (was) corpse.vel = [0, 0, 0];
   corpse.draggedBy = null;
   corpse.dragSpeedMultiplier = 1;
   return was;
@@ -643,8 +654,9 @@ export function stepDrag(
   draggerPos: readonly [number, number, number],
   dt: number,
   bloodTrail?: BloodTrailPoint[],
+  canMove?: (x: number, z: number) => boolean,
 ): { moved: number; speedMultiplier: number; trailAdded: number } {
-  if (!corpse.draggedBy || corpse.removed || !Number.isFinite(dt) || dt <= 0) {
+  if (!validPoint(draggerPos) || !corpse.draggedBy || corpse.removed || !Number.isFinite(dt) || dt <= 0) {
     return { moved: 0, speedMultiplier: 1, trailAdded: 0 };
   }
   const mul = (corpse.dragSpeedMultiplier = dragSpeedMultiplierForMass(corpse.massKg));
@@ -659,6 +671,10 @@ export function stepDrag(
   const uz = dz / dist;
   const prevX = corpse.pos[0];
   const prevZ = corpse.pos[2];
+  if (canMove && !canMove(prevX + ux * move, prevZ + uz * move)) {
+    releaseDrag(corpse);
+    return { moved: 0, speedMultiplier: 1, trailAdded: 0 };
+  }
   corpse.pos[0] += ux * move;
   corpse.pos[2] += uz * move;
   corpse.pos[1] = draggerPos[1];
@@ -697,6 +713,7 @@ export function flingCorpse(
   dir: readonly [number, number, number],
   power: number,
 ): Vec3Tuple {
+  if (corpse.removed || !validPoint(dir) || !Number.isFinite(power) || power <= 0 || !Math.hypot(...dir)) return [...corpse.vel];
   releaseDrag(corpse);
   const len = Math.hypot(dir[0], dir[1], dir[2]) || 1;
   const ux = dir[0] / len, uy = dir[1] / len, uz = dir[2] / len;
@@ -723,7 +740,8 @@ export function stepDecay(corpse: CorpseRecord, dt: number, decayMinutes: number
   }
   corpse.ageSeconds += dt;
   const totalSec = decayMinutes * 60;
-  const frac = corpse.ageSeconds / totalSec;
+  // Moving the duration slider must not grow a skeleton's flesh back.
+  const frac = Math.max(corpse.ageSeconds / totalSec, corpse.stage === "skeletal" ? .68 : corpse.stage === "rotting" ? .30 : 0);
   if (frac >= 1) {
     corpse.stage = "dust";
     corpse.torsoMask = TORSO_EMPTY;
@@ -757,8 +775,8 @@ export function stepDecay(corpse: CorpseRecord, dt: number, decayMinutes: number
  */
 export function stepFireAndWater(corpse: CorpseRecord, dt: number, env: FireWaterEnv = {}): void {
   if (corpse.removed || !Number.isFinite(dt) || dt <= 0) return;
-  const groundY = env.groundY ?? 0;
-  const waterY = env.waterSurfaceY ?? null;
+  const groundY = finite(env.groundY, 0);
+  const waterY = Number.isFinite(env.waterSurfaceY) ? env.waterSurfaceY! : null;
   const submerged = waterY !== null && corpse.pos[1] <= waterY + 0.05;
   corpse.inWater = submerged;
 
@@ -777,7 +795,7 @@ export function stepFireAndWater(corpse: CorpseRecord, dt: number, env: FireWate
       const targetY = waterY! - 0.12;
       const diff = targetY - corpse.pos[1];
       corpse.pos[1] += Math.sign(diff) * Math.min(Math.abs(diff), Math.abs(corpse.buoyancy) * dt);
-      if (env.waterCurrent) {
+      if (env.waterCurrent && validPoint(env.waterCurrent)) {
         corpse.pos[0] += env.waterCurrent[0] * dt;
         corpse.pos[2] += env.waterCurrent[2] * dt;
       }
@@ -822,14 +840,16 @@ export function stepScavenge(
   opts?: { aggroRadius?: number; biteRange?: number; healPerBite?: number; decayBoostSec?: number },
 ): ScavengeEvent[] {
   if (!Number.isFinite(dt) || dt <= 0) return [];
-  const aggro = opts?.aggroRadius ?? 14;
-  const biteRange = opts?.biteRange ?? 1.35;
-  const healRate = opts?.healPerBite ?? 2.0;
-  const decayBoost = opts?.decayBoostSec ?? 12.0;
+  const aggro = Math.max(0, finite(opts?.aggroRadius, 14));
+  const biteRange = Math.max(0, finite(opts?.biteRange, 1.35));
+  const healRate = Math.max(0, finite(opts?.healPerBite, 2));
+  const decayBoost = Math.max(0, finite(opts?.decayBoostSec, 12));
   const events: ScavengeEvent[] = [];
 
   for (const mob of scavengers) {
-    if (!isScavengerKind(mob.kind) || mob.hp <= 0) {
+    if (!mob) continue;
+    if (!isScavengerKind(mob.kind) || !validPoint(mob.pos) || !Number.isFinite(mob.hp) ||
+        !Number.isFinite(mob.maxHp) || mob.hp <= 0 || mob.maxHp <= 0) {
       mob.biting = false;
       mob.targetCorpseId = null;
       continue;
@@ -837,8 +857,9 @@ export function stepScavenge(
     let nearest: CorpseRecord | null = null;
     let bestDist = aggro;
     for (const c of corpses) {
-      if (c.removed || (c.stage !== "fresh" && c.stage !== "rotting") || c.charred >= 3) continue;
-      const d = Math.hypot(c.pos[0] - mob.pos[0], c.pos[2] - mob.pos[2]);
+      if (!c || c.removed || (c.stage !== "fresh" && c.stage !== "rotting") || c.charred >= 3) continue;
+      if (!validPoint(c.pos) || Math.abs(c.pos[1] - mob.pos[1]) > biteRange) continue;
+      const d = Math.hypot(c.pos[0] - mob.pos[0], c.pos[1] - mob.pos[1], c.pos[2] - mob.pos[2]);
       if (d <= bestDist) {
         bestDist = d;
         nearest = c;
@@ -851,7 +872,7 @@ export function stepScavenge(
     }
     mob.targetCorpseId = nearest.id;
     if (bestDist > biteRange) {
-      const step = Math.min(bestDist - biteRange * 0.85, (mob.speed ?? 3.2) * dt);
+      const step = Math.min(bestDist - biteRange * 0.85, Math.max(0, finite(mob.speed, 3.2)) * dt);
       const dx = nearest.pos[0] - mob.pos[0];
       const dz = nearest.pos[2] - mob.pos[2];
       const len = Math.hypot(dx, dz) || 1;
@@ -861,7 +882,7 @@ export function stepScavenge(
       events.push({ scavengerId: mob.id, corpseId: nearest.id, action: "approach", healed: 0 });
     } else {
       const before = mob.hp;
-      mob.hp = Math.min(mob.maxHp, mob.hp + healRate * dt);
+      mob.hp = Math.max(before, Math.min(mob.maxHp, mob.hp + healRate * dt));
       mob.biting = true;
       nearest.ageSeconds += decayBoost * dt;
       // Nibble soft belly flesh without breaking the spine
@@ -888,24 +909,27 @@ export function gutCorpse(
   if (tool !== "blade" && tool !== "shovel") {
     return { ok: false, items: [], reason: "requires_blade_or_shovel" };
   }
-  corpse.gutted = true;
+  const matches = (item: CorpseLootItem) => !item.requiresTool || item.requiresTool === "any" || item.requiresTool === tool;
+  const items = corpse.loot.filter(matches);
+  if (!items.length && corpse.loot.length) return { ok: false, items, reason: "wrong_tool" };
+  corpse.loot = corpse.loot.filter(item => !matches(item));
+  corpse.gutted = !corpse.loot.length;
   if (tool === "blade") {
     corpse.torsoMask = cleaveTorso(corpse.torsoMask, [0.5, 0.4, 0.25], [1, 0, 0], 0.16, 0.55, false, corpse.four);
   } else {
     corpse.torsoMask = carveTorso(corpse.torsoMask, [0.5, 0.35, 0.1], [0, 0, 1], 1.1, corpse.four);
   }
-  const items = corpse.loot.splice(0, corpse.loot.length);
   return { ok: true, items };
 }
 
 /* ─────────────────────────── Arterial Bleed-Out & Emergency Paper Clotting ─────────────────────────── */
 
 export function createBleedState(maxHp = 20, arterial = true, rate = 1.6): BleedState {
-  const safeMax = Math.max(1, maxHp);
+  const safeMax = Math.max(1, finite(maxHp, 20));
   return {
     active: true,
     arterial,
-    rate: Math.max(0, rate),
+    rate: Math.max(0, finite(rate, 1.6)),
     hp: safeMax,
     maxHp: safeMax,
     clotted: false,
@@ -967,6 +991,8 @@ export class CorpseSim {
 
   spawn(init: CorpseInit): CorpseRecord {
     const rec = createCorpse(init);
+    const old = this.corpses.get(rec.id);
+    if (old) { releaseDrag(old); old.removed = true; }
     this.corpses.set(rec.id, rec);
     return rec;
   }
@@ -977,21 +1003,27 @@ export class CorpseSim {
 
   startDrag(id: string, draggerId: string) {
     const c = this.corpses.get(id);
+    if ([...this.corpses.values()].some(other => other !== c && other.draggedBy === draggerId))
+      return { ok: false, speedMultiplier: 1, massKg: c?.massKg ?? 0 };
     return c ? startDrag(c, draggerId) : { ok: false, speedMultiplier: 1, massKg: 0 };
   }
 
-  stepDrag(id: string, draggerPos: readonly [number, number, number], dt: number) {
+  stepDrag(id: string, draggerPos: readonly [number, number, number], dt: number, draggerId?: string,
+    canMove?: (x: number, z: number) => boolean) {
     const c = this.corpses.get(id);
-    return c ? stepDrag(c, draggerPos, dt, this.bloodTrail) : { moved: 0, speedMultiplier: 1, trailAdded: 0 };
+    if (c?.draggedBy !== (draggerId ?? null)) return { moved: 0, speedMultiplier: 1, trailAdded: 0 };
+    return c ? stepDrag(c, draggerPos, dt, this.bloodTrail, canMove) : { moved: 0, speedMultiplier: 1, trailAdded: 0 };
   }
 
-  flingCorpse(id: string, dir: readonly [number, number, number], power: number): Vec3Tuple | null {
+  flingCorpse(id: string, dir: readonly [number, number, number], power: number, draggerId?: string): Vec3Tuple | null {
     const c = this.corpses.get(id);
+    if (c?.draggedBy !== (draggerId ?? null)) return null;
     return c ? flingCorpse(c, dir, power) : null;
   }
 
-  releaseDrag(id: string): boolean {
+  releaseDrag(id: string, draggerId?: string): boolean {
     const c = this.corpses.get(id);
+    if (c?.draggedBy !== (draggerId ?? null)) return false;
     return c ? releaseDrag(c) : false;
   }
 
@@ -1021,7 +1053,7 @@ export class CorpseSim {
 
     for (const corpse of this.corpses.values()) {
       if (corpse.removed) continue;
-      const groundY = opts.groundAt ? opts.groundAt(corpse.pos[0], corpse.pos[2]) : 0;
+      const groundY = finite(opts.groundAt?.(corpse.pos[0], corpse.pos[2]), 0);
 
       // Integrate ballistic flight when flung and not held
       if (!corpse.draggedBy && (corpse.vel[0] !== 0 || corpse.vel[1] !== 0 || corpse.vel[2] !== 0)) {
@@ -1054,9 +1086,18 @@ export class CorpseSim {
       }
     }
 
+    for (const [id, corpse] of this.corpses) {
+      if (corpse.removed) { releaseDrag(corpse); this.corpses.delete(id); }
+    }
+    if (!enableScavenge) for (const mob of opts.scavengers ?? []) {
+      if (!mob) continue;
+      mob.biting = false;
+      mob.targetCorpseId = null;
+    }
     const scavengeEvents =
       enableScavenge && opts.scavengers?.length
-        ? stepScavenge(opts.scavengers, [...this.corpses.values()], dt)
+        ? stepScavenge(opts.scavengers, [...this.corpses.values()], dt,
+            enableDecay && decayMinutes > 0 ? undefined : { decayBoostSec: 0 })
         : [];
 
     const activeCorpses = [...this.corpses.values()].filter((c) => !c.removed).length;
@@ -1064,6 +1105,7 @@ export class CorpseSim {
   }
 
   clear(): void {
+    for (const corpse of this.corpses.values()) { releaseDrag(corpse); corpse.removed = true; }
     this.corpses.clear();
     this.bloodTrail.length = 0;
   }

@@ -1,4 +1,4 @@
-// Covers: src/features/play/pixelGore.ts, src/features/play/woundRules.ts, src/features/play/wounds.ts, src/features/play/physicsSettings.ts, src/features/play/ModPhysicsPanel.tsx
+// Covers: src/features/play/kit.ts, src/features/play/pixelGore.ts, src/features/play/woundRules.ts, src/features/play/wounds.ts, src/features/play/physicsSettings.ts, src/features/play/ModPhysicsPanel.tsx
 /**
  * 🩸 PIXELGORE+ Automated Proof Suite (headless Node, zero server/DOM required for core sims).
  *   node tests/pixelgore-plus.mjs
@@ -274,12 +274,15 @@ test("Wounds: setCorpseStage tints decay & charring, skeletonizes torso, and res
 
   const rot = w.setCorpseStage(root, "rotting", 0, "c1");
   assert.equal(rot.stage, "rotting");
-  assert.notEqual(mat.color.getHexString(), origHex, "rotting shifts mesh colour");
+  assert.notEqual(body.material.color.getHexString(), origHex, "rotting shifts mesh colour");
+  assert.equal(mat.color.getHexString(), origHex, "other actors sharing this material stay unchanged");
+  let disposed = 0;
+  body.material.addEventListener("dispose", () => disposed++);
   assert.equal(body.visible, true);
 
   const charred = w.setCorpseStage(root, "rotting", 3, "c1");
   assert.equal(charred.charred, 3);
-  const darkLum = mat.color.r + mat.color.g + mat.color.b;
+  const darkLum = body.material.color.r + body.material.color.g + body.material.color.b;
   assert.ok(darkLum < 0.7, `charred=3 darkens corpse strongly (lum=${darkLum.toFixed(2)})`);
 
   const skel = w.setCorpseStage(root, "skeletal", 0, "c1");
@@ -291,6 +294,8 @@ test("Wounds: setCorpseStage tints decay & charring, skeletonizes torso, and res
   assert.equal(w.torsoMaskOf("c1"), TORSO_EMPTY);
 
   w.dispose();
+  assert.equal(disposed, 1);
+  assert.equal(body.material, mat);
   assert.equal(mat.color.getHexString(), origHex, "dispose restores original colour");
   assert.equal(body.visible, true, "dispose restores original visibility");
 });
@@ -313,19 +318,19 @@ test("CorpseSim: weight-based dragging, exact mass speed penalties, blood trail,
   assert.equal(sim.startDrag("v1", "player1").speedMultiplier, 0.85);
   assert.equal(sim.startDrag("g1", "player2").speedMultiplier, 0.45);
 
-  const dragV = sim.stepDrag("v1", [4, 0, 0], 0.5);
-  const dragG = sim.stepDrag("g1", [4, 0, 0], 0.5);
+  const dragV = sim.stepDrag("v1", [4, 0, 0], 0.5, "player1");
+  const dragG = sim.stepDrag("g1", [4, 0, 0], 0.5, "player2");
   assert.ok(dragV.moved > dragG.moved, "humanoid drags faster than heavy iron golem");
   assert.ok(dragV.trailAdded > 0 && sim.bloodTrail.length > 0, "bleeding villager leaves blood drag trail");
   const trailCountAfterV = sim.bloodTrail.length;
 
   // Non-bleeding iron golem adds zero blood trail points
-  sim.stepDrag("g1", [8, 0, 0], 0.5);
+  sim.stepDrag("g1", [8, 0, 0], 0.5, "player2");
   assert.equal(sim.bloodTrail.length, trailCountAfterV, "non-bleeding iron golem leaves no blood trail");
 
   // Flinging releases drag and scales speed inversely with weight
-  const velV = sim.flingCorpse("v1", [1, 0.2, 0], 3);
-  const velG = sim.flingCorpse("g1", [1, 0.2, 0], 3);
+  const velV = sim.flingCorpse("v1", [1, 0.2, 0], 3, "player1");
+  const velG = sim.flingCorpse("g1", [1, 0.2, 0], 3, "player2");
   assert.equal(villager.draggedBy, null);
   assert.equal(golem.draggedBy, null);
   assert.ok(Math.hypot(...velV) > Math.hypot(...velG) * 2, "light corpse flings much farther than iron golem");
@@ -600,4 +605,347 @@ test("ModPhysicsPanel PixelGoreControls renders weapon shape selector, 7 toggles
   assert.ok(resetBtn, "Reset button rendered");
   resetBtn.props.onClick();
   assert.deepEqual(getPixelGoreSettings(), PIXELGORE_DEFAULTS);
+  const calls = [];
+  const wounds = { dragNearest: p => calls.push(p), releaseBody: () => calls.push("release") };
+  const stage = { playKit: () => ({ gun: { wounds } }), flyer: { player: {} }, rest() {} };
+  const controls = flatten(exportsObj.PixelGoreControls({ stage }));
+  for (const label of ["Drag nearest", "Release"]) controls.find(c => c.props.children === label).props.onClick();
+  assert.deepEqual(calls, [stage.flyer.player, "release"]);
+});
+
+test("shape inference preserves guns and agrees with the round resolver", () => {
+  for (const [name, shape] of [["Combat Shotgun","bullet"], ["Battle Rifle","bullet"], ["baseball bat","crush"],
+      ["Combat Knife","slash"], ["RPG","blast"], ["rocket launcher","blast"], ["Barrett M82","bullet"]]) {
+    assert.equal(weaponShapeOf(name), shape);
+    assert.equal(roundShape(roundOf(name)), shape);
+  }
+  assert.equal(roundOf("Combat Shotgun").canBurstHead, true);
+  assert.equal(roundShape({ shape: "toString" }), "bullet");
+  assert.equal(allowsLimbSever({ shape: "garbage", force: 1 }), false);
+});
+
+test("invalid vectors and non-positive forces cannot carve or poison motion", () => {
+  for (const bad of [null, [NaN,0,0], [0,Infinity,0]]) {
+    assert.equal(carveTorso(1n,bad,[1,0,0],2),1n);
+    assert.equal(blastTorso(1n,bad,.4,true),1n);
+    assert.equal(cleaveTorso(1n,[0,0,0],bad,.2,1,true),1n);
+  }
+  for (const power of [0,-1,NaN,Infinity]) assert.equal(carveTorso(0n,[0,0,0],[1,0,0],power),0n);
+  assert.equal(torsoGone(0n,NaN,0,0),true);
+  const sim = new CorpseSim();
+  const c = sim.spawn({ id:"a", kind:"cow", massKg: NaN, pos:[NaN,0,Infinity] });
+  assert.equal(c.massKg,450);
+  sim.startDrag("a","p");
+  assert.equal(sim.stepDrag("a",[Infinity,0,0],1,"p").moved,0);
+  sim.flingCorpse("a",[NaN,0,1],2,"p");
+  assert.equal(c.draggedBy,"p");
+  assert.deepEqual(c.pos,[0,0,0]);
+  assert.deepEqual(c.vel,[0,0,0]);
+  stepFireAndWater(c,1,{ waterSurfaceY:1, groundY:NaN });
+  assert.ok(c.pos.every(Number.isFinite));
+  assert.ok(Number.isFinite(stepBleedOut(createBleedState(NaN,true,Infinity),1).hp));
+});
+
+test("drag ownership, release, replacement, expiration and reset", () => {
+  const sim = new CorpseSim();
+  const a = sim.spawn({ id:"a", kind:"cow" });
+  const b = sim.spawn({ id:"b", kind:"cow" });
+  assert.equal(sim.startDrag("a","").ok,false);
+  assert.ok(sim.startDrag("a","one").ok);
+  assert.equal(sim.startDrag("a","two").ok,false);
+  assert.equal(sim.stepDrag("a",[4,0,0],.2,"two").moved,0);
+  assert.equal(sim.flingCorpse("a",[1,0,0],1,"two"),null);
+  assert.equal(sim.releaseDrag("a","two"),false);
+  assert.equal(sim.startDrag("b","one").ok,false);
+  for (const missing of [null, undefined]) {
+    assert.equal(sim.stepDrag("a",[4,0,0],.2,missing).moved,0);
+    assert.equal(sim.flingCorpse("a",[1,0,0],1,missing),null);
+    assert.equal(sim.releaseDrag("a",missing),false);
+  }
+  assert.ok(sim.stepDrag("a",[4,0,0],.2,"one").moved>0);
+  const x = a.pos[0];
+  assert.ok(sim.releaseDrag("a","one"));
+  sim.step(.1);
+  assert.equal(a.pos[0],x);
+  sim.startDrag("b","two");
+  const replacement = sim.spawn({ id:"b", kind:"cow" });
+  assert.equal(b.draggedBy,null);
+  stepDecay(a,65,1);
+  sim.step(.1);
+  assert.equal(sim.get("a"),undefined);
+  sim.startDrag("b","two");
+  sim.clear();
+  assert.equal(replacement.draggedBy,null);
+  assert.equal(sim.bloodTrail.length,0);
+});
+
+test("tool-specific drops are retained and frozen scavenging cannot bank decay", () => {
+  const sim = new CorpseSim();
+  const c = sim.spawn({id:"b",kind:"cow",loot:["blade","shovel"].map(t=>({id:t,label:t,count:1,requiresTool:t}))});
+  sim.step(1,{decayMinutes:0,scavengers:[{id:"w",kind:"wolf",pos:[0,0,0],hp:3,maxHp:6}]});
+  assert.equal(c.ageSeconds,0);
+  assert.deepEqual(sim.gutCorpse("b","blade").items.map(i=>i.id),["blade"]);
+  assert.equal(sim.gutCorpse("b","blade").ok,false);
+  assert.equal(c.gutted,false);
+  assert.equal(sim.gutCorpse("b","shovel").items[0].id,"shovel");
+  assert.ok(c.gutted);
+});
+
+function target(angle = 0, name = "villager", wounds) {
+  const root = new THREE.Group();
+  new THREE.Scene().add(root);
+  root.rotation.y = angle;
+  const chest = new THREE.Mesh(new THREE.BoxGeometry(.6,.8,.35),new THREE.MeshBasicMaterial());
+  chest.name = "chest";
+  root.add(chest);
+  root.updateMatrixWorld(true);
+  const dir = new THREE.Vector3(0,0,-1).applyQuaternion(root.quaternion);
+  const hit = new THREE.Raycaster(new THREE.Vector3(-.09,.1,2).applyQuaternion(root.quaternion),dir).intersectObject(chest)[0];
+  const w = wounds ?? new Wounds();
+  const actor = { id:"mob", root, name, alive:()=>true };
+  return {w,root,chest,actor,shoot:(round = roundOf("1911"))=>w.strike(actor,hit,dir,round)};
+}
+
+test("rotated and repeated body hits stay in one voxel frame, dry targets have no organs", () => {
+  let mask;
+  for (const angle of [0,Math.PI/2,Math.PI]) {
+    const {w,shoot} = target(angle);
+    assert.ok(shoot({force:NaN,hole:.2}).stopped);
+    assert.equal(w.info().holes,0);
+    shoot();
+    mask ??= w.torsoMaskOf("mob");
+    assert.ok(mask);
+    shoot();
+    assert.equal(w.torsoMaskOf("mob"),mask);
+    w.dispose();
+  }
+  const dry = target(0,"iron golem");
+  dry.shoot(roundOf("Barrett"));
+  dry.shoot(roundOf("grenade"));
+  const blast = dry.chest.children.find(o => o.userData.weaponShape === "blast");
+  assert.equal(blast.children[1].geometry.attributes.position.count, 7 * 24, "stone has a blast pit without ribs, spine or heart");
+  assert.equal(dry.w.info().torsoCarved,0);
+  dry.w.dispose();
+});
+
+test("crater shader opening follows the narrow axis of the blade", () => {
+  for (const name of ["sword","axe"]) {
+    const {w,shoot,chest} = target();
+    shoot(roundOf(name));
+    const shader = { uniforms:{}, vertexShader:"#include <project_vertex>", fragmentShader:"#include <clipping_planes_fragment>" };
+    chest.material.onBeforeCompile(shader);
+    chest.material.onBeforeRender(null,null,null,chest.geometry,chest);
+    const e = shader.uniforms.craterFrames.value[0].elements;
+    assert.ok(name==="axe" ? Math.abs(e[0]) > Math.abs(e[5])*2 : Math.abs(e[5]) > Math.abs(e[0])*2);
+    w.dispose();
+  }
+});
+
+test("live drag follows settings and clears wounds on revival and removal", () => {
+  const {w,root,actor,shoot} = target();
+  try {
+    let alive = true;
+    actor.alive = () => alive;
+    const player = {x:2,y:1.62,z:0};
+    const tick = () => w.step(.1,()=>0);
+    shoot();
+    tick();
+    assert.equal(w.dragNearest(player),false);
+    alive = false;
+    tick();
+    assert.ok(w.dragNearest(player));
+    tick();
+    assert.ok(root.position.x>0);
+    const x = root.position.x;
+    updatePixelGoreSettings({corpseDragging:false});
+    tick();
+    assert.equal(root.position.x,x);
+    assert.equal(w.dragNearest(player),false);
+    alive = true;
+    tick();
+    assert.equal(w.info().torsoCarved,0);
+    assert.equal(w.info().holes,0);
+    shoot();
+    root.removeFromParent();
+    tick();
+    assert.equal(w.info().torsoCarved,0);
+  } finally { w.dispose(); resetPixelGoreSettings(); }
+});
+
+test("quadruped skeletal tint covers all materials and restores them on fresh", () => {
+  const { w, root, chest } = target();
+  const materials = [chest.material, chest.material.clone()];
+  chest.material = materials;
+  const hit = w.carveTorso("q",[.5,.5,0],[0,0,1],1,"bullet",true);
+  const stage = w.setCorpseStage(root,"skeletal",0,"q");
+  assert.equal(stage.torsoMask,skeletonizeTorso(hit.mask,true));
+  assert.notEqual(chest.material[1].color.getHex(),materials[1].color.getHex());
+  w.setCorpseStage(root,"fresh",0,"q");
+  assert.equal(chest.material,materials);
+  w.dispose();
+});
+
+test("slower decay cannot reverse a skeleton, scavengers respect floors and disabling", () => {
+  const sim = new CorpseSim();
+  const c = sim.spawn({id:"a",kind:"cow"});
+  const wolf = {id:"w",kind:"wolf",hp:5,maxHp:10,pos:[0,4,0]};
+  assert.deepEqual(stepScavenge([wolf],[c],1),[]);
+  wolf.pos = [0,0,0];
+  stepScavenge([wolf],[c],1,{healPerBite:NaN,decayBoostSec:Infinity});
+  assert.ok(wolf.biting && Number.isFinite(wolf.hp) && Number.isFinite(c.ageSeconds));
+  sim.step(.1,{scavengers:[wolf],enableScavenge:false});
+  assert.equal(wolf.biting,false);
+  assert.equal(wolf.targetCorpseId,null);
+  assert.equal(stepDecay(c,30,1),"skeletal");
+  assert.equal(stepDecay(c,.1,30),"skeletal");
+});
+
+test("live bodies stop at walls, float, burn to dust, then restore on revival", () => {
+  const {w,root,chest,actor,shoot} = target();
+  let wet = false, fire = false, alive = true;
+  w.bodyWorld = () => ({solid:()=>true,waterAt:()=>wet?1:null,blockAt:()=>fire?"minecraft:fire":"air"});
+  actor.alive = () => alive;
+  const tick = dt => w.step(dt,()=>0);
+  try {
+    shoot();
+    alive = false;
+    tick(.1);
+    assert.ok(w.dragNearest({x:2,y:1.62,z:0}));
+    tick(.1);
+    assert.equal(root.position.x,0);
+    wet = true;
+    updatePixelGoreSettings({fireAndWater:false});
+    tick(.1);
+    assert.equal(root.position.y,0);
+    updatePixelGoreSettings({fireAndWater:true});
+    tick(.1);
+    assert.ok(root.position.y>0);
+    wet = false;
+    fire = true;
+    tick(3);
+    shoot();
+    tick(12);
+    assert.equal(chest.visible,false);
+    assert.equal(w.torsoMaskOf("mob"),TORSO_EMPTY);
+    alive = true;
+    tick(.1);
+    assert.equal(chest.visible,true);
+    assert.equal(w.info().holes,0);
+  } finally { w.dispose(); resetPixelGoreSettings(); }
+});
+
+test("drag checks the path before leaving blood and releases invalid players", () => {
+  const { w, root, shoot, actor } = target();
+  const player = { x:3, y:.4, z:0, eyeLift:.4 };
+  const tick = dt => w.step(dt, () => 0);
+  try {
+    actor.alive = () => false;
+    shoot();
+    tick(.1);
+    assert.equal(w.dragNearest(null), false);
+    assert.ok(w.dragNearest(player));
+    w.bodyWorld = () => ({solid:x=>x>=1 && x<2, waterAt:()=>null, blockAt:()=>"air"});
+    tick(.5);
+    assert.equal(root.position.x, 0);
+    assert.equal(w.bodies.bloodTrail.length, 0);
+    assert.equal(w.bodies.get(actor.id).draggedBy, null);
+    assert.ok(w.dragNearest(player));
+    player.x = NaN;
+    tick(.1);
+    assert.equal(w.bodies.get(actor.id).draggedBy, null);
+    player.x = 2;
+    actor.alive = () => true;
+    assert.equal(w.dragNearest(player), false);
+  } finally { w.dispose(); }
+});
+
+test("dust immediately frees skins and openings, with no tint on shared materials", () => {
+  const { w, root, chest, shoot, actor } = target();
+  const skin = [chest.material, chest.material.clone()];
+  chest.material = skin;
+  const other = new THREE.Mesh(chest.geometry, skin[0]);
+  root.add(other);
+  actor.alive = () => false;
+  try {
+    shoot();
+    w.step(95,()=>0);
+    let disposed = 0;
+    other.material.addEventListener("dispose", () => disposed++);
+    w.step(210,()=>0);
+    assert.equal(disposed,1);
+    assert.equal(w.info().holes,0);
+    assert.equal(chest.material,skin);
+    assert.equal(other.material,skin[0]);
+    assert.equal(skin[0].color.getHex(),0xffffff);
+    assert.equal(chest.visible,false);
+    assert.ok(shoot().stopped);
+    actor.alive = () => true;
+    w.step(.1,()=>0);
+    assert.equal(chest.visible,true);
+  } finally { w.dispose(); }
+});
+
+test("invalid strike data and absent scavengers leave the frame intact", () => {
+  const {w,shoot} = target();
+  try {
+    for (const patch of [{impact:NaN},{bulletMm:Infinity}])
+      assert.ok(shoot({...roundOf("1911"),...patch}).stopped);
+    assert.ok(w.strike(null, {point:new THREE.Vector3()},new THREE.Vector3(1,0,0),roundOf("1911")).stopped);
+    assert.equal(w.info().made,0);
+    const wolf = {id:"w",kind:"wolf",pos:[0,0,0],hp:4,maxHp:8};
+    assert.deepEqual(stepScavenge([wolf],[null],.1),[]);
+    new CorpseSim().step(.1,{enableScavenge:false,scavengers:[null,wolf]});
+  } finally { w.dispose(); }
+});
+
+test("PlayKit advances bodies once per frame across hotbar slots without a panel", async () => {
+  const { registerHooks } = await import("node:module");
+  const hooks = registerHooks({
+    resolve(s,c,next) {
+      if (s === "@site") s = new URL("../site.config.ts",import.meta.url).href;
+      if (s.startsWith("next/")) s += ".js";
+      return next(s,c);
+    },
+    load(url,c,next) {
+      if (url.endsWith(".json")) c.importAttributes = {type:"json"};
+      return next(url,c);
+    },
+  });
+  globalThis.ImageData = class { constructor(w,h) { this.width=w; this.height=h; this.data=new Uint8ClampedArray(w*h*4); } };
+  globalThis.document = {createElement:()=>({getContext:()=>new Proxy({}, {get:()=>()=>({data:[]})})})};
+  let kit;
+  try {
+    const { PlayKit } = await import("../src/features/play/kit.ts");
+    kit = new PlayKit();
+    const {w,actor,root,shoot} = target(0,'villager',kit.gun.wounds);
+    const scene = root.parent, camera = new THREE.PerspectiveCamera(), eye = new THREE.Vector3(0,1.62,2);
+    scene.add(camera);
+    actor.alive = () => false;
+    shoot();
+    const world = {heightAt:()=>0, solid:(_,y)=>y<0, waterAt:()=>null, blockAt:()=>"fire"};
+    const tick = slot => {
+      kit.hotbar.selected = slot;
+      camera.position.copy(eye);
+      kit.show(true);
+      kit.frame({camera,scene,eye,look:{yaw:0,pitch:0},dt:.05,world,worldRoot:null,onGround:true,creatures:()=>[]});
+    };
+    tick(1);
+    assert.ok(kit.holdsGun());
+    tick(2);
+    assert.equal(kit.holdsGun(),false);
+    assert.equal(w.group.parent,scene);
+    assert.equal(w.bodies.get("mob").ageSeconds,.1);
+    assert.equal(w.bodies.get("mob").burnTimer,.1);
+    assert.ok(w.dragNearest(eye));
+    tick(8);
+    assert.ok(root.position.z>0);
+    kit.show(false);
+    assert.equal(w.group.visible,false);
+    assert.equal(w.bodies.get("mob").draggedBy,null);
+  } finally {
+    kit?.dispose();
+    hooks.deregister();
+    delete globalThis.ImageData;
+    delete globalThis.document;
+  }
 });
