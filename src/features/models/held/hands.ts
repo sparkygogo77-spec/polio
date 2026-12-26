@@ -186,12 +186,14 @@ export class FpHands {
   private on: THREE.Object3D | null = null;
   private cues: Record<string, [string, number][]> | undefined;
   load = 0;
+  /** What `pose` last gave `gunArms`, so `syncArms` can ask again. */
+  private reach: { e: number; contact: number; turn: Turn; bolt: BoltWork | null; progress: number } | null = null;
   /** 🎛 SANDGUN2: the hand's inspect (tests read `look.turn`). */
   readonly look = new InspectHold();
   constructor() { this.group.name = "first person hands"; this.group.add(this.right.group, this.left.group, this.holder); }
   /** Takes a copy in hand (its own: it is let go of with the next one). */
   hold(c: HeldCopy | null) {
-    this.item?.dispose(); this.on?.removeFromParent(); this.holder.clear(); this.item = c; this.on = null; this.load = 0;
+    this.item?.dispose(); this.on?.removeFromParent(); this.holder.clear(); this.item = c; this.on = null; this.load = 0; this.reach = null;
     this.cues = c?.kind === "gun" ? GUN_CUES[thingOf(c.m.url)?.id ?? (c.m.gun?.long ? "gun_rifle" : "gun_pistol")] : undefined;
     this.look.hold(c?.kind === "gun" ? c.root : null);
     if (!c) return;
@@ -222,7 +224,8 @@ export class FpHands {
       /* once, after the clip, the reload and the inspect have all moved the gun's parts */
       c.follow.refresh();
       const bolt = c.follow.boltWork(activeClock?.at, false);
-      gunArms(this.right, this.left, this.holder, c.m.gun, c.follow, e, contact, this.load, turn, bolt, progress, false, true); return;
+      this.reach = { e, contact, turn, bolt, progress };
+      this.syncArms(); return;
     }
     this.holder.quaternion.identity(); this.holder.scale.setScalar(1);
     if (c.kind === "glove") {
@@ -244,6 +247,12 @@ export class FpHands {
       const at = mix([0.34, -0.36, -0.78], [0.08, -0.3, -0.7], e).add(v3([-0.2 * s, 0.12 * s, -0.16 * s]));
       this.right.reach(at, FROM.right, UP); this.holder.position.copy(at); this.holder.rotation.set(-0.95 * s - 0.2, -0.35, 0.12); this.left.group.visible = false;
     }
+  }
+  /** Both fists back on the gun after `holder` moved or changed size (the aimed preview does that once `pose` is done). */
+  syncArms() {
+    const c = this.item, r = this.reach;
+    if (c?.kind !== "gun" || !c.m.gun || !r) return;
+    gunArms(this.right, this.left, this.holder, c.m.gun, c.follow, r.e, r.contact, this.load, r.turn, r.bolt, r.progress, false, true);
   }
   dispose() { this.hold(null); this.right.dispose(); this.left.dispose(); this.group.removeFromParent(); }
 }

@@ -731,6 +731,7 @@ export class HeldStage {
         adsY: gunTune.adsY ?? 0,
         extraDist,
       } : undefined);
+      if (aimBlend > 0) this.hands.syncArms();
     }
     this.man.pose({ dt, speed: Math.abs(v), aim: this.aim, pitch: d ? this.pitch : 0, swing, lit, tpScale, tpWidth });
     this.man.root.rotation.y = d ? this.yaw : 0;

@@ -29,9 +29,10 @@ const { Recoil } = await import("../src/features/play/gunRules.ts");
 const { GUN_FEEL, gunClassOf, gunFeel } = await import("../src/features/play/recoilAndPellets.ts");
 const { gunKick, shotMotion } = await import("../src/features/play/shotPattern.ts");
 const { defaultsFor, deriveBallistics } = await import("../src/features/play/ballistics.ts");
-const { GunPlay } = await import("../src/features/play/gun.ts");
+const { adsGunOf, GunPlay, recoilWeaponOf } = await import("../src/features/play/gun.ts");
 const { applyAdsPoseAngles, placeGun, poseFor, posePreviewGun, setPose, sightLine } = await import("../src/features/models/held/place.ts");
 const { FpHands, scaleFirstPersonGun, scaleWorldGun } = await import("../src/features/models/held/hands.ts");
+const { FIST } = await import("../src/features/skins/body.ts");
 const { HeldMan } = await import("../src/features/models/held/man.ts");
 const { HeldCopy } = await import("../src/features/models/held/item.ts");
 const { partValues, resetPart, setValue } = await import("../src/features/models/anvil/tune.ts");
@@ -201,6 +202,16 @@ console.log("PASS 2. iron Ballista stays 'iron' and optic lens centering ignores
   assert.equal(deriveBallistics("gun_ballista_2200_hx_v1.glb", defaultsFor("gun_ballista_2200_hx_v1.glb")).canBurst, true);
   assert.ok(shotMotion("gun_ballista_2200_hx_v1.glb", 0).shape.back > shotMotion("1911", 0).shape.back);
   assert.equal(gunFeel("gun_ballista_2200_hx_v1.glb").kind, "sniper");
+  // .50 snipers never fall to the 1911 or the Deagle's /\.50/; an M249 is no M24 and no pistol
+  for (const n of ["neon_gun_barrett_m82_v1.glb", "Barrett .50", "M82", "M107", "gun_awp.glb", "gun_xpr50.glb", "gun_svu.glb", "Locus", "gun_m24.glb"]) {
+    assert.equal(adsGunOf(n), "awm", `${n} ADS family`);
+    assert.equal(recoilWeaponOf(n), "awm", `${n} recoil`);
+    assert.equal(gunKick(n).family, "sniper", `${n} kick`);
+  }
+  assert.equal(adsGunOf("gun_m249_saw.glb"), "m16");
+  assert.equal(recoilWeaponOf("gun_m249_saw.glb"), "rifle");
+  assert.equal(gunKick("gun_m249_saw.glb").family, "m16");
+  assert.equal(adsGunOf("Desert Eagle .50"), "deagle");
 }
 console.log("PASS 3. multi-axis recoil impulse/damping/recovery, NaN safety & weapon-class routing");
 
@@ -255,6 +266,18 @@ console.log("PASS 3. multi-axis recoil impulse/damping/recovery, NaN safety & we
   const rearWorld = gun.holder.localToWorld(gun.eyeAt.clone());
   assert.ok(rearWorld.z <= -MIN_ADS_EYE_DIST + 1e-4, `rear sight must clamp in front of near plane, got z=${rearWorld.z}`);
 
+  // 4a2. Non-finite saved ADS numbers read as unset, never NaN on the gun
+  const poseNow = () => [...gun.holder.position.toArray(), ...gun.holder.scale.toArray(), gun.handCam.fov];
+  for (const bad of [NaN, Infinity, -Infinity]) {
+    for (const id of ["adsSize", "adsDist", "adsPersp", "adsX", "adsY"]) setValue(ballistaUrl, "gun", id, bad);
+    stepFrames(1);
+    assert.ok(poseNow().every(Number.isFinite), `${bad} ADS tune gave ${poseNow()}`);
+  }
+  resetPart(ballistaUrl, "gun");
+  setValue(ballistaUrl, "gun", "adsDist", -0.25);
+  setValue(ballistaUrl, "gun", "adsPersp", 0);
+  stepFrames(2);
+
   // 4b. Reload while holding ADS relaxes both world zoom() and handCam.fov back toward hipfire
   const aimedFov = gun.handCam.fov;
   const aimedZoom = gun.zoom();
@@ -296,6 +319,42 @@ console.log("PASS 3. multi-axis recoil impulse/damping/recovery, NaN safety & we
   assert.ok(pvGroup.quaternion.angleTo(pvBaseQuat) > 0.1, "HeldView PoseControls ADS pitch/yaw/roll work at full ADS");
   assert.ok(pvGroup.position.distanceTo(pvBasePos) > 0.03, "HeldView PoseControls ADS out/down/reach work at full ADS");
   setPose("ads");
+
+  // 4c2. The preview's fists stay on the grip and forend when ADS size resizes the gun after hands.pose()
+  {
+    const asset = makeGunScene(0.8, false), fit = gun.fit;
+    hands.hold(new HeldCopy({ url: ballistaUrl, scene: asset.scene, clips: asset.clips, kind: "gun", gun: fit }));
+    // the fist itself: SkinArm.reach() stands the arm's origin a fist's length back along the arm
+    const fist = (arm) => arm.group.position.clone().addScaledVector(new THREE.Vector3(0, 1, 0).applyQuaternion(arm.group.quaternion), -FIST * arm.group.scale.y);
+    const gaps = () => {
+      const at = (p) => hands.item.follow.now(p, false).applyMatrix4(hands.holder.matrix);
+      return [fist(hands.right).distanceTo(at(fit.grip)), fist(hands.left).distanceTo(at(fit.off).add(new THREE.Vector3(0, -0.05, 0)))];
+    };
+    for (const size of [-25, 0, 40]) {
+      setPose("ads", { out: 0, down: 0, reach: 0, pitch: 0, yaw: 0, roll: 0, size });
+      hands.pose({ dt: 0, aim: 1 });
+      posePreviewGun(hands.group, hands.holder, hands.item.root, fit, 0, 1);
+      if (size) assert.ok(gaps()[1] > 0.05, `size ${size} really pulls the forend off the unsynced fist (${gaps()})`);
+      hands.syncArms();
+      assert.ok(gaps().every((d) => d < 1e-6), `size ${size} leaves the fists off the gun by ${gaps()}`);
+    }
+    setPose("ads");
+    hands.hold(null);
+  }
+
+  // 4c3. A legacy AWM with its scope baked into the body (nothing to measure) keeps the scope profile
+  const bakedUrl = "/models/arsenal_awm_1_1.glb", baked = makeGunScene(1.15, false);
+  for (const m of [...baked.scene.children]) if (/sight/.test(m.name)) m.removeFromParent();
+  baked.scene.children[0].name = "root_mesh";
+  assert.equal(sightLine(baked.scene, gun.fit).measured, false);
+  gun.cache.set(bakedUrl, Promise.resolve(baked));
+  gun.setTake("AWM", bakedUrl);
+  await Promise.resolve();
+  assert.equal(gun.hasOptic, false);
+  assert.equal(gun.ads.detected, "sniper_scope", "baked AWM keeps its scope");
+  gun.setTake("Ballista", ballistaUrl);
+  await Promise.resolve();
+  assert.equal(gun.ads.detected, "iron", "back to a measured iron Ballista");
 
   // 4d. Gun swap resets residual recoil cleanly & oversized B23R stays at 0.62 m
   gun.pull(true, ctx); gun.pull(false, ctx);
@@ -350,6 +409,11 @@ console.log("PASS 3. multi-axis recoil impulse/damping/recovery, NaN safety & we
   scaleWorldGun(man, 0, 0, NaN);
   near(man.item.root.scale.x, 0.4);
   near(man.item.root.scale.y, 0.4);
+  // a NaN size is no resize: his support hand is placed exactly as at size 1
+  const leftAt = (tpScale) => { man.pose({ dt: 1, speed: 0, aim: 1, tpScale, tpWidth: 1 }); return man.body.left.root.quaternion.clone(); };
+  for (let i = 0; i < 20; i++) leftAt(1);
+  const leftPlain = leftAt(1);
+  assert.ok(leftAt(NaN).angleTo(leftPlain) < 0.02, "NaN tpScale leaves the 3P support arm in place");
 
   // applyAdsPoseAngles finite safety
   const angHolder = new THREE.Group();

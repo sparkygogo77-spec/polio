@@ -119,11 +119,11 @@ export function adsGunOf(name: string): AdsGun {
   if (/olympia|shotgun|buckshot|pump|spas|m870|trench/.test(n)) return "olympia";
   if (/wunder/.test(n)) return "wunderwaffe";
   if (/ray[ _-]?gun|plasma/.test(n)) return "raygun_pap";
-  if (/awm|sniper|bolt|m24|l96|ballista|intervention|cheytac|msr|dsr|kar98|svd|dragunov/.test(n)) return "awm";
+  if (/awm|awp|sniper|bolt|barrett|m82|m107|m24(?!9)|l96|ballista|intervention|cheytac|msr|dsr|kar98|svd|dragunov|xpr|svu|locus|precision.?rifle/.test(n)) return "awm";
   if (/deagle|desert.?eagle|magnum|revolver|\.50/.test(n)) return "deagle";
   if (/ak.?74|74u|ak47|ak-47|kalash|\bak\b/.test(n)) return "ak74u";
   if (/mp5|mp7|mp40|smg|uzi|thompson|vector|peacekeeper/.test(n)) return "mp5";
-  if (AN94.test(n) || /m16|m4a|ar.?15|carbine|rifle|galil|stg|krig|xm4|maddox/.test(n)) return "m16";
+  if (AN94.test(n) || /m16|m4a|ar.?15|carbine|rifle|galil|stg|krig|xm4|maddox|m249|lmg/.test(n)) return "m16";
   return "m1911";
 }
 /** Momentum follows the weapon even when range or pellet splitting reduces damage. */
@@ -148,15 +148,17 @@ export function recoilWeaponOf(name: string): RecoilWeapon | null {
   if (/trench|shotgun|buckshot|pump|spas|m870/.test(n)) return "trench";
   if (/ray[ _-]?gun|plasma/.test(n)) return "raygun";
   if (/rpg|launcher/.test(n)) return "rpg";
-  if (/awm|sniper|bolt|m24|l96|ballista|intervention|cheytac|msr|dsr|kar98|svd|dragunov/.test(n)) return "awm";
+  if (/awm|awp|sniper|bolt|barrett|m82|m107|m24(?!9)|l96|ballista|intervention|cheytac|msr|dsr|kar98|svd|dragunov|xpr|svu|locus|precision.?rifle/.test(n)) return "awm";
   if (/m16/.test(n)) return "m16_burst";
   if (/deagle|desert.?eagle|magnum|revolver|\.50/.test(n)) return "deagle";
   if (/ak.?74|74u|ak47|ak-47|kalash|\bak\b/.test(n)) return "ak74u";
-  if (AN94.test(n) || /m4a|ar.?15|carbine|rifle|galil|stg|krig|xm4|maddox/.test(n)) return "rifle";
+  if (AN94.test(n) || /m4a|ar.?15|carbine|rifle|galil|stg|krig|xm4|maddox|m249|lmg/.test(n)) return "rifle";
   if (/1911/.test(n)) return "m1911";
   if (/glock|p226|beretta|pistol/.test(n)) return "pistol";
   return null;
 }
+/** A saved number, or `d` when it is missing, NaN or infinite. */
+const finiteOr = (v: unknown, d: number) => (typeof v === "number" && Number.isFinite(v) ? v : d);
 const smooth01 = (v: number) => { const t = Math.max(0, Math.min(1, Number.isNaN(v) ? 0 : v)); return t * t * (3 - 2 * t); };
 /** Aimed: how much bigger the gun is drawn (about its rear sight) and how far under the middle it sits (normalized screen y, up +). */
 export function adsView(name: string, aim: number) {
@@ -606,7 +608,7 @@ export class GunPlay {
   private syncSight() {
     this.applySight();
     const optic = partOff(this.url).includes("sight") ? "off" : partWords(this.url, "sight");
-    this.ads.equip(this.gunName(), optic, !!this.worn.dot, this.model ? this.hasOptic : undefined);
+    this.ads.equip(this.gunName(), optic, !!this.worn.dot, this.model && this.sightMeasured ? this.hasOptic : undefined);
   }
   /** 🔫 WAVE22: the sight J picked in the sight editor, live on this gun: its elevation and windage move the point looked
    *  through (true-inline sights stay on the +X line), its glow lights the aim pip. Re-read each time the sights come up. */
@@ -615,6 +617,8 @@ export class GunPlay {
   private sightExplicit = false;
   /** True when the equipped model has an optic/scope mesh (centers ADS on `g_scope` / `g_reticle`). */
   hasOptic = false;
+  /** False when the sights are baked into the body mesh: `hasOptic` then says nothing, and the gun's name decides. */
+  private sightMeasured = false;
   /** Sight bore axis measured in model space (+X when level). */
   private eyeAxis = new THREE.Vector3(1, 0, 0);
   /** 🎯 C138: the lock-in as the sights arrive: seconds since they did (null: at rest), and the pulse now. */
@@ -637,6 +641,7 @@ export class GunPlay {
     this.sightExplicit = parseSightStore(storeText).worn[adsGunOf(this.gunName())] !== undefined;
     this.sight = sightEyeOffset(liveSightFor(this.gunName(), readSightStore()));
     const sl = this.model ? this.atRest(() => sightLine(this.model!, this.fit)) : null;
+    this.sightMeasured = !!sl?.measured;
     this.hasOptic = !!sl?.hasOptic;
     this.eyeAt.copy(sl?.measured ? sl.point : v3(this.fit.sight));
     (this.eyeAxis ??= new THREE.Vector3(1, 0, 0)).copy(sl?.measured ? sl.axis : new THREE.Vector3(1, 0, 0));
@@ -860,6 +865,7 @@ export class GunPlay {
     this.queued = -1; this.brassDue = []; this.heat = this.sprint = 0; this.tip = { x: 0, y: 0 };
     this.state.len = {};
     this.settleAt = null; this.adsSettle = 0;
+    this.hasOptic = this.sightMeasured = false;
     this.aim = this.quick = this.load = this.flashFrames = this.flashPower = 0;
     this.recoil.reset();
     this.lag.set(0, 0, 0, 0);
@@ -1666,17 +1672,17 @@ export class GunPlay {
     const gunTune = this.url ? partValues(this.url, "gun") : {};
     scaleFirstPersonGun(this.holder, this.fit, e, this.eyeAt, gunTune.fpScale, gunTune.fpWidth);
     const adsPose = poseFor("ads");
-    const userAdsScale = Math.max(0.35, Math.min(2.2, (gunTune.adsSize ?? defaultAdsSize(this.gunName())) * (1 + adsPose.size / 100)));
+    const userAdsScale = Math.max(0.35, Math.min(2.2, finiteOr(gunTune.adsSize, defaultAdsSize(this.gunName())) * (1 + adsPose.size / 100)));
     const effectiveScale = 1 + (look.scale * userAdsScale - 1) * adsBlend;
     this.adsScale = effectiveScale;
-    const adsDist = (gunTune.adsDist ?? 0) + adsPose.reach * 0.01;
+    const adsDist = finiteOr(gunTune.adsDist, 0) + adsPose.reach * 0.01;
     const camPull = (ads?.pull ?? 0) + (ads?.z ?? 0) + (ads?.lean ?? 0);
     const optics = solveAdsOptics({
       baseFov: HAND_FOV * (1 - 0.12 * adsBlend),
       gun: look.gun,
       long: this.fit.long,
       name: this.gunName(),
-      hasOptic: this.hasOptic,
+      hasOptic: this.hasOptic || (!this.sightMeasured && this.ads.holdsSniper() && this.ads.detected === "sniper_scope"),
       eyeOverride: AN94.test(this.gunName()) && !this.hasOptic ? .34 : undefined,
       adsDist,
       adsPersp: gunTune.adsPersp,
@@ -1706,8 +1712,8 @@ export class GunPlay {
         this.holder.position.sub(pivot).multiplyScalar(effectiveScale).add(pivot);
       }
       applyAdsPoseAngles(this.holder, this.eyeAt, adsBlend, adsPose);
-      const adsX = (gunTune.adsX ?? 0) + adsPose.out * 0.005;
-      const adsY = (gunTune.adsY ?? 0) - adsPose.down * 0.005;
+      const adsX = finiteOr(gunTune.adsX, 0) + adsPose.out * 0.005;
+      const adsY = finiteOr(gunTune.adsY, 0) - adsPose.down * 0.005;
       this.holder.position.x += adsX * adsBlend;
       this.holder.position.y += adsY * adsBlend;
       this.holder.position.z += (((this.fit.long ? .52 : .8) - depth) - adsDist) * adsBlend - extraDist;
