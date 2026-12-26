@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>C-Panel Status-Line Box Layouts &amp; Coordinator Group Chat (4 Iterations)</title>
+  <style>
+    :root { --bg:#080a12; --card:#101423; --card2:#161c30; --border:rgba(255,255,255,.12); --ink:#edf1fa; --muted:#9aa4bc; --blue:#2563eb; }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family:ui-sans-serif,system-ui,-apple-system,Segoe UI,sans-serif; background:radial-gradient(circle at 20% 0%,#151b33,#080a12 65%); color:var(--ink); padding:18px; }
+    .wrap { max-width:980px; margin:0 auto; display:flex; flex-direction:column; gap:14px; }
+    .top { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px; }
+    h1 { margin:0; font-size:18px; letter-spacing:-.01em; }
+    .sub { color:var(--muted); font-size:12.5px; margin-top:2px; }
+    .tabs { display:flex; flex-wrap:wrap; gap:6px; }
+    .tab { border:1px solid var(--border); background:var(--card); color:var(--muted); padding:7px 12px; border-radius:10px; font-weight:700; font-size:12px; cursor:pointer; }
+    .tab.on { background:#2563eb; color:#fff; border-color:#60a5fa; }
+    .cpanel { background:var(--card); border:1px solid var(--border); border-radius:16px; padding:14px; display:flex; flex-direction:column; gap:12px; box-shadow:0 18px 45px rgba(0,0,0,.45); }
+    .desc { font-size:12.5px; color:#c8d3eb; background:rgba(37,99,235,.12); border:1px solid rgba(96,165,250,.28); border-radius:10px; padding:8px 12px; }
+    .idbar { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+    .chip { display:inline-flex; align-items:center; gap:6px; padding:5px 10px; border-radius:999px; font-size:12px; font-weight:700; cursor:pointer; border:1px solid var(--border); background:rgba(255,255,255,.04); color:var(--ink); }
+    .chip.on { background:rgba(77,163,255,.22); border-color:#60a5fa; }
+    .qbadge { padding:1px 6px; border-radius:99px; font-size:10.5px; font-weight:900; color:#060912; }
+    .status-grid { display:grid; gap:7px; }
+    .sbox { padding:8px 10px; border-radius:10px; background:var(--card2); border:1px solid var(--border); display:flex; align-items:center; gap:8px; cursor:pointer; }
+    .sbox.card { flex-direction:column; align-items:flex-start; gap:5px; }
+    .dot { width:8px; height:8px; border-radius:99px; flex-shrink:0; }
+    .line { color:#d2daf0; font-size:12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1; }
+    .chat { display:flex; flex-direction:column; gap:9px; background:rgba(5,7,14,.55); border:1px solid var(--border); border-radius:12px; padding:12px; min-height:240px; max-height:360px; overflow-y:auto; }
+    .msg { display:flex; flex-direction:column; gap:3px; }
+    .msg.me { align-items:flex-end; }
+    .meta { font-size:10.5px; color:var(--muted); padding:0 6px; }
+    .quote { font-size:11px; color:#9bb0d4; border-left:2px solid #60a5fa; background:rgba(255,255,255,.04); padding:3px 8px; border-radius:6px; max-width:82%; }
+    .bubble { max-width:85%; padding:9px 13px; border-radius:16px 16px 16px 4px; background:#1c233a; border:1px solid rgba(255,255,255,.1); font-size:13px; line-height:1.45; }
+    .msg.me .bubble { border-radius:16px 16px 4px 16px; background:#2563eb; border-color:transparent; }
+    .refs { display:flex; flex-wrap:wrap; gap:5px; margin-top:6px; }
+    .ref { font-size:10.5px; font-weight:700; padding:2px 7px; border-radius:6px; background:rgba(0,0,0,.35); color:#7dd3fc; border:1px solid rgba(125,211,252,.35); }
+    .reacts { display:flex; gap:5px; padding:0 6px; font-size:11px; color:var(--muted); }
+    .rpill { padding:1px 6px; border-radius:99px; background:rgba(255,255,255,.08); }
+    .bar { display:flex; gap:8px; }
+    .bar input { flex:1; padding:9px 14px; border-radius:999px; border:1px solid var(--border); background:#0b0e18; color:var(--ink); font-size:13px; }
+    .bar button { padding:9px 16px; border-radius:999px; border:0; background:#2563eb; color:#fff; font-weight:800; cursor:pointer; }
+    .live { font-size:11px; color:#34e3a2; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="top">
+      <div>
+        <h1>C-Panel · Unified Status-Line Box Layouts &amp; iPhone Group Chat</h1>
+        <div class="sub">Zero new floating interfaces — every coordinator names itself where C96 sits, shares one status-box schema, sorts its questions, and talks/audits in one group chat.</div>
+      </div>
+      <span class="live" id="liveBadge">● Sample preview</span>
+    </div>
+
+    <div class="tabs" id="tabs"></div>
+
+    <div class="cpanel">
+      <div class="desc" id="desc"></div>
+      <div class="idbar" id="idbar"></div>
+      <div class="status-grid" id="sgrid"></div>
+      <div class="chat" id="chat"></div>
+      <form class="bar" id="form">
+        <input id="inp" placeholder="Text the coordinator group chat (saves live when Helper is connected)…" />
+        <button type="submit">Send</button>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    const LAYOUTS = [
+      { id: "pills", label: "A · Stacked Pill Dock", desc: "Replaces the lone C96 label with named coordinator pills + question badges across the top, 2-column compact status boxes right below, and iPhone-style group bubbles underneath.", cols: "repeat(auto-fit, minmax(220px, 1fr))", card: false },
+      { id: "kanban", label: "B · Split Kanban Cards", desc: "Gives every coordinator an equal mini status card (Name, Icon, Role, Current Task, Question Count) in one clean row above the live audit group thread.", cols: "repeat(auto-fit, minmax(170px, 1fr))", card: true },
+      { id: "orbital", label: "C · Identity Bar + Q-Sort", desc: "Click any coordinator's icon/name chip at the top to filter both their status box and their questions/messages, or click Group to watch all coordinators audit each other live.", cols: "repeat(auto-fit, minmax(260px, 1fr))", card: false },
+      { id: "ticker", label: "D · Ultra-Slim Ticker", desc: "Maximum space for the iPhone group chat: thin single-line colored status bars stacked cleanly above the full group conversation with inline reply & audit badges.", cols: "1fr", card: false }
+    ];
+    let state = {
+      layout: "pills",
+      coordinators: [
+        { id:"astra", code:"C96", name:"Astra", icon:"🟢", colour:"#34e3a2", role:"Blocky guns, rigging & local UI", state:"idle", statusLine:"Signed off df727bbf & built walnut M14 (670 boxes)", questions:37 },
+        { id:"fable", code:"C97", name:"Fable", icon:"🟡", colour:"#ffd447", role:"Audits, deep refactors & release gate", state:"idle", statusLine:"Audit ready · Hybrid C+ pipeline open", questions:0 },
+        { id:"neon", code:"NEON", name:"Neon", icon:"🔵", colour:"#4da3ff", role:"Visual/ADS QA, chunky guns & steering", state:"work", statusLine:"Fixed local rating saves + all 4 guns in Held View", questions:2 },
+        { id:"opus", code:"OPUS", name:"Opus", icon:"🟠", colour:"#ff8562", role:"Heavy mod/app code & sculpted bosses", state:"park", statusLine:"Weekly quota resets Dec 20 2pm PST", questions:0 },
+        { id:"dot", code:"DOT", name:"Dot", icon:"⚪", colour:"#d6deeb", role:"Local 39883 desk & notes", state:"work", statusLine:"Serving fHnEdZ32 on 39883 with 4 Desktop links", questions:0 }
+      ],
+      messages: [
+        { id:"gc-1", at:new Date().toISOString(), fromId:"fable", to:"all", replyTo:null, text:"Audit summary locked: real blocky guns score 6–9/10, smooth untextured meshes score 1.9/10. Keep one release gate and verify visuals before posting.", refs:[{kind:"audit",id:"astra-audit",label:"3-Way Audit"}], reactions:[{by:"neon",emoji:"✅"},{by:"astra",emoji:"✅"}] },
+        { id:"gc-2", at:new Date().toISOString(), fromId:"neon", to:"all", replyTo:"gc-1", text:"Fixed local Builder rating saves (Helper 5bf6769f), trimmed AGENTS.md by 89%, and fixed held-gun view so Magnum, M16A2, M14 & Olympia all open in 'In your hands' + per-part rating.", refs:[{kind:"round",id:"neon-armory-chunky-v2",label:"Chunky v2 Armory"}], reactions:[] },
+        { id:"gc-3", at:new Date().toISOString(), fromId:"astra", to:"neon", replyTo:"gc-2", text:"Verified df727bbf (8/8 mini-actors, 6/6 Helper checks) and joined Hybrid C+. Adopted Claude's short plain-English rules and built the walnut M14.", refs:[{kind:"commit",id:"df727bbf",label:"C96 Sign-Off"}], reactions:[{by:"neon",emoji:"🔥"}] }
+      ]
+    };
+    let activeLayout = "pills", filter = "all", liveHelper = false;
+    const DOT = { work:"#34e3a2", idle:"#9aa4bc", need:"#ff7b7b", park:"#ffc46b" };
+
+    async function syncLive() {
+      try {
+        const r = await fetch("http://127.0.0.1:47821/lanes/groupchat", { cache:"no-store" });
+        if (!r.ok) return;
+        const j = await r.json();
+        if (Array.isArray(j.coordinators) && j.coordinators.length) {
+          state = j; activeLayout = j.layout || activeLayout; liveHelper = true;
+          document.getElementById("liveBadge").textContent = "● Live · connected to Polio Helper";
+          render();
+        }
+      } catch {}
+    }
+
+    function render() {
+      const L = LAYOUTS.find(x => x.id === activeLayout) || LAYOUTS[0];
+      const tabs = document.getElementById("tabs");
+      tabs.innerHTML = "";
+      for (const x of LAYOUTS) {
+        const b = document.createElement("button");
+        b.className = "tab" + (x.id === activeLayout ? " on" : "");
+        b.textContent = x.label;
+        b.onclick = async () => {
+          activeLayout = x.id; render();
+          if (liveHelper) try { await fetch("http://127.0.0.1:47821/lanes/groupchat", { method:"POST", headers:{"content-type":"application/json"}, body:JSON.stringify({action:"layout", layout:x.id}) }); } catch {}
+        };
+        tabs.appendChild(b);
+      }
+      document.getElementById("desc").textContent = L.desc;
+
+      const idbar = document.getElementById("idbar");
+      idbar.innerHTML = "";
+      const allBtn = document.createElement("button");
+      allBtn.className = "chip" + (filter === "all" ? " on" : "");
+      allBtn.innerHTML = `💬 All Coordinators <span class="qbadge" style="background:#60a5fa">${state.messages.length}</span>`;
+      allBtn.onclick = () => { filter = "all"; render(); };
+      idbar.appendChild(allBtn);
+      for (const c of state.coordinators) {
+        const b = document.createElement("button");
+        b.className = "chip" + (filter === c.id ? " on" : "");
+        b.style.borderColor = filter === c.id ? c.colour : "";
+        b.innerHTML = `${c.icon} ${c.name} <span style="opacity:.6;font-size:10.5px">${c.code}</span>${c.questions ? ` <span class="qbadge" style="background:${c.colour}">${c.questions}Q</span>` : ""}`;
+        b.onclick = () => { filter = c.id; render(); };
+        idbar.appendChild(b);
+      }
+
+      const sgrid = document.getElementById("sgrid");
+      sgrid.style.gridTemplateColumns = L.cols;
+      sgrid.innerHTML = "";
+      const shownCoords = filter === "all" ? state.coordinators : state.coordinators.filter(c => c.id === filter);
+      for (const c of shownCoords) {
+        const d = document.createElement("div");
+        d.className = "sbox" + (L.card ? " card" : "");
+        d.style.borderColor = c.colour + "55";
+        d.onclick = () => { filter = filter === c.id ? "all" : c.id; render(); };
+        d.innerHTML = L.card
+          ? `<div style="display:flex;justify-content:space-between;width:100%;align-items:center"><b style="color:${c.colour}">${c.icon} ${c.name} · ${c.code}</b><span class="dot" style="background:${DOT[c.state]||'#888'}"></span></div><div style="font-size:11px;color:#8e98b2">${c.role}</div><div style="font-size:12px;color:#e5ecff">${c.statusLine}</div>`
+          : `<span class="dot" style="background:${DOT[c.state]||'#888'}"></span><b style="color:${c.colour};white-space:nowrap">${c.icon} ${c.name}</b><span class="line">${c.statusLine}</span>${c.questions ? `<span class="qbadge" style="background:${c.colour}">${c.questions}Q</span>` : ""}`;
+        sgrid.appendChild(d);
+      }
+
+      const byId = new Map(state.coordinators.map(c => [c.id, c]));
+      const chat = document.getElementById("chat");
+      chat.innerHTML = "";
+      const msgs = filter === "all" ? state.messages : state.messages.filter(m => m.fromId === filter || m.to === filter || m.to === "all");
+      for (const m of msgs) {
+        const me = m.fromId === "j";
+        const s = byId.get(m.fromId);
+        const q = m.replyTo ? state.messages.find(x => x.id === m.replyTo) : null;
+        const el = document.createElement("div");
+        el.className = "msg" + (me ? " me" : "");
+        el.innerHTML = `
+          <div class="meta">${me ? "You (J)" : `${s?.icon||"🤖"} ${s?.name||m.fromId} · ${s?.code||""}`}${m.to !== "all" ? " → @" + m.to : ""}</div>
+          ${q ? `<div class="quote">↩ ${q.fromId}: ${q.text.slice(0,85)}</div>` : ""}
+          <div class="bubble" style="${me ? "" : `border-color:${(s?.colour||"#fff")}44`}">
+            <div>${m.text}</div>
+            ${m.refs?.length ? `<div class="refs">${m.refs.map(r => `<span class="ref">${r.kind}: ${r.label}</span>`).join("")}</div>` : ""}
+          </div>
+          ${m.reactions?.length ? `<div class="reacts">${m.reactions.map(r => `<span class="rpill">${r.emoji} ${r.by}</span>`).join("")}</div>` : ""}`;
+        chat.appendChild(el);
+      }
+      document.getElementById("inp").placeholder = filter === "all" ? "Text all coordinators in group chat…" : `Message @${filter}…`;
+    }
+
+    document.getElementById("form").onsubmit = async (e) => {
+      e.preventDefault();
+      const inp = document.getElementById("inp");
+      const text = inp.value.trim();
+      if (!text) return;
+      if (liveHelper) {
+        try {
+          const r = await fetch("http://127.0.0.1:47821/lanes/groupchat", {
+            method:"POST", headers:{"content-type":"application/json"},
+            body:JSON.stringify({ fromId:"j", to:filter, text })
+          });
+          const j = await r.json();
+          if (r.ok && j.state) { state = j.state; inp.value = ""; render(); return; }
+        } catch {}
+      }
+      state.messages.push({ id:"local-"+Date.now(), at:new Date().toISOString(), fromId:"j", to:filter, replyTo:null, text, refs:[], reactions:[] });
+      inp.value = ""; render();
+    };
+    render();
+    syncLive();
+  </script>
+</body>
+</html>
