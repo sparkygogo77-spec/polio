@@ -44,6 +44,7 @@ const pulse = () => find("[data-highlight-pulse]");
 const chat = load("agents/coordpanel/CoordGroupChat.tsx", { "./groupChatModel": model, "@/core/ui": ui });
 const labs = load("play/SandboxLabs.tsx", {
   "@/core/ui": ui, "../agents/coordpanel/groupChatModel": model, "./craterSim": { yields: {} },
+  "./modHubPresets": { useModHubHost: () => ({ open: false, here: false }) },
   "./DoomBossCoopPanel": { DoomBossCoopPanel: () => h("aside", { "aria-label": "Doom boss co-op" }) },
 });
 let watching = 0, helper = { lag: null, s: null }, feed = { providers: [], chats: [] };
@@ -59,6 +60,15 @@ async function mount(el, run) {
   try { await run(root); } finally { await act(async () => root.unmount()); }
 }
 const dockIn = (Wrap) => h(Wrap, null, h("summary", null, "Crater"), h(labs.CraterSimulator, { kit: { gun: { ads: {} } } }));
+
+await test("a Hub shortcut only opens the lab dock for its own kit", async () => {
+  const a = {}, b = {};
+  await mount(h("div", null, ...[a,b].map((kit, key) => h("div", {key}, h(labs.SandboxLabs, {kit})))), async () => {
+    const detail = { from: "modhub", kit: b, panel: "sandbox", selector: '[data-lab="doomBoss"]' };
+    await act(async () => window.dispatchEvent(new window.CustomEvent(model.HIGHLIGHT_EVENT, {detail})));
+    assert.deepEqual([...document.querySelectorAll('[data-lab="doomBoss"]')].map(el => el.getAttribute("aria-pressed")), ["false","true"]);
+  });
+});
 
 await test("a sandbox thumbnail unfolds the section, traces the lab dock, and the glow ends after 2.2 s", () => mount(dockIn("details"), async () => {
   assert.equal(find("details").open, false);

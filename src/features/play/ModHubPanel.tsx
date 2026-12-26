@@ -13,7 +13,7 @@ import { Badge, Button, Segmented, Slider, Switch } from "@/core/ui";
 import type { ModelStage } from "../models/viewer";
 import { setDay, useDay } from "../models/engine/day";
 import { clockOf } from "../models/engine/daylight";
-import { DEFAULTS as PLAYER_DEFAULTS, TUNE as PLAYER_TUNE } from "../playtest/physics";
+import { TUNE as PLAYER_TUNE } from "../playtest/physics";
 import { boundStage } from "../tune/stageSettings";
 import { useZombies } from "../zombies/ZombiesHud";
 import { HIGHLIGHT_EVENT, type HighlightDetail } from "../agents/coordpanel/groupChatModel";
@@ -122,9 +122,9 @@ const WEAPON_SHAPE_OPTIONS = WEAPON_SHAPES.map((shape) => ({
 const OwnLabs = React.lazy(() => import("./SandboxLabs").then((m) => ({ default: m.SandboxLabs })));
 
 /** Asks a lab dock already on the page to open this lab. False when there is none, or it could not. */
-function openInDock(labId: string): boolean {
+function openInDock(labId: string, kit: PlayKit | null): boolean {
   if (!document.querySelector("[data-lab-dock]")) return false;
-  const detail: HighlightDetail = { panel: "sandbox", selector: `[data-lab="${labId}"]`, label: "", ms: 1600, from: "modhub" };
+  const detail: HighlightDetail & { kit: PlayKit | null } = { kit, panel: "sandbox", selector: `[data-lab="${labId}"]`, label: "", ms: 1600, from: "modhub" };
   window.dispatchEvent(new CustomEvent(HIGHLIGHT_EVENT, { detail }));
   return !!detail.handled;
 }
@@ -135,7 +135,7 @@ type PanelSpot = { left: number; top: number; maxHeight?: number };
 function openingSpot(view: HTMLElement | null | undefined): PanelSpot {
   const root = view?.closest<HTMLElement>("[data-float-model]") ?? view;
   const box = root?.getBoundingClientRect();
-  const width = Math.min(PANEL_W, window.innerWidth * 0.94);
+  const width = Math.min(26 * (parseFloat(getComputedStyle(document.documentElement).fontSize) || PANEL_W / 26), window.innerWidth * 0.94);
   const pane = root ? parseFloat(getComputedStyle(root).getPropertyValue("--pane-right")) || 0 : 0;
   let right = Math.min(window.innerWidth, box?.right ?? window.innerWidth) - pane - 16;
   for (const card of document.querySelectorAll<HTMLElement>("[data-rate-corner] > *, [data-hand-panel], [data-physics-panel]")) {
@@ -160,6 +160,7 @@ export function ModHubPanel({ stage, kit, onClose, onOpenLab }: Props) {
   const zombies = useZombies();
   const [query, setQuery] = React.useState("");
   const [pos, setPos] = React.useState<PanelSpot | null>(null);
+  const [behindLab, setBehindLab] = React.useState(false);
   const [ownLab, setOwnLab] = React.useState<{ id: string; n: number } | null>(null);
   const [, redraw] = React.useReducer((n: number) => n + 1, 0);
   const drag = React.useRef<{ x: number; y: number } | null>(null);
@@ -173,14 +174,18 @@ export function ModHubPanel({ stage, kit, onClose, onOpenLab }: Props) {
   const sniperHeld = held?.kind === "gun" && !!sniperSight(`${held.label} ${held.id} ${held.url ?? ""}`, "", false);
 
   const openLab = (labId: string) => {
+    setBehindLab(true);
     if (onOpenLab) onOpenLab(labId);
-    else if (!openInDock(labId)) setOwnLab((was) => ({ id: labId, n: (was?.n ?? 0) + 1 }));
+    else if (!openInDock(labId, liveKit)) setOwnLab((was) => ({ id: labId, n: (was?.n ?? 0) + 1 }));
   };
 
   React.useLayoutEffect(() => {
     setPos((was) => was ?? openingSpot(liveStage?.renderer?.domElement));
+    const resize = () => setPos(openingSpot(liveStage?.renderer?.domElement));
+    window.addEventListener("resize", resize);
     /* The panel needs the cursor. */
     if (liveStage?.flyer?.on) liveStage.flyer.freeMouse();
+    return () => window.removeEventListener("resize", resize);
   }, [liveStage]);
 
   /* Esc: the search first, then the panel. On the window, ahead of the page (the focus may be anywhere); Fly leaves it to us. */
@@ -289,8 +294,8 @@ export function ModHubPanel({ stage, kit, onClose, onOpenLab }: Props) {
       onPointerUp={stop}
       onWheel={stop}
       onKeyDown={stop}
-      style={pos ?? { right: 16, top: 56 }}
-      className="fixed z-[165] flex max-h-[min(76dvh,calc(100dvh-8.5rem))] w-[min(26rem,94vw)] flex-col overflow-hidden rounded-xl border border-border-strong bg-panel/95 text-plain text-fg shadow-2xl backdrop-blur-md select-none"
+      style={{ ...(pos ?? { right: 16, top: 56 }), zIndex: behindLab ? 55 : 165 }}
+      className="fixed flex max-h-[min(76dvh,calc(100dvh-8.5rem))] w-[min(26rem,94vw)] flex-col overflow-hidden rounded-xl border border-border-strong bg-panel/95 text-plain text-fg shadow-2xl backdrop-blur-md select-none"
     >
       {/* Header */}
       <header className="flex shrink-0 items-center gap-1.5 border-b border-border bg-panel px-2.5 py-2">
@@ -588,10 +593,10 @@ export function ModHubPanel({ stage, kit, onClose, onOpenLab }: Props) {
                 step={0.05}
                 value={[physics.gravityScale]}
                 onValueChange={([v]) => {
-                  const gs = v!;
-                  updatePhysicsSettings({ gravityScale: gs });
-                  PLAYER_TUNE.gravity = Number((PLAYER_DEFAULTS.gravity * gs).toFixed(2));
-                  hub.patchConfig({ gravity: { gravityScale: gs, playerGravity: PLAYER_TUNE.gravity } });
+                  if (!Number.isFinite(v)) return;
+                  const { gravity } = hub.patchConfig({ gravity: { gravityScale: v } });
+                  updatePhysicsSettings({ gravityScale: gravity.gravityScale });
+                  PLAYER_TUNE.gravity = gravity.playerGravity;
                 }}
               />
             </div>
@@ -607,8 +612,8 @@ export function ModHubPanel({ stage, kit, onClose, onOpenLab }: Props) {
                 step={0.2}
                 value={[PLAYER_TUNE.jump]}
                 onValueChange={([v]) => {
-                  PLAYER_TUNE.jump = v!;
-                  hub.patchConfig({ gravity: { jumpSpeed: v! } });
+                  if (!Number.isFinite(v)) return;
+                  PLAYER_TUNE.jump = hub.patchConfig({ gravity: { jumpSpeed: v } }).gravity.jumpSpeed;
                   redraw();
                 }}
               />
@@ -625,9 +630,9 @@ export function ModHubPanel({ stage, kit, onClose, onOpenLab }: Props) {
                 step={2}
                 value={[PLAYER_TUNE.flySpeed]}
                 onValueChange={([v]) => {
-                  PLAYER_TUNE.flySpeed = v!;
-                  if (player) player.speed = Math.max(10.92, v! * 0.25);
-                  hub.patchConfig({ gravity: { flySpeed: v! } });
+                  if (!Number.isFinite(v)) return;
+                  PLAYER_TUNE.flySpeed = hub.patchConfig({ gravity: { flySpeed: v } }).gravity.flySpeed;
+                  if (player) player.speed = Math.max(10.92, PLAYER_TUNE.flySpeed * 0.25);
                   redraw();
                 }}
               />

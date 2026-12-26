@@ -109,7 +109,7 @@ export function labNamedBy(d: Pick<HighlightDetail, "selector" | "label">): Dock
 }
 
 /** Listens while the dock is mounted; hands back the clean-up (a React 19 ref callback). */
-function listenForTrace(dock: HTMLElement, show: (id: DockId) => void) {
+function listenForTrace(dock: HTMLElement, owner: React.RefObject<PlayKit | null>, show: (id: DockId) => void) {
   if (!document.getElementById("polio-highlight-css")) {
     const style = document.createElement("style");
     style.id = "polio-highlight-css";
@@ -126,6 +126,7 @@ function listenForTrace(dock: HTMLElement, show: (id: DockId) => void) {
   const on = (e: Event) => {
     const d = (e as CustomEvent<HighlightDetail>).detail;
     if (!d || d.handled || d.panel !== "sandbox") return;
+    if (d.from === "modhub" && "kit" in d && d.kit !== owner.current) return;
     const lab = labNamedBy(d);
     /* A message that names some other spot in the sandbox keeps the general listener. */
     if (!lab && !/data-highlight-target=["']?sandbox/.test(d.selector)) return;
@@ -153,9 +154,11 @@ function listenForTrace(dock: HTMLElement, show: (id: DockId) => void) {
   return () => { window.removeEventListener(HIGHLIGHT_EVENT, on, true); quiet(); };
 }
 
-function LabDock({ on, hidden, disabled, press, show }: { on: (id: DockId) => boolean; hidden: (id: DockId) => boolean; disabled: (id: DockId) => boolean; press: (id: DockId) => void; show: (id: DockId) => void }) {
+function LabDock({ kit, on, hidden, disabled, press, show }: Props & { on: (id: DockId) => boolean; hidden: (id: DockId) => boolean; disabled: (id: DockId) => boolean; press: (id: DockId) => void; show: (id: DockId) => void }) {
   /* One ref callback for the dock's life (`show` only sets state, so the first one stays right). */
-  const [dockRef] = React.useState(() => (el: HTMLDivElement | null) => (el ? listenForTrace(el, show) : undefined));
+  const owner = React.useRef(kit ?? null);
+  React.useLayoutEffect(() => { owner.current = kit ?? null; }, [kit]);
+  const [dockRef] = React.useState(() => (el: HTMLDivElement | null) => (el ? listenForTrace(el, owner, show) : undefined));
   const [prefs, setPrefs] = React.useState<DockPrefs>(readDock);
   const [query, setQuery] = React.useState("");
   const [pinning, setPinning] = React.useState(false);
@@ -227,7 +230,7 @@ export function SandboxLabs({ kit, first }: Props & { first?: string }) {
   };
   return <>
     <span hidden ref={watchHand}/>
-    <LabDock on={id => (id === "fps" ? fpsOn : active === id)} hidden={id => id === "sniper" && !sniper} disabled={id => !kit && (id === "mobs" || id === "sniper")}
+    <LabDock kit={kit} on={id => (id === "fps" ? fpsOn : active === id)} hidden={id => id === "sniper" && !sniper} disabled={id => !kit && (id === "mobs" || id === "sniper")}
       press={id => (id === "fps" ? setFpsOn(v => !v) : setActive(active === id ? null : id))}
       show={id => (id === "fps" ? setFpsOn(true) : setActive(id))}/>
     {fpsOn && <FpsStutterHud />}

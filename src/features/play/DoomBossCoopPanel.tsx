@@ -14,6 +14,8 @@ import {
   type BossEvent, type BossPhase,
 } from "./doomBossCoop";
 
+import { useModHub } from "./modHubPresets";
+
 const TICK = 1 / 20;
 const ME = "J";
 const MODE_WORDS: Record<string, string> = {
@@ -42,8 +44,9 @@ const say = (e: BossEvent): string | null => {
 };
 
 export function DoomBossCoopPanel({ onClose }: { onClose: () => void }) {
+  const wingman = useModHub(state => state.config.mobs.boss.wingman);
   const fight = React.useRef<DoomBossFight>(null as unknown as DoomBossFight);
-  if (!fight.current) fight.current = new DoomBossFight({ seed: 1 });
+  if (!fight.current) fight.current = new DoomBossFight({ seed: 1, wingman });
   const [, redraw] = React.useReducer((n: number) => n + 1, 0);
   const [running, setRunning] = React.useState(true);
   const [at, setAt] = React.useState({ x: 0, y: 0 });
@@ -57,17 +60,16 @@ export function DoomBossCoopPanel({ onClose }: { onClose: () => void }) {
   }, []);
 
   React.useEffect(() => {
+    if (fight.current.s.wingman !== wingman) take(fight.current.setWingman(wingman));
+  }, [wingman, take]);
+
+  React.useEffect(() => {
     if (!running) return;
     const id = window.setInterval(() => take(fight.current.step(TICK)), TICK * 1000);
     return () => window.clearInterval(id);
   }, [running, take]);
 
-  const drag = (e: React.PointerEvent) => {
-    const sx = e.clientX - at.x, sy = e.clientY - at.y;
-    const move = (m: PointerEvent) => setAt({ x: m.clientX - sx, y: m.clientY - sy });
-    const up = () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); };
-    window.addEventListener("pointermove", move); window.addEventListener("pointerup", up);
-  };
+  const drag = React.useRef<{ x: number; y: number } | null>(null);
   const copy = async (what: string, text: string) => {
     try { await navigator.clipboard.writeText(text); setNote(`${what} copied.`); } catch { setNote(`Couldn't reach the clipboard (browser blocked it).`); }
   };
@@ -83,7 +85,16 @@ export function DoomBossCoopPanel({ onClose }: { onClose: () => void }) {
     onPointerDown={(ev) => ev.stopPropagation()}
     style={{ transform: `translate(${at.x}px, ${at.y}px)` }}
     className="fixed right-4 top-20 z-[60] flex max-h-[80vh] w-80 flex-col overflow-hidden rounded-xl border border-white/10 bg-black/70 text-small text-white shadow-2xl backdrop-blur-md">
-    <div className="flex cursor-grab items-center gap-1 border-b border-white/10 px-2 py-1.5" onPointerDown={drag}>
+    <div className="flex cursor-grab items-center gap-1 border-b border-white/10 px-2 py-1.5" onPointerDown={e => {
+      if (e.button !== 0 || (e.target as Element).closest("button")) return;
+      drag.current = { x: e.clientX - at.x, y: e.clientY - at.y };
+      e.currentTarget.setPointerCapture(e.pointerId);
+    }}
+      onLostPointerCapture={() => { drag.current = null; }}
+      onPointerMove={e => {
+        if (drag.current && e.currentTarget.hasPointerCapture(e.pointerId))
+          setAt({ x: e.clientX - drag.current.x, y: e.clientY - drag.current.y });
+      }}>
       <GripVertical className="size-3.5 opacity-60" />
       <span className="font-bold text-[#7dff8a]">👑 Doom boss (co-op)</span>
       <button aria-label={running ? "Pause" : "Run"} className="ml-auto rounded p-0.5 hover:bg-white/10" onClick={() => setRunning((r) => !r)}>
@@ -150,7 +161,7 @@ export function DoomBossCoopPanel({ onClose }: { onClose: () => void }) {
 
       {/* co-op + J */}
       <div className="space-y-1 rounded bg-white/5 p-1.5">
-        <label className="flex items-center justify-between">AI co-op partner<Switch checked={s.wingman} onCheckedChange={(v) => take(f.setWingman(v))} /></label>
+        <label className="flex items-center justify-between">AI co-op partner<Switch checked={s.wingman} onCheckedChange={(v) => useModHub.getState().patchConfig({ mobs: { boss: { wingman: v } } })} /></label>
         <label className="flex items-center justify-between">Green Lantern shield (J)<Switch checked={!!me?.shield} onCheckedChange={(v) => { f.setShield(ME, v); redraw(); }} /></label>
         {s.players.map((p) => { const c = f.coverOf(p.id); return (
           <div key={p.id} className="flex items-center gap-1 text-[11px]" data-doom-player={p.id}>

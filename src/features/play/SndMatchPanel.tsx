@@ -12,9 +12,11 @@ import {
   type Point, type SndAction, type SndMapConfig, type SndMatch, type SndRules, type Team,
 } from "./sndMatch";
 import {
-  AMBUSH_WINDOW_MS, DEFAULT_COMBAT, DEFAULT_DUEL, HARD_BLOCKS, HIT_ZONES, SKILL_PRESETS, SOFT_BLOCKS,
+  AMBUSH_WINDOW_MS, DEFAULT_DUEL, HARD_BLOCKS, HIT_ZONES, SKILL_PRESETS, SOFT_BLOCKS,
   bulletDamage, simulateAmbush, type DuelOptions, type GunRules, type MpCombatRules, type SoftBlock,
 } from "./mpCombatRules";
+
+import { deriveCombatPreview, useModHub } from "./modHubPresets";
 
 const sides = ["A", "B"] as const;
 const fmt = (n: number) => Number(n.toFixed(2));
@@ -361,10 +363,11 @@ function CombatLab({ rules: r, change, gunId, selectGun }: {
 }
 
 export function SndMatchPanel({ onClose }: { onClose: () => void }) {
+  const [initial] = React.useState(() => useModHub.getState().config);
   const [maps, setMaps] = React.useState({ ...SND_MAPS, custom: { ...SND_MAPS.nuketown, id: "custom" } });
-  const [key, setKey] = React.useState<MapKey>("nuketown");
-  const [rules, setRules] = React.useState(DEFAULT_SND_RULES);
-  const [combat, setCombat] = React.useState(DEFAULT_COMBAT);
+  const [key, setKey] = React.useState<MapKey>(initial.combat.sndMap);
+  const [rules, setRules] = React.useState(() => ({ ...DEFAULT_SND_RULES, ...initial.combat.sndRules }));
+  const [combat, setCombat] = React.useState(() => deriveCombatPreview(initial).rules);
   const [gun, setGun] = React.useState("M4");
   const [position, setPosition] = React.useState<{ left: number; top: number }>();
   const drag = React.useRef<{ x: number; y: number } | null>(null);

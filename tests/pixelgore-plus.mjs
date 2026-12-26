@@ -548,6 +548,7 @@ test("ModPhysicsPanel PixelGoreControls renders weapon shape selector, 7 toggles
     "lucide-react": { GripVertical: "i", Orbit: "i", X: "i" },
     "@/core/ui": { Button: "button", Kbd: "kbd", Segmented: "segmented", Slider: "slider", Switch: "switch" },
     "@/core/context-menu/ctx": { ctxProps: () => ({}) },
+    "@/features/models/float/clear": { rateCornerFor: () => null, RATE_CARDS: "[data-rate-corner] > *" },
     "./modPhysics": { bindModPhysics: () => ({}), slideFov: () => 0, slideRanges: {}, slideSpeedRanges: {}, useModPhysics: () => ({}) },
     "./wallJump": { WALL_JUMP_RANGES: {}, useWallJump: () => ({}) },
     "./portalReflect": { bindPortalReflect: () => ({}), usePortalReflect: () => false },

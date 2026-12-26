@@ -1225,7 +1225,7 @@ export function patchModHubConfig(
     next.loadout.primarySlot = Math.round(
       finiteNum(lo.primarySlot, Math.min(next.loadout.primarySlot, next.loadout.items.length - 1), 0, Math.max(0, next.loadout.items.length - 1)),
     );
-    if (lo.ringCorps && Object.hasOwn(corps, lo.ringCorps)) next.loadout.ringCorps = lo.ringCorps;
+    if (typeof lo.ringCorps === "string" && Object.hasOwn(corps, lo.ringCorps)) next.loadout.ringCorps = lo.ringCorps;
     if (lo.ringPower && powers.includes(lo.ringPower)) next.loadout.ringPower = lo.ringPower;
   }
 
@@ -1810,8 +1810,8 @@ function configurePlayer(stage: LiveStageLike, config: Readonly<ModHubSandboxCon
   player.speed = config.gravity.lowGFlightBoost ? Math.max(18, config.gravity.flySpeed * 0.25) : 10.92;
   /* The free flight (no hand) is a camera, not the player: it keeps flying. */
   if (stage.flyer?.play !== false) {
-    if (config.movement.survivalNoFly && player.mode === "fly") player.setMode("walk");
-    else if (!config.movement.survivalNoFly && config.movement.flightMode === "fly" && player.mode !== "fly") player.setMode("fly");
+    const mode = config.movement.survivalNoFly ? "walk" : config.movement.flightMode;
+    if (player.mode !== mode) player.setMode(mode);
   }
   return true;
 }
@@ -1968,6 +1968,22 @@ export function resetLiveSandbox(adapters: LiveSandboxAdapters = {}): ApplySandb
   const stage = adapters.stage ?? null;
   const kit = adapters.kit ?? stage?.playKit?.() ?? null;
 
+  const savedCam = preserveCamera && !stage?.flyer?.on ? stage?.carryView?.() : null;
+  if (stage?.loadPlace) {
+    const boss = bossBase.get(stage);
+    const size = stage.sizeNow?.();
+    setBossScale(stage, null);
+    if (!stage.loadPlace(null)) {
+      if (boss && boss.root === stage.root && size) {
+        bossBase.set(stage, boss);
+        stage.setSize?.(size);
+      }
+      if (syncStores) useModHub.setState({ statusNote: "Stage still loading. Reset again when the model appears." });
+      return { presetId: null, config, place: null, cameraPreserved: false, appliedSystems: [] };
+    }
+    appliedSystems.push("terrain");
+  }
+
   if (syncStores) {
     currentLaunch = undefined;
     resetPhysicsSettings();
@@ -2006,12 +2022,10 @@ export function resetLiveSandbox(adapters: LiveSandboxAdapters = {}): ApplySandb
   (kit?.edits ?? stage?.flyer?.edits)?.clearAll?.();
   if (stage) {
     pendingPlay.delete(stage);
-    setBossScale(stage, null);
-    const savedCam = preserveCamera && !stage.flyer?.on ? stage.carryView?.() : null;
+    if (!stage.loadPlace) setBossScale(stage, null);
     if (stage.setShaders) stage.setShaders(true);
     if (stage.setClearWater) stage.setClearWater(false);
-    if (stage.loadPlace && stage.loadPlace(null)) {
-      appliedSystems.push("terrain");
+    if (stage.loadPlace) {
       if (savedCam && stage.applyView) {
         stage.applyView(savedCam);
         cameraPreserved = true;
@@ -2020,8 +2034,7 @@ export function resetLiveSandbox(adapters: LiveSandboxAdapters = {}): ApplySandb
     }
     const player = stage.flyer?.player;
     if (player) {
-      player.superSpeed = false;
-      player.speed = 10.92;
+      configurePlayer(stage, config);
       appliedSystems.push("player");
     }
     stage.isDirty = true;

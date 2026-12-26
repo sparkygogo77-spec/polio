@@ -485,6 +485,7 @@ test("Invalid saved gear, match rules and terrain fall back safely, and physics 
     loadout: { items: [null, { kind: "gun" }], ringPower: "removed" },
   }));
   assert.deepEqual(bad.loadout, base.loadout);
+  assert.equal(createModHubConfig({loadout: {ringCorps: ["Red Rage"]}}).loadout.ringCorps, base.loadout.ringCorps);
   assert.deepEqual(bad.combat.sndRules, base.combat.sndRules);
   assert.equal(bad.terrain.mode, base.terrain.mode);
   const custom = createModHubConfig({ gravity: { playerGravity: 12 }, loadout: { primarySlot: 2 } });
@@ -507,6 +508,32 @@ test("An unready stage cannot apply half a launch or overwrite the current kit",
   rig.stage.loadPlace = () => false;
   applyPresetToLiveSandbox("moon_crater_low_g", { stage: rig.stage });
   assert.equal(rig.stage.size, 2.8);
+});
+
+test("A failed reset leaves the previous world, loadout, boss and settings intact", () => {
+  const {stage, hotbar, kit} = liveRig();
+  applyPresetToLiveSandbox("coop_boss_arena", {stage});
+  const before = useModHub.getState().config, held = hotbar.held, queued = kit.queued;
+  stage.loadPlace = () => false;
+  kit.edits.clearAll = () => assert.fail("cleared the active world's edits");
+  assert.deepEqual(resetLiveSandbox({stage, setDay: () => assert.fail("reset daylight")}).appliedSystems, []);
+  assert.equal(stage.size, 2.8);
+  assert.equal(hotbar.held, held);
+  assert.equal(kit.queued, queued);
+  assert.equal(useModHub.getState().config, before);
+  assert.match(useModHub.getState().statusNote, /loading/);
+});
+
+test("Walk presets and Reset stop player flight but leave the free camera flying", () => {
+  const {stage, player} = liveRig();
+  for (const play of [true, false]) {
+    stage.flyer.play = play;
+    for (const action of [() => applyPresetToLiveSandbox("moon_crater_low_g", {stage}), () => resetLiveSandbox({stage})]) {
+      player.setMode("fly");
+      action();
+      assert.equal(player.mode, play ? "walk" : "fly");
+    }
+  }
 });
 
 test("Changing worlds outside the hub cancels a queued Orbit launch", () => {
@@ -714,6 +741,16 @@ test("ModHubPanel is wired cleanly into unified Builder chrome without standalon
   const labsSrc = readFileSync(new URL("../src/features/play/SandboxLabs.tsx", import.meta.url), "utf8");
 
   assert.match(panelSrc, /data-mod-hub-panel/);
+  assert.equal(createModHubConfig({ gravity: { gravityScale: 2.5 } }).gravity.playerGravity, 64);
+  assert.match(panelSrc, /PLAYER_TUNE.gravity = gravity.playerGravity/);
+  for (const label of ["Gravity Multiplier", "Jump Launch Speed", "Flight Speed"]) {
+    const slider = panelSrc.split('aria-label="' + label + '"')[1].split("/>")[0];
+    assert.match(slider, /if \(!Number.isFinite\(v\)\) return;/);
+  }
+  assert.match(panelSrc, /zIndex: behindLab \? 55 : 165/);
+  assert.match(panelSrc, /setBehindLab\(true\)/);
+  assert.match(panelSrc, /addEventListener\("resize", resize\)/);
+  assert.match(panelSrc, /removeEventListener\("resize", resize\)/);
   assert.match(panelSrc, /candidate\?\.playKit\(\) !== kit/);
   assert.match(panelSrc, /if \(!liveStage\)[^}]+Open Mod Hub from the model/);
   assert.match(panelSrc, /disabled=\{!liveKit \|\| !liveStage\?\.flyer\?\.play\}/);
@@ -775,6 +812,7 @@ test("The real PlayKit takes a whole bar at once and builds only the item in han
   kit.setItem = (item) => { built.push(item.id); own(item); };
   kit.slot(2);
   kit.gun.as = "old preview";
+  kit.ctx = { world: {} }; kit.recordAt = 30;
   let disposed = 0;
   kit.blast = { mesh: { dispose: () => disposed++ } };
   kit.hits.push({ id: "old", at: 0 });
@@ -786,6 +824,11 @@ test("The real PlayKit takes a whole bar at once and builds only the item in han
   applyPresetToLiveSandbox("moon_crater_low_g", { kit });
   assert.deepEqual(built, ["lab-ring"]);
   assert.equal(kit.gun.as, null);
+  assert.equal(kit.ctx, null);
+  assert.equal(kit.recordAt, 0);
+  assert.ok(kit.nightQueue.length);
+  kit.loadout([kit.hotbar.held]);
+  assert.deepEqual(kit.nightQueue, []);
   assert.equal(disposed, 1);
   assert.equal(kit.hits.length, 0);
   assert.equal(killer.visible, true);

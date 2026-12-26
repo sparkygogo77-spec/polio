@@ -26,7 +26,7 @@ const stubs = new Proxy({}, { get: (_t, key) => (key === "__esModule" ? true : S
 const components = new Map();
 let slots = [], cursor = 0;
 const React = {
-  Fragment: "fragment",
+  Fragment: "fragment", useRef: current => ({ current }), useLayoutEffect: fn => fn(),
   useState(initial) {
     const own = slots, i = cursor++;
     if (!(i in own)) own[i] = typeof initial === "function" ? initial() : initial;
@@ -83,4 +83,46 @@ check(ringOrientation(), new Vector3(1, 0, 0));
 const wrist = new Quaternion().setFromEuler(new Euler(.4, -.8, 1.2));
 check(wrist.clone().multiply(faceRingOutward(new Quaternion(), wrist)), new Vector3(0, 0, -1));
 for (const path of ["models/held/hands.ts", "play/kit.ts"]) assert.match(read(path), /faceRingOutward\(/);
-console.log("PASS three sandbox labs, upright forward rings and hidden NoteMass");
+// Exercise the actual panels and their state machines without running the fight clock.
+await import("./lib/node-ts.mjs");
+const hub = await import("../src/features/play/modHubPresets.ts");
+const boss = await import("../src/features/play/doomBossCoop.ts");
+const snd = await import("../src/features/play/sndMatch.ts");
+const combat = await import("../src/features/play/mpCombatRules.ts");
+const effects = [];
+const panelReact = {
+  ...React, useRef: current => React.useState(() => ({ current }))[0],
+  useCallback: fn => fn, useReducer: () => [0, () => {}], useEffect: fn => effects.push(fn),
+};
+const deps = new Proxy({
+  react: panelReact, "react-dom": { createPortal: node => node },
+  "./modHubPresets": { ...hub, useModHub: Object.assign(select => select(hub.useModHub.getState()), hub.useModHub) },
+  "./doomBossCoop": boss, "./sndMatch": snd, "./mpCombatRules": combat,
+}, { get: (own, key) => own[key] ?? (key.startsWith("react/") ? undefined : stubs) });
+const { DoomBossCoopPanel } = load("play/DoomBossCoopPanel.tsx", deps);
+const { SndMatchPanel } = load("play/SndMatchPanel.tsx", deps);
+const state = hub.useModHub.getState();
+state.patchConfig({ mobs: { boss: { wingman: true } }, combat: {
+  sndMap: "hijacked", sndRules: { teamSize: 2, roundsToWin: 7 }, skillPreset: "agility", bulletsToKillBody: 8,
+} });
+slots = []; cursor = 0;
+const first = DoomBossCoopPanel({});
+const fight = slots[0].current;
+assert.ok(fight.player(boss.WINGMAN_ID));
+assert.ok(nodes(first).some(n => n.type === "Switch" && n.props.checked));
+assert.doesNotMatch(read("play/DoomBossCoopPanel.tsx"), /window.addEventListener\("pointermove"/);
+state.patchConfig({ mobs: { boss: { wingman: false } } });
+cursor = 0; effects.length = 0;
+DoomBossCoopPanel({});
+effects[0]();
+assert.equal(slots[0].current, fight);
+assert.ok(!fight.player(boss.WINGMAN_ID));
+slots = []; cursor = 0;
+SndMatchPanel({});
+assert.equal(slots[2], "hijacked");
+assert.equal(slots[3].teamSize, 2);
+assert.equal(slots[3].roundsToWin, 7);
+assert.equal(slots[3].plantMs, snd.DEFAULT_SND_RULES.plantMs);
+assert.equal(slots[4].bulletsToKillBody, 8);
+assert.deepEqual(slots[4].skill, combat.SKILL_PRESETS.agility);
+console.log("PASS sandbox dock, boss wingman, S&D rules, upright forward rings and hidden NoteMass");

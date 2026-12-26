@@ -144,7 +144,7 @@ const store = mem();
 globalThis.localStorage = store;
 let slots = [], cursor = 0;
 const React = {
-  Fragment: "fragment",
+  Fragment: "fragment", useRef: current => ({ current }), useLayoutEffect: fn => fn(),
   useState: (init) => { const i = cursor++, own = slots; if (!(i in own)) own[i] = typeof init === "function" ? init() : init; return [own[i], (v) => { own[i] = typeof v === "function" ? v(own[i]) : v; }]; },
 };
 const stubs = new Proxy({}, { get: (_t, k) => (k === "__esModule" ? true : String(k)) });
@@ -152,7 +152,7 @@ function load(path) {
   const { outputText } = ts.transpileModule(read(path), { fileName: path, compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX } });
   const exports = {};
   new Function("exports", "require", "document", outputText)(exports, (name) =>
-    name === "react" ? React : name === "react/jsx-runtime" ? require(name) : name === "react-dom" ? { createPortal: (n) => n } : stubs, { body: {} });
+    name === "./modHubPresets" ? { useModHubHost: () => ({ open: false, here: false }) } : name === "react" ? React : name === "react/jsx-runtime" ? require(name) : name === "react-dom" ? { createPortal: (n) => n } : stubs, { body: {} });
   return exports;
 }
 const { CraterSimulator } = load("play/SandboxLabs.tsx");
@@ -179,8 +179,8 @@ const press = (attr, value) => render().find((n) => n.props[attr] !== undefined 
 const ids = [...source.slice(source.indexOf("const labs = {"), source.indexOf("type LabId")).matchAll(/^ {2}(\w+):/gm)].map((m) => m[1]);
 const panels = { moon: "MoonRingLabPanel", doomBoss: "DoomBossCoopPanel", unrealBundle: "UnrealBundlePanel", titanoboa: "TitanoboaBossPanel" };
 
-test("every one of the 18 labs and the FPS HUD is one press away, with its full name", () => {
-  assert.equal(ids.length, 18);
+test("every one of the 21 labs and the FPS HUD is one press away, with its full name", () => {
+  assert.equal(ids.length, 21);
   assert.deepEqual(labs().map((n) => n.props["data-lab"]).sort(), [...ids, "fps"].sort());
   for (const n of labs()) assert.ok(n.props["aria-label"].length >= n.props.children.length - 6 && n.props.title);
   for (const [id, panel] of Object.entries(panels)) {

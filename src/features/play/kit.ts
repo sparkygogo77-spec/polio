@@ -752,8 +752,11 @@ export class PlayKit {
   /** A whole new bar with `selected` in hand: only that one item is built. */
   loadout(items: readonly HeldItem[], selected = 0) {
     this.attack(false);
+    this.ctx = null; // A killcam ending here must not restore the previous world's camera.
     this.skipLiveKillCam();
     this.liveKillCam.recorder.clear();
+    this.recordAt = 0;
+    this.nightQueue = [];
     this.actors = [];
     this.rival = undefined;
     this.hits.length = 0;
