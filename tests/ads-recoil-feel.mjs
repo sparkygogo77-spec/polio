@@ -212,6 +212,20 @@ console.log("PASS 2. iron Ballista stays 'iron' and optic lens centering ignores
   assert.equal(recoilWeaponOf("gun_m249_saw.glb"), "rifle");
   assert.equal(gunKick("gun_m249_saw.glb").family, "m16");
   assert.equal(adsGunOf("Desert Eagle .50"), "deagle");
+  for (const [name, ads, recoil, family, kind] of [
+    ["Remington M870 Express", "olympia", "trench", "shotgun", "shotgun"],
+    ["gun_benelli_m4_anim_v1.glb", "olympia", "trench", "shotgun", "shotgun"],
+    ["gun_m4a1_iron_anim_v1.glb", "m16", "rifle", "m16", "rifle"],
+    ["gun_nx_fal_osw_bo2_v1.glb", "m16", "rifle", "m16", "rifle"],
+    ["astra96_gun_mag96_dustfall_1.glb", "deagle", "deagle", "magnum", "pistol"],
+  ]) {
+    assert.deepEqual([adsGunOf(name), recoilWeaponOf(name), gunKick(name).family, gunClassOf(name)],
+      [ads, recoil, family, kind], name);
+  }
+  assert.equal(sniperSight("Remington M870 Express", "", false), null);
+  assert.equal(defaultAdsPersp("Remington M870 Express"), 0.74);
+  assert.equal(defaultAdsPersp("astra96_gun_mag96_dustfall_1.glb"), 0.42);
+  assert.equal(gunKick("neon_gun_benelli_m4_v1.glb").count, 9);
 }
 console.log("PASS 3. multi-axis recoil impulse/damping/recovery, NaN safety & weapon-class routing");
 
@@ -219,7 +233,8 @@ console.log("PASS 3. multi-axis recoil impulse/damping/recovery, NaN safety & we
 {
   globalThis.ImageData = class {};
   globalThis.document = { createElement: () => ({ getContext: () => ({ fillRect() {}, putImageData() {} }) }) };
-  const gun = new GunPlay();
+  const { gunInHand } = await import("../src/features/play/inHand.ts");
+  const gun = new GunPlay(), other = new GunPlay(), preview = new GunPlay();
   const hands = new FpHands();
   const man = new HeldMan();
   delete globalThis.document;
@@ -265,6 +280,12 @@ console.log("PASS 3. multi-axis recoil impulse/damping/recovery, NaN safety & we
   stepFrames(90);
   const rearWorld = gun.holder.localToWorld(gun.eyeAt.clone());
   assert.ok(rearWorld.z <= -MIN_ADS_EYE_DIST + 1e-4, `rear sight must clamp in front of near plane, got z=${rearWorld.z}`);
+
+  gun.recoil.yaw = 2;
+  stepFrames(1);
+  const kicked = gun.holder.localToWorld(gun.eyeAt.clone());
+  near(kicked.z - gun.handCam.position.z, -MIN_ADS_EYE_DIST, 1e-9);
+  gun.recoil.reset();
 
   // 4a2. Non-finite saved ADS numbers read as unset, never NaN on the gun
   const poseNow = () => [...gun.holder.position.toArray(), ...gun.holder.scale.toArray(), gun.handCam.fov];
@@ -352,8 +373,10 @@ console.log("PASS 3. multi-axis recoil impulse/damping/recovery, NaN safety & we
   await Promise.resolve();
   assert.equal(gun.hasOptic, false);
   assert.equal(gun.ads.detected, "sniper_scope", "baked AWM keeps its scope");
+  assert.equal(gun.usesBakedScope, true);
   gun.setTake("Ballista", ballistaUrl);
   await Promise.resolve();
+  assert.equal(gun.usesBakedScope, false);
   assert.equal(gun.ads.detected, "iron", "back to a measured iron Ballista");
 
   // 4d. Gun swap resets residual recoil cleanly & oversized B23R stays at 0.62 m
@@ -370,6 +393,18 @@ console.log("PASS 3. multi-axis recoil impulse/damping/recovery, NaN safety & we
   stepFrames(90);
   const b23rRear = gun.holder.localToWorld(gun.eyeAt.clone());
   assert.ok(-b23rRear.z > 0.7, `oversized B23R keeps arm's-length depth (-z=${(-b23rRear.z).toFixed(3)}) instead of 0.205m`);
+
+  for (const bad of [null, NaN, Infinity, 0, -1]) {
+    gun.aimDown(false);
+    for (const key of ["aim", "zoom", "reload"]) setValue(bigB23rUrl, "gun", key, bad);
+    stepFrames(60);
+    assert.ok(gun.aim < 0.01 && poseNow().every(Number.isFinite), "bad speed cannot lock ADS");
+    gun.aimDown(true);
+    stepFrames(60);
+    assert.ok(gun.aim > 0.99 && gun.zoom() > 0 && gun.zoom() < 1, "bad zoom falls back to working ADS");
+    assert.equal(gun.worn.tune.reload, 1);
+  }
+  resetPart(bigB23rUrl, "gun");
 
   // 4e. Independent 1P vs 3P scale isolation + corrupt value sanitization
   const scaleAsset = makeGunScene(0.25, false);
@@ -447,7 +482,38 @@ console.log("PASS 3. multi-axis recoil impulse/damping/recovery, NaN safety & we
 
   resetPart(bigB23rUrl, "gun");
   localStorage.removeItem(SIGHT_STORAGE_KEY);
+  const bakedPanel = renderToStaticMarkup(React.createElement(GunSettingsBody, {
+    url: bakedUrl, name: "AWM", group: "aim", setGroup() {}, query: "", setQuery() {},
+    kit: { ...fakeKit, gun: { ...fakeKit.gun, gunName: () => "AWM", gunId: () => bakedUrl, usesBakedScope: true } },
+  }));
+  assert.match(bakedPanel, /<button(?=[^>]*data-gun-aim-look="made")(?=[^>]*aria-pressed="true")/,
+    "a baked scope shows the same zero rear shrink as Play");
+
+  // Closing a preview restores Play. Two instances holding the same URL remain independent.
+  preview.cache.set(ballistaUrl, Promise.resolve(makeGunScene(1)));
+  preview.setTake("Ballista", ballistaUrl);
+  await Promise.resolve();
+  assert.equal(gunInHand(), ballistaUrl);
+  preview.dispose();
+  assert.equal(gunInHand(), bigB23rUrl);
+  const late = makeGunScene(0.6);
+  let finish;
+  other.cache.set(bigB23rUrl, new Promise(resolve => { finish = resolve; }));
+  other.setTake("B23R", bigB23rUrl);
+  const mesh = gun.model.children[0], texture = new THREE.Texture();
+  mesh.material.map = texture;
+  const env = gun.environment = new THREE.WebGLRenderTarget(2, 2);
+  const resources = [env, texture, mesh.geometry, mesh.material, late.scene.children[0].geometry];
+  const freed = resources.map(() => 0);
+  resources.forEach((r, i) => r.addEventListener("dispose", () => freed[i]++));
   gun.dispose();
+  assert.equal(gunInHand(), bigB23rUrl);
+  other.dispose();
+  assert.equal(gunInHand(), null);
+  finish(late);
+  await Promise.resolve();
+  assert.equal(other.model, null);
+  assert.deepEqual(freed, resources.map(() => 1), "release owned GPU resources even after late loads");
   hands.dispose();
   man.dispose();
 }

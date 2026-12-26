@@ -42,8 +42,8 @@ export function sightGunLabel(gun: Gun, held?: string | null) {
 /** Per-model size multiplier shared by the tuning slider and the Play hand pass. */
 export const defaultAdsSize = (name: string) => (/b23r/i.test(name) ? 0.72 : /1911/i.test(name) ? 0.6 : 1);
 
-const PISTOL_ADS_RE = /b23r|1911|deagle|desert.?eagle|magnum|revolver|glock|p226|beretta|pistol|handgun|five.?seven|m9\b|ray[ _-]?gun|plasma/i;
-const SNIPER_IRON_RE = /sniper|awm|awp|ballista|dsr|kar98|barrett|m82|m107|m24(?!9)|l96|intervention|cheytac|msr|svd|dragunov|precision.rifle/i;
+const PISTOL_ADS_RE = /b23r|1911|deagle|desert.?eagle|magnum|mag96|revolver|glock|p226|beretta|pistol|handgun|five.?seven|m9\b|ray[ _-]?gun|plasma/i;
+const SNIPER_IRON_RE = /sniper|awm|awp|ballista|dsr|kar98|barrett|m82|m107|m24(?!9)|l96|intervention|cheytac|msr|svd|dragunov|(?:^|[^a-z0-9])xpr(?![a-z])|svu|locus|precision.?rifle/i;
 
 /** Minimum safe distance (metres) from the 1P camera to the rear sight so ADS never clips past the near plane. */
 export const MIN_ADS_EYE_DIST = 0.14;
@@ -79,7 +79,7 @@ export function clampAdsRearZ(rearCamZ: number, aimBlend: number, minDist = MIN_
   if (!blend || !Number.isFinite(rearCamZ)) return 0;
   const safeMin = clampTo(minDist, 0.05, 0.5, MIN_ADS_EYE_DIST);
   const over = rearCamZ + safeMin;
-  return over > 0 ? -over * blend : 0;
+  return over > 0 ? -over : 0;
 }
 
 /** Combined optical ADS solver: weapon-class eye relief, telephoto rear-sight perspective shrink, and near-plane protection. */

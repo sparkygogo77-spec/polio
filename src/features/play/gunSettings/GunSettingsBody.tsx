@@ -65,7 +65,7 @@ export function GunSettingsBody({ url, name, kit, group, setGroup, query, setQue
   const b = saved ?? defaultsFor(full);
   const patch = (p: Partial<Ballistics>) => { useBallistics.getState().update(id, full, p); changed(); };
   const v: Values = partValues(url, "gun"), list = settingsFor("Gun"), made: Values = rifleDefaults(`${name} ${url}`) ?? {};
-  const persp = v.adsPersp ?? defaultAdsPersp(full, !!gun?.hasOptic);
+  const persp = v.adsPersp ?? defaultAdsPersp(full, !!gun?.hasOptic || !!gun?.usesBakedScope);
   const put = (key: string, n: number) => { setValue(url, "gun", key, n); changed(); };
   const drop = (ids: readonly string[]) => { dropValues(url, "gun", [...ids]); changed(); };
   const parts = kit ? partsOf(kit) : [], sniper = !!gun?.ads.holdsSniper();

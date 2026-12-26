@@ -31,7 +31,7 @@ import { groupOf, slotOf } from "@/features/models/anvil/forgeRules";
 import { partOff, partValues, useTune } from "@/features/models/anvil/tune";
 import { partOfMesh } from "@/features/rounds/rateRules";
 import { heard, setFor } from "@/features/sandrounds/rules";
-import { gunInHand, setGunInHand } from "@/features/play/inHand";
+import { releaseGunInHand, setGunInHand } from "@/features/play/inHand";
 import { playSound } from "@/features/sandrounds/shot";
 import type { Feel } from "@/features/sandrounds/rules";
 import { noisy, pixelBox } from "@/features/models/anvil/pixels";
@@ -94,6 +94,7 @@ export class HeldStage {
   private backdrop: THREE.Scene;
   private spin = new THREE.Group();
   private alone: HeldCopy | null = null;
+  private readonly handOwner = Symbol();
   private named = "";
   private part: THREE.Object3D | null = null;
   /** 🎛 SANDGUN3 (J, 16 Dec, note 168: "cant move in here, it should be a simulation of the builder … want it to look the same"):
@@ -332,7 +333,7 @@ export class HeldStage {
     const same = this.now?.id;
     this.setLit(""); this.borrowed.clear(); this.assemblyId++; this.freeCoatings();
     this.recoil = new Recoil();
-    this.model = m; setGunInHand(m.kind === "gun" ? m.url : null);
+    this.model = m; setGunInHand(m.kind === "gun" ? m.url : null, this.handOwner);
     this.hands.hold(new HeldCopy(m)); this.man.hold(new HeldCopy(m));
     this.alone?.dispose(); this.spin.clear(); this.part = null;
     this.alone = new HeldCopy(m); this.named = `${name} ${url}`;
@@ -721,11 +722,11 @@ export class HeldStage {
       const aimBlend = this.aim * (1 - this.hands.load);
       const hasCustomAds = gunTune.adsSize !== undefined || gunTune.adsDist !== undefined || gunTune.adsPersp !== undefined || gunTune.adsX !== undefined || gunTune.adsY !== undefined;
       const baseDist = item.m.gun.long ? 0.52 : 0.8;
-      const extraDist = gunTune.adsPersp !== undefined
-        ? solveAdsPerspective(70, Math.max(0.14, baseDist + (gunTune.adsDist ?? 0)), gunTune.adsPersp, aimBlend).extraDist
+      const extraDist = Number.isFinite(gunTune.adsPersp) && gunTune.adsPersp !== undefined
+        ? solveAdsPerspective(70, Math.max(0.14, baseDist + (Number.isFinite(gunTune.adsDist) ? gunTune.adsDist! : 0)), gunTune.adsPersp, aimBlend).extraDist
         : 0;
       posePreviewGun(group, holder, item.root, item.m.gun, this.clock, aimBlend, hasCustomAds ? {
-        adsSize: gunTune.adsSize !== undefined ? gunTune.adsSize / Math.max(0.01, defaultAdsSize(this.named)) : 1,
+        adsSize: gunTune.adsSize != null && Number.isFinite(gunTune.adsSize) ? gunTune.adsSize / Math.max(0.01, defaultAdsSize(this.named)) : 1,
         adsDist: gunTune.adsDist ?? 0,
         adsX: gunTune.adsX ?? 0,
         adsY: gunTune.adsY ?? 0,
@@ -825,7 +826,7 @@ export class HeldStage {
           const tune = partValues(this.model.url, "gun");
           if (tune.adsPersp !== undefined) {
             const baseDist = this.model.gun?.long ? 0.52 : 0.8;
-            handFov = solveAdsPerspective(handFov, Math.max(0.14, baseDist + (tune.adsDist ?? 0)), tune.adsPersp, aimBlend).fov;
+            handFov = solveAdsPerspective(handFov, Math.max(0.14, baseDist + (Number.isFinite(tune.adsDist) ? tune.adsDist! : 0)), tune.adsPersp, aimBlend).fov;
           }
         }
         this.hand.render(r, a, handFov, () => { this.dirty = true; this.wake(); });
@@ -871,7 +872,7 @@ export class HeldStage {
     this.lensMask?.dispose();
     this.onChange = null; this.setLit(""); this.borrowed.clear();
     this.freeCoatings();
-    this.board.root.removeFromParent(); this.board.dispose(); this.dead = true; if (this.model && gunInHand() === this.model.url) setGunInHand(null); this.unbindSliders(); this.offWorn(); this.offTune(); cancelAnimationFrame(this.raf); this.hands.dispose(); this.man.dispose(); this.alone?.dispose(); this.gen.dispose(); this.shade.geometry.dispose(); this.shade.material.dispose(); this.shellMat.dispose(); this.fillMat.dispose();
+    this.board.root.removeFromParent(); this.board.dispose(); this.dead = true; releaseGunInHand(this.handOwner); this.unbindSliders(); this.offWorn(); this.offTune(); cancelAnimationFrame(this.raf); this.hands.dispose(); this.man.dispose(); this.alone?.dispose(); this.gen.dispose(); this.shade.geometry.dispose(); this.shade.material.dispose(); this.shellMat.dispose(); this.fillMat.dispose();
     this.sun.shadow.map?.dispose(); this.glow.shadow.map?.dispose(); this.lavaLight.shadow.map?.dispose();
     /* you and the ground have freed their own */
     const free = (o: THREE.Object3D) => {

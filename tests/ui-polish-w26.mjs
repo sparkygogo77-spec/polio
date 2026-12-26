@@ -10,6 +10,7 @@ import React, { act, createElement as h } from "react";
 import ts from "typescript";
 import * as model from "../src/features/agents/coordpanel/groupChatModel.ts";
 import * as usage from "../src/features/agents/cpages/modelUsage.ts";
+import * as desktopTitle from "../src/features/agents/desktopTitle.ts";
 
 const require = createRequire(import.meta.url);
 const { JSDOM } = require(require.resolve("jsdom", { paths: [process.cwd(), join(homedir(), "PolioHelper/polio")] }));
@@ -50,6 +51,7 @@ const labs = load("play/SandboxLabs.tsx", {
 let watching = 0, helper = { lag: null, s: null }, feed = { providers: [], chats: [] };
 const panel = load("agents/cpages/AllInOneCoordPanel.tsx", {
   "@/core/ui": ui, "../coordpanel/CoordGroupChat": { ...chat, CoordGroupChat: () => null }, "../coordpanel/groupChatModel": model, "./modelUsage": usage,
+  "../desktopTitle": desktopTitle,
   "../coordpanel/UsageStrip": { useUsageSnapshot: () => feed },
   "@/features/home/helperWatch": { useHelperWatch: (pick) => pick(helper), watchHelper: () => { watching++; return () => { watching--; }; } },
 });

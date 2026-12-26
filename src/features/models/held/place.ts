@@ -254,7 +254,7 @@ function readSights(root: THREE.Object3D, fit: GunFit, sign: Sign) {
       } else if (/receiver|slide|frame/i.test(name)) target ??= receiver;
       if (target && target !== receiver) break;
     }
-    if (!target) return;
+    if (!target || (target === optic && isMount)) return;
     const geometry = node.geometry;
     if (!geometry.boundingBox) geometry.computeBoundingBox();
     if (!geometry.boundingBox) return;
@@ -271,7 +271,7 @@ function readSights(root: THREE.Object3D, fit: GunFit, sign: Sign) {
     }
     if (target === rear) rearMeshes.push({ geometry, matrix: (rearMatrices[rearMeshes.length] ??= new THREE.Matrix4()).copy(matrix) });
     const { min, max } = geometry.boundingBox, points = geometry.attributes.position as THREE.BufferAttribute | undefined;
-    sign.push(node.uuid, KINDS.indexOf(target), geometry.uuid, points?.version ?? 0, points?.count ?? 0, geometry.index?.version ?? 0, geometry.index?.count ?? 0, min.x, min.y, min.z, max.x, max.y, max.z);
+    sign.push(node.uuid, KINDS.indexOf(target), Number(isLens), geometry.uuid, points?.version ?? 0, points?.count ?? 0, geometry.index?.version ?? 0, geometry.index?.count ?? 0, min.x, min.y, min.z, max.x, max.y, max.z);
     for (let i = 0; i < 16; i++) sign.push(matrix.elements[i]!);
   });
 }
@@ -348,7 +348,7 @@ const adsEuler = new THREE.Euler(), adsQuat = new THREE.Quaternion(), adsPivot =
 
 /** Rotate a gun holder around its ADS eye point in view space (pitch, yaw, roll in degrees) weighted by adsBlend. */
 export function applyAdsPoseAngles(holder: THREE.Object3D, eyeAt: THREE.Vector3, adsBlend: number, pose: Pick<HipPose, "pitch" | "yaw" | "roll">) {
-  const w = THREE.MathUtils.clamp(adsBlend, 0, 1);
+  const w = Number.isFinite(adsBlend) ? THREE.MathUtils.clamp(adsBlend, 0, 1) : 0;
   if (w <= 0) return;
   const pitch = Number.isFinite(pose.pitch) ? pose.pitch : 0;
   const yaw = Number.isFinite(pose.yaw) ? pose.yaw : 0;
@@ -362,6 +362,7 @@ export function applyAdsPoseAngles(holder: THREE.Object3D, eyeAt: THREE.Vector3,
   holder.updateMatrix();
 }
 
+const finiteTune = (n: number | undefined, fallback = 0) => n !== undefined && Number.isFinite(n) ? n : fallback;
 export type PreviewAdsTune = { adsSize?: number; adsDist?: number; adsX?: number; adsY?: number; extraDist?: number };
 
 /** Apply once after Hands.pose resets the group. Move both arms with the gun.
@@ -377,14 +378,14 @@ export function posePreviewGun(group: THREE.Group, holder: THREE.Group, root: TH
   if (!blend) return;
   const line = keptSightLine(root, fit);
   point.copy(line.point); axis.copy(line.axis);
-  axis.applyQuaternion(holder.quaternion).applyQuaternion(group.quaternion);
+  axis.multiply(holder.scale).normalize().applyQuaternion(holder.quaternion).applyQuaternion(group.quaternion);
   correction.setFromUnitVectors(axis, AHEAD);
   group.quaternion.premultiply(part.identity().slerp(correction, blend));
   point.applyMatrix4(holder.matrix).applyQuaternion(group.quaternion);
   group.position.x += (-point.x - group.position.x) * blend;
   group.position.y += (-point.y - group.position.y) * blend;
   const adsPose = poseFor("ads");
-  const sizeFactor = THREE.MathUtils.clamp((tune?.adsSize ?? 1) * (1 + adsPose.size / 100), 0.35, 2.2);
+  const sizeFactor = THREE.MathUtils.clamp(finiteTune(tune?.adsSize, 1) * (1 + adsPose.size / 100), 0.35, 2.2);
   const effectiveScale = 1 + (sizeFactor - 1) * blend;
   if (Math.abs(effectiveScale - 1) > 1e-6) {
     adsPivot.copy(line.point).applyMatrix4(holder.matrix);
@@ -399,9 +400,9 @@ export function posePreviewGun(group: THREE.Group, holder: THREE.Group, root: TH
     group.quaternion.premultiply(adsQuat);
     group.position.sub(adsPivot).applyQuaternion(adsQuat).add(adsPivot);
   }
-  const dx = ((tune?.adsX ?? 0) + adsPose.out * 0.005) * blend;
-  const dy = ((tune?.adsY ?? 0) - adsPose.down * 0.005) * blend;
-  const dz = -((tune?.adsDist ?? 0) + adsPose.reach * 0.01) * blend - (tune?.extraDist ?? 0);
+  const dx = (finiteTune(tune?.adsX) + adsPose.out * 0.005) * blend;
+  const dy = (finiteTune(tune?.adsY) - adsPose.down * 0.005) * blend;
+  const dz = -(finiteTune(tune?.adsDist) + adsPose.reach * 0.01) * blend - finiteTune(tune?.extraDist);
   if (dx || dy || dz) {
     group.position.x += dx;
     group.position.y += dy;
@@ -409,5 +410,5 @@ export function posePreviewGun(group: THREE.Group, holder: THREE.Group, root: TH
   }
   // A long receiver or negative adsDist can put the rear post behind the near plane even with a centered axis.
   point.copy(line.point).applyMatrix4(holder.matrix).applyQuaternion(group.quaternion);
-  group.position.z -= Math.max(0, group.position.z + point.z + 0.12) * blend;
+  group.position.z -= Math.max(0, group.position.z + point.z + 0.14);
 }

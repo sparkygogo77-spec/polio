@@ -20,9 +20,10 @@ import { castNearest, ShotBodies } from "./castNearest";
 import { lightHand } from "@/features/models/light/hand";
 import { SkinArm } from "@/features/skins/body";
 import { gunFit, type GunFit } from "../models/held/fit";
-import { AHEAD, applyAdsPoseAngles, reloadReach, sightLine, poseFor } from "../models/held/place";
+import { applyAdsPoseAngles, reloadReach, sightLine, poseFor } from "../models/held/place";
 import { InspectHold, gunArms, placeGun, scaleFirstPersonGun } from "../models/held/hands";
-import { setGunInHand } from "./inHand.ts";
+import { PLAIN_HAND } from "../models/anvil/forgeRules";
+import { setGunInHand, releaseGunInHand } from "./inHand.ts";
 import { Follow, measure } from "../models/held/item";
 import type { Mirror } from "./held.ts";
 import { LookOver, type Over } from "./lookOver.ts";
@@ -116,14 +117,14 @@ export type GunCtx = {
 export function adsGunOf(name: string): AdsGun {
   const n = name.toLowerCase();
   if (/b23r/.test(n)) return "m1911";
-  if (/olympia|shotgun|buckshot|pump|spas|m870|trench/.test(n)) return "olympia";
+  if (/olympia|shotgun|buckshot|pump|spas|m870|r870|krm|ksg|brecci|benelli[ _-]?m4|trench/.test(n)) return "olympia";
   if (/wunder/.test(n)) return "wunderwaffe";
   if (/ray[ _-]?gun|plasma/.test(n)) return "raygun_pap";
-  if (/awm|awp|sniper|bolt|barrett|m82|m107|m24(?!9)|l96|ballista|intervention|cheytac|msr|dsr|kar98|svd|dragunov|xpr|svu|locus|precision.?rifle/.test(n)) return "awm";
-  if (/deagle|desert.?eagle|magnum|revolver|\.50/.test(n)) return "deagle";
+  if (/awm|awp|sniper|bolt|barrett|m82|m107|m24(?!9)|l96|ballista|intervention|cheytac|msr|dsr|kar98|svd|dragunov|(?:^|[^a-z0-9])xpr(?![a-z])|svu|locus|precision.?rifle/.test(n)) return "awm";
+  if (/deagle|desert.?eagle|magnum|mag96|revolver|\.50/.test(n)) return "deagle";
   if (/ak.?74|74u|ak47|ak-47|kalash|\bak\b/.test(n)) return "ak74u";
-  if (/mp5|mp7|mp40|smg|uzi|thompson|vector|peacekeeper/.test(n)) return "mp5";
-  if (AN94.test(n) || /m16|m4a|ar.?15|carbine|rifle|galil|stg|krig|xm4|maddox|m249|lmg/.test(n)) return "m16";
+  if (/mp5|mp7|mp40|smg|uzi|thompson|vector|peacekeeper|skorpion|pdw|msmc|p90|mac[-_ ]?10/.test(n)) return "mp5";
+  if (AN94.test(n) || /m16|m4(?!\d)|ar.?15|m14|scar|garand|famas|carbine|rifle|galil|stg|krig|xm4|maddox|m249|lmg|(?:^|[^a-z0-9])fal(?![a-z0-9])/.test(n)) return "m16";
   return "m1911";
 }
 /** Momentum follows the weapon even when range or pellet splitting reduces damage. */
@@ -145,14 +146,14 @@ export function recoilWeaponOf(name: string): RecoilWeapon | null {
   const n = name.toLowerCase();
   if (/b23r/.test(n)) return "b23r";
   if (/olympia/.test(n)) return "olympia";
-  if (/trench|shotgun|buckshot|pump|spas|m870/.test(n)) return "trench";
+  if (/trench|shotgun|buckshot|pump|spas|m870|r870|krm|ksg|brecci|benelli[ _-]?m4/.test(n)) return "trench";
   if (/ray[ _-]?gun|plasma/.test(n)) return "raygun";
   if (/rpg|launcher/.test(n)) return "rpg";
-  if (/awm|awp|sniper|bolt|barrett|m82|m107|m24(?!9)|l96|ballista|intervention|cheytac|msr|dsr|kar98|svd|dragunov|xpr|svu|locus|precision.?rifle/.test(n)) return "awm";
+  if (/awm|awp|sniper|bolt|barrett|m82|m107|m24(?!9)|l96|ballista|intervention|cheytac|msr|dsr|kar98|svd|dragunov|(?:^|[^a-z0-9])xpr(?![a-z])|svu|locus|precision.?rifle/.test(n)) return "awm";
   if (/m16/.test(n)) return "m16_burst";
-  if (/deagle|desert.?eagle|magnum|revolver|\.50/.test(n)) return "deagle";
+  if (/deagle|desert.?eagle|magnum|mag96|revolver|\.50/.test(n)) return "deagle";
   if (/ak.?74|74u|ak47|ak-47|kalash|\bak\b/.test(n)) return "ak74u";
-  if (AN94.test(n) || /m4a|ar.?15|carbine|rifle|galil|stg|krig|xm4|maddox|m249|lmg/.test(n)) return "rifle";
+  if (AN94.test(n) || /m4(?!\d)|ar.?15|m14|scar|garand|famas|carbine|rifle|galil|stg|krig|xm4|maddox|m249|lmg|(?:^|[^a-z0-9])fal(?![a-z0-9])/.test(n)) return "rifle";
   if (/1911/.test(n)) return "m1911";
   if (/glock|p226|beretta|pistol/.test(n)) return "pistol";
   return null;
@@ -554,6 +555,8 @@ export class GunPlay {
   private cache = new Map<string, Promise<{ scene: THREE.Object3D; clips: THREE.AnimationClip[] }>>();
   private flash: THREE.Group;
   private flashLight = new THREE.PointLight(0xffc070, 0, 3, 2);
+  private readonly handOwner = Symbol();
+  private environment?: THREE.WebGLRenderTarget;
   private envFor: THREE.WebGLRenderer | null = null;
   /* the world's side */
   private fx = new THREE.Group();
@@ -625,6 +628,9 @@ export class GunPlay {
   private settleAt: number | null = null;
   private adsSettle = 0;
   private lens?: ScopeLens;
+  get usesBakedScope() {
+    return !this.sightMeasured && this.ads.holdsSniper() && this.ads.detected === "sniper_scope";
+  }
   private scoped() {
     return throughScope(this.gunName(), this.aim, this.load, !this.over && this.hasOptic && this.ads.detected === "sniper_scope");
   }
@@ -648,7 +654,8 @@ export class GunPlay {
     const dot = this.worn.dot;
     /* 🔦 LABFIX: aimed, the point looked through is on the view's axis (no drop to take back out): the dot is in the middle */
     if (dot) {
-      this.eyeAt.y = dot.y;
+      this.eyeAt.y = finiteOr(dot.y, this.eyeAt.y);
+      this.eyeAxis.set(1, 0, 0);
       if (Number.isFinite(dot.z)) this.eyeAt.z = dot.z;
       if (Number.isFinite(dot.x)) this.eyeAt.x = dot.x;
     }
@@ -733,7 +740,7 @@ export class GunPlay {
     /* 🔫 WAVE22 (J: "clicking the other guns ... keeping the old gun in my hand"): a different gun puts the old one away now,
        not when (or if) the new one finishes loading, and a slow old load can never land in the new gun's hand */
     if (url !== this.url) this.dropModel();
-    this.take = t; this.url = url; setGunInHand(url);
+    this.take = t; this.url = url; setGunInHand(url, this.handOwner);
     // Seed the shared panel once. Explicit Semi/Auto choices survive re-equips.
     const store = useBallistics.getState(), id = this.gunId();
     const fresh = !Object.hasOwn(store.guns, id);
@@ -755,7 +762,7 @@ export class GunPlay {
       this.cache.set(url, p);
     }
     void p.then(({ scene, clips }) => {
-      if (this.take !== t || this.url !== url) return;
+      if (this.take !== t || this.url !== url || this.cache.get(url) !== p) return;
       if (this.model) this.holder.remove(this.model);
       this.mixer?.stopAllAction();
       this.model = scene;
@@ -860,11 +867,13 @@ export class GunPlay {
   private dropModel() {
     this.shiftSlide(0);
     this.follow?.proceduralReload?.(0);
+    this.looking.hold(null);
     this.slide = null; this.drivenSlides.clear();
     this.riders = []; this.lockTravel = 0; this.rest.clear(); this.body = null; this.settles.clear(); this.marks = {}; this.pumpRest = null;
     this.queued = -1; this.brassDue = []; this.heat = this.sprint = 0; this.tip = { x: 0, y: 0 };
     this.state.len = {};
     this.settleAt = null; this.adsSettle = 0;
+    this.handPush = this.camKick = 0;
     this.hasOptic = this.sightMeasured = false;
     this.aim = this.quick = this.load = this.flashFrames = this.flashPower = 0;
     this.recoil.reset();
@@ -937,6 +946,10 @@ export class GunPlay {
   /** 🔨 ANVILFORGE: the set from the anvil on this gun (again when he changes it). */
   wear() {
     this.worn = this.atRest(() => wearSet(this.model, this.url, this.gunName()));
+    for (const key of ["aim", "zoom", "reload"] as const) {
+      const value = this.worn.tune[key];
+      if (!Number.isFinite(value) || value <= 0) this.worn.tune[key] = PLAIN_HAND[key];
+    }
     const t = this.worn.tune, w = this.state.w, full = this.state.mag >= this.state.magLimit;
     w.includesChamber = !!rifleDefaults(this.gunName());
     w.magazine = Math.round(t.rounds); w.reserve = w.magazine * 4; w.damage = t.damage; w.damage_min = Math.round(t.damage * 0.625); w.rpm_max = t.rate;
@@ -1682,7 +1695,7 @@ export class GunPlay {
       gun: look.gun,
       long: this.fit.long,
       name: this.gunName(),
-      hasOptic: this.hasOptic || (!this.sightMeasured && this.ads.holdsSniper() && this.ads.detected === "sniper_scope"),
+      hasOptic: this.hasOptic || this.usesBakedScope,
       eyeOverride: AN94.test(this.gunName()) && !this.hasOptic ? .34 : undefined,
       adsDist,
       adsPersp: gunTune.adsPersp,
@@ -1697,10 +1710,12 @@ export class GunPlay {
     }
     if (effectiveScale !== 1 || adsBlend > 0) {
       // Align a slanted sight line axis smoothly onto the view's -Z bore line during ADS.
-      if (adsBlend > 0 && this.eyeAxis.x < 0.999999) {
+      if (adsBlend > 0 && this.eyeAxis.x < 1) {
         const pivot = this.eyeAt.clone().applyMatrix4(this.holder.matrix);
-        const curAxis = this.eyeAxis.clone().applyQuaternion(this.holder.quaternion).normalize();
-        const fix = new THREE.Quaternion().setFromUnitVectors(curAxis, AHEAD);
+        // Correct only the scaled sight slope. The wrist still carries recoil and the settling flick.
+        const curAxis = this.eyeAxis.clone().multiply(this.holder.scale).applyQuaternion(this.holder.quaternion).normalize();
+        const barrel = new THREE.Vector3(1, 0, 0).applyQuaternion(this.holder.quaternion);
+        const fix = new THREE.Quaternion().setFromUnitVectors(curAxis, barrel);
         const stepFix = new THREE.Quaternion().slerp(fix, adsBlend);
         this.holder.quaternion.premultiply(stepFix);
         this.holder.position.sub(pivot).applyQuaternion(stepFix).add(pivot);
@@ -1718,16 +1733,6 @@ export class GunPlay {
       this.holder.position.y += adsY * adsBlend;
       this.holder.position.z += (((this.fit.long ? .52 : .8) - depth) - adsDist) * adsBlend - extraDist;
       this.holder.updateMatrix();
-      // Near-plane clamp: keep rear sight at least MIN_ADS_EYE_DIST in front of handCam even at negative adsDist or sniper lean/pull.
-      if (adsBlend > 0) {
-        const rearView = this.eyeAt.clone().applyMatrix4(this.holder.matrix);
-        const rearCamZ = rearView.z + this.view.position.z - this.handCam.position.z;
-        const pushBack = clampAdsRearZ(rearCamZ, adsBlend, MIN_ADS_EYE_DIST);
-        if (pushBack < 0) {
-          this.holder.position.z += pushBack;
-          this.holder.updateMatrix();
-        }
-      }
       /* 🎯 C138: a turn leaves the muzzle a hair behind, about the rear sight: that stays in the middle, the front post drifts and
          comes back. Nothing once the mouse rests. Also add subtle walk-cadence cant around the sight line while moving in ADS. */
       const behind = (v: number) => Math.abs(v) < 1e-5 ? 0 : Math.max(-.014, Math.min(.014, -v * .14 * e)) * adsBlend;
@@ -1752,6 +1757,15 @@ export class GunPlay {
     const glide = (1 - (ctx.slide?.blend ?? 0)) * (1 - (ctx.wallJump?.blend ?? 0));
     poseAboutGrip(this.holder, grip, sprintPose(this.sprint, this.stride, this.fit.long), free * glide);
     poseAboutGrip(this.holder, grip, this.weight.step(dt, this.pace.x, this.pace.y, this.pace.z, heavy), (1 - e) * (1 - .6 * this.load) * (1 - turn.lift) * (1 - (ctx.wallJump?.blend ?? 0)));
+    // Correct in camera space after every movement, including wall jumps and recoil yaw.
+    if (adsBlend > 0) {
+      const rear = this.eyeAt.clone().applyMatrix4(this.holder.matrix).applyQuaternion(this.view.quaternion);
+      const dz = clampAdsRearZ(rear.z + this.view.position.z - this.handCam.position.z, adsBlend, MIN_ADS_EYE_DIST);
+      if (dz < 0) {
+        this.holder.position.add(rear.set(0, 0, dz).applyQuaternion(this.view.quaternion.clone().invert()));
+        this.holder.updateMatrix();
+      }
+    }
     const activeAction = this.actions.get(this.playing);
     /* the gun's matrices brought up to date once, the holder where it stays; everything asked below reads them */
     this.follow?.refresh?.();
@@ -1884,9 +1898,14 @@ export class GunPlay {
     if (this.envFor !== renderer) {
       this.envFor = renderer;
       void import("three/examples/jsm/environments/RoomEnvironment.js").then(({ RoomEnvironment }) => {
-        const pm = new THREE.PMREMGenerator(renderer);
-        this.handScene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
-        pm.dispose();
+        if (this.envFor !== renderer) return;
+        const pm = new THREE.PMREMGenerator(renderer), room = new RoomEnvironment();
+        try {
+          const next = pm.fromScene(room, 0.04);
+          this.environment?.dispose();
+          this.environment = next;
+          this.handScene.environment = next.texture;
+        } finally { room.dispose(); pm.dispose(); }
         this.onChange?.();
       }).catch(() => {});
     }
@@ -2010,9 +2029,32 @@ export class GunPlay {
   }
 
   dispose() {
+    this.envFor = null;
+    this.handScene.environment = null;
+    this.environment?.dispose();
+    this.environment = undefined;
+    // Each GLTFLoader result belongs to this instance, including loads still in flight.
+    for (const pending of this.cache.values()) void pending.then(({ scene }) => {
+      const owned = new Set<{ dispose(): void }>();
+      scene.traverse(node => {
+        const mesh = node as THREE.SkinnedMesh;
+        if (mesh.geometry) owned.add(mesh.geometry);
+        if (mesh.skeleton) owned.add(mesh.skeleton);
+        if (mesh.material) for (const mat of [mesh.material].flat()) {
+          if (owned.has(mat)) continue;
+          owned.add(mat);
+          for (const [key, value] of Object.entries(mat))
+            if (key !== "envMap" && value instanceof THREE.Texture) owned.add(value);
+        }
+      });
+      for (const resource of owned) resource.dispose();
+    }, () => {});
+    this.cache.clear();
+    this.dropModel();
     this.lens?.dispose();
     this.ads.hide();
-    this.unwear?.(); this.unwear = null; setGunInHand(null);
+    this.unwear?.(); this.unwear = null;
+    releaseGunInHand(this.handOwner);
     for (const f of this.live) this.done(f);
     this.live = [];
     for (const s of this.spareSprites) s.material.dispose();
