@@ -142,7 +142,7 @@ export function PagesHost() {
         <div ref={railRef} role="tablist" aria-orientation="vertical" data-workspace-tabs="" data-tabs-overflow={railScroll.up || railScroll.down ? "1" : "0"} className="no-bars"
           onScroll={syncRailScroll}
           onWheel={(e) => e.stopPropagation()}
-          style={{ position: "relative", display: "flex", flexDirection: "column", gap: 6, padding: `${railScroll.up ? 22 : 6}px 3px ${railScroll.down ? 22 : 6}px`, width: 34, height: "100%", flex: "none", overflowY: "auto", overflowX: "hidden", scrollBehavior: "smooth", overscrollBehavior: "contain" }}>
+          style={{ position: "relative", display: "flex", flexDirection: "column", gap: 6, padding: "8px 3px", scrollPaddingBlock: 22, width: 34, height: "100%", flex: "none", overflowY: "auto", overflowX: "hidden", scrollBehavior: "smooth", overscrollBehavior: "contain" }}>
           {tabs.map((t) => {
             const on = t.path === front.path;
             const name = t.owner ? `${t.title} · ${t.owner}` : t.title;

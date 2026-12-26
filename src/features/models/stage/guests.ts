@@ -339,6 +339,7 @@ export function stepPing(this: ModelStage, dt: number) {
 export function cullFar(this: ModelStage) {
   const c = this.camera.position;
   for (const g of this.guests) {
+    if (g.root.userData.stageHidden) continue; // put out of sight behind a staged round: the round brings it back
     const far = Math.hypot(g.base.x - c.x, g.base.z - c.z) > ModelStage.FAR_DRAW + g.radius * 3;
     if (far && g.root.visible) { g.root.visible = false; this.farHidden.add(g); }
     else if (!far && this.farHidden.has(g)) { g.root.visible = true; this.farHidden.delete(g); }

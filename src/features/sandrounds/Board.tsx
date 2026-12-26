@@ -16,7 +16,7 @@ import { chooseIn } from "@/features/hub/sandui/Questions";
 import { RateRail, RAIL_W } from "@/features/rounds/RateRail";
 import { rateByKey, rateKeyOf, keysTaken } from "@/features/rounds/rateKeys";
 import { KIND, bareLabel } from "@/features/rounds/rateRules";
-import { boardCols, subjectOf, wrap, type Subject } from "./rules";
+import { iconCols, iconWindow, subjectOf, wrap, type Subject } from "./rules";
 
 const ICON: Record<Subject, React.ComponentType<{ size?: number }>> = { gun: Crosshair, person: UserRound, creature: PawPrint, power: Zap, light: Flame, sound: Volume2, land: Mountain, panel: LayoutPanelLeft, thing: Box, part: Puzzle, words: MessageCircle };
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.22)", BG = "rgba(10,8,26,0.94)", FONT = "600 11.5px Inter, system-ui, sans-serif";
@@ -24,13 +24,43 @@ const btn: React.CSSProperties = { height: 26, minWidth: 26, padding: "0 6px", b
 const stop = { onPointerDown: (e: React.SyntheticEvent) => e.stopPropagation(), onPointerUp: (e: React.SyntheticEvent) => e.stopPropagation(), onWheel: (e: React.SyntheticEvent) => e.stopPropagation() };
 export const subjectOfSlide = (s: Slide): Subject => { const o = optionsOf(s)[0]; return subjectOf(`${s.id} ${o?.model ?? ""} ${o?.glb ?? ""}`, s.title); };
 
-/** The icons, in a grid sized by how many there are. */
-export function IconGrid({ slides, on, room, onPick, style }: { slides: Slide[]; on: string | null; room: { w: number; h: number }; onPick: (s: Slide) => void; style: React.CSSProperties }) {
-  const g = boardCols(slides.length, room.w - 14, room.h - 14);
+const GAP = 4, ICONS_MAX = 340;
+/** One round's icon. Memoed: with 213 of them, moving the pointer drew every one again. */
+const RoundIcon = React.memo(function RoundIcon({ s, what, size, on, pick, look }: { s: Slide; what: Subject; size: number; on: boolean; pick: (s: Slide) => void; look: (s: Slide | null) => void }) {
+  const I = ICON[what];
   return (
-    <div data-sandrounds-icons={slides.length} role="group" aria-label="Open questions" {...stop} style={{ position: "absolute", pointerEvents: "auto", zIndex: 6, padding: 6, borderRadius: 10, background: BG, border: `1px solid ${EDGE}`, display: "grid", gridTemplateColumns: `repeat(${g.cols}, ${g.size}px)`, gap: 4, maxHeight: room.h, overflowY: "auto", ...style }}>
-      {slides.map((s) => { const what = subjectOfSlide(s), I = ICON[what], k = slideKind(s); return (
-        <button key={s.id} type="button" data-sandrounds-icon={what} data-id={s.id} aria-label={s.title} aria-pressed={on === s.id} title={s.title} onClick={() => onPick(s)} className="tactile" style={{ width: g.size, height: g.size, borderRadius: 8, display: "grid", placeItems: "center", cursor: "pointer", color: KIND[k]?.colour ?? "#fff", background: on === s.id ? "rgba(70,230,255,.3)" : "rgba(255,255,255,.07)", border: `1px solid ${on === s.id ? "#46e6ff" : EDGE}` }}><I size={Math.round(g.size * 0.52)} /></button>); })}
+    <button type="button" data-sandrounds-icon={what} data-id={s.id} aria-label={s.title} aria-pressed={on} title={s.title} onClick={() => pick(s)} onPointerEnter={() => look(s)} onPointerLeave={() => look(null)} onFocus={() => look(s)} onBlur={() => look(null)}
+      className="tactile" style={{ width: size, height: size, borderRadius: 8, display: "grid", placeItems: "center", cursor: "pointer", color: KIND[slideKind(s)]?.colour ?? "#fff", background: on ? "rgba(70,230,255,.3)" : "rgba(255,255,255,.07)", border: `1px solid ${on ? "#46e6ff" : EDGE}` }}><I size={Math.round(size * 0.52)} /></button>
+  );
+});
+
+/** The icons, in a grid sized by how many there are: a filter over them, the title of the one pointed at, and only the rows in view drawn. */
+export function IconGrid({ slides, on, room, onPick, style }: { slides: Slide[]; on: string | null; room: { w: number; h: number }; onPick: (s: Slide) => void; style: React.CSSProperties }) {
+  const [find, setFind] = React.useState(""), [seen, setSeen] = React.useState<Slide | null>(null), [top, setTop] = React.useState(0);
+  const list = React.useRef<HTMLDivElement>(null), picking = React.useRef(onPick); picking.current = onPick;
+  const pick = React.useCallback((s: Slide) => picking.current(s), []);
+  const all = React.useMemo(() => slides.map((s) => { const what = subjectOfSlide(s); return { s, what, text: `${s.title} ${s.id} ${what}`.toLowerCase() }; }), [slides]);
+  const shown = React.useMemo(() => { const words = find.toLowerCase().split(/\s+/).filter(Boolean); return words.length ? all.filter((x) => words.every((w) => x.text.includes(w))) : all; }, [all, find]);
+  /* sized by all of them, so the icons keep their size and the box its width while he types */
+  const h = Math.max(40, Math.min(room.h - 66, ICONS_MAX)), g = iconCols(slides.length, room.w - 24, h), pitch = g.size + GAP;
+  const win = iconWindow(shown.length, g.cols, pitch, top, h), tall = Math.max(0, win.rows * pitch - GAP);
+  React.useEffect(() => { if (list.current) list.current.scrollTop = 0; setTop(0); setSeen(null); }, [find]);
+  const title = (seen ?? all.find((x) => x.s.id === on)?.s)?.title;
+  return (
+    <div data-sandrounds-icons={slides.length} role="group" aria-label="Open questions" {...stop} style={{ position: "absolute", pointerEvents: "auto", zIndex: 6, padding: 6, borderRadius: 10, background: BG, border: `1px solid ${EDGE}`, display: "flex", flexDirection: "column", gap: 5, width: Math.min(room.w, Math.max(200, g.cols * pitch - GAP + 22)), maxHeight: room.h, color: INK, font: FONT, ...style }}>
+      <div className="flex items-center" style={{ gap: 6, flex: "none" }}>
+        <input data-sandrounds-icons-find="" type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Filter rounds…" aria-label="Filter rounds" onKeyDown={(e) => { if (e.key !== "Escape" || find) e.stopPropagation(); if (e.key === "Escape") setFind(""); }}
+          style={{ flex: 1, minWidth: 0, height: 26, borderRadius: 6, padding: "0 8px", background: "rgba(255,255,255,.06)", border: `1px solid ${EDGE}`, color: INK, font: FONT }} />
+        <span data-sandrounds-icons-count="" style={{ color: DIM, fontVariantNumeric: "tabular-nums" }}>{find ? `${shown.length} of ${slides.length}` : slides.length}</span>
+      </div>
+      <div data-sandrounds-icons-title="" className="truncate" title={title} style={{ flex: "none", height: 16, lineHeight: "16px", color: title ? INK : DIM }}>{title ?? "Point at one to see its name"}</div>
+      <div ref={list} data-sandrounds-icons-list="" onScroll={(e) => setTop(e.currentTarget.scrollTop)} style={{ position: "relative", maxHeight: h, minHeight: 0, overflowY: "auto", overflowX: "hidden", overscrollBehavior: "contain", scrollbarWidth: "thin" }}>
+        {shown.length ? <div style={{ height: tall, paddingTop: win.first * pitch, boxSizing: "border-box" }}>
+          <div style={{ display: "grid", gridTemplateColumns: `repeat(${g.cols}, ${g.size}px)`, gap: GAP }}>
+            {shown.slice(win.from, win.to).map((x) => <RoundIcon key={x.s.id} s={x.s} what={x.what} size={g.size} on={on === x.s.id} pick={pick} look={setSeen} />)}
+          </div>
+        </div> : <span data-sandrounds-icons-none="" style={{ color: DIM }}>No round has that in its name</span>}
+      </div>
     </div>
   );
 }

@@ -253,6 +253,9 @@ function AttachmentLabels({ getStage, host }: { getStage: () => ModelStage | nul
  * (1000, 1001) and the dragged copy (999) already carry their own height in SandUi. */
 const ROUNDS_OPEN = "[data-float-model]:has([data-sandrounds]:not([data-round='']),[data-sandrounds-picture],[data-sandrounds-icons],[data-sandrounds-bar]:not([hidden])>span>[aria-expanded=true]) [data-sandui]";
 const ROUNDS_OVER_BADGES_CSS = `${ROUNDS_OPEN}{z-index:auto!important}${ROUNDS_OPEN} :is([data-sandui-placed],[data-sandui-placed]+span,[data-sandui-edit-folder]){z-index:4!important}${ROUNDS_OPEN} :is([data-sandui-menu-shade],[data-sandui-picking],[data-sandui-picking-label],[data-sandui-snap],[data-sandui-said]){z-index:7}`;
+/* A round's models are drawn on the canvas, under every button: a loose button (Doom) in the middle of it covered a gun and
+ * took its press. Loose ones wait while a round is out (not in Play: there they keep clear of the hotbar); the docked ones at the edges stay. */
+const ROUND_HIDES_BADGES_CSS = `[data-float-model]:has([data-sandrounds]:is([data-view="grid"],[data-view="one"])):not(:has([data-play-hotbar])) :is([data-sandui-placed]:not([data-edge="left"],[data-edge="right"],[data-edge="bottom"]),[data-sandui-placed]:not([data-edge="left"],[data-edge="right"],[data-edge="bottom"])+span){visibility:hidden!important;pointer-events:none!important}`;
 
 /* ───────────── 🔁 PREVIEW CYCLE (J, 20 Dec 2026: "give me the chance to create a cycle gun previews go through") ─────────────
  * One pill on the console line. It opens the steps (order, seconds, pauses, part spin) with Play, Step and Stop. The clock
@@ -953,7 +956,7 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
       <PhoneHand on={ctrl && !!session} stage={getStage} mark={session} model={m.name} />
       <SelectTool on={ctrl && !!session && panel && selMode === "select"} stage={getStage} mark={session} wrap={wrap} model={m.name} />
       {/* 🧭 SANDUI: the sandbox's right-click menu, its pop-up interfaces, placed buttons and new models coming in */}
-      {ctrl && inSandbox && session ? <style>{ROUNDS_OVER_BADGES_CSS}</style> : null}
+      {ctrl && inSandbox && session ? <style>{ROUNDS_OVER_BADGES_CSS + ROUND_HIDES_BADGES_CSS}</style> : null}
       {ctrl && inSandbox && session ? <SandUi stage={getStage} wrap={wrap} model={m.name} mainUrl={m.url!} right={paneOn ? paneWidth + 16 : 8} /> : null}
       {ctrl && inSandbox && session ? <AnvilUi stage={getStage} wrap={wrap} model={m.name} mark={session} marks={marks.count} marking={panel} onMark={() => { setDesk(false); setPanel(true); openMarkup("model"); }} folder={cycle} right={paneOn ? paneWidth + 16 : 8} /> : null}
       {/* 🧱 SANDROUNDS: the round over the anvil, its cards, and the person who lives here */}
@@ -1131,7 +1134,8 @@ function RateCorner({ model, right, children }: { model: React.RefObject<HTMLDiv
     const fit = () => {
       const host = me.current?.offsetParent?.getBoundingClientRect(), root = model.current;
       if (!host?.width || !root) return;
-      const obstacles = drawnBoxes(root, "[data-sandrounds-bar],[data-sandrounds-unhide],[data-rig-tools],[data-rig-empty],[data-charge-pane],[data-ballistics],[data-model-backdrop],[data-model-bg-picker]");
+      /* Never the Charge pane: it stands under this corner (`--rate-corner-bottom`), so the two cannot chase each other. */
+      const obstacles = drawnBoxes(root, "[data-sandrounds-bar],[data-sandrounds-unhide],[data-rig-tools],[data-rig-empty],[data-ballistics],[data-model-backdrop],[data-model-bg-picker]");
       const toolbar = me.current?.querySelector("[data-highlight-target=rating]");
       const n = rateSpot(obstacles, host, Math.min(right, Math.max(8, host.width - 336)),
         toolbar?.getBoundingClientRect().width || 320, toolbar?.getBoundingClientRect().height || 40);

@@ -34,6 +34,7 @@ import {
 import { OC_CITIES, findNearestCity } from "./data/cities";
 import { OC_ZIPS, findNearestZip } from "./data/zips";
 import { interpolateWeatherAt } from "./data/weather";
+import { declutterLabels, type LabelBox } from "./declutter";
 
 export interface OcMapStageCallbacks {
   onSelect?: (entity: SelectedMapEntity) => void;
@@ -566,6 +567,7 @@ export class OcMapStage {
   private rafId = 0;
   private disposed = false;
   private contextLost = false;
+  private labelFrame = 0;
   private lastRenderW = 0;
   private lastRenderH = 0;
   private lastRenderDpr = 0;
@@ -819,6 +821,7 @@ export class OcMapStage {
     this.renderer.domElement.addEventListener("webglcontextrestored", this.handleContextRestored, false);
 
     // Paint initial frame synchronously so the canvas is never pitch-black before first rAF
+    this.declutterPills();
     this.renderer.render(this.scene, this.camera);
 
     this.resizeObserver = new ResizeObserver(() => this.resize());
@@ -917,6 +920,7 @@ export class OcMapStage {
     this.camera.updateProjectionMatrix();
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(width, height, false);
+    this.declutterPills();
     if (!this.contextLost) this.renderer.render(this.scene, this.camera);
   }
 
@@ -2384,6 +2388,51 @@ export class OcMapStage {
     }
 
     this.controls.update();
+    if (this.labelFrame++ % 4 === 0) this.declutterPills();
     if (!this.contextLost) this.renderer.render(this.scene, this.camera);
   };
+
+  /** Lays the place names out on screen and draws only those that stand clear (the selected one always). */
+  private declutterPills(): void {
+    const pills: Array<{ sprite: THREE.Sprite; rank: number; keep?: boolean }> = [];
+    if (this.selectionSprite) pills.push({ sprite: this.selectionSprite, rank: 0, keep: true });
+    if (this.weatherBeaconGroup.visible) {
+      for (const b of this.beaconRecords) pills.push({ sprite: b.sprite, rank: 1e6 });
+    }
+    if (this.landmarkGroup.visible) {
+      for (const l of this.landmarkRecords) {
+        pills.push({ sprite: l.labelSprite, rank: l.landmark.elevationFt + (l.landmark.kind === "peak" ? 1e4 : 0) });
+      }
+    }
+    if (pills.length === 0) return;
+    this.camera.updateMatrixWorld();
+    const viewW = this.lastRenderW;
+    const viewH = this.lastRenderH;
+    const focal = viewH / (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)));
+    const at = new THREE.Vector3();
+    const live: typeof pills = [];
+    const boxes: LabelBox[] = [];
+    for (const p of pills) {
+      p.sprite.updateWorldMatrix(true, false);
+      at.setFromMatrixPosition(p.sprite.matrixWorld).applyMatrix4(this.camera.matrixWorldInverse);
+      const distance = -at.z;
+      if (distance <= this.camera.near) continue;
+      const k = focal / distance;
+      live.push(p);
+      boxes.push({
+        x: viewW / 2 + at.x * k,
+        y: viewH / 2 - at.y * k,
+        w: p.sprite.scale.x * k,
+        h: p.sprite.scale.y * k,
+        rank: p.rank,
+        distance,
+        shown: p.sprite.visible,
+        keep: p.keep,
+      });
+    }
+    const show = declutterLabels(boxes, viewW);
+    live.forEach((p, i) => {
+      p.sprite.visible = show[i]!;
+    });
+  }
 }

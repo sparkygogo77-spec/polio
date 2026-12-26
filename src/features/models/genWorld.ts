@@ -73,6 +73,8 @@ export class GenWorld {
   /** Clear tall grass, bushes and flowers inside staged showcase footprints (e.g. anvil gun rounds) without removing ground blocks. */
   setFoliageClearZones(zones: readonly TreeZone[]) {
     const previous = this.foliageClearZones;
+    /* A -> B -> C asks for the same footprint each time: nothing to build again. */
+    if (previous.length === zones.length && previous.every((p, i) => { const z = zones[i]!; return p.minX === z.minX && p.maxX === z.maxX && p.minZ === z.minZ && p.maxZ === z.maxZ; })) return;
     this.foliageClearZones = zones;
     if (this.disposed) return;
     for (const [key, chunk] of this.chunks) {

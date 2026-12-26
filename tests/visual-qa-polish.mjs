@@ -5,7 +5,7 @@
  * Run directly (no flags required):
  *   node tests/visual-qa-polish.mjs
  */
-import { register } from "node:module";
+import { register, stripTypeScriptTypes } from "node:module";
 register("./lib/ts-resolve-hooks.mjs", import.meta.url);
 
 import assert from "node:assert/strict";
@@ -309,6 +309,135 @@ check("6c. Staged gun round rules clear tall grass & GenWorld.setFoliageClearZon
   assert.match(standSrc, /gunStageClearZone/);
   assert.match(standSrc, /setFoliageClearZones/);
   assert.match(standSrc, /restoreStageProps/);
+});
+
+/* ========================================================================== */
+/* 7. Review fixes: one rebuild, clear backdrop, Doom, Charge, icons, labels  */
+/* ========================================================================== */
+const THREE = await import("three");
+const { RoundStand } = await import("../src/features/sandrounds/stand.ts");
+/* guests.ts brings the whole settings page with it, so its one small function is read out of it and run as it is */
+const FAR_DRAW = 60;
+const cullFar = new Function("ModelStage", `${stripTypeScriptTypes(read("src/features/models/stage/guests.ts").match(/export (function cullFar\([\s\S]*?\n\})/)[1])}\nreturn cullFar;`)({ FAR_DRAW });
+const { iconCols, iconWindow, inStageBackdrop } = await import("../src/features/sandrounds/rules.ts");
+const { declutterLabels } = await import("../src/features/ocmap/declutter.ts");
+const { rateSpot } = await import("../src/features/models/float/clear.ts");
+
+/** A stage with a real land, a villager, his hut and one guest: what a gun round is staged in. */
+function gunStage() {
+  const scene = new THREE.Scene(), gen = new GenWorld("land", 5);
+  gen.radius = 1; gen.follow(1, 1, true); scene.add(gen.group);
+  let drops = 0;
+  const drop = gen.drop.bind(gen);
+  gen.drop = (o) => { drops++; return drop(o); };
+  const obj = (x, z) => { const o = new THREE.Group(); o.position.set(x, 1, z); scene.add(o); return o; };
+  const person = obj(3, -15), guestRoot = obj(-4, -12), plank = new THREE.Mesh();
+  plank.name = "gen_blocks"; plank.userData.house = true; gen.group.add(plank);
+  const guest = { root: guestRoot, base: guestRoot.position, radius: 1 };
+  const anvil = { state: "lying", now: null, shelf: [], rise: 0, turn: new THREE.Quaternion(), top: new THREE.Vector3(0, 1, 0), group: new THREE.Group(), holder: new THREE.Group(), forge: { finish() {}, letView() {}, solids: () => [] }, lift() {}, leave() {}, async show() {}, bring() {}, clear() {} };
+  const st = { scene, camera: new THREE.PerspectiveCamera(), anvil, anvilOf: () => anvil, controls: { target: new THREE.Vector3(), update() {}, enabled: true, maxDistance: 10 }, renderer: { domElement: { clientWidth: 1200, clientHeight: 800 } },
+    sun: { dress() {}, stale: false }, guests: [guest], farHidden: new Set(), person: null, world: { person, base: new THREE.Vector3() }, gen, flyer: null, wakeFights() {}, groundAt: () => 0, setFollow() {}, land() {}, dirty: false, disposed: false, paused: false };
+  const r = new RoundStand(st);
+  /* the round as `open` leaves it, without fetching files */
+  r.id = "guns"; r.cells = [..."ABC"].map((key) => ({ item: { key, name: key, url: "" }, box: new THREE.Group(), inner: new THREE.Group(), root: null, shot: null, fresh: [], shape: {}, size: new THREE.Vector3(), spot: new THREE.Vector3(), at: new THREE.Vector3(), k: 1 }));
+  r.key = "A"; r.view = "one";
+  return { st, r, gen, person, guest, plank, drops: () => drops };
+}
+
+check("7a. Stepping A -> B -> C builds the land under the guns once, not twice a press", () => {
+  const { r, gen, drops } = gunStage();
+  r.show("A", "grid");
+  const first = drops();
+  assert.ok(first >= 1 && first <= 4, `Expected 1 to 4 chunks built again for the first grid, got ${first}`);
+  r.show("B", "one"); r.show("C", "one"); r.show("A", "one"); r.show("A", "grid");
+  assert.equal(drops(), first, "The same footprint must not build a chunk again");
+  gen.setFoliageClearZones([{ minX: -3, maxX: 3, minZ: -3, maxZ: 3 }]);
+  assert.ok(drops() > first, "Another footprint does");
+  gen.dispose();
+});
+
+check("7b. Villager, his hut and guests leave the backdrop, stay out while they wander, and all come back", () => {
+  const { st, r, gen, person, guest, plank } = gunStage();
+  const seen = () => [person.visible, guest.root.visible, plank.visible];
+  r.show("A", "grid");
+  assert.deepEqual(seen(), [false, false, false]);
+  st.farHidden.add(guest); cullFar.call(st);
+  assert.equal(guest.root.visible, false, "cullFar must not show a guest the round put away");
+  st.farHidden.clear();
+  person.position.set(0, 1, 40); r.step(0.3);
+  assert.equal(person.visible, true, "Clear of the view he is shown again");
+  person.position.set(5, 1, -18); r.step(0.3);
+  assert.equal(person.visible, false, "Wandering in behind the guns hides him");
+  st.flyer = { on: true }; r.step(0.016);
+  assert.deepEqual(seen(), [true, true, true], "Walking about in Play has nobody unseen and no unseen wall");
+  st.flyer = null; r.step(0.016);
+  assert.deepEqual(seen(), [false, false, false]);
+  r.show("B", "one"); r.step(0.016);
+  assert.deepEqual(seen(), [true, true, true]);
+  r.show("A", "grid"); r.close();
+  assert.deepEqual(seen(), [true, true, true]);
+  assert.ok(![person, guest.root, plank].some((o) => "stageHidden" in o.userData));
+  assert.ok(inStageBackdrop(3, -19) && inStageBackdrop(16, -19) && !inStageBackdrop(0, 12));
+  gen.dispose();
+});
+
+check("7c. The dark-metal rim is in the grid's own materials (no lamp added) and its shader hooks still exist in three", () => {
+  const src = read("src/features/sandrounds/stand.ts");
+  assert.match(src, /rimmed\(l, rim\)/);
+  assert.doesNotMatch(src, /new THREE\.\w*Light\(/, "A lamp would light the land and make every shader compile again");
+  const frag = THREE.ShaderLib.standard.fragmentShader;
+  for (const hook of ["#include <common>", "#include <opaque_fragment>", "vViewPosition"]) assert.ok(frag.includes(hook), hook);
+});
+
+check("7d. Loose placed buttons (Doom) wait while a round is out; docked ones stay", () => {
+  const src = read("src/features/models/float/FloatModels.tsx");
+  const css = src.match(/const ROUND_HIDES_BADGES_CSS = `([^`]+)`/)?.[1] ?? "";
+  assert.ok(css.includes('[data-sandrounds]:is([data-view="grid"],[data-view="one"])'));
+  assert.match(css, /visibility:hidden!important;pointer-events:none!important/);
+  for (const edge of ["left", "right", "bottom"]) assert.ok(css.includes(`[data-edge="${edge}"]`));
+  assert.match(src, /<style>\{ROUNDS_OVER_BADGES_CSS \+ ROUND_HIDES_BADGES_CSS\}/);
+});
+
+check("7e. Charge stands under the rating corner, which never looks at Charge", () => {
+  const pane = read("src/features/models/hub/pane/charge.tsx"), src = read("src/features/models/float/FloatModels.tsx");
+  assert.ok(pane.includes('"max(72px, var(--rate-corner-bottom, 0px))"') && /top: LAB_TOP/.test(pane));
+  const corner = src.slice(src.indexOf("function RateCorner("), src.indexOf("data-rate-corner="));
+  assert.doesNotMatch(corner, /\[data-charge-pane\]/);
+  assert.equal(rateSpot([], { left: 0, right: 1280, top: 0, bottom: 760 }, 8).top, 40);
+});
+
+check("7f. 213 round icons: only the rows in view are drawn, and every one can be reached", () => {
+  const n = 213, h = 340, g = iconCols(n, 396, h), pitch = g.size + 4, rows = Math.ceil(n / g.cols), met = new Set();
+  let most = 0;
+  for (let top = 0; top <= rows * pitch - 4 - h + pitch; top += 7) {
+    const w = iconWindow(n, g.cols, pitch, top, h);
+    most = Math.max(most, w.to - w.from);
+    for (let i = w.from; i < w.to; i++) met.add(i);
+    const a = Math.floor(top / pitch) * g.cols, b = Math.min(n, Math.ceil((top + h) / pitch) * g.cols);
+    if (a < n - h / pitch * g.cols) assert.ok(w.from <= a && w.to >= b, `Row in view not drawn at ${top}: ${JSON.stringify(w)}`);
+  }
+  assert.equal(met.size, n);
+  assert.ok(g.size >= 32 && most <= 130, `Expected at most 130 of ${n} drawn, got ${most}`);
+  assert.deepEqual(iconWindow(5, 5, 48, 0, 340), { rows: 1, first: 0, from: 0, to: 5 });
+  assert.deepEqual([iconWindow(3, 9, 36, 900, 340).from, iconWindow(0, 9, 36, 0, 340).to], [0, 0], "Filtered down while scrolled");
+  const src = read("src/features/sandrounds/Board.tsx");
+  for (const hook of ["data-sandrounds-icons-find", "data-sandrounds-icons-title", "iconWindow(", "React.memo("]) assert.ok(src.includes(hook), hook);
+});
+
+check("7g. OC map names: none lies on another or is cut at the side, the selected one always shows, no blinking", () => {
+  const box = (x, y, rank, more = {}) => ({ x, y, w: 120, h: 40, rank, distance: 50, shown: true, ...more });
+  assert.deepEqual(declutterLabels([box(300, 100, 3000), box(340, 110, 5689), box(600, 100, 10)], 1000), [false, true, true]);
+  assert.deepEqual(declutterLabels([box(300, 100, 9000), box(310, 100, 0, { keep: true })], 1000), [false, true]);
+  assert.deepEqual(declutterLabels([box(50, 100, 9), box(980, 100, 9), box(10, 300, 0, { keep: true })], 1000), [false, false, true]);
+  const near = (shown) => declutterLabels([box(300, 100, 9), box(425, 100, 1, { shown })], 1000)[1];
+  assert.deepEqual([near(true), near(false)], [true, false], "One already shown keeps its place where a new one would wait");
+  assert.match(read("src/features/ocmap/scene.ts"), /this\.declutterPills\(\)/);
+});
+
+check("7h. The workspace tab rail keeps one padding, so tabs do not jump while it scrolls", () => {
+  const src = read("src/features/agents/pages/PagesHost.tsx");
+  assert.match(src, /padding: "8px 3px", scrollPaddingBlock: 22/);
+  assert.doesNotMatch(src, /padding: `\$\{railScroll/);
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);
