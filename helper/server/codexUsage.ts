@@ -98,14 +98,14 @@ function parseSessionFile(
   codexTitles: ReadonlyMap<string, TitleEntry>,
   now: number,
 ): ParsedFile {
-  const st = statSync(file);
-  const fileUuid = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i.exec(file)?.[1] ?? "";
-  const preTitle = fileUuid ? codexTitles.get(fileUuid)?.title ?? "" : "";
-  const stamp = `${st.size}:${Math.round(st.mtimeMs)}:${preTitle}`;
+  let st;
+  try { st = statSync(file); } catch { return { stamp: "", session: null, plan: null, planMs: 0 }; }
+  const stampFor = (id: string) => JSON.stringify([
+    st.size, st.mtimeMs, codexTitles.get(id)?.title, codexTitles.get(id)?.generic, seatIds.has(id), promptNames.get(id),
+  ]);
   const hit = cache.get(file);
-  if (hit && hit.stamp === stamp) {
-    if (hit.session) hit.session.live = now - st.mtimeMs < LIVE_MS;
-    return hit;
+  if (hit?.session && hit.stamp === stampFor(hit.session.id)) {
+    return { ...hit, session: { ...hit.session, live: now - st.mtimeMs < LIVE_MS } };
   }
 
   let id = "";
@@ -159,18 +159,18 @@ function parseSessionFile(
         if (tokens === null && info && typeof info === "object") {
           const tot = info.total_token_usage as { total_tokens?: unknown } | undefined;
           const last = info.last_token_usage as { total_tokens?: unknown } | undefined;
-          if (typeof tot?.total_tokens === "number") tokens = tot.total_tokens;
-          if (typeof last?.total_tokens === "number") contextEnd = last.total_tokens;
-          if (typeof info.model_context_window === "number" && info.model_context_window > 0) contextWindow = info.model_context_window;
+          if (typeof tot?.total_tokens === "number" && Number.isFinite(tot.total_tokens) && tot.total_tokens >= 0) tokens = tot.total_tokens;
+          if (typeof last?.total_tokens === "number" && Number.isFinite(last.total_tokens) && last.total_tokens >= 0) contextEnd = last.total_tokens;
+          if (typeof info.model_context_window === "number" && Number.isFinite(info.model_context_window) && info.model_context_window > 0) contextWindow = info.model_context_window;
         }
         const rl = row.payload.rate_limits;
         if (!plan && rl && typeof rl === "object") {
           const primary = rl.primary as { used_percent?: unknown; window_minutes?: unknown; resets_at?: unknown } | undefined;
-          if (primary && typeof primary.used_percent === "number") {
-            const resets = typeof primary.resets_at === "number" ? new Date(primary.resets_at * 1000).toISOString() : null;
+          if (primary && typeof primary.used_percent === "number" && Number.isFinite(primary.used_percent) && primary.used_percent >= 0) {
+            const resets = typeof primary.resets_at === "number" && primary.resets_at > 0 && Number.isFinite(new Date(primary.resets_at * 1000).getTime()) ? new Date(primary.resets_at * 1000).toISOString() : null;
             plan = {
               usedPercent: Math.round(primary.used_percent * 10) / 10,
-              windowMinutes: typeof primary.window_minutes === "number" ? primary.window_minutes : null,
+              windowMinutes: typeof primary.window_minutes === "number" && Number.isFinite(primary.window_minutes) && primary.window_minutes > 0 ? primary.window_minutes : null,
               resetsAt: resets,
               planType: typeof rl.plan_type === "string" ? rl.plan_type : "codex",
               readAt: typeof row.timestamp === "string" ? row.timestamp : lastTs,
@@ -181,7 +181,7 @@ function parseSessionFile(
         if (tokens !== null && plan) break;
       } catch { /* ignore */ }
     }
-  } catch { /* unreadable mid-write */ }
+  } catch { return { stamp: "", session: null, plan: null, planMs: 0 }; }
 
   if (!id) {
     const m = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i.exec(file);
@@ -215,7 +215,8 @@ function parseSessionFile(
     roleNote: isSeat ? "Seated Coordinator" : isCoord ? "Assumed Coordinator" : trigger === "exec" ? "Background Codex Run" : "Codex Thread",
   };
 
-  const parsed: ParsedFile = { stamp: `${st.size}:${Math.round(st.mtimeMs)}:${titleEntry?.title ?? ""}`, session, plan, planMs };
+  const parsed: ParsedFile = { stamp: stampFor(id), session, plan, planMs };
+  if (cache.size >= 128 && !cache.has(file)) cache.delete(cache.keys().next().value!);
   cache.set(file, parsed);
   return parsed;
 }
@@ -296,7 +297,7 @@ export function readCodexTelemetry(
 
   for (const f of files.slice(0, 35)) {
     const parsed = parseSessionFile(f.path, seatIds, promptNames, codexTitles, now);
-    if (parsed.session) sessions.push(parsed.session);
+    if (parsed.session) sessions.push({ ...parsed.session });
     if (parsed.plan && parsed.planMs >= bestPlanMs) {
       bestPlan = parsed.plan;
       bestPlanMs = parsed.planMs;

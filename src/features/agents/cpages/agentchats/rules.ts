@@ -3,7 +3,7 @@
  * well enough anywhere", "I need my chats in the cpanel to match the names of the ones in the desktop apps amongst all 3
  * models"): the rules of the All chats page. Pure: `tests/agent-chats-page.mjs` runs it under Node.
  */
-import { withoutLeadingEmoji } from "../../desktopTitle.ts";
+import { exactDesktopTitle, withoutLeadingEmoji } from "../../desktopTitle.ts";
 
 export type App = "claude" | "codex" | "antigravity";
 export type Starter = "neon" | "app" | "terminal" | "unknown";
@@ -119,10 +119,13 @@ export function deskTitles(chats: readonly AgentChat[]): Record<string, string> 
   return out;
 }
 /** The desktop title for one of the panel's own rows; none when J typed its name himself (`namedAt`). */
-export const deskTitleFor = (x: { id: string; namedAt?: string }, titles: Record<string, string>): string | null => {
+export const deskTitleFor = (x: { id: string; namedAt?: string; desktopTitle?: string }, titles: Record<string, string>): string | null => {
   if (x.namedAt) return null;
-  if (titles[x.id]) return titles[x.id]!;
-  if (x.id.startsWith("cli_") && titles[x.id.slice(4)]) return titles[x.id.slice(4)]!;
+  // The lane is polled much more often than the All Chats list.
+  const live = exactDesktopTitle(x);
+  if (live) return live;
+  if (Object.hasOwn(titles, x.id) && titles[x.id]) return titles[x.id]!;
+  if (x.id.startsWith("cli_") && Object.hasOwn(titles, x.id.slice(4)) && titles[x.id.slice(4)]) return titles[x.id.slice(4)]!;
   const low = x.id.toLowerCase();
   if (/^(?:helium|neon-worker)-[0-9a-f]{8}$/.test(low) && titles[low]) return titles[low]!;
   return null;

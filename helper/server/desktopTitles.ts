@@ -61,6 +61,43 @@ export interface DesktopTitleMap {
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const GENERIC_CODEX_RE = /^guardian review$/i;
+const HID = "•••";
+const KEYS = [
+  /* With its END line, all of it; without one, the BEGIN line and the key-like lines under it, so a message that only names one keeps its words. */
+  /-----BEGIN [A-Z ]{0,40}PRIVATE KEY(?: BLOCK)?-----(?:[\s\S]{0,8000}?-----END [A-Z ]{0,40}PRIVATE KEY(?: BLOCK)?-----|(?:(?:\r?\n|\\n)[ \t>]*(?:[A-Za-z0-9+/=]{16,}|[A-Za-z-]{1,40}: [^\n]*)?)*)/g,
+  /\btskey-[\w-]{10,}/g,
+  /\b(?:sk|pk|rk)[-_][A-Za-z0-9_-]{16,}/g,
+  /\b(?:gh[pousr]_|github_pat_|glpat-|npm_|hf_|whsec_|vcp_|vck_|vercel_blob_rw_|xox[abeoprs]-|ya29\.|sbp_|dop_v1_)[A-Za-z0-9_.-]{10,}/g,
+  /\bAIza[\w-]{30,}/g, /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g,
+  /\beyJ[\w-]{8,4000}\.[\w-]{8,4000}(?:\.[\w-]{0,4000})?/g,
+  /\b[0-9a-f]{64,}\b/gi,
+  /\b(?=[A-Za-z0-9]*[a-z])(?=[A-Za-z0-9]*[A-Z])(?=(?:[A-Za-z]*\d){3})[A-Za-z0-9]{32,}\b/g,
+];
+const SECRET = "(?:pass(?:word|wd|phrase|code)|pwd|secret|api[-_ ]?key|access[-_ ]?key|private[-_ ]?key|client[-_ ]?secret|auth[-_ ]?token|token|credential)";
+/* Every open run below has a limit: without one, a long line of dashes or a pasted blob took seconds and held up every read. */
+const MARKS = "(?:\\\\?[\"'`]|\\*{1,2}|_{1,2})?";
+const VALUE = "(\\\\\"[^\"\\n]{3,}\"|\"[^\"\\n]{3,}\"|'[^'\\n]{3,}'|`[^`\\n]{3,}`|[^\\s\"'`,;)}\\]|]{3,})";
+/** `password: x`, `"apiKey": "x"`, `MY_TOKEN=x`, `**Password:** x`, or the value in a code block under it: the name stays, the value goes. A plain number (a token count) stays. */
+const NAMED = new RegExp(`(${SECRET}${MARKS}\\s{0,20}(?:=|:)(?:\\*{1,2}|_{1,2})?\\s{0,20}(?:\`\`\`[\\w-]{0,20}[ \\t]{0,20}\\r?\\n\\s{0,20})?(?:\\*{1,2})?)${VALUE}`, "gi");
+/** A table row: `| Password | x |`. Passwords and secrets only: "Token" heads many a table of counts. */
+const CELL = new RegExp(`(\\|[^|\\n]{0,60}(?:pass(?:word|wd|phrase|code)|pwd|secret|api[-_ ]?key)[^|\\n]{0,30}\\|\\s{0,20})([^|\\n]{3,300}?)(?=\\s{0,20}\\|)`, "gi");
+const FLAG = new RegExp(`(--[\\w-]{0,40}?(?:${SECRET}|key)(?:\\s{1,20}|=))("[^"\\n]+"|'[^'\\n]+'|[^\\s"'-][^\\s"']*)`, "gi");
+/** `STRIPE_KEY=x`, `DB_PASS=x`, `GITHUB_TOKEN_VALUE=x`: a setting in capitals. */
+const SETTING = /(_(?:KEY|PASS|PASSWD|PW|SIG|SIGNATURE|TOKEN|SECRET)(?:_[A-Z0-9]{1,20}){0,3}\s{0,5}=\s{0,5})(\S{3,})/g;
+export function maskKeys(s: string): string {
+  let t = s;
+  for (const k of KEYS) t = t.replace(k, HID);
+  return t
+    .replace(/(\b[a-z][a-z0-9+.-]{0,20}:\/\/[^\s:/@]{0,200}:)[^\s/@]{1,500}(?=@)/gi, `$1${HID}`)
+    .replace(/(\b(?:Bearer|Basic)\s+)[A-Za-z0-9._~+/=-]{12,}/g, `$1${HID}`)
+    .replace(NAMED, (all, name: string, v: string) => (/^["'`]?[\d.,]+["'`]?$/.test(v) && !/pass|pwd|secret/i.test(name) ? all : `${name}${HID}`))
+    .replace(SETTING, (all, name: string, v: string) => (v.startsWith(HID) || (/^\d+$/.test(v) && !name.startsWith("_PASS")) ? all : `${name}${HID}`))
+    .replace(/(\b(?:Set-)?Cookie:\s{0,5}[^\s=;]{1,100}=)[^\n]+/g, `$1${HID}`)
+    .replace(/([?&](?:sig|signature|token|key)=)[^&\s"'<>)]{6,}/gi, `$1${HID}`)
+    .replace(CELL, (all, name: string, v: string) => (/^[-: ]+$/.test(v) ? all : `${name}${HID}`))
+    .replace(FLAG, `$1${HID}`);
+}
+
 const KEY_MASK_RE = /\b(?:sk-[a-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|vc[pk]_[A-Za-z0-9]{20,}|AIza[\w-]{30,}|(?:AKIA|ASIA)[A-Z0-9]{16})\b/gi;
 const LONG_TOKEN_RE = /\b(?=[A-Za-z0-9_-]*[a-z])(?=[A-Za-z0-9_-]*[A-Z])(?=(?:[A-Za-z_-]*\d){3})[A-Za-z0-9_-]{36,}\b/g;
 
@@ -73,7 +110,7 @@ export function clipCodePoints(s: string, maxCodePoints = 240): string {
 
 /** Clean and mask secret-shaped tokens while preserving exact UTF-8/emoji desktop titles verbatim. */
 export function safeDesktopTitle(raw: unknown, maxCodePoints = 240): string {
-  const norm = normalizeTitleText(raw);
+  const norm = typeof raw === "string" ? normalizeTitleText(maskKeys(raw)) : "";
   if (!norm) return "";
   const masked = norm.replace(KEY_MASK_RE, "•••").replace(LONG_TOKEN_RE, "•••");
   if (!isRealDesktopTitle(masked)) return "";
@@ -213,7 +250,7 @@ function sqliteAtRest(file: string): boolean {
 
 /** The rows, or `null` when the database could not be read just now (busy, locked): never the same as an empty table. */
 function querySqlite(file: string, sql: string): Record<string, unknown>[] | null {
-  if (!safeStat(file)?.isFile()) return [];
+  if (!safeStat(file)?.isFile()) return null;
   let db: { close(): void } | null = null;
   try {
     const mod = process.getBuiltinModule?.("node:sqlite") as {
@@ -535,6 +572,16 @@ function readTitlesNow(handoversDir?: string, dirs?: Partial<DesktopTitleDirs>):
       agyPrefixCounts.set(pfx, (agyPrefixCounts.get(pfx) ?? 0) + 1);
     }
   }
+  // A seat without an annotation can still collide with another conversation.
+  const seatedConvPrefixes = new Map(seats.prefixes);
+  for (const [prefix, seat] of seatedConvPrefixes) {
+    const id = seats.map.get(seat)!;
+    const count = agyPrefixCounts.get(prefix) ?? 0;
+    if (count > 1 || (count && !antigravity.has(id))) {
+      seatedConvPrefixes.delete(prefix);
+      agyPrefixCounts.delete(prefix);
+    }
+  }
   for (const [id, entry] of antigravity) {
     put(id, entry);
     put(`antigravity:${id}`, entry);
@@ -572,6 +619,7 @@ function readTitlesNow(handoversDir?: string, dirs?: Partial<DesktopTitleDirs>):
     id: string,
     extras?: { cli?: string; sessionId?: string; conversationId?: string; desktopId?: string; allowGeneric?: boolean },
   ): string => {
+    if (typeof id !== "string") return "";
     const allowGeneric = extras?.allowGeneric === true;
     const candidates: string[] = [];
     const push = (v?: string) => { if (v && typeof v === "string" && v.trim()) candidates.push(v.trim()); };
@@ -604,7 +652,7 @@ function readTitlesNow(handoversDir?: string, dirs?: Partial<DesktopTitleDirs>):
     claude,
     codex,
     seatConversationIds: seats.map,
-    seatedConvPrefixes: seats.prefixes,
+    seatedConvPrefixes,
     seatIds: seats.ids,
     stamp,
     resolve,

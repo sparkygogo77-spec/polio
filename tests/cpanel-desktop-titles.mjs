@@ -985,6 +985,80 @@ try {
     assert.match(deck, /withSingleEmoji\(MODEL_INFO\[item\.modelKey\]\.icon, item\.speaker\)/);
   });
 
+  await test("fresh lane names beat the slower All Chats snapshot", () => {
+    const stale = { [CLAUDE_LOCAL1]: "Yesterday" };
+    assert.equal(rulesMod.deskTitleFor({ id: CLAUDE_LOCAL1, desktopTitle: "Today" }, stale), "Today");
+    assert.equal(rulesMod.deskTitleFor({ id: CLAUDE_LOCAL1, desktopTitle: "Today", namedAt: nowIso }, stale), null);
+  });
+
+  await test("mentioning another coordinator does not claim their group", () => {
+    const profiles = [
+      { id: "C91", code: "C91", desktopTitle: "Review C96 work" },
+      { id: "C96", code: "C96", desktopTitle: "Bow team" },
+    ];
+    const stacks = stackMod.buildUnifiedStacks([{ id: "m", fromId: "C96", text: "Ready", at: nowIso }], [], profiles);
+    assert.equal(stackMod.groupStacksByCoordinator(stacks, profiles).find(g => g.key === "C96")?.label, "Bow team");
+  });
+
+  await test("invalid profiles cannot break the group and desktop names mask credentials", () => {
+    const file = join(handoversDir, "bad-group.json");
+    const secret = "sampleCredential123";
+    writeFileSync(file, JSON.stringify({ coordinators: [null, {}, { id: 7 }, { id: "C96" },
+      { id: "other", desktopTitle: "Test password=" + secret }] }));
+    const group = JSON.parse(gcSrv.groupChatText(file, desktopDirs));
+    assert.deepEqual(group.coordinators.map(c => c.id), ["C96", "other"]);
+    assert.ok(group.coordinators[0].desktopTitle);
+    assert.ok(!JSON.stringify(group).includes(secret));
+    assert.equal(srvTitles.safeDesktopTitle("Test password=" + secret), "Test password=•••");
+    assert.equal(srvTitles.readAllDesktopTitles(handoversDir, desktopDirs).resolve(null), "");
+  });
+
+  await test("a seat handoff or prompt rename updates an unchanged rollout without mutating previous reads", () => {
+    const read = (ids, time = now) => codexUsage.readCodexTelemetry(handoversDir, time, { codexHome, seatIds: new Set(ids) })
+      .sessions.find(s => s.id === CODEX_1);
+    const seated = read([CODEX_1]);
+    assert.equal(seated.code, "C96");
+    assert.equal(read([CODEX_1], now + 600000).live, false);
+    assert.equal(seated.live, true);
+    assert.notEqual(read([]).roleNote, "Seated Coordinator");
+    writeFileSync(join(handoversDir, "neon-prompts.json"), JSON.stringify({ items: [{ sessionId: CODEX_1, code: "NEW_LANE" }] }));
+    assert.equal(read([]).code, "NEW_LANE");
+  });
+
+  await test("invalid Codex counters and dates do not poison totals", () => {
+    const id = "abcddcba-1111-4111-8111-111111111111";
+    writeFileSync(join(codexSessionsDir, id + ".jsonl"), JSON.stringify({ type: "session_meta", payload: { id } }) +
+      '\n{"timestamp":"2099-01-01","payload":{"type":"token_count","info":{"total_token_usage":{"total_tokens":1e999},"last_token_usage":{"total_tokens":-1},"model_context_window":1e999},"rate_limits":{"primary":{"used_percent":20,"window_minutes":-5,"resets_at":1e999}}}}');
+    const result = codexUsage.readCodexTelemetry(handoversDir, now, { codexHome });
+    assert.ok(Number.isFinite(result.totalTokensRecent));
+    assert.equal(result.sessions.find(s => s.id === id).contextPct, null);
+    assert.equal(result.plan.usedPercent, 20);
+    assert.equal(result.plan.resetsAt, null);
+    assert.equal(result.plan.windowMinutes, null);
+  });
+
+  await test("usage keeps colliding workers, skips broken rows and folds Codex aliases once", () => {
+    const dir = join(tmpRoot, "mixed");
+    mkdirSync(dir);
+    const save = (name, value) => writeFileSync(join(dir, name + ".json"), JSON.stringify(value));
+    const seat = "antigravity-neon-2", worker = "helium-deadbeef";
+    save("seats", { seats: [{ id: seat, conversationId: AGY_COLLIDE_A }] });
+    save("lanes", { coordinators: [null, { id: seat, chats: [null,
+      { id: "codex:" + CODEX_1, code: "BOW", namedAt: nowIso, kit: "archery", lastSeen: nowIso }] }] });
+    const read = () => usageMod.readUsage(dir, { desktopDirs, codexHome }).chats;
+    save("usage", null);
+    assert.equal(read().find(c => c.id === CODEX_1).name, "BOW");
+    save("usage", { chats: [{ id: seat }, { id: worker }, { id: "codex:" + CODEX_1 }, { id: CODEX_1 },
+      { id: "opus:sk-" + "a".repeat(25) }, { id: "opus:test", title: "Test password=sampleCredential123" }] });
+    const rows = read();
+    assert.ok(rows.some(c => c.id === worker));
+    assert.doesNotMatch(JSON.stringify(rows), /sampleCredential123|sk-aaaa/);
+    const bow = rows.filter(c => c.id.endsWith(CODEX_1));
+    assert.equal(bow.length, 1);
+    assert.equal(bow[0].name, "BOW");
+    assert.equal(bow[0].kit, "archery");
+  });
+
   console.log(`\ncpanel-desktop-titles: ${passed} passed`);
 } finally {
   srvTitles.forgetDesktopTitleCaches();

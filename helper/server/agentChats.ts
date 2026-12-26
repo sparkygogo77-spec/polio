@@ -18,7 +18,8 @@ import { basename, dirname, join, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { toolWords } from "../feeds/tokens.ts";
 import { watchDirsFor } from "./watch.ts";
-import { clipCodePoints, readAntigravityAnnotations, readCodexSessionIndex, type TitleEntry } from "./desktopTitles.ts";
+export { maskKeys } from "./desktopTitles.ts";
+import { maskKeys, clipCodePoints, readAntigravityAnnotations, readCodexSessionIndex, type TitleEntry } from "./desktopTitles.ts";
 
 export type ChatApp = "claude" | "codex" | "antigravity";
 export type ChatState = "working" | "done" | "failed" | "stopped" | "unknown";
@@ -69,42 +70,6 @@ export function chatDirsFor(lanesFile: string): ChatDirs {
 
 /* ------------------------------------------------------------ words that may be shown */
 
-const HID = "•••";
-const KEYS = [
-  /* With its END line, all of it; without one, the BEGIN line and the key-like lines under it, so a message that only names one keeps its words. */
-  /-----BEGIN [A-Z ]{0,40}PRIVATE KEY(?: BLOCK)?-----(?:[\s\S]{0,8000}?-----END [A-Z ]{0,40}PRIVATE KEY(?: BLOCK)?-----|(?:(?:\r?\n|\\n)[ \t>]*(?:[A-Za-z0-9+/=]{16,}|[A-Za-z-]{1,40}: [^\n]*)?)*)/g,
-  /\btskey-[\w-]{10,}/g,
-  /\b(?:sk|pk|rk)[-_][A-Za-z0-9_-]{16,}/g,
-  /\b(?:gh[pousr]_|github_pat_|glpat-|npm_|hf_|whsec_|vcp_|vck_|vercel_blob_rw_|xox[abeoprs]-|ya29\.|sbp_|dop_v1_)[A-Za-z0-9_.-]{10,}/g,
-  /\bAIza[\w-]{30,}/g, /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g,
-  /\beyJ[\w-]{8,4000}\.[\w-]{8,4000}(?:\.[\w-]{0,4000})?/g,
-  /\b[0-9a-f]{64,}\b/gi,
-  /\b(?=[A-Za-z0-9]*[a-z])(?=[A-Za-z0-9]*[A-Z])(?=(?:[A-Za-z]*\d){3})[A-Za-z0-9]{32,}\b/g,
-];
-const SECRET = "(?:pass(?:word|wd|phrase|code)|pwd|secret|api[-_ ]?key|access[-_ ]?key|private[-_ ]?key|client[-_ ]?secret|auth[-_ ]?token|token|credential)";
-/* Every open run below has a limit: without one, a long line of dashes or a pasted blob took seconds and held up every read. */
-const MARKS = "(?:\\\\?[\"'`]|\\*{1,2}|_{1,2})?";
-const VALUE = "(\\\\\"[^\"\\n]{3,}\"|\"[^\"\\n]{3,}\"|'[^'\\n]{3,}'|`[^`\\n]{3,}`|[^\\s\"'`,;)}\\]|]{3,})";
-/** `password: x`, `"apiKey": "x"`, `MY_TOKEN=x`, `**Password:** x`, or the value in a code block under it: the name stays, the value goes. A plain number (a token count) stays. */
-const NAMED = new RegExp(`(${SECRET}${MARKS}\\s{0,20}(?:=|:)(?:\\*{1,2}|_{1,2})?\\s{0,20}(?:\`\`\`[\\w-]{0,20}[ \\t]{0,20}\\r?\\n\\s{0,20})?(?:\\*{1,2})?)${VALUE}`, "gi");
-/** A table row: `| Password | x |`. Passwords and secrets only: "Token" heads many a table of counts. */
-const CELL = new RegExp(`(\\|[^|\\n]{0,60}(?:pass(?:word|wd|phrase|code)|pwd|secret|api[-_ ]?key)[^|\\n]{0,30}\\|\\s{0,20})([^|\\n]{3,300}?)(?=\\s{0,20}\\|)`, "gi");
-const FLAG = new RegExp(`(--[\\w-]{0,40}?(?:${SECRET}|key)(?:\\s{1,20}|=))("[^"\\n]+"|'[^'\\n]+'|[^\\s"'-][^\\s"']*)`, "gi");
-/** `STRIPE_KEY=x`, `DB_PASS=x`, `GITHUB_TOKEN_VALUE=x`: a setting in capitals. */
-const SETTING = /(_(?:KEY|PASS|PASSWD|PW|SIG|SIGNATURE|TOKEN|SECRET)(?:_[A-Z0-9]{1,20}){0,3}\s{0,5}=\s{0,5})(\S{3,})/g;
-export function maskKeys(s: string): string {
-  let t = s;
-  for (const k of KEYS) t = t.replace(k, HID);
-  return t
-    .replace(/(\b[a-z][a-z0-9+.-]{0,20}:\/\/[^\s:/@]{0,200}:)[^\s/@]{1,500}(?=@)/gi, `$1${HID}`)
-    .replace(/(\b(?:Bearer|Basic)\s+)[A-Za-z0-9._~+/=-]{12,}/g, `$1${HID}`)
-    .replace(NAMED, (all, name: string, v: string) => (/^["'`]?[\d.,]+["'`]?$/.test(v) && !/pass|pwd|secret/i.test(name) ? all : `${name}${HID}`))
-    .replace(SETTING, (all, name: string, v: string) => (v.startsWith(HID) || (/^\d+$/.test(v) && !name.startsWith("_PASS")) ? all : `${name}${HID}`))
-    .replace(/(\b(?:Set-)?Cookie:\s{0,5}[^\s=;]{1,100}=)[^\n]+/g, `$1${HID}`)
-    .replace(/([?&](?:sig|signature|token|key)=)[^&\s"'<>)]{6,}/gi, `$1${HID}`)
-    .replace(CELL, (all, name: string, v: string) => (/^[-: ]+$/.test(v) ? all : `${name}${HID}`))
-    .replace(FLAG, `$1${HID}`);
-}
 /** One message at most: past this it is cut, and says so. */
 export const TEXT_MAX = 100_000;
 const shown = (s: string) => (s.length > TEXT_MAX ? `${maskKeys(s.slice(0, TEXT_MAX))}\n\n(The rest of this very long message is left out here.)` : maskKeys(s));

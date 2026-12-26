@@ -723,7 +723,6 @@ export function groupStacksByCoordinator(
     const keys = [
       p.code?.trim().toUpperCase(),
       p.id?.trim().toUpperCase(),
-      /\b(C\d{2,3})\b/i.exec(dt)?.[1]?.toUpperCase(),
     ].filter((k): k is string => !!k);
     for (const k of keys) if (!desktopByCode.has(k)) desktopByCode.set(k, { title: dt, icon: p.icon });
   }

@@ -6,7 +6,7 @@
 import { picturesOf } from "./ext.ts";
 import { mkdirSync, existsSync, readFileSync, renameSync, writeFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { readAllDesktopTitles, type DesktopTitleDirs, type DesktopTitleMap } from "./desktopTitles.ts";
+import { safeDesktopTitle, readAllDesktopTitles, type DesktopTitleDirs, type DesktopTitleMap } from "./desktopTitles.ts";
 
 export type CoordRef = { kind: string; id: string; label: string };
 export type CoordReaction = { by: string; emoji: string };
@@ -73,7 +73,7 @@ export function readGroupChat(file: string): GroupChatState {
       version: typeof raw.version === "number" ? raw.version : 1,
       updated: typeof raw.updated === "string" ? raw.updated : new Date().toISOString(),
       layout: VALID_LAYOUTS.has(String(raw.layout)) ? (raw.layout as GroupChatState["layout"]) : "pills",
-      coordinators: Array.isArray(raw.coordinators) ? raw.coordinators : [],
+      coordinators: Array.isArray(raw.coordinators) ? raw.coordinators.filter((c) => typeof c?.id === "string" && c.id.trim()) : [],
       messages: Array.isArray(raw.messages) ? raw.messages : [],
     };
   } catch {
@@ -89,13 +89,14 @@ export function enrichGroupChatTitles(
   preloaded?: DesktopTitleMap,
 ): { state: GroupChatState; stamp: string } {
   const titles = preloaded ?? readAllDesktopTitles(handoversDir, desktopDirs);
-  if (!state.coordinators.length || !titles.byId.size) return { state, stamp: titles.stamp };
+  if (!state.coordinators.length) return { state, stamp: titles.stamp };
   let changed = false;
   const coordinators = state.coordinators.map((c) => {
-    const dt = titles.resolve(c.id) || (typeof c.desktopTitle === "string" ? c.desktopTitle.trim() : "");
-    if (!dt || (c.desktopTitle === dt && c.name === dt)) return c;
+    const dt = titles.resolve(c.id) || safeDesktopTitle(c.desktopTitle);
+    if (!dt && c.desktopTitle === undefined) return c;
+    if (dt && c.desktopTitle === dt && c.name === dt) return c;
     changed = true;
-    return { ...c, desktopTitle: dt, name: dt };
+    return { ...c, desktopTitle: dt || undefined, name: dt || c.name };
   });
   return { state: changed ? { ...state, coordinators } : state, stamp: titles.stamp };
 }

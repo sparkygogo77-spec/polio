@@ -16,7 +16,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { liveNumbersOf } from "./lanes.ts";
 import { readCodexTelemetry, type CodexPlan, type CodexTelemetry } from "./codexUsage.ts";
-import { clipCodePoints, readAllDesktopTitles, type DesktopTitleDirs } from "./desktopTitles.ts";
+import { maskKeys, clipCodePoints, readAllDesktopTitles, type DesktopTitleDirs } from "./desktopTitles.ts";
 import { isRealDesktopTitle, isSyntheticChatTitle } from "../../src/features/agents/desktopTitle.ts";
 
 export type UsageChat = {
@@ -76,8 +76,9 @@ const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >=
 const KEYISH = /(?:sk-[a-z0-9_-]{8,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|vc[pk]_[A-Za-z0-9]{20,}|AIza[\w-]{30,}|(?:AKIA|ASIA)[A-Z0-9]{16}|(?=[A-Za-z0-9_-]*[a-z])(?=[A-Za-z0-9_-]*[A-Z])(?=(?:[A-Za-z_-]*\d){3})[A-Za-z0-9_-]{36,})/i;
 const SAFE_ID = /^(?:(?:local|cli)_[\w-]{6,}|(?:claude|codex|antigravity|neon|opus|c\d+):[\w:.-]+|(?:helium|neon-worker|antigravity-neon)-[\w-]+|[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12})$/i;
 const clean = (s: string) => (KEYISH.test(s) ? "" : s);
+const safeId = (id: string) => !!id && maskKeys(id) === id && !/sk-[a-z0-9_-]{8,}/i.test(id) && (SAFE_ID.test(id) || !KEYISH.test(id));
 const cleanTitle = (v: unknown) => {
-  const s = clean(str(v)).replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim();
+  const s = clean(str(typeof v === "string" ? maskKeys(v) : "")).replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim();
   return s;
 };
 
@@ -144,9 +145,9 @@ function readAstraLog(handovers: string) {
     };
     const runs = (Array.isArray(log.runs) ? log.runs : []).flatMap(run => {
       const id = str(run?.id).trim();
-      if (!id || /sk-[a-z0-9_-]{8,}/i.test(id)) return [];
+      if (!safeId(id)) return [];
       const d = run.diff;
-      return [{ id, code: clean(str(run.code)), title: clean(str(run.title)), effort: clean(str(run.effort)),
+      return [{ id, code: clean(str(run.code)), title: cleanTitle(run.title), effort: clean(str(run.effort)),
         tokens: num(run.tokens) ?? 0, contextPct: num(run.contextPct), elapsedSec: num(run.elapsedSec) ?? 0,
         outcome: clean(str(run.outcome)), workloadClass: clean(str(run.workloadClass)),
         completedAt: clean(str(run.completedAt)),
@@ -164,11 +165,12 @@ export function readUsage(
   const astraLog = readAstraLog(handovers);
   const desktopTitles = readAllDesktopTitles(handovers, opts?.desktopDirs);
   let u: { updated?: unknown; chats?: Record<string, Record<string, unknown>> };
-  try { u = snapshot(at.usage) as typeof u; } catch {
+  try { u = (snapshot(at.usage) ?? {}) as typeof u; } catch {
     if (!astraLog) return { ok: false, error: "no usage.json on this PC yet" };
     u = {};
   }
   /* lanes.json rows: a colour J picked, coordinator metadata, and the live context of a chat usage.json has not read yet. */
+  const canonical = (id: string) => id.replace(/^codex:(?=[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$)/i, "");
   const rows = new Map<string, Record<string, unknown>>();
   try {
     const l = snapshot(at.lanes) as {
@@ -178,8 +180,9 @@ export function readUsage(
         effort?: unknown; lastSeen?: unknown; chats?: Record<string, unknown>[];
       }[];
     };
-    for (const c of l.coordinators ?? []) {
-      if (c.id) {
+    for (const c of Array.isArray(l.coordinators) ? l.coordinators : []) {
+      if (!c || typeof c !== "object") continue;
+      if (typeof c.id === "string" && safeId(c.id)) {
         const prev = rows.get(c.id) ?? {};
         rows.set(c.id, {
           ...prev,
@@ -197,7 +200,11 @@ export function readUsage(
           kind: "coordinator",
         });
       }
-      for (const x of c.chats ?? []) if (typeof x.id === "string") rows.set(x.id, { ...x, runBy: x.runBy ?? c.id });
+      for (const x of Array.isArray(c.chats) ? c.chats : []) {
+        if (typeof x?.id !== "string" || !safeId(x.id)) continue;
+        const id = canonical(x.id);
+        if (!rows.get(id)?.namedAt || x.namedAt) rows.set(id, { ...x, runBy: x.runBy ?? c.id });
+      }
     }
   } catch { /* no lanes.json: usage.json alone */ }
   /* 🧺 SWEEPUP: a live chat's context from the hooks' session file first; the row's copy can lag. */
@@ -209,7 +216,7 @@ export function readUsage(
   const rowOf = (id: string): Record<string, unknown> => rows.get(id) ?? rows.get(`codex:${id}`) ?? {};
   const presentSeats = new Set<string>();
   for (const c of Object.values(u.chats ?? {})) {
-    const id = str(c?.id).trim();
+    const id = canonical(str(c?.id).trim());
     if (id && desktopTitles.seatConversationIds.has(id)) presentSeats.add(id);
   }
   const resolveTitles = (id: string, c: Record<string, unknown>, row: Record<string, unknown>) => {
@@ -240,8 +247,8 @@ export function readUsage(
   const chats: UsageChat[] = [];
   const seen = new Set<string>();
   for (const c of Object.values(u.chats ?? {})) {
-    const id = str(c?.id).trim();
-    if (!id || (!SAFE_ID.test(id) && KEYISH.test(id))) continue;
+    const id = canonical(str(c?.id).trim());
+    if (!safeId(id) || seen.has(id)) continue;
     // Skip duplicate fake helium-<8hex> / neon-worker-<8hex> rows when their seated coordinator is already present.
     const dupPrefix = /^(?:helium|neon-worker)-([0-9a-f]{8})$/i.exec(id)?.[1]?.toLowerCase();
     if (dupPrefix) {
@@ -267,6 +274,8 @@ export function readUsage(
   /* A chat on lanes.json that usage.json has not read yet (all models: Opus, Fable, Codex/Astra, Neon, Dot). */
   for (const [id, r] of rows) {
     if (seen.has(id)) continue;
+    const prefix = /^(?:helium|neon-worker)-([0-9a-f]{8})$/i.exec(id)?.[1]?.toLowerCase();
+    if (prefix && presentSeats.has(desktopTitles.seatedConvPrefixes.get(prefix) ?? "")) continue;
     const isTracked = id.startsWith("local_") || id.startsWith("antigravity-") || id.startsWith("neon:") || id.startsWith("helium-") || id.startsWith("neon-worker-") || id.startsWith("cli_") || id.startsWith("claude:") || id.startsWith("antigravity:") || /^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(id);
     if (!isTracked) continue;
     const ctx = num(r.contextTokens);
@@ -350,7 +359,7 @@ export function readUsage(
       compactions: 0,
       tokens: cs.tokens,
       live: cs.live,
-      kit: cs.roleNote,
+      kit: clean(str(csRow.kit)) || cs.roleNote,
       model: cs.model,
       effort: "",
       lastSeen: cs.lastSeen,
