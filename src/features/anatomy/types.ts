@@ -1,11 +1,69 @@
 export type AnatomySystem =
+  | "integumentary"
+  | "muscular"
+  | "skeletal"
   | "arterial"
   | "venous"
   | "pulmonary"
   | "cns"
   | "peripheral"
   | "autonomic"
-  | "organ";
+  | "organ"
+  | "lymphatic";
+
+export type AnatomyLayerDepth = 0 | 1 | 2 | 3 | 4 | 5;
+
+export interface AnatomyLayerMeta {
+  depth: AnatomyLayerDepth;
+  label: string;
+  shortLabel: string;
+  description: string;
+}
+
+export const ANATOMY_LAYERS: readonly AnatomyLayerMeta[] = [
+  {
+    depth: 0,
+    label: "Skin & Superficial Fascia",
+    shortLabel: "Skin",
+    description:
+      "Outer epidermis, dermis, subcutaneous fat, and superficial fascial sheets protecting every region.",
+  },
+  {
+    depth: 1,
+    label: "Superficial Skeletal Muscle",
+    shortLabel: "Superficial Muscle",
+    description:
+      "Outer voluntary skeletal muscle layers generating posture, expression, breathing mechanics, and limb movement.",
+  },
+  {
+    depth: 2,
+    label: "Deep Muscle & Skeleton Shell",
+    shortLabel: "Deep Muscle & Bone",
+    description:
+      "Deep stabilizer muscles, diaphragm, skull, vertebral column, thoracic cage, pelvis, and limb bones.",
+  },
+  {
+    depth: 3,
+    label: "Organs, Vessels & Lymphatics",
+    shortLabel: "Organs & Vessels",
+    description:
+      "Internal visceral organs, systemic arteries and veins, pulmonary circulation, and lymphatic drainage channels.",
+  },
+  {
+    depth: 4,
+    label: "Deep Nerves & Central Nervous System",
+    shortLabel: "Nerves & CNS",
+    description:
+      "Brain, brainstem, spinal cord, cranial nerves, peripheral nerve trunks, and autonomic visceral plexuses.",
+  },
+  {
+    depth: 5,
+    label: "Deepest Core Reference",
+    shortLabel: "Core",
+    description:
+      "Deep midline neurovascular core structures revealed at maximum peel-back depth.",
+  },
+];
 
 export type AnatomyRegion =
   | "head_neck"
@@ -15,6 +73,14 @@ export type AnatomyRegion =
   | "lower_limb"
   | "spine_trunk";
 
+export type AnatomyShapeKind =
+  | "tube"
+  | "organ"
+  | "bone"
+  | "muscle"
+  | "shell"
+  | "node_chain";
+
 export interface AnatomySource {
   title: string;
   publisher: string;
@@ -22,18 +88,38 @@ export interface AnatomySource {
   note?: string;
 }
 
+export type AnatomyOrganShapeKind =
+  | "heart"
+  | "brain"
+  | "lung_left"
+  | "lung_right"
+  | "liver"
+  | "stomach"
+  | "kidney_left"
+  | "kidney_right"
+  | "spine"
+  | "ribcage"
+  | "skull"
+  | "pelvis"
+  | "sternum"
+  | "clavicle"
+  | "scapula"
+  | "femur"
+  | "humerus"
+  | "muscle_sheet"
+  | "skin_shell"
+  | "trachea"
+  | "diaphragm"
+  | "pancreas"
+  | "spleen"
+  | "gallbladder"
+  | "intestines"
+  | "bladder"
+  | "thymus"
+  | "lymph_nodes";
+
 export interface AnatomyOrganShape {
-  kind:
-    | "heart"
-    | "brain"
-    | "lung_left"
-    | "lung_right"
-    | "liver"
-    | "stomach"
-    | "kidney_left"
-    | "kidney_right"
-    | "spine"
-    | "ribcage";
+  kind: AnatomyOrganShapeKind;
   center: [number, number, number];
   scale: [number, number, number];
   rotation?: [number, number, number];
@@ -55,13 +141,38 @@ export interface AnatomyStructure {
   pathwaySummary: string;
   connectedTo: string[];
   clinicalRelevance: string;
+  clinicalImpact?: string;
   funFact: string;
   researchSectionId: string;
   sources: AnatomySource[];
   organShape?: AnatomyOrganShape;
+  layerDepth?: AnatomyLayerDepth;
+  shapeKind?: AnatomyShapeKind;
 }
 
 export type BodyShellMode = "xray" | "matte" | "wireframe" | "hidden";
+
+export type AnatomyViewMode =
+  | "xray"
+  | "ct_slice"
+  | "peel"
+  | "solid"
+  | "wireframe";
+
+export interface AnatomySliceState {
+  enabled: boolean;
+  axialY: number;
+  sagittalX: number;
+  coronalZ: number;
+}
+
+export interface AnatomyPhysiologyState {
+  bpm: number;
+  breathsPerMin: number;
+  flowSpeed: number;
+  showPulses: boolean;
+  paused: boolean;
+}
 
 export type CameraPresetId =
   | "full_body"
@@ -113,9 +224,43 @@ export interface SystemMeta {
   accentHex: string;
   description: string;
   researchSectionId: string;
+  layerDepth: AnatomyLayerDepth;
 }
 
 export const SYSTEM_META: Record<AnatomySystem, SystemMeta> = {
+  integumentary: {
+    id: "integumentary",
+    label: "Skin & Superficial Fascia",
+    shortLabel: "Skin & Fascia",
+    color: "#d4a373",
+    accentHex: "#e9c49a",
+    description:
+      "The body's outermost protective barrier—epidermis, dermis, subcutaneous cushioning, and fibrous fascial sheets that regulate heat, sense touch, and shield underlying tissues.",
+    researchSectionId: "integumentary-barrier",
+    layerDepth: 0,
+  },
+  muscular: {
+    id: "muscular",
+    label: "Skeletal Muscles & Tendons",
+    shortLabel: "Muscles",
+    color: "#c84b31",
+    accentHex: "#e06d53",
+    description:
+      "Superficial and deep striated skeletal muscles plus major tendons that pull across joints to power breathing, posture, balance, facial expression, and movement.",
+    researchSectionId: "musculoskeletal-mechanics",
+    layerDepth: 1,
+  },
+  skeletal: {
+    id: "skeletal",
+    label: "Skeletal System & Joints",
+    shortLabel: "Skeleton",
+    color: "#e2e8f0",
+    accentHex: "#f8fafc",
+    description:
+      "The adult 206-bone living framework—cranium, spine, ribcage, shoulder girdle, pelvis, and limb bones—providing structural armor, leverage, mineral storage, and blood-cell marrow.",
+    researchSectionId: "skeletal-architecture",
+    layerDepth: 2,
+  },
   arterial: {
     id: "arterial",
     label: "Systemic Arteries",
@@ -125,6 +270,7 @@ export const SYSTEM_META: Record<AnatomySystem, SystemMeta> = {
     description:
       "High-pressure muscular and elastic vessels carrying oxygen-rich blood from the left ventricle out to every organ, muscle, and limb.",
     researchSectionId: "systemic-arterial-tree",
+    layerDepth: 3,
   },
   venous: {
     id: "venous",
@@ -135,6 +281,7 @@ export const SYSTEM_META: Record<AnatomySystem, SystemMeta> = {
     description:
       "Low-pressure valved vessels returning oxygen-depleted blood from tissues back toward the right atrium of the heart.",
     researchSectionId: "systemic-venous-return",
+    layerDepth: 3,
   },
   pulmonary: {
     id: "pulmonary",
@@ -145,6 +292,29 @@ export const SYSTEM_META: Record<AnatomySystem, SystemMeta> = {
     description:
       "The dedicated lung loop that sends deoxygenated blood from the right ventricle to the alveoli for gas exchange and returns freshly oxygenated blood to the left atrium.",
     researchSectionId: "pulmonary-circuit",
+    layerDepth: 3,
+  },
+  organ: {
+    id: "organ",
+    label: "Major Organs & Landmarks",
+    shortLabel: "Organs",
+    color: "#ec4899",
+    accentHex: "#f472b6",
+    description:
+      "Core internal organs—heart, lungs, brain, liver, stomach, kidneys, digestive tract, spleen, pancreas, and bladder—performing life-sustaining physiology.",
+    researchSectionId: "organ-landmarks",
+    layerDepth: 3,
+  },
+  lymphatic: {
+    id: "lymphatic",
+    label: "Lymphatic & Immune Network",
+    shortLabel: "Lymphatics",
+    color: "#84cc16",
+    accentHex: "#a3e635",
+    description:
+      "One-way drainage vessels, lymph node clusters, thoracic duct, thymus, and spleen that recycle interstitial fluid, absorb dietary fats, and screen for pathogens.",
+    researchSectionId: "lymphatic-immune-system",
+    layerDepth: 3,
   },
   cns: {
     id: "cns",
@@ -155,6 +325,7 @@ export const SYSTEM_META: Record<AnatomySystem, SystemMeta> = {
     description:
       "The brain, brainstem, and spinal cord—the body's high-speed command center for thought, sensation, reflexes, and coordinated movement.",
     researchSectionId: "central-nervous-system",
+    layerDepth: 4,
   },
   peripheral: {
     id: "peripheral",
@@ -165,6 +336,7 @@ export const SYSTEM_META: Record<AnatomySystem, SystemMeta> = {
     description:
       "Cranial and spinal nerve trunks branching from the CNS to deliver motor commands to skeletal muscles and carry sensory feedback back to the spine and brain.",
     researchSectionId: "peripheral-nerves",
+    layerDepth: 4,
   },
   autonomic: {
     id: "autonomic",
@@ -175,16 +347,7 @@ export const SYSTEM_META: Record<AnatomySystem, SystemMeta> = {
     description:
       "Sympathetic and parasympathetic pathways regulating involuntary functions including heart rate, blood pressure, breathing, digestion, and pupil size.",
     researchSectionId: "autonomic-nervous-system",
-  },
-  organ: {
-    id: "organ",
-    label: "Major Organs & Landmarks",
-    shortLabel: "Organs",
-    color: "#ec4899",
-    accentHex: "#f472b6",
-    description:
-      "Key visceral and skeletal reference landmarks—heart, lungs, brain, liver, stomach, kidneys, spine, and ribcage—anchoring every vascular and neural pathway in 3D space.",
-    researchSectionId: "organ-landmarks",
+    layerDepth: 4,
   },
 };
 

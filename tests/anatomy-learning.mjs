@@ -9,18 +9,28 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { registerHooks } from "node:module";
+import * as THREE from "three";
 
 import {
   ALL_ANATOMY_STRUCTURES,
+  ALL_SYSTEMS,
   ADULT_BODY_SEGMENTS,
   ANATOMY_BY_ID,
+  ANATOMY_LAYERS,
+  ANATOMY_PRESETS,
   ANATOMY_RESEARCH_REPORT_ID,
   CAMERA_PRESETS,
   ROADMAP_RESEARCH_REPORT_ID,
   SYSTEM_META,
+  getAnatomyPresetById,
   getConnectedStructures,
+  getDefaultLayerDepth,
+  getInjuryCascade,
+  getLayerStructures,
   getStructureBounds,
   getStructureById,
+  getStructureLayerDepth,
   getStructuresBySystem,
   getSystemCounts,
   searchAnatomyStructures,
@@ -31,6 +41,9 @@ const INDEX_PATH = join(ROOT, "src", "features", "anatomy", "index.ts");
 const PAGE_PATH = join(ROOT, "src", "features", "anatomy", "AnatomyPage.tsx");
 
 const EXPECTED_SYSTEMS = [
+  "integumentary",
+  "muscular",
+  "skeletal",
   "arterial",
   "venous",
   "pulmonary",
@@ -38,16 +51,21 @@ const EXPECTED_SYSTEMS = [
   "peripheral",
   "autonomic",
   "organ",
+  "lymphatic",
 ];
 
 const SYSTEM_MINIMUMS = {
+  integumentary: 12,
+  muscular: 50,
+  skeletal: 60,
   arterial: 20,
   venous: 18,
-  pulmonary: 4,
+  pulmonary: 15,
   cns: 15,
   peripheral: 15,
   autonomic: 4,
-  organ: 8,
+  organ: 25,
+  lymphatic: 12,
 };
 
 const EXPECTED_PRESETS = [
@@ -57,6 +75,16 @@ const EXPECTED_PRESETS = [
   "abdomen_pelvis",
   "arm_plexus",
   "leg_sciatic",
+];
+
+const EXPECTED_ANATOMY_PRESETS = [
+  "full_xray",
+  "skeleton_only",
+  "musculoskeletal",
+  "vascular_cardio",
+  "nervous_full",
+  "visceral_organs",
+  "lymphatic_immune",
 ];
 
 const HEX_COLOR_RE = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
@@ -94,8 +122,8 @@ function inBodyBounds(v, label) {
   assert.ok(Math.abs(z) <= 0.18, `${label}: |z|=${Math.abs(z)} exceeds 0.18`);
 }
 
-console.log("\nHuman Anatomy 3D — Suite Check");
-console.log("──────────────────────────────");
+console.log("\nHuman Anatomy 3D — Deep Multi-Layer X-Ray Suite Check");
+console.log("──────────────────────────────────────────────────────");
 
 // 1. Route-split & UI wiring source checks
 check("index.ts lazy-loads AnatomyPage with next/dynamic ({ ssr: false })", () => {
@@ -108,7 +136,7 @@ check("index.ts lazy-loads AnatomyPage with next/dynamic ({ ssr: false })", () =
   assert.match(src, /workspace\s*:\s*true/, "must enable workspace: true");
 });
 
-check("AnatomyPage.tsx stops wheel propagation and wires floating research tabs", () => {
+check("AnatomyPage.tsx wires X-Ray/CT/Layers/Physiology/Injury UI & Builder floating tabs", () => {
   const src = readFileSync(PAGE_PATH, "utf8");
   const wheelMatches = src.match(/onWheel=\{\(e\)\s*=>\s*e\.stopPropagation\(\)\}/g) ?? [];
   assert.ok(wheelMatches.length >= 3, `expected >= 3 onWheel stopPropagation handlers, found ${wheelMatches.length}`);
@@ -117,16 +145,58 @@ check("AnatomyPage.tsx stops wheel propagation and wires floating research tabs"
   assert.match(src, /ANATOMY_RESEARCH_REPORT_ID/, "must wire ANATOMY_RESEARCH_REPORT_ID");
   assert.match(src, /ROADMAP_RESEARCH_REPORT_ID/, "must wire ROADMAP_RESEARCH_REPORT_ID");
   assert.match(src, /openFloatPaper|useFloat/, "must integrate with Builder floating research papers");
+  assert.match(src, /ANATOMY_PRESETS/, "must wire ANATOMY_PRESETS quick clinical presets");
+  assert.match(src, /getInjuryCascade/, "must wire getInjuryCascade for injury impact panel");
+  assert.match(src, /useInWorkspace|useWorkspaceOwner/, "must integrate with Builder floating workspace tabs");
   assert.equal(ANATOMY_RESEARCH_REPORT_ID, "anatomy-vascular-nervous");
   assert.equal(ROADMAP_RESEARCH_REPORT_ID, "learning-models-roadmap");
 });
 
-// 2. Dataset size & system representation
-check("Total structure count >= 70 and every system meets minimum coverage", () => {
+check("Preset changes clear stale selection and hidden injury targets", () => {
+  const src = readFileSync(PAGE_PATH, "utf8");
+  assert.match(src, /const focus = preset.focusId \?\? null;\s*setSelectedId\(focus\);\s*setInjuryTargetId\(injuryMode \? focus : null\)/);
+  assert.match(src, /!visibleSystems\[selectedItem.system\][\s\S]*?getStructureLayerDepth\(selectedItem\) < layerPeelDepth[\s\S]*?setSelectedId\(null\);\s*setInjuryTargetId\(null\)/);
+  assert.doesNotMatch(src, /setActivePresetId\("full_xray"\)/);
+  assert.match(src, /else if \(viewMode === "ct_slice"\) handleViewModeChange\("xray"\)/);
+});
+
+check("Narrow drawer layout, unobstructed viewport and virtualized All search", () => {
+  const src = readFileSync(PAGE_PATH, "utf8");
+  assert.match(src, /left && singleDrawer \? false/);
+  assert.match(src, /right && singleDrawer \? false/);
+  assert.ok(src.indexOf("data-anatomy-explorer") < src.indexOf("data-anatomy-canvas"));
+  assert.match(src, /rect.left - root.left \+ hoverInfo.x/);
+  assert.match(src, /rect.top - root.top \+ hoverInfo.y/);
+  assert.match(src, /<VirtualList\s+items=\{filteredStructures\}/);
+  assert.match(src, /peelDepth: filterByVisibleSystems \? layerPeelDepth : undefined/);
+});
+
+check("Nervous preset includes the brain without other organ meshes", () => {
+  const preset = getAnatomyPresetById("nervous_full");
+  const shown = searchAnatomyStructures({ systems: preset.systems, peelDepth: preset.layerPeelDepth });
+  assert.deepEqual(shown.filter(s => s.system === "organ").map(s => s.id), ["organ-brain"]);
+});
+
+check("Exact names precede region and description matches", () => {
+  for (const name of ["heart", "brain"]) {
+    assert.equal(searchAnatomyStructures({ query: name })[0].id, "organ-" + name);
+  }
+});
+
+check("Undirected links are not reported as downstream failures", () => {
+  const result = getInjuryCascade("organ-heart");
+  assert.match(result.summary, /two links away/);
+  assert.doesNotMatch(result.summary, /directly affects|downstream secondary/);
+  assert.doesNotMatch(readFileSync(PAGE_PATH, "utf8"), /downstream failure|Downstream Cascade/);
+});
+
+// 2. Dataset size & all 11 standard human systems representation
+check("Total structure count >= 330 and all 11 standard human systems meet coverage", () => {
   assert.ok(
-    ALL_ANATOMY_STRUCTURES.length >= 70,
-    `expected >= 70 structures, got ${ALL_ANATOMY_STRUCTURES.length}`
+    ALL_ANATOMY_STRUCTURES.length >= 330,
+    `expected >= 330 structures, got ${ALL_ANATOMY_STRUCTURES.length}`
   );
+  assert.equal(ALL_SYSTEMS.length, EXPECTED_SYSTEMS.length, "ALL_SYSTEMS must contain all 11 standard systems");
   const counts = getSystemCounts();
   for (const sys of EXPECTED_SYSTEMS) {
     assert.ok(SYSTEM_META[sys], `SYSTEM_META missing ${sys}`);
@@ -154,8 +224,8 @@ check("Zero duplicate structure IDs and ANATOMY_BY_ID matches array", () => {
   assert.equal(ANATOMY_BY_ID.size, ALL_ANATOMY_STRUCTURES.length);
 });
 
-// 4. Text completeness, physiological metadata & styling
-check("Every structure has complete descriptions, valid hex color, and positive radiusMm", () => {
+// 4. Text completeness, physiological metadata, layer depth & styling
+check("Every structure has complete descriptions, valid hex color, positive radiusMm, and valid layerDepth", () => {
   for (const s of ALL_ANATOMY_STRUCTURES) {
     assert.ok(typeof s.name === "string" && s.name.trim().length > 0, `${s.id}: empty name`);
     assert.ok(typeof s.latinName === "string" && s.latinName.trim().length > 0, `${s.id}: empty latinName`);
@@ -184,11 +254,16 @@ check("Every structure has complete descriptions, valid hex color, and positive 
       s.flowDirection === 1 || s.flowDirection === -1 || s.flowDirection === 0,
       `${s.id}: flowDirection must be 1, -1, or 0, got ${s.flowDirection}`
     );
+    const depth = getStructureLayerDepth(s);
+    assert.ok(
+      Number.isInteger(depth) && depth >= 0 && depth <= 5,
+      `${s.id}: invalid resolved layerDepth ${depth}`
+    );
   }
 });
 
 // 5. Coordinate bounds & bounding radius
-check("Every structure has >= 2 finite points inside 1.75m adult bounds with non-zero radius", () => {
+check("Every structure has >= 2 finite points inside 1.76m adult bounds with non-zero radius", () => {
   for (const s of ALL_ANATOMY_STRUCTURES) {
     assert.ok(
       Array.isArray(s.points) && s.points.length >= 2,
@@ -239,8 +314,101 @@ check("All connectedTo references resolve cleanly in ANATOMY_BY_ID (zero danglin
   }
 });
 
-// 8. Search & connectivity behavior
-check("Search and connectivity helpers return expected key structures", () => {
+// 8. Layer peel depth helpers
+check("Layer peel helpers order systems outside-in and peel monotonically from depth 0 to 5", () => {
+  assert.equal(ANATOMY_LAYERS.length, 6, "ANATOMY_LAYERS must define depths 0..5");
+  assert.equal(getDefaultLayerDepth("integumentary"), 0);
+  assert.equal(getDefaultLayerDepth("muscular"), 1);
+  assert.equal(getDefaultLayerDepth("skeletal"), 2);
+  assert.equal(getDefaultLayerDepth("arterial"), 3);
+  assert.equal(getDefaultLayerDepth("cns"), 4);
+
+  const l0 = getLayerStructures(0);
+  const l1 = getLayerStructures(1);
+  const l2 = getLayerStructures(2);
+  const l3 = getLayerStructures(3);
+  const l4 = getLayerStructures(4);
+  const l5 = getLayerStructures(5);
+
+  assert.equal(l0.length, ALL_ANATOMY_STRUCTURES.length, "peel depth 0 must include all structures");
+  assert.ok(l0.length > l1.length, `expected peel 0 (${l0.length}) > peel 1 (${l1.length})`);
+  assert.ok(l1.length > l2.length, `expected peel 1 (${l1.length}) > peel 2 (${l2.length})`);
+  assert.ok(l2.length > l3.length, `expected peel 2 (${l2.length}) > peel 3 (${l3.length})`);
+  assert.ok(l3.length > l4.length, `expected peel 3 (${l3.length}) > peel 4 (${l4.length})`);
+  assert.ok(l4.length >= l5.length && l5.length > 0, `expected peel 4 (${l4.length}) >= peel 5 (${l5.length}) > 0`);
+
+  assert.ok(!l1.some((s) => s.system === "integumentary"), "peel depth 1 must peel away integumentary skin");
+  assert.ok(l2.some((s) => s.system === "skeletal"), "peel depth 2 must retain skeletal bones");
+  assert.ok(!l3.some((s) => s.system === "skeletal"), "peel depth 3 must peel away skeleton");
+  assert.ok(
+    l4.every(
+      (s) =>
+        s.system === "cns" ||
+        s.system === "peripheral" ||
+        s.system === "autonomic" ||
+        s.organShape?.kind === "brain"
+    ),
+    "peel depth 4 must isolate nervous systems & brain core"
+  );
+});
+
+// 9. Injury cascade graph analysis
+check("getInjuryCascade computes target, direct, secondary, impactedSystems, and summary cleanly", () => {
+  assert.equal(getInjuryCascade("does-not-exist"), null, "unknown id must return null");
+
+  const sampleIds = [
+    "art-aorta-arch",
+    "bone-femur-left",
+    "musc-diaphragm",
+    "lymph-thoracic-duct",
+    "cns-cn10-vagus",
+    "organ-heart",
+  ];
+  for (const id of sampleIds) {
+    const cascade = getInjuryCascade(id);
+    assert.ok(cascade, `getInjuryCascade("${id}") returned null`);
+    assert.equal(cascade.target.id, id);
+    assert.ok(cascade.directConnections.length >= 1, `${id}: expected >= 1 direct connection`);
+    assert.ok(cascade.impactedSystems.includes(cascade.target.system), `${id}: impactedSystems missing target system`);
+    assert.ok(cascade.summary.length >= 60, `${id}: summary too short`);
+
+    const directSet = new Set(cascade.directConnections.map((x) => x.id));
+    assert.ok(!directSet.has(id), `${id}: target must not appear in directConnections`);
+    for (const sec of cascade.secondaryConnections) {
+      assert.notEqual(sec.id, id, `${id}: target must not appear in secondaryConnections`);
+      assert.ok(!directSet.has(sec.id), `${id}: direct connection ${sec.id} duplicated in secondaryConnections`);
+    }
+  }
+});
+
+// 10. ANATOMY_PRESETS validation
+check("ANATOMY_PRESETS defines all 7 clinical/layer presets with valid targets", () => {
+  const presetIds = new Set(ANATOMY_PRESETS.map((p) => p.id));
+  const cameraIds = new Set(CAMERA_PRESETS.map((c) => c.id));
+  const systemSet = new Set(ALL_SYSTEMS);
+
+  for (const expectedId of EXPECTED_ANATOMY_PRESETS) {
+    assert.ok(presetIds.has(expectedId), `ANATOMY_PRESETS missing "${expectedId}"`);
+    const found = getAnatomyPresetById(expectedId);
+    assert.ok(found, `getAnatomyPresetById("${expectedId}") returned undefined`);
+  }
+
+  for (const p of ANATOMY_PRESETS) {
+    assert.ok(p.label.trim().length > 0, `${p.id}: empty label`);
+    assert.ok(p.description.trim().length >= 20, `${p.id}: description too short`);
+    assert.ok(p.systems.length >= 1, `${p.id}: must enable at least 1 system`);
+    for (const sys of p.systems) {
+      assert.ok(systemSet.has(sys), `${p.id}: unknown system "${sys}"`);
+    }
+    assert.ok(cameraIds.has(p.cameraPreset), `${p.id}: invalid cameraPreset "${p.cameraPreset}"`);
+    if (p.focusId) {
+      assert.ok(ANATOMY_BY_ID.has(p.focusId), `${p.id}: focusId "${p.focusId}" not found in catalog`);
+    }
+  }
+});
+
+// 11. Search & connectivity across all 11 systems
+check("Search and connectivity helpers find structures across vascular, neural, skeletal, muscular, respiratory, digestive, and lymphatic systems", () => {
   const vagus = searchAnatomyStructures({ query: "vagus" });
   assert.ok(
     vagus.some((s) => s.id === "cns-cn10-vagus"),
@@ -254,9 +422,35 @@ check("Search and connectivity helpers return expected key structures", () => {
   );
 
   const aorta = searchAnatomyStructures({ query: "aorta" });
+  assert.ok(aorta.some((s) => s.system === "arterial"), 'searching "aorta" should return arterial structures');
+
+  const femur = searchAnatomyStructures({ query: "femur", systems: ["skeletal"] });
+  assert.ok(femur.length >= 2, `searching "femur" in skeletal should find bilateral femurs (found ${femur.length})`);
+
+  const diaphragm = searchAnatomyStructures({ query: "diaphragm", systems: ["muscular"] });
+  assert.ok(diaphragm.some((s) => s.id === "musc-diaphragm"), 'searching "diaphragm" in muscular should find musc-diaphragm');
+
+  const trachea = searchAnatomyStructures({ query: "trachea", systems: ["pulmonary"] });
+  assert.ok(trachea.length >= 1, 'searching "trachea" in pulmonary should find respiratory airway');
+
+  const digestive = searchAnatomyStructures({ query: "pancreas", systems: ["organ"] });
+  assert.ok(digestive.length >= 1, 'searching "pancreas" in organ should find pancreas');
+
+  const thoracicDuct = searchAnatomyStructures({ query: "thoracic duct", systems: ["lymphatic"] });
   assert.ok(
-    aorta.some((s) => s.system === "arterial"),
-    'searching "aorta" should return arterial structures'
+    thoracicDuct.some((s) => s.id === "lymph-thoracic-duct"),
+    'searching "thoracic duct" in lymphatic should find lymph-thoracic-duct'
+  );
+
+  const scalp = searchAnatomyStructures({ query: "scalp", systems: ["integumentary"] });
+  assert.ok(scalp.length >= 1, 'searching "scalp" in integumentary should find cranial scalp');
+
+  const peeledScalp = searchAnatomyStructures({ query: "scalp", systems: ["integumentary"], peelDepth: 1 });
+  assert.equal(peeledScalp.length, 0, "peelDepth 1 must filter out depth-0 integumentary scalp structures");
+  const peeledAll = searchAnatomyStructures({ query: "scalp", peelDepth: 1 });
+  assert.ok(
+    peeledAll.every((s) => getStructureLayerDepth(s) >= 1),
+    "peelDepth 1 must only return structures at layerDepth >= 1"
   );
 
   const heartPartners = getConnectedStructures("organ-heart");
@@ -266,8 +460,8 @@ check("Search and connectivity helpers return expected key structures", () => {
   );
 });
 
-// 9. Adult body shell segments
-check("ADULT_BODY_SEGMENTS has >= 14 valid finite segments inside 1.75m bounds", () => {
+// 12. Adult body shell segments
+check("ADULT_BODY_SEGMENTS has >= 14 valid finite segments inside 1.76m bounds", () => {
   assert.ok(
     Array.isArray(ADULT_BODY_SEGMENTS) && ADULT_BODY_SEGMENTS.length >= 14,
     `expected >= 14 body segments, got ${ADULT_BODY_SEGMENTS?.length ?? 0}`
@@ -287,7 +481,135 @@ check("ADULT_BODY_SEGMENTS has >= 14 valid finite segments inside 1.75m bounds",
   }
 });
 
-// 10. Camera presets
+// Keep Three geometry, raycasting and stage updates real. Replace only browser bindings.
+const hooks = registerHooks({
+  load(url, context, next) {
+    if (!url.endsWith("/anatomy/scene.ts")) return next(url, context);
+    const source = readFileSync(fileURLToPath(url), "utf8")
+      .replace("new THREE.WebGLRenderer(", "new FakeRenderer(")
+      .replace("new OrbitControls(", "new FakeControls(");
+    return { format: "module-typescript", shortCircuit: true, source: source + `
+      class FakeRenderer {
+        domElement = Object.assign(new EventTarget(), {style:{}});
+        setPixelRatio() {} setSize() {} dispose() {}
+        render(scene, camera) { scene.updateMatrixWorld(); camera.updateMatrixWorld(); }
+      }
+      class FakeControls extends EventTarget {
+        target = new THREE.Vector3();
+        constructor(camera) { super(); this.camera = camera; }
+        update() { this.camera.lookAt(this.target); }
+        dispose() {}
+      }
+    ` };
+  }
+});
+const { AnatomyStage } = await import("../src/features/anatomy/scene.ts");
+hooks.deregister();
+globalThis.window = {devicePixelRatio: 1};
+globalThis.ResizeObserver = class { observe() {} disconnect() {} };
+const frames = new Set();
+globalThis.requestAnimationFrame = callback => frames.add(callback) && callback;
+globalThis.cancelAnimationFrame = callback => frames.delete(callback);
+function mount() {
+  return new AnatomyStage({
+    clientWidth: 600, clientHeight: 720,
+    appendChild(el) { el.parentElement = this; },
+    removeChild(el) { el.parentElement = null; },
+  }, {onSelect() {}, onHover() {}});
+}
+const stage = mount();
+check("Full body fits a tall viewport after resize", () => {
+  stage.container.clientWidth = 240;
+  stage.handleResize();
+  stage.tick(stage.lastFrameMs + 16);
+  for (const s of ALL_ANATOMY_STRUCTURES) {
+    for (const p of s.points) {
+      const projected = new THREE.Vector3(...p).project(stage.camera);
+      assert.ok(Math.abs(projected.x) <= 1 && Math.abs(projected.y) <= 1, s.id);
+    }
+  }
+});
+check("All 330 scene geometries and normals are finite", () => {
+  assert.equal(stage.visuals.length, ALL_ANATOMY_STRUCTURES.length);
+  for (const v of stage.visuals) {
+    assert.ok(v.mainMeshes.length, v.structure.id);
+    for (const mesh of v.mainMeshes) {
+      for (const key of ["position", "normal"]) {
+        assert.ok(mesh.geometry.attributes[key].array.every(Number.isFinite), v.structure.id);
+      }
+    }
+  }
+});
+check("Zero shell opacity hides all shell styles and recovers", () => {
+  for (const mode of ["matte", "xray", "wireframe"]) {
+    stage.setShellMode(mode);
+    stage.setShellOpacity(0);
+    assert.equal(stage.shellGroup.visible, false);
+    stage.setShellOpacity(0.25);
+    assert.equal(stage.shellGroup.visible, true);
+  }
+});
+check("Malformed stage updates cannot poison the next frame", () => {
+  for (const bad of [null, undefined, NaN, Infinity, -Infinity]) {
+    stage.setHeartBpm(bad);
+    stage.setPulseSpeed(bad);
+    stage.setShellOpacity(bad);
+    stage.setViewMode(bad);
+    assert.equal(stage.physiology.bpm, 72);
+    assert.equal(stage.physiology.flowSpeed, 1);
+    assert.equal(stage.shellOpacity, 0.25);
+  }
+  stage.setSliceState(null);
+  stage.setPhysiology(null);
+  stage.setSelected("missing");
+  assert.equal(stage.selectedId, null);
+  stage.tick(stage.lastFrameMs + 16);
+  assert.ok(Number.isFinite(stage.heartPhase));
+});
+check("Pause freezes pulse positions and sizes", () => {
+  stage.setPhysiology({...stage.physiology, paused: true});
+  stage.tick(stage.lastFrameMs + 16);
+  const before = stage.pulseMesh.instanceMatrix.array.slice();
+  assert.ok(stage.pulseMesh.count > 0);
+  stage.tick(stage.lastFrameMs + 40);
+  assert.ok(before.every((v,i) => v === stage.pulseMesh.instanceMatrix.array[i]));
+});
+check("CT can pick a vessel's exposed far wall without rendering its pick tube", () => {
+  const v = stage.visualById.get("art-aorta-arch");
+  const mesh = v.hitObjects[0];
+  assert.equal(mesh.visible, false);
+  const origin = v.curve.getPointAt(0.5);
+  const ray = new THREE.Raycaster(origin, new THREE.Vector3(0,0,-1));
+  stage.setSliceState({enabled:true, axialY:1.8, sagittalX:0.44, coronalZ:origin.z});
+  assert.ok(ray.intersectObject(mesh).some(hit => !stage.isPointClipped(hit.point)));
+  for (const mat of [stage.xrayMaterial, v.xrayMaterial]) {
+    assert.doesNotMatch(mat.fragmentShader, /smoothstep\(0\.0\d+, 0\.0,/);
+  }
+  stage.setSliceState({...stage.sliceState, enabled:false});
+  assert.equal(mesh.material.side, THREE.FrontSide);
+});
+check("Independent views release each slice resource and frame exactly once", () => {
+  const other = mount();
+  stage.setLayerPeelDepth(5);
+  assert.equal(other.layerPeelDepth, 0);
+  assert.equal(other.physiology.paused, false);
+  const counts = new Map();
+  stage.sliceRig.root.traverse(obj => {
+    for (const resource of [obj.geometry, obj.material]) {
+      if (!resource || counts.has(resource)) continue;
+      counts.set(resource, 0);
+      resource.addEventListener("dispose", () => counts.set(resource, counts.get(resource)+1));
+    }
+  });
+  stage.dispose();
+  stage.dispose();
+  assert.ok(counts.size && [...counts.values()].every(n => n === 1));
+  assert.deepEqual([...frames], [other.tick]);
+  other.dispose();
+  assert.equal(frames.size, 0);
+});
+
+// 13. Camera presets
 check("CAMERA_PRESETS has all 6 expected presets with valid finite coordinates", () => {
   assert.ok(Array.isArray(CAMERA_PRESETS), "CAMERA_PRESETS must be an array");
   const ids = new Set(CAMERA_PRESETS.map((p) => p.id));
@@ -301,9 +623,13 @@ check("CAMERA_PRESETS has all 6 expected presets with valid finite coordinates",
   }
 });
 
-console.log("──────────────────────────────");
+console.log("──────────────────────────────────────────────────────");
+const counts = getSystemCounts();
 console.log(
-  `Structures: ${ALL_ANATOMY_STRUCTURES.length} | Body segments: ${ADULT_BODY_SEGMENTS.length} | Presets: ${CAMERA_PRESETS.length}`
+  `Structures: ${ALL_ANATOMY_STRUCTURES.length} across ${ALL_SYSTEMS.length} systems | Body segments: ${ADULT_BODY_SEGMENTS.length} | Camera presets: ${CAMERA_PRESETS.length} | Clinical presets: ${ANATOMY_PRESETS.length}`
+);
+console.log(
+  `Per-system: ${ALL_SYSTEMS.map((s) => `${s}=${counts[s]}`).join(", ")}`
 );
 console.log(
   failed === 0

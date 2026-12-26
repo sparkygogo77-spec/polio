@@ -1,47 +1,96 @@
 /**
- * Pure anatomy catalog and graph/search helpers.
+ * Pure anatomy catalog and graph/search/layer/injury helpers.
  * No DOM, no `window`, no `document`, and no `three` imports so Node 24 tests
- * can import this module directly with type stripping.
+ * can import this module directly with native TypeScript type stripping.
  */
+import { INTEGUMENTARY_STRUCTURES } from "./data/integumentary.ts";
+import { MUSCULAR_STRUCTURES } from "./data/muscular.ts";
+import { SKELETAL_STRUCTURES } from "./data/skeletal.ts";
 import { ARTERIAL_STRUCTURES } from "./data/arteries.ts";
 import { VENOUS_STRUCTURES } from "./data/veins.ts";
+import { RESPIRATORY_STRUCTURES } from "./data/respiratory.ts";
 import { CNS_STRUCTURES } from "./data/nervousCentral.ts";
 import { PERIPHERAL_NERVOUS_STRUCTURES } from "./data/nervousPeripheral.ts";
 import { ORGAN_STRUCTURES, ADULT_BODY_SEGMENTS } from "./data/organs.ts";
+import { DIGESTIVE_URINARY_STRUCTURES } from "./data/digestiveUrinary.ts";
+import { LYMPHATIC_STRUCTURES } from "./data/lymphatic.ts";
 import {
+  ANATOMY_LAYERS,
   SYSTEM_META,
   CAMERA_PRESETS,
+  type AnatomyLayerDepth,
+  type AnatomyLayerMeta,
+  type AnatomyPhysiologyState,
   type AnatomyRegion,
+  type AnatomyShapeKind,
+  type AnatomySliceState,
   type AnatomyStructure,
   type AnatomySystem,
+  type AnatomyViewMode,
+  type BodyShellMode,
   type CameraPreset,
   type CameraPresetId,
+  type SystemMeta,
 } from "./types.ts";
 
-export { SYSTEM_META, CAMERA_PRESETS, ADULT_BODY_SEGMENTS };
+export { ANATOMY_LAYERS, SYSTEM_META, CAMERA_PRESETS, ADULT_BODY_SEGMENTS };
 export type {
+  AnatomyLayerDepth,
+  AnatomyLayerMeta,
+  AnatomyPhysiologyState,
   AnatomyRegion,
+  AnatomyShapeKind,
+  AnatomySliceState,
   AnatomyStructure,
   AnatomySystem,
+  AnatomyViewMode,
+  BodyShellMode,
   CameraPreset,
   CameraPresetId,
+  SystemMeta,
 };
 
 export const ANATOMY_RESEARCH_REPORT_ID = "anatomy-vascular-nervous";
 export const ROADMAP_RESEARCH_REPORT_ID = "learning-models-roadmap";
 
-export const ALL_ANATOMY_STRUCTURES: AnatomyStructure[] = [
+export const ALL_SYSTEMS: readonly AnatomySystem[] = [
+  "integumentary",
+  "muscular",
+  "skeletal",
+  "arterial",
+  "venous",
+  "pulmonary",
+  "cns",
+  "peripheral",
+  "autonomic",
+  "organ",
+  "lymphatic",
+];
+
+const RAW_ANATOMY_STRUCTURES: readonly AnatomyStructure[] = [
+  ...INTEGUMENTARY_STRUCTURES,
+  ...MUSCULAR_STRUCTURES,
+  ...SKELETAL_STRUCTURES,
   ...ARTERIAL_STRUCTURES,
   ...VENOUS_STRUCTURES,
+  ...RESPIRATORY_STRUCTURES,
   ...CNS_STRUCTURES,
   ...PERIPHERAL_NERVOUS_STRUCTURES,
   ...ORGAN_STRUCTURES,
+  ...DIGESTIVE_URINARY_STRUCTURES,
+  ...LYMPHATIC_STRUCTURES,
 ];
 
+/* Safely deduplicate by ID while preserving first-seen canonical structure order. */
 const byId = new Map<string, AnatomyStructure>();
-for (const item of ALL_ANATOMY_STRUCTURES) {
+const dedupedStructures: AnatomyStructure[] = [];
+for (const item of RAW_ANATOMY_STRUCTURES) {
+  if (!item?.id || byId.has(item.id)) continue;
   byId.set(item.id, item);
+  dedupedStructures.push(item);
 }
+
+export const ALL_ANATOMY_STRUCTURES: AnatomyStructure[] = dedupedStructures;
 export const ANATOMY_BY_ID: ReadonlyMap<string, AnatomyStructure> = byId;
 
 /* Build undirected adjacency index (outgoing `connectedTo` + incoming back-refs). */
@@ -68,33 +117,233 @@ for (const item of ALL_ANATOMY_STRUCTURES) {
   }
 }
 
+const REGION_SEARCH_LABELS: Record<AnatomyRegion, string> = {
+  head_neck: "head neck skull brain face cranial cervical",
+  thorax: "thorax chest ribcage heart lung mediastinum",
+  abdomen_pelvis: "abdomen pelvis stomach liver kidney intestine bladder gut",
+  upper_limb: "upper limb arm shoulder elbow forearm wrist hand",
+  lower_limb: "lower limb leg hip thigh knee shin ankle foot",
+  spine_trunk: "spine trunk back vertebra spinal cord torso",
+};
+
 /* Precompute normalized searchable text per structure for fast filtering. */
 const searchIndex = new Map<string, string>();
 for (const item of ALL_ANATOMY_STRUCTURES) {
+  const meta = SYSTEM_META[item.system];
   searchIndex.set(
     item.id,
     [
+      item.id,
       item.name,
       item.latinName,
+      item.system,
+      meta?.label ?? "",
+      meta?.shortLabel ?? "",
       item.subsystem,
+      item.region,
+      REGION_SEARCH_LABELS[item.region] ?? "",
       item.whatItDoes,
       item.pathwaySummary,
       item.clinicalRelevance,
+      item.clinicalImpact ?? "",
     ]
       .join(" ")
       .toLowerCase()
   );
 }
 
-const ALL_SYSTEMS: readonly AnatomySystem[] = [
-  "arterial",
-  "venous",
-  "pulmonary",
-  "cns",
-  "peripheral",
-  "autonomic",
-  "organ",
+export type AnatomyPresetId =
+  | "full_xray"
+  | "skeleton_only"
+  | "musculoskeletal"
+  | "vascular_cardio"
+  | "nervous_full"
+  | "visceral_organs"
+  | "lymphatic_immune";
+
+export interface AnatomyPreset {
+  id: AnatomyPresetId;
+  label: string;
+  shortLabel: string;
+  description: string;
+  viewMode: AnatomyViewMode;
+  shellMode: BodyShellMode;
+  shellOpacity: number;
+  layerPeelDepth: AnatomyLayerDepth;
+  systems: readonly AnatomySystem[];
+  cameraPreset: CameraPresetId;
+  focusId?: string;
+}
+
+export const ANATOMY_PRESETS: readonly AnatomyPreset[] = [
+  {
+    id: "full_xray",
+    label: "Full X-Ray",
+    shortLabel: "Full X-Ray",
+    description:
+      "Diagnostic full-body X-Ray showing all 11 standard human systems inside a translucent silhouette.",
+    viewMode: "xray",
+    shellMode: "xray",
+    shellOpacity: 0.24,
+    layerPeelDepth: 0,
+    systems: [...ALL_SYSTEMS],
+    cameraPreset: "full_body",
+  },
+  {
+    id: "skeleton_only",
+    label: "Pure Skeleton X-Ray",
+    shortLabel: "Skeleton",
+    description:
+      "Isolates the skull, spine, ribcage, shoulder girdle, pelvis, and limb bones in high-contrast X-Ray.",
+    viewMode: "xray",
+    shellMode: "xray",
+    shellOpacity: 0.14,
+    layerPeelDepth: 2,
+    systems: ["skeletal"],
+    cameraPreset: "full_body",
+    focusId: "bone-sternum-body",
+  },
+  {
+    id: "musculoskeletal",
+    label: "Muscles + Bones",
+    shortLabel: "Muscles+Bones",
+    description:
+      "Peels away the skin layer to inspect superficial and deep skeletal muscles anchored across bones and joints.",
+    viewMode: "peel",
+    shellMode: "xray",
+    shellOpacity: 0.1,
+    layerPeelDepth: 1,
+    systems: ["muscular", "skeletal"],
+    cameraPreset: "full_body",
+  },
+  {
+    id: "vascular_cardio",
+    label: "Heart, Arteries & Veins",
+    shortLabel: "Vascular",
+    description:
+      "Highlights the beating heart, systemic arterial tree, venous return, and pulmonary circuit.",
+    viewMode: "xray",
+    shellMode: "xray",
+    shellOpacity: 0.22,
+    layerPeelDepth: 3,
+    systems: ["arterial", "venous", "pulmonary", "organ"],
+    cameraPreset: "heart_thorax",
+    focusId: "organ-heart",
+  },
+  {
+    id: "nervous_full",
+    label: "Brain, Spine & All Nerves",
+    shortLabel: "Nervous",
+    description:
+      "Exposes the brain, brainstem, spinal cord, peripheral nerve trunks, and autonomic pathways.",
+    viewMode: "xray",
+    shellMode: "xray",
+    shellOpacity: 0.2,
+    layerPeelDepth: 4,
+    systems: ["cns", "peripheral", "autonomic", "organ"],
+    cameraPreset: "full_body",
+    focusId: "cns-cn10-vagus",
+  },
+  {
+    id: "visceral_organs",
+    label: "Lungs, Heart & Abdominal Organs",
+    shortLabel: "Organs",
+    description:
+      "Inspects the respiratory airways, lungs, heart, digestive tract, liver, spleen, kidneys, and bladder.",
+    viewMode: "xray",
+    shellMode: "xray",
+    shellOpacity: 0.22,
+    layerPeelDepth: 3,
+    systems: ["organ", "pulmonary"],
+    cameraPreset: "abdomen_pelvis",
+    focusId: "organ-heart",
+  },
+  {
+    id: "lymphatic_immune",
+    label: "Lymphatic & Immune Network",
+    shortLabel: "Lymphatic",
+    description:
+      "Maps regional lymph node chains, thymus, thoracic duct, and venous junction drainage.",
+    viewMode: "xray",
+    shellMode: "xray",
+    shellOpacity: 0.22,
+    layerPeelDepth: 3,
+    systems: ["lymphatic", "venous"],
+    cameraPreset: "heart_thorax",
+    focusId: "lymph-thoracic-duct",
+  },
 ];
+
+export interface InjuryCascadeResult {
+  target: AnatomyStructure;
+  directConnections: AnatomyStructure[];
+  secondaryConnections: AnatomyStructure[];
+  impactedSystems: AnatomySystem[];
+  summary: string;
+}
+
+export function getAnatomyPresetById(
+  id: AnatomyPresetId | string | null | undefined
+): AnatomyPreset | undefined {
+  if (!id) return undefined;
+  return ANATOMY_PRESETS.find((preset) => preset.id === id);
+}
+
+export function getDefaultLayerDepth(system: AnatomySystem): AnatomyLayerDepth {
+  return SYSTEM_META[system]?.layerDepth ?? 3;
+}
+
+export function getStructureLayerDepth(
+  structure: AnatomyStructure
+): AnatomyLayerDepth {
+  if (typeof structure.layerDepth === "number") {
+    return structure.layerDepth;
+  }
+  const kind = structure.organShape?.kind;
+  switch (structure.system) {
+    case "integumentary":
+      return 0;
+    case "muscular":
+      return structure.subsystem.toLowerCase().includes("deep") ? 2 : 1;
+    case "skeletal":
+      return 2;
+    case "organ":
+      if (kind === "ribcage" || kind === "spine") return 2;
+      if (kind === "brain") return 5;
+      return 3;
+    case "pulmonary":
+    case "arterial":
+    case "venous":
+    case "lymphatic":
+      return 3;
+    case "peripheral":
+    case "autonomic":
+      return 4;
+    case "cns":
+      return 5;
+    default:
+      return getDefaultLayerDepth(structure.system);
+  }
+}
+
+/**
+ * Returns structures that remain visible at the given outside-in peel depth (`0..5`).
+ * Matches `scene.ts` peel-back semantics:
+ * - `0`: Full intact body (skin and everything deeper).
+ * - `1`: Skin peeled off (superficial muscle and deeper).
+ * - `2`: Superficial muscle peeled off (deep muscle, skeleton, organs, vessels, nerves).
+ * - `3`: Skeleton & deep muscles peeled off (organs, vessels, lymphatics, nerves).
+ * - `4`: Visceral & vascular layers peeled off (brain, CNS, PNS, autonomic nerves).
+ * - `5`: Deepest core reference (brain & central nervous system core).
+ */
+export function getLayerStructures(maxDepth: number): AnatomyStructure[] {
+  const depth = Number.isFinite(maxDepth)
+    ? Math.max(0, Math.min(5, maxDepth))
+    : 0;
+  return ALL_ANATOMY_STRUCTURES.filter(
+    (item) => getStructureLayerDepth(item) >= depth
+  );
+}
 
 export function getStructureById(
   id: string | null | undefined
@@ -115,6 +364,73 @@ export function getConnectedStructures(id: string): AnatomyStructure[] {
   return out;
 }
 
+export function getInjuryCascade(
+  id: string | null | undefined
+): InjuryCascadeResult | null {
+  if (!id) return null;
+  const target = ANATOMY_BY_ID.get(id);
+  if (!target) return null;
+
+  const directConnections = getConnectedStructures(target.id);
+  const directIds = new Set<string>(directConnections.map((item) => item.id));
+  const secondaryIds = new Set<string>();
+  const secondaryConnections: AnatomyStructure[] = [];
+
+  for (const direct of directConnections) {
+    const hop2 = getConnectedStructures(direct.id);
+    for (const candidate of hop2) {
+      if (
+        candidate.id === target.id ||
+        directIds.has(candidate.id) ||
+        secondaryIds.has(candidate.id)
+      ) {
+        continue;
+      }
+      secondaryIds.add(candidate.id);
+      secondaryConnections.push(candidate);
+    }
+  }
+
+  const systemSet = new Set<AnatomySystem>([target.system]);
+  for (const item of directConnections) systemSet.add(item.system);
+  for (const item of secondaryConnections) systemSet.add(item.system);
+
+  const impactedSystems: AnatomySystem[] = [
+    target.system,
+    ...ALL_SYSTEMS.filter((sys) => sys !== target.system && systemSet.has(sys)),
+  ];
+
+  const systemLabels = impactedSystems
+    .map((sys) => SYSTEM_META[sys]?.shortLabel ?? sys)
+    .join(", ");
+  const clinicalDetail = (
+    target.clinicalImpact ?? target.clinicalRelevance
+  ).trim();
+
+  const directLabel =
+    directConnections.length === 1
+      ? "1 directly linked structure"
+      : `${directConnections.length} directly linked structures`;
+  const secondaryLabel =
+    secondaryConnections.length === 1
+      ? "1 structure two links away"
+      : `${secondaryConnections.length} structures two links away`;
+  const systemCountLabel =
+    impactedSystems.length === 1
+      ? "1 body system"
+      : `${impactedSystems.length} body systems`;
+
+  const summary = `${target.name} has ${directLabel} and ${secondaryLabel} across ${systemCountLabel} (${systemLabels}). These links do not predict how an injury will spread. ${clinicalDetail}`;
+
+  return {
+    target,
+    directConnections,
+    secondaryConnections,
+    impactedSystems,
+    summary,
+  };
+}
+
 export function getStructuresBySystem(
   system: AnatomySystem
 ): AnatomyStructure[] {
@@ -125,19 +441,29 @@ export function searchAnatomyStructures(opts: {
   query?: string;
   systems?: AnatomySystem[];
   region?: AnatomyRegion | "all";
+  peelDepth?: number;
 }): AnatomyStructure[] {
   const allowedSystems =
     opts.systems && opts.systems.length > 0
       ? new Set<AnatomySystem>(opts.systems)
       : null;
   const region = opts.region && opts.region !== "all" ? opts.region : null;
+  const peelDepth =
+    typeof opts.peelDepth === "number" && Number.isFinite(opts.peelDepth)
+      ? Math.max(0, Math.min(5, opts.peelDepth))
+      : null;
   const normalizedQuery = (opts.query ?? "").trim().toLowerCase();
   const tokens =
-    normalizedQuery.length > 0 ? normalizedQuery.split(/\s+/).filter(Boolean) : [];
+    normalizedQuery.length > 0
+      ? normalizedQuery.split(/\s+/).filter(Boolean)
+      : [];
 
-  return ALL_ANATOMY_STRUCTURES.filter((item) => {
+  const matches = ALL_ANATOMY_STRUCTURES.filter((item) => {
     if (allowedSystems && !allowedSystems.has(item.system)) return false;
     if (region && item.region !== region) return false;
+    if (peelDepth !== null && getStructureLayerDepth(item) < peelDepth) {
+      return false;
+    }
     if (tokens.length > 0) {
       const haystack = searchIndex.get(item.id) ?? "";
       for (const token of tokens) {
@@ -146,10 +472,18 @@ export function searchAnatomyStructures(opts: {
     }
     return true;
   });
+  if (!normalizedQuery) return matches;
+  const exact = (item: AnatomyStructure) =>
+    item.name.toLowerCase() === normalizedQuery || item.latinName.toLowerCase() === normalizedQuery ||
+    item.id === normalizedQuery;
+  return matches.sort((a, b) => Number(exact(b)) - Number(exact(a)));
 }
 
 export function getSystemCounts(): Record<AnatomySystem, number> {
   const counts: Record<AnatomySystem, number> = {
+    integumentary: 0,
+    muscular: 0,
+    skeletal: 0,
     arterial: 0,
     venous: 0,
     pulmonary: 0,
@@ -157,10 +491,8 @@ export function getSystemCounts(): Record<AnatomySystem, number> {
     peripheral: 0,
     autonomic: 0,
     organ: 0,
+    lymphatic: 0,
   };
-  for (const system of ALL_SYSTEMS) {
-    counts[system] = 0;
-  }
   for (const item of ALL_ANATOMY_STRUCTURES) {
     counts[item.system] += 1;
   }

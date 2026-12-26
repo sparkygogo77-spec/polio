@@ -172,7 +172,7 @@ check("2d. Crater Simulator collapsible headers are full-width block rows & Weap
 /* ========================================================================== */
 /* 3. Human Anatomy 3D (/anatomy)                                             */
 /* ========================================================================== */
-check("3. Anatomy top region preset bar uses justify-start + dynamic wrap/scroll & drawerTop", () => {
+check("3. Anatomy top region preset bar uses justify-start + dynamic wrap/scroll & non-overlapping drawers", () => {
   const src = read("src/features/anatomy/AnatomyPage.tsx");
   const presetIdx = src.indexOf("data-anatomy-presets");
   assert.ok(presetIdx > 0, "Missing data-anatomy-presets marker");
@@ -182,7 +182,8 @@ check("3. Anatomy top region preset bar uses justify-start + dynamic wrap/scroll
   assert.match(presetChunk, /overflow-x-auto/);
   assert.match(presetChunk, /flex-wrap/);
   assert.match(src, /new ResizeObserver/);
-  assert.match(src, /top:\s*drawerTop/);
+  const usesFlexNonOverlap = /flex-col/.test(src) && /shrink-0/.test(src) && /min-h-0 flex-1/.test(src);
+  assert.ok(/top:\s*drawerTop/.test(src) || usesFlexNonOverlap, "Drawers must sit below top header via drawerTop or flex-col layout");
   assert.match(src, /data-anatomy-legend=/);
   assert.match(src, /pb-8/);
 });
