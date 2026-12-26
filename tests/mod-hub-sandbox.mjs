@@ -1,0 +1,480 @@
+// Covers: src/features/play/modHubPresets.ts, src/features/play/ModHubPanel.tsx, src/features/play/PlayBar.tsx, src/features/models/ViewBar.tsx, src/features/play/SandboxLabs.tsx
+/**
+ * 🏠 MOD HUB SANDBOX Automated Proof Suite (headless Node, zero server/DOM required).
+ *   node tests/mod-hub-sandbox.mjs
+ */
+import assert from "node:assert/strict";
+import test from "node:test";
+import { readFileSync } from "node:fs";
+import * as THREE from "three";
+import "./lib/node-ts.mjs";
+
+const disk = new Map();
+const storage = {
+  getItem: (k) => disk.get(k) ?? null,
+  setItem: (k, v) => { disk.set(k, String(v)); },
+  removeItem: (k) => { disk.delete(k); },
+};
+Object.defineProperty(globalThis, "localStorage", { value: storage, configurable: true, writable: true });
+
+const {
+  DEFAULT_SANDBOX_CONFIG,
+  MOD_HUB_PRESETS,
+  MOD_HUB_PRESET_IDS,
+  MOD_HUB_PRESET_LIST,
+  MOD_HUB_SETTING_GROUPS,
+  MOD_HUB_SETTING_GROUP_IDS,
+  MOD_HUB_STORAGE_KEY,
+  applyPresetToConfig,
+  applyPresetToLiveSandbox,
+  buildModHubSwatchTexture,
+  buildPresetPlace,
+  createModHubConfig,
+  deriveCombatPreview,
+  deserializeModHubConfig,
+  getModHubPreset,
+  isModHubPresetId,
+  patchModHubConfig,
+  resetLiveSandbox,
+  resetModHubConfig,
+  serializeModHubConfig,
+  snapshotLiveSettings,
+  useModHub,
+} = await import("../src/features/play/modHubPresets.ts");
+
+const {
+  PHYSICS_DEFAULTS,
+  PIXELGORE_DEFAULTS,
+  getPhysicsSettings,
+  getPixelGoreSettings,
+  resetPhysicsSettings,
+  resetPixelGoreSettings,
+} = await import("../src/features/play/physicsSettings.ts");
+
+const { useModPhysics } = await import("../src/features/play/modPhysics.ts");
+const { WALL_JUMP_DEFAULTS, useWallJump } = await import("../src/features/play/wallJump.ts");
+const { usePowerSlam } = await import("../src/features/play/powerSlam.ts");
+const { useBallistics } = await import("../src/features/play/ballistics.ts");
+const { SKYSET, START_HOUR } = await import("../src/features/models/engine/daylight.ts");
+const { DEFAULTS: PLAYER_DEFAULTS, TUNE: PLAYER_TUNE } = await import("../src/features/playtest/physics.ts");
+const { Place } = await import("../src/features/creatures/place.ts");
+const { Hotbar } = await import("../src/features/play/hotbar.ts");
+const { initialRing } = await import("../src/features/play/ringLab.ts");
+
+/* ─────────────────────────── 1. Catalog & 5 Dedicated Presets ─────────────────────────── */
+
+test("Catalog exposes all 5 setting groups and all 5 dedicated sandbox presets", () => {
+  assert.deepEqual(MOD_HUB_SETTING_GROUP_IDS, ["gunplay", "movement", "pixelgore", "combat", "mobs"]);
+  assert.equal(MOD_HUB_SETTING_GROUPS.length, 5);
+  assert.deepEqual(MOD_HUB_PRESET_IDS, [
+    "nuketown_match",
+    "hostile_cave_arena",
+    "moon_crater_low_g",
+    "pixelgore_wound_lab",
+    "coop_boss_arena",
+  ]);
+  assert.equal(MOD_HUB_PRESET_LIST.length, 5);
+
+  for (const id of MOD_HUB_PRESET_IDS) {
+    assert.equal(isModHubPresetId(id), true);
+    const preset = getModHubPreset(id);
+    assert.ok(preset, `preset ${id} exists`);
+    assert.equal(preset.id, id);
+    assert.equal(preset.config.activePresetId, id);
+    assert.ok(preset.config.loadout.items.length >= 4, `${id} has a full loadout`);
+    assert.ok(preset.badges.length >= 3, `${id} has summary badges`);
+  }
+  assert.equal(isModHubPresetId("nonexistent"), false);
+  assert.equal(getModHubPreset("nonexistent"), null);
+  assert.equal(getModHubPreset(null), null);
+});
+
+test("Each of the 5 presets configures its exact signature gameplay mechanics", () => {
+  // 1. Nuketown Match: S&D rules, defense blocks, BO2 loadout, Map-Safe destruction
+  const nt = MOD_HUB_PRESETS.nuketown_match.config;
+  assert.equal(nt.terrain.mode, "nuketown_yard");
+  assert.equal(nt.combat.sndEnabled, true);
+  assert.equal(nt.combat.sndMap, "nuketown");
+  assert.equal(nt.combat.defenseMap, "nuketown");
+  assert.equal(nt.combat.defenseLimited, true);
+  assert.equal(nt.combat.destructionPreset, "map_safe");
+  assert.ok(nt.combat.blockDestruction <= 0.15, "Map-Safe destruction keeps map geometry intact");
+  assert.equal(nt.combat.fireMode, "Burst");
+  assert.equal(nt.movement.survivalNoFly, true);
+  assert.ok(nt.loadout.items.some((i) => i.kind === "gun" && /BO2/i.test(i.label)));
+  assert.equal(deriveCombatPreview(nt).defenseCap, 16);
+
+  // 2. Hostile Cave Arena: generated cavern lighting/enclosure, real hostile zombies/mobs, melee + rifle loadout
+  const cave = MOD_HUB_PRESETS.hostile_cave_arena.config;
+  assert.equal(cave.terrain.mode, "cave_arena");
+  assert.ok(cave.terrain.enclosure && cave.terrain.enclosure.roofY >= 12 && cave.terrain.enclosure.lightLevel < 0.5);
+  assert.ok(cave.lighting.skyStrength < 0.35 && cave.lighting.fogDensity > 0.02);
+  assert.equal(cave.mobs.zombiesMode, true);
+  assert.ok(cave.mobs.nightEggs.includes("Zombie") && cave.mobs.nightEggs.includes("Skeleton") && cave.mobs.nightEggs.includes("Spider"));
+  assert.ok(cave.loadout.items.some((i) => i.kind === "gun"));
+  assert.ok(cave.loadout.items.some((i) => i.kind === "lantern"));
+
+  // 3. Moon Crater & Low-G: lunar gravity multiplier, low-G jump/flight boost, dark starfield sky, crater terrain + Lantern/energy
+  const moon = MOD_HUB_PRESETS.moon_crater_low_g.config;
+  assert.equal(moon.terrain.mode, "moon_crater");
+  assert.ok(moon.gravity.gravityScale <= 0.25 && moon.gravity.playerGravity < 10);
+  assert.equal(moon.gravity.lowGFlightBoost, true);
+  assert.ok(moon.gravity.jumpSpeed > PLAYER_DEFAULTS.jump);
+  assert.ok(moon.gravity.flySpeed > PLAYER_DEFAULTS.flySpeed);
+  assert.equal(moon.lighting.starfield, true);
+  assert.ok(moon.lighting.hour <= 2 || moon.lighting.hour >= 22);
+  assert.ok(moon.loadout.items.some((i) => i.kind === "ring"));
+  assert.ok(moon.loadout.items.some((i) => i.kind === "lantern"));
+  assert.ok(moon.loadout.items.some((i) => i.kind === "power"));
+
+  // 4. PixelGore+ Wound Lab: villager/cow/zombie anatomy targets, torso voxel carving + weapon wound shapes + corpse drag/decay
+  const gore = MOD_HUB_PRESETS.pixelgore_wound_lab.config;
+  assert.equal(gore.terrain.mode, "wound_lab");
+  assert.deepEqual([...gore.mobs.anatomyTargets], ["villager", "cow", "zombie"]);
+  assert.equal(gore.pixelGore.torsoVoxelCarving, true);
+  assert.equal(gore.pixelGore.corpseDragging, true);
+  assert.equal(gore.pixelGore.corpseDecay, true);
+  assert.equal(gore.pixelGore.scavenging, true);
+  assert.equal(gore.pixelGore.gutToLoot, true);
+  assert.equal(gore.pixelGore.bleedOut, true);
+  assert.equal(gore.pixelGore.fireAndWater, true);
+  assert.equal(gore.pixelGore.weaponShape, "blast");
+  assert.ok(gore.pixelGore.decayMinutes > 0 && gore.pixelGore.decayMinutes <= 5);
+
+  // 5. Co-Op Boss Arena: giant scaled boss target + wave allies/mobs, full destruction, heavy weapon + Lantern power loadout
+  const boss = MOD_HUB_PRESETS.coop_boss_arena.config;
+  assert.equal(boss.terrain.mode, "boss_arena");
+  assert.equal(boss.mobs.boss.enabled, true);
+  assert.ok(boss.mobs.boss.scale >= 2.5);
+  assert.equal(boss.mobs.boss.wingman, true);
+  assert.ok(boss.mobs.boss.waveAllies >= 2);
+  assert.equal(boss.combat.destructionPreset, "real_game_guided");
+  assert.equal(boss.combat.blockDestruction, 1);
+  assert.ok(boss.combat.bulletMm >= 12.7 && boss.combat.gunPower >= 4);
+  assert.ok(boss.loadout.items.some((i) => i.kind === "ring"));
+  assert.ok(boss.loadout.items.some((i) => i.kind === "power"));
+});
+
+/* ─────────────────────────── 2. Deterministic Voxel PlaceFile Builders ─────────────────────────── */
+
+test("buildPresetPlace generates deterministic, valid PlaceWorld voxel worlds for all 5 presets", () => {
+  for (const id of MOD_HUB_PRESET_IDS) {
+    const a = buildPresetPlace(id);
+    const b = buildPresetPlace(id);
+    assert.equal(a.id, b.id);
+    assert.equal(a.solid, b.solid);
+    assert.ok(a.solid > 2000, `${id} has substantial voxel terrain (${a.solid} solid cells)`);
+    assert.deepEqual(a.palette, b.palette);
+    assert.deepEqual(a.features, b.features);
+    assert.ok(a.cells.length === a.w * a.d * a.h);
+    assert.equal(Buffer.compare(Buffer.from(a.cells.buffer), Buffer.from(b.cells.buffer)), 0, `${id} is deterministic`);
+
+    // Must decode cleanly with the real Place class
+    const decoded = new Place(a, a.cells);
+    const centerGround = decoded.groundAt(0, 0);
+    assert.ok(Number.isFinite(centerGround), `${id} center ground is finite (${centerGround})`);
+    assert.ok(centerGround >= -4 && centerGround <= 4, `${id} center spawn lands on floor, not high roof (${centerGround})`);
+
+    if (id === "hostile_cave_arena") {
+      // Perimeter has vaulted rock ceiling and glowing cavern pockets, while center skylight lands on cave floor
+      assert.ok(a.palette.some((p) => p.includes("deepslate")));
+      assert.ok(a.palette.some((p) => p.includes("dripstone")));
+      assert.ok(a.palette.some((p) => p.includes("shroomlight") || p.includes("glowstone")));
+      assert.ok(decoded.groundAt(18, 0) > centerGround + 8, "vaulted cavern ceiling arches over outer ring");
+      assert.ok(a.mobs.some((m) => m.kind === "creeper"));
+    }
+    if (id === "moon_crater_low_g") {
+      assert.ok(decoded.groundAt(20, 0) > decoded.groundAt(0, 0) + 2, "crater rim rises above central basin");
+      assert.ok(a.palette.some((p) => p.includes("obsidian")));
+      assert.ok(a.palette.some((p) => p.includes("sea_lantern")));
+    }
+    if (id === "pixelgore_wound_lab") {
+      assert.ok(a.palette.some((p) => p.includes("water")), "water wash trough present");
+      assert.ok(a.palette.some((p) => p.includes("magma_block")), "fire cauterize station present");
+      assert.ok(a.mobs.some((m) => m.kind === "villager"), "villager anatomy target present");
+    }
+    if (id === "coop_boss_arena") {
+      assert.ok(a.palette.some((p) => p.includes("blackstone")));
+      assert.ok(a.palette.some((p) => p.includes("iron_ore")));
+    }
+  }
+});
+
+/* ─────────────────────────── 3. Setting Round-Trips & Validation ─────────────────────────── */
+
+test("Setting patch, serialization round-trip, clamping, and default reset are exact", () => {
+  const start = createModHubConfig();
+  assert.deepEqual(start, DEFAULT_SANDBOX_CONFIG);
+
+  const tuned = patchModHubConfig(start, {
+    activePresetId: "moon_crater_low_g",
+    gravity: { gravityScale: 0.2, jumpSpeed: 12.5, flySpeed: 110, lowGFlightBoost: true },
+    lighting: { hour: 23.5, starfield: true, skyStrength: 0.3 },
+    movement: { frostWalker: true, superSpeed: true, landingMode: "plough", survivalNoFly: false },
+    pixelGore: { weaponShape: "cleave", corpseDragging: true, decayMinutes: 8.5, gutToLoot: true },
+    combat: { skillPreset: "agility", bulletsToKillBody: 7, destructionPreset: "real_game_guided", fireMode: "Auto", rpm: 950, bulletMm: 12.7, gunPower: 4.2 },
+    mobs: { zombiesMode: true, zombieStartRound: 12, nightEggs: ["Zombie", "Phantom"], boss: { enabled: true, scale: 3.2, wingman: true } },
+  });
+
+  // Round-trip through JSON serialization
+  const raw = serializeModHubConfig(tuned);
+  const restored = deserializeModHubConfig(raw);
+  assert.deepEqual(restored, tuned);
+
+  // Out-of-bounds & invalid inputs clamp cleanly without NaN or throwing
+  const clamped = patchModHubConfig(start, {
+    gravity: { gravityScale: 999, jumpSpeed: -50, flySpeed: Number.NaN },
+    lighting: { hour: 99, skyStrength: -4, fogColor: "not-a-color" },
+    pixelGore: { weaponShape: "laser_sword", decayMinutes: 999 },
+    combat: { bulletsToKillBody: 100, rpm: 99999, bulletMm: 0.1, gunPower: 99, destructionPreset: "nuke" },
+    mobs: { zombieStartRound: -5, nightEggs: ["Zombie", "FakeMob"], boss: { scale: 99, maxHp: -10 } },
+  });
+  assert.equal(clamped.gravity.gravityScale, 2.5);
+  assert.equal(clamped.gravity.jumpSpeed, 2);
+  assert.equal(clamped.gravity.flySpeed, DEFAULT_SANDBOX_CONFIG.gravity.flySpeed);
+  assert.equal(clamped.lighting.hour, 23.95);
+  assert.equal(clamped.lighting.skyStrength, 0.05);
+  assert.equal(clamped.lighting.fogColor, DEFAULT_SANDBOX_CONFIG.lighting.fogColor);
+  assert.equal(clamped.pixelGore.weaponShape, PIXELGORE_DEFAULTS.weaponShape);
+  assert.equal(clamped.pixelGore.decayMinutes, 30);
+  assert.equal(clamped.combat.bulletsToKillBody, 12);
+  assert.equal(clamped.combat.rpm, 1200);
+  assert.equal(clamped.combat.bulletMm, 4);
+  assert.equal(clamped.combat.gunPower, 6);
+  assert.equal(clamped.mobs.zombieStartRound, 1);
+  assert.deepEqual(clamped.mobs.nightEggs, ["Zombie"]);
+  assert.equal(clamped.mobs.boss.scale, 5);
+  assert.equal(clamped.mobs.boss.maxHp, 100);
+
+  // Broken JSON falls back cleanly to defaults
+  assert.deepEqual(deserializeModHubConfig("{not-json"), DEFAULT_SANDBOX_CONFIG);
+  assert.deepEqual(deserializeModHubConfig("[]"), DEFAULT_SANDBOX_CONFIG);
+
+  // Reset produces exact default snapshot
+  assert.deepEqual(resetModHubConfig(), DEFAULT_SANDBOX_CONFIG);
+});
+
+/* ─────────────────────────── 4. Zero Side-Effect Safety ─────────────────────────── */
+
+test("Pure functions and dry-run preset transitions cause ZERO mutations or store side effects", () => {
+  resetPhysicsSettings();
+  resetPixelGoreSettings();
+  useWallJump.getState().reset();
+  usePowerSlam.getState().setMode("dissolve");
+  PLAYER_TUNE.gravity = PLAYER_DEFAULTS.gravity;
+  PLAYER_TUNE.jump = PLAYER_DEFAULTS.jump;
+  PLAYER_TUNE.flySpeed = PLAYER_DEFAULTS.flySpeed;
+  SKYSET.turn = 0;
+  SKYSET.sky = 1;
+  useModHub.getState().resetStore();
+  disk.clear();
+
+  const beforePhys = { ...getPhysicsSettings() };
+  const beforeGore = { ...getPixelGoreSettings() };
+  const beforeHub = serializeModHubConfig(useModHub.getState().config);
+  const input = createModHubConfig();
+  const inputSnapshot = serializeModHubConfig(input);
+
+  // Run every pure operation across all 5 presets
+  for (const id of MOD_HUB_PRESET_IDS) {
+    const next = applyPresetToConfig(input, id);
+    assert.notEqual(next, input);
+    assert.equal(next.activePresetId, id);
+    const patched = patchModHubConfig(next, { gravity: { gravityScale: 0.5 }, pixelGore: { weaponShape: "crush" } });
+    assert.notEqual(patched, next);
+    assert.equal(next.gravity.gravityScale, MOD_HUB_PRESETS[id].config.gravity.gravityScale);
+    buildPresetPlace(id);
+    deriveCombatPreview(next);
+
+    // Dry-run live applier with syncStores: false must not mutate any global stores!
+    const dry = applyPresetToLiveSandbox(id, { syncStores: false });
+    assert.equal(dry.presetId, id);
+    assert.ok(dry.place && dry.place.presetId === id);
+  }
+
+  // Input & all global stores & localStorage remain completely untouched!
+  assert.equal(serializeModHubConfig(input), inputSnapshot, "input config never mutated");
+  assert.deepEqual(getPhysicsSettings(), beforePhys, "physics store untouched");
+  assert.deepEqual(getPixelGoreSettings(), beforeGore, "pixelGore store untouched");
+  assert.equal(PLAYER_TUNE.gravity, PLAYER_DEFAULTS.gravity, "PLAYER_TUNE untouched");
+  assert.equal(SKYSET.turn, 0);
+  assert.equal(SKYSET.sky, 1);
+  assert.equal(serializeModHubConfig(useModHub.getState().config), beforeHub, "ModHub store untouched");
+  assert.equal(disk.size, 0, "localStorage untouched during pure calls");
+  assert.throws(() => applyPresetToConfig(input, "invalid_preset"), RangeError);
+});
+
+/* ─────────────────────────── 5. Live Shared Sandbox Wiring & Camera Preservation ─────────────────────────── */
+
+test("applyPresetToLiveSandbox & resetLiveSandbox wire all stores, terrain, mobs, loadout & preserve camera", () => {
+  const cameraSentinel = { p: [12, 8, -14], t: [0, 1, 0], fov: 70 };
+  let appliedCamera = null;
+  let loadedPlace = null;
+  let shadersOn = true;
+  let clearWater = false;
+  let wakes = 0;
+  let defenseBudget = undefined;
+  let nightDisposals = 0;
+  const spawnedPacks = [];
+  const dayLog = [];
+  const zombiesLog = [];
+
+  const hotbar = new Hotbar();
+  const player = {
+    superSpeed: false,
+    speed: 10.92,
+    mode: "walk",
+    setMode(m) { this.mode = m; },
+  };
+  const kit = {
+    hotbar,
+    ring: { ...initialRing },
+    equip(item) { hotbar.equip(item); },
+    slot(i) { hotbar.press(i); },
+    spawnNight(eggs) { spawnedPacks.push(eggs.map((e) => e.name)); },
+    night: { dispose() { nightDisposals++; } },
+    edits: {
+      setDefenseBudget(b) { defenseBudget = b; },
+      resetTerrain() {},
+    },
+    gun: {
+      gunId: () => "test_gun_1911",
+      gunName: () => "M1911",
+    },
+  };
+  const stage = {
+    flyer: { on: false, player },
+    playKit: () => kit,
+    carryView: () => cameraSentinel,
+    applyView: (v) => { appliedCamera = v; },
+    loadPlace: (p) => { loadedPlace = p; return true; },
+    setShaders: (on) => { shadersOn = on; },
+    setClearWater: (on) => { clearWater = on; },
+    wakeFights: () => { wakes++; },
+    isDirty: false,
+  };
+  const adapters = {
+    stage,
+    kit,
+    preserveCamera: true,
+    setDay: (d) => dayLog.push(d),
+    setZombies: (z) => zombiesLog.push(z),
+  };
+
+  // 1. Apply Nuketown Match
+  const rNt = applyPresetToLiveSandbox("nuketown_match", adapters);
+  assert.equal(rNt.presetId, "nuketown_match");
+  assert.equal(rNt.cameraPreserved, true, "camera preserved when switching to Nuketown");
+  assert.equal(appliedCamera, cameraSentinel);
+  assert.equal(loadedPlace.id, "modhub_nuketown_match");
+  assert.ok(defenseBudget && defenseBudget.cap === 16, "Nuketown loads 16-block defense budget");
+  assert.equal(useWallJump.getState().survivalNoFly, true);
+  assert.equal(useBallistics.getState().guns.test_gun_1911.mode, "Burst");
+  assert.equal(zombiesLog.at(-1).on, false);
+  assert.equal(hotbar.held.kind, "gun");
+
+  // 2. Apply Hostile Cave Arena
+  appliedCamera = null;
+  const rCave = applyPresetToLiveSandbox("hostile_cave_arena", adapters);
+  assert.equal(rCave.cameraPreserved, true, "camera preserved when switching to Hostile Cave Arena");
+  assert.equal(loadedPlace.id, "modhub_hostile_cave_arena");
+  assert.equal(defenseBudget, undefined, "Cave arena unlocks free defense building");
+  assert.equal(zombiesLog.at(-1).on, true, "Cave arena turns Zombies wave mode on");
+  assert.ok(spawnedPacks.at(-1).includes("Zombie") && spawnedPacks.at(-1).includes("Spider"));
+  assert.equal(dayLog.at(-1).hour, 23);
+
+  // 3. Apply Moon Crater & Low-G
+  const rMoon = applyPresetToLiveSandbox("moon_crater_low_g", adapters);
+  assert.equal(rMoon.cameraPreserved, true);
+  assert.equal(getPhysicsSettings().gravityScale, 0.16);
+  assert.ok(PLAYER_TUNE.gravity < 6, "live player gravity drops to lunar gravity");
+  assert.equal(player.superSpeed, true);
+  assert.ok(player.speed > 15, "low-G flight boost increases flight speed");
+  assert.equal(useModPhysics.getState().frostWalker, true);
+  assert.equal(dayLog.at(-1).hour, 0.5);
+  assert.equal(hotbar.held.id, "lab-ring");
+
+  // 4. Apply PixelGore+ Wound Lab
+  const rGore = applyPresetToLiveSandbox("pixelgore_wound_lab", adapters);
+  assert.equal(rGore.cameraPreserved, true);
+  assert.equal(clearWater, true);
+  assert.equal(getPixelGoreSettings().weaponShape, "blast");
+  assert.equal(getPixelGoreSettings().torsoVoxelCarving, true);
+  assert.equal(getPixelGoreSettings().corpseDragging, true);
+  assert.equal(getPixelGoreSettings().corpseDecay, true);
+  assert.equal(getPixelGoreSettings().gutToLoot, true);
+  assert.equal(getPixelGoreSettings().decayMinutes, 2.5);
+
+  // 5. Apply Co-Op Boss Arena
+  const rBoss = applyPresetToLiveSandbox("coop_boss_arena", adapters);
+  assert.equal(rBoss.cameraPreserved, true);
+  assert.equal(usePowerSlam.getState().mode, "plough");
+  assert.equal(useModHub.getState().activePresetId, "coop_boss_arena");
+  assert.equal(useModHub.getState().config.mobs.boss.scale, 2.8);
+  assert.equal(useModHub.getState().config.combat.destructionPreset, "real_game_guided");
+  assert.ok(disk.has(MOD_HUB_STORAGE_KEY), "active Mod Hub config persisted to localStorage");
+  assert.ok(snapshotLiveSettings().mobs.boss.enabled === true);
+
+  // 6. Reset to Default Sandbox restores every touched knob & preserves camera
+  appliedCamera = null;
+  const rReset = resetLiveSandbox(adapters);
+  assert.equal(rReset.presetId, null);
+  assert.equal(rReset.cameraPreserved, true, "camera preserved on Reset to Default Sandbox");
+  assert.equal(appliedCamera, cameraSentinel);
+  assert.equal(loadedPlace, null, "terrain reset to default generated world");
+  assert.equal(shadersOn, true);
+  assert.equal(clearWater, false);
+  assert.equal(defenseBudget, undefined);
+  assert.equal(player.superSpeed, false);
+  assert.equal(player.speed, 10.92);
+  assert.deepEqual(getPhysicsSettings(), PHYSICS_DEFAULTS);
+  assert.deepEqual(getPixelGoreSettings(), PIXELGORE_DEFAULTS);
+  assert.equal(PLAYER_TUNE.gravity, PLAYER_DEFAULTS.gravity);
+  assert.equal(PLAYER_TUNE.jump, PLAYER_DEFAULTS.jump);
+  assert.equal(PLAYER_TUNE.flySpeed, PLAYER_DEFAULTS.flySpeed);
+  assert.equal(useWallJump.getState().survivalNoFly, WALL_JUMP_DEFAULTS.survivalNoFly);
+  assert.equal(usePowerSlam.getState().mode, "dissolve");
+  assert.equal(SKYSET.turn, 0);
+  assert.equal(SKYSET.sky, 1);
+  assert.equal(dayLog.at(-1).hour, START_HOUR);
+  assert.equal(zombiesLog.at(-1).on, false);
+  assert.equal(useModHub.getState().activePresetId, null);
+  assert.ok(nightDisposals >= 6, "old spawned night mobs disposed on every switch and reset");
+  assert.ok(wakes >= 6);
+});
+
+/* ─────────────────────────── 6. Headless DataTexture & Unified Builder Chrome Safety ─────────────────────────── */
+
+test("buildModHubSwatchTexture uses NearestFilter DataTexture with zero DOM canvas", () => {
+  for (const id of ["default", ...MOD_HUB_PRESET_IDS]) {
+    const tex = buildModHubSwatchTexture(id);
+    assert.ok(tex instanceof THREE.DataTexture);
+    assert.equal(tex.magFilter, THREE.NearestFilter);
+    assert.equal(tex.minFilter, THREE.NearestFilter);
+    assert.equal(tex.image.width, 16);
+    assert.equal(tex.image.height, 16);
+    assert.equal(tex.image.data.length, 16 * 16 * 4);
+    tex.dispose();
+  }
+
+  const presetSrc = readFileSync(new URL("../src/features/play/modHubPresets.ts", import.meta.url), "utf8");
+  assert.doesNotMatch(presetSrc, /document\.createElement\(\s*["']canvas["']\s*\)/, "zero bare canvas in pure simulation module");
+});
+
+test("ModHubPanel is wired cleanly into unified Builder chrome without standalone test servers", () => {
+  const panelSrc = readFileSync(new URL("../src/features/play/ModHubPanel.tsx", import.meta.url), "utf8");
+  const playBarSrc = readFileSync(new URL("../src/features/play/PlayBar.tsx", import.meta.url), "utf8");
+  const viewBarSrc = readFileSync(new URL("../src/features/models/ViewBar.tsx", import.meta.url), "utf8");
+  const labsSrc = readFileSync(new URL("../src/features/play/SandboxLabs.tsx", import.meta.url), "utf8");
+
+  assert.match(panelSrc, /data-mod-hub-panel/);
+  assert.match(panelSrc, /Reset to Default Sandbox/);
+  assert.match(panelSrc, /data-mod-hub-section="gunplay"/);
+  assert.match(panelSrc, /data-mod-hub-section="movement"/);
+  assert.match(panelSrc, /data-mod-hub-section="pixelgore"/);
+  assert.match(panelSrc, /data-mod-hub-section="combat"/);
+  assert.match(panelSrc, /data-mod-hub-section="mobs"/);
+  assert.match(playBarSrc, /data-mod-hub-toggle/);
+  assert.match(viewBarSrc, /data-model-modhub/);
+  assert.match(labsSrc, /data-mod-hub-lab/);
+});

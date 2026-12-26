@@ -6,6 +6,8 @@ import { Button } from "@/core/ui";
 import { BallisticsPanel, type GunPanelData } from "./BallisticsPanel";
 import type { ModelStage } from "../models/viewer";
 import { ModPhysicsPanel, openPanel, type PanelId } from "./ModPhysicsPanel";
+import { ModHubPanel } from "./ModHubPanel";
+import { useModHub } from "./modHubPresets";
 import { HandPanel, GunFinish } from "./HandPanel";
 import { Inventory, ItemIcon } from "./InventoryOverlay";
 import { NIGHT_MOB_SPAWN_EGGS as eggs, type Egg } from "./nightMobs";
@@ -16,6 +18,8 @@ export type HotbarState = { item: HeldItem; slots: (HeldItem | null)[]; inventor
 
 export function PlayHotbar({ stage, host, read, press }: { stage: () => ModelStage | null; host: HTMLElement; read: () => HotbarState; press: (slot: number) => void }) {
   const [showEggs, setShowEggs] = React.useState(false);
+  const modHubOpen = useModHub((m) => m.open);
+  const modHubHost = useModHub((m) => m.host);
   const spawn = (list: readonly Egg[]) => {
     const current = stage();
     current?.playKit()?.spawnNight(list);
@@ -78,9 +82,15 @@ export function PlayHotbar({ stage, host, read, press }: { stage: () => ModelSta
     {s.gun && !s.inventory && <BallisticsPanel gun={s.gun} label={item.label}><GunFinish kit={st?.playKit()} key={s.gun.id} /></BallisticsPanel>}
     <ModPhysicsPanel stage={st} hidden={s.inventory} speed={s.slideSpeed} superSpeed={!!s.superSpeed}
       openPanels={openPanels} togglePanel={id => setOpenPanels(list => openPanel(list, id))} />
+    {modHubOpen && modHubHost === "playbar" && !s.inventory && (
+      <ModHubPanel stage={st} onClose={() => useModHub.getState().setOpen(false)} />
+    )}
     <div ref={self} data-play-hotbar="" onPointerDown={(e) => e.stopPropagation()} onContextMenu={(e) => e.preventDefault()}
       style={{ position: "absolute", left: room.left || "calc((100% - var(--pane-right, 0px) - var(--lab-w, 0px)) / 2)", bottom: lift, transform: "translateX(-50%)", zIndex: 4, display: "flex", flexDirection: "column", alignItems: "center", gap: 4, fontFamily: "Inter, system-ui, sans-serif", userSelect: "none" }}>
-      {!s.inventory && <div className="relative">
+      {!s.inventory && <div className="relative flex items-center gap-1">
+        <Button size="xs" data-mod-hub-toggle="" aria-expanded={modHubOpen} variant={modHubOpen ? "subtle" : "default"}
+          title="Mod Hub Home: 5 dedicated sandboxes & all Builder settings"
+          onClick={() => useModHub.getState().toggleOpen("playbar")}>Mod Hub</Button>
         <Button size="xs" aria-expanded={showEggs} onClick={() => setShowEggs(!showEggs)}>Night Mobs</Button>
         {showEggs && <div className="absolute bottom-full left-1/2 mb-1 grid max-h-[48vh] w-64 -translate-x-1/2 grid-cols-2 gap-1 overflow-auto rounded-lg border border-border bg-panel p-2" onWheel={e => e.stopPropagation()}>
           <b className="col-span-2 text-large text-fg">Spawn Eggs</b>

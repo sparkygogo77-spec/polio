@@ -11,7 +11,7 @@
  */
 import * as React from "react";
 import { frameLoop } from "@/core/lib/atRest";
-import { Bird, Bone, Camera, ChevronRight, Download, Flashlight, Gamepad2, Orbit, Undo2, X, Sun } from "lucide-react";
+import { Bird, Bone, Camera, ChevronRight, Download, Flashlight, Gamepad2, Home, Orbit, Undo2, X, Sun } from "lucide-react";
 import { FOLLOWS, type FollowCode, type ModelStage } from "./viewer";
 import { addRef, removeRef, smallJpeg, useRefs, type ModelRef } from "./refs";
 import { createPortal } from "react-dom";
@@ -19,6 +19,8 @@ import { FOV_MAX, FOV_MIN, keptFov } from "@/features/playtest/fov";
 import { FeelSwitch } from "@/features/playtest/feel/FeelSwitch";
 import { chargeSettings, setCharge, type ChargeView } from "@/features/play/charge";
 import { PlayHotbar } from "@/features/play/PlayBar";
+import { ModHubPanel } from "@/features/play/ModHubPanel";
+import { useModHub } from "@/features/play/modHubPresets";
 import { ChargePane } from "./hub/pane/charge";
 import { ResearchLink } from "@/features/modelpipe/ResearchLink";
 import { NewModels } from "@/features/modelpipe/Models";
@@ -63,6 +65,12 @@ export function ViewBar({ stage, model, style, onRig }: { stage: () => ModelStag
   const [open, setOpen] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [playing, setPlaying] = React.useState(false);
+  const modHubOpen = useModHub((m) => m.open);
+  const modHubHost = useModHub((m) => m.host);
+  React.useEffect(() => () => {
+    const s = useModHub.getState();
+    if (s.open && s.host === "viewbar") s.setOpen(false);
+  }, []);
   /* 🔦 FPLAB4 (J, 2 Dec 2026: "IT SHOUDL BE ADDED AS VIEW IN THE CURRENT SANDBOX MODELER"): Held, the first-person
      held-item view: Play in 1st person with the item in your hand and the clips' panel at the right. */
   const [held, setHeld] = React.useState(false);
@@ -212,6 +220,12 @@ export function ViewBar({ stage, model, style, onRig }: { stage: () => ModelStag
         }}>
         <Gamepad2 style={{ width: 12, height: 12 }} />{flying === "fly" ? "Flying" : hand ? "Held" : flying ? "Playing" : "Play"}
       </button>
+      <button type="button" data-model-modhub="" aria-pressed={modHubOpen} title="Mod Hub Home: 5 dedicated sandboxes (Nuketown, Cave, Moon, PixelGore+, Boss) & all Builder settings" className="tactile inline-flex items-center gap-1"
+        style={{ ...key, background: modHubOpen ? ON : "rgba(56,189,248,.18)", border: "1px solid rgba(56,189,248,.55)" }}
+        onClick={() => useModHub.getState().toggleOpen("viewbar")}>
+        <Home style={{ width: 12, height: 12 }} />Mod Hub
+      </button>
+      {modHubOpen && modHubHost === "viewbar" ? <ModHubPanel stage={stage()} onClose={() => useModHub.getState().setOpen(false)} /> : null}
       <button type="button" data-model-play-more="" aria-expanded={fold === "play"} aria-label="Held, Fly and Back" title="Held, Fly and Back" className="tactile inline-flex items-center" style={{ ...key, padding: "0 4px", marginLeft: -3, background: fold === "play" ? ON : "rgba(93,255,168,.14)" }} onClick={() => setFold(fold === "play" ? null : "play")}><ChevronRight style={{ width: 11, height: 11, transform: fold === "play" ? "rotate(180deg)" : undefined }} /></button>
       <span data-model-play-open={fold === "play" ? "" : undefined} className="items-center gap-1" style={{ display: fold === "play" ? "inline-flex" : "none" }} onClick={() => setFold(null)}>
       <button ref={heldKey} type="button" data-model-follow="held" data-model-held={hand ? "sandbox" : playing && held ? "old" : undefined} aria-pressed={(playing && held) || hand} title="Hold an item in this sandbox" className="tactile inline-flex items-center gap-1"
