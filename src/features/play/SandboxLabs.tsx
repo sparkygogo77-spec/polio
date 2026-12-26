@@ -31,6 +31,7 @@ import type { PlayKit } from "./kit";
 import { sniperSight } from "./sniperAds";
 import { MountainLiftPanel } from "./MountainLiftPanel";
 import { ModHubPanel } from "./ModHubPanel";
+import { useModHubHost } from "./modHubPresets";
 import { HIGHLIGHT_CSS, HIGHLIGHT_EVENT, HIGHLIGHT_MS, type HighlightDetail } from "../agents/coordpanel/groupChatModel";
 
 type Props = { kit?: PlayKit | null };
@@ -206,8 +207,9 @@ function LabDock({ on, hidden, disabled, press, show }: { on: (id: DockId) => bo
   </div>;
 }
 
-function SandboxLabs({ kit }: Props) {
-  const [active, setActive] = React.useState<LabId | null>(null);
+/** `first`: the lab open from the start (Mod Hub's shortcuts bring their own dock when none is on screen). */
+export function SandboxLabs({ kit, first }: Props & { first?: string }) {
+  const [active, setActive] = React.useState<LabId | null>(() => (first && Object.hasOwn(labs, first) ? first as LabId : null));
   const [studioDoc, setStudioDoc] = React.useState<UiLayoutDoc | null>(null);
   const [fpsOn, setFpsOn] = React.useState(false);
   const [, redraw] = React.useState(0);
@@ -264,7 +266,7 @@ export function CraterSimulator({kit}: Props) {
   const [settings, set] = React.useState<Crater>({radius:3,depth:2,rim:true,layers:true,debris:24});
   const [result, report] = React.useState("Aim at terrain or drop ahead.");
   const [mountain, setMountain] = React.useState(false);
-  const [modHub, setModHub] = React.useState(false);
+  const modHub = useModHubHost("labs");
   return <section className="space-y-3">
     <div className="grid grid-cols-2 gap-1">{Object.entries(yields).map(([name,[radius,depth]]) =>
       <Button key={name} size="xs" aria-pressed={settings.radius===radius && settings.depth===depth}
@@ -285,9 +287,9 @@ export function CraterSimulator({kit}: Props) {
     <p role="status">{result}</p>
     <SandboxLabs kit={kit}/>
     {/* 🏠 MOD_HUB_SANDBOX: unified 5-preset sandbox home & settings hub over this same sandbox */}
-    <Button size="xs" data-mod-hub-lab="" variant={modHub ? "subtle" : "ghost"} aria-pressed={modHub} className="w-full" onClick={() => setModHub(v => !v)}>
+    <Button size="xs" data-mod-hub-lab="" variant={modHub.open ? "subtle" : "ghost"} aria-pressed={modHub.open} className="w-full" onClick={modHub.toggle}>
       Mod Hub Sandbox</Button>
-    {modHub && <ModHubPanel kit={kit} onClose={() => setModHub(false)}/>}
+    {modHub.here && <ModHubPanel kit={kit} onClose={modHub.close}/>}
     {/* 🌋 DOOM_MOUNTAIN_SIM: the Doom Mountain Lift lab floats over this same sandbox */}
     <Button size="xs" variant={mountain?"subtle":"ghost"} aria-pressed={mountain} className="w-full" onClick={()=>setMountain(m=>!m)}>
       Doom Mountain Lift</Button>

@@ -78,6 +78,16 @@ export class Hotbar {
     this.stowed = false;
   }
 
+  /** A whole new bar, in this order from slot 1 whatever slot was in hand before; the rest of the slots are emptied. */
+  load(items: readonly HeldItem[], selected = 0) {
+    for (let i = 0; i < this.slots.length; i++) {
+      const item = this.slots[i] = items[i] ?? null;
+      if (item) this.collected.set(item.url ?? item.id, item);
+    }
+    this.selected = SLOTS[selected] ? selected : 0;
+    this.stowed = false;
+  }
+
   /** By id: the stock items, then anything collected (a shelf gun from a round is not in ITEMS). */
   pick(id: string) {
     const item = ITEMS.find(x => x.id === id) ?? [...this.collected.values()].find(x => x.id === id || x.url === id);

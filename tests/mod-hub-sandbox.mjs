@@ -6,6 +6,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
+import { registerHooks } from "node:module";
 import * as THREE from "three";
 import "./lib/node-ts.mjs";
 
@@ -25,6 +26,7 @@ const {
   MOD_HUB_SETTING_GROUPS,
   MOD_HUB_SETTING_GROUP_IDS,
   MOD_HUB_STORAGE_KEY,
+  applyPendingPlay,
   applyPresetToConfig,
   applyPresetToLiveSandbox,
   buildModHubSwatchTexture,
@@ -38,6 +40,7 @@ const {
   resetLiveSandbox,
   resetModHubConfig,
   serializeModHubConfig,
+  setBossScale,
   snapshotLiveSettings,
   useModHub,
 } = await import("../src/features/play/modHubPresets.ts");
@@ -54,11 +57,17 @@ const {
 const { useModPhysics } = await import("../src/features/play/modPhysics.ts");
 const { WALL_JUMP_DEFAULTS, useWallJump } = await import("../src/features/play/wallJump.ts");
 const { usePowerSlam } = await import("../src/features/play/powerSlam.ts");
-const { useBallistics } = await import("../src/features/play/ballistics.ts");
+const { defaultsFor, useBallistics } = await import("../src/features/play/ballistics.ts");
 const { SKYSET, START_HOUR } = await import("../src/features/models/engine/daylight.ts");
 const { DEFAULTS: PLAYER_DEFAULTS, TUNE: PLAYER_TUNE } = await import("../src/features/playtest/physics.ts");
 const { Place } = await import("../src/features/creatures/place.ts");
-const { Hotbar } = await import("../src/features/play/hotbar.ts");
+const { GUNS, Hotbar } = await import("../src/features/play/hotbar.ts");
+const { BlockEdits } = await import("../src/features/play/blocks.ts");
+const { NightPack, NIGHT_MOB_SPAWN_EGGS } = await import("../src/features/play/nightMobs.ts");
+const { Player } = await import("../src/features/world/player.ts");
+const { placeWorld } = await import("../src/features/world/world.ts");
+const { LOOK } = await import("../src/features/models/gameLook.ts");
+const { preyFieldOf } = await import("../src/features/creatures/prey.ts");
 const { initialRing } = await import("../src/features/play/ringLab.ts");
 
 /* ─────────────────────────── 1. Catalog & 5 Dedicated Presets ─────────────────────────── */
@@ -329,17 +338,11 @@ test("applyPresetToLiveSandbox & resetLiveSandbox wire all stores, terrain, mobs
   const kit = {
     hotbar,
     ring: { ...initialRing },
-    equip(item) { hotbar.equip(item); },
-    slot(i) { hotbar.press(i); },
-    spawnNight(eggs) { spawnedPacks.push(eggs.map((e) => e.name)); },
+    loadout(items, i) { hotbar.load(items, i); },
+    queueNight(eggs) { spawnedPacks.push(eggs.map((e) => e.name)); },
     night: { dispose() { nightDisposals++; } },
     edits: {
       setDefenseBudget(b) { defenseBudget = b; },
-      resetTerrain() {},
-    },
-    gun: {
-      gunId: () => "test_gun_1911",
-      gunName: () => "M1911",
     },
   };
   const stage = {
@@ -369,7 +372,7 @@ test("applyPresetToLiveSandbox & resetLiveSandbox wire all stores, terrain, mobs
   assert.equal(loadedPlace.id, "modhub_nuketown_match");
   assert.ok(defenseBudget && defenseBudget.cap === 16, "Nuketown loads 16-block defense budget");
   assert.equal(useWallJump.getState().survivalNoFly, true);
-  assert.equal(useBallistics.getState().guns.test_gun_1911.mode, "Burst");
+  assert.equal(useBallistics.getState().guns[hotbar.held.url].mode, "Burst");
   assert.equal(zombiesLog.at(-1).on, false);
   assert.equal(hotbar.held.kind, "gun");
 
@@ -443,6 +446,171 @@ test("applyPresetToLiveSandbox & resetLiveSandbox wire all stores, terrain, mobs
   assert.ok(wakes >= 6);
 });
 
+/* ─────────────────────────── 5b. Regressions: the real hotbar, blocks, player and worlds ─────────────────────────── */
+
+/** A stage with real parts: loadPlace swaps a real voxel world, the player and the block edits are the Builder's own. */
+function liveRig({ playing = true, kitMade = true } = {}) {
+  const flat = { heightAt: () => 0, solid: (_x, y) => y < 0, waterAt: () => null };
+  const hotbar = new Hotbar(), player = new Player(), edits = new BlockEdits(), sizes = [];
+  const kit = {
+    hotbar, edits, ring: { ...initialRing }, queued: [],
+    loadout(items, i) { hotbar.load(items, i); },
+    queueNight(eggs) { this.queued = eggs.map((e) => e.name); },
+    night: { dispose() {} },
+  };
+  player.setMode("walk");
+  const stage = {
+    world: flat, size: 1, root: {}, scene: new THREE.Scene(),
+    flyer: { on: playing, play: playing, player },
+    camera: { position: { x: 24, y: 22, z: 34 } },
+    playKit: () => (kitMade ? kit : null),
+    makeKit() { kitMade = true; },
+    oneWorld() { return this.world; },
+    groundAt(x, z) { return this.world.heightAt(x, z); },
+    loadPlace(p) { this.world = p ? placeWorld(new Place(p, p.cells), p.seed) : flat; preyFieldOf(this.scene).reset(); return true; },
+    setSize(k) { this.size = k; sizes.push(k); },
+    sizeNow() { return this.size; },
+    carryView: () => ({}), applyView() {},
+    setViewAt(p) { [this.camera.position.x, this.camera.position.y, this.camera.position.z] = p; },
+  };
+  return { stage, kit, hotbar, player, edits, sizes, flat };
+}
+const bodyFree = (w, p) => [-0.3, 0.3].every((dx) => [-0.3, 0.3].every((dz) => [0.05, 0.9, 1.75].every((dy) => !w.solid(p.x + dx, p.y - 1.62 + dy, p.z + dz))));
+
+test("Whatever slot was in hand, a preset fills the bar from slot 1 and holds its primary item", () => {
+  for (const id of MOD_HUB_PRESET_IDS) {
+    const { stage, hotbar } = liveRig();
+    hotbar.press(3);
+    hotbar.stowed = true;
+    applyPresetToLiveSandbox(id, { stage });
+    const items = MOD_HUB_PRESETS[id].config.loadout.items;
+    assert.deepEqual(hotbar.slots.map((x) => x?.id ?? null), Array.from({ length: hotbar.slots.length }, (_, i) => items[i]?.id ?? null), id);
+    assert.equal(hotbar.selected, 0);
+    assert.equal(hotbar.held.id, items[0].id);
+    hotbar.press(3);
+    resetLiveSandbox({ stage });
+    assert.equal(hotbar.held.id, "dark_lantern");
+    assert.equal(hotbar.slots[1].url, GUNS[0].url);
+  }
+});
+
+test("A preset launched during Play sets the player on the arena floor, clear of every wall, looking the same way", () => {
+  for (const id of MOD_HUB_PRESET_IDS) for (const [x, y, z] of [[20, 1.62, 0], [300, 40, -500], [0, 1.62, 0]]) {
+    const { stage, player } = liveRig();
+    player.place(x, y, z, 1.1, -0.3);
+    const r = applyPresetToLiveSandbox(id, { stage });
+    assert.equal(r.cameraPreserved, true);
+    assert.deepEqual([player.yaw, player.pitch], [1.1, -0.3], id);
+    assert.ok(Math.abs(player.x) <= 26 && Math.abs(player.z) <= 26, `${id} inside the arena`);
+    assert.ok(bodyFree(stage.world, player), `${id} body is in open air`);
+    assert.ok(Math.abs(player.y - 1.62 - stage.world.heightAt(0, 0)) <= 1.5, `${id} on the floor, not a roof or cover`);
+    assert.deepEqual(player.body.pos.map((n) => Math.round(n * 100)), [player.x, player.y - 1.62, player.z].map((n) => Math.round(n * 100)), "the walking body moved too");
+  }
+});
+
+test("A preset launched from the orbit view reaches the kit when Play starts, once", () => {
+  const { stage, kit, hotbar, player } = liveRig({ playing: false, kitMade: false });
+  const r = applyPresetToLiveSandbox("moon_crater_low_g", { stage });
+  assert.ok(r.appliedSystems.includes("pendingPlay") && !r.appliedSystems.includes("loadout"));
+  assert.match(useModHub.getState().statusNote, /press Play/);
+  assert.equal(applyPendingPlay(stage), false, "still in orbit");
+  /* Play starts: the flyer resets the player's own speed, then the kit is made. */
+  player.speed = 10.92; player.superSpeed = false;
+  stage.flyer.on = stage.flyer.play = true;
+  assert.equal(applyPendingPlay(stage), false, "no kit yet");
+  stage.makeKit();
+  assert.equal(applyPendingPlay(stage), true);
+  assert.doesNotMatch(useModHub.getState().statusNote, /press Play/);
+  assert.equal(hotbar.held.id, "lab-ring");
+  assert.equal(player.superSpeed, true);
+  assert.ok(player.speed > 15);
+  assert.equal(applyPendingPlay(stage), false, "only once");
+
+  const cave = liveRig({ playing: false, kitMade: false });
+  applyPresetToLiveSandbox("hostile_cave_arena", { stage: cave.stage });
+  const at = cave.stage.camera.position;
+  assert.ok(Math.hypot(at.x, at.z) <= 9 && at.y <= 11, "the orbit view is inside the cave");
+  assert.ok(!cave.stage.world.solid(at.x, at.y, at.z));
+  cave.stage.makeKit(); cave.stage.flyer.on = cave.stage.flyer.play = true;
+  applyPendingPlay(cave.stage);
+  assert.ok(cave.kit.queued.includes("Zombie") && cave.kit.queued.includes("Spider"));
+
+  const gone = liveRig({ playing: false, kitMade: false });
+  applyPresetToLiveSandbox("nuketown_match", { stage: gone.stage });
+  resetLiveSandbox({ stage: gone.stage });
+  gone.stage.makeKit(); gone.stage.flyer.on = gone.stage.flyer.play = true;
+  assert.equal(applyPendingPlay(gone.stage), false, "Reset cancels what waited");
+  assert.equal(kit.hotbar, hotbar);
+});
+
+test("Placed and broken blocks, the boss's size and gun tuning never leak into the next sandbox", () => {
+  const { stage, edits, sizes, flat } = liveRig();
+  const dirty = () => {
+    edits.own.set("1,1,1", { x: 1, y: 1, z: 1, kind: "planks", colour: "#888888", placed: true });
+    edits.broken.add("0,-1,0");
+    edits.dropCrater(flat, [4, -1, 4], { radius: 2, depth: 1, rim: true, layers: true, debris: 4 });
+  };
+  const clean = (when) => {
+    assert.equal(edits.own.size, 0, `${when}: placed blocks gone`);
+    assert.equal(edits.broken.size, 0, `${when}: holes gone`);
+    assert.equal(edits.group.children.filter((o) => o.name === "play_drop").length, 0, `${when}: drops gone`);
+    edits.resetTerrain();
+    assert.equal(edits.own.size + edits.broken.size, 0, `${when}: no old crater undo left`);
+  };
+  const gun = () => useBallistics.getState().guns[GUNS[0].url];
+  const stock = defaultsFor(GUNS[0].label);
+  stage.size = 1.5;
+  dirty();
+  applyPresetToLiveSandbox("coop_boss_arena", { stage });
+  clean("switch");
+  assert.ok(Math.abs(stage.size - 1.5 * 2.8) < 1e-9, "the boss is 2.8 times the creature's own size");
+  assert.deepEqual([gun().mode, gun().bulletMm], ["Auto", 14.5]);
+  setBossScale(stage, 4);
+  assert.equal(stage.size, 6, "the slider scales from the creature's own size, not on top");
+
+  applyPresetToLiveSandbox("nuketown_match", { stage });
+  assert.equal(stage.size, 1.5, "size back on a switch");
+  assert.deepEqual(gun(), stock, "the stock 1911 is no cannon in Nuketown");
+
+  applyPresetToLiveSandbox("coop_boss_arena", { stage });
+  dirty();
+  LOOK.sky = "never";
+  resetLiveSandbox({ stage });
+  clean("reset");
+  assert.equal(stage.size, 1.5);
+  assert.equal(sizes.at(-1), 1.5);
+  assert.equal(LOOK.sky, "always");
+  for (const g of GUNS) assert.deepEqual(useBallistics.getState().guns[g.url], defaultsFor(g.label), g.label);
+  assert.deepEqual(JSON.parse(disk.get("polio.ballistics.v1." + GUNS[0].url)), stock, "and it is saved so");
+
+  const plain = liveRig();
+  applyPresetToLiveSandbox("coop_boss_arena", { stage: plain.stage });
+  resetLiveSandbox({ stage: plain.stage });
+  assert.equal(plain.stage.size, 1);
+});
+
+test("The Wound Lab has its cow, and cave mobs stand on the cave's floor, not its roof", () => {
+  const gore = liveRig();
+  applyPresetToLiveSandbox("pixelgore_wound_lab", { stage: gore.stage });
+  assert.deepEqual(preyFieldOf(gore.stage.scene).list.map((p) => p.kind), ["cow"]);
+  resetLiveSandbox({ stage: gore.stage });
+  assert.equal(preyFieldOf(gore.stage.scene).list.length, 0);
+
+  const { stage, player } = liveRig();
+  applyPresetToLiveSandbox("hostile_cave_arena", { stage });
+  const camera = new THREE.PerspectiveCamera(), pack = new NightPack();
+  camera.rotation.y = Math.PI; // from the spawn pad toward the roofed edge
+  camera.updateMatrixWorld();
+  const ctx = { dt: 0.05, camera, scene: stage.scene, world: stage.world, eye: new THREE.Vector3(player.x, player.y, player.z) };
+  pack.spawn(ctx, NIGHT_MOB_SPAWN_EGGS);
+  const low = () => pack.targets.every((m) => m.root.position.y < 6);
+  assert.ok(low(), "spawned under the roof");
+  ctx.eye.set(16, 1.62, 0);
+  for (let i = 0; i < 200; i++) pack.step(ctx);
+  assert.ok(low(), "followed the player under the roof");
+  pack.dispose();
+});
+
 /* ─────────────────────────── 6. Headless DataTexture & Unified Builder Chrome Safety ─────────────────────────── */
 
 test("buildModHubSwatchTexture uses NearestFilter DataTexture with zero DOM canvas", () => {
@@ -477,4 +645,56 @@ test("ModHubPanel is wired cleanly into unified Builder chrome without standalon
   assert.match(playBarSrc, /data-mod-hub-toggle/);
   assert.match(viewBarSrc, /data-model-modhub/);
   assert.match(labsSrc, /data-mod-hub-lab/);
+
+  /* The hotbar looks through the panel, or it jumps up the screen. */
+  assert.match(playBarSrc, /closest\("[^"]*\[data-mod-hub-panel\]/);
+  assert.match(playBarSrc, /applyPendingPlay\(/);
+  /* Play and its chevron stay one split button; the hub comes after them. */
+  const at = (k) => viewBarSrc.indexOf(k);
+  assert.ok(at("data-model-game=") < at("data-model-play-more=") && at("data-model-play-open=") < at("data-model-modhub="));
+  /* One shared hub: every bar goes through the same owner check, which also closes it when the bar goes away. */
+  for (const [src, host] of [[playBarSrc, "playbar"], [viewBarSrc, "viewbar"], [labsSrc, "labs"]]) {
+    assert.match(src, new RegExp(`useModHubHost\\("${host}"\\)`));
+    assert.match(src, /modHub\.here/);
+  }
+  /* Esc: Fly steps aside while the hub is open, and the hub closes itself. */
+  const flySrc = readFileSync(new URL("../src/features/models/fly.ts", import.meta.url), "utf8");
+  assert.match(flySrc, /e\.code === "Escape"\) \{[^}]*?\[data-mod-hub-panel\][^}]*?return;/);
+  assert.match(panelSrc, /addEventListener\("keydown", down, true\)/);
+});
+
+test("Only the bar that opened the hub owns it", () => {
+  const hub = useModHub.getState();
+  hub.setOpen(false);
+  hub.toggleOpen("labs", "a");
+  assert.deepEqual([useModHub.getState().host, useModHub.getState().owner], ["labs", "a"]);
+  hub.toggleOpen("viewbar", "b");
+  assert.deepEqual([useModHub.getState().open, useModHub.getState().owner], [false, null]);
+});
+
+/* ─────────────────────────── 7. The real PlayKit ─────────────────────────── */
+
+test("The real PlayKit takes a whole bar at once and builds only the item in hand", async () => {
+  registerHooks({ resolve(spec, ctx, next) {
+    if (spec === "@site") spec = new URL("../site.config.ts", import.meta.url).href;
+    if (spec.startsWith("next/")) spec += ".js";
+    return next(spec, ctx);
+  }, load(url, ctx, next) {
+    if (!/\.json$/.test(url)) return next(url, ctx);
+    return { format: "module", source: "export default " + readFileSync(new URL(url), "utf8"), shortCircuit: true };
+  } });
+  /* The arm paints its texture on a canvas; everything else is real. */
+  globalThis.ImageData = class { constructor(w, h) { this.width = w; this.height = h; this.data = new Uint8ClampedArray(w * h * 4); } };
+  globalThis.document = { createElement: () => ({ getContext: () => new Proxy({}, { get: () => () => ({ data: [] }) }) }) };
+  const { PlayKit } = await import("../src/features/play/kit.ts");
+  const kit = new PlayKit(), built = [], own = kit.setItem.bind(kit);
+  kit.setItem = (item) => { built.push(item.id); own(item); };
+  kit.slot(2);
+  built.length = 0;
+  applyPresetToLiveSandbox("moon_crater_low_g", { kit });
+  assert.deepEqual(built, ["lab-ring"]);
+  assert.equal(kit.hotbar.held.id, "lab-ring");
+  assert.equal(kit.night.targets.length, 0, "mobs wait for the next Play frame, in the new world");
+  kit.dispose();
+  delete globalThis.document;
 });

@@ -7,10 +7,13 @@
  * builders, validated setting round-trips, default sandbox reset, and live Unified Builder wiring.
  * Zero DOM/canvas dependencies: runs identically in headless Node tests and in the live Builder.
  */
+import { useEffect, useId } from "react";
 import * as THREE from "three";
 import { create } from "zustand";
 import { Grid, SEA, hash, seedOf, type GenPlace } from "../creatures/biomegen.ts";
 import type { PlaceFile } from "../creatures/place.ts";
+import { preyFieldOf } from "../creatures/prey.ts";
+import { LOOK } from "../models/gameLook.ts";
 import { SKYSET, START_HOUR } from "../models/engine/daylight.ts";
 import { DEFAULTS as PLAYER_PHYSICS_DEFAULTS, TUNE as PLAYER_PHYSICS_TUNE } from "../playtest/physics.ts";
 import { defaultsFor, useBallistics, type FireMode } from "./ballistics.ts";
@@ -1553,9 +1556,33 @@ export type LiveStageLike = {
   applyView?: (v: unknown) => void;
   wakeFights?: () => void;
   isDirty?: boolean;
+  setSize?: (scale: number) => void;
+  sizeNow?: () => number;
+  setViewAt?: (p: readonly number[], t: readonly number[]) => void;
+  groundAt?: (x: number, z: number) => number | null;
+  oneWorld?: () => {
+    heightAt: (x: number, z: number) => number;
+    solid: (x: number, y: number, z: number) => boolean;
+    waterAt?: (x: number, z: number) => number | null;
+  };
+  mainRadius?: () => number;
+  mainIsItem?: () => boolean;
+  root?: unknown;
+  follow?: unknown;
+  scene?: THREE.Object3D;
+  camera?: { position: { x: number; y: number; z: number } };
   flyer?: {
     on?: boolean;
+    /** Play (your hand and hotbar), not the free flight. */
+    play?: boolean;
+    edits?: LiveKitLike["edits"] | null;
     player?: {
+      x?: number;
+      y?: number;
+      z?: number;
+      yaw?: number;
+      pitch?: number;
+      place?: (x: number, y: number, z: number, yaw?: number, pitch?: number) => void;
       superSpeed: boolean;
       speed: number;
       mode: "walk" | "fly";
@@ -1570,21 +1597,14 @@ export type LiveKitLike = {
     slots: (HeldItem | null)[];
     selected: number;
     stowed: boolean;
-    equip: (item: HeldItem) => void;
-    press: (slot: number) => unknown;
   };
   ring: Ring;
-  equip: (item: HeldItem) => void;
-  slot: (index: number) => unknown;
-  spawnNight: (eggs: readonly Egg[]) => void;
+  loadout: (items: readonly HeldItem[], selected?: number) => void;
+  queueNight: (eggs: readonly Egg[]) => void;
   night?: { dispose: () => void };
   edits?: {
     setDefenseBudget: (b?: ReturnType<typeof createDefenseBuild>) => void;
-    resetTerrain?: () => void;
-  };
-  gun?: {
-    gunId: () => string;
-    gunName: () => string;
+    clearAll?: () => void;
   };
 };
 
@@ -1646,6 +1666,165 @@ function applyConfigToStores(config: Readonly<ModHubSandboxConfig>) {
   // 7. Sky lighting angle/strength
   SKYSET.turn = config.lighting.skyTurn;
   SKYSET.sky = config.lighting.skyStrength;
+  LOOK.sky = config.lighting.skyMode;
+}
+
+/* ── Guns ── */
+
+const gunKey = (item: HeldItem) => item.url ?? item.id;
+
+/** The preset's own gun: the one in the first hand, else the first gun on the bar. */
+function primaryGun(config: Readonly<ModHubSandboxConfig>): HeldItem | null {
+  const { items, primarySlot } = config.loadout;
+  const held = items[primarySlot];
+  return held?.kind === "gun" ? held : items.find((item) => item.kind === "gun") ?? null;
+}
+
+/** The stock 1911s share their files with the presets' guns, so what one sandbox tuned must not leak into the next:
+ *  the last preset's guns and this one's side arms fire as they come, only the primary gun gets the preset's tuning. */
+function syncPresetGuns(config: Readonly<ModHubSandboxConfig>, before: ModHubPresetId | null) {
+  const { update } = useBallistics.getState();
+  const primary = primaryGun(config);
+  for (const item of before ? MOD_HUB_PRESETS[before].config.loadout.items : []) {
+    if (item.kind !== "gun") continue;
+    const stock = GUNS.find((gun) => gun.url === item.url) ?? item;
+    update(gunKey(item), stock.label, defaultsFor(stock.label));
+  }
+  for (const item of config.loadout.items) {
+    if (item.kind === "gun" && item !== primary) update(gunKey(item), item.label, defaultsFor(item.label));
+  }
+  if (!primary) return false;
+  update(gunKey(primary), primary.label, {
+    ...defaultsFor(primary.label),
+    mode: config.combat.fireMode,
+    rpm: config.combat.rpm,
+    bulletMm: config.combat.bulletMm,
+    power: config.combat.gunPower,
+    chipScale: config.combat.chipScale,
+    kickScale: config.combat.kickScale,
+  });
+  return true;
+}
+
+/* ── The boss's size ── */
+
+const bossBase = new WeakMap<object, { root: unknown; size: number }>();
+
+/** The sandbox's main creature at `scale` times the size it had; null gives that size back. An item is never a boss. */
+export function setBossScale(stage: LiveStageLike | null | undefined, scale: number | null): boolean {
+  if (!stage?.setSize) return false;
+  const kept = bossBase.get(stage);
+  const base = kept && kept.root === stage.root ? kept.size : null;
+  if (scale === null) {
+    bossBase.delete(stage);
+    if (base === null) return false;
+    stage.setSize(base);
+    return true;
+  }
+  if (stage.mainIsItem?.()) return false;
+  const size = base ?? stage.sizeNow?.() ?? 1;
+  bossBase.set(stage, { root: stage.root, size });
+  stage.setSize(size * scale);
+  return true;
+}
+
+/* ── Where you stand and what you see after the ground changed ── */
+
+const EYE_HEIGHT = 1.62;
+
+/** The nearest spot to (x, z) with room for a whole body, on dry ground; `level` keeps it off walls, roofs and cover. */
+function standingSpot(stage: LiveStageLike, x: number, z: number, level?: number): [number, number, number] {
+  const world = stage.oneWorld?.();
+  const height = (a: number, b: number) => world?.heightAt(a, b) ?? stage.groundAt?.(a, b) ?? 0;
+  for (let r = 0; r <= 24; r++) {
+    for (let n = 0, count = r ? 16 : 1; n < count; n++) {
+      const a = x + Math.sin((n / 16) * Math.PI * 2) * r;
+      const b = z + Math.cos((n / 16) * Math.PI * 2) * r;
+      const y = height(a, b);
+      if (!Number.isFinite(y) || (level !== undefined && Math.abs(y - level) > 1.5)) continue;
+      const water = world?.waterAt?.(a, b);
+      if (water !== null && water !== undefined && water > y) continue;
+      const blocked = world && [-0.3, 0.3].some((dx) => [-0.3, 0.3].some((dz) =>
+        [0.05, 0.9, 1.75].some((dy) => world.solid(a + dx, y + dy, b + dz))));
+      if (!blocked) return [a, y, b];
+    }
+  }
+  const y = height(x, z);
+  return [x, Number.isFinite(y) ? y : 0, z];
+}
+
+/** Puts a player who is already out walking or flying on the new ground, looking the same way. */
+function placePlayer(stage: LiveStageLike, arena: boolean): boolean {
+  const player = stage.flyer?.on ? stage.flyer.player : null;
+  if (!player?.place) return false;
+  const { yaw, pitch } = player;
+  /* In an arena: the flat middle, clear of the creature standing there. Back in the open world: where you were. */
+  const middle = stage.oneWorld?.().heightAt(0, 0) ?? stage.groundAt?.(0, 0) ?? 0;
+  const [x, y, z] = arena
+    ? standingSpot(stage, 0, Math.max(5, Math.min(9, (stage.mainRadius?.() ?? 1) + 2)), middle)
+    : standingSpot(stage, player.x ?? 0, player.z ?? 0);
+  player.place(x, y + EYE_HEIGHT, z, yaw, pitch);
+  return true;
+}
+
+/** The orbit view of a roofed arena starts outside the rock: bring it in under the skylight, from the same side. */
+function viewInside(stage: LiveStageLike): boolean {
+  const at = stage.camera?.position;
+  if (!at || !stage.setViewAt || stage.follow || stage.flyer?.on) return false;
+  const r = Math.hypot(at.x, at.z);
+  if (r <= 9 && at.y <= 11 && at.y > 1) return false;
+  const k = r > 0.01 ? 8.5 / Math.max(r, 8.5) : 1;
+  stage.setViewAt([at.x * k, Math.min(9, Math.max(3, at.y)), at.z * k], [0, 1, 0]);
+  return true;
+}
+
+/* ── What waits for Play ── */
+
+type PendingPlay = { config: ModHubSandboxConfig; kit: boolean };
+const pendingPlay = new WeakMap<object, PendingPlay>();
+
+function configurePlayer(stage: LiveStageLike, config: Readonly<ModHubSandboxConfig>): boolean {
+  const player = stage.flyer?.player;
+  if (!player) return false;
+  player.superSpeed = config.movement.superSpeed;
+  player.speed = config.gravity.lowGFlightBoost ? Math.max(18, config.gravity.flySpeed * 0.25) : 10.92;
+  /* The free flight (no hand) is a camera, not the player: it keeps flying. */
+  if (stage.flyer?.play !== false) {
+    if (config.movement.survivalNoFly && player.mode === "fly") player.setMode("walk");
+    else if (!config.movement.survivalNoFly && config.movement.flightMode === "fly" && player.mode !== "fly") player.setMode("fly");
+  }
+  return true;
+}
+
+function configureKit(kit: LiveKitLike, config: Readonly<ModHubSandboxConfig>) {
+  kit.edits?.setDefenseBudget(
+    config.combat.defenseLimited && config.combat.defenseMap ? createDefenseBuild(config.combat.defenseMap) : undefined,
+  );
+  kit.ring = { ...kit.ring, corps: config.loadout.ringCorps, power: config.loadout.ringPower };
+  kit.night?.dispose();
+  kit.loadout(config.loadout.items.map((item) => ({ ...item })), config.loadout.primarySlot);
+  kit.queueNight(
+    config.mobs.nightEggs
+      .map((name) => NIGHT_MOB_SPAWN_EGGS.find((egg) => egg.name === name))
+      .filter((egg): egg is Egg => !!egg),
+  );
+}
+
+/** A preset launched from the orbit view: its hotbar, mobs and movement go on when Play starts (PlayBar asks each frame). */
+export function applyPendingPlay(stage: LiveStageLike | null | undefined): boolean {
+  const pending = stage && pendingPlay.get(stage);
+  if (!pending || !stage.flyer?.on || stage.flyer.play === false) return false;
+  const kit = stage.playKit?.();
+  if (!kit) return false;
+  pendingPlay.delete(stage);
+  /* Changes made in the hub since the launch count too. */
+  const hub = useModHub.getState();
+  const config = hub.activePresetId === pending.config.activePresetId ? hub.config : pending.config;
+  if (pending.kit) configureKit(kit, config);
+  configurePlayer(stage, config);
+  const preset = config.activePresetId && MOD_HUB_PRESETS[config.activePresetId];
+  if (preset && hub.activePresetId === preset.id) useModHub.setState({ statusNote: `${preset.name} active in shared sandbox` });
+  return true;
 }
 
 /**
@@ -1667,6 +1846,7 @@ export function applyPresetToLiveSandbox(
   if (syncStores) {
     applyConfigToStores(config);
     appliedSystems.push("physics", "movement", "wallJump", "powerSlam", "pixelGore", "sky");
+    if (syncPresetGuns(config, useModHub.getState().activePresetId)) appliedSystems.push("ballistics");
   }
 
   if (adapters.setDay) {
@@ -1678,6 +1858,9 @@ export function applyPresetToLiveSandbox(
   const place = buildPresetPlace(presetId);
   let cameraPreserved = false;
   if (stage) {
+    /* Before the ground changes: the creature is set down with room for its new size. */
+    setBossScale(stage, null);
+    if (config.mobs.boss.enabled && setBossScale(stage, config.mobs.boss.scale)) appliedSystems.push("bossScale");
     const savedCam = preserveCamera && !stage.flyer?.on ? stage.carryView?.() : null;
     if (stage.setShaders) stage.setShaders(config.lighting.shaded);
     if (stage.setClearWater) stage.setClearWater(config.terrain.clearWater);
@@ -1687,67 +1870,28 @@ export function applyPresetToLiveSandbox(
         stage.applyView(savedCam);
         cameraPreserved = true;
       }
-    }
-    const player = stage.flyer?.player;
-    if (player) {
-      player.superSpeed = config.movement.superSpeed;
-      player.speed = config.gravity.lowGFlightBoost ? Math.max(18, config.gravity.flySpeed * 0.25) : 10.92;
-      if (config.movement.survivalNoFly && player.mode === "fly") player.setMode("walk");
-      else if (!config.movement.survivalNoFly && config.movement.flightMode === "fly" && player.mode !== "fly") {
-        player.setMode("fly");
+      (kit?.edits ?? stage.flyer?.edits)?.clearAll?.();
+      if (placePlayer(stage, true)) cameraPreserved = true;
+      if (config.terrain.enclosure && viewInside(stage)) cameraPreserved = false;
+      if (stage.scene && config.mobs.anatomyTargets.includes("cow")) {
+        preyFieldOf(stage.scene).put("cow", 0.5, stage.groundAt?.(0.5, -11.5) ?? 0, -11.5);
       }
-      appliedSystems.push("player");
+    }
+    if (configurePlayer(stage, config)) appliedSystems.push("player");
+    if (stage.flyer?.on && stage.flyer.play !== false && kit) pendingPlay.delete(stage);
+    else {
+      pendingPlay.set(stage, { config, kit: !kit });
+      appliedSystems.push("pendingPlay");
     }
     stage.isDirty = true;
     stage.wakeFights?.();
   }
 
-  // Configure live PlayKit (loadout, defense blocks, ballistics, ring, hostile mobs)
+  // Configure live PlayKit (loadout, defense blocks, ring, hostile mobs)
   if (kit) {
-    if (kit.edits) {
-      kit.edits.setDefenseBudget(
-        config.combat.defenseLimited && config.combat.defenseMap
-          ? createDefenseBuild(config.combat.defenseMap)
-          : undefined,
-      );
-      appliedSystems.push("defenseBudget");
-    }
-    kit.ring = { ...kit.ring, corps: config.loadout.ringCorps, power: config.loadout.ringPower };
-    // Clear existing preset night mobs before spawning the new sandbox's pack
-    kit.night?.dispose();
-    // Equip preset hotbar cleanly
-    for (let i = 0; i < kit.hotbar.slots.length; i++) kit.hotbar.slots[i] = null;
-    for (const item of config.loadout.items) kit.equip({ ...item });
-    kit.slot(config.loadout.primarySlot);
-    appliedSystems.push("loadout");
-
-    // Sync ballistics for primary equipped gun
-    if (syncStores && kit.gun) {
-      const gid = kit.gun.gunId();
-      const gname = kit.gun.gunName();
-      if (gid) {
-        useBallistics.getState().update(gid, gname || gid, {
-          ...defaultsFor(gname || gid),
-          mode: config.combat.fireMode,
-          rpm: config.combat.rpm,
-          bulletMm: config.combat.bulletMm,
-          power: config.combat.gunPower,
-          chipScale: config.combat.chipScale,
-          kickScale: config.combat.kickScale,
-        });
-        appliedSystems.push("ballistics");
-      }
-    }
-
-    if (config.mobs.nightEggs.length > 0) {
-      const eggs = config.mobs.nightEggs
-        .map((name) => NIGHT_MOB_SPAWN_EGGS.find((egg) => egg.name === name))
-        .filter((egg): egg is Egg => !!egg);
-      if (eggs.length) {
-        kit.spawnNight(eggs);
-        appliedSystems.push("nightMobs");
-      }
-    }
+    configureKit(kit, config);
+    appliedSystems.push("defenseBudget", "loadout");
+    if (config.mobs.nightEggs.length) appliedSystems.push("nightMobs");
   }
 
   if (adapters.setZombies) {
@@ -1760,7 +1904,7 @@ export function applyPresetToLiveSandbox(
   }
 
   if (syncStores) {
-    useModHub.getState().recordApplied(presetId, config, `${MOD_HUB_PRESETS[presetId].name} active in shared sandbox`);
+    useModHub.getState().recordApplied(presetId, config, `${MOD_HUB_PRESETS[presetId].name} ${stage && pendingPlay.has(stage) ? "ready: press Play for its hotbar and mobs" : "active in shared sandbox"}`);
   }
 
   return { presetId, config, place, cameraPreserved, appliedSystems };
@@ -1800,7 +1944,9 @@ export function resetLiveSandbox(adapters: LiveSandboxAdapters = {}): ApplySandb
     usePowerSlam.getState().setMode("dissolve");
     SKYSET.turn = 0;
     SKYSET.sky = 1;
-    appliedSystems.push("physics", "movement", "wallJump", "powerSlam", "pixelGore", "sky");
+    LOOK.sky = "always";
+    for (const gun of GUNS) useBallistics.getState().update(gunKey(gun), gun.label, defaultsFor(gun.label));
+    appliedSystems.push("physics", "movement", "wallJump", "powerSlam", "pixelGore", "sky", "ballistics");
   }
 
   if (adapters.setDay) {
@@ -1809,7 +1955,11 @@ export function resetLiveSandbox(adapters: LiveSandboxAdapters = {}): ApplySandb
   }
 
   let cameraPreserved = false;
+  /* Before the player is set down: a block built in the old arena is not ground here. */
+  (kit?.edits ?? stage?.flyer?.edits)?.clearAll?.();
   if (stage) {
+    pendingPlay.delete(stage);
+    setBossScale(stage, null);
     const savedCam = preserveCamera && !stage.flyer?.on ? stage.carryView?.() : null;
     if (stage.setShaders) stage.setShaders(true);
     if (stage.setClearWater) stage.setClearWater(false);
@@ -1819,6 +1969,7 @@ export function resetLiveSandbox(adapters: LiveSandboxAdapters = {}): ApplySandb
         stage.applyView(savedCam);
         cameraPreserved = true;
       }
+      if (placePlayer(stage, false)) cameraPreserved = true;
     }
     const player = stage.flyer?.player;
     if (player) {
@@ -1832,12 +1983,10 @@ export function resetLiveSandbox(adapters: LiveSandboxAdapters = {}): ApplySandb
 
   if (kit) {
     kit.edits?.setDefenseBudget(undefined);
-    kit.edits?.resetTerrain?.();
     kit.night?.dispose();
     kit.ring = { ...initialRing };
-    for (let i = 0; i < kit.hotbar.slots.length; i++) kit.hotbar.slots[i] = null;
-    for (const item of config.loadout.items) kit.equip({ ...item });
-    kit.slot(0);
+    kit.queueNight([]);
+    kit.loadout(config.loadout.items.map((item) => ({ ...item })), 0);
     appliedSystems.push("defenseBudget", "nightMobs", "loadout");
   }
 
@@ -1862,12 +2011,14 @@ export type ModHubHostId = "viewbar" | "playbar" | "labs";
 type ModHubStore = {
   open: boolean;
   host: ModHubHostId | null;
+  /** Which bar opened it (several views can be open at once): only that one draws the panel. */
+  owner: string | null;
   activeTab: ModHubTabId;
   activePresetId: ModHubPresetId | null;
   config: ModHubSandboxConfig;
   lastAppliedAt: number | null;
   statusNote: string;
-  toggleOpen: (host: ModHubHostId) => void;
+  toggleOpen: (host: ModHubHostId, owner?: string) => void;
   setOpen: (open: boolean, host?: ModHubHostId) => void;
   setTab: (tab: ModHubTabId) => void;
   patchConfig: (patch: ModHubConfigPatch) => ModHubSandboxConfig;
@@ -1898,16 +2049,17 @@ export const useModHub = create<ModHubStore>((set, get) => {
   return {
     open: false,
     host: null,
+    owner: null,
     activeTab: "presets",
     activePresetId: initial.activePresetId,
     config: initial,
     lastAppliedAt: null,
     statusNote: "Unified Builder sandbox ready",
-    toggleOpen(host) {
-      set((s) => (s.open ? { open: false, host: null } : { open: true, host }));
+    toggleOpen(host, owner) {
+      set((s) => (s.open ? { open: false, host: null, owner: null } : { open: true, host, owner: owner ?? host }));
     },
     setOpen(open, host) {
-      set((s) => ({ open, host: open ? (host ?? s.host ?? "viewbar") : null }));
+      set((s) => ({ open, host: open ? (host ?? s.host ?? "viewbar") : null, owner: open ? s.owner : null }));
     },
     setTab(activeTab) {
       set({ activeTab });
@@ -1946,6 +2098,18 @@ export const useModHub = create<ModHubStore>((set, get) => {
     },
   };
 });
+
+/** One bar's hold on the shared hub: whether the panel is this bar's to draw, and it closes when the bar goes away. */
+export function useModHubHost(host: ModHubHostId) {
+  const owner = useId();
+  const open = useModHub((s) => s.open);
+  const here = useModHub((s) => s.open && s.owner === owner);
+  useEffect(() => () => {
+    const s = useModHub.getState();
+    if (s.open && s.owner === owner) s.setOpen(false);
+  }, [owner]);
+  return { open, here, toggle: () => useModHub.getState().toggleOpen(host, owner), close: () => useModHub.getState().setOpen(false) };
+}
 
 /** Convenience snapshot helper that reads live stores into a unified ModHub snapshot. */
 export function snapshotLiveSettings(base: Readonly<ModHubSandboxConfig> = useModHub.getState().config): ModHubSandboxConfig {

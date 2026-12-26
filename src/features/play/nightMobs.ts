@@ -101,6 +101,15 @@ const STAGGER = .16, STEADY = .4;
 /** Blocks two mobs keep between them. */
 const APART = .75;
 
+/** The floor a mob at height `near` stands on: under a cave's roof, not on top of it (heightAt is the highest block). */
+export function floorNear(world: Pick<PlayCtx["world"], "heightAt" | "solid">, x: number, z: number, near: number) {
+  const top = world.heightAt(x,z);
+  if (!(top > near+3)) return top;
+  for (let y = Math.floor(near+1.5); y > near-24; y--)
+    if (world.solid(x,y-.5,z) && !world.solid(x,y+.5,z) && !world.solid(x,y+1.5,z)) return y;
+  return top;
+}
+
 export class NightPack {
   private serial = 0;
   readonly targets: Creature[] = [];
@@ -115,7 +124,7 @@ export class NightPack {
       const life: Life = { phase: own*Math.PI*2, pace: .85+.3*((n*.7548777)%1), stunT: 0, limbs, head, jaw, jawRest: .3+.06*own };
       const yaw = bearing + (i-(eggs.length-1)/2)*.18;
       const x = ctx.eye.x + 8*Math.sin(yaw), z = ctx.eye.z + 8*Math.cos(yaw);
-      root.position.set(x, (ctx.world.heightAt(x,z) ?? ctx.eye.y-1.62) + (egg.name === "Phantom" ? 2 : 0), z);
+      root.position.set(x, (floorNear(ctx.world,x,z,ctx.eye.y-1.62) ?? ctx.eye.y-1.62) + (egg.name === "Phantom" ? 2 : 0), z);
       root.rotation.y = yaw + Math.PI;
       ctx.scene.add(root);
       let hp = 20;
@@ -146,6 +155,7 @@ export class NightPack {
         if (life.stunT > 0) { this.pose(life,ctx.dt,0); continue; }
       }
       mob.root.rotation.y = Math.atan2(dx,dz);
+      const fromX = p.x, fromZ = p.z, feet = p.y - (mob.name === "Phantom" ? 2 : 0);
       const speed = distance > 1.6 ? (mob.name === "Spider" ? 1.4 : .75)*(life?.pace ?? 1) : 0;
       if (speed) {
         const k = ctx.dt*speed/distance;
@@ -162,7 +172,17 @@ export class NightPack {
         p.z += Math.cos(away)*push;
       }
       if (life) this.pose(life,ctx.dt,mob.name === "Phantom" ? 1 : speed);
-      const ground = ctx.world.heightAt(p.x,p.z);
+      let ground = floorNear(ctx.world,p.x,p.z,feet);
+      // Under a roof a pillar or wall is walked round: climbing it would come out on top of the cave.
+      if (ground > feet+3 && ctx.world.heightAt(fromX,fromZ) > feet+3) {
+        const toX = p.x, toZ = p.z;
+        for (const [x,z] of [[toX,fromZ],[fromX,toZ],[fromX,fromZ]] as const) {
+          p.x = x; p.z = z;
+          ground = floorNear(ctx.world,x,z,feet);
+          if (ground <= feet+3) break;
+        }
+        if (ground > feet+3) ground = feet;
+      }
       if (ground != null) p.y = ground + (mob.name === "Phantom" ? 2 : 0);
     }
   }

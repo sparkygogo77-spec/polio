@@ -16,7 +16,7 @@ import { clockOf } from "../models/engine/daylight";
 import { DEFAULTS as PLAYER_DEFAULTS, TUNE as PLAYER_TUNE } from "../playtest/physics";
 import { boundStage } from "../tune/stageSettings";
 import { useZombies } from "../zombies/ZombiesHud";
-import { HIGHLIGHT_EVENT } from "../agents/coordpanel/groupChatModel";
+import { HIGHLIGHT_EVENT, type HighlightDetail } from "../agents/coordpanel/groupChatModel";
 import { defaultsFor, deriveBallistics, useBallistics, type FireMode } from "./ballistics";
 import { createDefenseBuild } from "./defenseBuild";
 import { openGunSettings } from "./gunSettings/store";
@@ -29,6 +29,7 @@ import {
   applyPresetToLiveSandbox,
   deriveCombatPreview,
   resetLiveSandbox,
+  setBossScale,
   useModHub,
   type LiveKitLike,
   type LiveSandboxAdapters,
@@ -48,6 +49,7 @@ import {
 } from "./physicsSettings";
 import { WEAPON_SHAPES, WEAPON_SHAPE_PROFILES, type WeaponShape } from "./pixelGore";
 import { usePowerSlam, type LandingMode } from "./powerSlam";
+import { sniperSight } from "./sniperAds";
 import { useWallJump } from "./wallJump";
 
 type Props = {
@@ -115,18 +117,35 @@ const WEAPON_SHAPE_OPTIONS = WEAPON_SHAPES.map((shape) => ({
   label: WEAPON_SHAPE_PROFILES[shape].label,
 }));
 
-function triggerLab(labId: string, onOpenLab?: (id: string) => void) {
-  if (onOpenLab) {
-    onOpenLab(labId);
-    return;
+/** SandboxLabs draws this panel too, so its dock is fetched only when a shortcut needs it. */
+const OwnLabs = React.lazy(() => import("./SandboxLabs").then((m) => ({ default: m.SandboxLabs })));
+
+/** Asks a lab dock already on the page to open this lab. False when there is none, or it could not. */
+function openInDock(labId: string): boolean {
+  if (!document.querySelector("[data-lab-dock]")) return false;
+  const detail: HighlightDetail = { panel: "sandbox", selector: `[data-lab="${labId}"]`, label: "", ms: 1600, from: "modhub" };
+  window.dispatchEvent(new CustomEvent(HIGHLIGHT_EVENT, { detail }));
+  return !!detail.handled;
+}
+
+const PANEL_W = 416;
+type PanelSpot = { left: number; top: number; maxHeight?: number };
+/** Where the panel opens: at the view's right, beside its side pane and the cards docked there when there is room. */
+function openingSpot(view: HTMLElement | null | undefined): PanelSpot {
+  const root = view?.closest<HTMLElement>("[data-float-model]") ?? view;
+  const box = root?.getBoundingClientRect();
+  const width = Math.min(PANEL_W, window.innerWidth * 0.94);
+  const pane = root ? parseFloat(getComputedStyle(root).getPropertyValue("--pane-right")) || 0 : 0;
+  let right = Math.min(window.innerWidth, box?.right ?? window.innerWidth) - pane - 16;
+  for (const card of document.querySelectorAll<HTMLElement>("[data-rate-corner] > *, [data-hand-panel], [data-physics-panel]")) {
+    const r = card.getBoundingClientRect();
+    if (r.width && r.height && r.left < right && r.right > right - width && r.left - 8 - width >= 8) right = r.left - 8;
   }
-  if (typeof window !== "undefined") {
-    window.dispatchEvent(
-      new CustomEvent(HIGHLIGHT_EVENT, {
-        detail: { panel: "sandbox", selector: `[data-lab="${labId}"]`, label: "", ms: 1600, from: "modhub" },
-      }),
-    );
-  }
+  const left = Math.max(8, right - width), top = Math.max(56, Math.min((box?.top ?? 0) + 56, window.innerHeight * 0.2));
+  /* In Play it ends above the hotbar and the buttons over it. */
+  const bar = document.querySelector("[data-play-hotbar]")?.getBoundingClientRect();
+  const under = bar?.height && bar.left < left + width && bar.right > left ? bar.top - 8 - top : 0;
+  return { left, top, maxHeight: under >= 240 ? under : undefined };
 }
 
 export function ModHubPanel({ stage, kit, onClose, onOpenLab }: Props) {
@@ -139,7 +158,8 @@ export function ModHubPanel({ stage, kit, onClose, onOpenLab }: Props) {
   const day = useDay();
   const zombies = useZombies();
   const [query, setQuery] = React.useState("");
-  const [pos, setPos] = React.useState<{ left: number; top: number } | null>(null);
+  const [pos, setPos] = React.useState<PanelSpot | null>(null);
+  const [ownLab, setOwnLab] = React.useState<{ id: string; n: number } | null>(null);
   const [, redraw] = React.useReducer((n: number) => n + 1, 0);
   const drag = React.useRef<{ x: number; y: number } | null>(null);
   const boxRef = React.useRef<HTMLElement>(null);
@@ -147,6 +167,35 @@ export function ModHubPanel({ stage, kit, onClose, onOpenLab }: Props) {
   const liveStage = stage ?? boundStage();
   const liveKit = kit ?? liveStage?.playKit?.() ?? null;
   const player = liveStage?.flyer?.player;
+  const held = liveKit?.hotbar?.held;
+  const sniperHeld = held?.kind === "gun" && !!sniperSight(`${held.label} ${held.id} ${held.url ?? ""}`, "", false);
+
+  const openLab = (labId: string) => {
+    if (onOpenLab) onOpenLab(labId);
+    else if (!openInDock(labId)) setOwnLab((was) => ({ id: labId, n: (was?.n ?? 0) + 1 }));
+  };
+
+  React.useLayoutEffect(() => {
+    setPos((was) => was ?? openingSpot(liveStage?.renderer?.domElement));
+    /* The panel needs the cursor. */
+    if (liveStage?.flyer?.on) liveStage.flyer.freeMouse();
+  }, [liveStage]);
+
+  /* Esc: the search first, then the panel. On the window, ahead of the page (the focus may be anywhere); Fly leaves it to us. */
+  const escape = React.useRef(() => {});
+  React.useEffect(() => {
+    escape.current = () => (query ? setQuery("") : onClose());
+  });
+  React.useEffect(() => {
+    const down = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || document.querySelector("[data-markup-layer],[data-play-inventory]")) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (!e.repeat) escape.current();
+    };
+    window.addEventListener("keydown", down, true);
+    return () => window.removeEventListener("keydown", down, true);
+  }, []);
 
   const adapters = React.useCallback((): LiveSandboxAdapters => ({
     stage: liveStage as unknown as LiveStageLike | null,
@@ -229,7 +278,7 @@ export function ModHubPanel({ stage, kit, onClose, onOpenLab }: Props) {
       onWheel={stop}
       onKeyDown={stop}
       style={pos ?? { right: 16, top: 56 }}
-      className="fixed z-[165] flex max-h-[84dvh] w-[min(26rem,94vw)] flex-col overflow-hidden rounded-xl border border-border-strong bg-panel/95 text-plain text-fg shadow-2xl backdrop-blur-md select-none"
+      className="fixed z-[165] flex max-h-[min(76dvh,calc(100dvh-8.5rem))] w-[min(26rem,94vw)] flex-col overflow-hidden rounded-xl border border-border-strong bg-panel/95 text-plain text-fg shadow-2xl backdrop-blur-md select-none"
     >
       {/* Header */}
       <header className="flex shrink-0 items-center gap-1.5 border-b border-border bg-panel px-2.5 py-2">
@@ -286,10 +335,7 @@ export function ModHubPanel({ stage, kit, onClose, onOpenLab }: Props) {
             placeholder="Find a sandbox or setting…"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => {
-              e.stopPropagation();
-              if (e.key === "Escape") setQuery("");
-            }}
+            onKeyDown={stop}
             className="min-w-0 flex-1 bg-transparent text-small text-fg outline-none placeholder:text-fg-muted"
           />
         </label>
@@ -506,9 +552,9 @@ export function ModHubPanel({ stage, kit, onClose, onOpenLab }: Props) {
               {gunStats.radius} blk · head burst {gunStats.canBurst ? "ON" : "OFF"}
             </p>
             <div className="flex flex-wrap gap-1">
-              <Button size="xs" variant="ghost" onClick={() => triggerLab("adsView", onOpenLab)}>ADS Viewmodel Lab</Button>
-              <Button size="xs" variant="ghost" onClick={() => triggerLab("recoilPellets", onOpenLab)}>Recoil &amp; Pellets</Button>
-              <Button size="xs" variant="ghost" onClick={() => triggerLab("sniper", onOpenLab)}>Sniper ADS</Button>
+              <Button size="xs" variant="ghost" onClick={() => openLab("adsView")}>ADS Viewmodel Lab</Button>
+              <Button size="xs" variant="ghost" onClick={() => openLab("recoilPellets")}>Recoil &amp; Pellets</Button>
+              <Button size="xs" variant="ghost" disabled={!sniperHeld} title={sniperHeld ? undefined : "Hold a sniper first"} onClick={() => openLab("sniper")}>Sniper ADS</Button>
             </div>
           </div>
         )}
@@ -685,7 +731,7 @@ export function ModHubPanel({ stage, kit, onClose, onOpenLab }: Props) {
               <Segmented
                 size="xs"
                 aria-label="PixelGore Weapon Wound Shape"
-                className="h-auto min-h-6 flex-wrap justify-between"
+                className="grid h-auto grid-cols-3 gap-1 p-1 [&_button]:h-6 [&_button]:justify-center"
                 value={gore.weaponShape}
                 onChange={(v) => {
                   updatePixelGoreSettings({ weaponShape: v as WeaponShape });
@@ -750,7 +796,7 @@ export function ModHubPanel({ stage, kit, onClose, onOpenLab }: Props) {
               <Button size="xs" variant="default" onClick={() => launchPreset("pixelgore_wound_lab")}>
                 Launch Wound Lab Sandbox
               </Button>
-              <Button size="xs" variant="ghost" onClick={() => triggerLab("anatomy", onOpenLab)}>
+              <Button size="xs" variant="ghost" onClick={() => openLab("anatomy")}>
                 Anatomy Preview
               </Button>
             </div>
@@ -814,7 +860,7 @@ export function ModHubPanel({ stage, kit, onClose, onOpenLab }: Props) {
                   onCheckedChange={(defenseLimited) => {
                     const map = hub.config.combat.defenseMap ?? "nuketown";
                     hub.patchConfig({ combat: { defenseLimited, defenseMap: map } });
-                    liveKit?.edits.setDefenseBudget(defenseLimited ? createDefenseBuild(map) : undefined);
+                    liveKit?.edits?.setDefenseBudget(defenseLimited ? createDefenseBuild(map) : undefined);
                   }}
                 />
               </label>
@@ -827,7 +873,7 @@ export function ModHubPanel({ stage, kit, onClose, onOpenLab }: Props) {
                   const defenseMap = v as "nuketown" | "hijacked" | "arena" | "moon_crater";
                   hub.patchConfig({ combat: { defenseMap } });
                   if (hub.config.combat.defenseLimited) {
-                    liveKit?.edits.setDefenseBudget(createDefenseBuild(defenseMap));
+                    liveKit?.edits?.setDefenseBudget(createDefenseBuild(defenseMap));
                   }
                 }}
                 options={DEFENSE_MAP_OPTIONS}
@@ -837,7 +883,7 @@ export function ModHubPanel({ stage, kit, onClose, onOpenLab }: Props) {
               <Button size="xs" variant="default" onClick={() => launchPreset("nuketown_match")}>
                 Launch Nuketown Match
               </Button>
-              <Button size="xs" variant="ghost" onClick={() => triggerLab("sndMatch", onOpenLab)}>
+              <Button size="xs" variant="ghost" onClick={() => openLab("sndMatch")}>
                 S&amp;D + TTK Lab
               </Button>
             </div>
@@ -898,7 +944,8 @@ export function ModHubPanel({ stage, kit, onClose, onOpenLab }: Props) {
                   variant="ghost"
                   disabled={!liveKit}
                   onClick={() => {
-                    liveKit?.night.dispose();
+                    liveKit?.queueNight([]);
+                    liveKit?.night?.dispose();
                     liveStage?.wakeFights?.();
                   }}
                 >
@@ -939,7 +986,11 @@ export function ModHubPanel({ stage, kit, onClose, onOpenLab }: Props) {
                 max={5}
                 step={0.1}
                 value={[hub.config.mobs.boss.scale]}
-                onValueChange={([v]) => hub.patchConfig({ mobs: { boss: { scale: v! } } })}
+                onValueChange={([v]) => {
+                  hub.patchConfig({ mobs: { boss: { scale: v! } } });
+                  setBossScale(liveStage as unknown as LiveStageLike | null, v!);
+                  liveStage?.wakeFights?.();
+                }}
               />
               <label className="flex items-center justify-between gap-2 text-small">
                 <span>AI Co-Op Wingman Partner</span>
@@ -958,14 +1009,21 @@ export function ModHubPanel({ stage, kit, onClose, onOpenLab }: Props) {
               <Button size="xs" variant="default" onClick={() => launchPreset("coop_boss_arena")}>
                 Co-Op Boss Arena
               </Button>
-              <Button size="xs" variant="ghost" onClick={() => triggerLab("mobs", onOpenLab)}>
+              <Button size="xs" variant="ghost" disabled={!liveKit} title={liveKit ? undefined : "Press Play first"} onClick={() => openLab("mobs")}>
                 MIB AI Lab
               </Button>
-              <Button size="xs" variant="ghost" onClick={() => triggerLab("doomBoss", onOpenLab)}>
+              <Button size="xs" variant="ghost" onClick={() => openLab("doomBoss")}>
                 Doom Boss Lab
               </Button>
             </div>
           </div>
+        )}
+        {ownLab && (
+          <section aria-label="Labs" data-mod-hub-labs="" className="border-t border-border pt-2">
+            <React.Suspense fallback={null}>
+              <OwnLabs key={ownLab.n} kit={liveKit} first={ownLab.id} />
+            </React.Suspense>
+          </section>
         )}
       </div>
     </aside>

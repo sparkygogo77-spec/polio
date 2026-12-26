@@ -313,6 +313,10 @@ export class PlayKit {
   spawnNight(eggs: readonly Egg[]) {
     if (this.ctx) this.night.spawn(this.ctx, eggs);
   }
+  private nightQueue: readonly Egg[] = [];
+  /** These mobs come in on the next Play frame, round where you stand then (the world may be changing right now, or Play not
+   *  be on yet). A new list replaces one still waiting. */
+  queueNight(eggs: readonly Egg[]) { this.nightQueue = eggs; }
   slideBlend = 0;
   private ctx: PlayCtx | null = null;
   private shown = true;
@@ -745,6 +749,13 @@ export class PlayKit {
     this.setItem(this.hotbar.held);
   }
 
+  /** A whole new bar with `selected` in hand: only that one item is built. */
+  loadout(items: readonly HeldItem[], selected = 0) {
+    this.attack(false);
+    this.hotbar.load(items, selected);
+    this.setItem(this.hotbar.held);
+  }
+
   slot(i: number) {
     const before = this.hotbar.held;
     const result = this.hotbar.press(i);
@@ -866,6 +877,7 @@ export class PlayKit {
   /** One drawn frame. Returns true while something moves (the stage keeps drawing). */
   frame(ctx: PlayCtx): boolean {
     const { dt, camera } = ctx;
+    if (this.nightQueue.length) { this.night.spawn(ctx, this.nightQueue); this.nightQueue = []; }
     this.night.step(ctx, this.special.stunned);
     if (this.night.targets.length) {
       const creatures = ctx.creatures;
