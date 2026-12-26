@@ -10,11 +10,12 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import type { ModelStage } from "@/features/models/viewer";
-import { changedParts, colsFor, feelOf, gridSpots, isEffect, newParts, partName, type Feel } from "./rules";
+import { anvilGridMidY, changedParts, colsFor, feelOf, gridSpots, gunStageClearZone, isEffect, newParts, partName, type Feel } from "./rules";
 import { sigOf } from "@/features/models/held/partRates";
 import { Shot } from "./shot";
 import { clone as copyOf } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { hear, load } from "@/features/soundear/ear";
+import { GenWorld } from "@/features/models/genWorld";
 import { PlaceWorld } from "@/features/models/placeWorld";
 import type { PlaceFile } from "@/features/creatures/place";
 import { placeSeed, newSeed } from "./store";
@@ -113,6 +114,8 @@ export class RoundStand {
   readonly cast: Cast;
   /** The place he was in before the pond, put back after it. */
   private before: { file: PlaceFile | null; cells?: Uint16Array; hid: THREE.Object3D[] } | null = null;
+  /** Props temporarily hidden behind an anvil-staged gun grid (restored on close or ground switch). */
+  private stageHidden: THREE.Object3D[] = [];
   private slide: { t: number; dir: number } | null = null;
   private level = 0;
   private met = new Set<string>();
@@ -139,6 +142,31 @@ export class RoundStand {
   /** The model on the anvil now, when the round put it there. */
   get shown(): Cell | null { const c = this.cell(), a = this.st.anvil; if (this.where !== "anvil") return this.view === "one" && c?.root && !this.arriving ? c : null; return this.view === "one" && c?.root && a?.now?.root === c.root ? c : null; }
 
+  private restoreStageProps() {
+    if (this.st.gen instanceof GenWorld) this.st.gen.setFoliageClearZones([]);
+    for (const o of this.stageHidden) o.visible = true;
+    this.stageHidden = [];
+  }
+  private clearStageForAnvil(aTop: THREE.Vector3, cols: number, hideNearbyActors: boolean) {
+    this.restoreStageProps();
+    if (this.st.gen instanceof GenWorld) {
+      this.st.gen.setFoliageClearZones([gunStageClearZone(aTop.x, aTop.z, cols, CW)]);
+    }
+    if (!hideNearbyActors) return;
+    const near = (p: THREE.Vector3) => Math.hypot(p.x - aTop.x, p.z - aTop.z) < 9.5;
+    const person = this.st.world?.person;
+    if (person && person.visible && near(person.position)) {
+      person.visible = false;
+      this.stageHidden.push(person);
+    }
+    for (const g of this.st.guests) {
+      if (g.root.visible && near(g.base)) {
+        g.root.visible = false;
+        this.stageHidden.push(g.root);
+      }
+    }
+  }
+
   /** A round comes out; the one before slides off (`dir`: 1, the new comes from the right). */
   async open(id: string, items: StandItem[], key: string, view: "grid" | "one", dir = 1): Promise<void> {
     const a = this.st.anvilOf();
@@ -156,11 +184,20 @@ export class RoundStand {
     const arena = where === "place" ? arenaOf(items[0]!.url) : null;
     if ((was === "pond" || was === "place") && (where !== was || arena?.id !== this.arena?.id)) this.leavePond();
     this.where = where; this.arena = arena;
-    if (where !== "anvil") return this.openGround(id, items, key, view, dir);
+    if (where !== "anvil") { this.restoreStageProps(); return this.openGround(id, items, key, view, dir); }
     if (this.cells.length) this.slideOff(this.cells, dir);
     this.id = id; this.key = key; this.view = view;
-    const n = items.length, rows = Math.ceil(n / colsFor(n)), me = ++this.ver;
-    this.mid.copy(a.top).add(new THREE.Vector3(0, 0.75 + (rows * CH) / 2, 0));
+    const n = items.length, cols = colsFor(n), rows = Math.ceil(n / cols), me = ++this.ver;
+    const halfSpanX = (cols * CW) / 2 + 1.5;
+    let maxGroundY = a.top.y - 1;
+    for (let dx = -Math.ceil(halfSpanX); dx <= Math.ceil(halfSpanX); dx += 1) {
+      for (let dz = -2; dz <= 3; dz += 1) {
+        const gy = this.st.groundAt(a.top.x + dx, a.top.z + dz);
+        if (gy !== null && gy > maxGroundY) maxGroundY = gy;
+      }
+    }
+    this.mid.set(a.top.x, anvilGridMidY(a.top.y, rows, CH, maxGroundY), a.top.z);
+    this.clearStageForAnvil(a.top, cols, view === "grid");
     const spots = gridSpots(n, CW, CH);
     this.cells = items.map((item, i) => {
       const box = new THREE.Group(), inner = new THREE.Group();
@@ -363,7 +400,7 @@ export class RoundStand {
     if (view === "grid") this.cast.clear();
     if (this.key !== key || view === "grid") { const up = this.st.anvil?.state === "up" && view === "one"; this.takeBack(); if (up && this.st.anvil) this.st.anvil.state = "up"; }
     this.key = key; this.view = view;
-    if (view === "grid") { if (this.st.anvil?.state === "up") this.st.anvil.leave(false); this.lookGrid(); } else if (next.root) this.bring(next);
+    if (view === "grid") { if (this.st.anvil?.state === "up") this.st.anvil.leave(false); if (this.st.anvil) this.clearStageForAnvil(this.st.anvil.top, colsFor(this.cells.length), true); this.lookGrid(); } else if (next.root) { if (this.st.anvil) this.clearStageForAnvil(this.st.anvil.top, colsFor(this.cells.length), false); this.bring(next); }
     this.st.wakeFights(); this.onChange?.();
   }
   /** The view stands back until the whole grid is in frame, level with it. */
@@ -472,6 +509,7 @@ export class RoundStand {
     this.ver++;
     this.endDrift(); this.cast.clear(); this.arriving = false;
     this.takeBack();
+    this.restoreStageProps();
     for (const c of [...this.cells, ...this.old.flatMap((o) => o.cells)]) this.drop(c);
     this.cells = []; this.old = []; this.id = ""; this.key = ""; this.framed = ""; if (this.st.anvil) this.st.anvil.rise = 0;
     const a = this.st.anvil, ground = this.where !== "anvil";
@@ -740,5 +778,5 @@ export class RoundStand {
     const t = st.controls.target; st.camera.position.set(t.x + Math.sin(d.a) * d.r, t.y + d.y + (d.r - d.r0) * 0.5, t.z + Math.cos(d.a) * d.r); st.camera.lookAt(t); st.dirty = true;
   }
 
-  dispose() { this.ver++; this.cast.clear(); this.away(); this.clearOld(); this.group.removeFromParent(); this.skinMat.dispose(); this.pickMat.dispose(); }
+  dispose() { this.ver++; this.cast.clear(); this.restoreStageProps(); this.away(); this.clearOld(); this.group.removeFromParent(); this.skinMat.dispose(); this.pickMat.dispose(); }
 }

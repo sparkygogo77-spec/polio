@@ -16,7 +16,7 @@ import { GunSettingsBody } from "./GunSettingsBody";
 import { spotIn, WIDE, type Spot } from "./rules";
 import { closeGunSettings, openGunSettings, useGunSettings } from "./store";
 
-const HOME = { left: 56, top: 48 };
+const HOME = { left: 96, top: 48 };
 const typing = (t: EventTarget | null) => !!(t as HTMLElement | null)?.closest?.("input:not([type=range]),textarea,select,[contenteditable=true]");
 
 function GunSettingsPanel({ kit, url, name, host }: { kit: PlayKit; url: string; name: string; host: HTMLElement }) {

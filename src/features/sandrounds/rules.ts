@@ -28,6 +28,33 @@ export function gridSpots(n: number, w: number, h: number): [number, number][] {
 export const pageOf = <T>(list: readonly T[], at: number): T[] => { const p = Math.floor(Math.max(0, at) / PAGE) * PAGE; return list.slice(p, p + PAGE); };
 export const wrap = (i: number, n: number) => (n ? ((i % n) + n) % n : 0);
 
+/** Vertical clearance above nearby ground so tall sandbox grass (up to 1.65 blocks) never slices staged gun rounds. */
+export const TALL_GRASS_CLEARANCE = 1.85;
+/** Midpoint Y for an anvil-staged round grid, guaranteed clear of both anvil top and surrounding tall grass. */
+export function anvilGridMidY(
+  anvilTopY: number,
+  rows: number,
+  cellH: number,
+  maxNearbyGroundY = anvilTopY - 1,
+  grassClearance = TALL_GRASS_CLEARANCE,
+): number {
+  const floorY = Math.max(anvilTopY + 0.75, maxNearbyGroundY + grassClearance);
+  return floorY + (rows * cellH) / 2;
+}
+/** Horizontal foliage clear zone around an anvil-staged round grid (clears tall grass/flowers around staged guns). */
+export function gunStageClearZone(
+  cx: number,
+  cz: number,
+  cols: number,
+  cellW: number,
+  padX = 2.2,
+  backZ = 2.5,
+  frontZ = 4.5,
+): { minX: number; maxX: number; minZ: number; maxZ: number } {
+  const halfW = (Math.max(1, cols) * cellW) / 2 + padX;
+  return { minX: cx - halfW, maxX: cx + halfW, minZ: cz - backZ, maxZ: cz + frontZ };
+}
+
 /* ---------------------------------------------------------------------------------------------------------- the feel */
 
 export type Quality = "flash" | "slide" | "shell" | "bullet" | "hammer" | "kick" | "reach" | "volume" | "type";

@@ -9,9 +9,43 @@ import { shownInterval } from "@/core/lib/atRest";
 import { drawnBoxes, FOOT_BARS, liftOver, type Span } from "@/features/models/float/clear";
 
 const EDGE = 16, /** the shortest its list is squeezed to */ LIST_LEAST = 120;
-const PANES = "[data-behaviour-pane],[data-model-pane]";
+const PANES = "[data-behaviour-pane],[data-model-pane],[data-anatomy-explainer],[data-oc-inspector]";
 /** C123: the Rate panel (Hide rating is in it) and the Rounds bar too: What's New stands beside them, not on them. */
 const TOOLS = "[data-highlight-target=rating],[data-one-panel-models],[data-behaviour-pane],[data-rate-drawer=open],[data-sandrounds-bar]";
+/** Bottom viewport legends on 3D learning pages so the compact pill sits clear of them too. */
+const LEGENDS = "[data-oc-legend],[data-anatomy-legend]";
+/** Routes whose right-hand inspector or sandbox UI should never be occluded by an auto-expanded drawer. */
+export const INSPECTOR_ROUTES = /^\/(anatomy|oc-map)(?:\/|$)/;
+export const COLLAPSED_START_ROUTES = /^\/(anatomy|oc-map|home)?(?:\/|$)/;
+
+/** Pure: whether What's New should auto-expand on load (false on /anatomy, /oc-map, /home or whenever a right inspector or full-width C-Panel is drawn). */
+export function shouldAutoExpandNews(
+  path: string,
+  workspacePage: string | null,
+  fillsScreen: boolean,
+  hasRightInspector: boolean,
+): boolean {
+  if (fillsScreen || hasRightInspector) return false;
+  if (workspacePage && INSPECTOR_ROUTES.test(workspacePage)) return false;
+  if (INSPECTOR_ROUTES.test(path)) return false;
+  if (path === "/" || path === "/home") return false;
+  return true;
+}
+
+/** Whether a right-hand learning inspector (/anatomy or /oc-map) is currently drawn on screen. */
+export function rightInspectorDrawn(): boolean {
+  if (typeof document === "undefined") return false;
+  if (drawnBoxes(document, "[data-anatomy-explainer],[data-oc-inspector]").length > 0) return true;
+  const ws = document.querySelector<HTMLElement>("[data-workspace-page]");
+  const wsPath = ws?.getAttribute("data-workspace-page") ?? "";
+  return !!wsPath && INSPECTOR_ROUTES.test(wsPath);
+}
+
+/** Whether What's New should start collapsed (or fold) right now in the live DOM. */
+export function shouldFoldNewsNow(path = "", workspacePage: string | null = null): boolean {
+  return !shouldAutoExpandNews(path, workspacePage, panelFillsScreen(), rightInspectorDrawn());
+}
+
 /** The console along the bottom, only while it is drawn: under a sandbox it keeps its box but is hidden. */
 const consoleBoxes = () => drawnBoxes(document, "[data-control-console]").filter(() => {
   const el = document.querySelector("[data-control-console]");
@@ -22,7 +56,11 @@ export type NewsSpot = { right: number; bottom: number; maxHeight?: number };
 /** Pure: the corner spot for a pill `w` by `h` in a window `W` by `H`. */
 export function newsSpot(W: number, H: number, w: number, h: number, bars: readonly Span[], panes: readonly Span[], tools: readonly Span[] = []): NewsSpot {
   let right = EDGE;
-  for (const p of panes) if (p.right > W - right - w && p.left < W - right && p.bottom > H * 0.6 && p.left - 8 - w > W * 0.4) right = Math.round(W - p.left + 8);
+  for (const p of panes) {
+    if (p.right > W - right - w && p.left < W - right && p.bottom > H * 0.5 && p.left - 8 - w >= Math.max(EDGE, W * 0.2)) {
+      right = Math.max(right, Math.round(W - p.left + 8));
+    }
+  }
   let col = { left: W - right - w, right: W - right };
   const rise = () => Math.min(liftOver(bars, col, h, H, EDGE), Math.round(H * 0.6));
   let bottom = rise();
@@ -49,7 +87,7 @@ export function useNewsSpot(el: React.RefObject<HTMLElement | null>, on: boolean
     const read = () => {
       const r = el.current?.getBoundingClientRect();
       if (!r?.width) return;
-      const tools = drawnBoxes(document, TOOLS), bars = [...drawnBoxes(document, FOOT_BARS), ...consoleBoxes()];
+      const tools = drawnBoxes(document, TOOLS), bars = [...drawnBoxes(document, FOOT_BARS), ...drawnBoxes(document, LEGENDS), ...consoleBoxes()];
       const n = newsSpot(window.innerWidth, window.innerHeight, r.width, r.height, bars, drawnBoxes(document, PANES), tools);
       set((o) => (o.right === n.right && o.bottom === n.bottom && o.maxHeight === n.maxHeight ? o : n));
     };
@@ -69,14 +107,18 @@ export function panelFillsScreen(): boolean {
 }
 
 /** C129: on a narrow window the open C-Panel fills the screen, and What's New lay over its page keys. Folds it to its pill
- *  as the panel opens there; a press on the pill still opens it, and it then stays open. */
+ *  as the panel opens there (or when a right-hand learning inspector opens); a press on the pill still opens it, and it then stays open. */
 export function useFoldForPanel(on: boolean, fold: () => void): void {
   const now = React.useRef(fold);
   React.useEffect(() => { now.current = fold; });
   React.useEffect(() => {
     if (!on) return;
-    let was = panelFillsScreen();
-    const stop = shownInterval(() => { const is = panelFillsScreen(); if (is && !was) now.current(); was = is; }, 400);
+    let was = panelFillsScreen() || rightInspectorDrawn();
+    const stop = shownInterval(() => {
+      const is = panelFillsScreen() || rightInspectorDrawn();
+      if (is && !was) now.current();
+      was = is;
+    }, 400);
     return () => window.clearInterval(stop);
   }, [on]);
 }

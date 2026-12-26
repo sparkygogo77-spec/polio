@@ -188,17 +188,17 @@ function LabDock({ on, hidden, disabled, press, show }: { on: (id: DockId) => bo
       <Button size="xs" data-lab-pin-mode="" variant={pinning ? "subtle" : "ghost"} aria-pressed={pinning}
         title="Pin favourites: turn on, then press the labs you want kept on top" onClick={() => setPinning(v => !v)}>{pinning ? "Done" : "Pin"}</Button>
     </div>
-    <div className="flex flex-wrap items-center gap-1">
+    <div className="space-y-1.5">
       {shown.map(([name, ids]) => {
         /* a search shows its matches even in a shut group */
         const shut = !q && !pinning && prefs.shut.includes(name);
-        return <React.Fragment key={name}>
-          <button type="button" data-lab-group={name} aria-expanded={!shut} className="tactile text-small font-semibold text-fg-muted"
+        return <div key={name} data-lab-section={name} className="w-full space-y-1">
+          <button type="button" data-lab-group={name} aria-expanded={!shut} className="tactile flex w-full items-center gap-1 pt-0.5 text-left text-small font-semibold text-fg-muted"
             title={`${shut ? "Show" : "Hide"} ${name}`} onClick={() => save({ ...prefs, shut: flip(prefs.shut, name) })}>
             {shut ? "▸" : "▾"} {name}{shut ? ` (${ids.length})` : ""}
           </button>
-          {!shut && ids.map(chip)}
-        </React.Fragment>;
+          {!shut && <div className="flex flex-wrap items-center gap-1">{ids.map(chip)}</div>}
+        </div>;
       })}
       {!shown.length && <span role="status" className="text-small text-fg-muted">No lab matches.</span>}
     </div>

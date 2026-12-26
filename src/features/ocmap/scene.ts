@@ -39,6 +39,7 @@ export interface OcMapStageCallbacks {
   onSelect?: (entity: SelectedMapEntity) => void;
   onProbe?: (probe: TerrainProbeResult | null) => void;
   onHoverEntity?: (entity: SelectedMapEntity) => void;
+  onContextLost?: (lost: boolean) => void;
 }
 
 export interface OcMapStageOptions {
@@ -564,6 +565,10 @@ export class OcMapStage {
   private cameraGoal: CameraGoal | null = null;
   private rafId = 0;
   private disposed = false;
+  private contextLost = false;
+  private lastRenderW = 0;
+  private lastRenderH = 0;
+  private lastRenderDpr = 0;
   private lastTimeMs = 0;
   private elapsedSec = 0;
   private lastProbeMs = 0;
@@ -582,19 +587,23 @@ export class OcMapStage {
     this.layers = { ...options.layers };
     this.weather = options.weather;
     this.selected = options.selected;
-    this.currentExag = clamp(options.layers.verticalExaggeration, 0.5, 4.5);
+    this.currentExag = clamp(options.layers.verticalExaggeration, 0.5, 6.0);
     this.targetExag = this.currentExag;
 
     const width = Math.max(this.container.clientWidth, 320);
     const height = Math.max(this.container.clientHeight, 240);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
 
     this.renderer = new THREE.WebGLRenderer({
       antialias: true,
       powerPreference: "high-performance",
       alpha: false,
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(width, height, false);
+    this.lastRenderW = width;
+    this.lastRenderH = height;
+    this.lastRenderDpr = dpr;
     this.renderer.domElement.style.width = "100%";
     this.renderer.domElement.style.height = "100%";
     this.renderer.domElement.style.display = "block";
@@ -801,11 +810,16 @@ export class OcMapStage {
     this.controls.target.copy(startGoal.target);
     this.controls.update();
 
-    // Pointer & Resize bindings
+    // Pointer, WebGL context-loss & Resize bindings
     this.renderer.domElement.addEventListener("pointerdown", this.handlePointerDown);
     this.renderer.domElement.addEventListener("pointermove", this.handlePointerMove);
     this.renderer.domElement.addEventListener("pointerup", this.handlePointerUp);
     this.renderer.domElement.addEventListener("pointerleave", this.handlePointerLeave);
+    this.renderer.domElement.addEventListener("webglcontextlost", this.handleContextLost, false);
+    this.renderer.domElement.addEventListener("webglcontextrestored", this.handleContextRestored, false);
+
+    // Paint initial frame synchronously so the canvas is never pitch-black before first rAF
+    this.renderer.render(this.scene, this.camera);
 
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(this.container);
@@ -818,7 +832,7 @@ export class OcMapStage {
     const prev = this.layers;
     this.layers = { ...layers };
 
-    this.targetExag = clamp(layers.verticalExaggeration, 0.5, 4.5);
+    this.targetExag = clamp(layers.verticalExaggeration, 0.5, 6.0);
 
     if (
       prev.shadingMode !== layers.shadingMode ||
@@ -878,13 +892,32 @@ export class OcMapStage {
     this.cameraGoal = { position: pos, target };
   }
 
+  private readonly handleContextLost = (ev: Event): void => {
+    ev.preventDefault();
+    this.contextLost = true;
+    this.callbacks.onContextLost?.(true);
+  };
+
+  private readonly handleContextRestored = (): void => {
+    this.contextLost = false;
+    this.callbacks.onContextLost?.(false);
+    if (!this.disposed) this.renderer.render(this.scene, this.camera);
+  };
+
   public resize(): void {
     if (this.disposed) return;
     const width = Math.max(this.container.clientWidth, 1);
     const height = Math.max(this.container.clientHeight, 1);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    if (width === this.lastRenderW && height === this.lastRenderH && dpr === this.lastRenderDpr) return;
+    this.lastRenderW = width;
+    this.lastRenderH = height;
+    this.lastRenderDpr = dpr;
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
+    this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(width, height, false);
+    if (!this.contextLost) this.renderer.render(this.scene, this.camera);
   }
 
   public dispose(): void {
@@ -901,6 +934,8 @@ export class OcMapStage {
     dom.removeEventListener("pointermove", this.handlePointerMove);
     dom.removeEventListener("pointerup", this.handlePointerUp);
     dom.removeEventListener("pointerleave", this.handlePointerLeave);
+    dom.removeEventListener("webglcontextlost", this.handleContextLost);
+    dom.removeEventListener("webglcontextrestored", this.handleContextRestored);
 
     this.clearSelectionSprite();
     this.clearGroupChildren(this.populationGroup);
@@ -2093,7 +2128,7 @@ export class OcMapStage {
       default: {
         const t = aim(33.71, -117.75, 1.8);
         return {
-          position: t.clone().add(new THREE.Vector3(-56, 54, 62)),
+          position: t.clone().add(new THREE.Vector3(-62, 59, 68)),
           target: t,
         };
       }
@@ -2349,6 +2384,6 @@ export class OcMapStage {
     }
 
     this.controls.update();
-    this.renderer.render(this.scene, this.camera);
+    if (!this.contextLost) this.renderer.render(this.scene, this.camera);
   };
 }

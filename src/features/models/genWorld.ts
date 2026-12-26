@@ -54,12 +54,27 @@ export class GenWorld {
   /** 🌍 ONEWORLD: the one World this draws (the player and the creatures ask it). */
   readonly world: World;
   private clearZones: readonly TreeZone[] = [];
+  private foliageClearZones: readonly TreeZone[] = [];
 
   /** Trees (including their crowns) stay within their owning chunk in treesOf.
    * Revisit both footprints so moving or removing a hull restores the old forest. */
   setClearZones(zones: readonly TreeZone[]) {
     const previous = this.clearZones;
     this.clearZones = zones;
+    for (const [key, chunk] of this.chunks) {
+      const [cx, cz] = key.split(",").map(Number) as [number, number];
+      const x = cx * CHUNK, z = cz * CHUNK;
+      if (!inTreeZone(previous, x, z, CHUNK) && !inTreeZone(zones, x, z, CHUNK)) continue;
+      this.drop(chunk);
+      this.add(key);
+    }
+  }
+
+  /** Clear tall grass, bushes and flowers inside staged showcase footprints (e.g. anvil gun rounds) without removing ground blocks. */
+  setFoliageClearZones(zones: readonly TreeZone[]) {
+    const previous = this.foliageClearZones;
+    this.foliageClearZones = zones;
+    if (this.disposed) return;
     for (const [key, chunk] of this.chunks) {
       const [cx, cz] = key.split(",").map(Number) as [number, number];
       const x = cx * CHUNK, z = cz * CHUNK;
@@ -215,14 +230,15 @@ export class GenWorld {
       /* 🌿 SHADELOOK (J wants his game's tree shade back): trees cast again; when frames run slow the look steps down and leaves stop casting */
       for (const [im, name] of [[logs, "gen_logs"], [leaves, "gen_leaves"]] as const) { im.castShadow = LOOK.leafShadows; im.receiveShadow = true; im.computeBoundingSphere(); im.name = name; g.add(im); }
     }
-    const plants = plantsOf(this.ground, cx, cz, this.seed).filter(p => p.y === height(p.x, p.z));
+    const clearPlant = (x: number, z: number) => this.foliageClearZones.length > 0 && inTreeZone(this.foliageClearZones, x, z, 1);
+    const plants = plantsOf(this.ground, cx, cz, this.seed).filter(p => p.y === height(p.x, p.z) && !clearPlant(p.x, p.z));
     if (this.preview) for (const p of plants) if (p.kind === "tallgrass" || p.kind === "bush") p.tall = 1;
     /* 🌿 SHADELOOK (his game's fields are full of short grass): a tuft on about one grass block in five that has nothing on it */
     if (this.ground === "land") {
       const taken = new Set(plants.map((p) => `${p.x},${p.z}`));
       for (const t of trees) for (const [x, , z] of t.logs) taken.add(`${x},${z}`);
       for (const col of cols) {
-        if (col.top !== COLOURS.grass || taken.has(`${col.x},${col.z}`)) continue;
+        if (col.top !== COLOURS.grass || taken.has(`${col.x},${col.z}`) || clearPlant(col.x, col.z)) continue;
         const hsh = ((col.x * 73856093) ^ (col.z * 19349663) ^ this.seed * 83492791) >>> 0;
         if (hsh % 100 < (this.preview ? 8 : 20)) plants.push({ kind: "grass", x: col.x, y: col.h, z: col.z, tall: 1 });
       }
@@ -271,6 +287,7 @@ export class GenWorld {
   dispose() {
     this.disposed = true;
     this.waiting.length = 0;
+    this.foliageClearZones = [];
     this.at = "";
     for (const o of this.chunks.values()) this.drop(o);
     this.chunks.clear();

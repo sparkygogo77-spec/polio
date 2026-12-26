@@ -5,10 +5,11 @@ import { createPortal } from "react-dom";
 import { usePathname } from "next/navigation";
 import { VOID } from "@/core/ui/void";
 import { useStudio } from "@/features/studio/board/store";
+import { useWorkspacePages } from "@/core/shell/workspacePages";
 import { onScreen, WHATS_NEW } from "./registry";
 import { autoAllowed, useWhatsNew } from "./store";
 import { MERGE_CARD_EVENT, updatesLabel } from "./summary";
-import { panelFillsScreen, useFoldForPanel, useNewsSpot } from "./corner";
+import { INSPECTOR_ROUTES, shouldFoldNewsNow, useFoldForPanel, useNewsSpot } from "./corner";
 export const builderRoute=(path:string)=>path==="/"||path==="/home"||/^\/(builder|studio)(?:\/|$)/.test(path);
 
 const TIP_W = 300;
@@ -56,6 +57,7 @@ function placeTip(box: DOMRect, avoid: DOMRect[]): { x: number; y: number } {
 
 export function WhatsNew() {
   const path = usePathname() ?? "";
+  const workspaceActive = useWorkspacePages((s) => (s.shown ? s.active : null));
   const queue = useWhatsNew((s) => s.queue);
   const done = useWhatsNew((s) => s.done);
   const [lit, setLit] = React.useState<Lit[]>([]);
@@ -99,7 +101,8 @@ export function WhatsNew() {
     window.addEventListener("resize", look);
     return () => { window.clearInterval(t); window.removeEventListener("scroll", look, true); window.removeEventListener("resize", look); };
   }, [queue, done, active, open, selected]);
-  React.useEffect(()=>{expand(!!queue.length&&!panelFillsScreen());select("")},[queue]);
+  React.useEffect(()=>{expand(!!queue.length&&(replay||!shouldFoldNewsNow(path,workspaceActive)));select("")},[queue,replay,path,workspaceActive]);
+  React.useEffect(()=>{if(workspaceActive&&INSPECTOR_ROUTES.test(workspaceActive)&&!replay){expand(false);select("")}},[workspaceActive,replay]);
   useFoldForPanel(active,()=>{expand(false);select("")});
 
   const now = lit.find(l=>l.id===selected)??(selected?undefined:lit[0]);
@@ -132,7 +135,7 @@ export function WhatsNew() {
             <Button size="xs" variant="ghost" onClick={()=>{expand(false);select("")}}>Hide</Button>
           </div>
         </section>}
-        <Button variant="primary" data-whatsnew-summary={remaining.length} aria-expanded={open} onClick={()=>{expand(!open);select("")}}>✨ {updatesLabel(remaining.length)}</Button>
+        {!open && <Button size="xs" variant="primary" data-whatsnew-summary={remaining.length} aria-expanded={open} className="rounded-full shadow-lg" onClick={()=>{expand(true);select("")}}>✨ {updatesLabel(remaining.length)}</Button>}
       </aside>
       {open && lit.filter(l=>!selected||l.id===selected).map((l, i) => (
         <div

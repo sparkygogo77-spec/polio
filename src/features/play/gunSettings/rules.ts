@@ -44,22 +44,36 @@ export const matches = (query: string, ...words: (string | undefined)[]) => {
 export type Spot = { left: number; top: number; width: number; maxHeight: number };
 export const WIDE = 288, GAP = 8;
 /**
- * Where the panel stands: never over the middle strip the sights are in, clear of the Rounds bar, and ending above whatever
- * lies lower in its own column (the hotbar, the map, the bottom bars). `h`: its whole height.
+ * Where the panel stands: clear of the left vertical tool rail (`leftClear`), never over the middle strip the sights are in,
+ * clear of the Rounds bar, and ending above whatever lies lower in its own column (the hotbar, the map, the bottom bars).
+ * `h`: its whole height.
  */
-export function placePanel(host: { w: number; h: number }, bars: readonly Span[], low: readonly Span[], want: { left: number; top: number }, h: number, moved = false): Spot {
+export function placePanel(
+  host: { w: number; h: number },
+  bars: readonly Span[],
+  low: readonly Span[],
+  want: { left: number; top: number },
+  h: number,
+  moved = false,
+  leftClear = 0,
+): Spot {
+  const railFloor = !moved && leftClear > 0 ? Math.ceil(leftClear + GAP) : 0;
+  const start = { left: Math.max(want.left, railFloor), top: want.top };
   const mid = host.w / 2 - Math.max(80, Math.min(130, host.w * 0.09));
-  const width = moved ? WIDE : Math.round(Math.max(224, Math.min(WIDE, mid - want.left)));
-  const at = gunSpot(bars, host, width, h, want);
+  const width = moved ? WIDE : Math.round(Math.max(196, Math.min(WIDE, mid - start.left)));
+  const railBar: Span[] = railFloor > 0 ? [{ left: 0, right: railFloor - GAP, top: 0, bottom: host.h }] : [];
+  const at = gunSpot([...bars, ...railBar], host, width, h, start);
   const floor = Math.min(host.h, ...low.filter((b) => b.right > b.left && b.left < at.left + width + GAP && b.right > at.left - GAP && b.top > at.top + 60).map((b) => b.top));
   return { ...at, width, maxHeight: Math.max(120, Math.floor(floor - GAP - at.top)) };
 }
 /** `placePanel` for what is drawn in `host` now. The map keeps its corner while the panel is shut (the button goes under it) and steps
- *  aside while it is open. */
+ *  aside while it is open. Always clears the left vertical tool rail (`[data-sandbox-panels]`). */
 export function spotIn(host: HTMLElement, h: number, want: { left: number; top: number }, moved: boolean, open: boolean): Spot | null {
   const at = host.getBoundingClientRect();
   if (!at.width || !at.height) return null;
   const root = host.closest<HTMLElement>("[data-float-model]") ?? host, kx = host.clientWidth / at.width, ky = host.clientHeight / at.height;
   const boxes = (sel: string): Span[] => drawnBoxes(root, sel).map((b) => ({ left: (b.left - at.left) * kx, right: (b.right - at.left) * kx, top: (b.top - at.top) * ky, bottom: (b.bottom - at.top) * ky }));
-  return placePanel({ w: host.clientWidth, h: host.clientHeight }, boxes(`[data-sandrounds-bar],[data-sandrounds-unhide]${open ? "" : ",[data-minimap]"}`), boxes(FOOT_BARS), want, h, moved);
+  const rail = boxes("[data-sandbox-panels],[data-sandbox-panels] > *").filter((b) => b.left < host.clientWidth * 0.35);
+  const leftClear = rail.length ? Math.max(...rail.map((b) => b.right)) : 0;
+  return placePanel({ w: host.clientWidth, h: host.clientHeight }, boxes(`[data-sandrounds-bar],[data-sandrounds-unhide]${open ? "" : ",[data-minimap]"}`), boxes(FOOT_BARS), want, h, moved, leftClear);
 }

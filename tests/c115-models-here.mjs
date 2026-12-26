@@ -46,5 +46,5 @@ assert.match(add, /\{x\.n\}v/);
 assert.match(add, /repeat\(auto-fill, minmax/);
 assert.match(add, /overflowWrap: "anywhere"/);
 assert.doesNotMatch(add, /overflow-x-auto|maxHeight:|overflow: "hidden"/);
-assert.match(source("BehaviourPane.tsx"), /\[data-scene-name\]\]:whitespace-normal/);
+assert.match(source("BehaviourPane.tsx"), /\[data-scene-name\]\]:break-normal/);
 console.log("PASS Models here names, current and legacy order, expanded inventory, versions and layout wiring");

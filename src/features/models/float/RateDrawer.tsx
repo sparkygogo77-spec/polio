@@ -431,7 +431,7 @@ function ModelsHere({ stage, focus, onAll }: { stage: () => ModelStage | null; f
           return (
             <span key={m.id} className="inline-flex max-w-full items-center rounded-md" style={{ background: on ? "rgba(128,112,255,.3)" : "rgba(255,255,255,.05)", border: `1px solid ${on ? "rgba(190,175,255,.8)" : "rgba(255,255,255,.12)"}` }}>
               <button type="button" role="radio" aria-checked={on} tabIndex={on ? 0 : -1} data-one-panel-model={m.id} onClick={() => select(m.id)} title={`${shown}: ${on ? "this panel rates it" : "rate this one instead"}`}
-                className="tactile min-w-0 truncate px-1.5 text-left text-[11px] font-semibold" style={{ height: 24, maxWidth: 200, color: INK }}>{shown}</button>
+                className="tactile min-w-0 break-normal truncate px-1.5 text-left text-[11px] font-semibold" style={{ height: 24, maxWidth: 200, color: INK }}>{shown}</button>
               {m.id !== "main" && m.id !== "held" ? <button type="button" data-one-panel-remove={m.id} aria-label={`Take ${shown} out of the sandbox`} title="Take it out of the sandbox" onClick={() => sb().remove(m.id)}
                 className="tactile inline-flex size-5 items-center justify-center rounded" style={{ color: DIM }}><X className="size-3" /></button> : null}
             </span>

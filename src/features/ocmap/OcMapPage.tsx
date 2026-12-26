@@ -280,13 +280,14 @@ export function OcMapPage(_props: RouteProps) {
   const [rightOpen, setRightOpen] = React.useState(true);
   const [activePreset, setActivePreset] = React.useState<CameraPresetId>("full_county");
   const [stageError, setStageError] = React.useState<string | null>(null);
+  const [contextLost, setContextLost] = React.useState(false);
 
   // Refs holding latest state for initial OcMapStage mount without recreating WebGL context
   const initialLayersRef = React.useRef(layers);
   const initialWeatherRef = React.useRef(weather);
   const initialSelectedRef = React.useRef(selected);
 
-  // Mount Three.js stage cleanly
+  // Mount Three.js stage cleanly (OcMapStage owns its own ResizeObserver & synchronous resize render)
   React.useEffect(() => {
     const container = stageContainerRef.current;
     if (!container) return;
@@ -311,10 +312,14 @@ export function OcMapPage(_props: RouteProps) {
           onHoverEntity: (entity) => {
             setHoveredEntity(entity);
           },
+          onContextLost: (lost) => {
+            setContextLost(lost);
+          },
         },
       });
       stageRef.current = stage;
       setStageError(null);
+      setContextLost(false);
     } catch (err) {
       setStageError(
         err instanceof Error
@@ -324,13 +329,7 @@ export function OcMapPage(_props: RouteProps) {
       return;
     }
 
-    const observer = new ResizeObserver(() => {
-      stage?.resize();
-    });
-    observer.observe(container);
-
     return () => {
-      observer.disconnect();
       stage?.dispose();
       stageRef.current = null;
     };
@@ -671,20 +670,24 @@ export function OcMapPage(_props: RouteProps) {
       {/* LEFT CONTROL DRAWER */}
       <aside
         className={`${
-          leftOpen ? "w-[252px] translate-x-0" : "w-0 -translate-x-full border-r-0"
+          leftOpen ? "w-[268px] translate-x-0" : "w-0 -translate-x-full border-r-0"
         } shrink-0 z-20 transition-all duration-200 bg-slate-950/88 backdrop-blur-md border-r border-slate-800/80 flex flex-col overflow-hidden relative`}
       >
-        <div className="px-3.5 py-3 border-b border-slate-800/80 shrink-0">
-          <div className="flex items-center justify-between gap-2">
+        <div className="px-3 py-3 border-b border-slate-800/80 shrink-0">
+          <div className="flex items-start justify-between gap-1.5">
             <div className="flex items-center gap-2 min-w-0">
               <div className="w-7 h-7 rounded-md bg-gradient-to-br from-cyan-500/30 to-violet-500/30 border border-cyan-400/30 flex items-center justify-center shrink-0">
                 <Mountain className="w-4 h-4 text-cyan-300" />
               </div>
               <div className="min-w-0">
-                <div className="text-[10px] font-semibold tracking-[0.14em] text-cyan-300/90 uppercase truncate">
-                  Orange County, CA · 3D GIS Studio
+                <div
+                  data-oc-drawer-title=""
+                  title="Orange County, CA · 3D GIS Studio"
+                  className="text-[10px] font-semibold tracking-[0.06em] text-cyan-300/95 uppercase leading-snug"
+                >
+                  Orange County, CA · 3D GIS
                 </div>
-                <div className="text-[11px] text-slate-400 truncate">
+                <div className="text-[10.5px] text-slate-400 leading-snug">
                   {OC_INCORPORATED_CITIES.length} Cities · {OC_ZIPS.length} ZIPs · 5,689 ft Peak
                 </div>
               </div>
@@ -693,7 +696,7 @@ export function OcMapPage(_props: RouteProps) {
               type="button"
               onClick={() => setLeftOpen(false)}
               title="Collapse controls"
-              className="p-1 rounded hover:bg-slate-800/80 text-slate-400 hover:text-slate-100 transition-colors"
+              className="p-1 shrink-0 rounded hover:bg-slate-800/80 text-slate-400 hover:text-slate-100 transition-colors"
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
@@ -1212,6 +1215,21 @@ export function OcMapPage(_props: RouteProps) {
         </div>
 
         {/* Hover Entity Floating Tag */}
+        {contextLost && (
+          <div
+            data-oc-context-lost=""
+            className="absolute inset-x-4 top-20 z-30 mx-auto flex max-w-md items-center justify-between gap-3 rounded-xl border border-amber-400/40 bg-amber-950/92 px-3.5 py-2.5 text-xs text-amber-100 shadow-2xl backdrop-blur-md"
+          >
+            <span>WebGL 3D terrain context paused by graphics driver. Wait a moment or reload to restore.</span>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="shrink-0 rounded-md border border-amber-300/40 bg-amber-500/20 px-2.5 py-1 font-medium text-amber-100 hover:bg-amber-500/35"
+            >
+              Reload
+            </button>
+          </div>
+        )}
         {hoverLabel && (
           <div
             className={`absolute ${
@@ -1271,8 +1289,9 @@ export function OcMapPage(_props: RouteProps) {
 
       {/* RIGHT INSPECTOR & RESEARCH DRAWER */}
       <aside
+        data-oc-inspector={rightOpen ? "open" : "closed"}
         className={`${
-          rightOpen ? "w-[282px] translate-x-0" : "w-0 translate-x-full border-l-0"
+          rightOpen ? "w-[292px] translate-x-0" : "w-0 translate-x-full border-l-0"
         } shrink-0 z-20 transition-all duration-200 bg-slate-950/90 backdrop-blur-md border-l border-slate-800/80 flex flex-col overflow-hidden`}
       >
         <div className="px-3.5 py-2.5 border-b border-slate-800/80 flex items-center justify-between shrink-0">
@@ -1835,15 +1854,18 @@ function WeatherCard({
   return (
     <div className="rounded-md bg-slate-950/85 border border-sky-500/30 p-2.5 space-y-2">
       <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 text-[11px] font-semibold text-sky-200">
+        <div className="flex shrink-0 items-center gap-1.5 whitespace-nowrap text-[11px] font-semibold text-sky-200">
           {sample.isRaining ? (
-            <CloudRain className="w-3.5 h-3.5 text-sky-400" />
+            <CloudRain className="w-3.5 h-3.5 shrink-0 text-sky-400" />
           ) : (
-            <Thermometer className="w-3.5 h-3.5 text-amber-300" />
+            <Thermometer className="w-3.5 h-3.5 shrink-0 text-amber-300" />
           )}
           <span>{sample.condition}</span>
         </div>
-        <span className="text-[9px] font-mono text-slate-400 truncate">
+        <span
+          title={sample.nearestStationName}
+          className="min-w-0 truncate text-right text-[9px] font-mono text-slate-400"
+        >
           {sample.nearestStationName}
         </span>
       </div>
@@ -1884,12 +1906,18 @@ function WeatherCard({
         </div>
       </div>
 
-      <div className="flex items-center justify-between text-[9.5px] text-slate-400 border-t border-slate-800/80 pt-1.5 font-mono">
-        <span>Prob {Math.round(sample.rainProbPct)}%</span>
-        <span>Cloud {Math.round(sample.cloudCoverPct)}%</span>
-        <span>Base {fmtInt(sample.cloudBaseFt)} ft</span>
-        <span className="flex items-center gap-0.5">
-          <Gauge className="w-2.5 h-2.5" />
+      <div
+        data-oc-weather-metrics=""
+        className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[9.5px] text-slate-400 border-t border-slate-800/80 pt-1.5 font-mono"
+      >
+        <span className="whitespace-nowrap">Prob {Math.round(sample.rainProbPct)}%</span>
+        <span aria-hidden="true" className="text-slate-600">·</span>
+        <span className="whitespace-nowrap">Cloud {Math.round(sample.cloudCoverPct)}%</span>
+        <span aria-hidden="true" className="text-slate-600">·</span>
+        <span className="whitespace-nowrap">Base {fmtInt(sample.cloudBaseFt)} ft</span>
+        <span aria-hidden="true" className="text-slate-600">·</span>
+        <span className="inline-flex items-center gap-0.5 whitespace-nowrap">
+          <Gauge className="w-2.5 h-2.5 shrink-0" />
           {Math.round(sample.humidityPct)}% RH
         </span>
       </div>
@@ -1926,7 +1954,7 @@ function SourceLinks({ sources }: { sources: SourceRef[] }) {
 function ShadingLegend({ mode }: { mode: MapShadingMode }) {
   if (mode === "elevation") {
     return (
-      <div className="rounded-lg bg-slate-950/85 backdrop-blur-md border border-slate-800/90 px-2.5 py-1.5 shadow-xl text-[9.5px] w-[190px]">
+      <div data-oc-legend="" className="rounded-lg bg-slate-950/85 backdrop-blur-md border border-slate-800/90 px-2.5 py-1.5 shadow-xl text-[9.5px] w-[190px]">
         <div className="flex justify-between text-slate-400 mb-1">
           <span>0 ft Coast</span>
           <span>5,689 ft Peak</span>
@@ -1943,7 +1971,7 @@ function ShadingLegend({ mode }: { mode: MapShadingMode }) {
   }
   if (mode === "weather_radar") {
     return (
-      <div className="rounded-lg bg-slate-950/85 backdrop-blur-md border border-slate-800/90 px-2.5 py-1.5 shadow-xl text-[9.5px] w-[190px]">
+      <div data-oc-legend="" className="rounded-lg bg-slate-950/85 backdrop-blur-md border border-slate-800/90 px-2.5 py-1.5 shadow-xl text-[9.5px] w-[190px]">
         <div className="flex justify-between text-slate-400 mb-1">
           <span>Drizzle</span>
           <span>Mod</span>
@@ -1961,7 +1989,7 @@ function ShadingLegend({ mode }: { mode: MapShadingMode }) {
   }
   if (mode === "population_density") {
     return (
-      <div className="rounded-lg bg-slate-950/85 backdrop-blur-md border border-slate-800/90 px-2.5 py-1.5 shadow-xl text-[9.5px] w-[190px]">
+      <div data-oc-legend="" className="rounded-lg bg-slate-950/85 backdrop-blur-md border border-slate-800/90 px-2.5 py-1.5 shadow-xl text-[9.5px] w-[190px]">
         <div className="flex justify-between text-slate-400 mb-1">
           <span>Low Density</span>
           <span>Dense Core</span>
@@ -1977,7 +2005,7 @@ function ShadingLegend({ mode }: { mode: MapShadingMode }) {
     );
   }
   return (
-    <div className="rounded-lg bg-slate-950/85 backdrop-blur-md border border-slate-800/90 px-2.5 py-1.5 shadow-xl text-[9.5px] w-[190px]">
+    <div data-oc-legend="" className="rounded-lg bg-slate-950/85 backdrop-blur-md border border-slate-800/90 px-2.5 py-1.5 shadow-xl text-[9.5px] w-[190px]">
       <div className="flex justify-between text-slate-400 mb-1">
         <span>Ocean</span>
         <span>Chaparral</span>

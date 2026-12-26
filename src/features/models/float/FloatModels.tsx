@@ -1126,20 +1126,24 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
 /** 🧹 C117: the rating keys' corner. It keeps under (or beside) the Rounds bar and Rig's tools: Restore Notes lay on both. */
 function RateCorner({ model, right, children }: { model: React.RefObject<HTMLDivElement | null>; right: number; children: React.ReactNode }) {
   const me = React.useRef<HTMLDivElement>(null);
-  const [at, setAt] = React.useState({ top: 40, right });
+  const [at, setAt] = React.useState({ top: 44, right });
   React.useEffect(() => {
     const fit = () => {
       const host = me.current?.offsetParent?.getBoundingClientRect(), root = model.current;
       if (!host?.width || !root) return;
-      const obstacles = drawnBoxes(root, "[data-sandrounds-bar],[data-sandrounds-unhide],[data-rig-tools],[data-rig-empty],[data-charge-pane],[data-ballistics]");
+      const obstacles = drawnBoxes(root, "[data-sandrounds-bar],[data-sandrounds-unhide],[data-rig-tools],[data-rig-empty],[data-charge-pane],[data-ballistics],[data-model-backdrop],[data-model-bg-picker]");
       const toolbar = me.current?.querySelector("[data-highlight-target=rating]");
       const n = rateSpot(obstacles, host, Math.min(right, Math.max(8, host.width - 336)),
         toolbar?.getBoundingClientRect().width || 320, toolbar?.getBoundingClientRect().height || 40);
       setAt((o) => (o.top === n.top && o.right === n.right ? o : n));
+      const kids = me.current ? [...me.current.children].map((c) => c.getBoundingClientRect()).filter((b) => b.width > 0 && b.height > 0) : [];
+      const lowest = kids.length ? Math.max(...kids.map((b) => b.bottom)) : 0;
+      if (lowest > host.top) root.style.setProperty("--rate-corner-bottom", `${Math.ceil(lowest - host.top + 8)}px`);
+      else root.style.removeProperty("--rate-corner-bottom");
     };
     fit();
     const t = viewInterval(fit, 300);
-    return () => window.clearInterval(t);
+    return () => { window.clearInterval(t); model.current?.style.removeProperty("--rate-corner-bottom"); };
   }, [model, right]);
   return (
     <div ref={me} data-rate-corner="" className="pointer-events-none absolute inset-x-0 bottom-14 z-10 flex flex-col items-end gap-2 px-2 [&>*:not([data-round-diff-overlay])]:w-full [&>*:not([data-round-diff-overlay])]:max-w-80"

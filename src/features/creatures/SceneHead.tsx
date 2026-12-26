@@ -67,7 +67,7 @@ export function SceneHead({ count, snap }: { count: number; snap?: () => void })
             className="min-w-0 flex-1 rounded-md" style={{ ...box, padding: "0 6px", fontWeight: 700, fontSize: 13 }} />
         ) : (
           <button type="button" data-scene-name={name} onClick={() => setEditing(true)} title="This sandbox's name: press to rename it"
-            className="tactile min-w-0 truncate rounded-md text-left" style={{ padding: "0 2px", color: INK, background: "transparent", border: 0, font: "inherit", fontWeight: 700, fontSize: 13, cursor: "text" }}>{name || "In this sandbox"}</button>
+            className="tactile min-w-0 break-normal truncate rounded-md text-left" style={{ padding: "0 2px", color: INK, background: "transparent", border: 0, font: "inherit", fontWeight: 700, fontSize: 13, cursor: "text" }}>{name || "In this sandbox"}</button>
         )}
         <span style={{ color: DIM }}>{count}</span>
         <button type="button" data-scene-menu="" aria-expanded={!!menu} onClick={() => setMenu(menu ? null : "menu")} title="Save as, Open, Send"

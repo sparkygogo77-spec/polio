@@ -224,12 +224,12 @@ function LiveModulePreview({ mod }: { mod: LiveLearningModule }) {
         <circle cx="246" cy="58" r="34" fill="none" stroke={c2} strokeOpacity="0.3" strokeWidth="1" strokeDasharray="4 4" />
         <circle cx="246" cy="58" r="18" fill={c2} fillOpacity="0.16" stroke={c2} strokeOpacity="0.7" strokeWidth="1.2" />
         <circle cx="246" cy="58" r="3.2" fill="#fff" className="ls-ping-dot" />
-        {/* Elevation pins */}
+        {/* Elevation pins — placed clear of top edge and corners */}
         <g fontFamily="ui-monospace, monospace" fontSize="8.5" fill="rgba(226,232,240,0.8)">
           <circle cx="112" cy="110" r="3" fill={c1} />
           <text x="26" y="138">PACIFIC COAST</text>
-          <text x="212" y="26">RAIN CELL · 42 dBZ</text>
-          <text x="48" y="28" fill="#fcd34d">FAULT TRACE</text>
+          <text x="208" y="34">RAIN CELL · 42 dBZ</text>
+          <text x="48" y="48" fill="#fcd34d">FAULT TRACE</text>
           <text x="256" y="92" fill={c2}>SADDLEBACK</text>
         </g>
       </svg>
@@ -278,7 +278,7 @@ function LiveModulePreview({ mod }: { mod: LiveLearningModule }) {
           strokeLinecap="round"
         />
         <g fontFamily="ui-monospace, monospace" fontSize="8.5" fill="rgba(226,232,240,0.72)">
-          <text x="18" y="24">5&apos; → 3&apos; STRAND</text>
+          <text x="18" y="34">5&apos; → 3&apos; STRAND</text>
           <text x="242" y="140">BASE-PAIR HELIX</text>
         </g>
       </svg>
@@ -967,6 +967,16 @@ function LearningStudioStyles() {
         aspect-ratio: 320 / 140;
         border-radius: 12px;
         border: 1px solid rgba(255, 255, 255, 0.1);
+      }
+
+      .ls-preview-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 8px 12px;
+        background: rgba(7, 11, 20, 0.92);
+        border-bottom: 1px solid rgba(255, 255, 255, 0.08);
       }
 
       .ls-overlay-top {
@@ -1995,28 +2005,28 @@ export function LearningHubPage(_props: RouteProps) {
               const glbCopied = copiedKey === `glb-${mod.id}`;
               return (
                 <article key={mod.id} className="ls-live-card">
+                  <div className="ls-preview-bar" data-ls-preview-bar="">
+                    <span
+                      className="ls-badge"
+                      style={{
+                        borderColor: isResearch
+                          ? "rgba(192,132,252,0.48)"
+                          : "rgba(52,211,153,0.48)",
+                        color: isResearch ? "#e9d5ff" : "#a7f3d0",
+                      }}
+                    >
+                      <span
+                        className="ls-dot ls-dot-live"
+                        style={{ background: isResearch ? "#c084fc" : "#34d399" }}
+                      />
+                      {mod.status}
+                    </span>
+                    <span className="ls-badge" style={{ color: "#cbd5e1" }}>
+                      {mod.badge}
+                    </span>
+                  </div>
                   <div className="ls-preview-wrap">
                     <LiveModulePreview mod={mod} />
-                    <div className="ls-overlay-top">
-                      <span
-                        className="ls-badge"
-                        style={{
-                          borderColor: isResearch
-                            ? "rgba(192,132,252,0.48)"
-                            : "rgba(52,211,153,0.48)",
-                          color: isResearch ? "#e9d5ff" : "#a7f3d0",
-                        }}
-                      >
-                        <span
-                          className="ls-dot ls-dot-live"
-                          style={{ background: isResearch ? "#c084fc" : "#34d399" }}
-                        />
-                        {mod.status}
-                      </span>
-                      <span className="ls-badge" style={{ color: "#cbd5e1" }}>
-                        {mod.badge}
-                      </span>
-                    </div>
                   </div>
 
                   <div className="ls-live-body">
@@ -2045,7 +2055,7 @@ export function LearningHubPage(_props: RouteProps) {
                     {mod.glbPath && (
                       <div className="ls-glb-row">
                         <span className="ls-glb-path" title={mod.glbPath}>
-                          GLB: {mod.glbPath}
+                          GLB: {mod.glbPath.replace(/^.*\/LanternLive\//i, "")}
                         </span>
                         <button
                           type="button"

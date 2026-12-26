@@ -32,7 +32,8 @@ import { MERGES, ghostBox, lastFew, rangeWords, readSeen, unseen, writeSeen, typ
 import { drawn, runPath, tipSpot } from "./show";
 import { STEPS, followIn, homeFor, isHomeLine, placeReached, resetReached, runSteps, undoSteps, until, walkingIn } from "./open";
 import { FixLine } from "./FixLine";
-import { panelFillsScreen, useFoldForPanel, useNewsSpot } from "./corner";
+import { shouldFoldNewsNow, useFoldForPanel, useNewsSpot } from "./corner";
+import { useWorkspacePages } from "@/core/shell/workspacePages";
 import { ALL_LIMIT, MERGE_CARD_EVENT, countUpdates, updatesLabel, withOlder } from "./summary";
 
 export const MERGE_NEWS_EVENT = "studio:whats-new";
@@ -164,7 +165,10 @@ export function MergeNews() {
     if (!autoAllowed()) return;
     const t = window.setTimeout(() => {
       const list = unseen(readSeen());
-      if (list.length) { setFolded(panelFillsScreen()); setRun({ list, replay: false }); }
+      const ws = useWorkspacePages.getState();
+      const wsPage = ws.shown ? ws.active : null;
+      const path = typeof window !== "undefined" ? window.location.pathname : "";
+      if (list.length) { setFolded(shouldFoldNewsNow(path, wsPage)); setRun({ list, replay: false }); }
     }, START_MS);
     return () => window.clearTimeout(t);
   }, []);

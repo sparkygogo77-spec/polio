@@ -375,7 +375,7 @@ function SandboxStrip({ sb, s, adding, onAdd, swapOpen, onSwap, onTakes, onMainV
   const times = useLive((x) => x.lanes.feed?.roundTimes) ?? NO_TIMES;
   return (
     <div data-sandbox-strip={sb.members.length} data-adding={adding ? "" : undefined} className="flex flex-col gap-1" style={{ padding: "2px 2px 4px" }}>
-      <div className="flex min-w-0 items-start gap-2 [&_[data-scene-name]]:flex-1 [&_[data-scene-name]]:whitespace-normal [&_[data-scene-name]]:[overflow-wrap:anywhere] [&_[data-scene-menu]]:shrink-0"
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 [&_[data-scene-head]]:basis-[150px] [&_[data-scene-name]]:flex-1 [&_[data-scene-name]]:break-normal [&_[data-scene-name]]:truncate [&_[data-scene-menu]]:shrink-0"
         onPointerOver={(e) => {
           const target = e.target;
           if (target instanceof HTMLButtonElement && target.dataset.sceneName) target.title = `${target.dataset.sceneName} · Press to rename`;

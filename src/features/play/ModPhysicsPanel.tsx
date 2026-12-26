@@ -90,7 +90,7 @@ export function PixelGoreControls() {
         <span className="text-small text-fg-muted">Weapon Wound Shape</span>
         <Button size="xs" variant="subtle" onClick={() => resetPixelGoreSettings()} title="Reset PixelGore+ defaults">Reset</Button>
       </div>
-      <Segmented size="xs" aria-label="Weapon Wound Shape" className="h-auto min-h-6 flex-wrap justify-between"
+      <Segmented size="xs" aria-label="Weapon Wound Shape" className="grid h-auto min-h-6 grid-cols-3 gap-1 p-1"
         value={pg.weaponShape}
         onChange={v => updatePixelGoreSettings({ weaponShape: v as WeaponShape })}
         options={pixelGoreShapes} />
@@ -361,8 +361,8 @@ export function ModPhysicsPanel({ stage, hidden, speed, superSpeed, openPanels, 
       for (const icon of root.querySelectorAll("[data-sandbox-panels] > *, [data-sandbox-panels]")) {
         const r = icon.getBoundingClientRect();
         const edge = (r.right - rect.left) * scale;
-        if (r.height && (r.left - rect.left) * scale < left + rail.offsetWidth && edge + rail.offsetWidth + 8 < box.clientWidth)
-          left = Math.max(left, edge + 6);
+        if (r.height && (r.left - rect.left) * scale < left + rail.offsetWidth + 10 && edge + rail.offsetWidth + 8 < box.clientWidth)
+          left = Math.max(left, edge + 8);
       }
       const changes = root.querySelector("[data-change-boxes]")?.getBoundingClientRect();
       if (changes && changes.height && (changes.left-rect.left)*scale < left+rail.offsetWidth+6)
@@ -387,16 +387,23 @@ export function ModPhysicsPanel({ stage, hidden, speed, superSpeed, openPanels, 
         if (right - edge < 180 && gun.offsetLeft > left + rail.offsetWidth + 180)
           right = gun.offsetLeft - 6;
       }
-      /* 🛷 C129: beside the rating keys and Models here, never under them (the Frost Walker switch was hidden there). They stand outside the model box. */
+      /* 🛷 C129: beside a tall rating/Models here panel, or cleanly underneath a compact top-right strip so Crater Simulator stays clear of the center crosshair. */
+      const rounds = root.querySelector<HTMLElement>("[data-sandrounds-bar]");
+      let dockTop = rounds ? Math.max(8, (rounds.getBoundingClientRect().bottom - rect.top) * scale + 8) : 8;
+      let rateBottom = 0, rateLeft = right;
       for (const card of document.querySelectorAll("[data-rate-corner] > *")) {
-        const r = card.getBoundingClientRect(), edge = (r.left - rect.left) * scale - 6;
-        if (r.width && r.height && edge < right && edge - left - rail.offsetWidth - 6 >= 200) right = edge;
+        const r = card.getBoundingClientRect();
+        if (!r.width || !r.height) continue;
+        rateBottom = Math.max(rateBottom, (r.bottom - rect.top) * scale);
+        rateLeft = Math.min(rateLeft, (r.left - rect.left) * scale - 6);
+      }
+      if (rateBottom > 0) {
+        if (rateBottom < box.clientHeight * 0.35) dockTop = Math.max(dockTop, rateBottom + 8);
+        else if (rateLeft < right && rateLeft - left - rail.offsetWidth - 6 >= 200) right = rateLeft;
       }
       rail.style.left = left + "px";
       rail.style.top = top + "px";
-      const rounds = root.querySelector<HTMLElement>("[data-sandrounds-bar]");
-      const dockTop = rounds ? Math.max(8,(rounds.getBoundingClientRect().bottom-rect.top)*scale+8) : 8;
-      stack.style.top = dockTop+"px";
+      stack.style.top = dockTop + "px";
       stack.style.maxHeight = Math.max(48,box.clientHeight-dockTop)+"px";
       stack.style.right = (box.clientWidth - right) + "px";
       stack.style.width = Math.max(160, right - left - rail.offsetWidth - 6) + "px";

@@ -805,22 +805,25 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
           </span> : null}
           {open && types.length && !inHand ? <TypeTabs groups={types.length > 1 ? [...types, { name: "All", options: whole }] : types} on={typed[open] === "" ? "All" : groupOf(types, at)?.name ?? ""} onPick={(n) => pickType(n === "All" ? "" : n)} style={{ maxWidth: "100%" }} /> : null}
           {open && item ? <>
-            {handOn ? <b data-sandrounds-hand={handOn.option} title={`Rating what is in your hand: ${handOn.label}. Hold the round's model again to rate the round`} className="flex min-w-0 items-center truncate" style={{ gap: 4, maxWidth: slim ? 150 : 260, padding: "0 3px" }}><Hand size={14} color={NEW} />{handOn.label}</b> : null}
-            <span className="flex min-w-0 flex-wrap items-center" style={{ gap: 3, maxWidth: "100%", ...(handOn ? { display: "none" } : null) }} role="group" aria-label="Options">
-              <button type="button" data-sandrounds-step="-1" aria-label="The option before" title="The option before (←)" style={key} onClick={() => live.current.step(-1)}><ChevronLeft size={14} /></button>
-              {/* 🎛 SANDGUN3 (J, 16 Dec, note 170: "give me the abcd options up here"): one chip each, edged in the colour of its score */}
-              {tucked > 0 && <button type="button" data-review-hidden={tucked} aria-pressed={revealLow} style={key}
-                title="Show or hide versions rated 1–4 in this round" onClick={() => setRevealLow(v => !v)}>{revealLow ? "Hide 1–4" : "+" + tucked + " low"}</button>}
-              <span data-sandrounds-chips={items.length} className="flex items-center" style={{ gap: 2, maxWidth: slim ? 150 : 260, overflowX: "auto", scrollbarWidth: "none" }}>
-                {(revealLow ? items : visibleItems).map((x) => { const qx = now ? rateKey(now.s, optionsOf(now.s).find((y) => y.key === x.key) ?? {}) : "", n = drafts[qx]?.[x.key]?.score ?? verdicts[qx]?.[x.key]?.score, c = n == null ? "rgba(255,255,255,.28)" : scoreColour(n), here = x.key === at;
-                  return <button key={x.key} type="button" data-sandrounds-chip={x.key} aria-pressed={here} title={`${x.key} ${plain(x.label, x.key)}${n != null ? ` · you gave it ${n}` : ""}`} onClick={() => show(x.key, view)} style={{ ...key, flex: "none", minWidth: 24, padding: "0 5px", fontWeight: 800, color: here ? "#0c0a1c" : "#fff", background: here ? c : "rgba(10,8,26,.6)", borderColor: c }}>{x.key}</button>; })}
+            <div data-sandrounds-option-row="" className="flex w-full min-w-0 flex-nowrap items-center" style={{ gap: 3 }}>
+              {handOn ? <b data-sandrounds-hand={handOn.option} title={`Rating what is in your hand: ${handOn.label}. Hold the round's model again to rate the round`} className="flex min-w-0 flex-1 items-center truncate" style={{ gap: 4, padding: "0 3px" }}><Hand size={14} color={NEW} />{handOn.label}</b> : null}
+              <span className="flex min-w-0 flex-1 flex-nowrap items-center" style={{ gap: 3, ...(handOn ? { display: "none" } : null) }} role="group" aria-label="Options">
+                <button type="button" data-sandrounds-step="-1" aria-label="The option before" title="The option before (←)" style={{ ...key, flex: "none" }} onClick={() => live.current.step(-1)}><ChevronLeft size={14} /></button>
+                {/* 🎛 SANDGUN3 (J, 16 Dec, note 170: "give me the abcd options up here"): one chip each, edged in the colour of its score */}
+                {tucked > 0 && <button type="button" data-review-hidden={tucked} aria-pressed={revealLow} style={{ ...key, flex: "none" }}
+                  title="Show or hide versions rated 1–4 in this round" onClick={() => setRevealLow(v => !v)}>{revealLow ? "Hide 1–4" : "+" + tucked + " low"}</button>}
+                <span data-sandrounds-chips={items.length} className="flex min-w-0 shrink items-center" style={{ gap: 2, maxWidth: slim ? 104 : 160, overflowX: "auto", scrollbarWidth: "none" }}>
+                  {(revealLow ? items : visibleItems).map((x) => { const qx = now ? rateKey(now.s, optionsOf(now.s).find((y) => y.key === x.key) ?? {}) : "", n = drafts[qx]?.[x.key]?.score ?? verdicts[qx]?.[x.key]?.score, c = n == null ? "rgba(255,255,255,.28)" : scoreColour(n), here = x.key === at;
+                    return <button key={x.key} type="button" data-sandrounds-chip={x.key} aria-pressed={here} title={`${x.key} ${plain(x.label, x.key)}${n != null ? ` · you gave it ${n}` : ""}`} onClick={() => show(x.key, view)} style={{ ...key, flex: "none", minWidth: 24, padding: "0 5px", fontWeight: 800, color: here ? "#0c0a1c" : "#fff", background: here ? c : "rgba(10,8,26,.6)", borderColor: c }}>{x.key}</button>; })}
+                </span>
+                <b data-sandrounds-name={item.key} title={item.label} className="min-w-0 flex-1 break-normal truncate" style={{ padding: "0 3px" }}>{plain(item.label, item.key)}</b>
+                {!inHand && view === "one" && !item.sound && modelItem(item)?.kind === "gun" &&
+                  <Button size="xs" className="shrink-0" data-sandrounds-use={item.key} title="Equip in first person · Left click fires · Right click aims · R reloads" onClick={() => play(false)}>+ Use</Button>}
+                <button type="button" data-sandrounds-step="1" aria-label="The next option" title="The next option (→)" style={{ ...key, flex: "none" }} onClick={() => live.current.step(1)}><ChevronRight size={14} /></button>
               </span>
-              <b data-sandrounds-name={item.key} title={item.label} className="truncate" style={{ maxWidth: slim ? 80 : 150, padding: "0 3px" }}>{plain(item.label, item.key)}</b>
-              {!inHand && view === "one" && !item.sound && modelItem(item)?.kind === "gun" &&
-                <Button size="xs" data-sandrounds-use={item.key} title="Equip in first person · Left click fires · Right click aims · R reloads" onClick={() => play(false)}>+ Use</Button>}
-              <button type="button" data-sandrounds-step="1" aria-label="The next option" title="The next option (→)" style={key} onClick={() => live.current.step(1)}><ChevronRight size={14} /></button>
-            </span>
-            <button type="button" data-sandrounds-grid="" aria-pressed={view === "grid"} title={view === "grid" ? "One at a time, on the anvil" : "All of them, in the grid"} style={{ ...key, background: view === "grid" ? "rgba(70,230,255,.3)" : key.background }} onClick={() => show(at, view === "grid" ? "one" : "grid")}><Grid3x3 size={14} />{loaded < count ? `${loaded}/${count}` : null}</button>
+              <button type="button" data-sandrounds-grid="" aria-pressed={view === "grid"} title={view === "grid" ? "One at a time, on the anvil" : "All of them, in the grid"} style={{ ...key, flex: "none", background: view === "grid" ? "rgba(70,230,255,.3)" : key.background }} onClick={() => show(at, view === "grid" ? "one" : "grid")}><Grid3x3 size={14} />{loaded < count ? `${loaded}/${count}` : null}</button>
+              <button type="button" data-sandrounds-close="" aria-label="Put the round away" title="Put the round away" style={{ ...key, flex: "none" }} onClick={shut1}><X size={14} /></button>
+            </div>
             {handOn ? null : <SendRound id={now!.s.id} title={now!.title} several={now!.s.kind === "round" || now!.s.d.multi !== false} onPicks={onPicks} style={{ maxWidth: slim ? 260 : 420 }} />}
             {versions.length > 1 ? <span data-sandrounds-version={open} className="flex items-center" style={{ gap: 3 }} role="group" aria-label="Versions">
               <button type="button" data-sandrounds-ver="-1" aria-label="The version before" title="The version before" style={key} onClick={() => { const r = versions[turn(vi - 1, versions.length)]!; goTo(r.s.id, r.items.some((x) => x.key === at) ? at : r.items[0]!.key, view, -1); }}><ChevronLeft size={14} /></button>
@@ -828,7 +831,6 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
               <button type="button" data-sandrounds-ver="1" aria-label="The next version" title="The next version" style={key} onClick={() => { const r = versions[turn(vi + 1, versions.length)]!; goTo(r.s.id, r.items.some((x) => x.key === at) ? at : r.items[0]!.key, view, 1); }}><ChevronRight size={14} /></button>
             </span> : null}
             {shut.length && !views ? <button type="button" data-sandrounds-cards-back="" title="The closed cards back" style={key} onClick={() => { openCards(); stand?.setLit(true); }}>+{shut.length}</button> : null}
-            <button type="button" data-sandrounds-close="" aria-label="Put the round away" title="Put the round away" style={key} onClick={shut1}><X size={14} /></button>
           </> : null}
           {/* 🎛 SANDGUN3 (J, 16 Dec, note 170: "get rid of the opal thing"): no pet strip in the bar; Q still gives what is in your hand */}
           {gunKit || (stage()?.holding?.kind === "gun" && stage()?.holding?.url) || (!held0 && item && shoots && stand?.shown?.item.url) ? <button type="button" data-sandrounds-tune={tuneOpen ? "1" : "0"} aria-pressed={tuneOpen} title="Gun & ADS tuning: ADS size, distance, position, damage, bullets, reload, fire rate, kick" style={{ ...key, background: tuneOpen ? "rgba(70,230,255,.3)" : key.background }} onClick={() => setTuneOpen(!tuneOpen)}><SlidersHorizontal size={14} /></button> : null}
