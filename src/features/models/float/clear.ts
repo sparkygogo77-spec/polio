@@ -62,6 +62,68 @@ export function gunSpot(bars: readonly Span[], host: { w: number; h: number }, w
   if (beside.left >= gap && !on(beside).length) return beside;
   return { left: want.left, top: Math.min(Math.ceil(Math.max(...hit.map((b) => b.bottom)) + gap), Math.max(want.top, host.h - 40)) };
 }
+
+export type HandSpot = { right: number; top: number; room?: number };
+/**
+ * Where Play's top-right HandPanel keybinds stand so they never overlap the `Rate | Models here | Customize | Restore Notes`
+ * corner or `ChargePane` (on wide windows: to their left; on narrow windows: neatly beneath them and above the hotbar).
+ * Strictly one-way (RateCorner never depends on HandPanel), so the two can never oscillate.
+ */
+export function handPanelSpot(
+  host: { w: number; h: number },
+  panel: { w: number; h: number; minH?: number },
+  obstacles: readonly Span[],
+  hotbar: Span | null,
+  footY: number,
+  base: { right: number; top: number },
+  leftSafe = 108,
+  gap = 8,
+): HandSpot {
+  const minH = Math.max(48, panel.minH ?? 80);
+  const live = obstacles.filter((b) => b.right > b.left && b.bottom > b.top);
+  const rectAt = (r: number, t: number, h = panel.h): Span => ({ left: host.w - r - panel.w, right: host.w - r, top: t, bottom: t + h });
+  const hits = (a: Span, b: Span) => a.left < b.right + gap && b.left < a.right + gap && a.top < b.bottom + gap && b.top < a.bottom + gap;
+  const hitsAny = (r: number, t: number, h = panel.h) => {
+    const me = rectAt(r, t, h);
+    return live.filter((o) => hits(me, o));
+  };
+  const clipHotbar = (r: number, t: number): HandSpot => {
+    const me = rectAt(r, t, panel.h);
+    if (!hotbar || !(me.left < hotbar.right + gap && hotbar.left < me.right + gap && me.top < hotbar.bottom && me.bottom > hotbar.top)) {
+      const avail = Math.max(minH, Math.floor(footY - gap - t));
+      return avail < panel.h ? { right: r, top: t, room: avail } : { right: r, top: t };
+    }
+    const above = Math.floor(hotbar.top - gap - t);
+    const belowTop = Math.ceil(hotbar.bottom + gap);
+    const below = Math.floor(footY - gap - belowTop);
+    if (above >= minH && above >= Math.min(150, below)) return { right: r, top: t, room: Math.max(80, above) };
+    return { right: r, top: belowTop, room: Math.max(80, below) };
+  };
+
+  let right = base.right;
+  let top = base.top;
+  const over = hitsAny(right, top);
+  if (over.length) {
+    // 1. Prefer placing cleanly to the left of RateCorner / ChargePane when horizontal room allows.
+    const besideRight = Math.ceil(host.w - Math.min(...over.map((o) => o.left)) + gap);
+    if (host.w - besideRight - panel.w >= leftSafe && !hitsAny(besideRight, top).length) {
+      right = besideRight;
+    } else {
+      // 2. Narrow viewport: drop cleanly underneath the top-right Rate / Models here stack.
+      const underTop = Math.ceil(Math.max(...over.map((o) => o.bottom)) + gap);
+      const ceiling = hotbar && host.w - right - panel.w < hotbar.right + gap && hotbar.left < host.w - right + gap ? hotbar.top : footY;
+      if (underTop + minH <= ceiling - gap) {
+        top = underTop;
+      } else {
+        // Fallback: stay at besideRight clamped inside leftSafe, or stack below Rate with clamped room.
+        const clampedRight = Math.max(base.right, Math.floor(host.w - leftSafe - panel.w));
+        if (clampedRight > base.right && !hitsAny(clampedRight, top).length) right = clampedRight;
+        else top = Math.min(underTop, Math.max(base.top, Math.floor(footY - minH - gap)));
+      }
+    }
+  }
+  return clipHotbar(right, top);
+}
 /** The boxes of `sel` that are drawn now. */
 export const drawnBoxes = (root: ParentNode, sel: string): DOMRect[] => [...root.querySelectorAll<HTMLElement>(sel)].map((e) => e.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0);
 /** What stands along the bottom of the sandbox: the model bar, the mark bar, the round's moves, Rig's keys, Play's hotbar, the anvil's bar. */

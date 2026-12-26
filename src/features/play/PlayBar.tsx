@@ -45,7 +45,7 @@ export function PlayHotbar({ stage, host, read, press }: { stage: () => ModelSta
            So on up to the middle, as long as each next bar starts within 24 px of the last; a note's own box is looked through. */
         for (let y = r.bottom - 2; y > r.bottom - r.height * 0.6; y -= 4) {
           if (y < r.bottom - r.height / 3 && covered - y > 24) break;
-          const el = document.elementsFromPoint(cx, y).find((e) => !self.current?.contains(e) && !e.closest("[data-mark-words-3d],[data-play-inventory],[data-mod-physics],[data-small-wheel],[data-sandui-menu-shade],[data-mod-hub-panel]"));
+          const el = document.elementsFromPoint(cx, y).find((e) => !self.current?.contains(e) && !e.closest("[data-mark-words-3d],[data-play-inventory],[data-mod-physics],[data-small-wheel],[data-sandui-menu-shade],[data-sandui-placed],[data-sandui-placed]+span,[data-mod-hub-panel]"));
           if (el && el !== host && el.tagName !== "CANVAS") covered = y;
         }
         const want = Math.round(r.bottom - covered) + 6;
@@ -53,7 +53,7 @@ export function PlayHotbar({ stage, host, read, press }: { stage: () => ModelSta
         const root = host.closest<HTMLElement>("[data-float-model]") ?? host, cs = getComputedStyle(root);
         const px = (n: string) => parseFloat(cs.getPropertyValue(n)) || 0;
         let from = 4;
-        root.querySelectorAll<HTMLElement>("[data-sandbox-panels],[data-minimap]").forEach((e) => { const b = e.getBoundingClientRect(); if (b.height > 0 && b.left - r.left < r.width / 3 && b.bottom > r.bottom - want - 70) from = Math.max(from, b.right - r.left + 6); });
+        root.querySelectorAll<HTMLElement>("[data-sandbox-panels],[data-minimap],[data-sandui-launcher]").forEach((e) => { const b = e.getBoundingClientRect(); if (b.height > 0 && b.left - r.left < r.width / 3 && b.bottom > r.bottom - want - 70) from = Math.max(from, b.right - r.left + 6); });
         const to = r.width - px("--pane-right") - px("--lab-w") - 4;
         const size = Math.max(22, Math.min(40, Math.floor((to - from - 10) / SLOTS.length))), half = (size * SLOTS.length + 8) / 2;
         const left = Math.round(Math.max(from + half, Math.min(to - half, (to + (from > 4 ? 0 : 4)) / 2)));
@@ -75,7 +75,9 @@ export function PlayHotbar({ stage, host, read, press }: { stage: () => ModelSta
   const item = s.item, st = stage();
   const size = room.size;
   return createPortal(
-    <>{!s.gun && <HandPanel />}
+    <>
+    <style>{`[data-float-model]:has([data-play-hotbar]) [data-anvil-bar] { display: none !important }`}</style>
+    {!s.gun && <HandPanel />}
     {s.gun && !s.inventory && <style>{`
       [data-float-model]:has([data-ballistics]) [data-gun-tune],
       [data-float-model]:has([data-ballistics]) [data-hand-panel] { display: none !important }

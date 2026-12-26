@@ -117,17 +117,30 @@ export const unticked = (s: HoldState, list: readonly { snap: Snap }[]) => list.
 
 export type MagneticEdge = "left" | "right" | "bottom" | "free";
 type Slot = { left: number; top: number };
+export type AvoidRect = { left: number; right: number; top: number; bottom: number };
 export const BUTTON_SIZE = 40;
+const LABEL_PAD = 18;
 const pitch = BUTTON_SIZE + 8;
 
-/** 🟢 C128: the nearest place to `p` a whole pitch clear of every other button (its own when it is clear, or when there is no room). */
-function clearOf(p: Slot, box: { w: number; h: number }, occupied: readonly Slot[]): Slot {
-  const free = (s: Slot) => occupied.every(o => Math.abs(o.left - s.left) >= pitch || Math.abs(o.top - s.top) >= pitch);
+const hitsAvoid = (s: Slot, avoid: readonly AvoidRect[], pad = 10, labelH = LABEL_PAD) =>
+  avoid.some((a) => s.left < a.right + pad && a.left - pad < s.left + BUTTON_SIZE && s.top < a.bottom + pad && a.top - pad < s.top + BUTTON_SIZE + labelH);
+
+/** 🟢 C128: the nearest place to `p` a whole pitch clear of every other button and any active HUD rect (`avoid`, e.g. Play hotbar). */
+function clearOf(p: Slot, box: { w: number; h: number }, occupied: readonly Slot[], avoid: readonly AvoidRect[] = [], labelH = LABEL_PAD): Slot {
+  const free = (s: Slot) => occupied.every(o => Math.abs(o.left - s.left) >= pitch || Math.abs(o.top - s.top) >= pitch) && !hitsAvoid(s, avoid, 10, labelH);
   if (free(p)) return p;
-  const right = Math.max(0, box.w - BUTTON_SIZE), bottom = Math.max(0, box.h - BUTTON_SIZE);
+  const right = Math.max(0, box.w - BUTTON_SIZE), bottom = Math.max(0, box.h - BUTTON_SIZE - (avoid.length ? labelH : 0));
   const rail = Math.min(48, p.left); // never pushed in under the panel strip
-  const lefts = [p.left, ...occupied.flatMap(o => [o.left - pitch, o.left + pitch])].filter(x => x >= rail && x <= right);
-  const tops = [p.top, ...occupied.flatMap(o => [o.top - pitch, o.top + pitch])].filter(y => y >= 0 && y <= bottom);
+  const lefts = [
+    p.left,
+    ...occupied.flatMap(o => [o.left - pitch, o.left + pitch]),
+    ...avoid.flatMap(a => [a.left - BUTTON_SIZE - 12, a.right + 12]),
+  ].filter(x => x >= rail && x <= right);
+  const tops = [
+    p.top,
+    ...occupied.flatMap(o => [o.top - pitch, o.top + pitch]),
+    ...avoid.flatMap(a => [a.top - BUTTON_SIZE - labelH - 12, a.bottom + 12]),
+  ].filter(y => y >= 48 && y <= bottom || (!avoid.length && y >= 0 && y <= bottom));
   const away = (s: Slot) => Math.hypot(s.left - p.left, s.top - p.top);
   let best: Slot | null = null;
   for (const left of lefts) for (const top of tops) {
@@ -137,14 +150,18 @@ function clearOf(p: Slot, box: { w: number; h: number }, occupied: readonly Slot
   return best ?? p;
 }
 
-/** Stored shortcuts keep their magnetic slot even when the folder hides them. Pinned ones settle first, then docked, then floating: a later one moves aside. */
+/** Stored shortcuts keep their magnetic slot even when the folder hides them. Pinned ones settle first, then docked, then floating: a later one moves aside.
+ *  Optional `avoid` keeps non-pinned floating badges (e.g. `⭐ Doom`) cleanly clear of the Play hotbar. */
 export function buttonSlots<T extends { x: number; y: number; pinned?: boolean; inFolder?: boolean; docked?: boolean; edge?: MagneticEdge }>(
-  buttons: readonly T[], box: { w: number; h: number },
+  buttons: readonly T[], box: { w: number; h: number }, avoid: readonly AvoidRect[] = [],
 ) {
   const occupied: Slot[] = [];
   const visible = [...buttons].sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || Number(!!b.docked) - Number(!!a.docked)).flatMap(b => {
-    const pos = snapMagneticEdge({ left: b.x * box.w - BUTTON_SIZE / 2, top: b.y * box.h - BUTTON_SIZE / 2 },
+    const raw = snapMagneticEdge({ left: b.x * box.w - BUTTON_SIZE / 2, top: b.y * box.h - BUTTON_SIZE / 2 },
       box, occupied, b.docked ? b.edge ?? "left" : "free");
+    const pos = !b.pinned && !b.inFolder && avoid.length && hitsAvoid(raw, avoid, 10, b.docked ? 0 : LABEL_PAD)
+      ? { ...raw, ...clearOf(raw, box, occupied, avoid, b.docked ? 0 : LABEL_PAD) }
+      : raw;
     if (pos.docked || !b.inFolder) occupied.push(pos);
     return b.inFolder ? [] : [{ b, pos }];
   });

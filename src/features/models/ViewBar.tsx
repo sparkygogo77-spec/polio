@@ -25,6 +25,7 @@ import { ChargePane } from "./hub/pane/charge";
 import { ResearchLink } from "@/features/modelpipe/ResearchLink";
 import { NewModels } from "@/features/modelpipe/Models";
 import { useMarkup } from "@/features/markup/store";
+import { useSandUi } from "@/features/hub/sandui/sandStore";
 
 const playViews = { "1P": "fp", "3P-BACK": "shoulder", "3P-FRONT": "front" } satisfies Record<FollowCode, ChargeView>;
 const ON = "rgba(63,182,255,.38)";
@@ -139,7 +140,7 @@ export function ViewBar({ stage, model, style, onRig }: { stage: () => ModelStag
     const st = stage();
     if (!st) return;
     if (st.flyer?.on && st.flyer.mode === mode && st.flyer.play === (mode === "walk")) { st.land(); }
-    else { st.fly(mode); }
+    else { useSandUi.getState().setLauncher(false); st.fly(mode); }
   }, [stage]);
   React.useEffect(() => {
     let at = { x: -1, y: -1 };

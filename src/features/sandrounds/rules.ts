@@ -28,6 +28,39 @@ export function gridSpots(n: number, w: number, h: number): [number, number][] {
 export const pageOf = <T>(list: readonly T[], at: number): T[] => { const p = Math.floor(Math.max(0, at) / PAGE) * PAGE; return list.slice(p, p + PAGE); };
 export const wrap = (i: number, n: number) => (n ? ((i % n) + n) % n : 0);
 
+/** Vertical clearance above nearby ground so tall sandbox grass (up to 1.65 blocks) never slices staged gun rounds. */
+export const TALL_GRASS_CLEARANCE = 1.85;
+/** Midpoint Y for an anvil-staged round grid, guaranteed clear of both anvil top and surrounding tall grass. */
+export function anvilGridMidY(
+  anvilTopY: number,
+  rows: number,
+  cellH: number,
+  maxNearbyGroundY = anvilTopY - 1,
+  grassClearance = TALL_GRASS_CLEARANCE,
+): number {
+  const floorY = Math.max(anvilTopY + 0.75, maxNearbyGroundY + grassClearance);
+  return floorY + (rows * cellH) / 2;
+}
+/** Whether something standing at (dx, dz) from the anvil shows round or behind a staged grid. The view looks along -z, so
+ * what it sees behind the guns gets wider the further back it is. `pad`: its own size. */
+export function inStageBackdrop(dx: number, dz: number, pad = 0): boolean {
+  if (Math.hypot(dx, dz) < 9.5 + pad) return true;
+  return dz < 2 && dz > -26 - pad && Math.abs(dx) < 6 + 0.75 * Math.abs(dz) + pad;
+}
+/** Horizontal foliage clear zone around an anvil-staged round grid (clears tall grass/flowers around staged guns). */
+export function gunStageClearZone(
+  cx: number,
+  cz: number,
+  cols: number,
+  cellW: number,
+  padX = 2.2,
+  backZ = 2.5,
+  frontZ = 4.5,
+): { minX: number; maxX: number; minZ: number; maxZ: number } {
+  const halfW = (Math.max(1, cols) * cellW) / 2 + padX;
+  return { minX: cx - halfW, maxX: cx + halfW, minZ: cz - backZ, maxZ: cz + frontZ };
+}
+
 /* ---------------------------------------------------------------------------------------------------------- the feel */
 
 export type Quality = "flash" | "slide" | "shell" | "bullet" | "hammer" | "kick" | "reach" | "volume" | "type";
@@ -191,6 +224,17 @@ export function subjectOf(files: string, title: string): Subject {
   return of(files) ?? of(title) ?? (/\.glb/i.test(files) ? "thing" : "words");
 }
 /** Columns and key size for `n` icons in a space: as big as fit (44 px at most, 26 at least). */
+/** `boardCols`, but a grid too long for its box scrolls at a size he can press instead of shrinking to 26. */
+export function iconCols(n: number, w: number, h: number): { cols: number; size: number } {
+  const g = boardCols(n, w, h);
+  return g.size > 26 ? g : { cols: Math.max(1, Math.floor((w + 4) / 38)), size: 34 };
+}
+/** Which icons a scrolled grid draws: the rows in view and one more each way. `top`: how far it is scrolled, `h`: its height. */
+export function iconWindow(n: number, cols: number, pitch: number, top: number, h: number, over = 1): { rows: number; first: number; from: number; to: number } {
+  const rows = Math.ceil(n / cols), last = Math.max(0, rows - Math.ceil(h / pitch));
+  const first = Math.max(0, Math.min(last, Math.floor(Math.max(0, top) / pitch)) - over);
+  return { rows, first, from: first * cols, to: Math.min(n, (Math.min(last, Math.floor(Math.max(0, top) / pitch)) + Math.ceil(h / pitch) + 1 + over) * cols) };
+}
 export function boardCols(n: number, w: number, h: number): { cols: number; size: number } {
   for (let size = 44; size > 26; size -= 2) { const cols = Math.max(1, Math.min(n, Math.ceil(Math.sqrt(n * 1.6)), Math.floor((w + 4) / (size + 4)))); if (Math.ceil(n / cols) * (size + 4) <= h) return { cols, size }; }
   return { cols: Math.max(1, Math.floor((w + 4) / 30)), size: 26 };

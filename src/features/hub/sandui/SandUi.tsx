@@ -45,7 +45,7 @@ import { iconOf, promptKey, useMentions } from "./mentions";
 import { IFACES, ifaceOf, type Iface } from "./interfaces";
 import { SandWheel, type SandWheelProps } from "./SandWheel";
 import { Button } from "@/core/ui";
-import { buttonSlots, snapMagneticEdge, BUTTON_SIZE } from "./holdRules";
+import { buttonSlots, snapMagneticEdge, BUTTON_SIZE, type AvoidRect } from "./holdRules";
 import { wheelStep } from "../../models/anvil/camoScrap";
 import { buttonNote, fitWindow, opening, pinKey, layoutKey, placeNew, type Layout, useSandUi, type Placed, type Win } from "./sandStore";
 
@@ -709,15 +709,37 @@ function PlacedButtons({ box, say }: { box: { w: number; h: number }; say: (t: s
   const buttons = useSandUi((s) => s.buttons);
   const [menuFor, setMenuFor] = React.useState<string | null>(null);
   const [drag, setDrag] = React.useState<ButtonDrag | null>(null);
+  const dockRef = React.useRef<HTMLDivElement>(null);
+  const [avoid, setAvoid] = React.useState<AvoidRect[]>([]);
+  React.useEffect(() => {
+    const read = () => {
+      const host = dockRef.current?.closest<HTMLElement>("[data-sandui]");
+      if (!host) return;
+      const hr = host.getBoundingClientRect();
+      if (!hr.width) return;
+      const root = modelBox(host);
+      const rects = drawnBoxes(root, "[data-play-hotbar]").map((r) => ({
+        left: Math.round(r.left - hr.left),
+        right: Math.round(r.right - hr.left),
+        top: Math.round(r.top - hr.top),
+        bottom: Math.round(r.bottom - hr.top),
+      }));
+      setAvoid((prev) => (JSON.stringify(prev) === JSON.stringify(rects) ? prev : rects));
+    };
+    read();
+    const t = viewInterval(read, 300);
+    window.addEventListener("resize", read);
+    return () => { window.clearInterval(t); window.removeEventListener("resize", read); };
+  }, []);
   if (!box.w) return null;
-  const { occupied, visible } = buttonSlots(buttons, box);
+  const { occupied, visible } = buttonSlots(buttons, box, avoid);
   const items = visible.map(({ b, pos }) => {
     return <PlacedButton key={b.id} b={b} pos={pos} occupied={occupied} box={box} say={say} setDrag={setDrag} dragging={drag?.b.id === b.id}
       menu={menuFor === b.id} setMenu={on => setMenuFor(on ? b.id : null)} />;
   });
   const snap = drag && snapMagneticEdge(drag, box, drag.neighbors);
   return (
-    <div data-sandui-dock="">
+    <div ref={dockRef} data-sandui-dock="">
       {items}
       {snap?.docked && <div data-sandui-snap={snap.edge} className="absolute rounded-full" style={{ left: snap.left, top: snap.top, width: BUTTON_SIZE, height: BUTTON_SIZE, boxSizing: "border-box", pointerEvents: "none", border: "2px dashed var(--accent)" }} />}
       {drag && <div data-sandui-drag={drag.b.id} className="absolute grid place-items-center rounded-full" style={{ pointerEvents: "none", zIndex: 999, width: BUTTON_SIZE, height: BUTTON_SIZE,

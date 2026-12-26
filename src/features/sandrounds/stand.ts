@@ -10,11 +10,12 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import type { ModelStage } from "@/features/models/viewer";
-import { changedParts, colsFor, feelOf, gridSpots, isEffect, newParts, partName, type Feel } from "./rules";
+import { anvilGridMidY, changedParts, colsFor, feelOf, gridSpots, gunStageClearZone, inStageBackdrop, isEffect, newParts, partName, type Feel } from "./rules";
 import { sigOf } from "@/features/models/held/partRates";
 import { Shot } from "./shot";
 import { clone as copyOf } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { hear, load } from "@/features/soundear/ear";
+import { GenWorld } from "@/features/models/genWorld";
 import { PlaceWorld } from "@/features/models/placeWorld";
 import type { PlaceFile } from "@/features/creatures/place";
 import { placeSeed, newSeed } from "./store";
@@ -52,9 +53,24 @@ function small(t: THREE.Texture | null): THREE.Texture | null {
   return s;
 }
 
+/** A soft cool edge on dark metal, on the grid's copies alone. In the material and not a lamp: a lamp would light the land
+ * behind the guns too, and one more light makes every shader in the sandbox compile again. Light finishes are left as they are. */
+function rimmed(m: THREE.Material, on: { value: number }) {
+  if (!(m as THREE.MeshStandardMaterial).isMeshStandardMaterial) return;
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.stageRim = on;
+    sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nuniform float stageRim;")
+      .replace("#include <opaque_fragment>", `{ float edge = 1.0 - abs(dot(normalize(normal), normalize(vViewPosition)));
+        float dark = 1.0 - smoothstep(0.02, 0.3, dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)));
+        outgoingLight += stageRim * dark * vec3(0.86, 0.92, 1.0) * (0.018 + 0.22 * edge * edge); }
+      #include <opaque_fragment>`);
+  };
+  m.customProgramCacheKey = () => "stage-rim";
+}
+
 /** The grid's plain copies for one model. Parts that share a material share its copy, and materials that share a picture
  * share its small one: a model of 59 parts made 59 materials and 59 pictures here. */
-function liteCopies() {
+function liteCopies(rim: { value: number }) {
   const mats = new Map<THREE.Material, THREE.Material>(), pics = new Map<THREE.Texture, THREE.Texture | null>();
   const pic = (t: THREE.Texture | null) => { if (!t) return t; let s = pics.get(t); if (s === undefined) pics.set(t, (s = small(t))); return s; };
   return (f: THREE.MeshStandardMaterial) => {
@@ -63,6 +79,7 @@ function liteCopies() {
       l = f.clone(); l.map = pic(f.map); l.metalnessMap = l.roughnessMap = l.normalMap = null;
       if (f.metalnessMap) { l.metalness = 0.45; l.roughness = 0.4; }
       l.emissiveMap = pic(f.emissiveMap);
+      rimmed(l, rim);
       mats.set(f, l);
     }
     return l;
@@ -113,6 +130,11 @@ export class RoundStand {
   readonly cast: Cast;
   /** The place he was in before the pond, put back after it. */
   private before: { file: PlaceFile | null; cells?: Uint16Array; hid: THREE.Object3D[] } | null = null;
+  /** Props temporarily hidden behind an anvil-staged gun grid (restored on close or ground switch). */
+  private stageHidden: THREE.Object3D[] = [];
+  private backdropWait = 0;
+  /** 1 while the gun grid is staged: the soft cool edge on dark metal (see `rimmed`). */
+  private rim = { value: 0 };
   private slide: { t: number; dir: number } | null = null;
   private level = 0;
   private met = new Set<string>();
@@ -139,6 +161,42 @@ export class RoundStand {
   /** The model on the anvil now, when the round put it there. */
   get shown(): Cell | null { const c = this.cell(), a = this.st.anvil; if (this.where !== "anvil") return this.view === "one" && c?.root && !this.arriving ? c : null; return this.view === "one" && c?.root && a?.now?.root === c.root ? c : null; }
 
+  /** The grid of guns is what is looked at: over the anvil, and nobody is walking about in Play. */
+  private get staged() { return !!this.id && this.where === "anvil" && this.view === "grid" && !this.st.flyer?.on; }
+  private restoreActors() {
+    for (const o of this.stageHidden) { o.visible = true; delete o.userData.stageHidden; }
+    if (this.stageHidden.length) { this.stageHidden = []; this.st.dirty = true; this.st.sun.stale = true; }
+  }
+  private restoreStageProps() {
+    this.restoreActors();
+    this.rim.value = 0;
+    if (this.st.gen instanceof GenWorld) this.st.gen.setFoliageClearZones([]);
+  }
+  /** The foliage goes from under the guns in one step (the same footprint again builds nothing), and who stands behind them steps out of sight. */
+  private clearStageForAnvil(aTop: THREE.Vector3, cols: number) {
+    if (this.st.gen instanceof GenWorld) this.st.gen.setFoliageClearZones([gunStageClearZone(aTop.x, aTop.z, cols, CW)]);
+    this.clearBackdrop(aTop);
+  }
+  /** Hides whoever is behind the grid now, and the villager's hut whole (half a hut looks broken); one who walked clear is shown again. */
+  private clearBackdrop(aTop: THREE.Vector3) {
+    this.backdropWait = 0.2;
+    this.rim.value = this.staged ? 1 : 0;
+    if (!this.staged) { this.restoreActors(); return; }
+    const st = this.st, was = this.stageHidden, now: THREE.Object3D[] = [];
+    const want = (o: THREE.Object3D, hide: boolean) => {
+      const mine = !!o.userData.stageHidden;
+      if (hide && (mine || o.visible)) { if (!mine) { o.userData.stageHidden = true; st.dirty = true; st.sun.stale = true; } o.visible = false; now.push(o); }
+    };
+    /* two blocks further to come back than to go, so nobody blinks on the edge */
+    const behind = (o: THREE.Object3D, p: THREE.Vector3, size = 0) => want(o, inStageBackdrop(p.x - aTop.x, p.z - aTop.z, size + (o.userData.stageHidden ? 2 : 0)));
+    const person = st.world?.person;
+    if (person) behind(person, person.position);
+    for (const g of st.guests) behind(g.root, g.base, Math.min(4, g.radius || 0));
+    for (const o of (st.gen?.group ?? st.scene).children) if (o.userData.house === true) want(o, true);
+    for (const o of was) if (!now.includes(o)) { o.visible = true; delete o.userData.stageHidden; st.dirty = true; st.sun.stale = true; }
+    this.stageHidden = now;
+  }
+
   /** A round comes out; the one before slides off (`dir`: 1, the new comes from the right). */
   async open(id: string, items: StandItem[], key: string, view: "grid" | "one", dir = 1): Promise<void> {
     const a = this.st.anvilOf();
@@ -156,11 +214,20 @@ export class RoundStand {
     const arena = where === "place" ? arenaOf(items[0]!.url) : null;
     if ((was === "pond" || was === "place") && (where !== was || arena?.id !== this.arena?.id)) this.leavePond();
     this.where = where; this.arena = arena;
-    if (where !== "anvil") return this.openGround(id, items, key, view, dir);
+    if (where !== "anvil") { this.restoreStageProps(); return this.openGround(id, items, key, view, dir); }
     if (this.cells.length) this.slideOff(this.cells, dir);
     this.id = id; this.key = key; this.view = view;
-    const n = items.length, rows = Math.ceil(n / colsFor(n)), me = ++this.ver;
-    this.mid.copy(a.top).add(new THREE.Vector3(0, 0.75 + (rows * CH) / 2, 0));
+    const n = items.length, cols = colsFor(n), rows = Math.ceil(n / cols), me = ++this.ver;
+    const halfSpanX = (cols * CW) / 2 + 1.5;
+    let maxGroundY = a.top.y - 1;
+    for (let dx = -Math.ceil(halfSpanX); dx <= Math.ceil(halfSpanX); dx += 1) {
+      for (let dz = -2; dz <= 3; dz += 1) {
+        const gy = this.st.groundAt(a.top.x + dx, a.top.z + dz);
+        if (gy !== null && gy > maxGroundY) maxGroundY = gy;
+      }
+    }
+    this.mid.set(a.top.x, anvilGridMidY(a.top.y, rows, CH, maxGroundY), a.top.z);
+    this.clearStageForAnvil(a.top, cols);
     const spots = gridSpots(n, CW, CH);
     this.cells = items.map((item, i) => {
       const box = new THREE.Group(), inner = new THREE.Group();
@@ -205,7 +272,7 @@ export class RoundStand {
     c.feel = feelOf(c.item, c.shot.measured);
     c.shot.own = c.feel; c.shot.want = c.feel;
     root.updateMatrixWorld(true);
-    const box = new THREE.Box3(), lites: Lite[] = [], liteOf = liteCopies();
+    const box = new THREE.Box3(), lites: Lite[] = [], liteOf = liteCopies(this.rim);
     root.traverse((o) => {
       const m = o as THREE.Mesh;
       if (!m.isMesh) return;
@@ -363,7 +430,7 @@ export class RoundStand {
     if (view === "grid") this.cast.clear();
     if (this.key !== key || view === "grid") { const up = this.st.anvil?.state === "up" && view === "one"; this.takeBack(); if (up && this.st.anvil) this.st.anvil.state = "up"; }
     this.key = key; this.view = view;
-    if (view === "grid") { if (this.st.anvil?.state === "up") this.st.anvil.leave(false); this.lookGrid(); } else if (next.root) this.bring(next);
+    if (view === "grid") { if (this.st.anvil?.state === "up") this.st.anvil.leave(false); if (this.st.anvil) this.clearStageForAnvil(this.st.anvil.top, colsFor(this.cells.length)); this.lookGrid(); } else if (next.root) { if (this.st.anvil) this.clearStageForAnvil(this.st.anvil.top, colsFor(this.cells.length)); this.bring(next); }
     this.st.wakeFights(); this.onChange?.();
   }
   /** The view stands back until the whole grid is in frame, level with it. */
@@ -423,6 +490,7 @@ export class RoundStand {
     if (this.where !== "anvil") { this.stepGround(dt); return; }
     if (!this.id && !this.old.length) return;
     this.clock += dt;
+    if (this.id && this.st.anvil && ((this.backdropWait -= dt) <= 0 || this.staged !== !!this.rim.value)) this.clearBackdrop(this.st.anvil.top);
     const k = 1 - Math.exp(-dt * 5), one = this.view === "one";
     let moving = false;
     for (const c of this.cells) {
@@ -472,6 +540,7 @@ export class RoundStand {
     this.ver++;
     this.endDrift(); this.cast.clear(); this.arriving = false;
     this.takeBack();
+    this.restoreStageProps();
     for (const c of [...this.cells, ...this.old.flatMap((o) => o.cells)]) this.drop(c);
     this.cells = []; this.old = []; this.id = ""; this.key = ""; this.framed = ""; if (this.st.anvil) this.st.anvil.rise = 0;
     const a = this.st.anvil, ground = this.where !== "anvil";
@@ -740,5 +809,5 @@ export class RoundStand {
     const t = st.controls.target; st.camera.position.set(t.x + Math.sin(d.a) * d.r, t.y + d.y + (d.r - d.r0) * 0.5, t.z + Math.cos(d.a) * d.r); st.camera.lookAt(t); st.dirty = true;
   }
 
-  dispose() { this.ver++; this.cast.clear(); this.away(); this.clearOld(); this.group.removeFromParent(); this.skinMat.dispose(); this.pickMat.dispose(); }
+  dispose() { this.ver++; this.cast.clear(); this.restoreStageProps(); this.away(); this.clearOld(); this.group.removeFromParent(); this.skinMat.dispose(); this.pickMat.dispose(); }
 }
