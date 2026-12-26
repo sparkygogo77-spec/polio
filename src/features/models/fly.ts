@@ -211,6 +211,8 @@ export class Flyer {
         return;
       }
       if (e.code === "Escape") {
+        /* 🏠 MOD_HUB: Esc closes the hub first (its own listener); taking the mouse here hid the cursor behind it. */
+        if (typeof document !== "undefined" && document.querySelector("[data-mod-hub-panel]")) return;
         e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
         if (!e.repeat) { if (this.cursor) this.takeMouse(); else this.freeMouse(); }
         return;

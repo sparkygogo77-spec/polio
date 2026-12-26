@@ -11,7 +11,7 @@
  */
 import * as React from "react";
 import { frameLoop } from "@/core/lib/atRest";
-import { Bird, Bone, Camera, ChevronRight, Download, Flashlight, Gamepad2, Orbit, Undo2, X, Sun } from "lucide-react";
+import { Bird, Bone, Camera, ChevronRight, Download, Flashlight, Gamepad2, Home, Orbit, Undo2, X, Sun } from "lucide-react";
 import { FOLLOWS, type FollowCode, type ModelStage } from "./viewer";
 import { addRef, removeRef, smallJpeg, useRefs, type ModelRef } from "./refs";
 import { createPortal } from "react-dom";
@@ -19,6 +19,8 @@ import { FOV_MAX, FOV_MIN, keptFov } from "@/features/playtest/fov";
 import { FeelSwitch } from "@/features/playtest/feel/FeelSwitch";
 import { chargeSettings, setCharge, type ChargeView } from "@/features/play/charge";
 import { PlayHotbar } from "@/features/play/PlayBar";
+import { ModHubPanel } from "@/features/play/ModHubPanel";
+import { useModHubHost } from "@/features/play/modHubPresets";
 import { ChargePane } from "./hub/pane/charge";
 import { ResearchLink } from "@/features/modelpipe/ResearchLink";
 import { NewModels } from "@/features/modelpipe/Models";
@@ -63,6 +65,7 @@ export function ViewBar({ stage, model, style, onRig }: { stage: () => ModelStag
   const [open, setOpen] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [playing, setPlaying] = React.useState(false);
+  const modHub = useModHubHost("viewbar");
   /* 🔦 FPLAB4 (J, 2 Dec 2026: "IT SHOUDL BE ADDED AS VIEW IN THE CURRENT SANDBOX MODELER"): Held, the first-person
      held-item view: Play in 1st person with the item in your hand and the clips' panel at the right. */
   const [held, setHeld] = React.useState(false);
@@ -236,6 +239,12 @@ export function ViewBar({ stage, model, style, onRig }: { stage: () => ModelStag
       {flying ? <button type="button" data-model-fly-back="" title="Back to the view you flew from" className="tactile inline-flex items-center gap-1" style={{ ...key, background: "rgba(255,255,255,.08)" }}
         onClick={() => { stage()?.land(true); }}><Undo2 style={{ width: 12, height: 12 }} />Back</button> : null}
       </span>
+      <button type="button" data-model-modhub="" aria-pressed={modHub.open} title="Mod Hub Home: 5 dedicated sandboxes (Nuketown, Cave, Moon, PixelGore+, Boss) & all Builder settings" className="tactile inline-flex items-center gap-1"
+        style={{ ...key, background: modHub.open ? ON : "rgba(56,189,248,.18)", border: "1px solid rgba(56,189,248,.55)" }}
+        onClick={modHub.toggle}>
+        <Home style={{ width: 12, height: 12 }} />Mod Hub
+      </button>
+      {modHub.here ? <ModHubPanel stage={stage()} onClose={modHub.close} /> : null}
       <button type="button" data-model-rig={rigging ? "on" : "off"} aria-pressed={rigging} title="Rig: see the skeleton, pick a bone, pose it, key a clip and save it as a new take" className="tactile inline-flex items-center gap-1"
         style={{ ...key, background: rigging ? ON : "rgba(255,255,255,.08)" }} onClick={() => { const st = stage(); if (!rigging && st?.flyer?.on) { st.land(); } if (!rigging) pickFollow(null); setRigging((r) => !r); }}>
         <Bone style={{ width: 12, height: 12 }} />Rig

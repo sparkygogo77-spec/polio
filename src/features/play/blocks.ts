@@ -269,6 +269,20 @@ export class BlockEdits {
     this.drawOwn();
   }
 
+  /** Another world is under you: every block placed or broken here, and every drop, belonged to the old one. */
+  clearAll() {
+    this.resetTerrain();
+    this.own.clear();
+    this.broken.clear();
+    this.defenses = new WeakMap();
+    for (const d of this.drops) { d.mesh.removeFromParent(); d.mesh.geometry.dispose(); (d.mesh.material as THREE.Material).dispose(); }
+    this.drops.length = 0;
+    this.forget();
+    this.stopDig();
+    this.show(null);
+    this.drawOwn();
+  }
+
   dropCrater(base: World, centre: Cell, options: Crater) {
     const { cells, floor } = craterPlan(centre, options);
     const before = new Map(this.own);

@@ -439,6 +439,14 @@ export class PreyField {
     for (const [k, m] of list) { roll -= m.weight; if (roll <= 0) return k; }
     return list[0]![0];
   }
+  /** One animal of this kind set down exactly here (a sandbox's own target, not a natural spawn). */
+  put(kind: string, x: number, y: number, z: number): PreyAnimal | null {
+    const m = MOBS[kind];
+    if (!m) return null;
+    const p = new PreyAnimal(`prey:${kind}:${++this.n}`, kind, null, Math.max(m.w, m.long) / 2, "world", x, y, z);
+    this.group.add(p.mesh); this.list.push(p);
+    return p;
+  }
   /** A pack round (x, z), the game's way: each one a few blocks from the one before, only where its kind can be. */
   private pack(hab: "land" | "water", x: number, z: number, w: World): boolean {
     const kind = this.pick(hab), m = MOBS[kind]!;

@@ -33,7 +33,8 @@ const React = {
     return [own[i], next => { own[i] = typeof next === "function" ? next(own[i]) : next; }];
   },
 };
-const { CraterSimulator } = load("play/SandboxLabs.tsx", new Proxy({ react: React, "react-dom": { createPortal: node => node }, "./craterSim": { yields: {} } }, {
+const { CraterSimulator } = load("play/SandboxLabs.tsx", new Proxy({ react: React, "react-dom": { createPortal: node => node }, "./craterSim": { yields: {} },
+  "./modHubPresets": { useModHubHost: () => ({ open: false, here: false, toggle() {}, close() {} }) } }, {
   get: (own, name) => own[name] ?? (name.startsWith("react/") ? undefined : stubs),
 }));
 function nodes(el) {

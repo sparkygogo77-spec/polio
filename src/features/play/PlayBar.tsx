@@ -6,6 +6,8 @@ import { Button } from "@/core/ui";
 import { BallisticsPanel, type GunPanelData } from "./BallisticsPanel";
 import type { ModelStage } from "../models/viewer";
 import { ModPhysicsPanel, openPanel, type PanelId } from "./ModPhysicsPanel";
+import { ModHubPanel } from "./ModHubPanel";
+import { applyPendingPlay, useModHubHost, type LiveStageLike } from "./modHubPresets";
 import { HandPanel, GunFinish } from "./HandPanel";
 import { Inventory, ItemIcon } from "./InventoryOverlay";
 import { NIGHT_MOB_SPAWN_EGGS as eggs, type Egg } from "./nightMobs";
@@ -16,6 +18,7 @@ export type HotbarState = { item: HeldItem; slots: (HeldItem | null)[]; inventor
 
 export function PlayHotbar({ stage, host, read, press }: { stage: () => ModelStage | null; host: HTMLElement; read: () => HotbarState; press: (slot: number) => void }) {
   const [showEggs, setShowEggs] = React.useState(false);
+  const modHub = useModHubHost("playbar");
   const spawn = (list: readonly Egg[]) => {
     const current = stage();
     current?.playKit()?.spawnNight(list);
@@ -42,7 +45,7 @@ export function PlayHotbar({ stage, host, read, press }: { stage: () => ModelSta
            So on up to the middle, as long as each next bar starts within 24 px of the last; a note's own box is looked through. */
         for (let y = r.bottom - 2; y > r.bottom - r.height * 0.6; y -= 4) {
           if (y < r.bottom - r.height / 3 && covered - y > 24) break;
-          const el = document.elementsFromPoint(cx, y).find((e) => !self.current?.contains(e) && !e.closest("[data-mark-words-3d],[data-play-inventory],[data-mod-physics],[data-small-wheel],[data-sandui-menu-shade]"));
+          const el = document.elementsFromPoint(cx, y).find((e) => !self.current?.contains(e) && !e.closest("[data-mark-words-3d],[data-play-inventory],[data-mod-physics],[data-small-wheel],[data-sandui-menu-shade],[data-mod-hub-panel]"));
           if (el && el !== host && el.tagName !== "CANVAS") covered = y;
         }
         const want = Math.round(r.bottom - covered) + 6;
@@ -56,7 +59,9 @@ export function PlayHotbar({ stage, host, read, press }: { stage: () => ModelSta
         const left = Math.round(Math.max(from + half, Math.min(to - half, (to + (from > 4 ? 0 : 4)) / 2)));
         setRoom((v) => (Math.abs(v.left - left) > 1 || v.size !== size ? { left, size } : v));
       }
-      const state = read(), st = stage();
+      const st = stage();
+      if (applyPendingPlay(st as unknown as LiveStageLike | null)) st?.wakeFights();
+      const state = read();
       const gun = state?.item.kind === "gun" ? st?.playKit()?.gun : null;
       const v = state && { ...state, slideSpeed: Math.round((st?.flyer?.player.body.slide?.speed ?? 0) * 200) / 10, superSpeed: st?.flyer?.player.superSpeed,
         gun: gun ? { id: gun.gunId(), name: gun.gunName(), rate: gun.state.w.rpm_max, damage: gun.state.w.damage, clip: gun.state.len.g_fire ?? 0 } : undefined };
@@ -78,9 +83,15 @@ export function PlayHotbar({ stage, host, read, press }: { stage: () => ModelSta
     {s.gun && !s.inventory && <BallisticsPanel gun={s.gun} label={item.label}><GunFinish kit={st?.playKit()} key={s.gun.id} /></BallisticsPanel>}
     <ModPhysicsPanel stage={st} hidden={s.inventory} speed={s.slideSpeed} superSpeed={!!s.superSpeed}
       openPanels={openPanels} togglePanel={id => setOpenPanels(list => openPanel(list, id))} />
+    {modHub.here && !s.inventory && (
+      <ModHubPanel stage={st} onClose={modHub.close} />
+    )}
     <div ref={self} data-play-hotbar="" onPointerDown={(e) => e.stopPropagation()} onContextMenu={(e) => e.preventDefault()}
       style={{ position: "absolute", left: room.left || "calc((100% - var(--pane-right, 0px) - var(--lab-w, 0px)) / 2)", bottom: lift, transform: "translateX(-50%)", zIndex: 4, display: "flex", flexDirection: "column", alignItems: "center", gap: 4, fontFamily: "Inter, system-ui, sans-serif", userSelect: "none" }}>
-      {!s.inventory && <div className="relative">
+      {!s.inventory && <div className="relative flex items-center gap-1">
+        <Button size="xs" data-mod-hub-toggle="" aria-expanded={modHub.open} variant={modHub.open ? "subtle" : "default"}
+          title="Mod Hub Home: 5 dedicated sandboxes & all Builder settings"
+          onClick={modHub.toggle}>Mod Hub</Button>
         <Button size="xs" aria-expanded={showEggs} onClick={() => setShowEggs(!showEggs)}>Night Mobs</Button>
         {showEggs && <div className="absolute bottom-full left-1/2 mb-1 grid max-h-[48vh] w-64 -translate-x-1/2 grid-cols-2 gap-1 overflow-auto rounded-lg border border-border bg-panel p-2" onWheel={e => e.stopPropagation()}>
           <b className="col-span-2 text-large text-fg">Spawn Eggs</b>
