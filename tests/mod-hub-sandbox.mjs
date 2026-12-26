@@ -37,6 +37,7 @@ const {
   getModHubPreset,
   isModHubPresetId,
   patchModHubConfig,
+  primaryGun,
   resetLiveSandbox,
   resetModHubConfig,
   serializeModHubConfig,
@@ -477,6 +478,83 @@ function liveRig({ playing = true, kitMade = true } = {}) {
 }
 const bodyFree = (w, p) => [-0.3, 0.3].every((dx) => [-0.3, 0.3].every((dz) => [0.05, 0.9, 1.75].every((dy) => !w.solid(p.x + dx, p.y - 1.62 + dy, p.z + dz))));
 
+test("Invalid saved gear, match rules and terrain fall back safely, and physics edits preserve custom gravity", () => {
+  const base = resetModHubConfig();
+  const bad = deserializeModHubConfig(JSON.stringify({
+    terrain: { mode: "old" }, combat: { sndRules: { teamSize: 4, roundMs: null } },
+    loadout: { items: [null, { kind: "gun" }], ringPower: "removed" },
+  }));
+  assert.deepEqual(bad.loadout, base.loadout);
+  assert.deepEqual(bad.combat.sndRules, base.combat.sndRules);
+  assert.equal(bad.terrain.mode, base.terrain.mode);
+  const custom = createModHubConfig({ gravity: { playerGravity: 12 }, loadout: { primarySlot: 2 } });
+  const next = patchModHubConfig(custom, { physics: { gravityScale: NaN }, loadout: { items: [GUNS[0]] } });
+  assert.equal(next.gravity.playerGravity, 12);
+  assert.equal(next.loadout.primarySlot, 0);
+  assert.equal(patchModHubConfig(base, { gravity: { gravityScale: 0.5, playerGravity: null } }).gravity.playerGravity, PLAYER_DEFAULTS.gravity / 2);
+});
+
+test("An unready stage cannot apply half a launch or overwrite the current kit", () => {
+  const { stage, hotbar } = liveRig();
+  const before = useModHub.getState().config, held = hotbar.held;
+  stage.loadPlace = () => false;
+  assert.deepEqual(applyPresetToLiveSandbox("coop_boss_arena", { stage }).appliedSystems, []);
+  assert.equal(stage.size, 1);
+  assert.equal(useModHub.getState().config, before);
+  assert.equal(hotbar.held, held);
+  const rig = liveRig();
+  applyPresetToLiveSandbox("coop_boss_arena", { stage: rig.stage });
+  rig.stage.loadPlace = () => false;
+  applyPresetToLiveSandbox("moon_crater_low_g", { stage: rig.stage });
+  assert.equal(rig.stage.size, 2.8);
+});
+
+test("Changing worlds outside the hub cancels a queued Orbit launch", () => {
+  const { stage, hotbar, kit } = liveRig({ playing: false, kitMade: false });
+  stage.gen = {};
+  applyPresetToLiveSandbox("hostile_cave_arena", { stage });
+  stage.gen = {};
+  stage.makeKit();
+  stage.flyer.on = stage.flyer.play = true;
+  assert.equal(applyPendingPlay(stage), false);
+  assert.equal(hotbar.held.id, "dark_lantern");
+  assert.deepEqual(kit.queued, []);
+});
+
+test("Bad poses and scale readings never reach the camera, player or model", () => {
+  const { stage, player } = liveRig();
+  for (const scale of [NaN, Infinity, 0, -1]) assert.equal(setBossScale(stage, scale), false);
+  stage.mainRadius = () => NaN;
+  player.pitch = Infinity; player.yaw = NaN;
+  applyPresetToLiveSandbox("moon_crater_low_g", { stage });
+  assert.ok([player.x, player.y, player.z, player.yaw, player.pitch].every(Number.isFinite));
+  stage.flyer.on = false;
+  stage.camera.position.x = NaN;
+  applyPresetToLiveSandbox("hostile_cave_arena", { stage });
+  assert.ok(Object.values(stage.camera.position).every(Number.isFinite));
+});
+
+test("Orbit launches place new and reused kits inside before spawning, independently across views", () => {
+  for (const kitMade of [false, true]) {
+    const a = liveRig({ playing: false, kitMade }), b = liveRig({ playing: false, kitMade });
+    for (const rig of [a, b]) applyPresetToLiveSandbox("moon_crater_low_g", { stage: rig.stage });
+    useModHub.getState().patchConfig({ movement: { superSpeed: false } });
+    for (const rig of [a, b]) {
+      const { stage, player, kit } = rig;
+      assert.deepEqual(kit.queued, []);
+      player.place(150, 80, -60, 1, -0.4);
+      stage.flyer.on = stage.flyer.play = true;
+      stage.makeKit();
+      assert.ok(applyPendingPlay(stage));
+      assert.equal(player.superSpeed, rig === a);
+      assert.ok(Math.hypot(player.x, player.z) < 15 && bodyFree(stage.world, player));
+      assert.deepEqual([player.yaw, player.pitch], [1, -0.4]);
+      assert.deepEqual(kit.queued, ["Enderman", "Phantom"]);
+      if (rig === a) assert.match(useModHub.getState().statusNote, /press Play/);
+    }
+  }
+});
+
 test("Whatever slot was in hand, a preset fills the bar from slot 1 and holds its primary item", () => {
   for (const id of MOD_HUB_PRESET_IDS) {
     const { stage, hotbar } = liveRig();
@@ -636,6 +714,12 @@ test("ModHubPanel is wired cleanly into unified Builder chrome without standalon
   const labsSrc = readFileSync(new URL("../src/features/play/SandboxLabs.tsx", import.meta.url), "utf8");
 
   assert.match(panelSrc, /data-mod-hub-panel/);
+  assert.match(panelSrc, /candidate\?\.playKit\(\) !== kit/);
+  assert.match(panelSrc, /if \(!liveStage\)[^}]+Open Mod Hub from the model/);
+  assert.match(panelSrc, /disabled=\{!liveKit \|\| !liveStage\?\.flyer\?\.play\}/);
+  assert.match(panelSrc, /survivalNoFly && liveStage\?\.flyer\?\.play/);
+  assert.match(panelSrc, /primaryGun\(hub.config\)/);
+  assert.equal(primaryGun(MOD_HUB_PRESETS.moon_crater_low_g.config).id, "lunar_energy_pistol");
   assert.match(panelSrc, /Reset to Default Sandbox/);
   assert.match(panelSrc, /data-mod-hub-section="gunplay"/);
   assert.match(panelSrc, /data-mod-hub-section="movement"/);
@@ -690,9 +774,22 @@ test("The real PlayKit takes a whole bar at once and builds only the item in han
   const kit = new PlayKit(), built = [], own = kit.setItem.bind(kit);
   kit.setItem = (item) => { built.push(item.id); own(item); };
   kit.slot(2);
+  kit.gun.as = "old preview";
+  let disposed = 0;
+  kit.blast = { mesh: { dispose: () => disposed++ } };
+  kit.hits.push({ id: "old", at: 0 });
+  kit.death = {};
+  kit.hiddenKiller = new THREE.Group();
+  const killer = kit.hiddenKiller;
+  killer.visible = false;
   built.length = 0;
   applyPresetToLiveSandbox("moon_crater_low_g", { kit });
   assert.deepEqual(built, ["lab-ring"]);
+  assert.equal(kit.gun.as, null);
+  assert.equal(disposed, 1);
+  assert.equal(kit.hits.length, 0);
+  assert.equal(killer.visible, true);
+  assert.equal(kit.death, undefined);
   assert.equal(kit.hotbar.held.id, "lab-ring");
   assert.equal(kit.night.targets.length, 0, "mobs wait for the next Play frame, in the new world");
   kit.dispose();

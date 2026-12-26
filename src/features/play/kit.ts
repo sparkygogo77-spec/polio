@@ -752,6 +752,15 @@ export class PlayKit {
   /** A whole new bar with `selected` in hand: only that one item is built. */
   loadout(items: readonly HeldItem[], selected = 0) {
     this.attack(false);
+    this.skipLiveKillCam();
+    this.liveKillCam.recorder.clear();
+    this.actors = [];
+    this.rival = undefined;
+    this.hits.length = 0;
+    this.blast?.mesh.dispose();
+    this.blast = undefined;
+    this.last.set(NaN, 0, 0);
+    this.gun.as = null;
     this.hotbar.load(items, selected);
     this.setItem(this.hotbar.held);
   }

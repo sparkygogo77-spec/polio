@@ -28,6 +28,7 @@ import {
   NIGHT_MOB_SPAWN_EGGS,
   applyPresetToLiveSandbox,
   deriveCombatPreview,
+  primaryGun,
   resetLiveSandbox,
   setBossScale,
   useModHub,
@@ -164,7 +165,8 @@ export function ModHubPanel({ stage, kit, onClose, onOpenLab }: Props) {
   const drag = React.useRef<{ x: number; y: number } | null>(null);
   const boxRef = React.useRef<HTMLElement>(null);
 
-  const liveStage = stage ?? boundStage();
+  const candidate = stage === undefined ? boundStage() : stage;
+  const liveStage = kit && candidate?.playKit() !== kit ? null : candidate;
   const liveKit = kit ?? liveStage?.playKit?.() ?? null;
   const player = liveStage?.flyer?.player;
   const held = liveKit?.hotbar?.held;
@@ -215,17 +217,27 @@ export function ModHubPanel({ stage, kit, onClose, onOpenLab }: Props) {
   }), [liveStage, liveKit]);
 
   const launchPreset = (presetId: ModHubPresetId) => {
+    if (!liveStage) {
+      useModHub.setState({ statusNote: "Open Mod Hub from the model you want to play." });
+      return;
+    }
     applyPresetToLiveSandbox(presetId, adapters());
     redraw();
   };
 
   const resetSandbox = () => {
+    if (!liveStage) {
+      useModHub.setState({ statusNote: "Open Mod Hub from the model you want to reset." });
+      return;
+    }
     resetLiveSandbox(adapters());
     redraw();
   };
 
-  const activeGunId = liveKit?.gun?.gunId() || "modhub_primary";
-  const activeGunName = liveKit?.gun?.gunName() || "M1911";
+  const gun = held?.kind === "gun" ? liveKit?.gun : null;
+  const fallback = primaryGun(hub.config);
+  const activeGunId = gun?.gunId() || fallback?.url || fallback?.id || "modhub_primary";
+  const activeGunName = gun?.gunName() || fallback?.label || "M1911";
   const savedBallistics = useBallistics((s) => s.guns[activeGunId]);
   const ballistics = savedBallistics ?? {
     ...defaultsFor(activeGunName),
@@ -691,7 +703,8 @@ export function ModHubPanel({ stage, kit, onClose, onOpenLab }: Props) {
                   checked={wallJump.survivalNoFly}
                   onCheckedChange={(survivalNoFly) => {
                     wallJump.update({ survivalNoFly });
-                    if (survivalNoFly && player?.mode === "fly") player.setMode("walk");
+                    hub.patchConfig({ movement: { survivalNoFly } });
+                    if (survivalNoFly && liveStage?.flyer?.play && player?.mode === "fly") player.setMode("walk");
                   }}
                 />
               </label>
@@ -942,7 +955,7 @@ export function ModHubPanel({ stage, kit, onClose, onOpenLab }: Props) {
                 <Button
                   size="xs"
                   variant="ghost"
-                  disabled={!liveKit}
+                  disabled={!liveKit || !liveStage?.flyer?.play}
                   onClick={() => {
                     liveKit?.queueNight([]);
                     liveKit?.night?.dispose();
@@ -958,7 +971,8 @@ export function ModHubPanel({ stage, kit, onClose, onOpenLab }: Props) {
                     key={egg.name}
                     size="xs"
                     variant="ghost"
-                    disabled={!liveKit}
+                    disabled={!liveKit || !liveStage?.flyer?.play}
+                    title={liveStage?.flyer?.play ? undefined : "Press Play first"}
                     className="justify-start"
                     onClick={() => {
                       liveKit?.spawnNight([egg]);

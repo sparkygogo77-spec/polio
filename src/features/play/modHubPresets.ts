@@ -42,8 +42,8 @@ import {
 } from "./physicsSettings.ts";
 import { WEAPON_SHAPES, type WeaponShape } from "./pixelGore.ts";
 import { usePowerSlam, type LandingMode } from "./powerSlam.ts";
-import { initialRing, type Ring } from "./ringLab.ts";
-import { DEFAULT_SND_RULES, SND_MAPS, type SndRules } from "./sndMatch.ts";
+import { initialRing, powers, type Ring } from "./ringLab.ts";
+import { DEFAULT_SND_RULES, SND_MAPS, sndConfigError, type SndRules } from "./sndMatch.ts";
 import { WALL_JUMP_DEFAULTS, useWallJump, type CameraFlipMode, type GunFlipStyle } from "./wallJump.ts";
 
 /* ─────────────────────────── Setting Groups & Identifiers ─────────────────────────── */
@@ -1068,7 +1068,7 @@ export function patchModHubConfig(
 
   if (patch.terrain) {
     const t = patch.terrain;
-    if (t.mode) next.terrain.mode = t.mode;
+    if (t.mode === "generated" || MOD_HUB_PRESET_LIST.some(p => p.config.terrain.mode === t.mode)) next.terrain.mode = t.mode!;
     if (t.placeId !== undefined) next.terrain.placeId = typeof t.placeId === "string" && t.placeId.trim() ? t.placeId.trim() : null;
     if (typeof t.seed === "string" && t.seed.trim()) next.terrain.seed = t.seed.trim();
     next.terrain.size = Math.round(finiteNum(t.size, next.terrain.size, 32, 256));
@@ -1100,6 +1100,8 @@ export function patchModHubConfig(
 
   if (patch.physics) {
     next.physics = validPhysics(patch.physics, next.physics);
+  }
+  if (typeof patch.physics?.gravityScale === "number" && Number.isFinite(patch.physics.gravityScale)) {
     next.gravity.gravityScale = next.physics.gravityScale;
     next.gravity.playerGravity = Number(
       clamp(PLAYER_PHYSICS_DEFAULTS.gravity * next.physics.gravityScale, 2, 64).toFixed(2),
@@ -1112,7 +1114,7 @@ export function patchModHubConfig(
       const gs = clamp(g.gravityScale, PHYSICS_FIELDS.gravityScale.min, PHYSICS_FIELDS.gravityScale.max);
       next.gravity.gravityScale = gs;
       next.physics.gravityScale = gs;
-      if (g.playerGravity === undefined) {
+      if (!Number.isFinite(g.playerGravity)) {
         next.gravity.playerGravity = Number(clamp(PLAYER_PHYSICS_DEFAULTS.gravity * gs, 2, 64).toFixed(2));
       }
     }
@@ -1161,7 +1163,12 @@ export function patchModHubConfig(
     const c = patch.combat;
     if (typeof c.sndEnabled === "boolean") next.combat.sndEnabled = c.sndEnabled;
     if (c.sndMap === "nuketown" || c.sndMap === "hijacked") next.combat.sndMap = c.sndMap;
-    if (c.sndRules && typeof c.sndRules === "object") next.combat.sndRules = { ...next.combat.sndRules, ...c.sndRules };
+    if (c.sndRules && typeof c.sndRules === "object") {
+      const rules = { ...DEFAULT_SND_RULES, ...next.combat.sndRules, ...c.sndRules };
+      if (!sndConfigError(SND_MAPS[next.combat.sndMap], rules) &&
+          [rules.lockIn, rules.allowLeave, rules.requireWeapon].every(v => typeof v === "boolean") &&
+          ["forfeit", "lose_stake"].includes(rules.leavePenalty)) next.combat.sndRules = rules;
+    }
     if (c.defenseMap === null || (typeof c.defenseMap === "string" && (VALID_DEFENSE_MAPS as readonly string[]).includes(c.defenseMap))) {
       next.combat.defenseMap = c.defenseMap;
     }
@@ -1207,13 +1214,19 @@ export function patchModHubConfig(
   if (patch.loadout) {
     const lo = patch.loadout;
     if (Array.isArray(lo.items) && lo.items.length > 0) {
-      next.loadout.items = lo.items.slice(0, 9).map((item) => ({ ...item }));
+      const items = lo.items.slice(0, 9);
+      if (items.every(item => item && typeof item.id === "string" && item.id.trim() &&
+          typeof item.label === "string" && item.label.trim() &&
+          ["lantern", "block", "gun", "hand", "glove", "ring", "thing", "power"].includes(item.kind) &&
+          [item.url, item.take, item.colour, item.top].every(v => v === undefined || typeof v === "string"))) {
+        next.loadout.items = deepClone(items);
+      }
     }
     next.loadout.primarySlot = Math.round(
-      finiteNum(lo.primarySlot, next.loadout.primarySlot, 0, Math.max(0, next.loadout.items.length - 1)),
+      finiteNum(lo.primarySlot, Math.min(next.loadout.primarySlot, next.loadout.items.length - 1), 0, Math.max(0, next.loadout.items.length - 1)),
     );
     if (lo.ringCorps && Object.hasOwn(corps, lo.ringCorps)) next.loadout.ringCorps = lo.ringCorps;
-    if (lo.ringPower) next.loadout.ringPower = lo.ringPower;
+    if (lo.ringPower && powers.includes(lo.ringPower)) next.loadout.ringPower = lo.ringPower;
   }
 
   return next;
@@ -1548,6 +1561,7 @@ export function buildModHubSwatchTexture(presetId: ModHubPresetId | "default"): 
 /* ─────────────────────────── Live Unified Builder Sandbox Integration ─────────────────────────── */
 
 export type LiveStageLike = {
+  gen?: object | null;
   loadPlace?: (file: PlaceFile | null, kinds?: string[]) => boolean;
   setShaders?: (on: boolean) => void;
   setClearWater?: (on: boolean) => void;
@@ -1674,7 +1688,7 @@ function applyConfigToStores(config: Readonly<ModHubSandboxConfig>) {
 const gunKey = (item: HeldItem) => item.url ?? item.id;
 
 /** The preset's own gun: the one in the first hand, else the first gun on the bar. */
-function primaryGun(config: Readonly<ModHubSandboxConfig>): HeldItem | null {
+export function primaryGun(config: Readonly<ModHubSandboxConfig>): HeldItem | null {
   const { items, primarySlot } = config.loadout;
   const held = items[primarySlot];
   return held?.kind === "gun" ? held : items.find((item) => item.kind === "gun") ?? null;
@@ -1721,8 +1735,9 @@ export function setBossScale(stage: LiveStageLike | null | undefined, scale: num
     stage.setSize(base);
     return true;
   }
-  if (stage.mainIsItem?.()) return false;
+  if (!Number.isFinite(scale) || scale <= 0 || stage.mainIsItem?.()) return false;
   const size = base ?? stage.sizeNow?.() ?? 1;
+  if (!Number.isFinite(size) || size <= 0) return false;
   bossBase.set(stage, { root: stage.root, size });
   stage.setSize(size * scale);
   return true;
@@ -1757,13 +1772,13 @@ function standingSpot(stage: LiveStageLike, x: number, z: number, level?: number
 function placePlayer(stage: LiveStageLike, arena: boolean): boolean {
   const player = stage.flyer?.on ? stage.flyer.player : null;
   if (!player?.place) return false;
-  const { yaw, pitch } = player;
+  const finite = (v?: number) => typeof v === "number" && Number.isFinite(v) ? v : 0;
   /* In an arena: the flat middle, clear of the creature standing there. Back in the open world: where you were. */
   const middle = stage.oneWorld?.().heightAt(0, 0) ?? stage.groundAt?.(0, 0) ?? 0;
   const [x, y, z] = arena
-    ? standingSpot(stage, 0, Math.max(5, Math.min(9, (stage.mainRadius?.() ?? 1) + 2)), middle)
-    : standingSpot(stage, player.x ?? 0, player.z ?? 0);
-  player.place(x, y + EYE_HEIGHT, z, yaw, pitch);
+    ? standingSpot(stage, 0, Math.max(5, Math.min(9, finite(stage.mainRadius?.()) + 2)), middle)
+    : standingSpot(stage, finite(player.x), finite(player.z));
+  player.place(x, y + EYE_HEIGHT, z, finite(player.yaw), finite(player.pitch));
   return true;
 }
 
@@ -1771,6 +1786,10 @@ function placePlayer(stage: LiveStageLike, arena: boolean): boolean {
 function viewInside(stage: LiveStageLike): boolean {
   const at = stage.camera?.position;
   if (!at || !stage.setViewAt || stage.follow || stage.flyer?.on) return false;
+  if (![at.x, at.y, at.z].every(Number.isFinite)) {
+    stage.setViewAt([0, 6, 8], [0, 1, 0]);
+    return true;
+  }
   const r = Math.hypot(at.x, at.z);
   if (r <= 9 && at.y <= 11 && at.y > 1) return false;
   const k = r > 0.01 ? 8.5 / Math.max(r, 8.5) : 1;
@@ -1780,7 +1799,8 @@ function viewInside(stage: LiveStageLike): boolean {
 
 /* ── What waits for Play ── */
 
-type PendingPlay = { config: ModHubSandboxConfig; kit: boolean };
+type PendingPlay = { id: symbol; config: ModHubSandboxConfig; kit: boolean; spawn: boolean; terrain: boolean; world?: object | null };
+let currentLaunch: symbol | undefined;
 const pendingPlay = new WeakMap<object, PendingPlay>();
 
 function configurePlayer(stage: LiveStageLike, config: Readonly<ModHubSandboxConfig>): boolean {
@@ -1796,13 +1816,18 @@ function configurePlayer(stage: LiveStageLike, config: Readonly<ModHubSandboxCon
   return true;
 }
 
-function configureKit(kit: LiveKitLike, config: Readonly<ModHubSandboxConfig>) {
+function configureKit(kit: LiveKitLike, config: Readonly<ModHubSandboxConfig>, deferSpawn = false) {
   kit.edits?.setDefenseBudget(
     config.combat.defenseLimited && config.combat.defenseMap ? createDefenseBuild(config.combat.defenseMap) : undefined,
   );
   kit.ring = { ...kit.ring, corps: config.loadout.ringCorps, power: config.loadout.ringPower };
   kit.night?.dispose();
   kit.loadout(config.loadout.items.map((item) => ({ ...item })), config.loadout.primarySlot);
+  if (deferSpawn) kit.queueNight([]);
+  else queuePack(kit, config);
+}
+
+function queuePack(kit: LiveKitLike, config: Readonly<ModHubSandboxConfig>) {
   kit.queueNight(
     config.mobs.nightEggs
       .map((name) => NIGHT_MOB_SPAWN_EGGS.find((egg) => egg.name === name))
@@ -1817,13 +1842,18 @@ export function applyPendingPlay(stage: LiveStageLike | null | undefined): boole
   const kit = stage.playKit?.();
   if (!kit) return false;
   pendingPlay.delete(stage);
+  if (pending.world !== stage.gen) return false;
   /* Changes made in the hub since the launch count too. */
   const hub = useModHub.getState();
-  const config = hub.activePresetId === pending.config.activePresetId ? hub.config : pending.config;
+  const current = currentLaunch === pending.id && hub.activePresetId === pending.config.activePresetId;
+  const config = current ? hub.config : pending.config;
+  // Flyer.begin starts at the orbit camera, possibly outside the arena.
+  if (pending.terrain) placePlayer(stage, true);
   if (pending.kit) configureKit(kit, config);
+  else if (pending.spawn) queuePack(kit, config);
   configurePlayer(stage, config);
   const preset = config.activePresetId && MOD_HUB_PRESETS[config.activePresetId];
-  if (preset && hub.activePresetId === preset.id) useModHub.setState({ statusNote: `${preset.name} active in shared sandbox` });
+  if (current && preset) useModHub.setState({ statusNote: `${preset.name} active in shared sandbox` });
   return true;
 }
 
@@ -1843,28 +1873,32 @@ export function applyPresetToLiveSandbox(
   const stage = adapters.stage ?? null;
   const kit = adapters.kit ?? stage?.playKit?.() ?? null;
 
-  if (syncStores) {
-    applyConfigToStores(config);
-    appliedSystems.push("physics", "movement", "wallJump", "powerSlam", "pixelGore", "sky");
-    if (syncPresetGuns(config, useModHub.getState().activePresetId)) appliedSystems.push("ballistics");
-  }
-
-  if (adapters.setDay) {
-    adapters.setDay({ hour: config.lighting.hour, run: config.lighting.runDay });
-    appliedSystems.push("daylight");
-  }
+  const deferSpawn = stage?.flyer?.play === false;
+  const launch: PendingPlay = { id: Symbol(), config, kit: !kit, spawn: deferSpawn, terrain: false };
 
   // Build deterministic voxel terrain & load into shared stage while preserving camera!
   const place = buildPresetPlace(presetId);
   let cameraPreserved = false;
   if (stage) {
     /* Before the ground changes: the creature is set down with room for its new size. */
+    const previousBoss = bossBase.get(stage);
+    const previousSize = stage.sizeNow?.();
     setBossScale(stage, null);
     if (config.mobs.boss.enabled && setBossScale(stage, config.mobs.boss.scale)) appliedSystems.push("bossScale");
     const savedCam = preserveCamera && !stage.flyer?.on ? stage.carryView?.() : null;
-    if (stage.setShaders) stage.setShaders(config.lighting.shaded);
-    if (stage.setClearWater) stage.setClearWater(config.terrain.clearWater);
-    if (stage.loadPlace && stage.loadPlace(place)) {
+    if (stage.loadPlace && !stage.loadPlace(place)) {
+      setBossScale(stage, null);
+      if (previousBoss && previousBoss.root === stage.root && previousSize) {
+        bossBase.set(stage, previousBoss);
+        stage.setSize?.(previousSize);
+      }
+      if (syncStores) useModHub.setState({ statusNote: "Stage still loading. Launch again when the model appears." });
+      return { presetId: null, config, place: null, cameraPreserved: false, appliedSystems: [] };
+    }
+    stage.setShaders?.(config.lighting.shaded);
+    stage.setClearWater?.(config.terrain.clearWater);
+    if (stage.loadPlace) {
+      launch.terrain = true;
       appliedSystems.push("terrain");
       if (savedCam && stage.applyView) {
         stage.applyView(savedCam);
@@ -1880,16 +1914,28 @@ export function applyPresetToLiveSandbox(
     if (configurePlayer(stage, config)) appliedSystems.push("player");
     if (stage.flyer?.on && stage.flyer.play !== false && kit) pendingPlay.delete(stage);
     else {
-      pendingPlay.set(stage, { config, kit: !kit });
+      launch.world = stage.gen;
+      pendingPlay.set(stage, launch);
       appliedSystems.push("pendingPlay");
     }
     stage.isDirty = true;
     stage.wakeFights?.();
   }
 
+  if (syncStores) {
+    currentLaunch = launch.id;
+    applyConfigToStores(config);
+    appliedSystems.push("physics", "movement", "wallJump", "powerSlam", "pixelGore", "sky");
+    if (syncPresetGuns(config, useModHub.getState().activePresetId)) appliedSystems.push("ballistics");
+  }
+  if (adapters.setDay) {
+    adapters.setDay({ hour: config.lighting.hour, run: config.lighting.runDay });
+    appliedSystems.push("daylight");
+  }
+
   // Configure live PlayKit (loadout, defense blocks, ring, hostile mobs)
   if (kit) {
-    configureKit(kit, config);
+    configureKit(kit, config, deferSpawn);
     appliedSystems.push("defenseBudget", "loadout");
     if (config.mobs.nightEggs.length) appliedSystems.push("nightMobs");
   }
@@ -1923,6 +1969,7 @@ export function resetLiveSandbox(adapters: LiveSandboxAdapters = {}): ApplySandb
   const kit = adapters.kit ?? stage?.playKit?.() ?? null;
 
   if (syncStores) {
+    currentLaunch = undefined;
     resetPhysicsSettings();
     resetPixelGoreSettings();
     PLAYER_PHYSICS_TUNE.gravity = PLAYER_PHYSICS_DEFAULTS.gravity;
