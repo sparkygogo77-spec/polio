@@ -49,13 +49,14 @@ export function restoreProfile(sight: Sight, saved: unknown): Profile {
   return p;
 }
 
-export function sniperSight(name: string, optic: string, dot: boolean): Sight | null {
+export function sniperSight(name: string, optic: string, dot: boolean, hasOptic?: boolean): Sight | null {
   if (!/sniper|awm|awp|barrett|m82|m107|m24(?!9)|l96|ballista|intervention|cheytac|msr|dsr|kar98|svd|dragunov|precision.rifle/i.test(name)) return null;
   if (optic === "off") return "iron";
   const words = optic || name;
   if (/acog/i.test(words)) return "acog";
   if (/red.?dot|reflex|holo/i.test(words)) return "red_dot";
   if (/iron/i.test(words)) return "iron";
+  if (hasOptic === false && !dot && !/scope/i.test(optic)) return "iron";
   return dot && !/scope/i.test(words) ? "red_dot" : "sniper_scope";
 }
 

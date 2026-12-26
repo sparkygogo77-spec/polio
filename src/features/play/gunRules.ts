@@ -220,48 +220,72 @@ export function reloadMarks(clip: ClipLike): Record<string, number> | null {
  * the sights kicks less. Numbers in degrees and blocks.
  */
 export class Recoil {
-  pitch = 0; yaw = 0; back = 0; up = 0; roll = 0;
+  pitch = 0; yaw = 0; back = 0; up = 0; roll = 0; side = 0;
   /** 🔫 C117: the gun's class (`recoilAndPellets.ts` GUN_FEEL). Null: the plain critically damped 1911 springs. */
   feel: RecoilFeel | null = null;
   /** What a string of shots leaves behind (degrees): the muzzle walks up and to its own side, then eases home once you let go. */
   climb = 0; drift = 0;
   /** Shots in this string, and the seconds since the last. */
   string = 0; private since = 1e9;
-  private vp = 0; private vy = 0; private vb = 0; private vu = 0; private vr = 0;
+  private vp = 0; private vy = 0; private vb = 0; private vu = 0; private vr = 0; private vs = 0;
+  reset() {
+    this.pitch = this.yaw = this.back = this.up = this.roll = this.side = 0;
+    this.climb = this.drift = this.string = 0; this.since = 1e9;
+    this.vp = this.vy = this.vb = this.vu = this.vr = this.vs = 0;
+  }
   /** `by`: how hard this gun kicks against the plain 1911 (🎛 SANDGUN2: its card's degrees up, times the anvil's Kick). */
   /** 💥 BLAST96: `shape` (from `shotPattern.ts`'s kick table) leans the kick: more rise, more push back, more roll. */
   kick(aim: number, rand: () => number = Math.random, by = 1, shape?: { rise: number; back: number; roll: number }) {
-    const k = (1 - 0.45 * aim) * by;
-    const rise = k * (shape?.rise ?? 1);
+    const a = Number.isFinite(aim) ? Math.max(0, Math.min(1, aim)) : 0;
+    const scale = Number.isFinite(by) && by >= 0 ? Math.min(20, by) : 1;
+    const sample = () => { const v = rand(); return Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0.5; };
+    const sRise = Number.isFinite(shape?.rise) && shape!.rise >= 0 ? Math.min(10, shape!.rise) : 1;
+    const sBack = Number.isFinite(shape?.back) && shape!.back >= 0 ? Math.min(10, shape!.back) : 1;
+    const sRoll = Number.isFinite(shape?.roll) && shape!.roll >= 0 ? Math.min(10, shape!.roll) : 1;
+    const k = (1 - 0.45 * a) * scale;
+    const rise = k * sRise;
     const f = this.feel;
     if (f) {
-      if (this.since > f.hold + 0.3) this.string = 0;
+      const hold = Number.isFinite(f.hold) && f.hold >= 0 ? f.hold : 0.1;
+      const climbMax = Number.isFinite(f.climbMax) && f.climbMax > 1e-6 ? f.climbMax : 1e-6;
+      const climbDeg = Number.isFinite(f.climbDeg) ? f.climbDeg : 0;
+      const driftDeg = Number.isFinite(f.driftDeg) ? f.driftDeg : 0;
+      const bias = Number.isFinite(f.side) ? Math.max(-1, Math.min(1, f.side)) : 0;
+      if (this.since > hold + 0.3) this.string = 0;
       /* the first round barely moves it, the next ones add up to the class's most */
-      const room = 1 - Math.min(1, this.climb / Math.max(1e-6, f.climbMax));
-      this.climb += f.climbDeg * rise * room * (this.string ? 1 : 0.6);
-      this.drift += f.driftDeg * k * (f.side + 0.8 * Math.sin(this.string * 1.15 + 0.5));
-      this.drift = Math.max(-f.climbMax * 0.6, Math.min(f.climbMax * 0.6, this.drift));
+      const room = 1 - Math.min(1, this.climb / climbMax);
+      this.climb = Math.max(0, Math.min(climbMax, this.climb + climbDeg * rise * room * (this.string ? 1 : 0.6)));
+      this.drift += driftDeg * k * (bias + 0.8 * Math.sin(this.string * 1.15 + 0.5));
+      this.drift = Math.max(-climbMax * 0.6, Math.min(climbMax * 0.6, this.drift));
       this.string++; this.since = 0;
     }
+    const rYaw = sample(), rRoll = sample();
     // Cap the combined impulse of burst clips and rapid fire.
     this.vp = Math.min(560, this.vp + 260 * rise);
-    this.vy += (rand() - 0.5) * 52 * k;
+    this.vy = Math.max(-180, Math.min(180, this.vy + (rYaw - 0.5) * 52 * k));
     // The receiver hits the shoulder before the muzzle reaches peak climb.
-    this.vb = Math.min(12, this.vb + 6.3 * k * (shape?.back ?? 1));
+    this.vb = Math.min(12, this.vb + 6.3 * k * sBack);
     this.vu = Math.min(2, this.vu + 0.88 * rise);
-    this.vr += (rand() - 0.3) * 75 * k * (shape?.roll ?? 1);
+    this.vr = Math.max(-220, Math.min(220, this.vr + (rRoll - 0.3) * 75 * k * sRoll));
+    // Subtle lateral impulse tied to horizontal kick variance (0 when centered).
+    this.vs = Math.max(-0.8, Math.min(0.8, this.vs + (rYaw - 0.5) * 0.16 * k));
   }
   /** A small knock with no shot behind it (the hammer falling on nothing, a slide going home): degrees a second. */
-  jolt(pitch: number, back = 0) { this.vp += pitch; this.vb += back; }
+  jolt(pitch: number, back = 0) {
+    if (Number.isFinite(pitch)) this.vp = Math.max(-560, Math.min(560, this.vp + pitch));
+    if (Number.isFinite(back)) this.vb = Math.max(-12, Math.min(12, this.vb + back));
+  }
   /** Exact critically damped spring. An impulse peaks at 1/rate seconds, even across slow frames. With a class's `feel`
    *  the spring has that class's weight and settles a touch past home; its peak stays the tuned one. */
   step(dt: number) {
     if (!Number.isFinite(dt) || dt <= 0) return this.moving();
     const f = this.feel;
     if (f) {
+      const hold = Number.isFinite(f.hold) && f.hold >= 0 ? f.hold : 0.1;
+      const recover = Number.isFinite(f.recover) && f.recover > 0 ? f.recover : 6;
       this.since += dt;
-      const over = Math.max(0, Math.min(dt, this.since - f.hold));
-      const home = Math.exp(-f.recover * over);
+      const over = Math.max(0, Math.min(dt, this.since - hold));
+      const home = Math.exp(-recover * over);
       this.climb *= home; this.drift *= home;
       if (this.climb < 1e-3) this.climb = 0;
       if (Math.abs(this.drift) < 1e-3) this.drift = 0;
@@ -277,6 +301,7 @@ export class Recoil {
       [this.back, this.vb] = go(this.back, this.vb, 42, f.shove);
       [this.up, this.vu] = go(this.up, this.vu, 26, f.weight);
       [this.roll, this.vr] = go(this.roll, this.vr, 22, f.weight);
+      [this.side, this.vs] = go(this.side, this.vs, 34, f.shove);
       return this.moving();
     }
     const spring = (x: number, v: number, rate: number): [number, number] => {
@@ -288,13 +313,14 @@ export class Recoil {
     [this.back, this.vb] = spring(this.back, this.vb, 42);
     [this.up, this.vu] = spring(this.up, this.vu, 26);
     [this.roll, this.vr] = spring(this.roll, this.vr, 22);
+    [this.side, this.vs] = spring(this.side, this.vs, 34);
     return this.moving();
   }
   cameraGain(aim: number, quick = 0) {
     return 0.24 * (1 - 0.35 * aim) / (1 + Math.max(0, quick - 1) * 0.35);
   }
   moving() {
-    return Math.max(...[this.pitch, this.vp, this.yaw, this.vy, this.back, this.vb, this.up, this.vu, this.roll, this.vr, this.climb, this.drift].map(Math.abs)) > 1e-3;
+    return Math.max(...[this.pitch, this.vp, this.yaw, this.vy, this.back, this.vb, this.up, this.vu, this.roll, this.vr, this.side, this.vs, this.climb, this.drift].map(Math.abs)) > 1e-3;
   }
 }
 

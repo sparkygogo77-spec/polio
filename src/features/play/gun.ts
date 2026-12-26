@@ -20,7 +20,7 @@ import { castNearest, ShotBodies } from "./castNearest";
 import { lightHand } from "@/features/models/light/hand";
 import { SkinArm } from "@/features/skins/body";
 import { gunFit, type GunFit } from "../models/held/fit";
-import { reloadReach, sightLine, poseFor } from "../models/held/place";
+import { AHEAD, applyAdsPoseAngles, reloadReach, sightLine, poseFor } from "../models/held/place";
 import { InspectHold, gunArms, placeGun, scaleFirstPersonGun } from "../models/held/hands";
 import { setGunInHand } from "./inHand.ts";
 import { Follow, measure } from "../models/held/item";
@@ -40,7 +40,7 @@ import { postFeel } from "@/features/playtest/feel/bus";
 import { energyAt, shotMotion, shotPattern, shotProfile } from "./shotPattern";
 import type { Caliber } from "./momentumKnockback";
 import { adsEyeDistance, aimBreath, blowback, stepAim, adsPresets, resolveLeftHandOffset, sampleCoupledBreathing, solveAdsViewmodel, stepReloadBar, type Gun as AdsGun,
-  solveAdsPerspective, defaultAdsPersp, defaultAdsSize, defaultSightFor, normalizeSight, parseSightStore, sightAlignment, sightPresets, SIGHT_STORAGE_KEY, type CustomSightSpec } from "./adsViewmodelRules.ts";
+  clampAdsRearZ, MIN_ADS_EYE_DIST, solveAdsOptics, solveAdsPerspective, defaultAdsPersp, defaultAdsSize, defaultSightFor, normalizeSight, parseSightStore, sightAlignment, sightPresets, SIGHT_STORAGE_KEY, type CustomSightSpec } from "./adsViewmodelRules.ts";
 import { computeRayGunSplash, type SurfaceBlock } from "./craterSim";
 import { getPhysicsSettings, PHYSICS_DEFAULTS, splashRadius, type PhysicsSettings } from "./physicsSettings.ts";
 import { resolveRayGunImpact, type RayGunMob, type RayGunOutcome, type V3 } from "./woundRules.ts";
@@ -604,15 +604,19 @@ export class GunPlay {
   get as() { return this.alias; }
   set as(name: string | null) { this.alias = name; this.syncSight(); }
   private syncSight() {
-    const optic = partOff(this.url).includes("sight") ? "off" : partWords(this.url, "sight");
-    this.ads.equip(this.gunName(), optic, !!this.worn.dot);
     this.applySight();
+    const optic = partOff(this.url).includes("sight") ? "off" : partWords(this.url, "sight");
+    this.ads.equip(this.gunName(), optic, !!this.worn.dot, this.model ? this.hasOptic : undefined);
   }
   /** 🔫 WAVE22: the sight J picked in the sight editor, live on this gun: its elevation and windage move the point looked
    *  through (true-inline sights stay on the +X line), its glow lights the aim pip. Re-read each time the sights come up. */
   sight = sightEyeOffset(liveSightFor("", null));
+  /** True when the user explicitly chose a sight for this gun family in the Sight Editor. */
+  private sightExplicit = false;
   /** True when the equipped model has an optic/scope mesh (centers ADS on `g_scope` / `g_reticle`). */
   hasOptic = false;
+  /** Sight bore axis measured in model space (+X when level). */
+  private eyeAxis = new THREE.Vector3(1, 0, 0);
   /** 🎯 C138: the lock-in as the sights arrive: seconds since they did (null: at rest), and the pulse now. */
   private settleAt: number | null = null;
   private adsSettle = 0;
@@ -629,13 +633,20 @@ export class GunPlay {
     try { return read(); } finally { for (const { o, p, q } of now) { o.position.copy(p); o.quaternion.copy(q); } this.model?.updateMatrixWorld(true); }
   }
   private applySight() {
+    const storeText = readSightStore();
+    this.sightExplicit = parseSightStore(storeText).worn[adsGunOf(this.gunName())] !== undefined;
     this.sight = sightEyeOffset(liveSightFor(this.gunName(), readSightStore()));
     const sl = this.model ? this.atRest(() => sightLine(this.model!, this.fit)) : null;
     this.hasOptic = !!sl?.hasOptic;
     this.eyeAt.copy(sl?.measured ? sl.point : v3(this.fit.sight));
+    (this.eyeAxis ??= new THREE.Vector3(1, 0, 0)).copy(sl?.measured ? sl.axis : new THREE.Vector3(1, 0, 0));
     const dot = this.worn.dot;
     /* 🔦 LABFIX: aimed, the point looked through is on the view's axis (no drop to take back out): the dot is in the middle */
-    if (dot) this.eyeAt.y = dot.y;
+    if (dot) {
+      this.eyeAt.y = dot.y;
+      if (Number.isFinite(dot.z)) this.eyeAt.z = dot.z;
+      if (Number.isFinite(dot.x)) this.eyeAt.x = dot.x;
+    }
     else { this.eyeAt.y += this.sight.y; this.eyeAt.z += this.sight.z; }
   }
   private tex = { spark: dotTexture("#ffd27a"), blood: dotTexture("#c0392b"), puff: puffTexture() };
@@ -850,6 +861,7 @@ export class GunPlay {
     this.state.len = {};
     this.settleAt = null; this.adsSettle = 0;
     this.aim = this.quick = this.load = this.flashFrames = this.flashPower = 0;
+    this.recoil.reset();
     this.lag.set(0, 0, 0, 0);
     if (this.model) this.holder.remove(this.model);
     this.mixer?.stopAllAction();
@@ -943,8 +955,11 @@ export class GunPlay {
     this.onChange?.(); return true;
   }
   file() { return this.url; }
-  /** The world view's narrowing while aiming (a multiplier on the FOV). */
-  zoom() { return this.ads.sample?.zoom ?? 1 - (1 - 1 / this.worn.tune.zoom) * this.aim; }
+  /** The world view's narrowing while aiming (a multiplier on the FOV); relaxes back out during reload. */
+  zoom() {
+    const raw = this.ads.sample?.zoom ?? 1 - (1 - 1 / this.worn.tune.zoom) * this.aim;
+    return 1 + (raw - 1) * (1 - this.load);
+  }
 
   private shoot(ctx: GunCtx, settings: GunSettings) {
     const weaponName = this.gunName();
@@ -1574,7 +1589,7 @@ export class GunPlay {
     const turn = this.looking.step(dt * pace, this.playing, this.actions.get(this.playing)?.getClip().duration ?? this.state.len.g_inspect ?? 2.4);
     /* aim */
     const aimTo = (this.aimWant || this.locked) ? 1 : 0;
-    const ads = this.shown && !this.outside ? this.ads.frame(this, !!aimTo, dt * this.worn.tune.aim) : undefined;
+    const ads = this.shown && !this.outside ? this.ads.frame(this, !!aimTo && !this.state.busy(), dt * this.worn.tune.aim) : undefined;
     const aimWas = this.aim;
     if (ads) this.aim = ads.aim;
     else this.aim = stepAim(this.aim, aimTo, dt * this.worn.tune.aim);
@@ -1633,7 +1648,7 @@ export class GunPlay {
     const timed = inReload && marks?.mag_in !== undefined, beat = timed ? reloadBeat(clipAt, long, marks!) : progress;
     this.load += ((timed ? reloadHold(clipAt, long) : reloadShakeOffset(progress, e).hold) - this.load) * (1 - Math.exp(-dt * (timed ? 14 : 8)));
     const walking = ctx.moving && !ctx.slide?.active;
-    const r = this.recoil, kick = { pitch: r.pitch + r.climb, back: r.back, up: r.up, roll: r.roll };
+    const r = this.recoil, kick = { pitch: r.pitch + r.climb, back: r.back, up: r.up, roll: r.roll, yaw: r.yaw - r.drift * 0.5, side: r.side * (1 - 0.55 * e) };
     placeGun(this.holder, this.fit, e, kick, this.eyeAt, this.load, turn, ctx.flying ? "fly" : walking ? "walk" : "rest", dt, beat, this.adsSettle);
     // View-space metres, applied before either hand follows the grip. Ease back onto the sight line in ADS.
     const { handX = 0, handY = 0, handZ = 0 }: GunSettings = this.settings();
@@ -1645,7 +1660,7 @@ export class GunPlay {
     }
     // placeGun's shared preview pose puts the rear sight at .52/.80 m.
     // Bring that pivot forward in Play, preserving recoil and optic offsets.
-    // Also apply live per-gun ADS tuning (GunTune: adsSize/adsDist/adsX/adsY) + global ADS pose (PoseControls).
+    // Also apply live per-gun ADS tuning (GunTune: adsSize/adsDist/adsPersp/adsX/adsY) + all 7 global ADS pose axes (PoseControls).
     const adsBlend = e * (1 - turn.lift) * (1 - this.load);
     const look = adsView(this.gunName(), adsBlend);
     const gunTune = this.url ? partValues(this.url, "gun") : {};
@@ -1654,31 +1669,66 @@ export class GunPlay {
     const userAdsScale = Math.max(0.35, Math.min(2.2, (gunTune.adsSize ?? defaultAdsSize(this.gunName())) * (1 + adsPose.size / 100)));
     const effectiveScale = 1 + (look.scale * userAdsScale - 1) * adsBlend;
     this.adsScale = effectiveScale;
-    const depth = AN94.test(this.gunName()) && !this.hasOptic ? .34 : adsEyeDistance(look.gun, this.fit.long);
     const adsDist = (gunTune.adsDist ?? 0) + adsPose.reach * 0.01;
-    const { fov, extraDist } = solveAdsPerspective(HAND_FOV * (1 - 0.12 * this.aim), depth + adsDist, gunTune.adsPersp ?? defaultAdsPersp(this.gunName(), this.hasOptic), adsBlend);
+    const camPull = (ads?.pull ?? 0) + (ads?.z ?? 0) + (ads?.lean ?? 0);
+    const optics = solveAdsOptics({
+      baseFov: HAND_FOV * (1 - 0.12 * adsBlend),
+      gun: look.gun,
+      long: this.fit.long,
+      name: this.gunName(),
+      hasOptic: this.hasOptic,
+      eyeOverride: AN94.test(this.gunName()) && !this.hasOptic ? .34 : undefined,
+      adsDist,
+      adsPersp: gunTune.adsPersp,
+      aimBlend: adsBlend,
+      camPull,
+    });
+    const depth = optics.eyeDist;
+    const { fov, extraDist } = optics;
     if (this.handCam.fov !== fov) {
       this.handCam.fov = fov;
       this.handCam.updateProjectionMatrix();
     }
     if (effectiveScale !== 1 || adsBlend > 0) {
+      // Align a slanted sight line axis smoothly onto the view's -Z bore line during ADS.
+      if (adsBlend > 0 && this.eyeAxis.x < 0.999999) {
+        const pivot = this.eyeAt.clone().applyMatrix4(this.holder.matrix);
+        const curAxis = this.eyeAxis.clone().applyQuaternion(this.holder.quaternion).normalize();
+        const fix = new THREE.Quaternion().setFromUnitVectors(curAxis, AHEAD);
+        const stepFix = new THREE.Quaternion().slerp(fix, adsBlend);
+        this.holder.quaternion.premultiply(stepFix);
+        this.holder.position.sub(pivot).applyQuaternion(stepFix).add(pivot);
+        this.holder.updateMatrix();
+      }
       const pivot = this.eyeAt.clone().applyMatrix4(this.holder.matrix);
       if (effectiveScale !== 1) {
         this.holder.scale.multiplyScalar(effectiveScale);
         this.holder.position.sub(pivot).multiplyScalar(effectiveScale).add(pivot);
       }
+      applyAdsPoseAngles(this.holder, this.eyeAt, adsBlend, adsPose);
       const adsX = (gunTune.adsX ?? 0) + adsPose.out * 0.005;
       const adsY = (gunTune.adsY ?? 0) - adsPose.down * 0.005;
       this.holder.position.x += adsX * adsBlend;
       this.holder.position.y += adsY * adsBlend;
       this.holder.position.z += (((this.fit.long ? .52 : .8) - depth) - adsDist) * adsBlend - extraDist;
       this.holder.updateMatrix();
+      // Near-plane clamp: keep rear sight at least MIN_ADS_EYE_DIST in front of handCam even at negative adsDist or sniper lean/pull.
+      if (adsBlend > 0) {
+        const rearView = this.eyeAt.clone().applyMatrix4(this.holder.matrix);
+        const rearCamZ = rearView.z + this.view.position.z - this.handCam.position.z;
+        const pushBack = clampAdsRearZ(rearCamZ, adsBlend, MIN_ADS_EYE_DIST);
+        if (pushBack < 0) {
+          this.holder.position.z += pushBack;
+          this.holder.updateMatrix();
+        }
+      }
       /* 🎯 C138: a turn leaves the muzzle a hair behind, about the rear sight: that stays in the middle, the front post drifts and
-         comes back. Nothing once the mouse rests. */
+         comes back. Nothing once the mouse rests. Also add subtle walk-cadence cant around the sight line while moving in ADS. */
       const behind = (v: number) => Math.abs(v) < 1e-5 ? 0 : Math.max(-.014, Math.min(.014, -v * .14 * e)) * adsBlend;
       const tiltX = behind(this.lag.z), tiltY = behind(this.lag.w);
-      if (tiltX || tiltY) {
-        const mid = this.eyeAt.clone().applyMatrix4(this.holder.matrix), turnBy = new THREE.Quaternion().setFromEuler(new THREE.Euler(tiltX, tiltY, 0));
+      const walkRoll = walking ? Math.max(-.018, Math.min(.018, -this.lag.x * 0.55 * adsBlend)) : 0;
+      if (tiltX || tiltY || walkRoll) {
+        const mid = this.eyeAt.clone().applyMatrix4(this.holder.matrix), turnBy = new THREE.Quaternion().setFromEuler(new THREE.Euler(tiltX, tiltY, walkRoll));
         this.holder.quaternion.premultiply(turnBy);
         this.holder.position.sub(mid).applyQuaternion(turnBy).add(mid);
         this.holder.updateMatrix();
@@ -1915,8 +1965,11 @@ export class GunPlay {
     }
     const opacity = Math.max(0, 1 - this.aim * 1.6);
     if (fadeMoved(p.opacity, opacity)) { p.opacity = opacity; p.cross.style.opacity = String(opacity); }
-    /* 🔫 WAVE22: the custom sight's glow accent: a small square pip where its front lands, only as the sights come up */
-    const g = this.sight.glow, show = this.worn.dot || this.scoped() ? 0 : g.intensity * Math.max(0, (this.aim - 0.55) / 0.45);
+    /* 🔫 WAVE22: the custom sight's glow accent: shown for explicit Sight Editor picks and naturally emissive defaults (Ray Gun, Deagle),
+       never stamped as an unrequested square over real 3D iron/scope meshes. */
+    const allowGlow = this.sightExplicit || this.sight.id === "raygun_inline" || this.sight.id === "deagle_tactical";
+    const g = this.sight.glow, show = !allowGlow || this.worn.dot || this.scoped() || (this.hasOptic && !this.sightExplicit)
+      ? 0 : g.intensity * Math.max(0, (this.aim - 0.55) / 0.45);
     if (fadeMoved(p.glow, show)) { p.glow = show; p.pip.style.opacity = String(Math.round(show * 100) / 100); }
     if (show > 0) {
       const look = `0 0 ${Math.round(3 + 6 * g.intensity)}px ${g.color}`;

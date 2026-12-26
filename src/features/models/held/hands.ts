@@ -129,12 +129,15 @@ export function gunArms(
   left.group.visible = palm.y > -0.95 || leftRack > 0.05;
 }
 
+const cleanScale = (v: number, lo: number, hi: number) => (Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : 1);
+
 /** +X runs down the barrel. Keep placeGun's blended grip/eye anchor fixed, even during recoil. */
 export function scaleFirstPersonGun(holder: THREE.Object3D, fit: GunFit, aim: number, eye: THREE.Vector3, fpScale = 1, fpWidth = 1) {
-  if (fpScale === 1 && fpWidth === 1) return;
-  const pivot = v3(fit.grip).lerp(eye, aim);
+  const s = cleanScale(fpScale, 0.4, 2), w = cleanScale(fpWidth, 0.6, 1.6);
+  if (s === 1 && w === 1) return;
+  const pivot = v3(fit.grip).lerp(eye, Number.isFinite(aim) ? Math.max(0, Math.min(1, aim)) : 0);
   const before = pivot.clone().applyMatrix4(holder.matrix);
-  holder.scale.multiply(new THREE.Vector3(fpScale, fpScale * fpWidth, fpScale * fpWidth));
+  holder.scale.multiply(new THREE.Vector3(s, s * w, s * w));
   holder.position.copy(before.sub(pivot.multiply(holder.scale).applyQuaternion(holder.quaternion)));
   holder.updateMatrix();
 }
@@ -144,7 +147,8 @@ export function scaleWorldGun(man: import("./man").HeldMan, aim: number, tpScale
   const c = man.item;
   if (c?.kind !== "gun" || !c.m.gun) return;
   const { root, follow, m: { gun: fit } } = c;
-  if (tpScale === 1 && tpWidth === 1) {
+  const s = cleanScale(tpScale, 0.4, 2), w = cleanScale(tpWidth, 0.6, 1.6);
+  if (s === 1 && w === 1) {
     root.scale.setScalar(1);
     root.position.set(0, 0, 0);
     root.updateMatrix();
@@ -153,7 +157,7 @@ export function scaleWorldGun(man: import("./man").HeldMan, aim: number, tpScale
   /* Follow answers in the gun's own space, so this one update still holds after the gun is resized below. */
   root.updateWorldMatrix(true, true);
   const grip = follow.now(fit.grip, false);
-  root.scale.set(tpScale, tpScale * tpWidth, tpScale * tpWidth);
+  root.scale.set(s, s * w, s * w);
   root.position.copy(grip).multiply(root.scale).negate().add(grip);
   root.updateMatrix();
 

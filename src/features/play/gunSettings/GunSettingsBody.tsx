@@ -91,6 +91,8 @@ export function GunSettingsBody({ url, name, kit, group, setGroup, query, setQue
   const FIRST = "First person · what you see", THIRD = "Third person · what others see";
   const now: FitNow = { handX: b.handX ?? 0, handY: b.handY ?? 0, handZ: b.handZ ?? 0, fpScale: v.fpScale ?? 1, fpWidth: v.fpWidth ?? 1 }, fitted = fitOf(now), mine = before.get(url);
   const wear = (f: FitNow) => { const { fpScale, fpWidth, ...hand } = f; setValue(url, "gun", "fpScale", fpScale); setValue(url, "gun", "fpWidth", fpWidth); patch(hand); };
+  const reset1p = () => { dropValues(url, "gun", ["fpScale", "fpWidth"]); if (kit) { const base = defaultsFor(full); patch({ handX: base.handX, handY: base.handY, handZ: base.handZ }); } changed(); };
+  const reset3p = () => { dropValues(url, "gun", ["tpScale", "tpWidth"]); changed(); };
   if (kit) add("size", "handFit", "hand fit start position hold " + HAND_FITS.map((f) => f.label).join(" "), <div className="space-y-1">
     <Lead>Pick how it sits in your hand, then fine-tune below.</Lead>
     <div className="flex flex-wrap gap-1" role="group" aria-label="Hand fit">
@@ -100,7 +102,9 @@ export function GunSettingsBody({ url, name, kit, group, setGroup, query, setQue
     </div></div>, FIRST);
   scale("fpScale", FIRST); scale("fpWidth", FIRST);
   for (const [key, label] of PLACE) ball("size", key, label, -0.25, 0.25, 0.01, "", "gun position place move x y z", FIRST);
+  add("size", "reset1p", "reset first person 1p size place", <Button size="xs" variant="ghost" data-gun-reset-1p="" onClick={reset1p}><RotateCcw /> Reset 1P only</Button>, FIRST);
   scale("tpScale", THIRD); scale("tpWidth", THIRD);
+  add("size", "reset3p", "reset third person 3p size", <Button size="xs" variant="ghost" data-gun-reset-3p="" onClick={reset3p}><RotateCcw /> Reset 3P only</Button>, THIRD);
   add("size", "finish", "look finish colour material texture shine metal brightness paint", <div className="space-y-1.5" data-gun-finish="">
     {kit ? <div className="flex flex-wrap gap-1" role="group" aria-label="Look it over">
       {viewsFor("gun").map((w) => <Button key={w.id} size="xs" variant="ghost" onClick={() => { kit.lookOver = { yaw: w.yaw, pitch: w.pitch, zoom: w.zoom }; changed(); }}>{w.label}</Button>)}
@@ -113,14 +117,14 @@ export function GunSettingsBody({ url, name, kit, group, setGroup, query, setQue
   add("aim", "adsScope", "this gun all guns", <Segmented size="xs" aria-label="Change aiming for" value={scope} onChange={(s) => setScope(s as typeof scope)}
     options={[{ value: "this", label: "This gun" }, { value: "all", label: "All guns" }]} />);
   if (scope === "this") add("aim", "aimLook", "aiming look smaller slimmer rear sights bulky", <div className="flex flex-wrap gap-1" role="group" aria-label="Aiming look">
-    {AIM_LOOKS.map((l) => { const size = lookSize(`${name} ${url}`, l.size), on = Math.abs(persp - l.persp) < 1e-6 && Math.abs((v.adsSize ?? lookSize(`${name} ${url}`, 1)) - size) < 1e-6;
+    {AIM_LOOKS.map((l) => { const size = lookSize(full, l.size), on = Math.abs(persp - l.persp) < 1e-6 && Math.abs((v.adsSize ?? lookSize(full, 1)) - size) < 1e-6;
       return <Button key={l.id} size="xs" data-gun-aim-look={l.id} aria-pressed={on} variant={on ? "subtle" : "default"} onClick={() => { setValue(url, "gun", "adsPersp", l.persp); put("adsSize", size); }}>{l.label}</Button>; })}
   </div>);
   for (const s of ADS_TUNE_SLIDERS) {
     const label = AIM_NAMES[s.id]!, words = `${s.label} ads aim down sights`, all = ALL_GUNS[s.id];
     if (scope === "this") add("aim", s.id, words, <Row data-gun-ads-row={s.id} data-gun-ads-scope="this" label={label} min={s.min} max={s.max} step={s.step} unit={s.unit}
       title={s.id === "adsPersp" ? "Makes the near end of the gun smaller, so the rear sight lines up with the front one" : undefined}
-      value={v[s.id] ?? (s.id === "adsSize" ? defaultAdsSize(`${name} ${url}`) : s.id === "adsPersp" ? persp : s.fallback)} onChange={(n) => put(s.id, n)} />);
+      value={v[s.id] ?? (s.id === "adsSize" ? defaultAdsSize(full) : s.id === "adsPersp" ? persp : s.fallback)} onChange={(n) => put(s.id, n)} />);
     else if (all) add("aim", s.id, words, <Row data-gun-ads-row={s.id} data-gun-ads-scope="all" label={label} step={s.step} unit={s.unit}
       {...(s.id === "adsSize" ? { min: 0.5, max: 1.5 } : { min: s.min, max: s.max })}
       value={tidy(all.base + adsPose[all.key] * all.per)} onChange={(n) => saveAds({ ...adsPose, [all.key]: tidy((n - all.base) / all.per) })} />);

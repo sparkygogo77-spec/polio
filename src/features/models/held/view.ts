@@ -19,6 +19,7 @@ import * as THREE from "three";
 import { watchContext, type ContextCare } from "@/features/hub/floor/contextCare";
 import { ScopeLens, throughScope } from "./scope";
 import { posePreviewGun, sightFov } from "./place";
+import { defaultAdsSize, solveAdsPerspective } from "@/features/play/adsViewmodelRules";
 import { onWorn } from "@/features/skins/worn";
 import { HandMotion } from "@/features/play/hand";
 import { PracticeBoard } from "./PracticeBoard";
@@ -712,11 +713,24 @@ export class HeldStage {
     const p = this.motion.step(dt, look, { dx: 0, dz: -Math.abs(v) * dt }, true), swing = this.swing >= 0 && this.swing < 1 ? this.swing : 0;
     const lit = kind === "lantern" && (/charge|release/i.test(now.clip ?? "") || (now.id === "use" && !now.clip));
     const reloadProgress = now.id === "reload" ? this.t / (clip || now.for || 1.8) : undefined;
-    const { fpScale, fpWidth, tpScale, tpWidth } = kind === "gun" ? partValues(this.model.url, "gun") : {};
+    const gunTune = kind === "gun" ? partValues(this.model.url, "gun") : {};
+    const { fpScale, fpWidth, tpScale, tpWidth } = gunTune;
     this.hands.pose({ dt, fpScale, fpWidth, reloadProgress, mode: this.previewPose ?? (this.walk > 0.1 ? "walk" : "rest"), aim: this.aim, swing, sway: p.sway, bob: p.bob, hang: p.lantern, kick: this.recoil, lit });
     const { item, group, holder } = this.hands;
     if (item?.kind === "gun" && item.m.gun) {
-      posePreviewGun(group, holder, item.root, item.m.gun, this.clock, this.aim * (1 - this.hands.load));
+      const aimBlend = this.aim * (1 - this.hands.load);
+      const hasCustomAds = gunTune.adsSize !== undefined || gunTune.adsDist !== undefined || gunTune.adsPersp !== undefined || gunTune.adsX !== undefined || gunTune.adsY !== undefined;
+      const baseDist = item.m.gun.long ? 0.52 : 0.8;
+      const extraDist = gunTune.adsPersp !== undefined
+        ? solveAdsPerspective(70, Math.max(0.14, baseDist + (gunTune.adsDist ?? 0)), gunTune.adsPersp, aimBlend).extraDist
+        : 0;
+      posePreviewGun(group, holder, item.root, item.m.gun, this.clock, aimBlend, hasCustomAds ? {
+        adsSize: gunTune.adsSize !== undefined ? gunTune.adsSize / Math.max(0.01, defaultAdsSize(this.named)) : 1,
+        adsDist: gunTune.adsDist ?? 0,
+        adsX: gunTune.adsX ?? 0,
+        adsY: gunTune.adsY ?? 0,
+        extraDist,
+      } : undefined);
     }
     this.man.pose({ dt, speed: Math.abs(v), aim: this.aim, pitch: d ? this.pitch : 0, swing, lit, tpScale, tpWidth });
     this.man.root.rotation.y = d ? this.yaw : 0;
@@ -804,7 +818,16 @@ export class HeldStage {
         }
         /* a narrow view shows less to the sides than a screen does: the hands keep their place by widening */
         const baseFov = a < 1.25 ? (2 * Math.atan(Math.tan((35 * Math.PI) / 180) * Math.min(1.5, 1.25 / a)) * 180) / Math.PI : 70;
-        this.hand.render(r, a, this.model?.kind === "gun" ? sightFov(this.aim, p === this.panes[0] ? baseFov : Math.min(baseFov, 67)) : baseFov, () => { this.dirty = true; this.wake(); });
+        const aimBlend = this.aim * (1 - this.hands.load);
+        let handFov = this.model?.kind === "gun" ? sightFov(aimBlend, p === this.panes[0] ? baseFov : Math.min(baseFov, 67)) : baseFov;
+        if (this.model?.kind === "gun") {
+          const tune = partValues(this.model.url, "gun");
+          if (tune.adsPersp !== undefined) {
+            const baseDist = this.model.gun?.long ? 0.52 : 0.8;
+            handFov = solveAdsPerspective(handFov, Math.max(0.14, baseDist + (tune.adsDist ?? 0)), tune.adsPersp, aimBlend).fov;
+          }
+        }
+        this.hand.render(r, a, handFov, () => { this.dirty = true; this.wake(); });
       } else {
         if (!this.panes.some((x) => x.id === "first")) this.placeEye(a);
         const base = this.side === "behind" ? Math.PI + 1.05 : this.side === "right" ? 0.62 : -0.62, face = this.drive.on ? this.yaw : 0;

@@ -144,8 +144,8 @@ export class SniperAds {
     this.listeners.forEach(fn => fn());
     boundStage()?.wakeFights();
   }
-  equip(name: string, optic: string, dot: boolean) {
-    const sight = sniperSight(name, optic, dot);
+  equip(name: string, optic: string, dot: boolean, hasOptic?: boolean) {
+    const sight = sniperSight(name, optic, dot, hasOptic);
     const was = this.enabled;
     this.enabled = !!sight;
     if (was !== this.enabled) this.listeners.forEach(fn => fn());
