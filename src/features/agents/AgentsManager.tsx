@@ -428,7 +428,7 @@ function NameLabel({ x, size, href, ink, heavy, short }: { x: LaneChat; size: nu
   const tone = useChatColour(x);
   /* 🟡 GOLDTEXT (J, 8 Dec 21:09: "remove the color for each chat and instead make the font thicker and color matched
      instead of the indicator"): no colour chip or pane fill; the name itself wears the chat's colour, heavier. */
-  const words = <span data-manager-name-words="" data-chat-tone={tone ?? ""} title={short && deskTitleOf(x) ? p.words : undefined} style={{ color: ink ?? tone ?? undefined, fontWeight: heavy ?? 800, ...(short && deskTitleOf(x) ? { display: "inline-block", maxWidth: "24ch", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", verticalAlign: "bottom", lineHeight: 1.3 } : {}) }}>{p.words}</span>;
+  const words = <span data-manager-name-words="" data-chat-tone={tone ?? ""} title={deskTitleOf(x) || (short ? p.words : undefined)} style={{ color: ink ?? tone ?? undefined, fontWeight: heavy ?? 800, ...(short && deskTitleOf(x) ? { display: "inline-block", maxWidth: "24ch", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", verticalAlign: "bottom", lineHeight: 1.3 } : {}) }}>{p.words}</span>;
   /* 💠 POLISH2 (16:42, mark 8): the chat's own icon opens it in the desktop app; there is no separate "Open" link. */
   if (href) return <><a data-manager-open-chat="" href={href} title="Open this chat in the desktop app" aria-label={`Open ${x.name} in the desktop app`} onClick={(e) => e.stopPropagation()} style={{ textDecoration: "none", cursor: "pointer" }}><Emoji e={p.emoji || (x.emoji ?? "").trim() || "💬"} size={size} tone={tone} /></a>{" "}{words}</>;
   return <>{p.emoji ? <><Emoji e={p.emoji} size={size} tone={tone} />{" "}</> : null}{words}</>;

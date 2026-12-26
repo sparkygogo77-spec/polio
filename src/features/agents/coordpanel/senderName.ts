@@ -4,9 +4,10 @@
  * the small `meta` beside the name ("C130 · O5.6L"). Pure; tests/c131-sender-names.mjs runs it in node.
  */
 import { MODEL_INFO, modelKeyOf, modelKeyOfWords, type ChatProfile, type ModelKey } from "./groupChatModel";
+import { exactDesktopTitle, hasLeadingIcon } from "../desktopTitle";
 
 /** A chat of the lanes feed, as far as its name goes. `namedAt`: J renamed it, and its code is then the name he typed. */
-export type NamedChat = { id: string; name?: string; code?: string; emoji?: string; model?: string; namedAt?: string };
+export type NamedChat = { id: string; name?: string; desktopTitle?: string; deskTitle?: string; appTitle?: string; code?: string; emoji?: string; model?: string; namedAt?: string };
 export type SenderInput = {
   fromId?: string; from?: string; text?: string; title?: unknown; task?: string; model?: string; effort?: string;
   profile?: ChatProfile | null; chat?: NamedChat | null;
@@ -72,11 +73,13 @@ export function shortRun(model = "", effort = ""): string {
 
 const withCode = (name: string, code = "") => (C_CODE.test(code) && !name.toUpperCase().includes(code.toUpperCase()) ? `${name} (${code.toUpperCase()})` : name);
 
-/** A feed chat's own name: the one J typed, else its code word, else its name; "" when it has none but an id or a family. */
+/** A feed chat's own name: the one J typed, else its exact desktop title, else its code word / name; "" when it has none but an id or a family. */
 export function chatName(chat: NamedChat | null | undefined): string {
   if (!chat) return "";
   const code = (chat.code ?? "").trim(), name = plainLabel(chat.name ?? "");
   if (code && chat.namedAt) return code;
+  const desktop = exactDesktopTitle(chat);
+  if (desktop) return desktop;
   const own = name && name !== chat.id && !UUID.test(name) && !isBareFamily(name) ? name : "";
   if (C_CODE.test(code)) return own ? withCode(own, code) : code.toUpperCase();
   if (code && !isBareFamily(code)) return LANE_CODE.test(code) ? idWords(code) : code;
@@ -120,6 +123,8 @@ export function senderName(input: SenderInput): SenderName {
   const out = (name: string, meta = ""): SenderName => ({ icon, name, meta, family });
   /* A name J typed himself wins over the message's title, its task code and the profile: one chat, one name on every message. */
   if (chat?.namedAt && chatName(chat)) return { ...out(chatName(chat), shortRun(input.model, input.effort)), icon: ownMark(id) || icon };
+  const desktop = exactDesktopTitle(profile) || exactDesktopTitle(chat);
+  if (desktop) return { icon: hasLeadingIcon(desktop) ? "" : icon, name: desktop, meta: shortRun(input.model, input.effort), family };
   const ownProfile = profile?.name && !isBareFamily(profile.name) && profile.name !== id ? withCode(plainLabel(profile.name), profile.code) : "";
 
   const title = typeof input.title === "string" ? input.title.trim() : "", task = (input.task ?? "").trim();
@@ -168,6 +173,7 @@ export function labelWithIcon(id?: string | null, label?: string | null, model?:
   const safeId = String(id ?? "").trim(), said = String(label ?? "").trim(), own = plainLabel(said);
   const real = own && said !== safeId && !UUID.test(own) && !isBareFamily(own) ? said : "";
   if (safeId.startsWith("neon:")) return `✦ Astra · ${real || safeId.slice(5)}`;
+  if (real && hasLeadingIcon(real)) return real;
   const family = (model ? modelKeyOfWords(model) : null) ?? modelKeyOfWords(`${safeId} ${said}`.replace(/_/g, " ")) ?? "other", icon = familyIcon(family);
   if (family === "other") return real || (UUID.test(own) ? idWords(own) : said) || (safeId ? idWords(safeId) : "Agent");
   const name = real ? own : /(?:^|[-_])c\d{2,3}(?:$|[-_])/i.test(safeId) && !C_CODE.test(safeId) ? idWords(safeId) : MODEL_INFO[family].name;

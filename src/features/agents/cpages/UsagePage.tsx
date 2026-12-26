@@ -41,8 +41,8 @@ export function mergeUsageChats(
   for (const [id, session] of index) {
     if (merged.has(id)) continue;
     const { icon, colour } = models[classifyModel(session)];
-    const meta = session as Session & { sessionName?: string; name?: string; code?: string };
-    const name = [meta.sessionName, meta.name, meta.code].find(v => typeof v === "string" && v.trim())?.trim();
+    const meta = session as Session & { desktopTitle?: string; sessionName?: string; name?: string; title?: string; code?: string };
+    const name = [meta.desktopTitle, meta.sessionName, meta.name, meta.title, meta.code].find(v => typeof v === "string" && v.trim())?.trim();
     merged.set(id, { id, label: name || id, emoji: icon, colour });
   }
   return Array.from(merged.values(), c => {

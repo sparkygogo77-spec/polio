@@ -8,6 +8,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { readCodexDesktopTitles, type TitleEntry } from "./desktopTitles.ts";
 
 export type CodexPlan = {
   usedPercent: number | null;
@@ -21,6 +22,8 @@ export type CodexSession = {
   id: string;
   code: string;
   name: string;
+  /** Exact verbatim sidebar title from Codex Desktop (`session_index.jsonl` / `state_5.sqlite`), when present. */
+  desktopTitle?: string;
   kind: "coordinator" | "lane";
   model: string;
   live: boolean;
@@ -51,12 +54,24 @@ const cache = new Map<string, ParsedFile>();
 const LIVE_MS = 3 * 60_000;
 const DAYS_BACK = 7;
 
-export function labelCodexSession(id: string, matchedName: string, trigger: string, firstUserText: string, isSeat: boolean): Pick<CodexSession, "code" | "name"> {
-  if (isSeat) return { code: "C96", name: "Astra C96" };
+export function labelCodexSession(
+  id: string,
+  matchedName: string,
+  trigger: string,
+  firstUserText: string,
+  isSeat: boolean,
+  desktopTitle = "",
+): Pick<CodexSession, "code" | "name" | "desktopTitle"> {
   const lane = matchedName || firstUserText.match(/\b(?:C\d+_[A-Z0-9_]{3,}|ASTRA_[A-Z0-9_]{3,})\b/)?.[0]
     || firstUserText.match(/brief-([A-Za-z0-9_-]+)\.md/)?.[1];
-  if (lane) return { code: lane, name: lane };
   const tail = id.slice(-6);
+  const dt = desktopTitle.trim();
+  if (dt) {
+    const code = isSeat ? "C96" : lane || `CDX-${tail.toUpperCase()}`;
+    return { code, name: dt, desktopTitle: dt };
+  }
+  if (isSeat) return { code: "C96", name: "Astra C96" };
+  if (lane) return { code: lane, name: lane };
   return { code: `CDX-${tail.toUpperCase()}`, name: `${trigger === "exec" ? "Astra Worker" : "Codex"} · ${tail}` };
 }
 
@@ -76,9 +91,17 @@ function firstPrompt(lines: string[]): string {
   return "";
 }
 
-function parseSessionFile(file: string, seatIds: ReadonlySet<string>, promptNames: ReadonlyMap<string, string>, now: number): ParsedFile {
+function parseSessionFile(
+  file: string,
+  seatIds: ReadonlySet<string>,
+  promptNames: ReadonlyMap<string, string>,
+  codexTitles: ReadonlyMap<string, TitleEntry>,
+  now: number,
+): ParsedFile {
   const st = statSync(file);
-  const stamp = `${st.size}:${Math.round(st.mtimeMs)}`;
+  const fileUuid = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i.exec(file)?.[1] ?? "";
+  const preTitle = fileUuid ? codexTitles.get(fileUuid)?.title ?? "" : "";
+  const stamp = `${st.size}:${Math.round(st.mtimeMs)}:${preTitle}`;
   const hit = cache.get(file);
   if (hit && hit.stamp === stamp) {
     if (hit.session) hit.session.live = now - st.mtimeMs < LIVE_MS;
@@ -168,11 +191,18 @@ function parseSessionFile(file: string, seatIds: ReadonlySet<string>, promptName
   const isSeat = seatIds.has(id);
   const isCoord = isSeat || coordSignals >= 2;
   const matchedName = promptNames.get(id) || "";
+  const titleEntry = codexTitles.get(id);
+  // Real Codex Desktop thread titles always win; generic "Guardian review" only applies when no explicit lane/seat label exists.
+  const desktopTitle = titleEntry && !titleEntry.generic ? titleEntry.title : "";
+  const labeled = labelCodexSession(id, matchedName, trigger, firstUserText, isSeat, desktopTitle);
+  const finalLabel = !labeled.desktopTitle && titleEntry?.generic && !isSeat && !matchedName && labeled.code.startsWith("CDX-")
+    ? { ...labeled, name: titleEntry.title, desktopTitle: titleEntry.title }
+    : labeled;
   const contextPct = contextEnd != null && contextWindow ? Math.min(100, Math.round((contextEnd / contextWindow) * 1000) / 10) : null;
 
   const session: CodexSession = {
     id,
-    ...labelCodexSession(id, matchedName, trigger, firstUserText, isSeat),
+    ...finalLabel,
     kind: isCoord ? "coordinator" : "lane",
     model,
     live: now - st.mtimeMs < LIVE_MS,
@@ -185,27 +215,43 @@ function parseSessionFile(file: string, seatIds: ReadonlySet<string>, promptName
     roleNote: isSeat ? "Seated Coordinator" : isCoord ? "Assumed Coordinator" : trigger === "exec" ? "Background Codex Run" : "Codex Thread",
   };
 
-  const parsed: ParsedFile = { stamp, session, plan, planMs };
+  const parsed: ParsedFile = { stamp: `${st.size}:${Math.round(st.mtimeMs)}:${titleEntry?.title ?? ""}`, session, plan, planMs };
   cache.set(file, parsed);
   return parsed;
 }
 
-export function readCodexTelemetry(handoversDir?: string, now = Date.now()): CodexTelemetry {
-  const root = join(homedir(), ".codex", "sessions");
+export function readCodexTelemetry(
+  handoversDir?: string,
+  now = Date.now(),
+  opts?: { codexHome?: string; codexIndex?: string; codexDb?: string },
+): CodexTelemetry {
+  const codexHome = opts?.codexHome ?? join(homedir(), ".codex");
+  const root = join(codexHome, "sessions");
   if (!existsSync(root)) return { plan: null, sessions: [], activeCount: 0, totalTokensRecent: 0 };
+
+  const codexTitles = readCodexDesktopTitles({
+    codexIndex: opts?.codexIndex ?? join(codexHome, "session_index.jsonl"),
+    codexDb: opts?.codexDb ?? join(codexHome, "state_5.sqlite"),
+  });
 
   const seatIds = new Set<string>();
   const promptNames = new Map<string, string>();
   if (handoversDir) {
     try {
-      const seats = JSON.parse(readFileSync(join(handoversDir, "seats.json"), "utf8")) as { seats?: { id?: string }[] };
-      for (const s of seats.seats ?? []) if (typeof s.id === "string") seatIds.add(s.id);
+      const seats = JSON.parse(readFileSync(join(handoversDir, "seats.json"), "utf8")) as {
+        seats?: { id?: string; conversationId?: string }[];
+      };
+      for (const s of seats.seats ?? []) {
+        if (typeof s.id === "string" && s.id) seatIds.add(s.id);
+        if (typeof s.conversationId === "string" && s.conversationId) seatIds.add(s.conversationId);
+      }
     } catch { /* ignore */ }
     try {
-      const np = JSON.parse(readFileSync(join(handoversDir, "neon-prompts.json"), "utf8")) as { items?: { code?: string; to?: string }[] };
+      const np = JSON.parse(readFileSync(join(handoversDir, "neon-prompts.json"), "utf8")) as { items?: { code?: string; to?: string; sessionId?: string }[] };
       for (const it of np.items ?? []) {
-        if (typeof it.to === "string" && it.to.startsWith("codex:") && typeof it.code === "string") {
-          promptNames.set(it.to.slice(6), it.code);
+        if (typeof it.code === "string" && it.code) {
+          if (typeof it.to === "string" && it.to.startsWith("codex:")) promptNames.set(it.to.slice(6), it.code);
+          if (typeof it.sessionId === "string" && it.sessionId) promptNames.set(it.sessionId, it.code);
         }
       }
     } catch { /* ignore */ }
@@ -245,7 +291,7 @@ export function readCodexTelemetry(handoversDir?: string, now = Date.now()): Cod
   let bestPlanMs = 0;
 
   for (const f of files.slice(0, 35)) {
-    const parsed = parseSessionFile(f.path, seatIds, promptNames, now);
+    const parsed = parseSessionFile(f.path, seatIds, promptNames, codexTitles, now);
     if (parsed.session) sessions.push(parsed.session);
     if (parsed.plan && parsed.planMs >= bestPlanMs) {
       bestPlan = parsed.plan;

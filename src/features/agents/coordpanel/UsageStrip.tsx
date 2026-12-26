@@ -11,6 +11,7 @@ import { useLive } from "../feed";
 import { useTokenStore, useTokensLive } from "../graph/useTokens";
 import { tok } from "../graph/tokenLay";
 import { aggregateUsage, recentUsage, usageFeedOf, usageIndex, type UsageFeed } from "../cpages/modelUsage";
+import { deskTitleOf } from "../cpages/agentchats/store";
 import { compactModels, usageTop } from "./usageTop";
 
 const READ_MS = 4_000, RED = "#ff6b6b", INK = "#e9e4f5", DIM = "#8c85a0";
@@ -60,12 +61,39 @@ export function useUsageFeed() {
   const read = useTokenStore(s => s.read);
   const index = React.useMemo(() => {
     const records = usageIndex({ chats: raw.chats, codex: raw.codex });
-    for (const group of feed?.coordinators ?? []) for (const lane of group.chats ?? []) {
-      if (!lane?.id) continue;
-      const meta = records.get(lane.id);
-      records.set(lane.id, { ...meta, id: lane.id, model: meta?.model || lane.model,
-        effort: meta?.effort || lane.effort, state: lane.state, contextPct: lane.contextPct ?? meta?.contextPct,
-        turns: lane.turns ?? meta?.turns });
+    for (const group of feed?.coordinators ?? []) {
+      if (group?.id) {
+        const meta = records.get(group.id);
+        const dt = deskTitleOf(group) || meta?.desktopTitle || undefined;
+        if (meta || dt) {
+          records.set(group.id, {
+            ...meta,
+            id: group.id,
+            desktopTitle: dt,
+            name: dt || meta?.name || group.name,
+            code: group.code || meta?.code,
+          });
+        }
+      }
+      for (const lane of group.chats ?? []) {
+        if (!lane?.id) continue;
+        const meta = records.get(lane.id);
+        const dt = deskTitleOf(lane) || meta?.desktopTitle || undefined;
+        records.set(lane.id, {
+          ...meta,
+          id: lane.id,
+          desktopTitle: dt,
+          name: dt || meta?.name || lane.name,
+          title: lane.title || meta?.title,
+          code: lane.code || meta?.code,
+          emoji: lane.emoji || meta?.emoji,
+          model: meta?.model || lane.model,
+          effort: meta?.effort || lane.effort,
+          state: lane.state,
+          contextPct: lane.contextPct ?? meta?.contextPct,
+          turns: lane.turns ?? meta?.turns,
+        });
+      }
     }
     if (read?.ok) for (const chat of read.chats) {
       if (chat?.id) records.set(chat.id, { ...records.get(chat.id), ...chat, total: chat.total || records.get(chat.id)?.tokens || 0 });

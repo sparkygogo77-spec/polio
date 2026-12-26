@@ -12,6 +12,7 @@ import { HELPER_ORIGIN } from "../context";
 import { keepSentNotes, loadSentNotes, useSentNotes } from "../coordpanel/sentNotes";
 import { saveSmall } from "@/core/keepSmall";
 import { chatFinder, replySender, replySpeaker } from "../coordpanel/senderName";
+import { displayChatTitle, isRealDesktopTitle } from "../desktopTitle";
 import { EFFORT_INFO, MODEL_INFO, bubbleColorFor, effortOf, loadBubbleColors, modelKeyOfWords, type ColorMap } from "../coordpanel/groupChatModel";
 
 const key = "polio.group.style.v1";
@@ -31,7 +32,13 @@ function Effort({text}:{text:string}){
 }
 /** A chat's own icon stays with its name ("🏷 ICONS3"); a model's mark does not, since each row already draws one. */
 const ownIcon = (label:string,n:{icon:string;name:string}) => n.icon&&label.startsWith(n.icon)?n.icon+" "+n.name:n.name;
-export const astraName = (name?:string) => name?.match(/Astra A\d+/i)?.[0] ?? "Astra A1";
+export const astraName = (name?: string, desktopTitle?: string) => {
+  if (isRealDesktopTitle(desktopTitle)) return desktopTitle.trim();
+  const explicit = name?.match(/Astra A\d+/i)?.[0];
+  if (explicit) return explicit;
+  if (isRealDesktopTitle(name)) return name.trim();
+  return "Astra A1";
+};
 
 export function GroupChat({guide,start="Chat"}:{guide?:(id:string)=>void;start?:string}={}){
  const feed=useLive(s=>s.lanes.feed);
@@ -62,14 +69,14 @@ export function GroupChat({guide,start="Chat"}:{guide?:(id:string)=>void;start?:
  const coord=chats.find(c=>c.code==="C96");
  const events=React.useMemo(()=>workerEvents(coord?.history??[]),[coord?.history]);
  const workers=workersOf(events,now);
- const name=astraName(coord?.name);
+ const name=astraName(coord?.name, coord?.desktopTitle);
  const active=chats.flatMap(c=>{
    const live=nowOf(tokens[c.id] as LiveChat|undefined,now);
    const own=c===coord;
    const last=own?c.history.at(-1):null;
    const recent=last && now-Date.parse(last.at)<15*60000 && /\| (Working|Test) \|/.test(last.text);
    if(!live?.busy&&!own)return [];
-   return [{id:c.id,name:own?name:c.code||c.name,icon:c.emoji||"●",model:c.model,
+   return [{id:c.id,name:own?name:displayChatTitle(c),icon:c.emoji||"●",model:c.model,
      busy:!!live?.busy||!!recent,detail:live?.doing||last?.text.replace(/^\[Work\] /,"")||"Last checkpoint unavailable"}];
  });
  const laneIds=["PANEL96","CITY96","ONEVIEW","ARMORY96","MOTION96"];

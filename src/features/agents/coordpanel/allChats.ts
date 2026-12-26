@@ -5,9 +5,11 @@
  *   · chatsToWrite: every chat the coordinator chat can write to, the coordinator first, then its chats, once each;
  *   · foldNotes: J's sent notes split into the ones the coordinator has taken (folded into one round) and the new ones (up).
  */
-export interface ToChat { id: string; code: string; emoji: string; state: string; coordinator: boolean; colour?: string }
+import { exactDesktopTitle } from "../desktopTitle.ts";
 
-type WriteRow = { id: string; code?: string; name?: string; emoji?: string; colour?: string; state?: string; helper?: boolean; hidden?: boolean; archived?: boolean; kind?: string };
+export interface ToChat { id: string; code: string; desktopTitle?: string; name?: string; emoji: string; state: string; coordinator: boolean; colour?: string }
+
+type WriteRow = { id: string; code?: string; name?: string; desktopTitle?: string; deskTitle?: string; appTitle?: string; namedAt?: string; emoji?: string; colour?: string; state?: string; helper?: boolean; hidden?: boolean; archived?: boolean; kind?: string };
 type FeedLike = { coordinators: (WriteRow & { label?: string; retired?: boolean; chats: WriteRow[] })[] };
 
 /** A real chat id: a desktop chat (`local_…`) or a cloud one; never a row still waiting to start. */
@@ -25,7 +27,8 @@ export function chatsToWrite(feed: FeedLike | null, coordId?: string): ToChat[] 
   const addCoordinator = (c: WriteRow & { label?: string }) => {
     if (seen.has(c.id)) return;
     seen.add(c.id);
-    out.push({ id: c.id, code: c.code || c.label || c.name || "Coordinator", emoji: c.emoji || "🧭", state: "coordinator", coordinator: true, colour: c.colour });
+    const desktopTitle = exactDesktopTitle(c);
+    out.push({ id: c.id, code: c.code || c.label || c.name || "Coordinator", ...(desktopTitle ? { desktopTitle } : {}), ...(c.name ? { name: c.name } : {}), emoji: c.emoji || "🧭", state: "coordinator", coordinator: true, colour: c.colour });
   };
   if (nested) addCoordinator(nested);
   for (const c of mine) {
@@ -37,7 +40,8 @@ export function chatsToWrite(feed: FeedLike | null, coordId?: string): ToChat[] 
         continue;
       }
       seen.add(x.id);
-      out.push({ id: x.id, code: x.code || x.name || x.id.slice(-6), emoji: x.emoji ?? "", state: x.state ?? "", coordinator: false });
+      const desktopTitle = exactDesktopTitle(x);
+      out.push({ id: x.id, code: x.code || x.name || x.id.slice(-6), ...(desktopTitle ? { desktopTitle } : {}), ...(x.name ? { name: x.name } : {}), emoji: x.emoji ?? "", state: x.state ?? "", coordinator: false });
     }
   }
   return out;

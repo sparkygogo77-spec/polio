@@ -6,6 +6,7 @@
 import { picturesOf } from "./ext.ts";
 import { mkdirSync, existsSync, readFileSync, renameSync, writeFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { readAllDesktopTitles, type DesktopTitleDirs, type DesktopTitleMap } from "./desktopTitles.ts";
 
 export type CoordRef = { kind: string; id: string; label: string };
 export type CoordReaction = { by: string; emoji: string };
@@ -14,6 +15,8 @@ export type CoordProfile = {
   seat: string;
   code: string;
   name: string;
+  /** Exact verbatim title from Antigravity / Claude Desktop / Codex Desktop when resolved. */
+  desktopTitle?: string;
   icon: string;
   colour: string;
   model: string;
@@ -78,15 +81,36 @@ export function readGroupChat(file: string): GroupChatState {
   }
 }
 
+/** Enrich coordinator profiles with live verbatim Desktop titles (Antigravity, Claude, Codex). */
+export function enrichGroupChatTitles(
+  state: GroupChatState,
+  handoversDir: string,
+  desktopDirs?: Partial<DesktopTitleDirs>,
+  preloaded?: DesktopTitleMap,
+): { state: GroupChatState; stamp: string } {
+  const titles = preloaded ?? readAllDesktopTitles(handoversDir, desktopDirs);
+  if (!state.coordinators.length || !titles.byId.size) return { state, stamp: titles.stamp };
+  let changed = false;
+  const coordinators = state.coordinators.map((c) => {
+    const dt = titles.resolve(c.id) || (typeof c.desktopTitle === "string" ? c.desktopTitle.trim() : "");
+    if (!dt || (c.desktopTitle === dt && c.name === dt)) return c;
+    changed = true;
+    return { ...c, desktopTitle: dt, name: dt };
+  });
+  return { state: changed ? { ...state, coordinators } : state, stamp: titles.stamp };
+}
+
 /** ⚡ ROWSONLY: the answer as text, made once per write of the file: it is asked for every 2.5 s and was read, parsed and written out each time. */
-let kept: { file: string; mtimeMs: number; size: number; text: string } | null = null;
-export function groupChatText(file: string): string {
+let kept: { file: string; mtimeMs: number; size: number; titleStamp: string; text: string } | null = null;
+export function groupChatText(file: string, desktopDirs?: Partial<DesktopTitleDirs>): string {
   let st: { mtimeMs: number; size: number } | null = null;
   try { st = statSync(file); } catch { /* not there yet */ }
-  if (st && kept && kept.file === file && kept.mtimeMs === st.mtimeMs && kept.size === st.size) return kept.text;
-  const text = JSON.stringify({ ok: true, ...readGroupChat(file) });
+  const titles = readAllDesktopTitles(dirname(file), desktopDirs);
+  if (st && kept && kept.file === file && kept.mtimeMs === st.mtimeMs && kept.size === st.size && kept.titleStamp === titles.stamp) return kept.text;
+  const { state } = enrichGroupChatTitles(readGroupChat(file), dirname(file), desktopDirs, titles);
+  const text = JSON.stringify({ ok: true, ...state });
   /* A file caught mid-write reads as an empty chat: it is looked at again next time, never kept. */
-  kept = st && st.size > 0 && !text.includes('"coordinators":[],"messages":[]') ? { file, mtimeMs: st.mtimeMs, size: st.size, text } : null;
+  kept = st && st.size > 0 && !text.includes('"coordinators":[],"messages":[]') ? { file, mtimeMs: st.mtimeMs, size: st.size, titleStamp: titles.stamp, text } : null;
   return text;
 }
 

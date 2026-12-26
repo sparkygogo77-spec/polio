@@ -14,10 +14,11 @@
  */
 import { closeSync, fstatSync, openSync, readdirSync, readFileSync, readSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, join, sep } from "node:path";
+import { basename, dirname, join, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { toolWords } from "../feeds/tokens.ts";
 import { watchDirsFor } from "./watch.ts";
+import { clipCodePoints, readAntigravityAnnotations, readCodexSessionIndex, type TitleEntry } from "./desktopTitles.ts";
 
 export type ChatApp = "claude" | "codex" | "antigravity";
 export type ChatState = "working" | "done" | "failed" | "stopped" | "unknown";
@@ -30,7 +31,13 @@ export interface ChatItem { key: string; at: number; who: "prompt" | "agent" | "
 export interface AgentChatsRead { ok: true; now: number; chats: AgentChat[] }
 export interface ChatPage { ok: true; id: string; title: string; at: number; items: ChatItem[]; older: string | null }
 export type ChatNo = { ok: false; error: string };
-export interface ChatDirs { projects: string; desktop: string[]; neonLog: string; codexHome: string; codexDb: string; antigravityDb: string }
+export interface ChatDirs {
+  projects: string; desktop: string[]; neonLog: string; codexHome: string; codexDb: string; antigravityDb: string;
+  /** Optional Antigravity `~/.gemini/antigravity/annotations` folder (primary `.pbtxt` title source). */
+  antigravityAnnotations?: string;
+  /** Optional Codex `~/.codex/session_index.jsonl` lock-free title index. */
+  codexIndex?: string;
+}
 
 /** Nothing written for this long is not working, whatever its last line says (a closed program writes no ending). */
 export const QUIET_MS = 30 * 60_000;
@@ -52,9 +59,11 @@ export function chatDirsFor(lanesFile: string): ChatDirs {
   const home = homedir(), local = process.env.LOCALAPPDATA || join(home, "AppData", "Local"), packages = join(local, "Packages");
   const roaming = [process.env.APPDATA || join(home, "AppData", "Roaming"), ...names(packages).filter((n) => /^(?:AnthropicPBC\.)?Claude_/i.test(n)).map((n) => join(packages, n, "LocalCache", "Roaming"))];
   const { pleo, projects } = watchDirsFor(lanesFile), codexHome = join(home, ".codex");
+  const agyHome = join(home, ".gemini", "antigravity");
   return {
     projects, desktop: roaming.map((r) => join(r, "Claude", "claude-code-sessions")), neonLog: join(pleo, "handovers", "neon-prompts.json"),
-    codexHome, codexDb: join(codexHome, "state_5.sqlite"), antigravityDb: join(home, ".gemini", "antigravity", "conversation_summaries.db"),
+    codexHome, codexDb: join(codexHome, "state_5.sqlite"), codexIndex: join(codexHome, "session_index.jsonl"),
+    antigravityDb: join(agyHome, "conversation_summaries.db"), antigravityAnnotations: join(agyHome, "annotations"),
   };
 }
 
@@ -118,10 +127,10 @@ function promptWords(s: string): string {
   return t;
 }
 const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
-const cut = (s: string, max: number) => (s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s);
+const cut = (s: string, max: number) => clipCodePoints(s, max);
 /** A name made of a prompt's first words, without its marks or the standing reminder many of Neon's open with. */
 const firstWords = (s: string) => cut(oneLine(maskKeys(s.slice(0, 2000)).replace(/^\s*Reminder:[^\n]*\n+(?=\s*\S)/i, "").replace(/^[\s>#*"“-]+/gm, "").replace(/\*\*|`/g, "")), 80);
-const named = (s: string) => cut(oneLine(maskKeys(s.slice(0, 2000))), 160);
+const named = (s: string) => cut(oneLine(maskKeys(s.slice(0, 2000))), 240);
 
 /* ------------------------------------------------------------ one line of a Claude transcript */
 
@@ -209,9 +218,9 @@ const headOf = (b: Buffer) => b.toString("latin1", 0, Math.min(b.length, 200));
 /* ------------------------------------------------------------ the list: each file's head and tail */
 
 type Ending = "over" | "open" | "failed" | "stopped" | "";
-interface Head { startedAt: number; cwd: string; entry: string; prompt: string; custom: string }
+interface Head { startedAt: number; cwd: string; entry: string; prompt: string; custom: string; summary: string }
 /** `at`: when something last happened in the chat. The app touches old files for its own notes, so the file's time says too much. */
-interface Tail { custom: string; model: string; effort: string; ending: Ending; at: number }
+interface Tail { custom: string; summary: string; model: string; effort: string; ending: Ending; at: number }
 interface Facts extends Head, Tail { key: string; size: number; at: number }
 const facts = new Map<string, Facts>(), endings = new Map<string, { key: string; ending: Ending }>();
 function kept<V>(map: Map<string, V>, key: string, v: V, max: number): V {
@@ -221,12 +230,13 @@ function kept<V>(map: Map<string, V>, key: string, v: V, max: number): V {
 }
 
 function readHead(fd: number, size: number): Head {
-  const h: Head = { startedAt: 0, cwd: "", entry: "", prompt: "", custom: "" };
+  const h: Head = { startedAt: 0, cwd: "", entry: "", prompt: "", custom: "", summary: "" };
   for (const want of HEADS) {
     const lines = part(fd, 0, Math.min(want, size)).toString("utf8").split("\n");
     if (want < size) lines.pop();
     for (const l of lines) {
       if (l.startsWith('{"type":"custom-title"')) { h.custom = str(parse(l)?.customTitle) || h.custom; continue; }
+      if (l.startsWith('{"type":"summary"')) { h.summary = str(parse(l)?.summary) || h.summary; continue; }
       if (!claudeLine(l)) { h.startedAt ||= time(l.match(/"timestamp":"([^"]{10,40})"/)?.[1]); continue; }
       const row = parse(l);
       if (!row) continue;
@@ -239,15 +249,16 @@ function readHead(fd: number, size: number): Head {
   return h;
 }
 function readTail(fd: number, size: number): Tail {
-  let t: Tail = { custom: "", model: "", effort: "", ending: "", at: 0 };
+  let t: Tail = { custom: "", summary: "", model: "", effort: "", ending: "", at: 0 };
   for (const want of TAILS) {
     const from = Math.max(0, size - want), lines = part(fd, from, size - from).toString("utf8").split("\n");
     if (from) lines.shift();
-    t = { custom: "", model: "", effort: "", ending: "", at: 0 };
+    t = { custom: "", summary: "", model: "", effort: "", ending: "", at: 0 };
     let printed = false;
     for (let k = lines.length - 1; k >= 0 && !(t.custom && t.model && t.ending); k--) {
       const l = lines[k]!;
       if (!t.custom && l.startsWith('{"type":"custom-title"')) { t.custom = str(parse(l)?.customTitle); continue; }
+      if (!t.summary && l.startsWith('{"type":"summary"')) { t.summary = str(parse(l)?.summary); continue; }
       if (!claudeLine(l)) { if (!t.at && !l.startsWith('{"type":"system"')) t.at = time(l.slice(0, 400).match(/"timestamp":"([^"]{10,40})"/)?.[1]); continue; }
       if (t.model && t.ending) continue;
       const row = parse(l), m = obj(row?.message);
@@ -279,9 +290,9 @@ function factsOf(file: string): Facts | null {
   try {
     fd = openSync(file, "r");
     /* A transcript only grows, so a head that was whole once stays right. */
-    const head = had && st.size >= had.size && had.prompt && had.entry ? { startedAt: had.startedAt, cwd: had.cwd, entry: had.entry, prompt: had.prompt, custom: had.custom } : readHead(fd, st.size);
+    const head = had && st.size >= had.size && had.prompt && had.entry ? { startedAt: had.startedAt, cwd: had.cwd, entry: had.entry, prompt: had.prompt, custom: had.custom, summary: had.summary } : readHead(fd, st.size);
     const tail = readTail(fd, st.size);
-    return kept(facts, file, { ...head, ...tail, custom: tail.custom || head.custom, key, size: st.size, at: Math.round(tail.at ? Math.min(tail.at, st.mtimeMs) : st.mtimeMs), startedAt: head.startedAt || Math.round(st.birthtimeMs) }, 4000);
+    return kept(facts, file, { ...head, ...tail, custom: tail.custom || head.custom, summary: tail.summary || head.summary, key, size: st.size, at: Math.round(tail.at ? Math.min(tail.at, st.mtimeMs) : st.mtimeMs), startedAt: head.startedAt || Math.round(st.birthtimeMs) }, 4000);
   } catch { return had ?? null; } finally { if (fd !== null) closeSync(fd); }
 }
 
@@ -302,9 +313,12 @@ function desktopChats(roots: string[], since: number): Map<string, Desk> {
       if (st.mtimeMs < since - 24 * 3_600_000) continue;
       let j: Obj | null = null;
       try { j = parse(readFileSync(f, "utf8")); } catch { /* being written: what it said before stands */ }
-      if (j) d = kept(desks, f, { id: str(j.sessionId), cli: str(j.cliSessionId), title: str(j.title).trim(), effort: str(j.effort), key, at: st.mtimeMs }, 6000);
+      if (j) {
+        const act = typeof j.lastActivityAt === "number" && Number.isFinite(j.lastActivityAt) && j.lastActivityAt > 0 ? j.lastActivityAt : st.mtimeMs;
+        d = kept(desks, f, { id: str(j.sessionId), cli: str(j.cliSessionId), title: str(j.title).trim(), effort: str(j.effort), key, at: act }, 6000);
+      }
     }
-    if (d?.cli && (by.get(d.cli)?.at ?? -1) < d.at) by.set(d.cli, d);
+    if (d?.cli && (by.get(d.cli)?.at ?? -1) <= d.at) by.set(d.cli, d);
   }
   deskHad = { roots: roots.join("|"), madeAt: Date.now(), since, by };
   return by;
@@ -344,7 +358,7 @@ const stateOf = (ending: Ending, at: number, now: number): ChatState =>
 function claudeChat(session: string, f: Facts, desk: Desk | undefined, neon: Neon[], now: number): AgentChat | null {
   if (!f.prompt && !f.ending) return null; // opened and never used
   const hidden = f.entry === "sdk-cli" && !desk, n = hidden ? neonFor(neon, session, f.prompt, f.startedAt, /\b(?:astra|codex|gpt)/i) : null;
-  const app = desk?.title || f.custom, fromNeon = n ? neonName(n) : "";
+  const app = desk?.title || f.custom || f.summary, fromNeon = n ? neonName(n) : "";
   let state = stateOf(f.ending, f.at, now);
   /* Neon's launcher knows how a run ended when the transcript stops mid-step; what was written after that wins. */
   if (n?.ended && f.at < n.ended + 60_000 && state !== "done") state = /error|fail/i.test(n.state) ? "failed" : /done|complete/i.test(n.state) ? "done" : state;
@@ -398,14 +412,18 @@ function codexEnding(file: string): Ending {
   return kept(endings, file, { key, ending }, 1000).ending;
 }
 const CODEX = "SELECT id, rollout_path, created_at, updated_at, source, cwd, title, first_user_message, name, model, reasoning_effort, thread_source FROM threads";
-function codexChat(dirs: ChatDirs, r: Obj, neon: Neon[], now: number): AgentChat | null {
+function codexChat(dirs: ChatDirs, r: Obj, neon: Neon[], now: number, codexIndex: ReadonlyMap<string, TitleEntry>): AgentChat | null {
   const session = str(r.id), source = str(r.source);
   /* Its reviewers and helpers are not chats. */
   if (!SESSION.test(session) || source.startsWith("{") || (r.thread_source && r.thread_source !== "user")) return null;
   const file = codexFile(dirs, str(r.rollout_path)), startedAt = num(r.created_at) * 1000, at = num(r.updated_at) * 1000;
   const prompt = str(r.first_user_message), title = str(r.title).trim(), hidden = source === "exec", n = hidden ? neonFor(neon, session, prompt || title, startedAt, /\b(?:opus|fable|sonnet|haiku)/i) : null;
+  /* Prefer Codex Desktop's exact sidebar name (`session_index.jsonl` or `threads.name`), choosing the fresher one when both exist. */
+  const idx = codexIndex.get(session), sqlName = str(r.name).trim();
+  const idxName = idx && !idx.generic ? idx.title : "";
+  const desktopName = idxName && (!sqlName || idx!.at >= at) ? idxName : (sqlName || idxName);
   /* Until a chat is named, Codex keeps the whole prompt as its title. */
-  const own = str(r.name).trim() || (title && !oneLine(prompt).startsWith(oneLine(title).slice(0, 60)) ? title : ""), fromNeon = n ? neonName(n) : "";
+  const own = desktopName || (title && !oneLine(prompt).startsWith(oneLine(title).slice(0, 60)) ? title : ""), fromNeon = n ? neonName(n) : "";
   return {
     id: `codex:${session}`, app: "codex", title: named(own || fromNeon) || firstWords(prompt || title) || "Untitled chat", titleFrom: own ? "app" : fromNeon ? "neon" : "words", desktopId: null,
     startedBy: hidden ? "neon" : source === "cli" ? "terminal" : source ? "app" : "unknown", code: named(n?.code ?? "") || null, role: named(n?.role ?? "") || null, model: str(r.model) || null, effort: str(r.reasoning_effort) || null,
@@ -414,9 +432,10 @@ function codexChat(dirs: ChatDirs, r: Obj, neon: Neon[], now: number): AgentChat
 }
 const GEMINI = "SELECT conversation_id, title, preview, last_modified_time, workspace_uris, status, not_fully_idle, killed FROM conversation_summaries WHERE nesting_depth = 0 AND parent_conversation_id = ''";
 const sqlTime = (v: unknown) => time(str(v).replace(" ", "T").replace(/(\.\d{3})\d+/, "$1"));
-function geminiChat(r: Obj): AgentChat | null {
-  const session = str(r.conversation_id), at = sqlTime(r.last_modified_time), title = str(r.title).trim();
+function geminiChat(r: Obj, pbtxt: ReadonlyMap<string, TitleEntry>): AgentChat | null {
+  const session = str(r.conversation_id), at = sqlTime(r.last_modified_time), dbTitle = str(r.title).trim();
   if (!SESSION.test(session) || !at) return null;
+  const title = pbtxt.get(session)?.title || dbTitle;
   let folder = "";
   try { folder = last(decodeURIComponent(str((JSON.parse(str(r.workspace_uris)) as unknown[])[0]))); } catch { /* no folder */ }
   const state: ChatState = num(r.killed) ? "stopped" : num(r.not_fully_idle) || /RUNNING/.test(str(r.status)) ? "working" : /IDLE/.test(str(r.status)) ? "done" : "unknown";
@@ -430,6 +449,8 @@ const within = (v: unknown, usual: number, max: number) => { const n = Number(v)
 
 export function readAgentChats(dirs: ChatDirs, hours?: unknown, now = Date.now()): AgentChatsRead {
   const since = now - within(hours, HOURS, HOURS_MAX) * 3_600_000, neon = neonItems(dirs.neonLog), desk = desktopChats(dirs.desktop, since), by = new Map<string, AgentChat>();
+  const codexIndex = readCodexSessionIndex(dirs.codexIndex ?? join(dirs.codexHome, "session_index.jsonl"));
+  const agyPbtxt = readAntigravityAnnotations(dirs.antigravityAnnotations ?? join(dirname(dirs.antigravityDb), "annotations"));
   const add = (c: AgentChat | null) => { if (c && c.at >= since && (by.get(c.id)?.at ?? -1) < c.at) by.set(c.id, c); };
   /* Only the files right inside a project's folder: helpers live deeper, under `<session>/subagents/`. */
   for (const d of names(dirs.projects)) for (const n of names(join(dirs.projects, d))) {
@@ -438,8 +459,18 @@ export function readAgentChats(dirs: ChatDirs, hours?: unknown, now = Date.now()
     const f = factsOf(file);
     if (f) add(claudeChat(session, f, desk.get(session), neon, now));
   }
-  for (const r of rows(dirs.codexDb, `${CODEX} WHERE updated_at >= ? ORDER BY updated_at DESC LIMIT 500`, Math.floor(since / 1000))) add(codexChat(dirs, r, neon, now));
-  for (const r of rows(dirs.antigravityDb, `${GEMINI} ORDER BY last_modified_time DESC LIMIT 500`)) add(geminiChat(r));
+  for (const r of rows(dirs.codexDb, `${CODEX} WHERE updated_at >= ? ORDER BY updated_at DESC LIMIT 500`, Math.floor(since / 1000))) add(codexChat(dirs, r, neon, now, codexIndex));
+  for (const r of rows(dirs.antigravityDb, `${GEMINI} ORDER BY last_modified_time DESC LIMIT 500`)) add(geminiChat(r, agyPbtxt));
+  /* Primary Antigravity annotations (.pbtxt) also populate chats not yet indexed in conversation_summaries.db. */
+  for (const [session, entry] of agyPbtxt) {
+    if (by.has(`antigravity:${session}`)) continue;
+    if (!entry.at || entry.at < since) continue;
+    add({
+      id: `antigravity:${session}`, app: "antigravity", title: named(entry.title) || "Untitled chat", titleFrom: "app",
+      desktopId: session, startedBy: "app", code: null, role: null, model: null, effort: null,
+      state: "unknown", startedAt: entry.at, at: entry.at, folder: "", readable: false, sessionId: session,
+    });
+  }
   return { ok: true, now, chats: [...by.values()].sort((a, b) => b.at - a.at) };
 }
 
@@ -472,7 +503,8 @@ export function readAgentChat(dirs: ChatDirs, ask: { id: string; limit?: unknown
   const before = ask.before ? Number(ask.before) : null, limit = within(ask.limit, LIMIT, LIMIT_MAX), neon = neonItems(dirs.neonLog);
   try {
     if (m[1] === "codex") {
-      const row = rows(dirs.codexDb, `${CODEX} WHERE id = ?`, session)[0], chat = row ? codexChat(dirs, row, neon, now) : null, file = chat && codexFile(dirs, str(row!.rollout_path));
+      const codexIndex = readCodexSessionIndex(dirs.codexIndex ?? join(dirs.codexHome, "session_index.jsonl"));
+      const row = rows(dirs.codexDb, `${CODEX} WHERE id = ?`, session)[0], chat = row ? codexChat(dirs, row, neon, now, codexIndex) : null, file = chat && codexFile(dirs, str(row!.rollout_path));
       if (!chat) return { ok: false, error: "No such chat on this PC." };
       if (!file) return { ok: false, error: "Codex's record of this chat is not on this PC any more." };
       return { ok: true, id: chat.id, title: chat.title, at: chat.at, ...page(file, limit, before, codexLine, codexItems) };

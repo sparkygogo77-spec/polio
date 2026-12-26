@@ -68,7 +68,7 @@ export const codeListOf = (code: unknown): CodeEntry[] | undefined => listOf<Cod
 /** The people in the feed, each with an id. */
 export const normalizeProfiles = <T extends { id: string } = ChatProfile>(raw: unknown): T[] => listOf<T>(raw, (c) => typeof c.id === "string" && !!c.id) ?? [];
 
-export type ChatProfile = { id: string; name?: string; model?: string; code?: string; icon?: string; colour?: string };
+export type ChatProfile = { id: string; name?: string; desktopTitle?: string; model?: string; code?: string; icon?: string; colour?: string };
 
 /* ------------------------------------------------------------ plain-English card lines */
 /* J, 23 Dec 2026: "make the group chat messages make more sense". Workers post their job's name, model and effort again in
@@ -356,6 +356,7 @@ const nameOf = (id: string | undefined, byId: Map<string, ChatProfile>) => {
   if (!id || id === "all") return "Group";
   if (id === "j") return "You";
   const p = byId.get(id);
+  if (p?.desktopTitle) return p.desktopTitle;
   if (p?.name) return p.name;
   const k = modelKeyOf({ fromId: id });
   return k === "other" ? id : MODEL_INFO[k].name + (id.includes(":") ? " " + id.split(":")[1] : "");

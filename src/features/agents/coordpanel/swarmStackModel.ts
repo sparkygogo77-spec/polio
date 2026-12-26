@@ -29,6 +29,7 @@ import {
   type Origin,
 } from "./groupChatModel";
 import { estimateTokenCost, relativeCostWeight, type TokenCostInput } from "./tokenCostModel";
+import { hasLeadingIcon } from "../desktopTitle";
 
 export type ItemStatus = "running" | "live" | "review" | "blocked" | "warm" | "idle";
 export type StackKind = "swarm" | "wave" | "turn" | "thread" | "single";
@@ -42,6 +43,7 @@ export type UnifiedPaneInput = {
   id: string;
   code?: string;
   name?: string;
+  desktopTitle?: string;
   area?: string;
   role?: string;
   coordinator?: string;
@@ -252,19 +254,20 @@ export function messageToUnifiedItem(
   const files = st.files ?? code.length;
   const images = Array.isArray(m.images) ? m.images.filter(Boolean) : m.thumb ? [m.thumb] : [];
   const atMs = Date.parse(m.at) || 0;
+  const speakerName = m.fromId === "j" ? "You" : sender?.desktopTitle || sender?.name || MODEL_INFO[est.modelKey].name;
   return {
     id: `msg:${m.id}`,
     source: "message",
     at: m.at,
     atMs,
     fromId: m.fromId,
-    speaker: m.fromId === "j" ? "You" : sender?.name || MODEL_INFO[est.modelKey].name,
+    speaker: speakerName,
     coordinator,
     modelKey: est.modelKey,
     modelName: est.modelName,
     effort: est.effort,
     status: m.fromId === "j" ? "live" : inferStatus(`${st.status ?? ""} ${m.text}`),
-    title: taskCode || (m.fromId === "j" ? "Note from You" : sender?.name || est.modelName),
+    title: taskCode || (m.fromId === "j" ? "Note from You" : sender?.desktopTitle || sender?.name || est.modelName),
     summary: m.fromId === "j" ? m.text : cleanStatusText(m.summary || m.text),
     rawText: m.text,
     fullReport: fullReportOf(m),
@@ -328,19 +331,20 @@ export function paneToUnifiedItem(p: UnifiedPaneInput): UnifiedItem {
   const docs = [...(p.docs ?? [])];
   const doing = typeof p.live === "object" ? p.live?.doing : undefined;
   const summary = cleanStatusText(doing || p.statusLine || p.status || p.area || p.role || p.name || p.id);
+  const displayLabel = p.desktopTitle?.trim() || p.name?.trim() || p.code || est.modelName;
   return {
     id: `pane:${p.id}`,
     source: "pane",
     at,
     atMs,
     fromId: p.id,
-    speaker: p.name || p.code || est.modelName,
+    speaker: displayLabel,
     coordinator,
     modelKey: est.modelKey,
     modelName: est.modelName,
     effort: est.effort,
     status: inferStatus(`${p.state ?? ""} ${p.status ?? ""} ${p.statusLine ?? ""}`, live),
-    title: p.code || p.name || p.id,
+    title: p.desktopTitle?.trim() || p.name?.trim() || p.code || p.id,
     summary,
     rawText: summary,
     fullReport: "",
@@ -602,8 +606,16 @@ function coordinatorNames(items: readonly UnifiedItem[]): Map<string, string> {
   return names;
 }
 
-function coordinatorLook(key: string, names: ReadonlyMap<string, string>): { label: string; icon: string } {
+function coordinatorLook(
+  key: string,
+  names: ReadonlyMap<string, string>,
+  desktopByCode?: ReadonlyMap<string, { title: string; icon?: string }>,
+): { label: string; icon: string } {
   if (key === SHARED) return { label: "Everyone else", icon: "💬" };
+  const dt = desktopByCode?.get(key.toUpperCase());
+  if (dt?.title) {
+    return { label: dt.title, icon: hasLeadingIcon(dt.title) ? "" : (dt.icon || "⚡") };
+  }
   const name = names.get(key);
   if (!name) return { label: key, icon: "⚡" };
   if (name === "Opus") return { label: `Opus ${key}`, icon: "🟡" };
@@ -699,8 +711,22 @@ export function filterCoordinatorGroup(g: CoordinatorGroup, keep: (s: UnifiedSta
  * One group per coordinator, the newest last, each with its waves. A stack that mixes coordinators is split,
  * and two stacks for one wave ("C124_W3" and "Wave 3") become one, so nothing is lost or shown twice.
  */
-export function groupStacksByCoordinator(stacks: readonly UnifiedStack[]): CoordinatorGroup[] {
+export function groupStacksByCoordinator(
+  stacks: readonly UnifiedStack[],
+  profiles: readonly ChatProfile[] = [],
+): CoordinatorGroup[] {
   const names = coordinatorNames(stacks.flatMap((s) => s.items));
+  const desktopByCode = new Map<string, { title: string; icon?: string }>();
+  for (const p of profiles) {
+    const dt = p.desktopTitle?.trim();
+    if (!dt) continue;
+    const keys = [
+      p.code?.trim().toUpperCase(),
+      p.id?.trim().toUpperCase(),
+      /\b(C\d{2,3})\b/i.exec(dt)?.[1]?.toUpperCase(),
+    ].filter((k): k is string => !!k);
+    for (const k of keys) if (!desktopByCode.has(k)) desktopByCode.set(k, { title: dt, icon: p.icon });
+  }
   const newestMs = stacks.reduce((n, s) => s.items.reduce((k, it) => (it.source === "message" ? Math.max(k, it.atMs) : k), n), 0);
   const codeByName = new Map([...names].filter(([, n]) => n !== "Opus").map(([c, n]) => [n, c]));
   type Bucket = { owner: string; id: string; kind: StackKind; title: string; items: UnifiedItem[] };
@@ -735,6 +761,6 @@ export function groupStacksByCoordinator(stacks: readonly UnifiedStack[]): Coord
     list.push(rollupStack(b.id, one ? "single" : b.kind, title, b.items));
     byOwner.set(b.owner, list);
   }
-  return [...byOwner].map(([key, list]) => coordinatorGroup(key, coordinatorLook(key, names), list, newestMs))
+  return [...byOwner].map(([key, list]) => coordinatorGroup(key, coordinatorLook(key, names, desktopByCode), list, newestMs))
     .sort((a, b) => a.rollup.latestMs - b.rollup.latestMs || codeNumber(a.key) - codeNumber(b.key));
 }

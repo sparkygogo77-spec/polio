@@ -11,6 +11,7 @@ import { chatTree, treeLayout } from "./treeShape";
 import { uptimeWords } from "./cost";
 import type { NowBar } from "./now";
 import { short } from "./model";
+import { withSingleEmoji } from "../desktopTitle";
 
 const INK = "#ece6ff", MUTED = "#a99fc4", LINE = "rgba(190,170,255,0.22)";
 const W = 360, H = 150;
@@ -26,7 +27,7 @@ export function ChatTree({ bar, coord, pinned, onUnpin }: { bar: NowBar | null; 
       <div style={{ flex: "0 0 auto" }}>
         <div className="flex items-center" style={{ gap: 6, fontSize: 12 }}>
           <span style={{ width: 9, height: 9, borderRadius: 9, background: bar.colour, boxShadow: `0 0 6px ${bar.colour}` }} />
-          <b style={{ fontSize: 13 }}>{bar.emoji} {bar.label}</b>
+          <b title={bar.label} style={{ fontSize: 13, maxWidth: 260, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{withSingleEmoji(bar.emoji, bar.label)}</b>
           <span data-tree-tokens={bar.tokens} style={{ fontWeight: 700 }}>{bar.measured ? `${short(bar.tokens)} tokens` : "not read yet"}</span>
           <span data-tree-uptime={bar.uptime ?? ""} style={{ color: MUTED }}>⏱ {uptimeWords(bar.uptime)}</span>
           <span style={{ color: MUTED }}>· {coord}</span>
@@ -37,7 +38,7 @@ export function ChatTree({ bar, coord, pinned, onUnpin }: { bar: NowBar | null; 
           ); })}
           {nodes.map((n) => { const p = at.get(n.id)!; const k = n.depth ? kitById(n.id) : null; const c = n.depth === 0 ? bar.colour : k?.colour ?? MUTED; return (
             <g key={n.id} data-tree-node={n.id}>
-              <title>{n.depth === 0 ? `${bar.emoji} ${bar.label}` : `${k?.name ?? n.id}: ${k?.carries ?? ""}`}</title>
+              <title>{n.depth === 0 ? withSingleEmoji(bar.emoji, bar.label) : `${k?.name ?? n.id}: ${k?.carries ?? ""}`}</title>
               <circle cx={p.x} cy={p.y} r={n.depth === 0 ? 15 : 13} fill={n.depth === 0 ? c : "rgba(14,8,30,.95)"} stroke={n.depth === 0 ? "#fff" : c} strokeWidth={1.6} style={{ filter: `drop-shadow(0 0 5px ${c})` }} />
               {n.depth === 0
                 ? <text x={p.x} y={p.y + 5} textAnchor="middle" fontSize={14} style={{ pointerEvents: "none" }}>{bar.emoji || "·"}</text>

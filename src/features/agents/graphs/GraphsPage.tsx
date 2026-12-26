@@ -32,6 +32,7 @@ import { uptimeMs } from "./cost";
 import { nowStacks, type RunInfo } from "./now";
 import { byModelEffort, type ModelRow } from "../../usage/usageFacts";
 import { chatLabel, colourOfChat, coordLabel, type UsageChat, peaks, says, short, trend, type UsageRead } from "./model";
+import { displayChatTitle, withSingleEmoji } from "../desktopTitle";
 
 export const useGraphs = create<{ open: boolean }>(() => ({ open: false }));
 export const openGraphs = (open: boolean) => useGraphs.setState({ open });
@@ -127,9 +128,9 @@ export function GraphsPage({ feed = null, onClose = () => openGraphs(false) }: {
   const [pickChat, setPickChat] = React.useState<string | null>(null);
   const treeFor = React.useMemo(() => {
     const want = hoverChat ?? pickChat;
-    for (const st of stacks) for (const b of st.bars) if (b.id === want) return { bar: b, coord: `${st.emoji} ${st.label}` };
+    for (const st of stacks) for (const b of st.bars) if (b.id === want) return { bar: b, coord: withSingleEmoji(st.emoji, st.label) };
     const last = stacks[stacks.length - 1], b = last?.bars[last.bars.length - 1];
-    return b ? { bar: b, coord: `${last!.emoji} ${last!.label}` } : null;
+    return b ? { bar: b, coord: withSingleEmoji(last!.emoji, last!.label) } : null;
   }, [stacks, hoverChat, pickChat]);
   /* 🕸 CHATGRAPH: each chat's name, colour, kind and who started it, for the arrows. */
   const chatInfo = React.useMemo(() => chats.map((c) => ({ id: c.id, label: c.kind === "coordinator" ? coordLabel(c) : chatLabel(c), emoji: c.emoji, colour: colourOfChat(c), kind: c.kind, runBy: c.runBy, from: c.from })), [chats]);
@@ -211,7 +212,7 @@ function ModelRows({ rows: rs }: { rows: ModelRow[] }) {
           </div>
           <div style={{ display: "flex", alignItems: "flex-end", gap: 3, overflowX: "auto", minWidth: 0, height: 64, paddingBottom: 2 }}>
             {r.chats.map((c) => (
-              <span key={c.id} data-usage-model-bar={c.label} title={`${c.emoji} ${c.label}: ${(c.tokens ?? 0).toLocaleString()} tokens${c.kit ? ` · ${c.kit}` : ""}`}
+              <span key={c.id} data-usage-model-bar={c.label} title={`${withSingleEmoji(c.emoji, c.label)}: ${(c.tokens ?? 0).toLocaleString()} tokens${c.kit ? ` · ${c.kit}` : ""}`}
                 style={{ flex: "0 0 auto", width: 9, height: Math.max(2, Math.round(((c.tokens ?? 0) / most) * 60)), borderRadius: "3px 3px 0 0", background: c.colour, opacity: c.kind === "coordinator" ? 1 : 0.8 }} />
             ))}
           </div>
@@ -233,7 +234,7 @@ function RunningSection({ running, chats }: { running: RunningNow | null; chats:
           {g.chats.map(({ chat: c, servers, mb }) => { const u = c.chat ? byId.get(c.chat) : undefined; const colour = u ? colourOfChat(u) : MUTED; return (
             <div key={c.pid} data-usage-run={c.pid} style={{ padding: "5px 9px", borderRadius: 8, border: `1px solid ${colour}88`, background: "rgba(14,8,30,.6)", fontSize: 11.5 }}>
               <span style={{ display: "inline-block", width: 8, height: 8, borderRadius: 8, background: colour, marginRight: 5 }} />
-              <b>{u ? `${u.emoji} ${u.kind === "coordinator" ? coordLabel(u) : chatLabel(u)}` : c.name}</b> <span style={{ color: MUTED }}>{stateWords(c)} · {mbWords(mb)}{servers.length ? ` · ${servers.length} server${servers.length === 1 ? "" : "s"}` : ""}</span>
+              <b>{u ? withSingleEmoji(u.emoji, u.kind === "coordinator" ? coordLabel(u) : chatLabel(u)) : c.name}</b> <span style={{ color: MUTED }}>{stateWords(c)} · {mbWords(mb)}{servers.length ? ` · ${servers.length} server${servers.length === 1 ? "" : "s"}` : ""}</span>
             </div>
           ); })}
         </div>
@@ -254,7 +255,7 @@ function KitsSection({ feed, addOns }: { feed: LanesFeed | null; addOns: Record<
         {kits.map((k) => { const on = uses[k.id]?.now ?? []; return (
           <div key={k.id} data-usage-kit={k.id} title={k.does} style={{ padding: "6px 9px", borderRadius: 8, border: `1px solid ${k.colour}55`, background: "rgba(14,8,30,.6)", fontSize: 11.5 }}>
             <div className="flex items-center" style={{ gap: 6 }}><KitIcon id={k.id} size={14} drawn /><b>{k.name}</b><span style={{ color: MUTED }}>{wordsLabel(k.words)}</span></div>
-            <div style={{ color: MUTED, marginTop: 2 }}>{on.length ? `On it now: ${on.map((c) => `${c.emoji ?? ""} ${c.code ?? c.name}`).join(", ")}` : "No chat on it now"}</div>
+            <div style={{ color: MUTED, marginTop: 2 }}>{on.length ? `On it now: ${on.map((c) => withSingleEmoji(c.emoji, displayChatTitle(c))).join(", ")}` : "No chat on it now"}</div>
           </div>
         ); })}
       </div>

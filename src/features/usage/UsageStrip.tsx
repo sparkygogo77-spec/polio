@@ -18,6 +18,7 @@ import { ChartLine, Gauge, X } from "lucide-react";
 import { useTokenStore, useTokensLive } from "../agents/graph/useTokens";
 import { tok, type TokenChat } from "../agents/graph/tokenLay";
 import { colourFor } from "../agents/livework/live";
+import { displayChatTitle, withSingleEmoji } from "../agents/desktopTitle";
 import { STATE_COLOUR, type LaneChat } from "../agents/lanes";
 import { closeInbox, useInbox } from "../agents/inbox/store";
 import { Stage } from "../agents/inbox/HeadButtons";
@@ -106,7 +107,7 @@ function Cards({ open, chats, tone }: { open: string; chats: LaneChat[]; tone: s
 }
 
 const pill = (tone: string): React.CSSProperties => ({ height: 26, padding: "0 10px", borderRadius: 999, fontSize: 12, fontWeight: 800, color: INK, background: "rgba(255,255,255,.1)", border: `1px solid ${tone}99`, cursor: "pointer" });
-const nameOf = (c: LaneChat) => `${c.emoji ? `${c.emoji} ` : ""}${c.code || c.name}`;
+const nameOf = (c: LaneChat) => withSingleEmoji(c.emoji, displayChatTitle(c));
 
 /** Light the pane this card belongs to (its name in the C-Panel), while the card is hovered. */
 function lightPane(id: string | null, colour: string, from?: string) {
@@ -137,7 +138,7 @@ function Card({ chat, f, tc, big }: { chat: LaneChat; f: CardFacts; tc: TokenCha
       style={{ minWidth: 0, padding: "8px 10px", borderRadius: 10, background: "rgba(255,255,255,.05)", border: `1px solid ${f.spiking ? HOT : `${colour}66`}`, boxShadow: f.spiking ? `0 0 14px ${HOT}66` : undefined }}>
       <div className="flex items-center gap-2" style={{ minWidth: 0 }}>
         <span title={chat.state} style={{ flex: "0 0 auto", width: 9, height: 9, borderRadius: 9, background: STATE_COLOUR[chat.state] ?? DIM }} />
-        <button type="button" data-usage-card-name="" onClick={bring} title="Show its pane in the C-Panel" className="min-w-0 truncate text-left" style={{ fontSize: 13.5, fontWeight: 800, color: "#fff", background: "transparent", border: 0, padding: 0, cursor: "pointer" }}>{nameOf(chat)}</button>
+        <button type="button" data-usage-card-name="" onClick={bring} title={nameOf(chat)} className="min-w-0 truncate text-left" style={{ fontSize: 13.5, fontWeight: 800, color: "#fff", background: "transparent", border: 0, padding: 0, cursor: "pointer" }}>{nameOf(chat)}</button>
         <span className="flex-1" />
         <b data-usage-card-total={f.total} style={{ fontSize: big ? 20 : 16, color: colour, whiteSpace: "nowrap" }}>{f.has ? tok(f.total) : "–"}</b>
       </div>

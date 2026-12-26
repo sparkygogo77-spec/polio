@@ -14,6 +14,7 @@ import { barsUsing, kitsOnGraph, runLine, type NowStack } from "./now";
 import { short } from "./model";
 import { uptimeWords } from "./cost";
 import { modelTint, modelWords, modelsLine, sinceWords } from "./chatMeta";
+import { withSingleEmoji } from "../desktopTitle";
 
 const INK = "#ece6ff", MUTED = "#a99fc4", LINE = "rgba(190,170,255,0.22)";
 const H = "clamp(56px, 24dvh, 240px)", BAR_W = 26, DEPTH = 15;
@@ -32,7 +33,7 @@ export function NowGraph({ stacks, picked = null, onHover, onPick }: { stacks: N
   const strip = kitsOnGraph(stacks);
   /* Every stack's bar box the same height, so the stacks share one floor with their chat lines hanging below. */
   const overhead = Math.max(...stacks.map((s) => { const n = s.bars.length; return Math.min(DEPTH, 160 / Math.max(1, n)) * 0.6 * Math.max(0, n - 1) + 24; }));
-  const names = kit ? stacks.flatMap((s) => s.bars.filter((b) => lit!.has(b.id)).map((b) => `${b.emoji} ${b.label}`)) : [];
+  const names = kit ? stacks.flatMap((s) => s.bars.filter((b) => lit!.has(b.id)).map((b) => withSingleEmoji(b.emoji, b.label))) : [];
   return (
     <div data-usage-now="" style={{ minWidth: 0, overflowWrap: "anywhere", marginTop: 10 }}>
       <div onMouseLeave={() => onHover?.(null)} style={{ display: "flex", alignItems: "flex-start", gap: 18, flexWrap: "wrap", padding: "8px 4px 0", borderBottom: `1px solid ${LINE}` }}>
@@ -49,7 +50,7 @@ export function NowGraph({ stacks, picked = null, onHover, onPick }: { stacks: N
                   return (
                     <div key={b.id} data-now-bar={b.label} data-tokens={b.tokens} data-lit={on === null ? undefined : on ? "on" : "off"} data-running={b.run ? "on" : undefined} data-picked={picked === b.id ? "on" : undefined}
                       onMouseEnter={() => onHover?.(b.id)} onClick={() => onPick?.(b.id)}
-                      title={`${b.emoji} ${b.label}: ${b.measured ? `${b.tokens.toLocaleString()} tokens` : "not read for tokens yet"} · up ${uptimeWords(b.uptime)}${b.run ? `\nRunning on this PC: ${runLine(b.run, tick)}` : ""}${b.kits.length ? `\nKits: ${b.kits.map((k) => kitById(k)?.name ?? k).join(", ")}` : ""}`}
+                      title={`${withSingleEmoji(b.emoji, b.label)}: ${b.measured ? `${b.tokens.toLocaleString()} tokens` : "not read for tokens yet"} · up ${uptimeWords(b.uptime)}${b.run ? `\nRunning on this PC: ${runLine(b.run, tick)}` : ""}${b.kits.length ? `\nKits: ${b.kits.map((k) => kitById(k)?.name ?? k).join(", ")}` : ""}`}
                       style={{
                         position: "absolute", left: i * depth, bottom: i * depth * 0.6, width: BAR_W, height: h, borderRadius: "4px 4px 0 0",
                         background: `linear-gradient(90deg, ${b.colour}, ${b.colour}b0)`, border: b.run || on || picked === b.id ? "1.5px solid #fff" : `1px solid ${b.colour}`, cursor: "pointer",
@@ -62,7 +63,7 @@ export function NowGraph({ stacks, picked = null, onHover, onPick }: { stacks: N
                   );
                 })}
               </div>
-              <div style={{ fontSize: 12, fontWeight: 800, color: INK, marginTop: 4 }}><span style={{ display: "inline-block", width: 9, height: 9, borderRadius: 9, background: s.colour, marginRight: 5 }} />{s.emoji} {s.label}{s.live ? <span style={{ color: "#7dffb0", marginLeft: 5, fontSize: 10.5 }}>live</span> : null}</div>
+              <div title={s.label} style={{ fontSize: 12, fontWeight: 800, color: INK, marginTop: 4, maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}><span style={{ display: "inline-block", width: 9, height: 9, borderRadius: 9, background: s.colour, marginRight: 5 }} />{withSingleEmoji(s.emoji, s.label)}{s.live ? <span style={{ color: "#7dffb0", marginLeft: 5, fontSize: 10.5 }}>live</span> : null}</div>
               <div style={{ fontSize: 10.5, color: MUTED }}>{n} chat{n === 1 ? "" : "s"} · {short(s.tokens)} tokens</div>
               {/* 🦖 MODELGRID job 4: the models this stack's chats ran, at a glance. */}
               <div data-now-models={s.label} style={{ fontSize: 10.5, color: INK, maxWidth: "100%", whiteSpace: "normal" }}>{modelsLine(s.bars)}</div>
@@ -71,7 +72,7 @@ export function NowGraph({ stacks, picked = null, onHover, onPick }: { stacks: N
                   <div key={b.id} data-now-line={b.label} data-tokens={b.tokens} data-uptime={b.uptime ?? ""} data-lit={on === null ? undefined : on ? "on" : "off"} onMouseEnter={() => onHover?.(b.id)} onClick={() => onPick?.(b.id)}
                     style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 10.5, flexWrap: "wrap", cursor: "pointer", padding: "0 3px", borderRadius: 4, opacity: on === false ? 0.3 : 1, background: picked === b.id ? "rgba(255,255,255,.08)" : "transparent" }}>
                     <span style={{ width: 7, height: 7, borderRadius: 7, background: b.colour, flex: "0 0 auto" }} />
-                    <span style={{ whiteSpace: "nowrap", flex: "1 1 68px", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", color: INK }}>{b.emoji} {b.label}</span>
+                    <span title={b.label} style={{ whiteSpace: "nowrap", flex: "1 1 68px", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", color: INK }}>{withSingleEmoji(b.emoji, b.label)}</span>
                     <b style={{ color: INK }}>{b.measured ? short(b.tokens) : "—"}</b>
                     <span style={{ color: MUTED, width: 52, textAlign: "right" }}>⏱ {uptimeWords(b.uptime)}</span>
                     <span data-now-model={b.model || undefined} style={{ color: b.model ? "#0b0716" : MUTED, background: b.model ? modelTint(b.model) : "transparent", borderRadius: 5, padding: "0 4px", fontWeight: 700, maxWidth: "100%" }}>{modelWords(b.model, b.effort)}</span>
@@ -89,7 +90,7 @@ export function NowGraph({ stacks, picked = null, onHover, onPick }: { stacks: N
               </div>
               {s.bars.filter((b) => b.run).map((b) => (
                 <div key={b.id} data-now-run={b.label} style={{ fontSize: 10.5, color: INK, maxWidth: "100%", marginTop: 2 }}>
-                  <span style={{ display: "inline-block", width: 7, height: 7, borderRadius: 7, background: b.colour, marginRight: 4 }} />{b.emoji} {b.label} <span style={{ color: MUTED }}>{runLine(b.run!, tick)}</span>
+                  <span style={{ display: "inline-block", width: 7, height: 7, borderRadius: 7, background: b.colour, marginRight: 4 }} />{withSingleEmoji(b.emoji, b.label)} <span style={{ color: MUTED }}>{runLine(b.run!, tick)}</span>
                 </div>
               ))}
             </section>

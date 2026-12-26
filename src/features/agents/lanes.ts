@@ -55,6 +55,9 @@ export interface LaneChat {
   /** 🚨 STUCK: what stops it now, when something does (a finished chat is never stuck). */
   stuck?: LaneStuck;
   name: string;
+  /** Exact verbatim title from Antigravity / Claude Desktop / Codex Desktop when available. */
+  desktopTitle?: string;
+  appTitle?: string;
   /** Its folder without `work-`, what a heartbeat calls it; `name` is free to be the words J reads. */
   lane: string;
   state: ChatState;
@@ -176,7 +179,7 @@ export function readFiles(raw: unknown): FinishedFile[] {
 export interface HistoryStep { at: string; text: string }
 /** Names and states only: the helper keeps notes off the Builder's page (`helper/server/lanes.ts`). */
 /** `retired`: the coordinator handed over (the feed says so, or every chat of it is done); it joins the archive nucleus (piece M). */
-export interface LaneCoordinator { id: string; name: string; chats: LaneChat[]; retired: boolean; note?: string; colour?: string; seat?: string }
+export interface LaneCoordinator { id: string; name: string; code?: string; desktopTitle?: string; chats: LaneChat[]; retired: boolean; note?: string; colour?: string; seat?: string }
 /** One of the coordinator's questions for J, with its options (decisions panel, 2026-11-03). */
 export interface DecisionOption { key: string; label: string; desc: string; picture: string; pick: boolean; /** 💬 QHUB6: what makes it different (`askRow.ts#readDiff`). */ diff?: DiffPart[]; /** 💬 QHUB6 Part 2: its model take, its own or its round's. */ glb?: string; model?: string }
 /** `area` is a picture of the part being worked on; `ask` is J asking for new options, until the coordinator reposts the question (round 2). */
@@ -276,7 +279,8 @@ function readChatRow(x: Record<string, unknown>): LaneChat | null {
   const notYet = id.startsWith("pending:") && read !== "done" && read !== "merge";
   const startWords = (v: unknown) => { const t = words(v); return notYet && (!t.trim() || START_LINE.test(t)) ? NOT_STARTED : t; };
   const veer = readVeer((x as { veered?: unknown; veer?: unknown }).veered ?? (x as { veer?: unknown }).veer);
-  return { id, name: words(x.name) || id, lane: words(x.lane), state: toMerge ? "done" : read, ...(toMerge ? { toMerge } : {}), sentAt, lastSeen: words(x.lastSeen), history, messages: readHistory(x.messages).slice(-5), begun: begunOf(history, sentAt, words(x.lastSeen)), helper: x.helper === true, code: words(x.code), emoji: shown(words(x.emoji)), note: startWords(x.note), last: startWords(x.last),
+  const desktopTitle = words(x.desktopTitle) || words(x.appTitle);
+  return { id, name: words(x.name) || id, ...(desktopTitle ? { desktopTitle } : {}), lane: words(x.lane), state: toMerge ? "done" : read, ...(toMerge ? { toMerge } : {}), sentAt, lastSeen: words(x.lastSeen), history, messages: readHistory(x.messages).slice(-5), begun: begunOf(history, sentAt, words(x.lastSeen)), helper: x.helper === true, code: words(x.code), emoji: shown(words(x.emoji)), note: startWords(x.note), last: startWords(x.last),
     kind: words(x.kind), runBy: words(x.runBy), ...(typeof x.turns === "number" ? { turns: x.turns } : {}), model: words(x.model), effort: words(x.effort), area: words(x.area), ...(words(x.kit) ? { kit: words(x.kit) } : {}), ...(typeof x.cardNo === "number" ? { cardNo: x.cardNo } : {}), ...(words(x.after) ? { after: words(x.after) } : {}), ...(words(x.assume) ? { assume: words(x.assume) } : {}), ...(words(x.alt) ? { alt: words(x.alt) } : {}), ...(Array.isArray(x.skills) ? { skills: (x.skills as unknown[]).filter((k): k is string => typeof k === "string").slice(0, 6) } : {}), ...(words(x.colour) ? { colour: words(x.colour) } : {}), ...(words(x.seat) ? { seat: words(x.seat) } : {}), ...(words(x.namedAt) ? { namedAt: words(x.namedAt) } : {}), ...numbers(x), ...(Array.isArray(x.messages) || Array.isArray(x.log) ? { whole: { messages: x.messages, log: x.log } } : {}), hidden: x.hidden === true, archived: x.archived === true, report: startWords(x.report), ...(words(x.title) ? { title: words(x.title) } : {}), ...(readFiles(x.files).length ? { files: readFiles(x.files) } : {}), ...(readProducts(x.products).length ? { products: readProducts(x.products) } : {}), ...(x.naming && typeof x.naming === "object" ? { naming: x.naming } : {}), ...(read !== "done" && !toMerge && readStuck(x.stuck) ? { stuck: readStuck(x.stuck)! } : {}), ...(veer ? { veer } : {}), ...(words(x.prompt) ? { prompt: words(x.prompt) } : {}) };
 }
 /** The feed as the coordinator wrote it, or null when it isn't one. A chat it can't read is left out, never guessed at. */
@@ -288,7 +292,8 @@ export function readFeed(raw: unknown): LanesFeed | null {
     if (!c || typeof c.id !== "string" || !Array.isArray(c.chats)) continue;
     const chats: LaneChat[] = [];
     for (const x of c.chats as Record<string, unknown>[]) { const chat = readChat(x); if (chat) chats.push(chat); }
-    coordinators.push({ id: c.id, name: words(c.name) || c.id, chats, retired: c.retired === true || (chats.length > 0 && chats.every((x) => x.state === "done")), note: words(c.note), ...(words(c.colour) ? { colour: words(c.colour) } : {}), ...(words(c.seat) ? { seat: words(c.seat) } : {}) });
+    const coordDesktop = words(c.desktopTitle) || words(c.appTitle);
+    coordinators.push({ id: c.id, name: words(c.name) || c.id, ...(words(c.code) ? { code: words(c.code) } : {}), ...(coordDesktop ? { desktopTitle: coordDesktop } : {}), chats, retired: c.retired === true || (chats.length > 0 && chats.every((x) => x.state === "done")), note: words(c.note), ...(words(c.colour) ? { colour: words(c.colour) } : {}), ...(words(c.seat) ? { seat: words(c.seat) } : {}) });
   }
   const need = coordinators.reduce((n, c) => n + c.chats.filter((x) => x.state === "need").length, 0);
   /* The questions themselves, or (as the feed began) only their count, or else the red chats. */
@@ -935,7 +940,20 @@ export function stepBody(b: Body, dt: number, m: Motion, home: { x: number; y: n
  */
 export function veilFeed(feed: LanesFeed, on: boolean, badge: (x: LaneChat) => string): LanesFeed {
   if (!on) return feed;
-  return { ...feed, coordinators: feed.coordinators.map((c) => ({ ...c, chats: c.chats.map((x) => ({ ...x, realName: x.realName ?? x.name, name: badge(x) || "a chat" })) })) };
+  return {
+    ...feed,
+    coordinators: feed.coordinators.map((c) => ({
+      ...c,
+      desktopTitle: undefined,
+      chats: c.chats.map((x) => ({
+        ...x,
+        desktopTitle: undefined,
+        appTitle: undefined,
+        realName: x.realName ?? x.name,
+        name: badge(x) || "a chat",
+      })),
+    })),
+  };
 }
 
 /* ------------------------------------------------------------ Orbs 2, round 2 (J, 2026-11-10 evening: pieces F to P) */
