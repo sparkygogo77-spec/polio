@@ -3,14 +3,16 @@ import * as THREE from "three";
 import { tuckUnderSkin } from "./bodyOutline.ts";
 import { between, edge, join, knob, rod, sheet, type P3 } from "./boneSheets.ts";
 
-/** The middle and radius of the left thighbone's head, as buildOrganShapeGeometry("femur") draws it. */
-export const FEMUR_HEAD = { at: [0.0899, 0.9081, 0.0018] as P3, radius: 0.0280 } as const;
+/** The left socket's hollow: its middle and radius. */
+export const HIP_SOCKET = { at: [0.0899, 0.9081, 0.0018] as P3, radius: 0.0280 } as const;
+/** The left thighbone's head: 4.8 cm across, resting against the deep end of the socket. */
+export const FEMUR_HEAD = { at: [0.0861, 0.9097, 0.0005] as P3, radius: 0.024 } as const;
 
 /** Which way the socket opens: out, and a little forward and down. */
 const OPENS = new THREE.Vector3(0.86, -0.36, 0.3).normalize();
 
 function socket(): THREE.BufferGeometry {
-  const near = FEMUR_HEAD.radius + 0.0012;
+  const near = HIP_SOCKET.radius + 0.0012;
   const profile: THREE.Vector2[] = [];
   const reach = 88;
   for (let i = 0; i <= 10; i++) {
@@ -25,15 +27,15 @@ function socket(): THREE.BufferGeometry {
   /* Inner face last, so the lathe faces out. */
   const geo = new THREE.LatheGeometry(profile.reverse(), 22);
   geo.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), OPENS));
-  return geo.translate(...FEMUR_HEAD.at);
+  return geo.translate(...HIP_SOCKET.at);
 }
 
 /** The socket's lip: a thin ring round the rim, leaving the head in view. */
 function socketRing(side: 1 | -1): THREE.BufferGeometry {
   return join([
-    new THREE.TorusGeometry(FEMUR_HEAD.radius + 0.0034, 0.002, 8, 36)
+    new THREE.TorusGeometry(HIP_SOCKET.radius + 0.0034, 0.002, 8, 36)
       .applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), OPENS))
-      .translate(...FEMUR_HEAD.at),
+      .translate(...HIP_SOCKET.at),
   ], side);
 }
 

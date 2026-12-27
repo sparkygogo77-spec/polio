@@ -14,6 +14,7 @@ import { PERIPHERAL_NERVOUS_STRUCTURES } from "./data/nervousPeripheral.ts";
 import { ORGAN_STRUCTURES, ADULT_BODY_SEGMENTS } from "./data/organs.ts";
 import { DIGESTIVE_URINARY_STRUCTURES } from "./data/digestiveUrinary.ts";
 import { LYMPHATIC_STRUCTURES } from "./data/lymphatic.ts";
+import { growStructure } from "./limbSize.ts";
 import {
   ANATOMY_LAYERS,
   SYSTEM_META,
@@ -92,8 +93,9 @@ const RAW_ANATOMY_STRUCTURES: readonly AnatomyStructure[] = [
 /* Safely deduplicate by ID while preserving first-seen canonical structure order. */
 const byId = new Map<string, AnatomyStructure>();
 const dedupedStructures: AnatomyStructure[] = [];
-for (const item of RAW_ANATOMY_STRUCTURES) {
-  if (!item?.id || byId.has(item.id)) continue;
+for (const raw of RAW_ANATOMY_STRUCTURES) {
+  if (!raw?.id || byId.has(raw.id)) continue;
+  const item = growStructure(raw);
   byId.set(item.id, item);
   dedupedStructures.push(item);
 }

@@ -3626,9 +3626,9 @@ const HERO_JOINT_TENDONS: readonly BilateralMuscleTemplate[] = [
     color: "#eadcc8",
     radiusMm: 7.2,
     leftPoints: [
-      [0.098, 0.474, 0.038],
-      [0.097, 0.452, 0.034],
-      [0.096, 0.428, 0.026],
+      [0.098, 0.472, 0.034],
+      [0.097, 0.452, 0.032],
+      [0.0955, 0.428, 0.0245],
     ],
     signalOrFlowSpeed: "Heavy flat strap transmitting quadriceps kick power across front of knee",
     whatItDoes:

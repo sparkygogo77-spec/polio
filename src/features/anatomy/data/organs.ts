@@ -1,3 +1,4 @@
+import { growSegment } from "../limbSize.ts";
 import type { AnatomyStructure, BodySegmentSpec } from "../types.ts";
 
 /**
@@ -346,8 +347,8 @@ export const ORGAN_STRUCTURES: AnatomyStructure[] = [
     ],
     organShape: {
       kind: "liver",
-      center: [-0.068, 1.135, 0.038],
-      scale: [0.082, 0.055, 0.060],
+      center: [-0.062, 1.135, 0.038],
+      scale: [0.072, 0.055, 0.060],
       rotation: [0.05, 0.10, -0.14],
     },
   },
@@ -1463,7 +1464,7 @@ export const ORGAN_STRUCTURES: AnatomyStructure[] = [
  * Radii generously enclose every arterial, venous, pulmonary, CNS, peripheral,
  * autonomic, and translucent organ landmark structure without clipping.
  */
-export const ADULT_BODY_SEGMENTS: BodySegmentSpec[] = [
+export const ADULT_BODY_SEGMENTS: BodySegmentSpec[] = ([
   {
     id: "seg-head",
     part: "head",
@@ -1620,4 +1621,4 @@ export const ADULT_BODY_SEGMENTS: BodySegmentSpec[] = [
     scaleX: 1.16,
     scaleZ: 1.08,
   },
-];
+] satisfies BodySegmentSpec[]).map(growSegment);
