@@ -1,6 +1,7 @@
 import type {
   CityShakingResult,
   CrustLayer,
+  LatLng,
   RuptureScenario,
   SiteClass,
   SoCalCity,
@@ -133,38 +134,71 @@ export function siteAmplificationFactor(siteClass: SiteClass, custom?: number): 
 }
 
 /**
- * Educational simplified GMPE (ground-motion prediction equation) estimating
- * peak ground acceleration (PGA in units of g) for SoCal shallow crustal events.
- * Uses magnitude scaling, geometric spreading with near-source saturation, and
- * alluvial basin vs bedrock site amplification.
+ * Median PGA coefficients of Boore, Stewart, Seyhan & Atkinson (2014), "NGA-West2 Equations for Predicting PGA,
+ * PGV, and 5% Damped PSA for Shallow Crustal Earthquakes", Earthquake Spectra 30(3), 1057-1085: the "pga" row,
+ * unspecified fault type, California. Copied from the OpenQuake engine's table:
+ * https://github.com/gem/oq-engine/blob/master/openquake/hazardlib/gsim/boore_2014.py
  */
-export function estimatePgaG(
-  magnitudeMw: number,
-  hypocentralDistKm: number,
-  amplification = 1.0,
-): number {
-  const mw = clamp(magnitudeMw, 2.0, 9.2);
-  const r = Math.max(0, safeNumber(hypocentralDistKm, 0));
+const BSSA14_PGA = {
+  e0: 0.4473,
+  e4: 1.431,
+  e5: 0.05053,
+  e6: -0.1662,
+  hingeMw: 5.5,
+  c1: -1.134,
+  c2: 0.1917,
+  c3: -0.008088,
+  h: 4.5,
+  refMw: 4.5,
+  refKm: 1,
+} as const;
+
+/**
+ * Peak ground acceleration (g) from the Boore et al. (2014) equation.
+ *
+ * `distKm` is the equation's own distance: along the ground to the rupture's surface projection. Burial depth is not
+ * added to it, because the equation already carries a fitted depth term (h).
+ * The equation is used at its reference rock (Vs30 760 m/s) and its site term is left out, so `amplification` is the
+ * only site effect. It does not weaken under very strong shaking the way real soft soil does.
+ */
+export function estimatePgaG(magnitudeMw: number, distKm: number, amplification = 1.0): number {
+  const k = BSSA14_PGA;
+  const mw = clamp(magnitudeMw, 3.0, 8.5); // the range the equation was fitted for
   const amp = clamp(amplification, 0.6, 2.2);
-
-  // Near-source saturation term prevents unphysical spikes directly above hypocenter.
-  const saturationKm = 4.0 + Math.pow(10, 0.16 * (mw - 5.0)) * 3.0;
-  const rEff = Math.hypot(r, saturationKm);
-
-  // Calibrated to approximate USGS ShakeMap PGA envelopes for 1933 M6.4, 1994 M6.7, ShakeOut M7.8.
-  const log10PgaRock = -0.35 + 0.56 * (mw - 6.0) - 1.38 * Math.log10(rEff / 10.0) - 0.0028 * rEff;
-  const rockG = Math.pow(10, log10PgaRock);
-  return clamp(rockG * amp, 0.0005, 1.85);
+  const r = Math.hypot(Math.max(0, safeNumber(distKm, 0)), k.h);
+  const dm = mw - k.hingeMw;
+  const source = k.e0 + (dm <= 0 ? k.e4 * dm + k.e5 * dm * dm : k.e6 * dm);
+  const path = (k.c1 + k.c2 * (mw - k.refMw)) * Math.log(r / k.refKm) + k.c3 * (r - k.refKm);
+  return clamp(Math.exp(source + path) * amp, 0.0005, 1.85);
 }
 
-/** Convert PGA (in g) to continuous Modified Mercalli Intensity (Wald et al. 1999 inspired). */
+/** Shortest ground distance (km) from a point to a trace, measured to the lines between its points too. */
+export function distanceToTraceKm(lat: number, lng: number, trace: readonly LatLng[]): number {
+  const kmPerDeg = (EARTH_RADIUS_KM * Math.PI) / 180;
+  const kmPerLng = kmPerDeg * Math.cos((lat * Math.PI) / 180);
+  // Flat map centred on the point: well under 1% off at Southern California distances.
+  const pts = trace.map((p) => ({ x: (p.lng - lng) * kmPerLng, y: (p.lat - lat) * kmPerDeg }));
+  let best = pts[0] ? Math.hypot(pts[0].x, pts[0].y) : Infinity;
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1]!;
+    const b = pts[i]!;
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const len2 = dx * dx + dy * dy;
+    const t = len2 > 0 ? clamp(-(a.x * dx + a.y * dy) / len2, 0, 1) : 0;
+    best = Math.min(best, Math.hypot(a.x + t * dx, a.y + t * dy));
+  }
+  return best;
+}
+
+/** Where the two Wald et al. (1999) lines below give the same intensity: about 66 cm/s^2, MMI 5. */
+const MMI_SWITCH_LOG10_PGA = (1.0 + 1.66) / (3.66 - 2.2);
+
+/** Convert PGA (in g) to continuous Modified Mercalli Intensity (Wald et al. 1999). */
 export function pgaToMmi(pgaG: number): number {
   const safeG = Math.max(0.0005, safeNumber(pgaG, 0.0005));
-  const pgaCmS2 = safeG * 980.665;
-  const raw =
-    pgaCmS2 < 15.0
-      ? 2.2 * Math.log10(pgaCmS2) + 1.0
-      : 3.66 * Math.log10(pgaCmS2) - 1.66;
+  const logPga = Math.log10(safeG * 980.665);
+  const raw = logPga < MMI_SWITCH_LOG10_PGA ? 2.2 * logPga + 1.0 : 3.66 * logPga - 1.66;
   return clamp(raw, 1.0, 10.5);
 }
 
@@ -220,7 +254,8 @@ export function evaluateCityShaking(
       const sSec = sWaveArrivalSec(slantKm);
       const spLag = sSec - pSec;
       const amp = siteAmplificationFactor(city.siteClass, city.amplification);
-      const pgaG = estimatePgaG(scenario.magnitudeMw, slantKm, amp);
+      const traceKm = distanceToTraceKm(city.lat, city.lng, scenario.ruptureTrace);
+      const pgaG = estimatePgaG(scenario.magnitudeMw, traceKm, amp);
       const mmi = pgaToMmi(pgaG);
       const meta = formatMmiMeta(mmi);
 
@@ -242,6 +277,7 @@ export function evaluateCityShaking(
         city,
         epicentralDistanceKm: epiKm,
         hypocentralDistanceKm: slantKm,
+        ruptureDistanceKm: Math.hypot(traceKm, scenario.ruptureTopDepthKm),
         pArrivalSec: pSec,
         sArrivalSec: sSec,
         spLagSec: spLag,

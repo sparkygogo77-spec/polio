@@ -84,7 +84,8 @@ export interface RuptureScenario {
   name: string;
   year: number | null;
   kind: "historic" | "scenario";
-  faultId: string;
+  /** The fault card this rupture belongs to, or null when none of the faults drawn here caused it. */
+  faultId: string | null;
   faultLabel: string;
   magnitudeMw: number;
   hypocenter: {
@@ -95,6 +96,10 @@ export interface RuptureScenario {
   };
   /** Optional rupture path coordinates along fault for visualization. */
   ruptureTrace: LatLng[];
+  /** Depth to the top of the rupture in km: 0 where it broke the surface, more where it stayed buried. */
+  ruptureTopDepthKm: number;
+  /** Where that depth comes from. */
+  ruptureTopSource: string;
   ruptureLengthKm: number;
   durationSec: number;
   /** Peak simulation scrub window in seconds. */
@@ -145,6 +150,8 @@ export interface CityShakingResult {
   city: SoCalCity;
   epicentralDistanceKm: number;
   hypocentralDistanceKm: number;
+  /** Closest distance to the rupture itself, which sets the shaking; the hypocentre only sets arrival times. */
+  ruptureDistanceKm: number;
   pArrivalSec: number;
   sArrivalSec: number;
   spLagSec: number;

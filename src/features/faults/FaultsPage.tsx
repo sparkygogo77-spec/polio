@@ -64,6 +64,9 @@ function openFaultsReport(section?: string): void {
   });
 }
 
+/** The rupture playing when the page opens; the first fault card is its own fault. */
+const FIRST_SCENARIO_ID = "shakeout-78";
+
 export function FaultsPage(_props: RouteProps): React.JSX.Element {
   const inWorkspace = useInWorkspace();
   useWorkspaceOwner("FAULTS 3D", "SoCal Faults 3D");
@@ -72,9 +75,11 @@ export function FaultsPage(_props: RouteProps): React.JSX.Element {
   const containerRef = React.useRef<HTMLDivElement | null>(null);
   const stageRef = React.useRef<FaultsStage | null>(null);
 
-  const [selectedFaultId, setSelectedFaultId] = React.useState<string | null>("puente-hills");
+  const [selectedFaultId, setSelectedFaultId] = React.useState<string | null>(
+    () => getScenarioById(FIRST_SCENARIO_ID)?.faultId ?? null,
+  );
   const [selectedCityId, setSelectedCityId] = React.useState<string | null>("santa-ana");
-  const [activeScenarioId, setActiveScenarioId] = React.useState<string>("shakeout-78");
+  const [activeScenarioId, setActiveScenarioId] = React.useState<string>(FIRST_SCENARIO_ID);
   const [elapsedSec, setElapsedSec] = React.useState<number>(18);
   const [playing, setPlaying] = React.useState<boolean>(true);
   const [depthSliceKm, setDepthSliceKm] = React.useState<number>(11);
@@ -96,7 +101,7 @@ export function FaultsPage(_props: RouteProps): React.JSX.Element {
     [activeScenarioId],
   );
   const selectedFault = React.useMemo(
-    () => getFaultById(selectedFaultId) ?? getFaultById(activeScenario.faultId) ?? SOCAL_FAULTS[0]!,
+    () => getFaultById(selectedFaultId) ?? getFaultById(activeScenario.faultId) ?? null,
     [selectedFaultId, activeScenario.faultId],
   );
   const waveSnap = React.useMemo(
@@ -634,73 +639,110 @@ export function FaultsPage(_props: RouteProps): React.JSX.Element {
         </div>
 
         <div className="flex-1 overflow-y-auto px-3.5 py-3 space-y-4">
-          {/* Selected Fault Summary */}
-          <section className="rounded-lg border border-slate-800/80 bg-slate-900/60 p-3 space-y-2">
-            <div className="flex items-start justify-between gap-2">
-              <div>
-                <div className="flex items-center gap-1.5">
-                  <span
-                    className="w-2.5 h-2.5 rounded-full shrink-0"
-                    style={{ backgroundColor: selectedFault.color }}
-                  />
-                  <h2 className="text-xs font-semibold text-slate-50 leading-snug">
-                    {selectedFault.name}
-                  </h2>
+          {/* Selected fault, or the earthquake itself when no fault drawn here caused it */}
+          {selectedFault ? (
+            <section className="rounded-lg border border-slate-800/80 bg-slate-900/60 p-3 space-y-2">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <div className="flex items-center gap-1.5">
+                    <span
+                      className="w-2.5 h-2.5 rounded-full shrink-0"
+                      style={{ backgroundColor: selectedFault.color }}
+                    />
+                    <h2 className="text-xs font-semibold text-slate-50 leading-snug">
+                      {selectedFault.name}
+                    </h2>
+                  </div>
+                  <div className="text-[10px] text-slate-400 mt-0.5">{selectedFault.kindLabel}</div>
                 </div>
-                <div className="text-[10px] text-slate-400 mt-0.5">{selectedFault.kindLabel}</div>
+                <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-950 border border-slate-700 text-amber-300 shrink-0">
+                  M{selectedFault.maxMw.toFixed(1)}
+                </span>
               </div>
-              <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-950 border border-slate-700 text-amber-300 shrink-0">
-                M{selectedFault.maxMw.toFixed(1)}
-              </span>
-            </div>
 
-            <div className="grid grid-cols-3 gap-1.5 text-center">
-              <div className="rounded bg-slate-950/70 border border-slate-800/80 py-1.5 px-1">
-                <div className="text-[9px] text-slate-500 uppercase">Slip</div>
-                <div className="text-[10.5px] font-mono text-slate-100">{selectedFault.slipRateRange}</div>
-              </div>
-              <div className="rounded bg-slate-950/70 border border-slate-800/80 py-1.5 px-1">
-                <div className="text-[9px] text-slate-500 uppercase">Dip</div>
-                <div className="text-[10.5px] font-mono text-slate-100">{selectedFault.dipDeg}°</div>
-              </div>
-              <div className="rounded bg-slate-950/70 border border-slate-800/80 py-1.5 px-1">
-                <div className="text-[9px] text-slate-500 uppercase">Depth</div>
-                <div className="text-[10.5px] font-mono text-slate-100">
-                  {selectedFault.topDepthKm}–{selectedFault.bottomDepthKm} km
+              <div className="grid grid-cols-3 gap-1.5 text-center">
+                <div className="rounded bg-slate-950/70 border border-slate-800/80 py-1.5 px-1">
+                  <div className="text-[9px] text-slate-500 uppercase">Slip</div>
+                  <div className="text-[10.5px] font-mono text-slate-100">{selectedFault.slipRateRange}</div>
+                </div>
+                <div className="rounded bg-slate-950/70 border border-slate-800/80 py-1.5 px-1">
+                  <div className="text-[9px] text-slate-500 uppercase">Dip</div>
+                  <div className="text-[10.5px] font-mono text-slate-100">{selectedFault.dipDeg}°</div>
+                </div>
+                <div className="rounded bg-slate-950/70 border border-slate-800/80 py-1.5 px-1">
+                  <div className="text-[9px] text-slate-500 uppercase">Depth</div>
+                  <div className="text-[10.5px] font-mono text-slate-100">
+                    {selectedFault.topDepthKm}–{selectedFault.bottomDepthKm} km
+                  </div>
                 </div>
               </div>
-            </div>
 
-            <p className="text-[11px] leading-relaxed text-slate-300">{selectedFault.summary}</p>
-            <div className="rounded bg-rose-950/25 border border-rose-500/25 px-2.5 py-1.5 text-[10.5px] text-rose-200 leading-snug">
-              <span className="font-semibold">OC Impact:</span> {selectedFault.ocImpact}
-            </div>
-            <div className="text-[10px] text-slate-400">
-              Recurrence: <span className="text-slate-200">{selectedFault.recurrenceYears}</span> · Last:{" "}
-              <span className="text-slate-200">{selectedFault.lastMajorEvent}</span>
-            </div>
+              <p className="text-[11px] leading-relaxed text-slate-300">{selectedFault.summary}</p>
+              <div className="rounded bg-rose-950/25 border border-rose-500/25 px-2.5 py-1.5 text-[10.5px] text-rose-200 leading-snug">
+                <span className="font-semibold">OC Impact:</span> {selectedFault.ocImpact}
+              </div>
+              <div className="text-[10px] text-slate-400">
+                Recurrence: <span className="text-slate-200">{selectedFault.recurrenceYears}</span> · Last:{" "}
+                <span className="text-slate-200">{selectedFault.lastMajorEvent}</span>
+              </div>
 
-            <div className="flex flex-wrap gap-1.5 pt-1">
-              {selectedFault.sources.map((src) => (
-                <a
-                  key={src.url}
-                  href={src.url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1 rounded border border-slate-700/80 bg-slate-950/70 hover:bg-slate-800 px-2 py-0.5 text-[10px] text-cyan-300 transition-colors"
+              <div className="flex flex-wrap gap-1.5 pt-1">
+                {selectedFault.sources.map((src) => (
+                  <a
+                    key={src.url}
+                    href={src.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 rounded border border-slate-700/80 bg-slate-950/70 hover:bg-slate-800 px-2 py-0.5 text-[10px] text-cyan-300 transition-colors"
+                  >
+                    {src.org} <ExternalLink className="w-2.5 h-2.5" />
+                  </a>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => openFaultsReport("oc-fault-matrix")}
+                  className="inline-flex items-center gap-1 rounded border border-cyan-500/40 bg-cyan-950/30 hover:bg-cyan-900/50 px-2 py-0.5 text-[10px] text-cyan-200 transition-colors"
                 >
-                  {src.org} <ExternalLink className="w-2.5 h-2.5" />
-                </a>
-              ))}
-              <button
-                type="button"
-                onClick={() => openFaultsReport("oc-fault-matrix")}
-                className="inline-flex items-center gap-1 rounded border border-cyan-500/40 bg-cyan-950/30 hover:bg-cyan-900/50 px-2 py-0.5 text-[10px] text-cyan-200 transition-colors"
+                  <BookOpen className="w-2.5 h-2.5" /> Read Report
+                </button>
+              </div>
+            </section>
+          ) : (
+            <section
+              data-faults-event={activeScenario.id}
+              className="rounded-lg border border-slate-800/80 bg-slate-900/60 p-3 space-y-2"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <div className="flex items-center gap-1.5">
+                    <span
+                      className="w-2.5 h-2.5 rounded-full shrink-0"
+                      style={{ backgroundColor: activeScenario.color }}
+                    />
+                    <h2 className="text-xs font-semibold text-slate-50 leading-snug">
+                      {activeScenario.name}
+                    </h2>
+                  </div>
+                  <div className="text-[10px] text-slate-400 mt-0.5">{activeScenario.faultLabel}</div>
+                </div>
+                <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-950 border border-slate-700 text-amber-300 shrink-0">
+                  M{activeScenario.magnitudeMw.toFixed(1)}
+                </span>
+              </div>
+              <p className="text-[11px] leading-relaxed text-slate-300">{activeScenario.summary}</p>
+              <p className="text-[10px] leading-snug text-slate-400">
+                This fault is not one of the {SOCAL_FAULTS.length} drawn in the 3D view.
+              </p>
+              <a
+                href={activeScenario.sourceUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 rounded border border-slate-700/80 bg-slate-950/70 hover:bg-slate-800 px-2 py-0.5 text-[10px] text-cyan-300 transition-colors"
               >
-                <BookOpen className="w-2.5 h-2.5" /> Read Report
-              </button>
-            </div>
-          </section>
+                Source <ExternalLink className="w-2.5 h-2.5" />
+              </a>
+            </section>
+          )}
 
           {/* Live City Arrival & MMI Table */}
           <section className="space-y-2">
@@ -742,8 +784,11 @@ export function FaultsPage(_props: RouteProps): React.JSX.Element {
                           <div className="font-medium text-slate-100 leading-tight">
                             {row.city.name}
                           </div>
-                          <div className="text-[9px] text-slate-500">
-                            {row.epicentralDistanceKm.toFixed(0)} km ·{" "}
+                          <div
+                            className="text-[9px] text-slate-500"
+                            title="Closest distance to the rupture. Arrival times are from where it started."
+                          >
+                            {row.ruptureDistanceKm.toFixed(0)} km ·{" "}
                             {row.city.siteClass === "alluvial_basin"
                               ? "Basin"
                               : row.city.siteClass === "bedrock"
