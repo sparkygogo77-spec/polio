@@ -1,4 +1,4 @@
-// Covers: src/features/agents/coordpanel/groupDraft.ts, src/features/agents/coordpanel/CoordGroupChat.tsx, src/features/agents/coordpanel/senderName.ts, src/features/agents/askRow.ts
+// Covers: src/features/agents/coordpanel/groupDraft.ts, src/features/agents/coordpanel/CoordGroupChat.tsx, src/features/agents/coordpanel/senderName.ts, src/features/agents/askRow.ts, src/features/agents/coordpanel/QuestionInChat.tsx
 // node --import ./tests/lib/ts-resolve.mjs tests/osw7-chat-keep.mjs
 // The group chat's message box sends once per message, keeps what J typed over a tab switch or a reload, and a bubble shows an icon his PC can draw.
 // Made-up data; no server, no browser, nothing of J's is read.

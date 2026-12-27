@@ -11,7 +11,7 @@ import { pollHelper, readSince, sinceStart } from "../since";
 import { chooseIn, useSlides } from "@/features/hub/sandui/Questions";
 import { requestRound } from "@/features/previews/rounds";
 import { askRoundFor, wantRound } from "@/features/sandrounds/store";
-import { AnswerBar, LINE_BOX, QuestionInChat, sendAnswer, useAnswerBox } from "./QuestionInChat";
+import { AnswerBar, LINE_BOX, QuestionInChat, sendAnswer, useAnswerBox, useKeptDraft } from "./QuestionInChat";
 import type { AskFill } from "../askRow";
 import type { Slide } from "../manager";
 import { questionCards, LaneStrip, badge } from "../cpages/Conversation";
@@ -23,7 +23,7 @@ import { useUsageFeed } from "./UsageStrip";
 import { deskTitleOf } from "../cpages/agentchats/store";
 import { displayChatTitle, hasLeadingIcon, secondaryCodeBadge, withSingleEmoji } from "../desktopTitle";
 import { bubbleIcon, chatFinder, chatName, messageSender, recipientName, shownProfiles, type SenderName } from "./senderName";
-import { sendGate, useKeptDraft, type KeptReply } from "./groupDraft";
+import { sendGate, type KeptReply } from "./groupDraft";
 import { FullReportDrawer } from "./FullReportDrawer";
 import { AtJBadge, AtJFilter, MentionText, OriginChips, UnifiedGroupDeck, atJRing, type FindIdea } from "./UnifiedGroupDeck";
 import { laneLeads, type UnifiedPaneInput } from "./swarmStackModel";
@@ -553,7 +553,9 @@ const findIdea: FindIdea = async (id) => {
 };
 
 /* One for the page, not per opening: a message still going out when the panel is shut and opened again is not sent twice. */
-const boxGate = sendGate();
+let made: ReturnType<typeof sendGate> | null = null;
+const boxGate = () => (made ??= sendGate());
+const watchBox = (f: () => void) => boxGate().subscribe(f), boxBusy = () => boxGate().busy();
 
 export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef, fill = false }: { onOpenRef?: (ref: { kind: string; id: string; label: string }) => void; fill?: boolean }) {
   const header = useChatHeader(fill);
@@ -574,7 +576,7 @@ export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef, fill
     const r = line.replyTo;
     return r && (messages.find((m) => m.id === r.id) ?? ({ ...r, at: "", replyTo: null, refs: [], reactions: [] } satisfies GroupMessage));
   }, [line.replyTo, messages]);
-  const sending = React.useSyncExternalStore(boxGate.subscribe, boxGate.busy, () => false);
+  const sending = React.useSyncExternalStore(watchBox, boxBusy, () => false);
   const boxRef = React.useRef<HTMLTextAreaElement>(null);
   const [status, setStatus] = React.useState("");
   const [answered, setAnswered] = React.useState("");
@@ -685,7 +687,7 @@ export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef, fill
     const text = draft.trim();
     if (!text) return;
     const sent = line.box;
-    await boxGate.run(async () => {
+    await boxGate().run(async () => {
       setAnswered("");
       if (answering) {
         const no = await sendAnswer(answering, draft);
