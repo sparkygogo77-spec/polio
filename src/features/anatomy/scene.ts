@@ -36,6 +36,8 @@ import { outwardFrom, pressUnderSkin, segmentProfile, tuckUnderSkin } from "./bo
 import { drawerShift, fitBoxDistance, freeWidth, type DrawerCover } from "./cameraFit.ts";
 import { buildSideSheet, buildTrunkSheet, pressUnderTrunk, tuckUnderTrunk } from "./trunkMuscles.ts";
 import { buildPelvisBone } from "./pelvisBones.ts";
+import { buildHandFootBone, footPieces, handPieces, joinPieces } from "./handFootBones.ts";
+import { buildRibBars } from "./ribBars.ts";
 import { buildShoulderPart } from "./shoulderBones.ts";
 import { buildSkullBone } from "./skullBones.ts";
 import { buildEyeRing, buildHeadSheet, buildShoulderCap } from "./wrapMuscles.ts";
@@ -176,8 +178,11 @@ const ORGAN_UNDER = 0.0115;
 /** Lungs keep deeper, as they swell with each breath. */
 const LUNG_UNDER = 0.0145;
 const ORGAN_MOST = 0.012;
-/** Simple stand-ins for the ribs and the spine, for when the Skeleton is off. */
-const BONE_DOUBLES: ReadonlySet<string> = new Set(["organ-ribcage", "organ-spine"]);
+/** Shapes that repeat separate bones of the Skeleton: a simple rib cage and spine for when it is off, and each whole hand and foot. */
+const BONE_DOUBLES: ReadonlySet<string> = new Set([
+  "organ-ribcage", "organ-spine", "bone-hand-left", "bone-hand-right", "bone-foot-left", "bone-foot-right",
+]);
+const isWholeHandOrFoot = (id: string): boolean => /^bone-(hand|foot)-(left|right)$/.test(id);
 /** Thin sheets wrapped round other organs: see-through even in Solid view. */
 const VEIL_ORGANS: ReadonlySet<string> = new Set([
   "heart-fibrous-pericardium", "dig-mesentery", "dig-greater-omentum",
@@ -1167,13 +1172,24 @@ export function buildOrganShapeGeometry(shape: AnatomyOrganShape): THREE.BufferG
         buildProfiledSweepGeometry(shaftCurve, {
           tubularSegments: 20,
           radialSegments: 10,
-          radiusFn: (u) => rShaft * (0.84 + 0.44 * Math.pow(Math.abs(u - 0.48) * 2, 2.2)),
+          /* Flares to the knee; the top stays slim, so the neck shows. */
+          radiusFn: (u) => rShaft * (0.84 + (u < 0.48 ? 0.12 : 0.44) * Math.pow(Math.abs(u - 0.48) * 2, 2.2)),
           aspectU: 1.0,
           aspectV: 1.06,
         })
       );
-      /* Greater trochanter lateral bulge. */
-      add(new THREE.SphereGeometry(rShaft * 1.48, 12, 10), [s * sx * 0.86, sy * 0.86, -sz * 0.22], undefined, [0.95, 1.15, 0.95]);
+      /* The outer corner: raised, flat on its outer side, growing out of the shaft. */
+      const corner = new THREE.SphereGeometry(1, 16, 12);
+      const cornerPos = corner.attributes.position as THREE.BufferAttribute;
+      for (let i = 0; i < cornerPos.count; i++) {
+        const x = cornerPos.getX(i) * s;
+        const y = cornerPos.getY(i);
+        /* Narrows to a blunt tip that leans in; runs down into the shaft. */
+        const out = (x > 0.45 ? 0.45 + (x - 0.45) * 0.3 : x) * (y > 0 ? 1 - 0.3 * y : 1);
+        cornerPos.setXYZ(i, s * (out - 0.12 * Math.max(0, y)), y > 0 ? y * 0.8 : y * 1.5, cornerPos.getZ(i));
+      }
+      corner.computeVertexNormals();
+      add(corner, [s * sx * 0.92, sy * 0.872, -sz * 0.26], undefined, [rShaft * 1.0, rShaft * 1.2, rShaft * 1.02]);
       /* Angled medial femoral neck. */
       const neckCurve = new THREE.CatmullRomCurve3([
         new THREE.Vector3(s * sx * 0.62, sy * 0.78, -sz * 0.10),
@@ -1184,7 +1200,7 @@ export function buildOrganShapeGeometry(shape: AnatomyOrganShape): THREE.BufferG
         buildProfiledSweepGeometry(neckCurve, {
           tubularSegments: 10,
           radialSegments: 8,
-          radiusFn: () => rShaft * 0.92,
+          radiusFn: () => rShaft * 0.8,
         })
       );
       /* Spherical femoral head seated into hip acetabulum. */
@@ -1499,147 +1515,13 @@ export function buildOrganShapeGeometry(shape: AnatomyOrganShape): THREE.BufferG
       break;
     }
 
-    case "hand_bones": {
-      /* Sculpted hand skeleton: curved carpal arch (proximal + distal row),
-         5 splayed metacarpals, and articulated proximal/middle/distal phalanges. */
-      const s = side;
-      /* Carpal arch (8 rounded wrist bones arranged in two gentle crescent rows). */
-      const carpalR = Math.max(0.0032, Math.min(sx, sy) * 0.14);
-      for (let i = 0; i < 4; i++) {
-        const u = i / 3;
-        const xOff = (u - 0.5) * sx * 1.12;
-        const arcZ = -Math.pow(u - 0.5, 2) * sz * 0.95;
-        add(
-          new THREE.SphereGeometry(carpalR, 8, 7),
-          [xOff, sy * 0.68, arcZ],
-          undefined,
-          [1.05, 0.85, 0.82]
-        );
-        add(
-          new THREE.SphereGeometry(carpalR * 0.95, 8, 7),
-          [xOff * 1.06, sy * 0.52, arcZ + sz * 0.08],
-          undefined,
-          [1.0, 0.88, 0.84]
-        );
-      }
-      /* Five digits: [xBase, xTipSpread, metaLen, proxLen, midLen, distLen, zCurl, isThumb] */
-      const digits: readonly [number, number, number, number, number, number, number, boolean][] = [
-        [-s * 0.56, -s * 1.14, 0.42, 0.30, 0.0, 0.22, 0.48, true],   // Thumb (1st)
-        [-s * 0.30, -s * 0.46, 0.56, 0.36, 0.24, 0.18, 0.18, false], // Index (2nd)
-        [-s * 0.02, -s * 0.02, 0.58, 0.40, 0.28, 0.20, 0.14, false], // Middle (3rd)
-        [s * 0.26, s * 0.34, 0.54, 0.36, 0.24, 0.18, 0.18, false],   // Ring (4th)
-        [s * 0.52, s * 0.72, 0.48, 0.28, 0.19, 0.16, 0.24, false],   // Pinky (5th)
-      ];
-      for (const d of digits) {
-        const [xB, xT, mLen, pLen, midLen, distLen, zCurl, isThumb] = d;
-        const rBase = Math.max(0.0022, Math.min(sx, sy) * (isThumb ? 0.088 : 0.068));
-        const y0 = sy * 0.46;
-        const y1 = y0 - sy * mLen;
-        const y2 = y1 - sy * pLen;
-        const y3 = isThumb ? y2 : y2 - sy * midLen;
-        const y4 = y3 - sy * distLen;
-        const p0 = new THREE.Vector3(xB * sx, y0, 0);
-        const p1 = new THREE.Vector3(((xB + xT) * 0.5) * sx, y1, zCurl * sz * 0.32);
-        const p2 = new THREE.Vector3((xB * 0.2 + xT * 0.8) * sx, y2, zCurl * sz * 0.58);
-        const p3 = new THREE.Vector3(xT * sx * 0.96, y3, zCurl * sz * 0.78);
-        const p4 = new THREE.Vector3(xT * sx, y4, zCurl * sz * 0.92);
-
-        const segs: readonly [THREE.Vector3, THREE.Vector3, number][] = isThumb
-          ? [
-              [p0, p1, rBase * 1.08],
-              [p1, p2, rBase * 0.94],
-              [p2, p4, rBase * 0.76],
-            ]
-          : [
-              [p0, p1, rBase * 1.02],
-              [p1, p2, rBase * 0.86],
-              [p2, p3, rBase * 0.72],
-              [p3, p4, rBase * 0.56],
-            ];
-        for (const [a, b, r] of segs) {
-          const mid = a.clone().add(b).multiplyScalar(0.5);
-          const boneCurve = new THREE.CatmullRomCurve3([a, mid, b]);
-          add(
-            buildProfiledSweepGeometry(boneCurve, {
-              tubularSegments: 6,
-              radialSegments: 7,
-              radiusFn: (u) => r * (0.72 + 0.52 * Math.pow(Math.abs(u - 0.5) * 2, 1.8)),
-            })
-          );
-        }
-      }
+    case "hand_bones":
+      add(joinPieces(handPieces(sx, sy, sz, side, buildProfiledSweepGeometry)));
       break;
-    }
 
-    case "foot_bones": {
-      /* Sculpted foot skeleton: calcaneus heel + talus dome + tarsal arch + 5 metatarsals + toes. */
-      const s = side;
-      /* Calcaneus heel bone extending posteriorly (-Z) and downward. */
-      add(
-        new THREE.CapsuleGeometry(Math.max(0.006, sx * 0.34), sz * 0.54, 6, 12),
-        [s * sx * 0.08, -sy * 0.22, -sz * 0.60],
-        [Math.PI * 0.5 - 0.14, s * 0.06, 0],
-        [0.88, 1.0, 1.08]
-      );
-      /* Talus dome sitting above calcaneus to form the ankle mortise. */
-      add(
-        new THREE.SphereGeometry(Math.max(0.006, sx * 0.36), 12, 10),
-        [0, sy * 0.42, -sz * 0.42],
-        [0.12, 0, 0],
-        [0.92, 0.78, 1.18]
-      );
-      /* Midfoot tarsal arch bridge (navicular, cuboid, 3 cuneiforms). */
-      const tarsalR = Math.max(0.0045, sx * 0.22);
-      for (let i = 0; i < 4; i++) {
-        const u = i / 3;
-        const xOff = -s * sx * 0.42 + s * sx * 0.88 * u;
-        const archY = sy * (0.24 - Math.abs(u - 0.35) * 0.32);
-        add(
-          new THREE.SphereGeometry(tarsalR, 8, 7),
-          [xOff, archY, -sz * (0.04 + u * 0.10)],
-          undefined,
-          [0.95, 0.88, 1.12]
-        );
-      }
-      /* 5 metatarsals + articulated toe phalanges fanning anteriorly (+Z). */
-      const toes: readonly [number, number, number, number, boolean][] = [
-        [-s * 0.44, 0.52, 0.22, 0.18, true],  // Hallux (1st, medial)
-        [-s * 0.18, 0.56, 0.20, 0.16, false], // 2nd
-        [s * 0.06, 0.54, 0.18, 0.14, false],  // 3rd
-        [s * 0.28, 0.50, 0.16, 0.12, false],  // 4th
-        [s * 0.50, 0.46, 0.14, 0.10, false],  // 5th (lateral)
-      ];
-      for (const [xRel, mLen, pLen, dLen, isHallux] of toes) {
-        const r = Math.max(0.0026, sx * (isHallux ? 0.145 : 0.095));
-        const z0 = -sz * 0.04;
-        const z1 = z0 + sz * mLen;
-        const z2 = z1 + sz * pLen;
-        const z3 = z2 + sz * dLen;
-        const y0 = sy * 0.12 - Math.abs(xRel) * sy * 0.24;
-        const y1 = -sy * 0.34;
-        const p0 = new THREE.Vector3(xRel * sx * 0.78, y0, z0);
-        const p1 = new THREE.Vector3(xRel * sx, y1, z1);
-        const p2 = new THREE.Vector3(xRel * sx * 1.02, y1 + sy * 0.02, z2);
-        const p3 = new THREE.Vector3(xRel * sx * 1.04, y1 - sy * 0.02, z3);
-
-        const segs: readonly [THREE.Vector3, THREE.Vector3, number][] = [
-          [p0, p1, r],
-          [p1, p2, r * 0.84],
-          [p2, p3, r * 0.66],
-        ];
-        for (const [a, b, rad] of segs) {
-          const mid = a.clone().add(b).multiplyScalar(0.5);
-          add(
-            buildProfiledSweepGeometry(new THREE.CatmullRomCurve3([a, mid, b]), {
-              tubularSegments: 6,
-              radialSegments: 7,
-              radiusFn: (u) => rad * (0.74 + 0.48 * Math.pow(Math.abs(u - 0.5) * 2, 1.8)),
-            })
-          );
-        }
-      }
+    case "foot_bones":
+      add(joinPieces(footPieces(sx, sy, sz, side, buildProfiledSweepGeometry)));
       break;
-    }
 
     case "thyroid": {
       /* Butterfly-shaped gland: bilateral conical lateral lobes hugging trachea,
@@ -3014,7 +2896,7 @@ export class AnatomyStage {
         structure.id.startsWith("resp-pleura-");
       const isBreathingDiaphragm = organKind === "diaphragm";
       const isBreathingRib =
-        organKind === "ribcage" || structure.id.startsWith("bone-rib-");
+        organKind === "ribcage" || /^bone-(rib|costal|sternum)-/.test(structure.id);
 
       const mainMaterial = new THREE.MeshStandardMaterial({
         color: baseColor.clone(),
@@ -3062,11 +2944,13 @@ export class AnatomyStage {
         curveLength = Math.max(0.01, curve.getLength());
       }
 
-      const fitted = buildSkullBone(structure.id) ?? buildPelvisBone(structure.id) ?? buildShoulderPart(structure.id);
+      const fitted = buildSkullBone(structure.id) ?? buildPelvisBone(structure.id) ?? buildShoulderPart(structure.id) ??
+        buildRibBars(structure.id) ?? buildHandFootBone(structure.id, buildProfiledSweepGeometry);
       if (fitted) {
         /* Built in body coordinates, so it meets its neighbours. */
         const mesh = new THREE.Mesh(ensureFiniteAttributes(fitted), mainMaterial);
-        mesh.renderOrder = structure.organShape || structure.system === "muscular" ? 3 : 4;
+        /* A picked whole hand or foot lies exactly on its own bones, so it is drawn after them. */
+        mesh.renderOrder = isWholeHandOrFoot(structure.id) ? AFTER_SOLID_ORDER : structure.organShape || structure.system === "muscular" ? 3 : 4;
         group.add(mesh);
         mainMeshes.push(mesh);
         hitObjects.push(mesh);
@@ -4359,11 +4243,12 @@ export class AnatomyStage {
           v.baseScale.z * (1 + breath * 0.024)
         );
       } else if (v.isBreathingRib) {
+        /* Ribs, their front bars and the breastbone swell from the middle of the body as one, so no joint opens. */
         const b = 1 + breath * 0.020;
         v.group.position.set(
-          v.basePosition.x,
+          v.basePosition.x * b,
           v.basePosition.y + breath * 0.0025,
-          v.basePosition.z
+          v.basePosition.z * b
         );
         v.group.scale.set(v.baseScale.x * b, v.baseScale.y, v.baseScale.z * b);
       }

@@ -28,6 +28,15 @@ function socket(): THREE.BufferGeometry {
   return geo.translate(...FEMUR_HEAD.at);
 }
 
+/** The socket's lip: a thin ring round the rim, leaving the head in view. */
+function socketRing(side: 1 | -1): THREE.BufferGeometry {
+  return join([
+    new THREE.TorusGeometry(FEMUR_HEAD.radius + 0.0034, 0.002, 8, 36)
+      .applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), OPENS))
+      .translate(...FEMUR_HEAD.at),
+  ], side);
+}
+
 function ilium(side: 1 | -1): THREE.BufferGeometry {
   const back: P3 = [0.043, 0.986, -0.066];
   const front: P3 = [0.114, 0.97, 0.05];
@@ -89,6 +98,7 @@ export function buildPelvisBone(id: string): THREE.BufferGeometry | null {
   const build = (): THREE.BufferGeometry | null => {
     switch (id.replace(/-(left|right)$/, "")) {
       case "bone-ilium": return ilium(side);
+      case "cart-hip-acetabular-labrum": return socketRing(side);
       case "bone-ischium": return ischium(side);
       case "bone-pubis": return pubis(side);
       case "bone-pubis-symphysis": return symphysis();

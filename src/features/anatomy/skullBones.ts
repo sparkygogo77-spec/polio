@@ -52,7 +52,9 @@ const LAMBDOID = edge(BACK_TOP, [0.032, 1.676, -0.078], BEHIND_EAR);
 const SQUAMOUS = edge(TEMPLE, [0.0705, 1.68, 0.002], [0.069, 1.662, -0.036], BEHIND_EAR);
 const MASTOID_SEAM = edge(BEHIND_EAR, [0.054, 1.608, -0.054], MASTOID);
 const WING_BACK = edge(TEMPLE, [0.065, 1.644, 0.034], JAW_ROOT);
-const WING_TOP: Edge = (t) => edge(TEMPLE, [0.06, 1.652, 0.046], at3(socketRim(BROW_OUT)))(t);
+/* Built on first use, as the socket's rim is defined further down. */
+let wingTop: Edge | null = null;
+const WING_TOP: Edge = (t) => (wingTop ??= edge(TEMPLE, [0.06, 1.652, 0.046], at3(socketRim(BROW_OUT))))(t);
 
 /** The seams of the skull's dome, by the bones on each side of them. */
 export const SEAMS: readonly (readonly [string, string, Edge])[] = [
@@ -184,10 +186,11 @@ function facePlate(side: 1 | -1): THREE.BufferGeometry {
     const rim = rimEdge(BROW_IN, 360 + CHEEK_LOW);
     const [top, foot] = [at3(rim(0)), at3(TOOTH_ARCH(0.72))];
     const nose = edge([0.0065, 1.632, 0.076], [0.0095, 1.618, 0.0755], [0.0125, 1.606, 0.075], [0.0085, 1.5985, 0.077], [0, 1.5965, 0.0785]);
-    const outer: Edge = (t) => (t < 0.6 ? rim(t / 0.6) : edge(at3(rim(1)), [0.034, 1.604, 0.067], CHEEK_FOOT, [foot[0], 1.593, foot[2]])((t - 0.6) / 0.4));
-    return sheet(18, 9, 0.0028, [0.012, 1.61, 0.02], (v, u) => between(
+    const cheek = edge(at3(rim(1)), [0.034, 1.604, 0.067], CHEEK_FOOT, [foot[0], 1.593, foot[2]]);
+    const outer: Edge = (t) => (t < 0.6 ? rim(t / 0.6) : cheek((t - 0.6) / 0.4));
+    return sheet(18, 9, 0.0028, [0.012, 1.61, 0.02], between(
       nose, outer, edge([0.0065, 1.632, 0.076], top), edge([0, 1.5965, 0.0785], [0.018, 1.595, 0.076], [foot[0], 1.593, foot[2]])
-    )(v, u));
+    ));
   };
   return join([plate(), socketWall(BROW_IN, 360 + CHEEK_LOW)], side);
 }
