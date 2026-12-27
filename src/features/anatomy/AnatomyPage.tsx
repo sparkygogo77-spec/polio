@@ -1172,7 +1172,7 @@ export function AnatomyPage(_props: RouteProps) {
                         : isSelected
                         ? "border-sky-400/50 bg-sky-500/18 text-white shadow-[0_0_14px_rgba(56,189,248,0.16)]"
                         : "border-transparent bg-white/[0.03] text-slate-200 hover:border-white/10 hover:bg-white/[0.08]"
-                    } ${isActive ? "ring-1 ring-sky-300/80" : ""}`}
+                    } ${isActive ? "ring-1 ring-inset ring-sky-300/80" : ""}`}
                   >
                     <span
                       className="mt-1.5 h-2 w-2 shrink-0 rounded-full"
