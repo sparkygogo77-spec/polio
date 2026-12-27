@@ -1124,7 +1124,7 @@ export function OcMapPage(_props: RouteProps) {
         {/* TOP-RIGHT FLOATING "ACTIVE RAIN & HIGH-ELEVATION WEATHER" CHIPS */}
         <div
           className={`absolute ${
-            narrow ? "top-12 right-3" : rightOpen ? "top-3 right-3" : "top-3 right-28"
+            narrow ? "top-12 left-3 right-3" : rightOpen ? "top-3 right-3" : "top-3 right-28"
           } z-10 flex flex-col items-end gap-2 max-w-[380px] pointer-events-none`}
         >
           {/* Rain Watch Chip */}
