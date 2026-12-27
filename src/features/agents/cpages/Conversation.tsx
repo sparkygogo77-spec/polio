@@ -11,7 +11,7 @@ import { pollHelper, readSince, sinceStart } from "../since";
 import { saveSmall } from "@/core/keepSmall";
 import { FullReportDrawer } from "../coordpanel/FullReportDrawer";
 import { boxRows, fillsLine, fullReportOf, hasJMention, ideaWordsFor, isOriginRef, mentionsJ, normalizeMessages, normalizeProfiles, originsOf, plainSummary, reportMeta, splitMentions, typedWords, type ChatMessage, type Origin } from "../coordpanel/groupChatModel";
-import { chatFinder, chatName, isBareFamily, labelWithIcon, replySender, replySpeaker, senderName, shownProfiles, type SenderInput } from "../coordpanel/senderName";
+import { askerLabel, chatFinder, chatName, isBareFamily, labelWithIcon, replySender, replySpeaker, senderName, shownProfiles, type SenderInput } from "../coordpanel/senderName";
 import { AT_J_GOLD, AtJFilter, OriginChips } from "../coordpanel/UnifiedGroupDeck";
 import { useLive, usePrivate } from "../feed";
 import { badgeOf, scrub } from "../privacy";
@@ -190,10 +190,10 @@ function QuestionCard({card, base, onReply, onFill, filled}: Fill & {onReply?:(q
     }
   }
   const [expanded, setExpanded] = React.useState(false);
-  const title = scrub(priv,s.title ?? "");
+  const title = scrub(priv,s.title ?? ""), asker = askerLabel(s,priv,badge(owner,s.who));
   return <article data-chat-question={s.id} className="min-w-0 shrink-0">
     <CompactQuestion title={title} src={picture ? pictureUrl(base,picture) : undefined}
-      badge={scrub(priv,badge(owner,s.who))}
+      badge={asker}
       hint={visual ? "Open in sandbox" : "Show question and options"}
       onOpen={visual ? open : ()=>setExpanded(!expanded)}>
       {options.map(o => inLine
@@ -205,11 +205,18 @@ function QuestionCard({card, base, onReply, onFill, filled}: Fill & {onReply?:(q
             onClick={()=>pick(picked.includes(o.key)?picked.filter(k=>k!==o.key):s.kind==="question" && s.d.multi===false?[o.key]:[...picked,o.key])}>{o.key} · {scrub(priv,bareLabel({ key: o.key, label: o.label ?? "" }))}</Button>)}
       {!visual && !inLine && <Button size="xs" disabled={!picked.length || busy} onClick={async()=>{pending(true); const error=await chooseIn(s,picked.join(", ")); say(error || "Sent"); pending(false)}}>Send answer</Button>}
       <InspoWikiCard modelId={model&&!priv?title+" "+model.glb:""}><span className="text-plain text-fg-muted">{model?"3D model":picture?"Image":"Question"}{usage!=null && " · "+tok(usage)+" tok/run"}</span></InspoWikiCard>
-      {onReply && <Button size="xs" onClick={()=>onReply({id:s.id,root:s.id,who:badge(owner,s.who),text:title})}>Reply</Button>}
+      {onReply && <Button size="xs" onClick={()=>onReply({id:s.id,root:s.id,who:asker,text:title})}>Reply</Button>}
     </CompactQuestion>
     {expanded && <p className="break-words text-large">{title}</p>}
     {notice && <small role="status">{notice}</small>}
   </article>;
+}
+
+/** Who J is replying to, looked up again when drawn, so switching private mode renames it at once. `said`: the message's own sender. */
+function QuotedName({quote,said}:{quote:Reply;said?:string}) {
+  const priv = usePrivate(s=>s.on), {slides} = useSlides(), feed = useLive(s=>s.lanes.feed);
+  const card = React.useMemo(()=>said || !feed ? undefined : questionCards(feed,slides,{}).find(c=>c.s.id===quote.id),[said,feed,slides,quote.id]);
+  return <>{said ? scrub(priv,said) : card ? askerLabel(card.s,priv,badge(card.owner,card.s.who)) : askerLabel({who:quote.who},priv,quote.who)}</>;
 }
 
 export function GroupQuestions({search="",onReply,onFill,filled}:Fill & {search?:string;onReply?:(q:Reply)=>void}) {
@@ -439,11 +446,11 @@ export function Conversation({now,embedded=false}:{now:number;embedded?:boolean}
     return unnamed.map(r=>{
       if(!r.asks)return r;
       if(!r.remote)return {...r,who:badgeName(replySender(r.asks.fromId,r.asks.text,chatOf))};
-      const id=r.asks.fromId ?? "", named=senderName({...r.asks,profile:profileById.get(id),chat:chatOf(id)}), who=badgeName(named);
+      const id=r.asks.fromId ?? "", named=senderName({...r.asks,title:priv?undefined:r.asks.title,profile:profileById.get(id),chat:chatOf(id)}), who=badgeName(named);
       const neon=named.family==="neon";
       return {...r,who,meta:named.meta,neon,accent:neon?"#143558":r.accent};
     });
-  },[unnamed,profiles,chatOf]);
+  },[unnamed,profiles,chatOf,priv]);
   const all=groupConsecutiveNotes(rows).filter(g=>g.rows.some(r=>
     (recipient==="all" || r.sender===recipient || r.remote?.to===recipient || r.remote?.to==="all") &&
     (!onlyJ || r.forJ) &&
@@ -586,7 +593,7 @@ export function Conversation({now,embedded=false}:{now:number;embedded?:boolean}
       })}
       {whoTo==="group" && !onlyJ && <GroupQuestions search={search} onReply={beginReply} onFill={fillLine} filled={answering?.fill}/>}
     </div>
-    {quote&&<div data-quoted-note="" className="max-h-[12%] overflow-y-auto" style={{borderLeft:"3px solid #7be7d3",paddingLeft:8,fontSize:11,overflowWrap:"anywhere"}}><button aria-label="Cancel reply" type="button" disabled={busy} onClick={()=>reply(null)} style={{float:"right"}}>✕</button>{scrub(priv,quote.who+" · "+quote.text)}</div>}
+    {quote&&<div data-quoted-note="" className="max-h-[12%] overflow-y-auto" style={{borderLeft:"3px solid #7be7d3",paddingLeft:8,fontSize:11,overflowWrap:"anywhere"}}><button aria-label="Cancel reply" type="button" disabled={busy} onClick={()=>reply(null)} style={{float:"right"}}>✕</button><QuotedName quote={quote} said={rows.find(r=>(r.remote?"gc:"+r.remote.id:r.id)===quote.id)?.who}/>{" · "+scrub(priv,quote.text)}</div>}
     {context && <div className="flex min-h-0 shrink-0 overflow-x-auto whitespace-nowrap gap-1">{chipsOf(context).map(c=>
       <InspoWikiCard key={c} modelId={priv?"":c}><Button size="xs" variant="outline" aria-pressed={!removed.includes(c)}
         className={removed.includes(c)?"line-through opacity-60":"rounded-full"}
@@ -594,7 +601,7 @@ export function Conversation({now,embedded=false}:{now:number;embedded?:boolean}
         {scrub(priv,c.slice(1,-1))} {removed.includes(c)?"+":"×"}
       </Button></InspoWikiCard>)}</div>}
     {pictures.row}
-    <AnswerBar box={line.box} onUnfill={line.unfill} hide={t=>scrub(priv,t)}/>
+    <AnswerBar box={line.box} onUnfill={line.unfill} priv={priv} hide={t=>scrub(priv,t)}/>
     <form onSubmit={send} style={{display:"flex",alignItems:"center",gap:5}}>
       <NoteUpload pictures={pictures} busy={busy} />
       <textarea {...pictures.field} ref={field} aria-label={`Message ${activeShort}`} placeholder={answering?"Your answer…":quote?"Reply…":`Message ${activeShort}…`} rows={answering?boxRows(draft):1} value={draft} onChange={e=>{write(e.target.value);notify("")}} disabled={busy} onKeyDown={e=>{e.stopPropagation();if(e.key==="Enter"&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();e.currentTarget.form?.requestSubmit()}}} style={{flex:1,resize:"vertical",maxHeight:120,...(answering?LINE_BOX:null)}}/>

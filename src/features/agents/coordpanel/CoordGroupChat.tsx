@@ -16,6 +16,7 @@ import type { AskFill } from "../askRow";
 import type { Slide } from "../manager";
 import { questionCards, LaneStrip, badge } from "../cpages/Conversation";
 import { useLive, usePrivate } from "../feed";
+import { scrub } from "../privacy";
 import { useTokenStore } from "../graph/useTokens";
 import { useUsageFeed } from "./UsageStrip";
 import { deskTitleOf } from "../cpages/agentchats/store";
@@ -939,7 +940,7 @@ export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef, fill
             <button type="button" aria-label="Cancel reply" title="Cancel reply" onClick={() => line.reply(null)} style={{ background: "none", border: 0, color: "#fff", cursor: "pointer" }}>✕</button>
           </div>
         ) : null}
-        <AnswerBar box={line.box} onUnfill={line.unfill} />
+        <AnswerBar box={line.box} onUnfill={line.unfill} priv={priv} hide={(t) => scrub(priv, t)} />
         <VoicePromptButton draft={draft} setDraft={setDraft} />
         <div style={{ display: "flex", gap: 5 }}>
           <textarea ref={boxRef} data-gc-box="" rows={boxRows(draft)} value={draft}
