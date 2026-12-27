@@ -171,6 +171,36 @@ export interface DriveSolution {
   flow: { engine: number; drive: number; battery: number };
 }
 
+export type End = "front" | "rear";
+export type WheelId = "front-left" | "front-right" | "rear-left" | "rear-right";
+
+/** What a car can do on a road where its tyres do not all grip the same. Pounds of pull at the road. */
+export interface CarGrip {
+  /** The most the tyres on each side can use, and both together. */
+  leftLbf: number;
+  rightLbf: number;
+  holdLbf: number;
+  /** Full throttle in the best gear, before any grip limit. */
+  engineLbf: number;
+  /** What really reaches the road. */
+  usableLbf: number;
+  hillPct: number;
+  /** The wheels that let go at full throttle. */
+  spinning: WheelId[];
+}
+
+/** How the 3D view turns one car's wheels while some of its tyres are on ice. */
+export interface SceneGrip {
+  icy: readonly WheelId[];
+  spinning: WheelId[];
+  wheels: Record<WheelId, number>;
+  /** Speed of each differential: always the average of its two wheels. */
+  ring: Record<End, number>;
+  /** Added to the solved speeds, so every gear still meshes with the wheels. */
+  motor: Record<End, number>;
+  add: { shaftRpm: number; ringRpm: number; sunRpm: number; engineRpm: number };
+}
+
 export type LayerId = "body" | "frame" | "power" | "driveline" | "suspension" | "brakes";
 
 export interface SceneState {
@@ -189,6 +219,9 @@ export interface SceneState {
   selectedCar?: VehicleId;
   /** The other car while comparing, standing beside the first. */
   second?: SecondCar | null;
+  /** Tyres on ice. Left out on a dry road. */
+  grip?: SceneGrip | null;
+  secondGrip?: SceneGrip | null;
 }
 
 export interface SecondCar {
