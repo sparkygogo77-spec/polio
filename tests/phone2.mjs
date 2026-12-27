@@ -8,11 +8,13 @@
  *   2. the link: off by default (nothing listens); J's switch through the Helper's Builder route turns it on with a
  *      code; no key = refused (feed, pictures, vote); wrong Host and other-origin writes refused; the code pairs once;
  *      with the key the rounds list and a vote lands as a choose press; off forgets the key.
+ *      Several devices at once, each with its own key; the fifth sends the oldest away; off forgets them all. Notes:
+ *      left and read with a key only, answers beside them, and no chat is spoken to.
  *   3. the phone page in a phone-sized browser: type the code, Pick B, the vote lands.
  *
  *   node --import file:///C:/Users/Josh/Downloads/Pleo/shared/pw-args.mjs tests/phone2.mjs [shots folder]
  *
- * Covers: helper/server/phone.ts, helper/server/phonePage.ts, helper/server/server.ts, src/features/phone/PhonePage.tsx
+ * Covers: helper/server/phone.ts, helper/server/phonePage.ts, helper/server/pairing.ts, helper/server/server.ts, src/features/phone/PhonePage.tsx
  */
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -97,10 +99,51 @@ const rows = existsSync(presses) ? JSON.parse(readFileSync(presses, "utf8")) : [
 check("2: with the key, Pick B lands as the round's answer (the Builder's choose press)", voted.status === 200 && rows.length === 1 && rows[0].kind === "choose" && rows[0].target === ROUND.id && rows[0].option === "b", JSON.stringify(rows));
 check("2: the voted round leaves the phone's list; lanes.json untouched", (await phone("/phone/feed", { cookie })).j.rounds.length === 0 && readFileSync(lanesFile, "utf8") === JSON.stringify(FEED));
 check("2: no other route: no prompts", (await phone("/phone/say", { method: "POST", cookie, origin: at, body: { text: "hi" } })).status === 404 && (await phone("/lanes", { cookie })).status === 404);
+
+/* ---- a laptop beside the phone */
+const stateFile = join(state, "phone-pairing.json"), keys = [cookie], codes = [];
+const pairNext = async () => { const c = (await builder("/phone/code", {})).j.code; codes.push(c); const r = await phone("/phone/pair", { method: "POST", origin: at, body: { code: c } }); keys.push((r.cookie ?? "").split(";")[0]); return r; };
+const reads = async (k) => (await phone("/phone/feed", { cookie: k })).status === 200;
+const second = await pairNext();
+check("2: a second device pairs with its own code and key, and the first keeps working", second.status === 200 && keys[1] !== keys[0] && await reads(keys[0]) && await reads(keys[1]) && (await builder("/phone/link")).j.devices === 2);
+check("2: the second code is good once too", (await phone("/phone/pair", { method: "POST", origin: at, body: { code: codes[0] } })).status === 403);
+await pairNext(); await pairNext();
+check("2: four devices at once", (await Promise.all(keys.map(reads))).every(Boolean) && (await builder("/phone/link")).j.devices === 4);
+const again = new P.PhoneLink({ stateDir: state, lanesFile, port: 47934, findIp: () => null });
+check("2: only the keys' SHA-256s are on disk, and all four are known after a restart", JSON.parse(readFileSync(stateFile, "utf8")).sha256s.length === 4 && keys.every((k) => !readFileSync(stateFile, "utf8").includes(k.split("=")[1])) && keys.every((k) => again.pairing.check(k.split("=")[1])));
+await pairNext();
+check("2: a fifth sends the oldest away, and only it", !(await reads(keys[0])) && (await Promise.all(keys.slice(1).map(reads))).every(Boolean) && (await builder("/phone/link")).j.devices === 4);
+let clock = 1_000_000, shown = "";
+const lock = new Pair.Pairing({ show: (c) => { shown = c; }, now: () => clock, max: Pair.DEVICES });
+const not = () => (shown === "000000" ? "111111" : "000000");
+lock.start(); clock += Pair.CODE_MS + 1;
+check("2: a code is dead after five minutes", !lock.finish(shown).ok);
+lock.start(); for (let i = 0; i < 5; i++) lock.finish(not());
+check("2: five wrong codes lock pairing, the right one too, for ten minutes", !lock.finish(shown).ok && !lock.start().ok && (clock += Pair.LOCK_MS + 1, lock.start().ok) && lock.finish(shown).ok);
+
+/* ---- notes that interrupt no one */
+const laptop = keys[4], before = readFileSync(presses, "utf8"), note = (init) => phone("/phone/notes", { method: "POST", origin: at, body: { text: "x" }, ...init });
+check("2: notes: no key, no reading and no writing", (await phone("/phone/notes")).status === 401 && (await note({})).status === 401 && (await note({ cookie: keys[0] })).status === 401);
+check("2: notes: a write from another page or with no Origin is refused", (await note({ cookie: laptop, origin: "https://evil.test" })).status === 403 && (await note({ cookie: laptop, origin: undefined })).status === 403);
+check("2: notes: nothing and not-words are refused; the file is as it was", (await note({ cookie: laptop, body: { text: "  " } })).status === 400 && (await note({ cookie: laptop, body: { text: 5 } })).status === 400 && readFileSync(presses, "utf8") === before);
+const LONG = `Make the helicopter bay wider.\nThen the doors. ${"é long ".repeat(2000)}end`;
+const kept = await note({ cookie: laptop, body: { text: LONG, kind: "say", target: "s1" } });
+const row = JSON.parse(readFileSync(presses, "utf8")).at(-1);
+check("2: notes: a long one lands whole, as a note for no chat, whatever the device asks for", kept.status === 200 && row.kind === "note" && row.target === P.NOTE_TO && row.text === LONG && row.at === kept.j.at, JSON.stringify(row).slice(0, 200));
+const other = await phone("/phone/notes", { cookie: keys[2] });
+check("2: notes: the other device reads it, waiting", other.status === 200 && other.j.notes[0].text === LONG && other.j.notes[0].read === false && !other.j.notes[0].reply && other.j.notes.length === 1, JSON.stringify(other.j).slice(0, 200));
+const ANSWER = `The bay is 12 wide now. ${"More of it. ".repeat(60)}Done.`;
+writeFileSync(join(hand, "note-answers.json"), JSON.stringify({ notes: [{ n: 1, at: row.at, answer: "Queued", done: false, answeredAt: "2026-12-27T10:00:00Z", by: "C1" }, { n: 2, at: row.at, answer: ANSWER, done: true, answeredAt: "2026-12-27T11:00:00Z", by: "C1" }] }));
+const answered = (await phone("/phone/notes", { cookie: laptop })).j.notes[0];
+check("2: notes: its last answer comes back whole", answered.reply === ANSWER && answered.done && answered.repliedAt === "2026-12-27T11:00:00Z", JSON.stringify(answered).slice(-300));
+writeFileSync(join(hand, "note-answers.json"), '{"notes": [');
+check("2: notes: a half-written file says so instead of losing the list", (await phone("/phone/notes", { cookie: laptop })).status === 503);
+rmSync(join(hand, "note-answers.json"));
+
 const off = await builder("/phone/switch", { on: false });
 check("2: off closes the phone port", off.j.on === false && !(await reach()));
 await builder("/phone/switch", { on: true });
-check("2: on again, the old key is forgotten", (await phone("/phone/feed", { cookie })).status === 401);
+check("2: on again, every old key is forgotten", (await Promise.all(keys.map(reads))).every((x) => !x) && (await builder("/phone/link")).j.devices === 0);
 
 /* ------------------------------------------------------------ 3. the page on a phone */
 writeFileSync(presses, "[]");
@@ -138,6 +181,14 @@ if (pw) {
   const r3 = JSON.parse(readFileSync(presses, "utf8"));
   check("3: Pick B on the phone lands as the round's answer", r3.some((x) => x.kind === "choose" && x.target === "p2-round-2" && x.option === "b"), JSON.stringify(r3));
   if (SHOTS) await page.screenshot({ path: join(SHOTS, "3-sent.png") });
+  await page.locator("[data-pn-open]").click();
+  await page.locator("#pn textarea").fill("Paint the door <b>red</b>");
+  await page.locator("[data-pn-send]").click();
+  await page.waitForSelector("[data-pn-note]", { timeout: 8000 }).catch(() => {});
+  const left = JSON.parse(readFileSync(presses, "utf8")).at(-1);
+  check("3: a note left on the page is kept, listed as he wrote it, and the box is empty", left.kind === "note" && left.text === "Paint the door <b>red</b>" && await page.locator("[data-pn-note] p").first().textContent() === left.text && await page.locator("#pn textarea").inputValue() === "");
+  check("3: the notes sheet fits the phone", await page.evaluate(() => { const r = document.querySelector("#pn").getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight + 1 && [...document.querySelectorAll("#pn button")].every((b) => b.offsetWidth >= 44 && b.offsetHeight >= 44); }));
+  if (SHOTS) await page.screenshot({ path: join(SHOTS, "4-notes.png") });
   check("3: no page errors", errors.length === 0, errors.join(" | "));
   await browser.close();
 } else check("3: a browser to test with", false);

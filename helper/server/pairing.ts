@@ -9,6 +9,7 @@
  * - 🔌 HELPERPROJ (J, 9 Dec 2026: "i should be able to use my helper on multiple browsers at once"): one token
  *   per browser, up to BROWSERS of them. Pairing a second browser no longer cuts off the first; past BROWSERS the
  *   oldest pairing goes. Unpair from a browser forgets that browser's token only; Unpair with no token forgets all.
+ * - 💻 LAPTOP (J, 27 Dec 2026, on his laptop away from this PC): the Tailscale door holds up to DEVICES of them (`max`).
  * - Tokens are compared in constant time.
  * - The tokens' SHA-256s (never a token) are kept in `file`
  *   (<state>/pairing.json), so a pairing survives a log-on and the tray's
@@ -25,6 +26,8 @@ export const LOCK_MS = 10 * 60_000;
 export const TRIES = 5;
 /** How many browsers may be paired at once (the oldest pairing goes past it). */
 export const BROWSERS = 8;
+/** 💻 LAPTOP: how many of J's own devices (laptop, phone) the Tailscale door knows at once. */
+export const DEVICES = 4;
 
 const digest = (s: string) => createHash("sha256").update(s).digest();
 
@@ -33,11 +36,12 @@ export class Pairing {
   private hashes: Buffer[] = [];
   private wrong = 0;
   private lockedUntil = 0;
-  private readonly opts: { show: (code: string) => void; now?: () => number; file?: string };
+  private readonly opts: { show: (code: string) => void; now?: () => number; file?: string; /** How many may be paired at once; BROWSERS when not given. */ max?: number };
   constructor(opts: Pairing["opts"]) {
     this.opts = opts;
     this.hashes = this.load();
   }
+  private get max() { return this.opts.max ?? BROWSERS; }
   private now() { return (this.opts.now ?? Date.now)(); }
 
   /** The kept hashes: each a 32-byte SHA-256 (`sha256s`; an older file's single `sha256` reads as one). */
@@ -46,7 +50,7 @@ export class Pairing {
     try {
       const x = JSON.parse(readFileSync(this.opts.file, "utf8")) as { sha256?: unknown; sha256s?: unknown };
       const list = Array.isArray(x.sha256s) ? x.sha256s : [x.sha256];
-      return list.flatMap((v) => (typeof v === "string" ? [Buffer.from(v, "base64")] : [])).filter((b) => b.length === 32).slice(-BROWSERS);
+      return list.flatMap((v) => (typeof v === "string" ? [Buffer.from(v, "base64")] : [])).filter((b) => b.length === 32).slice(-this.max);
     } catch { return []; }
   }
   private keep() {
@@ -76,7 +80,7 @@ export class Pairing {
   /** J pressed Deny on the PC: the waiting code is gone, and typing it does nothing. */
   deny() { this.code = null; }
 
-  /** The code J typed. Right: a new token for this browser (the others keep working; past BROWSERS the oldest goes). */
+  /** The code J typed. Right: a new token for this browser (the others keep working; past `max` the oldest goes). */
   finish(typed: unknown): { ok: true; token: string } | { ok: false; error: string } {
     if (this.locked()) return { ok: false, error: "too many wrong codes: pairing is locked for 10 minutes" };
     const c = this.code;
@@ -90,7 +94,7 @@ export class Pairing {
     this.code = null;
     this.wrong = 0;
     const token = randomBytes(32).toString("base64url");
-    this.hashes = [...this.hashes, digest(token)].slice(-BROWSERS);
+    this.hashes = [...this.hashes, digest(token)].slice(-this.max);
     this.keep();
     return { ok: true, token };
   }

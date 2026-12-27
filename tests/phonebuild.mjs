@@ -6,6 +6,8 @@
  *   1. pure: the routes the phone may ask the Helper for; the stick's keys; the home feed's cut.
  *   2. the door: off until switched on; no key, wrong Host, other-origin writes refused; the dock, terminals, updates
  *      and ending a program refused with the key; off with the link; the key never reaches the Builder.
+ *      The Builder on this PC instead of the live one: its own switch, off at first and off with the link; the page read
+ *      from there with its addresses rewritten; the same refusals; told that another device asks; its reload socket.
  *   3. the phone (412x915 and 915x412, touch): one address, five keys; panel and a line sent; a round scored in 3D,
  *      swiped, kept through a reload, sent once; a model turned with one finger and moved with two; the sandbox walked,
  *      looked round, jumped, swapped, marked up; a chat started. On every page: nothing past the edge, no word under
@@ -95,12 +97,50 @@ const small = await ask("/phone/home/feed", { cookie });
 check("2: the small feed comes, and is not sent twice", small.status === 200 && JSON.parse(small.t).home.chats.length === 2 && (await ask("/phone/home/feed", { cookie, tag: small.h.etag })).status === 304);
 check("2: one address: a paired phone lands on its home; the plain picture page stays at /phone/quick", (await ask("/phone", { cookie })).h.location === "/phone/home" && (await ask("/", { cookie })).h.location === "/phone/home" && (await ask("/phone/quick", { cookie })).status === 200);
 
+/* ---- 💻 the Builder on this PC: a small stand-in for it, with a reload socket */
+let here = [], socks = 0;
+const own = http.createServer((q, s) => { here.push({ url: q.url, h: q.headers }); const port = own.address().port; s.writeHead(q.url === "/go" ? 307 : 200, { "content-type": q.url.endsWith(".js") ? "application/javascript" : "text/html", "set-cookie": "a=b", ...(q.url === "/go" ? { location: `http://localhost:${port}/home` } : {}) }); s.end(`<html><head></head><body>LOCAL ${here.length} http://127.0.0.1:${port}/a http://localhost:${port}/b ws://127.0.0.1:${port}/c http://127.0.0.1:${port}9/d http://127.0.0.1:47821/lanes</body></html>`); });
+own.on("upgrade", (q, sock) => { here.push({ url: q.url, h: q.headers }); socks++; sock.on("error", () => {}); sock.on("close", () => socks--); sock.write("HTTP/1.1 101 Switching Protocols\r\nupgrade: websocket\r\nconnection: Upgrade\r\n\r\n"); sock.on("data", (d) => sock.write(`echo ${d}`)); });
+await new Promise((r) => own.listen(0, "127.0.0.1", r));
+const ownAt = `http://127.0.0.1:${own.address().port}`;
+check("2: this PC's Builder: port 3000 unless told, and never an address off this PC", [undefined, "", "nonsense", "http://192.168.1.4:3000", "https://evil.test", "http://127.0.0.1.evil.test:3000"].every((v) => D.localSiteOf(v) === "http://127.0.0.1:3000") && D.localSiteOf("http://localhost:3100/x") === "http://localhost:3100" && new D.PhoneDoor({ localSite: ownAt }).localSite === ownAt);
+link.door.localSite = ownAt;
+/* (this part looks only at which Builder answers: the live one's stand-in is asked for nothing) */
+const knock = (o = {}) => new Promise((res) => { const q = http.request({ host: "127.0.0.1", port: PORT, path: o.path ?? "/_next/hmr?id=1", headers: { host: o.host ?? `127.0.0.1:${PORT}`, origin: o.origin ?? at, cookie: o.cookie ?? "", connection: "Upgrade", upgrade: "websocket", "sec-websocket-key": "dGhlIHNhbXBsZSBub25jZQ==", "sec-websocket-version": "13" } }); q.on("upgrade", (r, sock) => { sock.on("error", () => {}); res({ status: 101, sock }); }); q.on("response", (r) => { r.resume(); res({ status: r.statusCode }); }); q.on("error", () => res({ status: 0 })); q.end(); });
+const settings = () => JSON.parse(readFileSync(join(tmp, "state", "phone-link.json"), "utf8"));
+check("2: this PC's Builder is off at first, and its reload socket shut", (await builder("/phone/link")).j.localBuilder === false && (await knock({ cookie })).status === 404 && !here.length);
+check("2: a switch that is not yes or no is refused", (await builder("/phone/switch", { localBuilder: "yes" })).status === 400 && (await builder("/phone/switch", {})).status === 400);
+const turned = await builder("/phone/switch", { localBuilder: true });
+check("2: its switch turns it on, is kept, and leaves the pairing and the other switches", turned.j.localBuilder === true && turned.j.on && turned.j.builder && settings().localBuilder === true && (await builder("/phone/switch", { on: true })).j.localBuilder === true && (await ask("/phone/home/feed", { cookie })).status === 200);
+const localPage = await ask("/phone/home", { cookie });
+check("2: the page now comes from this PC, its addresses are the door's", localPage.status === 200 && localPage.t.includes(`LOCAL 1 ${at}/a ${at}/b ${at.replace("http", "ws")}/c ${ownAt}9/d ${at}/_h/lanes`) && localPage.t.includes("pn-key") && !localPage.h["set-cookie"], localPage.t.slice(-400));
+check("2: a redirect stays at the door", (await ask("/go", { cookie })).h.location === `${at}/home`);
+check("2: it never gets the key, and is told another device asks, whatever the device wrote", here.every((x) => !x.h.cookie && x.h.host === new URL(ownAt).host && x.h.forwarded === "by=polio-phone-door"), JSON.stringify(here[0]));
+const js = [await ask("/_next/static/a.js", { cookie }), await ask("/_next/static/a.js", { cookie })];
+check("2: a changed file here is never an old copy", js[0].t !== js[1].t && js.every((r) => /LOCAL/.test(r.t)));
+here = [];
+const shut = await Promise.all([ask("/home"), ask("/home", { cookie, host: "evil.test" }), ask("/api/x", { cookie, method: "POST", origin: "https://evil.test", body: {} }), ask("/_h/dock", { cookie }), ask("/_h/lanes/chats/stop", { cookie, method: "POST", origin: at, body: {} }), ask("/__nextjs_restart_dev", { cookie, method: "POST", origin: at, body: {} }), ask("/%5f_nextjs_launch-editor?file=x", { cookie }), ask("/_next/mcp", { cookie })]);
+check("2: the same refusals stand, and the development server's own controls stay at the PC", shut.map((r) => r.status).join() === "401,421,403,403,403,403,403,403" && !here.length, shut.map((r) => r.status).join());
+check("2: the Helper still answers it as the live Builder's page", (await ask("/_h/lanes", { cookie })).status === 200);
+const doors = [await knock(), await knock({ cookie, host: "evil.test" }), await knock({ cookie, origin: "https://evil.test" }), await knock({ cookie, path: "/other" })];
+check("2: the reload socket needs the key, the Host and the Origin, and is the only one", doors.map((r) => r.status).join() === "401,421,403,404" && !here.length, doors.map((r) => r.status).join());
+const live = await knock({ cookie }), heard = await new Promise((r) => { live.sock?.once("data", (d) => r(String(d))); live.sock?.write("hi"); setTimeout(() => r(""), 3000); });
+check("2: it passes words both ways, without the key", live.status === 101 && heard === "echo hi" && !here[0].h.cookie && here[0].h.origin === ownAt);
+const ended = new Promise((r) => { live.sock?.once("close", () => r(true)); setTimeout(() => r(false), 3000); });
+check("2: switched off, the socket ends and the live Builder is back", (await builder("/phone/switch", { localBuilder: false })).j.localBuilder === false && await ended && settings().localBuilder === false && !/LOCAL/.test((await ask("/icon.svg", { cookie })).t));
+await builder("/phone/switch", { localBuilder: true });
+link.door.localSite = "http://127.0.0.1:9";
+check("2: when this PC's Builder is not running, the page says that", await ask("/home", { cookie }).then((r) => r.status === 502 && /Builder on it is not running/.test(r.t)));
+await builder("/phone/switch", { localBuilder: false });
+own.closeAllConnections(); own.close();
+
 /* ------------------------------------------------------------ 3. the phone */
 let pw = null;
 try { pw = await import("playwright-core"); } catch { pw = await import("playwright"); }
-const browser = await pw.chromium.launch({ args: ["--no-sandbox", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+/* The PC's own graphics card where there is one: drawn by the processor, a busy PC gives 2 pictures a second and no finger moves far enough. */
+const browser = await pw.chromium.launch({ args: ["--no-sandbox", "--use-gl=angle", ...(process.platform === "win32" ? ["--use-angle=d3d11"] : ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"])] });
 /* (the dev server stands by now: its first page takes a while) */
-for (let i = 0; i < 40 && (await ask("/phone/home", { cookie })).status !== 200; i++) await new Promise((r) => setTimeout(r, 3000));
+for (let i = 0, none = 0; i < 40 && none < 8; i++) { const { status } = await ask("/phone/home", { cookie }); if (status === 200) break; none = status === 502 ? none + 1 : 0; if (none === 8) console.log(`no Builder answers at ${SITE}: start one there, or name another`); await new Promise((r) => setTimeout(r, 3000)); }
 const page0 = await ask("/phone/home", { cookie });
 check("2: the Builder's page comes through it; the phone's key never reaches the Builder", page0.status === 200 && /data-phone-home/.test(page0.t) && seen.length > 0 && seen.every((s) => !s.cookie), `${page0.status} ${JSON.stringify(seen.slice(0, 2))}`);
 
@@ -165,11 +205,26 @@ process.on("uncaughtException", async (e) => { check("the run got to its end", f
 await page.goto(`${at}/phone`, { waitUntil: "domcontentloaded" });
 await page.waitForSelector('[data-ph-reach="on"]').catch(async () => { console.log("STUCK", page.url(), errors, said.slice(-12), await page.evaluate(() => document.body.innerText.slice(0, 400))); done(); });
 check("3: one address opens his five keys, and says the PC is on", (await page.locator("[data-ph-key]").evaluateAll((l) => l.map((e) => e.dataset.phKey))).join() === "panel,questions,models,sandbox,start");
+check("3: what the door adds does not break the page's own start", !said.some((s) => /hydrat/i.test(s)), said.join(" | "));
 check("3: no request goes to the phone's own 127.0.0.1 Helper", !(await page.evaluate(() => performance.getEntriesByType("resource").some((r) => r.name.includes(":47821")))));
+await page.waitForSelector("[data-pn-open]:visible");
 await fits("home");
+/* 📝 notes from his home page */
+await page.locator("[data-pn-open]").tap();
+await page.locator("#pn textarea").fill("The bay door sticks");
+await page.locator("[data-pn-send]").tap();
+await page.waitForSelector("[data-pn-note]");
+const left = rows().at(-1);
+check("3: a note from the home page is kept for the coordinator's next look, said to no chat", left.kind === "note" && left.text === "The bay door sticks" && left.target === P.NOTE_TO && /waiting/.test(await page.locator("[data-pn-note]").first().innerText()));
+writeFileSync(join(hand, "note-answers.json"), JSON.stringify({ notes: [{ n: 1, at: left.at, answer: "Freed the hinge.", done: true, answeredAt: new Date().toISOString() }] }));
+await page.waitForSelector("[data-pn-reply]", { timeout: 20_000 });
+check("3: its answer comes in by itself", /Freed the hinge/.test(await page.locator("[data-pn-note]").first().innerText()));
+await shot("notes");
+await page.locator('[aria-label="Close notes"]').tap();
 
 await key("panel");
 await page.waitForSelector("[data-ph-chat]");
+check("3: the Notes key keeps out of the other pages' way", !(await page.locator("[data-pn-open]").isVisible()));
 check("3: the panel shows the working chats with their last words", await page.locator("[data-ph-chat]").count() === 2 && /Two takes are ready/.test(await page.locator('[data-ph-chat="local_aaaa1111"]').innerText()));
 await fits("panel");
 await page.locator('[data-ph-chat="local_aaaa1111"] button').first().tap();
@@ -334,7 +389,9 @@ if (said.length) console.log("said", [...new Set(said)].slice(0, 8));
 check("3: no page error", !errors.length, errors.join(" | "));
 await browser.close();
 
+await builder("/phone/switch", { localBuilder: true });
 await builder("/phone/switch", { on: false });
-check("2: turning the phone off shuts the Builder on it too, and it stays shut when the phone comes back", (await builder("/phone/switch", { on: true })).j.builder === false);
+const back2 = (await builder("/phone/switch", { on: true })).j;
+check("2: turning the phone off shuts the Builder on it too, and it stays shut when the phone comes back", back2.builder === false && back2.localBuilder === false);
 await builder("/phone/switch", { on: false });
 done();

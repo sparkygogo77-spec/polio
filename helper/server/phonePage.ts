@@ -1,4 +1,82 @@
 /**
+ * 📝 NOTES (J, 27 Dec 2026: "i dont have access to the notes panel"): his notes on a laptop or phone, over any page the door
+ * gives (`/phone/home`, `/phone/quick`). A key in the corner opens one sheet: a box, Leave note, his recent notes and what was
+ * answered. A note waits for the coordinator's next look and interrupts no chat. Away from the home page's own parts (its
+ * panel, sandbox and rounds use that corner) the key is hidden.
+ */
+export const NOTES = `<style id="pn-css">
+#pn-key{position:fixed;right:10px;bottom:calc(10px + env(safe-area-inset-bottom));z-index:2147483000;min-width:96px;height:48px;padding:0 16px;border-radius:24px;border:1px solid #7d9dff;background:#2f55e6;color:#fff;font:700 16px/1 system-ui,sans-serif;box-shadow:0 4px 18px rgba(0,0,0,.45)}
+#pn-key[hidden],#pn[hidden]{display:none}
+#pn-key b{margin-left:8px;padding:2px 8px;border-radius:999px;background:#fff;color:#1c2f8a;font-size:14px}
+[data-ph-page=home]{padding-bottom:76px!important}
+#pn{position:fixed;right:0;bottom:0;z-index:2147483001;width:min(560px,100%);height:min(720px,100dvh);display:flex;flex-direction:column;box-sizing:border-box;padding:0 14px calc(10px + env(safe-area-inset-bottom));border:1px solid rgba(150,170,255,.3);border-radius:18px 18px 0 0;background:#120a2a;color:#eef1ff;font:16px/1.4 system-ui,sans-serif;box-shadow:0 0 40px rgba(0,0,0,.6)}
+#pn *{box-sizing:border-box}
+#pn header{display:flex;align-items:center;margin:0;padding:8px 0}
+#pn h2{flex:1;margin:0;font-size:18px}
+#pn button{min-width:48px;min-height:48px;padding:0 16px;border-radius:14px;border:1px solid rgba(150,170,255,.3);background:rgba(255,255,255,.07);color:#fff;font:700 16px/1 system-ui,sans-serif}
+#pn button[type=submit]{background:#2f55e6;border-color:#7d9dff}
+#pn button:disabled{opacity:.45}
+#pn textarea{display:block;width:100%;min-height:92px;padding:12px;border-radius:14px;border:1px solid rgba(150,170,255,.3);background:rgba(0,0,0,.4);color:#fff;font:16px/1.35 system-ui,sans-serif;resize:vertical}
+#pn form>div{display:flex;align-items:center;gap:10px;margin:8px 0}
+#pn-said{flex:1;font-size:14px;color:#c3cbec}#pn-said.no{color:#ff9aa5}
+#pn-list{flex:1 1 0;min-height:0;overflow:auto;overscroll-behavior:contain;border-top:1px solid rgba(150,170,255,.22)}
+#pn article{padding:12px 0;border-bottom:1px solid rgba(150,170,255,.16);overflow-wrap:anywhere}
+#pn p{margin:0;white-space:pre-wrap}
+#pn small{font-size:14px;color:#c3cbec}
+#pn .re{margin-top:6px;padding-left:10px;border-left:3px solid #7dffb0}
+</style><script>(()=>{
+  /* Both step out of the page until it stands: React expects only its own there. */
+  const css = document.getElementById("pn-css");
+  css.remove(); document.currentScript.remove();
+  const el = (tag, attrs = {}, ...kids) => { const e = document.createElement(tag); for (const k in attrs) e.setAttribute(k, attrs[k]); e.append(...kids); return e; };
+  const SEEN = "polio.phone.notes.seen", home = location.pathname === "/phone/home";
+  const ago = (at) => { const m = Math.round((Date.now() - Date.parse(at)) / 60000); return !Number.isFinite(m) ? "" : m < 1 ? "now" : m < 60 ? m + " min ago" : m < 1440 ? Math.round(m / 60) + " h ago" : Math.round(m / 1440) + " d ago"; };
+  let seen = ""; try { seen = localStorage.getItem(SEEN) || ""; } catch { /* a private window */ }
+  const count = el("b", { "data-pn-new": "", hidden: "" }), key = el("button", { id: "pn-key", type: "button", "data-pn-open": "", hidden: "" }, "Notes", count);
+  const text = el("textarea", { "aria-label": "Your note", placeholder: "Leave a note. It interrupts no one." }), send = el("button", { type: "submit", "data-pn-send": "" }, "Leave note"), said = el("span", { id: "pn-said", role: "status" });
+  const form = el("form", {}, text, el("div", {}, said, send)), list = el("div", { id: "pn-list" }), shut = el("button", { type: "button", "aria-label": "Close notes" }, "×");
+  const sheet = el("section", { id: "pn", role: "dialog", "aria-label": "Notes", hidden: "" }, el("header", {}, el("h2", {}, "Notes"), shut), form, list);
+  let ready = false, last = "", fresh = "", reading = false;
+  const place = () => { key.hidden = !ready || !sheet.hidden || (home && location.hash.length > 1); };
+  const mark = () => { if (sheet.hidden || !fresh || fresh === seen) return; seen = fresh; count.hidden = true; try { localStorage.setItem(SEEN, seen); } catch { /* counted again next time */ } };
+  function draw(notes) {
+    const replies = notes.filter((n) => n.repliedAt), more = replies.filter((n) => n.repliedAt > seen).length;
+    fresh = replies.reduce((m, n) => (n.repliedAt > m ? n.repliedAt : m), "");
+    count.textContent = more + " new"; count.hidden = !more;
+    list.replaceChildren(...(notes.length ? notes.map((n) => el("article", { "data-pn-note": n.at }, el("p", {}, n.text), el("small", {}, [ago(n.at), n.reply ? (n.done ? "done" : "answered") : n.read ? "read" : "waiting"].filter(Boolean).join(" · ")), ...(n.reply ? [el("p", { class: "re", "data-pn-reply": "" }, n.reply)] : []))) : [el("p", { style: "padding:14px 0" }, "No notes yet.")]));
+    mark();
+  }
+  async function read() {
+    if (reading) return;
+    reading = true;
+    try {
+      const r = await fetch("/phone/notes", { cache: "no-cache", signal: AbortSignal.timeout(15000) });
+      if (r.ok) { const t = await r.text(); if (t !== last) { last = t; draw(JSON.parse(t).notes); } }
+      ready = r.status !== 401;
+    } catch { /* the PC did not answer: the last list stays */ }
+    reading = false; place();
+  }
+  const open = (on) => { sheet.hidden = !on; place(); if (on) { mark(); void read(); text.focus(); } else key.focus(); };
+  key.addEventListener("click", () => open(true));
+  shut.addEventListener("click", () => open(false));
+  sheet.addEventListener("keydown", (e) => { if (e.key === "Escape") open(false); });
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const words = text.value.trim();
+    if (!words || send.disabled) return;
+    send.disabled = true; said.className = ""; said.textContent = "Sending…";
+    let why = "your PC did not answer";
+    try { const r = await fetch("/phone/notes", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: words }) }), j = await r.json(); why = r.ok && j.ok ? "" : j.error || "your PC answered " + r.status; } catch { /* why says it */ }
+    send.disabled = false; said.className = why ? "no" : "";
+    said.textContent = why ? "Not sent: " + why + "." : "Kept. It is read at the next look.";
+    if (!why) { if (text.value.trim() === words) text.value = ""; void read(); }
+  });
+  const start = () => { document.body.append(css, key, sheet); void read(); setInterval(() => { if (document.visibilityState !== "hidden") void read(); }, 8000); };
+  addEventListener("hashchange", place); addEventListener("popstate", place);
+  if (document.readyState === "complete") start(); else addEventListener("load", start);
+})()</script>`;
+
+/**
  * 📱 PHONE 2: the page J's phone opens on this PC's Tailscale address (`phone.ts`). One file, no outside scripts:
  * the code entry until paired, then what waits on him: picture rounds (swipe, press for full screen, Pick under each,
  * None of these), checks (Looks right) and the chats' lines. Folded by default, one press per action, read every 8 s.
@@ -12,7 +90,7 @@ export const PHONE_PAGE = `<!doctype html>
 :root{--ink:#eef1ff;--soft:rgba(220,226,255,.62);--edge:rgba(150,170,255,.22)}
 *{box-sizing:border-box}
 body{margin:0;min-height:100dvh;color:var(--ink);font:15px/1.35 system-ui,-apple-system,"Segoe UI",sans-serif;background:radial-gradient(120% 70% at 70% 0%,#2a1650 0%,#120a2a 45%,#05040d 100%) fixed}
-main{max-width:520px;margin:0 auto;padding:16px 16px 40px}
+main{max-width:520px;margin:0 auto;padding:16px 16px 80px}
 header{display:flex;align-items:baseline;gap:8px;margin-bottom:8px}
 h1{margin:0;font-size:20px;font-weight:800}
 #reach{margin-left:auto;font-size:12px;color:#7dffb0}
@@ -128,7 +206,7 @@ figcaption span{flex:1;color:var(--soft);font-size:13px}
   if (scanned) { history.replaceState(null, "", "/phone"); post("/phone/pair", { code: scanned[1] }).then((s) => { if (s.ok) location.href = "/phone/pad"; else { $("#pairsaid").textContent = s.words; read(); } }); } else read();
   setInterval(() => { if (document.visibilityState !== "hidden") read(); }, 8000);
 })();
-</script></body></html>`;
+</script>${NOTES}</body></html>`;
 
 /**
  * ✒️ PENPHONE: the drawing pad (`/phone/pad`): the sandbox open on the PC, live, filling the phone held either way. The
