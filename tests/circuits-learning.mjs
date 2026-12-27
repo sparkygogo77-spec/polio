@@ -477,6 +477,14 @@ check("No canvas creation, no page reload, no wheel or key listener on the windo
   assert.equal((page.match(/overflow-y-auto/g) ?? []).length, (page.match(/<aside[^>]*onWheel=\{stopWheel\}/g) ?? []).length, "each scrolling panel keeps its wheel");
 });
 
+check("A narrow page opens with its controls only when at least 260 px of bench is left beside them", () => {
+  const page = code("CircuitsPage.tsx");
+  assert.match(page, /const MIN_BENCH = 260;/);
+  /* Measured from the laid-out row, so the panel's width is written in one place only. */
+  assert.match(page, /row\.offsetLeft \+ row\.offsetWidth - gap\.offsetLeft/);
+  assert.match(page, /setOpen\(\{ controls: bench >= MIN_BENCH, readings: false \}\)/);
+});
+
 check("The stage skips no-op resizes, redraws after a real one, and lets go of the graphics card", () => {
   const src = code("scene.ts");
   const resize = src.slice(src.indexOf("private resize()"), src.indexOf("private pickAt"));
