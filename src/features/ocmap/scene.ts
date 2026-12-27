@@ -50,6 +50,7 @@ import {
 import { fitCamera, type Vec3 } from "./framing.ts";
 import type { Rect } from "./stageKit.ts";
 import { gridElevationFt, gridSlopes, hillShade } from "./relief.ts";
+import { WindStreaks, createFogSheets } from "./weatherFx.ts";
 import { windToward } from "./wind.ts";
 import { declutterLabels, type LabelBox } from "./declutter.ts";
 import {
@@ -131,23 +132,22 @@ interface CloudClusterRecord {
   windDz: number;
   windSpeedWorld: number;
   sprites: THREE.Sprite[];
-  rainShaft?: THREE.Mesh<THREE.CylinderGeometry, THREE.MeshBasicMaterial>;
 }
 
 interface RainDropState {
   stationIdx: number;
-  x: number;
+  /** Where this drop lands, and the drawn ground there. Read once: a drop falls to the same spot every time. */
+  landX: number;
+  landZ: number;
+  groundFt: number;
   y: number;
-  z: number;
   speed: number;
   length: number;
-  dx: number;
-  dz: number;
+  /** Sideways drift for every unit of height. */
+  slantX: number;
+  slantZ: number;
   topY: number;
   bottomY: number;
-  spread: number;
-  anchorX: number;
-  anchorZ: number;
 }
 
 interface BeaconRecord {
@@ -161,7 +161,10 @@ interface BeaconRecord {
   heightOffset: number;
 }
 
-const RAIN_COUNT = 2200;
+const RAIN_COUNT = 3600;
+/** Station rates adding up to this many inches an hour use every drop; a drizzle uses its share. */
+const FULL_RAIN = 2.4;
+const RAIN_SPREAD = 8.5;
 const SKIRT_BOTTOM_Y = -2.4;
 const WATER_LEVEL_Y = -0.05;
 const GRID_RES = 256;
@@ -347,6 +350,9 @@ export class OcMapStage {
   private readonly weatherCloudGroup = new THREE.Group();
   private readonly weatherBeaconGroup = new THREE.Group();
   private readonly rainGroup = new THREE.Group();
+  private readonly fogGroup = new THREE.Group();
+  private readonly windGroup = new THREE.Group();
+  private windStreaks: WindStreaks | null = null;
   private readonly selectionGroup = new THREE.Group();
 
   private readonly freewayRecords: PolylineRecord[] = [];
@@ -555,6 +561,8 @@ export class OcMapStage {
     this.scene.add(this.populationGroup);
     this.scene.add(this.weatherCloudGroup);
     this.scene.add(this.rainGroup);
+    this.scene.add(this.fogGroup);
+    this.scene.add(this.windGroup);
     this.scene.add(this.weatherBeaconGroup);
     this.scene.add(this.selectionGroup);
 
@@ -587,18 +595,16 @@ export class OcMapStage {
 
     // Rain streak pool
     this.rainPositions = new Float32Array(RAIN_COUNT * 2 * 3);
-    this.rainColors = new Float32Array(RAIN_COUNT * 2 * 3);
+    this.rainColors = new Float32Array(RAIN_COUNT * 2 * 4);
     this.rainGeo = new THREE.BufferGeometry();
     this.rainGeo.setAttribute(
       "position",
       new THREE.BufferAttribute(this.rainPositions, 3),
     );
-    this.rainGeo.setAttribute("color", new THREE.BufferAttribute(this.rainColors, 3));
+    this.rainGeo.setAttribute("color", new THREE.BufferAttribute(this.rainColors, 4));
     this.rainMat = new THREE.LineBasicMaterial({
       vertexColors: true,
       transparent: true,
-      opacity: 0.72,
-      blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
     this.rainLines = new THREE.LineSegments(this.rainGeo, this.rainMat);
@@ -773,6 +779,9 @@ export class OcMapStage {
     this.clearGroupChildren(this.populationGroup);
     this.clearGroupChildren(this.weatherCloudGroup);
     this.clearGroupChildren(this.weatherBeaconGroup);
+    this.clearGroupChildren(this.fogGroup);
+    this.clearGroupChildren(this.windGroup);
+    this.windStreaks = null;
     this.clearGroupChildren(this.coastGroup);
     this.clearGroupChildren(this.freewayGroup);
     this.clearGroupChildren(this.riverGroup);
@@ -791,11 +800,11 @@ export class OcMapStage {
   }
 
   private setupLightingAndBackdrop(): void {
-    const hemi = new THREE.HemisphereLight(0x9ec5fe, 0x161d2e, 0.92);
+    const hemi = new THREE.HemisphereLight(0x9ec5fe, 0x2a3244, 1.7);
     this.scene.add(hemi);
 
     const sun = new THREE.DirectionalLight(0xfff0d4, 2.2);
-    sun.position.set(62, 68, 36);
+    sun.position.set(-48, 78, 30);
     this.scene.add(sun);
 
     const oceanRim = new THREE.DirectionalLight(0x38bdf8, 0.95);
@@ -995,7 +1004,7 @@ export class OcMapStage {
         c.g = Math.min(1, c.g * shade);
         c.b = Math.min(1, c.b * shade);
         if (beach) mixInto(c, BEACH, inside ? 0.6 : 0.3);
-        if (border && mode !== "weather_radar") mixInto(c, BORDER, 0.7);
+        if (border && mode !== "weather_radar") mixInto(c, BORDER, ft > 2500 ? 0.3 : 0.6);
         colorAttr.setXYZ(i, srgbToLinear(c.r), srgbToLinear(c.g), srgbToLinear(c.b));
       }
     }
@@ -1380,9 +1389,24 @@ export class OcMapStage {
     const rng = seededRand(4219);
     const exag = this.currentExag;
 
-    // 1. Volumetric cloud decks & heavy-rain translucent shafts
+    this.clearGroupChildren(this.fogGroup);
+    this.clearGroupChildren(this.windGroup);
+    this.windStreaks = null;
+    const marine = this.weather.scenarioId === "marine_layer";
+    if (marine) {
+      this.fogGroup.add(...createFogSheets(this.grid));
+      this.moveFog();
+    } else if (this.weather.scenarioId === "santa_ana_winds") {
+      this.windStreaks = new WindStreaks(this.grid, this.weather);
+      this.windStreaks.update(this.elapsedSec, exag);
+      this.windGroup.add(this.windStreaks.lines);
+    }
+
+    // 1. Volumetric cloud decks
     for (const st of stations) {
       if (st.cloudCoverPct < 28 && !st.isRaining) continue;
+      // The marine layer's low deck is the fog sheet, not separate puffs.
+      if (marine && st.cloudBaseFt < 2000) continue;
       const w = latLngToWorld(st.lat, st.lng);
       const groundY = Math.max(0.05, elevationFtToWorldY(st.elevationFt, exag));
       const baseOffsetY = clamp(
@@ -1429,32 +1453,6 @@ export class OcMapStage {
         sprites.push(sp);
       }
 
-      let rainShaft: THREE.Mesh<THREE.CylinderGeometry, THREE.MeshBasicMaterial> | undefined;
-      if (st.isRaining && st.rainInPerHr >= 0.24) {
-        const shaftHeight = Math.max(2.5, baseOffsetY - 0.4);
-        const shaftRadiusTop = 3.2 + clamp(st.rainInPerHr, 0, 1) * 2.4;
-        const shaftRadiusBot = shaftRadiusTop * 1.25;
-        const shaftGeo = new THREE.CylinderGeometry(
-          shaftRadiusTop,
-          shaftRadiusBot,
-          shaftHeight,
-          16,
-          1,
-          true,
-        );
-        const shaftMat = new THREE.MeshBasicMaterial({
-          color: st.rainInPerHr >= 0.5 ? 0x38bdf8 : 0x60a5fa,
-          transparent: true,
-          opacity: clamp(0.08 + st.rainInPerHr * 0.14, 0.08, 0.22),
-          side: THREE.DoubleSide,
-          depthWrite: false,
-          blending: THREE.AdditiveBlending,
-        });
-        rainShaft = new THREE.Mesh(shaftGeo, shaftMat);
-        rainShaft.position.y = -shaftHeight * 0.5;
-        group.add(rainShaft);
-      }
-
       this.weatherCloudGroup.add(group);
       const wind = windToward(st.windDirDeg);
       this.cloudRecords.push({
@@ -1468,7 +1466,6 @@ export class OcMapStage {
         windDz: wind.dz,
         windSpeedWorld: clamp(st.windMph / 18, 0.15, 2.2),
         sprites,
-        rainShaft,
       });
     }
 
@@ -1583,113 +1580,80 @@ export class OcMapStage {
     return [...picked.values()];
   }
 
-  /** Where a station's rain starts and ends at the current height exaggeration. */
-  private rainColumn(st: WeatherStationReading): { groundY: number; topY: number } {
+  /** The height a station's rain falls from at the current height exaggeration. */
+  private rainTop(st: WeatherStationReading): number {
     const exag = this.currentExag;
-    const groundY = Math.max(0.0, elevationFtToWorldY(st.elevationFt, exag));
-    const topY = groundY + clamp(
-      elevationFtToWorldY(Math.max(st.cloudBaseFt - st.elevationFt, 1600), exag) * 0.65 + 4.2,
-      4.2,
-      13.2,
-    );
-    return { groundY, topY };
+    const deck = elevationFtToWorldY(Math.max(st.cloudBaseFt - st.elevationFt, 1600), exag) * 0.65 + 4.2;
+    return Math.max(0, elevationFtToWorldY(st.elevationFt, exag)) + clamp(deck, 4.2, 13.2);
   }
 
-  /** Slides the drops already falling into their stations' new columns: the cheap stand-in for a rebuild while heights animate. */
+  /** A drop's fall: from its station's cloud to the ground under it, or a short fall where a hill reaches into the cloud. */
+  private setDropColumn(d: RainDropState, stationTopY: number): void {
+    d.bottomY = Math.max(WATER_LEVEL_Y, elevationFtToWorldY(d.groundFt, this.currentExag));
+    d.topY = Math.max(stationTopY, d.bottomY + 3);
+  }
+
+  /** Slides the drops already falling into their new columns: the cheap stand-in for a rebuild while heights animate. */
   private moveRainPool(): void {
-    const columns = this.rainStations.map((st) => this.rainColumn(st));
+    const tops = this.rainStations.map((st) => this.rainTop(st));
     for (const d of this.rainDrops) {
-      const col = columns[d.stationIdx];
-      if (!col) continue;
       const fallen = (d.y - d.bottomY) / (d.topY - d.bottomY);
-      d.bottomY = col.groundY;
-      d.topY = col.topY;
-      d.y = lerp(col.groundY, col.topY, fallen);
+      this.setDropColumn(d, tops[d.stationIdx]!);
+      d.y = lerp(d.bottomY, d.topY, fallen);
     }
   }
 
   private rebuildRainPool(): void {
-    const raining = this.weather.stations.filter(
-      (s) => s.isRaining && s.rainInPerHr > 0.01,
-    );
+    const raining = this.weather.stations.filter((s) => s.isRaining && s.rainInPerHr > 0.01);
     this.rainStations = raining;
     this.rainDrops = [];
-    this.activeRainCount = 0;
-    if (raining.length === 0) {
-      this.rainGeo.setDrawRange(0, 0);
-      return;
-    }
 
-    let weightSum = 0;
-    for (const st of raining) weightSum += Math.max(0.08, st.rainInPerHr);
-
+    const rateSum = raining.reduce((sum, st) => sum + st.rainInPerHr, 0);
+    const total = RAIN_COUNT * Math.min(1, rateSum / FULL_RAIN);
+    const halfW = OC_WORLD_WIDTH / 2;
+    const halfD = OC_WORLD_DEPTH / 2;
     const rng = seededRand(7741);
-    for (let si = 0; si < raining.length; si++) {
-      const st = raining[si];
-      if (!st) continue;
-      const share = Math.max(0.08, st.rainInPerHr) / weightSum;
-      const quota =
-        si === raining.length - 1
-          ? RAIN_COUNT - this.rainDrops.length
-          : Math.round(share * RAIN_COUNT);
-      const count = Math.max(0, Math.min(quota, RAIN_COUNT - this.rainDrops.length));
-      if (count === 0) continue;
-
+    raining.forEach((st, si) => {
+      const count = Math.floor((st.rainInPerHr / rateSum) * total);
       const w = latLngToWorld(st.lat, st.lng);
-      const { groundY, topY } = this.rainColumn(st);
-      const spread = st.rainInPerHr >= 0.4 ? 7.6 : 6.0;
+      const topY = this.rainTop(st);
       const wind = windToward(st.windDirDeg);
-      const windDrift = clamp(st.windMph / 10, 0.2, 2.8);
-      const dx = wind.dx * windDrift;
-      const dz = wind.dz * windDrift;
-      const speed = 13 + clamp(st.rainInPerHr, 0.05, 1.2) * 12;
-      const len = 0.85 + clamp(st.rainInPerHr, 0.05, 1.2) * 1.45;
-
-      const intensityColor =
-        st.rainInPerHr >= 0.45
-          ? { r: 0.42, g: 0.84, b: 1.0 }
-          : st.rainInPerHr >= 0.2
-            ? { r: 0.48, g: 0.78, b: 0.98 }
-            : { r: 0.65, g: 0.82, b: 0.96 };
+      const heavy = clamp(st.rainInPerHr / 0.6, 0, 1);
+      const speed = 11 + heavy * 13;
+      const slant = clamp(st.windMph / 10, 0.2, 2.8) / speed;
+      const alpha = lerp(0.2, 0.6, heavy);
 
       for (let i = 0; i < count; i++) {
-        const dropIdx = this.rainDrops.length;
+        // Thickest in the middle and thinning out with no edge, so neighbouring storms run into each other.
         const angle = rng() * Math.PI * 2;
-        const rad = Math.sqrt(rng()) * spread;
-        const x = w.x + Math.cos(angle) * rad;
-        const z = w.z + Math.sin(angle) * rad;
-        const y = lerp(groundY, topY, rng());
-
-        this.rainDrops.push({
+        const rad = Math.min(2.6, Math.sqrt(-2 * Math.log(1 - rng() * 0.999))) * RAIN_SPREAD;
+        const landX = clamp(w.x + Math.cos(angle) * rad, -halfW, halfW);
+        const landZ = clamp(w.z + Math.sin(angle) * rad, -halfD, halfD);
+        const drop: RainDropState = {
           stationIdx: si,
-          x,
-          y,
-          z,
+          landX,
+          landZ,
+          groundFt: this.groundFtAt(landX, landZ),
+          y: 0,
           speed: speed * (0.86 + rng() * 0.3),
-          length: len * (0.85 + rng() * 0.35),
-          dx,
-          dz,
-          topY,
-          bottomY: groundY,
-          spread,
-          anchorX: w.x,
-          anchorZ: w.z,
-        });
+          length: lerp(0.45, 1.7, heavy) * (0.8 + rng() * 0.4),
+          slantX: wind.dx * slant,
+          slantZ: wind.dz * slant,
+          topY: 0,
+          bottomY: 0,
+        };
+        this.setDropColumn(drop, topY);
+        drop.y = lerp(drop.bottomY, drop.topY, rng());
 
-        const ci = dropIdx * 6;
-        // Brighter tail at head, softer tail above
-        this.rainColors[ci] = intensityColor.r * 0.2;
-        this.rainColors[ci + 1] = intensityColor.g * 0.35;
-        this.rainColors[ci + 2] = intensityColor.b * 0.65;
-        this.rainColors[ci + 3] = intensityColor.r;
-        this.rainColors[ci + 4] = intensityColor.g;
-        this.rainColors[ci + 5] = intensityColor.b;
+        // Blue-grey, fading to nothing at the tail.
+        const ci = this.rainDrops.length * 8;
+        this.rainColors.set([0.36, 0.45, 0.56, 0, 0.42, 0.52, 0.64, alpha], ci);
+        this.rainDrops.push(drop);
       }
-    }
+    });
 
     this.activeRainCount = this.rainDrops.length;
-    const colAttr = this.rainGeo.getAttribute("color");
-    colAttr.needsUpdate = true;
+    this.rainGeo.getAttribute("color").needsUpdate = true;
     this.rainGeo.setDrawRange(0, this.activeRainCount * 2);
     this.writeRainVertices();
   }
@@ -1697,23 +1661,22 @@ export class OcMapStage {
   private writeRainVertices(): void {
     const pos = this.rainPositions;
     for (let i = 0; i < this.activeRainCount; i++) {
-      const d = this.rainDrops[i];
-      if (!d) continue;
+      const d = this.rainDrops[i]!;
       const vi = i * 6;
-      const tailX = d.x - d.dx * 0.16;
-      const tailZ = d.z - d.dz * 0.16;
-      pos[vi] = tailX;
+      const up = d.y - d.bottomY;
+      const tail = up + d.length;
+      pos[vi] = d.landX - d.slantX * tail;
       pos[vi + 1] = d.y + d.length;
-      pos[vi + 2] = tailZ;
-      pos[vi + 3] = d.x;
+      pos[vi + 2] = d.landZ - d.slantZ * tail;
+      pos[vi + 3] = d.landX - d.slantX * up;
       pos[vi + 4] = d.y;
-      pos[vi + 5] = d.z;
+      pos[vi + 5] = d.landZ - d.slantZ * up;
     }
-    const posAttr = this.rainGeo.getAttribute("position");
-    posAttr.needsUpdate = true;
+    this.rainGeo.getAttribute("position").needsUpdate = true;
   }
 
   private repositionWeatherOverlays(): void {
+    this.moveFog();
     const exag = this.currentExag;
     for (const c of this.cloudRecords) {
       const groundY = Math.max(0.05, elevationFtToWorldY(c.station.elevationFt, exag));
@@ -1727,12 +1690,6 @@ export class OcMapStage {
       );
       c.baseOffsetY = baseOffsetY;
       c.group.position.y = groundY + baseOffsetY;
-      if (c.rainShaft) {
-        const shaftHeight = Math.max(2.5, baseOffsetY - 0.4);
-        const origH = c.rainShaft.geometry.parameters.height || shaftHeight;
-        c.rainShaft.scale.y = shaftHeight / origH;
-        c.rainShaft.position.y = -shaftHeight * 0.5;
-      }
     }
     for (const b of this.beaconRecords) {
       const groundY = Math.max(0.05, elevationFtToWorldY(b.station.elevationFt, exag));
@@ -1746,6 +1703,8 @@ export class OcMapStage {
     this.landmarkGroup.visible = this.layers.showPeaks;
     this.weatherCloudGroup.visible = this.layers.showRainAndClouds;
     this.rainGroup.visible = this.layers.showRainAndClouds;
+    this.fogGroup.visible = this.layers.showRainAndClouds;
+    this.windGroup.visible = this.layers.showRainAndClouds;
     this.weatherBeaconGroup.visible = this.layers.showWeatherBeacons;
   }
 
@@ -2150,20 +2109,14 @@ export class OcMapStage {
           bob;
       }
 
+      this.windStreaks?.update(this.elapsedSec, exag);
+
       if (this.activeRainCount > 0) {
         for (let i = 0; i < this.activeRainCount; i++) {
           const d = this.rainDrops[i];
           if (!d) continue;
           d.y -= d.speed * dt;
-          d.x += d.dx * dt;
-          d.z += d.dz * dt;
-          if (d.y <= d.bottomY) {
-            d.y = d.topY - ((i * 0.037) % 1.2);
-            const angle = (i * 2.39996 + this.elapsedSec * 0.37) % (Math.PI * 2);
-            const r = Math.sqrt(((i * 0.61803) % 1)) * d.spread;
-            d.x = d.anchorX + Math.cos(angle) * r;
-            d.z = d.anchorZ + Math.sin(angle) * r;
-          }
+          if (d.y < d.bottomY) d.y = Math.max(d.bottomY, d.topY - ((i * 0.037) % 1.2));
         }
         this.writeRainVertices();
       }
