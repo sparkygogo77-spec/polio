@@ -13,7 +13,8 @@ import { ANSWER_URL } from "../Decisions";
 import { HELPER_ORIGIN } from "../context";
 import { iconOf } from "../chatLook";
 import { chatName, labelWithIcon } from "./senderName";
-import { tweakAnswer } from "../askRow";
+import { suggestAnswer, tweakAnswer, type AskFill } from "../askRow";
+import { SideBox, sideSpot, type SideSpot } from "../panel/SideBox";
 import { useChatColour } from "../chatTone";
 import { DeleteQuestion } from "../inbox/DeleteQuestion";
 import { VerdictButtons } from "@/features/verdict/VerdictButtons";
@@ -33,6 +34,17 @@ export interface QuestionInChatProps {
   onDone: () => void;
   /** 💬 QHUB4: drawn inside the typing box: no box of its own, a thin top rule in `tone`. */
   inLine?: boolean;
+  /** The group chat: a letter puts its answer in J's message box to edit, a press only unfolds the card, and pointing at it
+   * shows it whole over the workspace. `filled` is the suggestion standing in the box now. */
+  onFill?: (s: Slide, fill: AskFill) => void;
+  filled?: AskFill | null;
+}
+
+/** J's own words as the answer: a question takes them as its answer, a round as a note to its chat. "" when it was saved. */
+export async function answerInWords(s: Slide, w: string, onChoose: QuestionInChatProps["onChoose"]): Promise<string> {
+  if (s.kind === "question") return onChoose(s, w);
+  const r = await post(`${HELPER_ORIGIN}/lanes/press`, { kind: "note", target: s.id, text: `J's answer to "${s.title}": ${w}` }, true);
+  return r.ok ? "" : r.says;
 }
 
 const btn = (tone: string, on = false): React.CSSProperties => ({
@@ -54,8 +66,8 @@ export function QuestionInChat({ slides, openAt, ...rest }: QuestionInChatProps)
   );
 }
 
-export function CompactQuestion({ title, badge, src, onOpen, children, hint }: {
-  title: string; badge: React.ReactNode; src?: string; onOpen: () => void;
+export function CompactQuestion({ title, badge, src, onOpen, onTitle = onOpen, children, hint }: {
+  title: string; badge: React.ReactNode; src?: string; onOpen: () => void; /** A press on its words, when that is not Open. */ onTitle?: () => void;
   children: React.ReactNode; hint?: string;
 }) {
   return <div data-compact-question="" className="flex w-full min-w-0 items-center gap-2 rounded-lg bg-panel px-2 py-1 text-fg">
@@ -64,7 +76,7 @@ export function CompactQuestion({ title, badge, src, onOpen, children, hint }: {
     <div className="min-w-0 flex-1">
       <div className="flex items-center gap-1 text-plain">
         <span className="max-w-[42%] truncate rounded bg-accent-soft px-1 text-accent">{badge}</span>
-        <Button size="xs" variant="ghost" data-chat-question-title="" title={title} onClick={onOpen} className="min-w-0 !h-auto !whitespace-normal !px-0 text-left text-large">
+        <Button size="xs" variant="ghost" data-chat-question-title="" title={title} onClick={onTitle} className="min-w-0 !h-auto !whitespace-normal !px-0 text-left text-large">
           <span className="line-clamp-2 break-words">{title}</span>
         </Button>
       </div>
@@ -76,7 +88,7 @@ export function CompactQuestion({ title, badge, src, onOpen, children, hint }: {
   </div>;
 }
 
-function OneQuestion({ s, at, onBoard, tone, onShow, onChoose, onTweak, onDone, inLine = false }: Omit<QuestionInChatProps, "slides" | "openAt"> & { s: Slide; at: number; onBoard: boolean }) {
+function OneQuestion({ s, at, onBoard, tone, onShow, onChoose, onTweak, onDone, inLine = false, onFill, filled }: Omit<QuestionInChatProps, "slides" | "openAt"> & { s: Slide; at: number; onBoard: boolean }) {
   /* 🔠 QBOARD 2: J's text size from the Questions board. */
   const zoom = useTextZoom();
   const base = useLive(x => x.lanes.base);
@@ -105,7 +117,8 @@ function OneQuestion({ s, at, onBoard, tone, onShow, onChoose, onTweak, onDone, 
   React.useEffect(() => { setSays(""); }, [s?.id]);
   const tones = useChatColour(s.chat ?? null);
   const options = optionsOf(s);
-  const active = onBoard && shown && shown.id === s.id ? shown.key : sel;
+  const [spot, setSpot] = React.useState<SideSpot | null>(null);
+  const active = onFill ? (filled?.id === s.id ? sel : null) : onBoard && shown && shown.id === s.id ? shown.key : sel;
   const chat = s.chat;
   /* 🎨 CHATLOOK: who asks, by its own icon (a colour emoji) and in its own colour. */
   const called = chatName(chat) || s.who;
@@ -119,9 +132,7 @@ function OneQuestion({ s, at, onBoard, tone, onShow, onChoose, onTweak, onDone, 
   const answerOwn = async (raw: string): Promise<string> => {
     const on = tweakOn && active ? options.find((x) => x.key === active) : null;
     const w = tweakOn ? tweakAnswer(on?.key ?? "", on?.label ?? "", raw) : raw;
-    if (s.kind === "question") return onChoose(s, w);
-    const r = await post(`${HELPER_ORIGIN}/lanes/press`, { kind: "note", target: s.id, text: `J's answer to "${s.title}": ${w}` }, true);
-    return r.ok ? "" : r.says;
+    return answerInWords(s, w, onChoose);
   };
   /* 💬 QHUB4 (J, 29 Nov 05:44): Skip tells the coordinator J chose not to answer: `skipped` on the question, and a press it reads at turn start. */
   const skip = async () => {
@@ -136,24 +147,33 @@ function OneQuestion({ s, at, onBoard, tone, onShow, onChoose, onTweak, onDone, 
     if (onBoard) onDone();
   };
   return (
-    <div data-chat-question={s.id} data-text-zoom={zoom} data-chat-question-in-line={inLine ? "1" : "0"} data-chat-question-on-board={onBoard ? "1" : "0"} title="Open it big in the workspace"
-      onClick={(e) => { if (!(e.target as HTMLElement).closest("button, a, input")) onShow(at, null); }}
+    <div data-chat-question={s.id} data-text-zoom={zoom} data-chat-question-in-line={inLine ? "1" : "0"} data-chat-question-on-board={onBoard ? "1" : "0"} title={onFill ? undefined : "Open it big in the workspace"}
+      onMouseEnter={onFill && ((e) => setSpot(sideSpot(e.currentTarget)))} onMouseLeave={onFill && (() => setSpot(null))}
+      onClick={(e) => { if ((e.target as HTMLElement).closest("button, a, input")) return; if (onFill) expand(true); else onShow(at, null); }}
       style={{ zoom, minWidth: 0 }}>
-      <CompactQuestion title={s.title} src={pickPicture(s, base)} onOpen={() => { expand(true); onShow(at, active ?? null); }}
+      <CompactQuestion title={s.title} src={pickPicture(s, base)} onOpen={() => { expand(true); onShow(at, active ?? null); }} onTitle={onFill && (() => expand(true))}
         badge={link
           ? <a data-chat-question-from={chat!.id} href={link} title={from} style={{color:fromTone}}>{from}</a>
           : <span data-chat-question-from="">{from || "Agent"}</span>}>
         {options.map((o,k) => <Button key={o.key} size="xs" variant={active===o.key?"primary":"outline"}
           data-chat-question-letter={o.key} aria-pressed={active===o.key} title={[o.label,o.desc].filter(Boolean).join(": ")}
-          onClick={() => { setSel(o.key); expand(true); letter(k); }}>{o.key.toUpperCase()}</Button>)}
+          onClick={() => { setSel(o.key); if (onFill) onFill(s, suggestAnswer(s.id, o.key, o.label)); else { expand(true); letter(k); } }}>{o.key.toUpperCase()}</Button>)}
         <Button size="xs" onClick={() => { expand(true); setTweakOn(false); focusOwn(); }}>Reply</Button>
       </CompactQuestion>
+      {spot ? <SideBox at={spot} edge={fromTone} data-chat-question-over={s.id}>
+        <div style={{ fontSize: 11, color: fromTone, fontWeight: 700 }}>{from || "Agent"}</div>
+        <b style={{ display: "block", fontSize: 14, lineHeight: 1.3, margin: "3px 0 6px", overflowWrap: "anywhere" }}>{s.title}</b>
+        {s.kind === "question" && s.d.what ? <p style={{ margin: "0 0 6px", fontSize: 12, lineHeight: 1.4, color: "#d9cfe8", overflowWrap: "anywhere" }}>{s.d.what}</p> : null}
+        {options.map((o) => <div key={o.key} style={{ marginTop: 4, fontSize: 12.5, lineHeight: 1.4, overflowWrap: "anywhere" }}>
+          <b style={{ color: fromTone }}>{o.key.toUpperCase()}</b> {o.label}{o.desc ? <span style={{ color: "#d9cfe8" }}>: {o.desc}</span> : null}
+        </div>)}
+      </SideBox> : null}
       {(expanded || onBoard) && <div className="flex flex-wrap items-center gap-1 py-1">
         <Button size="xs" onClick={() => { expand(false); if (onBoard) onDone(); }}>Close</Button>
         <DeleteQuestion id={s.id} title={s.title} what={s.kind === "round" ? "picture round" : "question"} />
         {active ? <VerdictButtons question={rateKey(s, options.find((x) => x.key === active) ?? {})} option={active} words={!isRated(s)} disabled={busy} size="tiny" subject={`${s.title} ${options.find((x) => x.key === active)?.label ?? ""}`} /> : null}
         <SendRound {...sendOf(s, onChoose)} />
-        <button type="button" data-chat-question-tweak="" title={`Type in the line: it goes to ${from} with this question${active ? ` and ${active.toUpperCase()}` : ""}`} onClick={() => { setTweakOn((t) => !t); if (!tweakOn) { onTweak(at); focusOwn(); } }} style={btn(tone)}>Tweak</button>
+        <button type="button" data-chat-question-tweak="" title={`Type in the line: it goes to ${from} with this question${active ? ` and ${active.toUpperCase()}` : ""}`} onClick={() => { if (onFill) { onFill(s, { id: s.id, key: "", text: tweakAnswer(active ?? "", options.find((x) => x.key === active)?.label ?? "", "").trim() }); return; } setTweakOn((t) => !t); if (!tweakOn) { onTweak(at); focusOwn(); } }} style={btn(tone)}>Tweak</button>
         <button type="button" data-chat-question-skip="" disabled={busy} title={`Don't answer it: ${chat?.code || "the coordinator"} is told you skipped it`} onClick={() => void skip()} style={btn(tone)}>Skip</button>
         {/* 💬 QHUB6 Part 2 (J, 29 Nov 19:19: "i dont have the type answer option for the other question? I should always"):
             every card has it, a picture round's too; a round's words go to its chat as a note (a round has no free answer field). */}

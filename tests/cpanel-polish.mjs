@@ -12,6 +12,8 @@ const dots=await import("../src/features/agents/coordpanel/taskDots.ts");
 const live=await import("../src/features/agents/replies/coordLive.ts");
 const graph=await import("../src/features/agents/graph/tokenLay.ts");
 const lanes=await import("../src/features/agents/lanes.ts");
+const titles=await import("../src/features/agents/desktopTitle.ts");
+const compactPanel=await import("../src/features/agents/panel/compact.ts");
 const senders=await import("../src/features/agents/coordpanel/senderName.ts"), groupModel=await import("../src/features/agents/coordpanel/groupChatModel.ts");
 
 const now = Date.now(), at = new Date(now).toISOString();
@@ -34,10 +36,12 @@ const slides = [round,round,{...round,id:"chosen",r:{...round.r,chosen:"A"}},
 const modules = {
   "../coordpanel/senderName":senders, "./senderName":senders, "../coordpanel/groupChatModel":groupModel, "./groupChatModel":groupModel,
   "../since":{sinceStart:()=>({}),pollHelper:()=>()=>{},readSince:async()=>null},
-  "./UsageStrip":{useUsageFeed:()=>({raw:null,index:new Map()}),UsageStrip:()=>null},
+  "./UsageStrip":{useUsageFeed:()=>({raw:null,index:new Map()}),UsageStrip:()=>null}, "../coordpanel/UsageStrip":{useUsageSnapshot:()=>({})},
   "../panel/textPrefs":prefs,
   "../panel/MessageWords":{MessageWords:({children})=>children},
   react:React, "react/jsx-runtime":jsx, "../graph/tokenLay":graph, "../lanes":lanes,
+  "../cpages/agentchats/store":{deskTitleOf:titles.exactDesktopTitle}, "./agentchats/store":{deskTitleOf:titles.exactDesktopTitle},
+  "../desktopTitle":titles, "../park/VoicePromptButton":{VoicePromptButton:()=>null}, "./files/DocOver":{openDoc(){}}, "../coordpanel/files/DocOver":{openDoc(){}},
   "../coordpanel/taskDots":dots, "../replies/coordLive":live,
   "../graph/useTokens":{useTokensLive(){},useTokenStore:f=>f({byId})},
   "../feed":{useLive:f=>f({lanes:{feed}}),usePrivate:f=>f({on:false})},
@@ -45,7 +49,8 @@ const modules = {
   "../park/promptPictures":{usePromptPictures:()=>({})}, "./ModelNote":{NoteUpload:()=>null},
   "../replies/NoteTicks":{useAnswers:()=>[]}, "../taskline/GroupChat":{astraName:()=>"Astra"},
   "@/features/hub/sandui/Questions":{useSlides:()=>({slides,base:""})},
-  "@/core/ui":{Button:"button"}, "@/features/rounds/AskPic":{AskPic:"img"},
+  "@/core/ui":{Button:"button",VirtualList:({items,renderItem})=>items.map((x,i)=>React.createElement(React.Fragment,{key:i},renderItem(x,i)))}, "./PcLanesBox":{PcLanesBox:()=>null},
+  "@/features/home/helperWatch":{useHelperWatch:f=>f({}),watchHelper:()=>()=>{}}, "../panel/compact":compactPanel, "@/features/rounds/AskPic":{AskPic:"img"},
 };
 function load(name) {
   const src = readFileSync(new URL("../src/features/agents/cpages/"+name+".tsx",import.meta.url),"utf8");
@@ -62,6 +67,11 @@ Object.assign(modules, {
   "@/features/agents/park/promptPictures": {useDraft:()=>["",()=>{}], usePromptPictures:()=>({})},
   "../RoundSwap": {optionsOf:s=>(s.d??s.r).options,pickPicture:s=>(s.d??s.r).options[0]?.picture},
 });
+modules["./tokenCostModel"]=await import("../src/features/agents/coordpanel/tokenCostModel.ts");
+modules["./swarmStackModel"]=await import("../src/features/agents/coordpanel/swarmStackModel.ts");
+modules["./FullReportDrawer"]=modules["../coordpanel/FullReportDrawer"]=load("../coordpanel/FullReportDrawer");
+modules["./UnifiedGroupDeck"]=modules["../coordpanel/UnifiedGroupDeck"]=load("../coordpanel/UnifiedGroupDeck");
+modules["./modelUsage"]=await import("../src/features/agents/cpages/modelUsage.ts");
 modules["../coordpanel/RedundantPruner"]=load("../coordpanel/RedundantPruner");
 modules["../inspo/InspoCard"]={InspoWikiCard:({children})=>children};
 const questions = modules["../coordpanel/QuestionInChat"] = load("../coordpanel/QuestionInChat");
@@ -94,7 +104,8 @@ const dock = renderToStaticMarkup(React.createElement(group.LiveDock,{
   profiles:[{id:"claude",name:"Claude",state:"work",statusLine:"Checking the build"}],
 }));
 assert.match(dock,/data-live-thinking/);
-assert.match(dock,/Claude · Checking the build/);
+/* Since C131 a chat whose only name is its family goes by its model: "Claude" is drawn as Opus. */
+assert.match(dock,/👑 Opus · Checking the build/);
 assert.match(dock,/⚡ Neon · Thinking · Review/);
 assert.match(dock,/data-chat-panes/);
 assert.ok(dock.indexOf("data-live-thinking") < dock.indexOf("data-live-lane"));
@@ -123,11 +134,18 @@ assert.deepEqual([...stack.matchAll(/data-live-lane="([^"]+)"/g)].map(m=>m[1]),[
 assert.doesNotMatch(stack,/Review/);
 assert.match(stack,/flex flex-col gap-2/);
 assert.match(stack,/<details open/);
-assert.match(hub,/Status Triggers/);
+/* The live rows, their triggers with them, stand behind the group chat's Live key in a narrow panel (its first draw). */
+assert.match(dock,/Status Triggers/);
+assert.match(hub,/aria-expanded="false"[^>]*>Live</);
 assert.match(compact,/Reply/);
+/* The panel's chat box opens on the coordinators now; its other view is the conversation checked below, so it is drawn on that one. */
+modules.react={...React,useState:first=>React.useState(first==="agents"?"notes":first)};
 const {AllInOneCoordPanel} = load("AllInOneCoordPanel");
+modules.react=React;
 modules["../coordpanel/sentNotes"].useSentNotes = f=>f({list:[{id:"saved",text:"N4: keep it",at}]});
 modules["../replies/NoteTicks"].useAnswers = ()=>[{n:1,words:"Hello",chats:null,at}];
+/* A wide panel: the size is only measured in a browser, and until then the header draws narrow with its rows folded. */
+modules["../coordpanel/CoordGroupChat"].useChatHeader = () => ({ref:{current:null},compact:false,toggle:()=>null,options:true,live:true});
 const notes = renderToStaticMarkup(React.createElement(chat.Conversation,{now}));
 const panel = renderToStaticMarkup(React.createElement(AllInOneCoordPanel));
 assert.match(notes,/aria-pressed="true"[^>]*>💬 All Group Chat/);

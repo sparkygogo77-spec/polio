@@ -38,7 +38,7 @@ import { HELPER_ORIGIN } from "../context";
 import { pollHelper, READ_WAIT_MS } from "../since";
 import { useLive } from "../feed";
 import {
-  GONE_WORDS, STOPPED_WORDS, canAfter, canWords, keepsList, type Can, TITLE, groupRunning, keyWords, mbWords, nameWords, readRunning, stopsWords,
+  GONE_WORDS, STOPPED_WORDS, canAfter, canWords, keepsList, type Can, TITLE, groupRunning, keyWords, mbWords, APPS_WORDS, appWords, badgeWords, nameWords, readRunning, stopsWords,
   type RunJob, BIG_WORDS, JOB_STOP_WORDS, LOOSE_WORDS, barShare, isBig, jobName, jobWords, namesWords,
   totalWords, underWords, watcherWords, worthALook, guardWords, waitingWords, lastStopWords, type RunningNow, type Who,
   idleToStop, freeRamPicks, freeRamWords, RAM_WHY, keptWhy, keptWords, memNow, orderChats, rankOf, staleWords, stateNow, stopAllWords, BACKGROUND_TIP, isWorkingChat, onItsOwnWork,
@@ -259,7 +259,7 @@ export function RunningOnPc({ who, priv = false, look = "icon", side = "left", k
           {known ? (
             <ul className="m-0 flex min-h-24 list-none flex-col gap-1.5 overflow-y-auto px-3 py-2">
               {ordered.map(({ chat: c, jobs, mb }, i) => {
-                const w = who(c.chat), name = nameWords(c, w, priv), stops = known!.live || known!.stale ? "" : stopsWords(c, tick), under = jobs.length ? "" : underWords(c.running);
+                const w = who(c.chat), name = nameWords(c, w, priv), code = badgeWords(name, w, priv), stops = known!.live || known!.stale ? "" : stopsWords(c, tick), under = jobs.length ? "" : underWords(c.running);
                 const kept = keptWhy(c, w), rank = rankOf(c, w), prev = ordered[i - 1], head = !prev || rankOf(prev.chat, who(prev.chat.chat)) !== rank;
                 return (
                   <React.Fragment key={c.pid}>
@@ -269,7 +269,8 @@ export function RunningOnPc({ who, priv = false, look = "icon", side = "left", k
                       <span aria-hidden data-running-colour={w?.colour ?? ""} className="mt-1 inline-block size-2.5 shrink-0 rounded-full" style={{ background: w?.colour ?? "rgba(255,255,255,.3)" }} />
                       <span className="flex min-w-0 flex-1 flex-col" style={{ fontSize: 12, lineHeight: 1.35 }}>
                         <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
-                          <b data-running-name="" className="min-w-0 truncate" style={{ color: w?.colour ?? "#fff", maxWidth: "100%" }} title={priv ? undefined : c.name}>{name}</b>
+                          <b data-running-name="" className="min-w-0 truncate" style={{ color: w?.colour ?? "#fff", maxWidth: "100%" }} title={priv ? undefined : name === c.name ? name : `${name} · ${c.name}`}>{name}</b>
+                          {code ? <span data-running-code="" className="shrink-0" style={{ fontSize: 10, color: SOFT }}>{code}</span> : null}
                           <span data-running-state="" className="shrink-0 font-bold" style={{ color: rank === 2 ? DONE_TINT : isWorkingChat(c) && c.status === "idle" ? STATE_TINT.busy : STATE_TINT[c.status] ?? SOFT }}>{stateNow(c, w)}</span>
                           {priv ? null : <span data-running-mem="" className="shrink-0 tabular-nums" style={{ color: SOFT }} title={jobs.length ? `the chat ${mbWords(c.mb)}, what it started ${mbWords(mb - c.mb)}` : undefined}>{memNow(mb, w, c)}</span>}
                           {stops ? <span data-running-stops="" className="shrink-0" style={{ color: AMBER }}>{stops}</span> : null}
@@ -286,9 +287,18 @@ export function RunningOnPc({ who, priv = false, look = "icon", side = "left", k
                   </React.Fragment>
                 );
               })}
+              {known.apps?.length ? <li aria-hidden data-running-section="apps" style={{ fontSize: 10.5, fontWeight: 800, letterSpacing: ".06em", textTransform: "uppercase", color: STATE_TINT.busy, marginTop: ordered.length ? 4 : 0 }}>{APPS_WORDS}</li> : null}
+              {known.apps?.map((a) => { const w = appWords(a, priv); return (
+                <li key={a.id} data-running-row="app" data-running-app={a.app} className="flex min-w-0 items-baseline gap-x-2" style={{ fontSize: 12, lineHeight: 1.35 }}>
+                  <span aria-hidden className="inline-block size-2.5 shrink-0 rounded-full" style={{ background: STATE_TINT.busy }} />
+                  <b data-running-name="" className="min-w-0 truncate" style={{ color: "#fff" }} title={w.name}>{w.name}</b>
+                  <span className="shrink-0" style={{ color: SOFT }}>{w.app}</span>
+                  <span data-running-state="" className="shrink-0 font-bold" style={{ color: STATE_TINT.busy }}>{w.state}</span>
+                </li>
+              ); })}
               {grouped!.loose.length ? <li aria-hidden data-running-section="loose" style={{ fontSize: 10.5, fontWeight: 800, letterSpacing: ".06em", textTransform: "uppercase", color: AMBER, marginTop: 4 }}>{LOOSE_WORDS}</li> : null}
               {grouped!.loose.map((j) => jobRow(j, false))}
-              {count === 0 ? <li data-running-none="" style={{ fontSize: 12, color: SOFT }}>{totalWords(known)}</li> : null}
+              {count === 0 && !known.apps?.length ? <li data-running-none="" style={{ fontSize: 12, color: SOFT }}>{totalWords(known)}</li> : null}
             </ul>
           ) : null}
           {known?.guard ? (

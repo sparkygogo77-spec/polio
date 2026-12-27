@@ -17,7 +17,6 @@
  */
 import * as React from "react";
 import { shownInterval } from "@/core/lib/atRest";
-import { createPortal } from "react-dom";
 import { SendHorizontal, Trash2 } from "lucide-react";
 import { sendPicturesAfter, useDraft, usePromptPictures } from "@/features/agents/park/promptPictures";
 import { useBoardLook } from "../inbox/BoardLookBar";
@@ -35,6 +34,7 @@ import { EmoteIcon, useEmoteLook } from "../../rounds/EmoteIcon";
 import { closeTags, openTags, useTagsOpen } from "../../rounds/boxRules";
 import { poseTile } from "../../models/poseTile";
 import { TurnTake } from "./TurnTake";
+import { SideBox, sideSpot } from "./SideBox";
 import { LockedView } from "@/features/hub/stage/LockedViewLazy";
 import { OverheadKey } from "@/features/hub/stage/OverheadKey";
 import type { GridView } from "@/features/hub/stage/body";
@@ -163,9 +163,8 @@ function Box({ b, j, hot, open, now, look, onHot, onPin, onOpenOne, onChoose, on
               onMouseEnter={(e) => {
                 setLit(x.key);
                 if (x.still || x.take || em) { setTip(null); return; }
-                const r = e.currentTarget.getBoundingClientRect(), col = e.currentTarget.closest("[data-manager-column]")?.getBoundingClientRect();
-                const left = (col?.right ?? r.right) + 10;
-                setTip(left + 300 <= window.innerWidth ? { key: x.key, top: Math.max(8, Math.min(r.top - 6, window.innerHeight - 220)), left } : null);
+                const spot = sideSpot(e.currentTarget);
+                setTip(spot && { key: x.key, ...spot });
               }} onClick={() => { if (rated) setTalk(x.key); else pick(x.key); openTags(b.id, x.key); }}
               onKeyDown={(e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); e.stopPropagation(); if (rated) setTalk(x.key); else pick(x.key); openTags(b.id, x.key); } }}
               data-qbox-unchecked={on || rated ? undefined : ""}
@@ -233,11 +232,11 @@ function Box({ b, j, hot, open, now, look, onHot, onPin, onOpenOne, onChoose, on
           );
         })}
       </ul>
-      {tip && typeof document !== "undefined" ? (() => {
+      {tip ? (() => {
         const x = b.options.find((o) => o.key === tip.key);
         if (!x) return null;
-        return createPortal(
-          <div data-qbox-explain={x.key} role="tooltip" className="pointer-events-none" style={{ position: "fixed", left: tip.left, top: tip.top, zIndex: 80, width: 300, boxSizing: "border-box", padding: "10px 12px", borderRadius: 10, background: "rgba(10,8,20,.96)", border: `1px solid ${look.caret}`, boxShadow: "0 8px 28px rgba(0,0,0,.6)", fontFamily: QSANS, color: "#f6f1ff" }}>
+        return (
+          <SideBox at={tip} edge={look.caret} font={QSANS} data-qbox-explain={x.key}>
             <div style={{ fontSize: 10.5, color: SOFT, marginBottom: 6, overflowWrap: "anywhere" }}>{short}</div>
             <div className="flex items-start gap-2">
               <b aria-hidden className="grid shrink-0 place-items-center rounded" style={{ width: 22, height: 22, fontSize: 12, fontWeight: 900, color: "#14030f", background: look.caret }}>{x.key.toUpperCase()}</b>
@@ -247,7 +246,7 @@ function Box({ b, j, hot, open, now, look, onHot, onPin, onOpenOne, onChoose, on
               </div>
             </div>
             <div style={{ fontSize: 10.5, color: SOFT, marginTop: 8 }}>{rated ? "Press it to rate it 1 to 10, then Send. A 10 is the pick." : picks.includes(x.key) ? "Ticked. Press it again to un-tick." : "Press it to tick it (several OK), then send."}</div>
-          </div>, document.body);
+          </SideBox>);
       })() : null}
       {extra ? <button type="button" data-qbox-more={extra} aria-expanded={more} onClick={() => setMore((m) => !m)} style={{ ...btn(false), alignSelf: "flex-start" }}>{more ? "Fewer" : `More (${extra})`}</button> : null}
       {rated && hot ? <span data-rate-keys-hint="" style={{ fontSize: 10.5, color: SOFT }}>{KEYS_HINT}</span> : null}

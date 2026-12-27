@@ -5,9 +5,10 @@
  * the add-ons hung off the kit they extend; beside it, what each carries and what its rule card costs in words, with the
  * chat's tokens and uptime on top. Hover or click a bar to put that chat here. Tree shape: treeShape.ts.
  */
+import { useState } from "react";
 import { KitIcon } from "../skilltree/KitIcon";
 import { kitById, wordsLabel } from "../skilltree/kits";
-import { chatTree, treeLayout } from "./treeShape";
+import { chatTree, treeLayout, treeLook } from "./treeShape";
 import { uptimeWords } from "./cost";
 import type { NowBar } from "./now";
 import { short } from "./model";
@@ -17,9 +18,12 @@ const INK = "#ece6ff", MUTED = "#a99fc4", LINE = "rgba(190,170,255,0.22)";
 const W = 360, H = 150;
 
 export function ChatTree({ bar, coord, pinned, onUnpin }: { bar: NowBar | null; coord: string; pinned: boolean; onUnpin: () => void }) {
+  const [hover, setHover] = useState<string>();
+  const [focus, setFocus] = useState<string>();
   if (!bar) return null;
   const nodes = chatTree(bar.kits, (id) => kitById(id)?.extends);
   const at = treeLayout(nodes, W, H);
+  const look = (id: string) => treeLook(nodes, id, hover, focus);
   const kits = nodes.filter((n) => n.depth >= 1).map((n) => ({ n, k: kitById(n.id) }));
   const words = kits.reduce((s, { k }) => s + (k?.words ?? 0), 0);
   return (
@@ -34,16 +38,17 @@ export function ChatTree({ bar, coord, pinned, onUnpin }: { bar: NowBar | null; 
         </div>
         <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} style={{ display: "block", marginTop: 4 }}>
           {nodes.filter((n) => n.parent).map((n) => { const a = at.get(n.parent!)!, b = at.get(n.id)!; const c = n.id === "core" ? "#f6f1ff" : kitById(n.id)?.colour ?? MUTED; return (
-            <path key={`l-${n.id}`} d={`M${a.x},${a.y} C${(a.x + b.x) / 2},${a.y} ${(a.x + b.x) / 2},${b.y} ${b.x},${b.y}`} fill="none" stroke={c} strokeWidth={1.6} opacity={0.6} />
+            <path key={`l-${n.id}`} d={`M${a.x},${a.y} C${(a.x + b.x) / 2},${a.y} ${(a.x + b.x) / 2},${b.y} ${b.x},${b.y}`} fill="none" stroke={c} strokeWidth={1.6} opacity={look(n.id).opacity} />
           ); })}
           {nodes.map((n) => { const p = at.get(n.id)!; const k = n.depth ? kitById(n.id) : null; const c = n.depth === 0 ? bar.colour : k?.colour ?? MUTED; return (
-            <g key={n.id} data-tree-node={n.id}>
+            <g key={n.id} data-tree-node={n.id} tabIndex={0} role="img" aria-label={n.depth === 0 ? bar.label : k?.name ?? n.id} style={{ outline: "none" }}
+              onMouseEnter={() => setHover(n.id)} onMouseLeave={() => setHover(undefined)} onFocus={() => setFocus(n.id)} onBlur={() => setFocus(undefined)}>
               <title>{n.depth === 0 ? withSingleEmoji(bar.emoji, bar.label) : `${k?.name ?? n.id}: ${k?.carries ?? ""}`}</title>
               <circle cx={p.x} cy={p.y} r={n.depth === 0 ? 15 : 13} fill={n.depth === 0 ? c : "rgba(14,8,30,.95)"} stroke={n.depth === 0 ? "#fff" : c} strokeWidth={1.6} style={{ filter: `drop-shadow(0 0 5px ${c})` }} />
               {n.depth === 0
                 ? <text x={p.x} y={p.y + 5} textAnchor="middle" fontSize={14} style={{ pointerEvents: "none" }}>{bar.emoji || "·"}</text>
                 : <foreignObject x={p.x - 8} y={p.y - 8} width={16} height={16} style={{ pointerEvents: "none" }}><KitIcon id={n.id} size={16} /></foreignObject>}
-              <text x={p.x} y={p.y + 26} textAnchor="middle" fill={INK} fontSize={9.5} fontWeight={700} style={{ pointerEvents: "none" }}>{n.depth === 0 ? bar.label : k?.name ?? n.id}</text>
+              {look(n.id).showName ? <text data-tree-name="" x={p.x} y={p.y + 26} textAnchor="middle" fill={INK} fontSize={9.5} fontWeight={700} style={{ pointerEvents: "none" }}>{n.depth === 0 ? bar.label : k?.name ?? n.id}</text> : null}
             </g>
           ); })}
         </svg>

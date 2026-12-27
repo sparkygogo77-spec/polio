@@ -190,7 +190,7 @@ function EffortPill({ effort }: { effort: Effort }) {
   );
 }
 
-function TokenCostStrip({
+export function TokenCostStrip({
   sessions,
   colors,
   selectedModel,
@@ -224,15 +224,6 @@ function TokenCostStrip({
     >
       <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0, whiteSpace: "nowrap" }}>
         <b title="Tokens & relative cost" style={{ color: "#e2e8f0" }}>🪙 Tokens</b>
-        <span className="tabular-nums" style={{ color: "#93c5fd", fontWeight: 800 }}>
-          {fmtCompactTokens(ledger.totalTokens)} tok
-        </span>
-        <span className="tabular-nums" style={{ color: "#34e3a2", fontWeight: 800 }}>
-          {fmtUsd(ledger.totalUsd)} est
-        </span>
-        <span className="truncate" title="1× is what Neon High costs per token" style={{ color: "#94a3b8", fontSize: 10, minWidth: 0 }}>
-          ({ledger.activeRuns} live / {ledger.totalRuns} runs · baseline 1× = Neon High)
-        </span>
         <button
           type="button"
           data-cost-table-toggle=""
@@ -296,6 +287,10 @@ function TokenCostStrip({
 
       {showTable && (
         <div data-cost-table="" style={{ overflow: "auto", maxHeight: 150, marginTop: 2 }}>
+          <div data-cost-total="" className="tabular-nums" style={{ padding: "2px 0", fontWeight: 800, color: "#93c5fd" }}>
+            All runs together: {fmtCompactTokens(ledger.totalTokens)} tok · <span style={{ color: "#34e3a2" }}>{fmtUsd(ledger.totalUsd)} est</span>
+            <span title="1× is what Neon High costs per token" style={{ color: "#94a3b8", fontWeight: 400 }}> · {ledger.activeRuns} live / {ledger.totalRuns} runs · baseline 1× = Neon High</span>
+          </div>
           <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 10, fontFamily: MONO }}>
             <thead>
               <tr style={{ color: "#94a3b8", borderBottom: "1px solid rgba(148,163,184,.25)", textAlign: "left" }}>

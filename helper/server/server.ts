@@ -118,6 +118,7 @@ import { handlePack } from "../pack/route.ts";
 import { benchRoute } from "./bench.ts";
 import { limitsFileFor, readLimits, readUsageLimits, setLimit } from "./limits.ts";
 import { KEEP_EVERY_MS, WatcherKeeper, chatsNowFileFor, forDisplay, freshen, readChatsNow, stopProgram, type Starter, type StopDeps } from "./chatsNow.ts";
+import { WorkingReads, workingApps } from "./workingChats.ts";
 import { readAllDesktopTitles } from "./desktopTitles.ts";
 import type { Pairing } from "./pairing.ts";
 import type { LookRead } from "./looks.ts";
@@ -240,6 +241,12 @@ function isPreviewReadPath(p: string): boolean {
   );
 }
 
+/** Each chat's desktop title, for the lists of running programs. */
+function titleOfChat(lanesFile: string) {
+  const titles = readAllDesktopTitles(dirname(lanesFile));
+  return (chat: string | null, session: string | null) => titles.resolve(chat ?? "", { sessionId: session ?? undefined });
+}
+
 export async function startHelperServer(opts: {
   runner: RunnerLike; pairing: Pairing; port?: number; builderOrigin?: string;
   /** 🫀 HELPERSTEADY: the reading thread, when main.ts shares its own. */
@@ -294,7 +301,7 @@ export async function startHelperServer(opts: {
   const builder = opts.builderOrigin ?? BUILDER_ORIGIN;
   const coordinatorToken = Buffer.from(opts.coordinatorToken ?? process.env.POLIO_COORDINATOR_TOKEN ?? "");
   const pc = opts.lanes && opts.guard?.scanLanes && process.env.POLIO_HELPER_TRIAL !== "1"
-    ? pcLaneControl(opts.lanes.file, { scanLanes: () => opts.guard!.scanLanes!(), forget: (pid) => opts.guard!.forget?.(pid) }, opts.applyProcesses)
+    ? pcLaneControl(opts.lanes.file, { scanLanes: () => opts.guard!.scanLanes!(), forget: (pid) => opts.guard!.forget?.(pid) }, opts.applyProcesses, () => titleOfChat(opts.lanes!.file))
     : null;
   let port = opts.port ?? HELPER_PORT;
   const extraOrigins = new Set((opts.extraBuilderOrigins ?? []).filter((o) => /^http:\/\/127\.0\.0\.1:\d{4,5}$/.test(o)));
@@ -345,6 +352,8 @@ export async function startHelperServer(opts: {
   /* 🫀 HELPERSTEADY: the long reads run in a thread of their own, so /health and every press are answered meanwhile. */
   const reads = opts.reads ?? new Reader();
   /** `have`: the Builder says which answer it holds (src/features/agents/since.ts); the same one again is only said to be. */
+  /** 🏷 CPANELNAMES: the Codex and Antigravity chats working now, for the list of what runs on this PC. */
+  const working = new WorkingReads(() => reads.read("agentChats", { file: opts.lanes!.file, hours: "1" }));
   const sendRead = async (res: ServerResponse, name: JobName, arg: unknown, extra: Record<string, string>, have: string | null = null) => {
     const got = await reads.read(name, arg), r = have && !got.bad ? { ...got, text: sinceText(got.text, have) } : got;
     res.writeHead(r.bad ? 404 : 200, { "content-type": "application/json", "cache-control": "no-store", "x-content-type-options": "nosniff", ...extra });
@@ -613,9 +622,11 @@ export async function startHelperServer(opts: {
         if (!opts.lanes || !keeper) return send(res, 404, { ok: false, error: "this helper has no Pleo folder" }, cors);
         // 🛑 RUNSTOP: with the guard, each chat's state is read now and a chat J just stopped is gone at once
         const listNow = () => { const base = readChatsNow(chatsNowFileFor(opts.lanes!.file), opts.guard!.check()); if (!opts.guard!.liveChats) return base;
-          const titles = readAllDesktopTitles(dirname(opts.lanes!.file));
-          return freshen(base, opts.guard!.liveChats(), undefined, (chat, session) => titles.resolve(chat ?? "", { sessionId: session ?? undefined })); };
-        if (!stop && method === "GET" && opts.guard) return send(res, 200, { ...forDisplay(listNow()), guard: opts.guard.view() }, cors);
+          return freshen(base, opts.guard!.liveChats(), undefined, titleOfChat(opts.lanes!.file)); };
+        if (!stop && method === "GET" && opts.guard) {
+          const list = forDisplay(listNow());
+          return send(res, 200, { ...list, apps: workingApps(working.now(), list.chats, opts.guard.liveChats?.().sessions), guard: opts.guard.view() }, cors);
+        }
         if (!stop && method === "GET") return send(res, 200, readChatsNow(chatsNowFileFor(opts.lanes.file), opts.chats?.keep ? keeper.check() : keeper.look()), cors);
         if (stop && method === "POST") {
           let sb: unknown;

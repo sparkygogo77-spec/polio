@@ -46,6 +46,12 @@ export function usageTop(plan: unknown, neon: unknown, now: number): UsageTop | 
 }
 
 /** Preserve the original window/reset line even when no model exposes a quota. */
+/** The strip's one line of models: what each used in the past hour, the most first; the ones that used nothing are left out. */
+export function hourWords(rows: readonly { name: string; total: number }[], say: (n: number) => string): string {
+  const used = rows.filter(r => r.total > 0).sort((a, b) => b.total - a.total);
+  return used.length ? "Past hour: " + used.map(r => r.name + " " + say(r.total)).join(" · ") : "Nothing used in the past hour";
+}
+
 export function compactModels(rows: ReturnType<typeof import("../cpages/modelUsage").aggregateUsage>["rows"]) {
   return rows.filter(r => r.total || r.active || r.idle || r.returned || (r.weekly !== null && r.key !== "high"));
 }

@@ -5,6 +5,8 @@
  * list is where he sees them first now, with when each one stops.
  */
 
+import { isRealDesktopTitle, secondaryCodeBadge } from "../desktopTitle.ts";
+
 /** 🛑 RUNSTOP: `since` = when its last step began or ended (ms; null from an older Helper), `coord` = a coordinator's program. */
 export type RunChat = { pid: number; chat: string | null; name: string; status: string; idleMin: number; mb: number; running: string[]; stopsAt: number | null; since?: number | null; coord?: boolean;
   /** 📊 USAGELINES: what an idle chat still has going ("shell", "test server", "helper"); from the Helper, else read off its jobs. */
@@ -14,6 +16,8 @@ export type RunChat = { pid: number; chat: string | null; name: string; status: 
  * `mb` all of them. `owner` = the chat program's pid when the watch knows whose it is; `stopsAt` = when the watch stops it.
  */
 export type RunServer = { pid: number; port: number | null; ageMin: number; orphan: boolean; mb: number; parts: number; owner: number | null; session: string | null; inUse: boolean; unusedMin: number; keep: boolean; stopsAt: number | null };
+/** 🏷 CPANELNAMES: a chat working in the Codex or Antigravity app: no program of its own, so no pid, no memory and nothing to stop. */
+export type RunApp = { id: string; app: "codex" | "antigravity"; title: string };
 export type Watcher = "on" | "started" | "off" | "rest";
 /**
  * 🖥 PROCVIEW (J, 9 Dec: "all of these processes in the builder … assorting terminals to the chat thats running them so
@@ -30,10 +34,10 @@ export type RunJob = { pid: number; kind: JobKind; port: number | null; mb: numb
  */
 export type GuardNow = { freeMb: number; totalMb: number; floorMb: number; paused: boolean; slots: number; used: number; waiting: { kind: string; what: string; waitedMin: number }[]; stopped: { at: number; why: string }[] };
 /** 🛑 RUNSTOP: `live` = the chats' states were read just now; `updated` = when the file under it was written (ms). */
-export type RunningNow = { now: number; stale: boolean; live?: boolean; updated?: number | null; watcher: Watcher; idleLimitMin: number; idleWithWorkLimitMin: number; chats: RunChat[]; servers: RunServer[]; /** 🖥 PROCVIEW: every job, servers included. */ jobs: RunJob[]; guard?: GuardNow | null };
+export type RunningNow = { now: number; stale: boolean; live?: boolean; updated?: number | null; watcher: Watcher; idleLimitMin: number; idleWithWorkLimitMin: number; /** Absent from an older Helper. */ apps?: RunApp[]; chats: RunChat[]; servers: RunServer[]; /** 🖥 PROCVIEW: every job, servers included. */ jobs: RunJob[]; guard?: GuardNow | null };
 
 /** Who a chat program is on the lanes board: its badge and its coordinator's colour. */
-export type Who = { emoji: string; code: string; name: string; colour: string; /** 🛑 RUNSTOP: a coordinator: never stopped here. */ coord?: boolean; /** finished, archived or retired on the board. */ done?: boolean };
+export type Who = { emoji: string; code: string; name: string; colour: string; /** Its title in the desktop app. */ desktopTitle?: string; /** When J typed its name (`code`) himself. */ namedAt?: string; /** 🛑 RUNSTOP: a coordinator: never stopped here. */ coord?: boolean; /** finished, archived or retired on the board. */ done?: boolean };
 
 export const TITLE = "Running on this PC";
 export const NO_HELPER_WORDS = "Start the Polio Helper to see what runs on this PC";
@@ -81,7 +85,12 @@ export function readRunning(raw: unknown): RunningNow | null {
   const updated = Date.parse(text(r.updated));
   const jobs = Array.isArray(r.jobs) ? readJobs(r.jobs as Record<string, unknown>[], servers) : servers.map(serverJob);
   for (const c of chats) c.background ??= backgroundOf(c, jobs);
-  return { jobs, now: num(r.now) || Date.now(), stale: r.stale === true, live: r.live === true, updated: Number.isFinite(updated) ? updated : null, watcher: w === "on" || w === "started" || w === "rest" ? w : "off", idleLimitMin: num(r.idleLimitMin) || 10, idleWithWorkLimitMin: num(r.idleWithWorkLimitMin) || 60, chats, servers, guard: readGuard(r.guard) };
+  const apps: RunApp[] = [];
+  for (const x of Array.isArray(r.apps) ? (r.apps as Record<string, unknown>[]) : []) {
+    const id = text(x?.id), app = x?.app === "codex" || x?.app === "antigravity" ? x.app : null;
+    if (id && app && !apps.some((a) => a.id === id)) apps.push({ id, app, title: text(x.title).trim() || "Untitled chat" });
+  }
+  return { apps, jobs, now: num(r.now) || Date.now(), stale: r.stale === true, live: r.live === true, updated: Number.isFinite(updated) ? updated : null, watcher: w === "on" || w === "started" || w === "rest" ? w : "off", idleLimitMin: num(r.idleLimitMin) || 10, idleWithWorkLimitMin: num(r.idleWithWorkLimitMin) || 60, chats, servers, guard: readGuard(r.guard) };
 }
 
 const KINDS: JobKind[] = ["server", "build", "gradle", "java", "browser", "bash"];
@@ -255,10 +264,20 @@ export function lastStopWords(g: GuardNow, now: number): string {
   return `Last stopped ${min ? `${span(min)} ago` : "just now"}: ${s.why}`;
 }
 
-/** A row's name: its badge ("🧹 SWEEP") when the lanes board knows the chat, else the program's own name; private, a badge or "a chat". */
+/** A row's name: the one J typed, else its desktop title, else its badge ("🧹 SWEEP"), else the program's own name; private, a badge or "a chat". */
 export function nameWords(c: Pick<RunChat, "name">, who: Who | null, priv: boolean): string {
   const badge = who ? [who.emoji, who.code].filter(Boolean).join(" ") : "";
-  return badge || (priv ? "a chat" : who?.name || c.name);
+  if (priv) return badge || "a chat";
+  if (who?.namedAt) return badge || who.name || c.name;
+  if (isRealDesktopTitle(who?.desktopTitle)) return who.desktopTitle.trim();
+  return badge || who?.name || c.name;
+}
+export const APPS_WORDS = "Working in other apps";
+/** A working app chat's row: its title and its app; private, "a chat". */
+export const appWords = (a: RunApp, priv: boolean) => ({ name: priv ? "a chat" : a.title, app: a.app === "codex" ? "Codex" : "Antigravity", state: "working now" });
+/** The lane code beside a row that shows a title; "" when the name says it already, and on a private screen. */
+export function badgeWords(name: string, who: Who | null, priv: boolean): string {
+  return priv || !who ? "" : secondaryCodeBadge(name, who.code);
 }
 
 /** 🖥 CPANEL6: one chat's program memory in MB (all its programs), or null when the Helper lists none for it. */

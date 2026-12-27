@@ -29,7 +29,7 @@ import {
   type Origin,
 } from "./groupChatModel";
 import { estimateTokenCost, relativeCostWeight, type TokenCostInput } from "./tokenCostModel";
-import { hasLeadingIcon } from "../desktopTitle";
+import { hasLeadingIcon, isRealDesktopTitle } from "../desktopTitle";
 
 export type ItemStatus = "running" | "live" | "review" | "blocked" | "warm" | "idle";
 export type StackKind = "swarm" | "wave" | "turn" | "thread" | "single";
@@ -173,7 +173,17 @@ export function inferStatus(stateText: string, live?: boolean): ItemStatus {
   return "idle";
 }
 
-export function detectCoordinator(text: string, fallback = ""): string {
+/** A Neon seat is handed from one coordinator to the next, so only its title now says who sits in it. */
+const SEAT = /^antigravity-neon-(\d+)$/i;
+/** Who sits in seat `id`: the first real title given, else the seat itself ("Neon seat 2"); "" when `id` is no seat. */
+export function seatHolder(id: string | null | undefined, ...titles: (string | null | undefined)[]): string {
+  const seat = SEAT.exec(id ?? "");
+  return seat ? titles.find((t): t is string => isRealDesktopTitle(t) && !SEAT.test(t.trim()))?.trim() ?? `Neon seat ${seat[1]}` : "";
+}
+
+/** `seat`: the holder of the seat that speaks (`seatHolder`); it goes before anything the words mention. */
+export function detectCoordinator(text: string, fallback = "", seat = ""): string {
+  if (seat) return seat;
   const hay = `${text || ""} ${fallback || ""}`;
   /* "Neon Pulse (C126) …" names itself; any other code in the line may be somebody it only mentions. */
   const self = /^[^\p{L}]*(?:@J\s+)?Neon\s+([A-Z][a-z]+)\s*\((C\d{2,3})\b/u.exec(hay);
@@ -185,10 +195,8 @@ export function detectCoordinator(text: string, fallback = ""): string {
   /* A seat is handed on, so the name in front beats the seat's id below. */
   const front = /^\s*Neon\s+(?!(?:High|Low|Med|Medium|Max)\b)([A-Z][a-z]+)\b/.exec(hay);
   if (front) return `Neon ${front[1]}`;
-  if (/\bantigravity-neon-1\b/i.test(hay)) return "C120 Jet";
-  if (/\bantigravity-neon-2\b/i.test(hay)) return "C121 Kite";
-  if (/\bantigravity-neon-3\b/i.test(hay)) return "C122 Lynx";
-  if (/\bantigravity-neon-4\b/i.test(hay)) return "C123 Mist";
+  const other = /\bantigravity-neon-\d+\b/i.exec(hay);
+  if (other) return seatHolder(other[0]);
   if (/\bc96\b/i.test(hay)) return "C96 Astra";
   if (/\bc97\b/i.test(hay)) return "C97 Fable";
   return fallback || "Group";
@@ -246,7 +254,8 @@ export function messageToUnifiedItem(
   const code = codeEntriesOf(m);
   const docs = docEntriesOf(m);
   const taskCode = taskOf(m);
-  const coordinator = detectCoordinator(`${dropRollCall(m.text)} ${taskCode} ${m.fromId} ${sender?.code ?? ""}`, sender?.name ?? "");
+  const coordinator = detectCoordinator(`${dropRollCall(m.text)} ${taskCode} ${m.fromId} ${sender?.code ?? ""}`, sender?.name ?? "",
+    seatHolder(m.fromId, sender?.desktopTitle, sender?.name));
   const stack = detectStackGroup(taskCode, m.text, coordinator);
   const st = m.stats ?? {};
   const added = st.added ?? code.reduce((n, c) => n + (c.added ?? 0), 0);
@@ -316,6 +325,7 @@ export function paneToUnifiedItem(p: UnifiedPaneInput): UnifiedItem {
   const coordinator = detectCoordinator(
     `${p.coordinator ?? ""} ${p.runBy ?? ""} ${p.code ?? ""} ${p.name ?? ""}`,
     p.coordinator || "Coordinator",
+    seatHolder(p.runBy, p.coordinator),
   );
   const stack = detectStackGroup(p.code || p.id, `${p.name ?? ""} ${p.area ?? ""} ${p.role ?? ""}`, coordinator, p.wave, p.swarm);
   const tasks: UnifiedTask[] = (p.tasks ?? []).map((t) => ({
@@ -626,17 +636,18 @@ function coordinatorLook(
 const LANE_CODE = /(?:^|[^a-z0-9]|neon)c(\d{2,3})(?=[_-][a-z0-9]|$)/i;
 const LANE_WAVE = /(?:^|[^a-z0-9]|neon)c\d{2,3}[_-](?:w|wave)(\d+)(?!\d)/i;
 
-/** Whose an item is: who says so itself, then its lane, then its sender. A code it only mentions comes last. */
+/** Whose an item is: a seat's holder for what the seat says; else who says so itself, then its lane, then its sender. A code it only mentions comes last. */
 function ownerOf(it: UnifiedItem, stackCode: string, codeByName: ReadonlyMap<string, string>): string {
+  const byName = (s: string) => {
+    const m = /^(?:Neon\s+([A-Z][a-z]+)|Opus\s+(C\d{2,3}))\b/.exec(s);
+    return m ? m[2] ?? codeByName.get(m[1]!) : undefined;
+  };
+  if (SEAT.test(it.fromId)) return /\bC\d{2,3}\b/.exec(it.coordinator)?.[0] ?? byName(it.coordinator) ?? it.coordinator;
   const said = it.rawText.replace(/^\s*@[^—:>]*(?:—|:|->)\s*/, "");
   const self = it.source === "message" && it.fromId !== "j" ? /^[^\p{L}@]*(?:Neon\s+\p{L}+\s*\((C\d{2,3})\b|(?:Neon\s+|Opus\s+)?(C\d{2,3})\b)/u.exec(said) : null;
   if (self) return (self[1] ?? self[2])!;
   const lane = LANE_CODE.exec(it.taskCode) ?? LANE_CODE.exec(it.id.replace(/^\w+:/, "")) ?? LANE_CODE.exec(it.fromId);
   if (lane) return `C${lane[1]}`;
-  const byName = (s: string) => {
-    const m = /^(?:Neon\s+([A-Z][a-z]+)|Opus\s+(C\d{2,3}))\b/.exec(s);
-    return m ? m[2] ?? codeByName.get(m[1]!) : undefined;
-  };
   const sender = byName(it.source === "message" ? it.speaker : it.coordinator);
   if (sender) return sender;
   if (stackCode) return stackCode;
@@ -723,6 +734,7 @@ export function groupStacksByCoordinator(
     const keys = [
       p.code?.trim().toUpperCase(),
       p.id?.trim().toUpperCase(),
+      dt.toUpperCase(),
     ].filter((k): k is string => !!k);
     for (const k of keys) if (!desktopByCode.has(k)) desktopByCode.set(k, { title: dt, icon: p.icon });
   }
@@ -739,7 +751,7 @@ export function groupStacksByCoordinator(
       const owner = s.kind === "thread" ? root ?? ownerOf(s.items[0]!, "", codeByName) : ownerOf(it, stackCode, codeByName);
       /* A word about somebody else's wave is not a wave of the one who says it. */
       const inWave = isWave && (!stackCode || stackCode === owner);
-      const title = inWave ? waveTitleInGroup(s.title) : "";
+      const title = inWave ? waveTitleInGroup(s.title.startsWith(`${it.coordinator} · `) ? s.title.slice(it.coordinator.length + 3) : s.title) : "";
       const wave = s.kind === "thread" || s.kind === "swarm" ? undefined
         : inWave ? /^Wave (\d+)$/.exec(title)?.[1]
         : isWave ? undefined
