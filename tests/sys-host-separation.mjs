@@ -8,14 +8,15 @@
  *   5. Proves `src/systems/registry.ts` uses ONLY lazy dynamic `import()` and zero static system/Three imports.
  *   6. Proves all Three.js 3D system canvases use `DataTexture` (zero `CanvasTexture`) and dispose cleanly.
  */
+import "./lib/ts-resolve.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 
 const ROOT = process.cwd();
 let passed = 0;
-function test(name, fn) {
-  fn();
+async function test(name, fn) {
+  await fn();
   passed++;
   console.log(`  ok   ${name}`);
 }
@@ -117,7 +118,7 @@ test("every Three.js canvas file under src/systems/ uses DataTexture (no CanvasT
   }
 });
 
-test("SystemsHostPage enforces shelf enabled gate, isolates external iframe to allow-scripts, and restricts external URLs to loopback", async () => {
+await test("SystemsHostPage enforces shelf enabled gate, isolates external iframe to allow-scripts, and restricts external URLs to loopback", async () => {
   const page = fs.readFileSync(path.join(SYSTEMS_ROOT, "SystemsHostPage.tsx"), "utf8");
   assert.match(page, /if\s*\(\s*!isEnabled\s*\)/, "SystemsHostPage must gate disabled systems");
   assert.match(page, /sandbox="allow-scripts"/, "External iframe sandbox must be restricted to allow-scripts");
