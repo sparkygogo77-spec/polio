@@ -36,7 +36,7 @@ import { openDoc } from "./files/DocOver";
 import { docId, readWhole, useDocs } from "@/features/docs/store";
 import {
   EFFORT_INFO, FEED_BOTTOM_PAD, HIGHLIGHT_CSS, HIGHLIGHT_EVENT, HIGHLIGHT_MS, MODEL_INFO, MODEL_KEYS, OPEN_PANEL_EVENT, SWATCHES,
-  atBottom, boxRows, bubbleColorFor, bubbleStyle, buildThreads, clipWords, ideaWordsFor, isOriginRef, mentionsJ, originsOf, plainSummary, replyGoesTo, codeEntriesOf, detailLine, diffLines, docEntriesOf, effortOf, fullReportOf, highlightDetail,
+  atBottom, boxRows, bubbleColorFor, bubbleStyle, buildThreads, clipWords, ideaWordsFor, isOriginRef, mentionsJ, originsOf, plainSummary, plainTitle, replyGoesTo, codeEntriesOf, detailLine, diffLines, docEntriesOf, effortOf, fullReportOf, highlightDetail,
   isShipped, loadBubbleColors, modelKeyOf, modelPills, normalizeMessages, normalizeProfiles, previewExplain, previewTargetOf, promptDetail, reportMeta, saveBubbleColor, threadReplyBody,
   type ChatMessage, type ChatProfile, type ColorMap, type Effort, type HighlightDetail, type ModelKey, type Thread,
 } from "./groupChatModel";
@@ -462,7 +462,7 @@ function Bubble({ m, byId, colors, notes, messages, whoOf, depth, onReply, onRea
   const desktop = sender?.desktopTitle?.trim() || "";
   const who = whoOf(m), name = who.name;
   const named = !desktop && model.toLowerCase().includes(name.toLowerCase());
-  const bubbleLabel = named ? model : name;
+  const bubbleLabel = named ? model : plainTitle(name);
   const senderBadge = withSingleEmoji(bubbleIcon(sender?.icon, who.icon, MODEL_INFO[key].icon), bubbleLabel);
   const line = detailLine(detail), did = line.startsWith(detail.fromLabel) ? line.slice(detail.fromLabel.length).replace(/^[\s·]+/, "") : line;
   const codes = codeEntriesOf(m).length, docs = docEntriesOf(m).length;
@@ -475,11 +475,11 @@ function Bubble({ m, byId, colors, notes, messages, whoOf, depth, onReply, onRea
         : <b title={bubbleLabel} style={{ color, display: "inline-block", maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", verticalAlign: "bottom" }}>{senderBadge}</b>}
       {forJ ? <>{" "}<AtJBadge /></> : null}
       {!isJ && model && !named ? <span style={{ color: "#64748b" }}> · {model}</span> : null}
-      {" · "}<span data-gc-detail={detail.direction} title={line}>{did}</span>
+      {" · "}<span data-gc-detail={detail.direction} title={detail.task && !line.includes(detail.task) ? `${line} · ${detail.task}` : line}>{did}</span>
       {" · "}{new Date(m.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
     </div>
     {quoted ? <div style={{ maxWidth: "82%", fontSize: 10.5, color: "#9aa3b8", padding: "3px 8px", borderLeft: `2px solid ${bubbleColorFor(modelKeyOf(quoted, byId.get(quoted.fromId)), colors)}`, background: "rgba(255,255,255,.04)", borderRadius: 6 }}>
-      Replying to {whoOf(quoted).name}: {clipWords(quoted.fromId === "j" ? quoted.text : plainSummary(quoted.text), 75)}
+      Replying to {plainTitle(whoOf(quoted).name)}: {clipWords(quoted.fromId === "j" ? quoted.text : plainSummary(quoted.text), 75)}
     </div> : null}
     <div data-gc-bubble={key} data-for-j={forJ ? "" : undefined} style={{ ...atJRing(forJ), position: "relative", maxWidth: "88%", padding: "8px 11px", borderRadius: isJ ? "14px 14px 4px 14px" : "14px 14px 14px 4px",
       background: note ? note.background : look.background, border: note ? "1px solid " + note.color : look.border, borderLeft: isJ ? undefined : `3px solid ${look.stripe}`, lineHeight: 1.4 }}>
@@ -500,7 +500,7 @@ function Bubble({ m, byId, colors, notes, messages, whoOf, depth, onReply, onRea
         const imgs = messageImagesOf(m);
         if (!imgs.length) return null;
         return <div data-gc-images="" style={{ display: "grid", gridTemplateColumns: imgs.length > 1 ? "repeat(2, minmax(0, 1fr))" : "1fr", gap: 5, marginTop: 6 }}>
-          {imgs.map((src, i) => <button key={src + i} type="button" onClick={() => onZoom?.({ src, title: m.summary || m.model || m.fromId, subtitle: `${m.model || sender?.name || m.fromId}${effort ? " · " + effort : ""}${m.tokens ? " · " + m.tokens.toLocaleString() + " tok" : ""}` })}
+          {imgs.map((src, i) => <button key={src + i} type="button" onClick={() => onZoom?.({ src, title: (m.summary && plainSummary(m.summary)) || m.model || m.fromId, subtitle: `${m.model || sender?.name || m.fromId}${effort ? " · " + effort : ""}${m.tokens ? " · " + m.tokens.toLocaleString() + " tok" : ""}` })}
             style={{ padding: 0, border: "1px solid rgba(255,255,255,.18)", borderRadius: 8, overflow: "hidden", background: "#05070d", cursor: "zoom-in" }}>
             <img src={src} alt={m.summary || "Lane render"} loading="lazy" style={{ display: "block", width: "100%", maxHeight: 190, objectFit: "cover" }} />
           </button>)}
@@ -714,7 +714,7 @@ export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef, fill
         out.push({
           id: `${m.id}-${i}`,
           src: imgs[i]!,
-          title: ref?.label || m.summary || sender?.name || m.fromId,
+          title: ref?.label || (m.summary && plainSummary(m.summary)) || sender?.name || m.fromId,
           subtitle: `${m.model || sender?.name || MODEL_INFO[k].name}${eff ? " · " + eff : ""}${m.tokens ? " · " + Math.round(m.tokens / 1000) + "K tok" : ""}`,
           color: col,
           ref,
@@ -949,7 +949,7 @@ export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef, fill
       <form onSubmit={onSend} style={{ display: "flex", flexDirection: "column", gap: 4, flexShrink: 0 }}>
         {replyTo ? (
           <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10.5, color: "#8ec5ff", padding: "2px 6px", background: "rgba(77,163,255,.12)", borderRadius: 6 }}>
-            <span className="truncate">Replying to {whoOf(replyTo).name}: {clipWords(replyTo.fromId === "j" ? replyTo.text : plainSummary(replyTo.text), 60)}</span>
+            <span className="truncate">Replying to {plainTitle(whoOf(replyTo).name)}: {clipWords(replyTo.fromId === "j" ? replyTo.text : plainSummary(replyTo.text), 60)}</span>
             <button type="button" aria-label="Cancel reply" title="Cancel reply" onClick={() => line.reply(null)} style={{ background: "none", border: 0, color: "#fff", cursor: "pointer" }}>✕</button>
           </div>
         ) : null}

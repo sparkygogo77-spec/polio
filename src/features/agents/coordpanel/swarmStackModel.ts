@@ -19,6 +19,7 @@ import {
   plainSummary,
   reportMeta,
   taskOf,
+  waitingOnJ,
   tokensOf,
   type ChatMessage,
   type ChatProfile,
@@ -113,6 +114,8 @@ export type UnifiedItem = {
   refs: { kind: string; id: string; label: string }[];
   /** It says @J, or was sent to J. */
   mentionsJ: boolean;
+  /** It asks J, and he has not answered yet. */
+  waitsOnJ?: boolean;
   /** What J asked for that this answers. */
   origins: Origin[];
   originalMessage?: ChatMessage;
@@ -533,6 +536,7 @@ export function buildUnifiedStacks(
   /* A private screen groups by the real names and shows others, so switching it moves nothing. */
   const open: SenderLook = { ...look, priv: false }, chatOf = look.chatOf ?? (() => undefined);
   const hidden = look.priv ? new Map(shownProfiles([...profiles], chatOf, true).map((p) => [p.id, p])) : null;
+  const waits = waitingOnJ(feed);
   const allItems: UnifiedItem[] = [
     ...messages.map((m) => {
       const real = messageToUnifiedItem(m, byId, feedById, open);
@@ -548,6 +552,8 @@ export function buildUnifiedStacks(
       return withMask(real, paneToUnifiedItem(pane), pane.coordinator);
     }),
   ].sort((a, b) => a.atMs - b.atMs);
+
+  for (const it of allItems) if (it.originalMessage && waits.has(it.originalMessage.id)) it.waitsOnJ = true;
 
   const byItemId = new Map(allItems.map((it) => [it.id, it]));
   const explicitBuckets = new Map<string, { kind: StackKind; label: string; items: UnifiedItem[] }>();
@@ -639,12 +645,12 @@ export type CoordinatorGroup = {
   icon: string;
   /** When the whole feed last spoke. */
   newestMs: number;
-  /** Waves and swarms with something working, in review or blocked. */
+  /** Waves and swarms with something working, in review, blocked or waiting on J. */
   active: UnifiedStack[];
-  /** Waves and swarms with nothing left to do, or quiet for QUIET_MS. */
+  /** Waves, swarms and single lanes with nothing left to do, or quiet for QUIET_MS. */
   completed: UnifiedStack[];
   completedRollup: UnifiedStack | null;
-  /** Threads, turns and single messages that belong to no wave. */
+  /** Threads, turns and single messages that belong to no wave and are no finished lane. */
   loose: UnifiedStack[];
   /** Everything above added up. */
   rollup: UnifiedStack;
@@ -779,6 +785,9 @@ function itemNeedsWork(it: UnifiedItem): boolean {
   /* A chat's own state, or one sent with the message, is a fact; the rest is guessed from its words. */
   if (it.source === "pane") return open;
   const told = inferStatus(it.originalMessage?.stats?.status ?? "");
+  /* The relay puts a lane's state on the message itself; its "review" only says the run ended, so the words decide there. */
+  const relayed = (it.originalMessage as { status?: unknown } | undefined)?.status;
+  if (told === "idle" && typeof relayed === "string" && /^(?:running|working|blocked|failed)$/i.test(relayed)) return true;
   if (told !== "idle") return isOpen(told);
   const start = it.rawText.slice(0, 200);
   if (BEGUN.test(start) && it.status !== "live") return true;
@@ -803,15 +812,24 @@ export function stackIsActive(stack: Pick<UnifiedStack, "items">, newestMs = 0):
   return [...last.values()].some((it) => (it.source === "pane" || newestMs - it.atMs <= QUIET_MS) && itemNeedsWork(it));
 }
 
+export const stackWaitsOnJ = (s: Pick<UnifiedStack, "items">) => s.items.some((it) => it.waitsOnJ);
+/** Cards that only say how a lane ended: every word in them but J's own is a lane's, and none still works or waits. */
+export function isFinishedLane(stack: Pick<UnifiedStack, "items">, newestMs = 0): boolean {
+  const said = stack.items.filter((it) => it.fromId !== "j");
+  return said.length > 0 && said.every((it) => (it.source === "pane" ? !!it.taskCode && it.status === "live" : !!it.originalMessage?.task))
+    && !stackWaitsOnJ(stack) && !stackIsActive(stack, newestMs);
+}
+
 function coordinatorGroup(key: string, look: { label: string; icon: string }, stacks: readonly UnifiedStack[], newestMs: number): CoordinatorGroup {
   const byTime = [...stacks].sort((a, b) => a.latestMs - b.latestMs);
   const waves = byTime.filter((s) => s.kind === "wave" || s.kind === "swarm");
-  const active = waves.filter((s) => stackIsActive(s, newestMs)), completed = waves.filter((s) => !active.includes(s));
+  const active = waves.filter((s) => stackIsActive(s, newestMs) || stackWaitsOnJ(s));
+  const completed = byTime.filter((s) => (waves.includes(s) ? !active.includes(s) : isFinishedLane(s, newestMs)));
   const sum = (id: string, title: string, of: readonly UnifiedStack[]) => rollupStack(id, "wave", title, of.flatMap((s) => s.items));
   return {
     key, ...look, newestMs, active, completed,
-    completedRollup: completed.length ? sum(`completed:${key}`, `Completed waves (${completed.length})`, completed) : null,
-    loose: byTime.filter((s) => !waves.includes(s)),
+    completedRollup: completed.length ? sum(`completed:${key}`, `Completed (${completed.length})`, completed) : null,
+    loose: byTime.filter((s) => !waves.includes(s) && !completed.includes(s)),
     rollup: sum(`coord:${key}`, look.label, byTime),
   };
 }
@@ -888,7 +906,8 @@ export function groupStacksByCoordinator(
         : (LANE_WAVE.exec(it.taskCode) ?? LANE_WAVE.exec(it.id.replace(/^\w+:/, "")))?.[1];
       const next: Omit<Bucket, "items"> = wave ? { owner, id: `wave:${owner}:w${Number(wave)}`, kind: "wave", title: `Wave ${Number(wave)}` }
         : inWave ? { owner, id: `${s.id}@${owner}`, kind: s.kind, title }
-        : { owner, id: `${s.id}@${owner}`, kind: isWave ? "turn" : s.kind, title: s.title };
+        /* A finished lane folds even when it spoke in the same minutes as a note or a lane that still runs. */
+        : { owner, id: `${s.id}@${owner}${s.kind === "turn" && isFinishedLane({ items: [it] }, newestMs) ? ":done" : ""}`, kind: isWave ? "turn" : s.kind, title: s.title };
       const b = buckets.get(next.id);
       if (b) b.items.push(it);
       else buckets.set(next.id, { ...next, items: [it] });

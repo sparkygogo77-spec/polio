@@ -41,16 +41,23 @@ import {
   GONE_WORDS, STOPPED_WORDS, canAfter, canWords, keepsList, type Can, TITLE, groupRunning, keyWords, mbWords, APPS_WORDS, appWords, badgeWords, nameWords, readRunning, stopsWords,
   type RunJob, BIG_WORDS, JOB_STOP_WORDS, LOOSE_WORDS, barShare, isBig, jobName, jobWords, namesWords,
   totalWords, underWords, watcherWords, worthALook, guardWords, waitingWords, lastStopWords, type RunningNow, type Who,
-  idleToStop, freeRamPicks, freeRamWords, RAM_WHY, keptWhy, keptWords, memNow, orderChats, rankOf, staleWords, stateNow, stopAllWords, BACKGROUND_TIP, isWorkingChat, onItsOwnWork,
+  idleToStop, freeRamPicks, freeRamWords, RAM_WHY, keptWhy, keptWords, memNow, orderChats, rankOf, staleWords, stateNow, stopAllWords, BACKGROUND_TIP, isWorkingChat, onItsOwnWork, elapsedWords, plainTitle,
 } from "./running";
 
 const READ_EVERY_MS = 15_000, READ_OPEN_MS = 4_000, STOP_WAIT_MS = 10_000;
-const LIST_W = 440, EDGE_GAP = 8;
+const LIST_W = 420, EDGE_GAP = 8;
 type Place = { top: number; left: number; width: number; maxHeight: number; font: string };
 const AMBER = "#ffc46b", SOFT = "rgba(255,255,255,.72)", INK = "#f4f1fa";
 const STATE_TINT: Record<string, string> = { busy: "#35c8ff", idle: AMBER, waiting: "#ff8f8f" };
 const DONE_TINT = "rgba(255,255,255,.55)";
 const BIG = "#ff7b7b";
+
+/** The running time, counted by the second here so the rest of the list is not drawn again for it. */
+function Elapsed({ since }: { since: number }) {
+  const [now, setNow] = React.useState(() => Date.now());
+  React.useEffect(() => { const t = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(t); }, []);
+  return <span data-running-elapsed="" className="shrink-0 tabular-nums" style={{ color: SOFT }} title={`Started ${new Date(since).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`}>{elapsedWords(since, now)}</span>;
+}
 
 type Said = { words: string; bad: boolean };
 
@@ -233,31 +240,31 @@ export function RunningOnPc({ who, priv = false, look = "icon", side = "left", k
       {open && place ? createPortal(
         <div data-running-list={count ?? 0} role="dialog" aria-label={TITLE} className="fixed flex flex-col overflow-y-auto rounded-xl" onClick={(e) => e.stopPropagation()}
           style={{ top: place.top, left: place.left, width: place.width, maxHeight: place.maxHeight, zIndex: 200, fontFamily: place.font, background: "rgba(8,4,16,.97)", border: "1px solid rgba(255,255,255,.22)", boxShadow: "0 12px 34px rgba(0,0,0,.6)", color: INK, textShadow: "none", fontWeight: 400, whiteSpace: "normal" }}>
-          <div className="flex items-center gap-2 px-3 py-1.5" style={{ borderBottom: "1px solid rgba(255,255,255,.12)" }}>
-            <b style={{ fontSize: 12.5, color: "#fff" }}>{TITLE}</b>
-            {known ? <span data-running-total="" className="tabular-nums" style={{ fontSize: 11.5, color: SOFT }}>{priv ? `${count} ${count === 1 ? "program" : "programs"}` : totalWords(known)}</span> : null}
-            <button type="button" data-running-close="" aria-label={`Close ${TITLE}`} className="ml-auto" style={{ color: SOFT }} onClick={() => setOpen(false)}><X className="size-3.5" /></button>
+          <div className="flex min-w-0 items-center gap-2 px-3 py-1.5" style={{ borderBottom: "1px solid rgba(255,255,255,.12)" }}>
+            <b className="shrink-0" style={{ fontSize: 12.5, color: "#fff" }}>{TITLE}</b>
+            {known ? <span data-running-total="" className="min-w-0 truncate tabular-nums" style={{ fontSize: 11.5, color: SOFT }}>{priv ? `${count} ${count === 1 ? "program" : "programs"}` : totalWords(known)}</span> : null}
+            <button type="button" data-running-close="" aria-label={`Close ${TITLE}`} className="ml-auto shrink-0" style={{ color: SOFT }} onClick={() => setOpen(false)}><X className="size-3.5" /></button>
           </div>
           {why ? <p data-running-why="" className="m-0 px-3 py-2" style={{ fontSize: 12, color: SOFT }}>{why}</p> : null}
           {old ? <p data-running-old="" role="status" className="m-0 px-3 py-1.5" style={{ fontSize: 11.5, lineHeight: 1.35, color: AMBER, borderBottom: "1px solid rgba(255,255,255,.12)" }}>{old}</p> : null}
           {known ? (
-            <div data-running-free-wrap="" className="flex shrink-0 gap-1.5 px-2 py-1" style={{ borderBottom: "1px solid rgba(255,255,255,.12)" }}>
+            <div data-running-free-wrap="" className="flex shrink-0 flex-wrap gap-1.5 px-2 py-1" style={{ borderBottom: "1px solid rgba(255,255,255,.12)" }}>
               {idle.pids.length ? (
                 <button type="button" data-running-stop-all={idle.pids.length} data-running-stop-all-mb={Math.round(idle.mb)} onClick={() => void press(idle.pids)}
                   title="Stops every chat that is done and has nothing running. Working chats, chats waiting on a command or server of their own, and coordinators are kept. Each chat stays in the sidebar and starts again when you type in it."
-                  className="min-w-0 flex-1 rounded-md leading-tight font-black" style={{ padding: "4px 5px", fontSize: 12, color: "#fff", background: "rgba(255,90,90,.34)", border: "1px solid rgba(255,120,120,.7)" }}>
+                  className="min-w-0 flex-[1_1_170px] rounded-md leading-tight font-black" style={{ padding: "4px 5px", fontSize: 12, color: "#fff", background: "rgba(255,90,90,.34)", border: "1px solid rgba(255,120,120,.7)" }}>
                   {priv ? `Stop all ${idle.pids.length} idle` : stopAllWords(idle.pids.length, idle.mb)}
                 </button>
               ) : null}
               <button type="button" data-running-free-ram={free.pids.length} data-running-free-mb={Math.round(free.mb)} disabled={!free.pids.length} onClick={() => void press(free.pids)}
                 title={"Stops the chats the board finished or archived that sit idle, and every Gradle daemon no build is using. Working chats, coordinators and Minecraft are kept. " + RAM_WHY}
-                className="min-w-0 flex-1 rounded-md leading-tight font-black" style={{ padding: "4px 5px", fontSize: 12, color: "#fff", background: free.pids.length ? "rgba(70,200,140,.3)" : "rgba(255,255,255,.06)", border: `1px solid ${free.pids.length ? "rgba(110,240,170,.7)" : "rgba(255,255,255,.18)"}`, opacity: free.pids.length ? 1 : 0.6 }}>
+                className="min-w-0 flex-[1_1_170px] rounded-md leading-tight font-black" style={{ padding: "4px 5px", fontSize: 12, color: "#fff", background: free.pids.length ? "rgba(70,200,140,.3)" : "rgba(255,255,255,.06)", border: `1px solid ${free.pids.length ? "rgba(110,240,170,.7)" : "rgba(255,255,255,.18)"}`, opacity: free.pids.length ? 1 : 0.6 }}>
                 {free.pids.length ? (priv ? `Free RAM · ${free.pids.length}` : freeRamWords(free)) : "Free RAM"}
               </button>
             </div>
           ) : null}
           {known ? (
-            <ul className="m-0 flex min-h-24 list-none flex-col gap-1.5 overflow-y-auto px-3 py-2">
+            <ul className="m-0 flex min-h-24 list-none flex-col gap-1.5 overflow-x-hidden overflow-y-auto px-3 py-2">
               {ordered.map(({ chat: c, jobs, mb }, i) => {
                 const w = who(c.chat), name = nameWords(c, w, priv), code = badgeWords(name, w, priv), stops = known!.live || known!.stale ? "" : stopsWords(c, tick), under = jobs.length ? "" : underWords(c.running);
                 const kept = keptWhy(c, w), rank = rankOf(c, w), prev = ordered[i - 1], head = !prev || rankOf(prev.chat, who(prev.chat.chat)) !== rank;
@@ -268,10 +275,13 @@ export function RunningOnPc({ who, priv = false, look = "icon", side = "left", k
                     <span className="flex items-start gap-2">
                       <span aria-hidden data-running-colour={w?.colour ?? ""} className="mt-1 inline-block size-2.5 shrink-0 rounded-full" style={{ background: w?.colour ?? "rgba(255,255,255,.3)" }} />
                       <span className="flex min-w-0 flex-1 flex-col" style={{ fontSize: 12, lineHeight: 1.35 }}>
-                        <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
+                        <span className="flex min-w-0 items-baseline gap-x-1.5">
                           <b data-running-name="" className="min-w-0 truncate" style={{ color: w?.colour ?? "#fff", maxWidth: "100%" }} title={priv ? undefined : name === c.name ? name : `${name} · ${c.name}`}>{name}</b>
                           {code ? <span data-running-code="" className="shrink-0" style={{ fontSize: 10, color: SOFT }}>{code}</span> : null}
+                        </span>
+                        <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
                           <span data-running-state="" className="shrink-0 font-bold" style={{ color: rank === 2 ? DONE_TINT : isWorkingChat(c) && c.status === "idle" ? STATE_TINT.busy : STATE_TINT[c.status] ?? SOFT }}>{stateNow(c, w)}</span>
+                          {rank === 0 && c.startedAt ? <Elapsed since={c.startedAt} /> : null}
                           {priv ? null : <span data-running-mem="" className="shrink-0 tabular-nums" style={{ color: SOFT }} title={jobs.length ? `the chat ${mbWords(c.mb)}, what it started ${mbWords(mb - c.mb)}` : undefined}>{memNow(mb, w, c)}</span>}
                           {stops ? <span data-running-stops="" className="shrink-0" style={{ color: AMBER }}>{stops}</span> : null}
                         </span>
@@ -289,9 +299,9 @@ export function RunningOnPc({ who, priv = false, look = "icon", side = "left", k
               })}
               {known.apps?.length ? <li aria-hidden data-running-section="apps" style={{ fontSize: 10.5, fontWeight: 800, letterSpacing: ".06em", textTransform: "uppercase", color: STATE_TINT.busy, marginTop: ordered.length ? 4 : 0 }}>{APPS_WORDS}</li> : null}
               {known.apps?.map((a) => { const w = appWords(a, priv); return (
-                <li key={a.id} data-running-row="app" data-running-app={a.app} className="flex min-w-0 items-baseline gap-x-2" style={{ fontSize: 12, lineHeight: 1.35 }}>
+                <li key={a.id} data-running-row="app" data-running-app={a.app} className="flex min-w-0 flex-wrap items-baseline gap-x-2" style={{ fontSize: 12, lineHeight: 1.35 }}>
                   <span aria-hidden className="inline-block size-2.5 shrink-0 rounded-full" style={{ background: STATE_TINT.busy }} />
-                  <b data-running-name="" className="min-w-0 truncate" style={{ color: "#fff" }} title={w.name}>{w.name}</b>
+                  <b data-running-name="" className="min-w-0 truncate" style={{ color: "#fff" }} title={w.name}>{plainTitle(w.name)}</b>
                   <span className="shrink-0" style={{ color: SOFT }}>{w.app}</span>
                   <span data-running-state="" className="shrink-0 font-bold" style={{ color: STATE_TINT.busy }}>{w.state}</span>
                 </li>
