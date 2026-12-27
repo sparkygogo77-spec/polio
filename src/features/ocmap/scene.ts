@@ -512,13 +512,12 @@ export class OcMapStage {
       normalScale: new THREE.Vector2(0.32, 0.32),
       emissive: 0x041526,
       emissiveIntensity: 0.65,
-      roughness: 0.26,
-      metalness: 0.52,
+      roughness: 0.42,
+      metalness: 0.2,
       transparent: true,
-      opacity: 0.83,
+      vertexColors: true,
     });
-    const oceanGeo = new THREE.PlaneGeometry(OC_WORLD_WIDTH * 1.45, OC_WORLD_DEPTH * 1.45);
-    oceanGeo.rotateX(-Math.PI / 2);
+    const oceanGeo = this.buildWaterGeometry();
     const oceanMesh = new THREE.Mesh(oceanGeo, this.waterMat);
     oceanMesh.position.y = WATER_LEVEL_Y;
     this.scene.add(oceanMesh);
@@ -799,6 +798,20 @@ export class OcMapStage {
     }
   }
 
+  /** The sea's surface: clear over the shallows so the bright sea bed shows, closing up as the bottom drops away. */
+  private buildWaterGeometry(): THREE.PlaneGeometry {
+    const geo = new THREE.PlaneGeometry(OC_WORLD_WIDTH, OC_WORLD_DEPTH, 160, 160);
+    geo.rotateX(-Math.PI / 2);
+    const pos = geo.getAttribute("position");
+    const colors = new Float32Array(pos.count * 4).fill(1);
+    for (let i = 0; i < pos.count; i++) {
+      const depthFt = Math.max(0, -this.groundFtAt(pos.getX(i), pos.getZ(i)));
+      colors[i * 4 + 3] = lerp(0.12, 0.72, Math.sqrt(clamp(depthFt / 300, 0, 1)));
+    }
+    geo.setAttribute("color", new THREE.BufferAttribute(colors, 4));
+    return geo;
+  }
+
   private setupLightingAndBackdrop(): void {
     const hemi = new THREE.HemisphereLight(0x9ec5fe, 0x2a3244, 1.7);
     this.scene.add(hemi);
@@ -1030,22 +1043,23 @@ export class OcMapStage {
     }
     if (this.coastSamples.length < 2) return;
     const vecs = this.coastSamples.map(
-      (s) => new THREE.Vector3(s.x, WATER_LEVEL_Y + 0.12, s.z),
+      (s) => new THREE.Vector3(s.x, WATER_LEVEL_Y + 0.08, s.z),
     );
     const curve = new THREE.CatmullRomCurve3(vecs);
     const geo = new THREE.TubeGeometry(
       curve,
       Math.max(48, vecs.length * 4),
-      0.13,
-      6,
+      0.09,
+      5,
       false,
     );
+    // Surf: a thin pale line where the water meets the sand.
     const mat = new THREE.MeshStandardMaterial({
-      color: 0x38bdf8,
-      emissive: 0x0ea5e9,
-      emissiveIntensity: 0.95,
-      roughness: 0.3,
-      metalness: 0.2,
+      color: 0xe8f3f1,
+      emissive: 0xe8f3f1,
+      emissiveIntensity: 0.25,
+      roughness: 0.9,
+      metalness: 0,
     });
     this.coastTube = new THREE.Mesh(geo, mat);
     this.coastGroup.add(this.coastTube);
@@ -1673,6 +1687,12 @@ export class OcMapStage {
       pos[vi + 5] = d.landZ - d.slantZ * up;
     }
     this.rainGeo.getAttribute("position").needsUpdate = true;
+  }
+
+  private moveFog(): void {
+    for (const sheet of this.fogGroup.children) {
+      sheet.position.y = elevationFtToWorldY(sheet.userData.ft as number, this.currentExag);
+    }
   }
 
   private repositionWeatherOverlays(): void {
