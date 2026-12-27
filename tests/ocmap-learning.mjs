@@ -27,6 +27,7 @@ import {
   OC_FREEWAYS,
   OC_LANDMARKS,
   OC_RIVERS,
+  OC_SHORE_SOURCE_POINTS,
   buildTerrainGrid,
   elevationFtToWorldY,
   isInsideOrangeCounty,
@@ -83,10 +84,14 @@ import {
 } from "../src/features/ocmap/shore.ts";
 import { SEA_GLSL, patchSeaShader, secondWaveUv, waveFade } from "../src/features/ocmap/seaPattern.ts";
 import { createWaterNormalTexture } from "../src/features/ocmap/surfaceTextures.ts";
-import { clearOfCards, declutterLabels } from "../src/features/ocmap/declutter.ts";
+import { clearOfCards, declutterLabels, placeRovingLabels } from "../src/features/ocmap/declutter.ts";
 import { roundedLine } from "../src/features/ocmap/lines.ts";
+import { CLOSE_WIDTH, standsBetween, towerWidth } from "../src/features/ocmap/towers.ts";
+import { OC_LAKES, lakeAt } from "../src/features/ocmap/lakes.ts";
+import { DETAIL_GLSL, DETAIL_LIMIT, landDetail } from "../src/features/ocmap/landDetail.ts";
+import { CASING_SHARE, CLOSE_LINE_WIDTH, LINE_LIFT, ROAD_RADIUS, clearBedFt, patchLineShader } from "../src/features/ocmap/lineTubes.ts";
 import { fogDensityAt } from "../src/features/ocmap/weatherFx.ts";
-import { OC_HARBORS, harborAt, harborKm, placeById } from "../src/features/ocmap/harbors.ts";
+import { kmToHarbor, OC_HARBORS, harborAt, harborKm, placeById } from "../src/features/ocmap/harbors.ts";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -269,10 +274,11 @@ const peakMiss = OC_LANDMARKS.filter((l) => l.kind === "peak").map((l) => Math.a
 check("every named peak is within 15 ft of its listed height", peakMiss.length === 7 && Math.max(...peakMiss) <= 15, `worst ${Math.max(...peakMiss).toFixed(1)} ft`);
 
 // Heights the plain lookup gave (every summit worked out again for every sample), before the land was fitted.
+// Santa Ana (33.7455) reads 0.25 ft higher than it did: its distance to the shore changed a little when the shore was rounded.
 const plainHeights = [
   [33.7106, -117.5342, 5691.99], [33.72, -117.55, 5211.626], [33.7, -117.52, 4919.551], [33.68, -117.505, 4593.035],
   [33.66, -117.47, 4348.484], [33.795, -117.61, 3765.262], [33.85, -117.65, 2916.964], [33.61, -117.8, 1051.624],
-  [33.465, -117.705, 190.468], [33.7455, -117.8677, 130.264],
+  [33.465, -117.705, 190.468], [33.7455, -117.8677, 130.514],
 ];
 const lookupOff = Math.max(...plainHeights.map(([lat, lng, ft]) => Math.abs(shapedLandElevationFt(lat, lng, signedCoastDistanceKm(lat, lng)) - ft)));
 check("the faster summit lookup gives the plain one's heights", lookupOff <= 0.01, `worst ${lookupOff.toFixed(4)} ft`);
@@ -1229,11 +1235,25 @@ for (const [w, h] of [[455, 648], [748, 570], [1050, 648]]) {
   let blinks = 0;
   let clash = 0;
   const past = names.map(() => []);
+  let hides = 0;
+  let passes = 0;
+  const named = new Map(OC_FREEWAYS.map((f) => [f.label, 0]));
+  const shownAt = names.map((n) => ({ shown: n.shown, i: -1e9 }));
   for (let i = 0; i < 1800; i++) {
     stage.camera.position.copy(from).applyAxisAngle(new THREE.Vector3(0, 1, 0), (i / 1800) * Math.PI).add(stage.controls.target);
     frame();
     if (i % 4) continue;
-    if (i % 60 === 0) clash += clashes();
+    clash += clashes();
+    passes++;
+    const missing = unnamed();
+    for (const label of named.keys()) if (!missing.includes(label)) named.set(label, named.get(label) + 1);
+    names.forEach((n, k) => {
+      const seen = shownAt[k];
+      if (n.shown === seen.shown) return;
+      if (!n.shown) hides++;
+      if (i - seen.i < 30) blinks++;
+      Object.assign(seen, { shown: n.shown, i });
+    });
     names.forEach((n, k) => {
       const seen = past[k];
       if (seen.length && seen.at(-1).at === n.at) return;
@@ -1242,8 +1262,23 @@ for (const [w, h] of [[455, 648], [748, 570], [1050, 648]]) {
       seen.push({ at: n.at, i });
     });
   }
-  check("a slow half turn of the map makes no freeway name blink or hop to and fro", blinks === 0, `${blinks} blinks, ${past.reduce((n, p) => n + p.length - 1, 0)} moves in 30 seconds`);
+  check("a slow half turn of the map makes no freeway name blink or hop to and fro", blinks === 0, `${blinks} blinks`);
+  const moves = past.reduce((n, p) => n + p.length - 1, 0);
+  check("freeway names change place 20 times or fewer on the way round", moves <= 20, `${moves} moves and ${hides} short waits in 30 seconds`);
+  const share = [...named].map(([label, n]) => ({ label, pct: (n / passes) * 100 })).sort((a, b) => a.pct - b.pct);
+  check("and every freeway is named at least 90% of the time", share[0].pct >= 90, share.slice(0, 4).map((r) => `${r.label} ${r.pct.toFixed(0)}%`).join(", "));
   check("and none lies on another name on the way round", clash === 0, `${clash}`);
+
+  // One name, four places; another label sits on the third, where the name is now.
+  const size = { w: 60, h: 20 };
+  const line = { spots: [100, 700, 400, 520].map((x) => ({ x, y: 300, ...size })), along: [0, 60, 30, 42], at: 2, shown: true, hiddenSec: 0, fading: false };
+  const other = [{ x: 410, y: 300, ...size }];
+  const pass = (name, drawn, dt) => placeRovingLabels([name], drawn, 1000, 600, [], dt)[0];
+  const start = pass(line, other, 0.1);
+  const waiting = { ...line, shown: false };
+  check("a freeway name whose place is taken hides at once and keeps its place for a while", !start.shown && start.cut && start.at === 2 && !pass({ ...waiting, hiddenSec: 0.5 }, other, 0.1).shown && pass({ ...waiting, hiddenSec: 0.5 }, other, 0.1).at === 2);
+  check("it comes back there when the place clears, but not so soon that it blinks", !pass({ ...waiting, hiddenSec: 0.1 }, [], 0.1).shown && pass({ ...waiting, hiddenSec: 0.5 }, [], 0.1).shown && pass({ ...waiting, hiddenSec: 0.5 }, [], 0.1).at === 2);
+  check("after the wait it moves to the nearest free place, not the first in the list", pass({ ...waiting, hiddenSec: 2 }, other, 0.1).at === 3);
 
   stage.setLayers({ ...LAYERS, showFreeways: false });
   run();
@@ -1423,6 +1458,378 @@ for (const [w, h] of [[455, 648], [748, 570], [1050, 648]]) {
   stage.dispose();
   stage.dispose();
   check("each harbor is freed once", freed === parts.length && parts.length === 6, `${freed}`);
+}
+
+// ---------------------------------------------------------------------------
+// 17. The rounded shore, and roads that end on the county line
+// ---------------------------------------------------------------------------
+{
+  const km = (a, b) => [(b.lng - a.lng) * 92.42, (b.lat - a.lat) * 110.916];
+  const kmTo = (p, line) => Math.min(...line.slice(1).map((b, i) => {
+    const [dx, dy] = km(line[i], b);
+    const [px, py] = km(line[i], p);
+    const u = Math.min(1, Math.max(0, (px * dx + py * dy) / (dx * dx + dy * dy)));
+    return Math.hypot(px - dx * u, py - dy * u);
+  }));
+  const dana = (p) => [[33.458, -117.714], [33.462, -117.686]].some(([lat, lng]) => Math.hypot(...km(p, { lat, lng })) < 1.3);
+  const turnsOf = (line) => line.slice(1, -1).map((p, i) => {
+    const [ax, ay] = km(line[i], p);
+    const [bx, by] = km(p, line[i + 2]);
+    return { p, deg: (Math.abs(Math.atan2(ax * by - ay * bx, ax * bx + ay * by)) * 180) / Math.PI };
+  });
+  const sharpest = (line) => Math.max(...turnsOf(line).filter((t) => !dana(t.p)).map((t) => t.deg));
+  check("the shore turns by 12 degrees or less at a time; the listed line does not", sharpest(EXTENDED_COASTLINE) <= 12 && sharpest(OC_SHORE_SOURCE_POINTS) > 12, `${sharpest(EXTENDED_COASTLINE).toFixed(1)} now, ${sharpest(OC_SHORE_SOURCE_POINTS).toFixed(1)} listed`);
+  const moved = (from, line, at) => Math.max(...from.filter((p) => dana(p) === at).map((p) => kmTo(p, line)));
+  const [plain, atDana] = [false, true].map((at) => Math.max(moved(OC_COASTLINE_POINTS, OC_SHORE_SOURCE_POINTS, at), moved(OC_SHORE_SOURCE_POINTS, OC_COASTLINE_POINTS, at)));
+  check("no corner moved more than 60 m, or 150 m at Dana Point", plain <= 0.0601 && atDana <= 0.1501 && atDana > 0.1, `${(plain * 1000).toFixed(0)} m, ${(atDana * 1000).toFixed(0)} m`);
+  check("Dana Point is still a headland: the shore turns by over 60 degrees there", turnsOf(OC_COASTLINE_POINTS).filter((t) => Math.hypot(...km(t.p, { lat: 33.458, lng: -117.714 })) < 0.8).reduce((sum, t) => sum + t.deg, 0) > 60);
+  check("longitude always rises along the shore", EXTENDED_COASTLINE.every((p, i) => !i || p.lng > EXTENDED_COASTLINE[i - 1].lng));
+  const same = (a, b) => a.lat === b.lat && a.lng === b.lng;
+  check("both ends of the shore are where they were", same(OC_COASTLINE_POINTS[0], { lat: 33.742, lng: -118.113 }) && same(OC_COASTLINE_POINTS.at(-1), { lat: 33.386, lng: -117.594 }));
+  const at = EXTENDED_COASTLINE.indexOf(OC_COASTLINE_POINTS[0]);
+  check("land, sea, distances and county all use the one line", at > 0 && OC_COASTLINE_POINTS.length > 60 && OC_COASTLINE_POINTS.every((p, i) =>
+    p === OC_COUNTY_POLYGON[i] && p === EXTENDED_COASTLINE[at + i] && Math.abs(signedCoastDistanceKm(p.lat, p.lng)) < 1e-6 && isOcean(p.lat - 0.0001, p.lng) && !isOcean(p.lat + 0.0001, p.lng)), `${OC_COASTLINE_POINTS.length} points`);
+  let off = 0;
+  for (let i = 0; i < 400; i++) {
+    const p = { lat: 33.38 + ((i * 37) % 400) * 0.001425, lng: -118.12 + ((i * 91) % 400) * 0.001775 };
+    off = Math.max(off, Math.abs(Math.abs(signedCoastDistanceKm(p.lat, p.lng)) - kmTo(p, EXTENDED_COASTLINE)));
+  }
+  check("skipping far stretches of shore gives the same distance as adding up all of them", off < 1e-9, `${off}`);
+  const mouths = ["santa-ana-river", "aliso-creek", "san-juan-creek"].map((id) => OC_RIVERS.find((r) => r.id === id).points);
+  check("the three creeks end at the water, and nowhere before it", mouths.every((m) => kmTo(m.at(-1), OC_COASTLINE_POINTS) < 0.001 && m.slice(0, -1).every((p) => signedCoastDistanceKm(p.lat, p.lng) > 0.2)));
+  const pch = OC_FREEWAYS.find((f) => f.id === "pch-sr1").points;
+  const wetRoad = pch.slice(1).flatMap((b, i) => Array.from({ length: 50 }, (_, k) => [pch[i].lat + ((b.lat - pch[i].lat) * k) / 50, pch[i].lng + ((b.lng - pch[i].lng) * k) / 50])).filter(([lat, lng]) => isOcean(lat, lng));
+  check("PCH never runs into the sea", wetRoad.length === 0, `${wetRoad.length}`);
+
+  const border = OC_COUNTY_POLYGON.slice(OC_COASTLINE_POINTS.length - 1);
+  const road = (id) => OC_FREEWAYS.find((f) => f.id === id).points;
+  const ends = [road("i-5")[0], road("sr-91")[0], road("sr-91").at(-1)].map((p) => kmTo(p, border) * 1000);
+  check("I-5 and both ends of SR-91 stop within 100 m of the county line", ends.every((m) => m < 100), ends.map((m) => `${m.toFixed(0)} m`).join(", "));
+}
+
+// ---------------------------------------------------------------------------
+// 18. Towers that do not hide the place
+// ---------------------------------------------------------------------------
+{
+  const { stage, frame } = makeStage({ w: 1600, h: 900 });
+  const settle = (n = 200) => { for (let i = 0; i < n; i++) frame(50); };
+  const away = () => stage.camera.position.distanceTo(stage.controls.target);
+  settle();
+  const byKey = (key) => stage.pillarRecords.find((p) => p.key === key);
+  const widths = () => stage.pillarRecords.map((p) => p.mesh.scale.x);
+  const heights = () => stage.pillarRecords.map((p) => p.mesh.scale.y).join();
+  const [fullWidths, fullHeights, full3d] = [widths(), heights(), away()];
+  const shape = stage.pillarRecords[0].mesh.geometry;
+  const look = (k) => { stage.camera.position.sub(stage.controls.target).setLength(k).add(stage.controls.target); stage.cameraGoal = null; frame(); };
+  look(14);
+  const near = [widths(), heights()];
+  look((14 + full3d) / 2);
+  const mid = [widths(), heights()];
+  check("towers are full width in the county view, 45% at the closest zoom and between the two half way",
+    fullWidths.every((w) => Math.abs(w - 1) < 0.001) && near[0].every((w) => Math.abs(w - CLOSE_WIDTH) < 0.001) && mid[0].every((w) => Math.abs(w - 0.725) < 0.001), [fullWidths[0], mid[0][0], near[0][0]].map((w) => w.toFixed(2)).join(", "));
+  check("their heights are the same at every zoom, and nothing is rebuilt", near[1] === fullHeights && mid[1] === fullHeights && stage.pillarRecords[0].mesh.geometry === shape);
+  check("a tower's cap is as slim as the tower", stage.pillarRecords.every((p) => p.capMesh.scale.x === p.mesh.scale.x && p.capMesh.scale.y === 1));
+  check("width never jumps and never leaves 45% to 100%", Array.from({ length: 300 }, (_, i) => towerWidth(i, 14, 120)).every((w, i, all) => w >= 0.45 && w <= 1 && (!i || (w >= all[i - 1] && w - all[i - 1] < 0.01))));
+
+  const eye = { x: 0, y: 10, z: 0 };
+  const spot = { x: 20, y: 0, z: 0 };
+  const post = { x: 10, z: 0, radius: 0.5, bottom: 0, top: 6 };
+  check("a tower is in the way only between the eye and the place, and only if it is tall enough",
+    standsBetween(eye, spot, post) && !standsBetween(eye, spot, { ...post, top: 4 }) && !standsBetween(eye, spot, { ...post, x: 25 }) && !standsBetween(eye, spot, { ...post, x: -5 }) && !standsBetween(eye, spot, { ...post, z: 0.7 }));
+
+  // Newport Harbor, picked and flown to as the page does it. A ray to each spot of its centre line, against the towers as drawn.
+  const harbor = OC_HARBORS.find((h) => h.id === "newport-harbor");
+  const line = harbor.line.slice(1).flatMap((b, i) => Array.from({ length: 12 }, (_, k) => {
+    const a = harbor.line[i];
+    const w = latLngToWorld(a.lat + ((b.lat - a.lat) * k) / 12, a.lng + ((b.lng - a.lng) * k) / 12);
+    return new THREE.Vector3(w.x, stage.harborGroup.position.y, w.z);
+  }));
+  const ray = new THREE.Raycaster();
+  const inTheWay = () => {
+    stage.scene.updateMatrixWorld();
+    const hit = new Set();
+    for (const at of line) {
+      const to = at.clone().sub(stage.camera.position);
+      ray.set(stage.camera.position, to.clone().normalize());
+      ray.far = to.length();
+      for (const p of stage.pillarRecords) if (ray.intersectObjects([p.mesh, p.capMesh], false).length) hit.add(p);
+    }
+    return [...hit];
+  };
+  stage.setSelected({ kind: "landmark", id: "newport-harbor" });
+  stage.flyToLatLng(33.607, -117.905, 0);
+  settle();
+  const over = inTheWay();
+  check("with Newport Harbor picked, no tower over its centre line is more than 30% there", over.every((p) => p.mesh.material.opacity <= 0.3 && p.capMesh.material.opacity <= 0.3) && stage.pillarRecords.some((p) => p.fade === 1), `${over.map((p) => `${p.label} ${(p.mesh.material.opacity * 100).toFixed(0)}%`).join(", ") || "none in the way"}`);
+
+  const aim = (p) => {
+    const v = new THREE.Vector3(p.worldX, p.capMesh.position.y, p.worldZ).project(stage.camera);
+    stage.pointerNdc.set(v.x, v.y);
+    return stage.pickInteractiveEntity();
+  };
+  const clicks = new Map();
+  // A slow half turn round it: a tower may fade and come back, but not twice within a second.
+  const from = stage.camera.position.clone().sub(stage.controls.target);
+  const last = new Map();
+  let flickers = 0;
+  let changes = 0;
+  let solid = 0;
+  let step = 0;
+  let before = stage.pillarRecords.map((p) => p.fade);
+  let was = stage.pillarRecords.map((p) => p.covers);
+  for (let i = 0; i < 1800; i++) {
+    stage.camera.position.copy(from).applyAxisAngle(new THREE.Vector3(0, 1, 0), (i / 1800) * Math.PI).add(stage.controls.target);
+    frame();
+    stage.pillarRecords.forEach((p, k) => {
+      step = Math.max(step, Math.abs(p.fade - before[k]));
+      if (p.covers === was[k]) return;
+      changes++;
+      if (i - (last.get(k) ?? -1e9) < 60) flickers++;
+      last.set(k, i);
+    });
+    before = stage.pillarRecords.map((p) => p.fade);
+    was = stage.pillarRecords.map((p) => p.covers);
+    for (const p of stage.pillarRecords) if (p.fade < 0.26 && !clicks.has(p)) clicks.set(p, aim(p)?.id === p.entity.id);
+    if (i % 60 === 0) solid += inTheWay().filter((p) => p.fade > 0.9).length;
+  }
+  check("a slow half turn makes no tower flicker, and none hides the harbor on the way", flickers === 0 && changes >= 2 && step < 0.12 && solid === 0, `${changes} fades, ${flickers} flickers, largest step ${step.toFixed(2)}`);
+
+  stage.setSelected({ kind: "landmark", id: "newport-harbor" });
+  stage.flyToLatLng(33.607, -117.905, 0);
+  settle();
+  check("a click still finds the right city, faded or moved", aim(byKey("city:newport-beach"))?.id === "newport-beach" && aim(byKey("city:irvine"))?.id === "irvine" && clicks.size > 0 && [...clicks.values()].every(Boolean), `${[...clicks].map(([p, ok]) => `${p.label} faded, ${ok ? "found" : "missed"}`).join(", ")}`);
+  stage.setSelected({ kind: "city", id: "anaheim" });
+  settle();
+  check("they all come back when another place is picked, and the picked city's own tower never fades", byKey("city:anaheim").fade === 1 && stage.pillarRecords.filter((p) => !p.covers).every((p) => p.fade === 1 && p.mesh.material.depthWrite));
+  stage.flyToLatLng(33.607, -117.905, 0);
+  check("a weather station's button counts as the place too", stage.flownTo !== null && (stage.setSelected({ kind: "city", id: "anaheim" }), stage.flownTo === null));
+
+  const moved = [];
+  const wet = [];
+  for (const mode of ["city", "zip"]) {
+    stage.setLayers({ ...LAYERS, populationMode: mode });
+    for (const p of stage.pillarRecords) {
+      const c = p.mesh.position;
+      for (const share of [0, 0.5, 0.98]) for (let k = 0; k < 12; k++) {
+        const at = worldToLatLng(c.x + Math.cos(k) * p.radius * share, c.z + Math.sin(k) * p.radius * share);
+        if (harborKm(at.lat, at.lng) < 0 || isOcean(at.lat, at.lng)) { wet.push(p.label); break; }
+      }
+      const listedAt = latLngToWorld(p.lat, p.lng);
+      const m = Math.hypot(listedAt.x - c.x, listedAt.z - c.z) * 555;
+      if (m > 1) moved.push(`${p.label} ${m.toFixed(0)} m`);
+    }
+  }
+  check("no tower's foot is in water, and only towers by the water were moved", wet.length === 0 && moved.length > 0 && moved.length <= 7, moved.join(", "));
+  check("their data is untouched", getCityById("newport-beach").lat === 33.6189 && getCityById("newport-beach").lng === -117.9298);
+  let freed = 0;
+  const parts = new Set(stage.pillarRecords.flatMap((p) => [p.mesh.material, p.capMesh.material]));
+  for (const part of parts) part.addEventListener("dispose", () => freed++);
+  stage.dispose();
+  stage.dispose();
+  check("each tower is freed once", freed === parts.size, `${freed} of ${parts.size}`);
+}
+
+// ---------------------------------------------------------------------------
+// 19. The two lakes
+// ---------------------------------------------------------------------------
+{
+  const { stage, frame } = makeStage();
+  const meshes = stage.lakeGroup.children;
+  // Measured on the drawn water: the furthest two points of it, and the widest circle that fits.
+  const sizes = OC_LAKES.map((lake, n) => {
+    const p = meshes[n].geometry.getAttribute("position");
+    const at = Array.from({ length: p.count }, (_, i) => worldToLatLng(p.getX(i), p.getZ(i)));
+    let long = 0;
+    for (const s of at.filter((_, i) => i % 5 === 0)) for (const e of at) long = Math.max(long, Math.hypot((s.lat - e.lat) * 110.916, (s.lng - e.lng) * 92.42));
+    return { long, wide: 2 * Math.max(...at.map((s) => -kmToHarbor(lake, s.lat, s.lng))) };
+  });
+  check("Irvine Lake is about 2 km long and up to 0.6 km wide", sizes[0].long > 1.85 && sizes[0].long < 2.15 && sizes[0].wide > 0.45 && sizes[0].wide <= 0.6, `${sizes[0].long.toFixed(2)} by ${sizes[0].wide.toFixed(2)} km`);
+  check("Lake Mission Viejo is about 1 km long and up to 0.45 km wide", sizes[1].long > 0.9 && sizes[1].long < 1.1 && sizes[1].wide > 0.35 && sizes[1].wide <= 0.45, `${sizes[1].long.toFixed(2)} by ${sizes[1].wide.toFixed(2)} km`);
+  check("two lakes are drawn, each from a small mesh", meshes.length === 2 && meshes.every((m) => m.geometry.getAttribute("position").count / 3 < 3000), meshes.map((m) => m.geometry.getAttribute("position").count / 3).join(", "));
+  // The drawn lines at their full width, and every tower's whole foot.
+  const inWater = [];
+  const kmToLake = (x, z) => { const { lat, lng } = worldToLatLng(x, z); return Math.min(...OC_LAKES.map((l) => kmToHarbor(l, lat, lng))); };
+  for (const rec of [...stage.freewayRecords, ...stage.riverRecords]) {
+    const p = (rec.casing ?? rec.tube).geometry.getAttribute("position");
+    for (let i = 0; i < p.count; i++) if (kmToLake(p.getX(i), p.getZ(i)) < 0) { inWater.push(rec.feature.label); break; }
+  }
+  for (const populationMode of ["zip", "city"]) {
+    stage.setLayers({ ...LAYERS, populationMode });
+    for (const p of stage.pillarRecords) if (kmToLake(p.worldX, p.worldZ) < p.radius * 0.5546) inWater.push(p.key);
+  }
+  check("no drawn road, creek edge or tower foot is in a lake", inWater.length === 0, inWater.join(", "));
+  const gaps = [];
+  let uneven = 0;
+  for (const exag of [1, 2.8, 6]) {
+    stage.setLayers({ ...LAYERS, verticalExaggeration: exag });
+    for (let i = 0; i < 200; i++) frame(50);
+    stage.scene.updateMatrixWorld();
+    for (const m of meshes) {
+      const p = m.geometry.getAttribute("position");
+      const heights = [];
+      for (let i = 0; i < p.count; i++) heights.push(m.matrixWorld.elements[13] - elevationFtToWorldY(gridElevationFt(stage.grid, p.getX(i), p.getZ(i)), exag));
+      gaps.push(Math.min(...heights));
+      if (Math.max(...heights) - Math.min(...heights) > 0.002) uneven++;
+    }
+  }
+  check("each lies on level ground at its own height, not at sea level, at 1x, 2.8x and 6x", gaps.every((g) => g > 0.02 && g < 0.05) && uneven === 0 && meshes.every((m) => m.position.y > 1), `${Math.min(...gaps).toFixed(3)} to ${Math.max(...gaps).toFixed(3)} units over the ground`);
+  const steepest = Math.max(...OC_LAKES.flatMap((l) => l.line.flatMap((c) => Array.from({ length: 36 }, (_, i) => {
+    const at = (km) => sampleElevationFt(c.lat + (Math.sin(i / 5.73) * km) / 110.916, c.lng + (Math.cos(i / 5.73) * km) / 92.42);
+    return Math.max(...Array.from({ length: 40 }, (_, k) => Math.abs(at(k * 0.03 + 0.03) - at(k * 0.03)) / (0.03 * 3280.84)));
+  }))));
+  check("the banks ease up with no cliff: 45 degrees at the very most", steepest < 1, `${((Math.atan(steepest) * 180) / Math.PI).toFixed(0)} degrees at the steepest`);
+  const near = [...OC_FREEWAYS, ...OC_RIVERS].filter((f) => groundPoints(f.points).some(([lat, lng]) => lakeAt(lat, lng))).map((f) => f.label);
+  check("no road, creek or tower stands in a lake", near.length === 0 && [...OC_CITIES, ...OC_ZIPS].every((p) => !lakeAt(p.lat, p.lng)), near.join(", "));
+
+  stage.setLayers({ ...LAYERS, populationMode: "off", showPeaks: false });
+  for (let i = 0; i < 200; i++) frame(50);
+  const named = OC_LAKES.map((l) => {
+    const c = l.line[1];
+    const w = latLngToWorld(c.lat, c.lng);
+    stage.camera.position.set(w.x, 40, w.z + 0.01);
+    stage.camera.lookAt(w.x, 0, w.z);
+    stage.camera.updateMatrixWorld();
+    stage.pointerNdc.set(0, 0);
+    return stage.pickInteractiveEntity()?.id;
+  });
+  const cards = OC_LAKES.map((l) => placeById(l.id));
+  check("a click names it, and its card says it is simplified and gives the height it is drawn at", named.join() === "irvine-lake,lake-mission-viejo" && cards.every((c) => /simplified/.test(c.description) && Math.abs(c.elevationFt - sampleElevationFt(c.lat, c.lng)) < 1), cards.map((c) => `${c.name} ${c.elevationFt} ft`).join(", "));
+  let freed = 0;
+  const parts = meshes.flatMap((m) => [m.geometry, m.material]);
+  for (const part of parts) part.addEventListener("dispose", () => freed++);
+  stage.dispose();
+  stage.dispose();
+  check("each lake is freed once", freed === 4 && parts.length === 4, `${freed}`);
+}
+
+// ---------------------------------------------------------------------------
+// 20. Roads and rivers slim down close up and lie on the land; steep land shows its folds
+// ---------------------------------------------------------------------------
+{
+  const { stage, frame } = makeStage({ layers: { populationMode: "off", showPeaks: false } });
+  const lines = [...stage.freewayRecords, ...stage.riverRecords];
+  const std = THREE.ShaderLib.standard;
+  const patched = (mat, lib) => { const s = { uniforms: {}, vertexShader: lib.vertexShader, fragmentShader: lib.fragmentShader }; mat.onBeforeCompile(s); return s; };
+  const SLIM = "transformed -= acrossLine * (1.0 - lineWidth);";
+  const once = (text, part) => text.split(part).length === 2;
+  check("every road, dark edge and river is slimmed by one shared number", lines.every((r) => [[r.tube, std], ...(r.casing ? [[r.casing, THREE.ShaderLib.basic]] : [])].every(([m, lib]) => { const s = patched(m.material, lib); return s.uniforms.lineWidth === stage.lineWidth && once(s.vertexShader, SLIM); })));
+  const odd = { uniforms: {}, vertexShader: "void main(){}" };
+  check("a line shader without the expected places is left alone", !patchLineShader(odd, { value: 1 }) && odd.vertexShader === "void main(){}");
+
+  /** The shader's own sum: half the width on the map of ring `r`, and its middle. */
+  const ringOf = (mesh, r, w) => {
+    const p = mesh.geometry.getAttribute("position");
+    const a = mesh.geometry.getAttribute("acrossLine");
+    const out = Array.from({ length: 6 }, (_, k) => new THREE.Vector3().fromBufferAttribute(a, r * 7 + k));
+    const at = out.map((o, k) => new THREE.Vector3().fromBufferAttribute(p, r * 7 + k).addScaledVector(o, w - 1));
+    // The spot all six points close in on.
+    const mid = at[0].clone().addScaledVector(out[0], -w);
+    return { mid, half: Math.max(...at.map((v) => Math.hypot(v.x - mid.x, v.z - mid.z))) };
+  };
+  const widest = (mesh, w) => { const n = mesh.geometry.getAttribute("position").count / 7; return Math.max(...Array.from({ length: Math.ceil(n / 9) }, (_, i) => ringOf(mesh, i * 9, w).half)); };
+  const road = stage.freewayRecords[0];
+  const creek = stage.riverRecords.find((r) => r.feature.id === "santiago-creek");
+  const zoomTo = (away) => {
+    const dir = stage.camera.position.clone().sub(stage.controls.target).normalize();
+    stage.cameraGoal = null;
+    stage.camera.position.copy(stage.controls.target).addScaledVector(dir, away);
+    stage.updateTowers(0.016);
+    return stage.lineWidth.value;
+  };
+  const [near, far] = [stage.controls.minDistance, stage.fullCountyAway];
+  const seen = [far, (near + far) / 2, near].map((away) => { const w = zoomTo(away); return { w, detail: stage.detailOn.value, road: widest(road.tube, w), edge: widest(road.casing, w), creek: widest(creek.tube, w) }; });
+  const close = (a, b) => Math.abs(a - b) < 1e-5;
+  /** Seen from above, every point is where the plain round tube these lines used to be has it. */
+  const sameWidth = (mesh, radius) => {
+    const p = mesh.geometry.getAttribute("position");
+    const { path: middle, tubularSegments } = mesh.geometry.parameters;
+    const was = new THREE.TubeGeometry(middle, tubularSegments, radius, 6, false).getAttribute("position");
+    return was.count === p.count && Array.from({ length: p.count }, (_, i) => Math.hypot(was.getX(i) - p.getX(i), was.getZ(i) - p.getZ(i))).every((d) => d < 1e-5);
+  };
+  check("in the full-county view a road, its edge and a creek are as wide as they were", seen[0].w === 1 && sameWidth(road.tube, 0.105) && sameWidth(road.casing, 0.1995) && sameWidth(creek.tube, 0.11), [seen[0].road, seen[0].edge, seen[0].creek].map((v) => v.toFixed(3)).join(", "));
+  check("they ease to 40% at the closest zoom, the edge keeping its share", Math.abs(seen[2].w - 0.4) < 1e-9 && seen[1].w > 0.6 && seen[1].w < 0.8 && seen.every((s) => close(s.road, seen[0].road * s.w) && close(s.creek, seen[0].creek * s.w) && Math.abs(s.edge / s.road - CASING_SHARE) < 0.001), seen.map((s) => s.w.toFixed(2)).join(", "));
+  check("a freeway with its edge is wider than a creek at every zoom", seen.every((s) => s.edge > s.creek * 1.5));
+  let shifted = 0;
+  let offMiddle = 0;
+  for (const r of lines) for (const mesh of [r.tube, r.casing].filter(Boolean)) for (let i = 0; i < mesh.geometry.getAttribute("position").count / 7; i += 11) {
+    const slim = ringOf(mesh, i, 0.4).mid;
+    shifted = Math.max(shifted, ringOf(mesh, i, 1).mid.distanceTo(slim));
+    const { path: middle, tubularSegments } = mesh.geometry.parameters;
+    offMiddle = Math.max(offMiddle, middle.getPointAt(i / tubularSegments).distanceTo(slim));
+  }
+  check("slimming never moves a line's middle", shifted < 1e-5 && offMiddle < 2e-5, `${shifted.toExponential(1)} units, ${offMiddle.toExponential(1)} off the line it is strung on`);
+  const madeOnce = lines.map((r) => r.tube.geometry);
+  zoomTo(near);
+  frame();
+  check("zooming rebuilds no tube", lines.every((r, i) => r.tube.geometry === madeOnce[i]));
+
+  // What a pointer ray can hit is the mesh, which keeps its full width: aim beside the slim line, inside the full one.
+  stage.scene.updateMatrixWorld();
+  const ray = new THREE.Raycaster();
+  const missed = lines.filter((r) => {
+    const { mid } = ringOf(r.tube, 20, 1);
+    const next = ringOf(r.tube, 21, 1).mid;
+    const len = Math.hypot(next.x - mid.x, next.z - mid.z);
+    ray.set(new THREE.Vector3(mid.x + ((next.z - mid.z) / len) * r.radius * 0.7, 90, mid.z - ((next.x - mid.x) / len) * r.radius * 0.7), new THREE.Vector3(0, -1, 0));
+    const hit = ray.intersectObjects(lines.map((l) => l.tube), false)[0];
+    return lines.find((l) => l.tube === hit?.object) !== r;
+  }).map((r) => r.feature.label);
+  check("at the closest zoom a ray beside the slim line still finds the right road or creek", stage.lineWidth.value < 0.41 && missed.length === 0, missed.join(", "));
+
+  const hump = clearBedFt([{ x: 0, z: 0, elevFt: 0 }, { x: 1, z: 0, elevFt: 0 }, { x: 2, z: 0, elevFt: 0 }], (x) => (x < 1 ? 10 * Math.sin(Math.PI * x) : 0));
+  check("a bed is lifted over a hump between two of its points, and nowhere else", Math.abs(hump[0] - 10) < 0.2 && Math.abs(hump[1] - 10) < 0.2 && hump[2] === 0, hump.map((v) => v.toFixed(1)).join(", "));
+  // The bed is the ground, or the fill a road is carried on over a dip and the few feet that clear a hump: that fill is measured apart.
+  const GAP = 0.06;
+  for (const exag of [1, 2.8, 6]) {
+    stage.setLayers({ ...stage.layers, verticalExaggeration: exag });
+    for (let i = 0; i < 200; i++) frame(50);
+    let low = Infinity, high = -Infinity, carriedHigh = 0, onLand = 0, all = 0;
+    for (const r of lines) {
+      const fill = r.samples.map((s) => Math.max(0, elevationFtToWorldY(s.elevFt - gridElevationFt(stage.grid, s.x, s.z), exag)));
+      for (let i = 0; i < r.tube.geometry.getAttribute("position").count / 7; i++) {
+        const { mid } = ringOf(r.tube, i, 1);
+        const over = mid.y - Math.max(0.03, elevationFtToWorldY(gridElevationFt(stage.grid, mid.x, mid.z), exag));
+        let best = 0, d = Infinity;
+        r.samples.forEach((s, k) => { const q = Math.hypot(s.x - mid.x, s.z - mid.z); if (q < d) [d, best] = [q, k]; });
+        const carried = Math.max(fill[best - 1] ?? 0, fill[best], fill[best + 1] ?? 0);
+        low = Math.min(low, over);
+        carriedHigh = Math.max(carriedHigh, over);
+        all++;
+        if (carried < 0.005) { onLand++; high = Math.max(high, over); }
+      }
+    }
+    check(`at ${exag}x every line runs over the land, and where it has no fill by its slim half width and ${GAP} units at most`, stage.currentExag === exag && low > 0 && high <= ROAD_RADIUS * CLOSE_LINE_WIDTH + GAP, `${low.toFixed(3)} to ${high.toFixed(3)} units; ${((100 * onLand) / all).toFixed(0)}% of the way has no fill, and the highest fill stands ${carriedHigh.toFixed(2)}`);
+  }
+  check("the lines lie far lower than the 0.2 units roads stood at", LINE_LIFT < 0.07, LINE_LIFT.toFixed(3));
+
+  // The land's close-up light and shade
+  check("land detail is exactly 0 in the full-county view and whole at the closest zoom", seen[0].detail === 0 && seen[1].detail === 0 && seen[2].detail === 1, seen.map((s) => s.detail).join(", "));
+  const land = patched(stage.terrainMat, std);
+  check("the detail goes into the land shader once, beside the contour and shore sums", once(land.fragmentShader, "diffuseColor.rgb *= landDetail(") && once(land.fragmentShader, "float landDetail(") && /surfStrength\(vCoastKm/.test(land.fragmentShader) && /contoursOn \* contourStrength/.test(land.fragmentShader) && land.uniforms.detailOn === stage.detailOn && /vGrade = grade/.test(land.vertexShader));
+  const spots = Array.from({ length: 6000 }, (_, i) => [((i * 7.317) % 120) - 60, ((i * 3.771) % 114) - 57]);
+  const spread = (grade, perPx, strength) => { const v = spots.map(([x, z]) => landDetail(x, z, grade, perPx, strength) - 1); return { most: Math.max(...v.map(Math.abs)), rms: Math.sqrt(v.reduce((s, q) => s + q * q, 0) / v.length) }; };
+  const [steep, flat, off, blurred] = [spread(0.6, 0.017, 1), spread(0.01, 0.017, 1), spread(0.6, 0.017, 0), spread(0.6, 0.45, 1)];
+  check("it changes brightness by 12% at most, and is seen on steep ground but hardly on the plain", DETAIL_LIMIT === 0.12 && steep.most <= 0.12 + 1e-12 && steep.rms > 0.02 && flat.most <= 0.0061, `steep ${(steep.rms * 100).toFixed(1)}% typical, ${(steep.most * 100).toFixed(1)}% most; plain ${(flat.most * 100).toFixed(1)}% most`);
+  check("it is nothing at strength 0, and nothing once a fold is under two pixels wide", off.most === 0 && blurred.most === 0);
+  const strip = Array.from({ length: 400 }, (_, i) => landDetail(i * 0.05 - 10, 3.3, 0.6, 0.017, 1) - 1);
+  const like = (lag) => { let s = 0, n = 0; for (let i = 0; i + lag < 400; i++) { s += strip[i] * strip[i + lag]; n += strip[i] ** 2; } return s / n; };
+  const repeat = Math.max(...Array.from({ length: 180 }, (_, i) => like(i + 40)));
+  check("the folds do not repeat across the land", repeat < 0.6, `most alike ${repeat.toFixed(2)}`);
+  const js = DETAIL_GLSL.replace(/^float (\w+)\(([^)]*)\) \{/gm, (_, name, args) => `function ${name}(${args.replace(/float /g, "")}) {`).replace(/\bfloat (?=\w+ =)/g, "const ").replace(/\b(max|min|floor)\(/g, "Math.$1(");
+  const smooth = (lo, hi, v) => { const q = Math.min(1, Math.max(0, (v - lo) / (hi - lo))); return q * q * (3 - 2 * q); };
+  const card = new Function("smoothstep", "fract", `${js} return landDetail;`)(smooth, (v) => v - Math.floor(v));
+  const apart = Math.max(...spots.map(([x, z], i) => Math.abs(card(x, z, (i % 50) / 50, (i % 7) * 0.03, 0.8) - landDetail(x, z, (i % 50) / 50, (i % 7) * 0.03, 0.8))));
+  check("the shader's detail sum is the tested one", apart < 1e-12, `worst ${apart}`);
+
+  let freed = 0;
+  const parts = [stage.terrainGeo, stage.terrainMat, ...lines.flatMap((r) => [r.tube, r.casing].filter(Boolean).flatMap((m) => [m.geometry, m.material]))];
+  for (const part of parts) part.addEventListener("dispose", () => freed++);
+  stage.dispose();
+  stage.dispose();
+  check("the land and every line are freed once, dispose called twice", freed === parts.length, `${freed} of ${parts.length}`);
+}
+function groundPoints(points) {
+  return points.slice(1).flatMap((b, i) => Array.from({ length: 60 }, (_, k) => [points[i].lat + ((b.lat - points[i].lat) * k) / 60, points[i].lng + ((b.lng - points[i].lng) * k) / 60]));
 }
 
 // ---------------------------------------------------------------------------

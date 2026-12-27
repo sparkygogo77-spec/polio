@@ -1,6 +1,7 @@
 /** Contour lines, sand, surf and the county line, drawn per screen pixel in the land's own shader: whole and even at any zoom. */
 import type * as THREE from "three";
 import { BEACH, depthColor, type Rgb } from "./palette.ts";
+import { DETAIL_GLSL } from "./landDetail.ts";
 import { CONTOUR_GLSL } from "./relief.ts";
 import { SHORE_GLSL } from "./shore.ts";
 
@@ -11,6 +12,8 @@ export interface LandLineSwitches {
   contours: { value: number };
   /** The same for the county line. */
   county: { value: number };
+  /** How much of the close-up light and shade shows, 0 to 1. */
+  detail?: { value: number };
 }
 
 const BORDER: Rgb = { r: 0.55, g: 0.9, b: 1 };
@@ -20,7 +23,7 @@ const SHALLOW: Rgb = { r: 0, g: 0, b: 0 };
 depthColor(22, SHALLOW);
 
 const vec3 = (c: Rgb) => `vec3(${c.r.toFixed(4)}, ${c.g.toFixed(4)}, ${c.b.toFixed(4)})`;
-const PASSED = ["heightFt", "lineShade", "coastKm", "countyKm"].map((name) => ({ name, varying: `v${name[0]!.toUpperCase()}${name.slice(1)}` }));
+const PASSED = ["heightFt", "lineShade", "coastKm", "countyKm", "grade"].map((name) => ({ name, varying: `v${name[0]!.toUpperCase()}${name.slice(1)}` }));
 
 /** Puts the lines into the land's shader. If Three.js ever renames the places they hook into, the shader is left as it was. */
 export function patchLandShader(shader: LandShader, on: LandLineSwitches): boolean {
@@ -30,13 +33,14 @@ export function patchLandShader(shader: LandShader, on: LandLineSwitches): boole
   }
   shader.uniforms.contoursOn = on.contours;
   shader.uniforms.countyOn = on.county;
-  const varyings = PASSED.map((p) => `varying float ${p.varying};`).join("\n");
+  shader.uniforms.detailOn = on.detail ?? { value: 0 };
+  const varyings = PASSED.map((p) => `varying float ${p.varying};`).join("\n") + "\nvarying vec2 vLandAt;";
   shader.vertexShader = shader.vertexShader
     .replace("#include <common>", `#include <common>\n${PASSED.map((p) => `attribute float ${p.name};`).join("\n")}\n${varyings}`)
-    .replace("#include <begin_vertex>", `#include <begin_vertex>\n${PASSED.map((p) => `${p.varying} = ${p.name};`).join("\n")}`);
+    .replace("#include <begin_vertex>", `#include <begin_vertex>\n${PASSED.map((p) => `${p.varying} = ${p.name};`).join("\n")}\nvLandAt = position.xz;`);
   // Mixed in screen colours (the 2.2 power), as the land's own colours are.
   shader.fragmentShader = shader.fragmentShader
-    .replace("#include <common>", `#include <common>\nuniform float contoursOn;\nuniform float countyOn;\n${varyings}\n${CONTOUR_GLSL}${SHORE_GLSL}`)
+    .replace("#include <common>", `#include <common>\nuniform float contoursOn;\nuniform float countyOn;\nuniform float detailOn;\n${varyings}\n${CONTOUR_GLSL}${SHORE_GLSL}${DETAIL_GLSL}`)
     .replace(
       "#include <color_fragment>",
       `#include <color_fragment>
@@ -60,6 +64,8 @@ export function patchLandShader(shader: LandShader, on: LandLineSwitches): boole
     land = mix(land, ${vec3(SURF)}, surf);
     diffuseColor.rgb = pow(land, vec3(2.2));
   }
+  float unitsPerPx = max(length(dFdx(vLandAt)), length(dFdy(vLandAt)));
+  if (detailOn > 0.0) diffuseColor.rgb *= landDetail(vLandAt.x, vLandAt.y, vGrade, unitsPerPx, detailOn * clamp(vCoastKm * 10.0, 0.0, 1.0));
 }`,
     );
   return true;

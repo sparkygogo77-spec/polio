@@ -2,7 +2,8 @@
  * Newport Harbor, the Back Bay and Huntington Harbour: calm water shapes too narrow for the 240 m land grid, so each is its own
  * small mesh over ground that is eased flat for it. Shapes are simplified. No Three.js.
  */
-import { KM_PER_DEG_LAT, KM_PER_DEG_LNG, OC_LANDMARKS, latLngToWorld, signedCoastDistanceKm } from "./data/terrain.ts";
+import { KM_PER_DEG_LAT, KM_PER_DEG_LNG, OC_LANDMARKS, latLngToWorld, sampleElevationFt, signedCoastDistanceKm } from "./data/terrain.ts";
+import { lakePlace } from "./lakes.ts";
 import { depthColor, mixInto, srgbToLinear, type Rgb } from "./palette.ts";
 import type { LatLng, OcLandmark } from "./types";
 
@@ -82,13 +83,13 @@ const HARBOR_PLACES: readonly OcLandmark[] = [
   },
 ];
 
-/** A named place, pinned or harbor, by its id. */
+/** A named place, pinned, harbor or lake, by its id. */
 export function placeById(id: string): OcLandmark | undefined {
-  return OC_LANDMARKS.find((l) => l.id === id) ?? HARBOR_PLACES.find((l) => l.id === id);
+  return OC_LANDMARKS.find((l) => l.id === id) ?? HARBOR_PLACES.find((l) => l.id === id) ?? lakePlace(id, sampleElevationFt);
 }
 
 /** Kilometres from a spot to a harbor's edge, below zero on the water. Islands are not left out here. */
-function kmToHarbor(harbor: Harbor, lat: number, lng: number): number {
+export function kmToHarbor(harbor: Harbor, lat: number, lng: number): number {
   let best = Infinity;
   for (let i = 1; i < harbor.line.length; i++) {
     const a = harbor.line[i - 1]!;
@@ -176,16 +177,21 @@ export interface HarborShape {
   colors: Float32Array;
 }
 
-/** Each harbor's water as flat triangles: a fine grid, cut along the line where the distance to the edge is zero. */
-export function harborShapes(): HarborShape[] {
+export const harborShapes = (): HarborShape[] => waterShapes(OC_HARBORS, harborKm);
+
+/**
+ * Each stretch of calm water as flat triangles: a fine grid, cut along the line where the distance to the edge is zero.
+ * `shoreKm` is the distance to the edge of all of them together, for the pale line along the shore.
+ */
+export function waterShapes(waters: readonly Harbor[], shoreKm: (lat: number, lng: number) => number): HarborShape[] {
   const cellLat = CELL_KM / KM_PER_DEG_LAT;
   const cellLng = CELL_KM / KM_PER_DEG_LNG;
   const water: Rgb = { r: 0, g: 0, b: 0 };
   depthColor(35, water);
-  return OC_HARBORS.map((harbor, n) => {
+  return waters.map((harbor, n) => {
     // Where two harbors meet the first one keeps the water, so nothing is drawn twice.
     const edgeKm = (lat: number, lng: number) =>
-      Math.max(kmToHarbor(harbor, lat, lng), -kmToIsland(lat, lng), ...OC_HARBORS.slice(0, n).map((h) => -kmToHarbor(h, lat, lng)));
+      Math.max(kmToHarbor(harbor, lat, lng), -kmToIsland(lat, lng), ...waters.slice(0, n).map((h) => -kmToHarbor(h, lat, lng)));
     const half = Math.max(...harbor.line.map((p) => p.widthKm)) / 2 + CELL_KM;
     const south = Math.min(...harbor.line.map((p) => p.lat)) - half / KM_PER_DEG_LAT;
     const west = Math.min(...harbor.line.map((p) => p.lng)) - half / KM_PER_DEG_LNG;
@@ -201,7 +207,7 @@ export function harborShapes(): HarborShape[] {
       const w = latLngToWorld(lat, lng);
       positions.push(w.x, 0, w.z);
       const coastKm = signedCoastDistanceKm(lat, lng);
-      const shore = Math.min(1, Math.max(0, 1 + harborKm(lat, lng) / EDGE_KM)) * Math.min(1, Math.max(0, coastKm / 0.1));
+      const shore = Math.min(1, Math.max(0, 1 + shoreKm(lat, lng) / EDGE_KM)) * Math.min(1, Math.max(0, coastKm / 0.1));
       Object.assign(color, water);
       mixInto(color, EDGE, shore * 0.85);
       const [near, far] = SEA_FADE_KM;
