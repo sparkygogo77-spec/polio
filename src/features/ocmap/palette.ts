@@ -87,6 +87,9 @@ export const DEPTH_STOPS: readonly ColorStop[] = [
   { t: 1.0, r: 0.025, g: 0.1, b: 0.21 },
 ];
 
+/** Dry sand, along the whole shore in every colour mode. */
+export const BEACH: Rgb = { r: 0.76, g: 0.68, b: 0.5 };
+
 function clamp01(v: number): number {
   return v < 0 ? 0 : v > 1 ? 1 : v;
 }

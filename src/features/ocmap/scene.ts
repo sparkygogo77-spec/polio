@@ -35,6 +35,7 @@ import { OC_CITIES } from "./data/cities.ts";
 import { OC_ZIPS, nearestPlace } from "./data/zips.ts";
 import { interpolateWeatherAt } from "./data/weather.ts";
 import {
+  BEACH,
   PILLAR_STOPS,
   depthColor,
   elevationColor,
@@ -250,6 +251,7 @@ function createPillSprite(
 
   let textW = 60;
   if (mctx) {
+    textW = 0;
     mctx.font = titleFont;
     textW = Math.max(textW, mctx.measureText(title).width);
     if (subtitle) {
@@ -1100,6 +1102,15 @@ export class OcMapStage {
       : { rain: 0, cloud: 0 };
   }
 
+  /** Is any of the grid points around this one land? */
+  private touchesLand(ix: number, iz: number): boolean {
+    const { resX, resZ, landMask } = this.grid;
+    for (let z = Math.max(0, iz - 1); z <= Math.min(resZ - 1, iz + 1); z++) {
+      for (let x = Math.max(0, ix - 1); x <= Math.min(resX - 1, ix + 1); x++) if (landMask[z * resX + x]! > 0.5) return true;
+    }
+    return false;
+  }
+
   private updateTerrainColors(): void {
     const colorAttr = this.terrainGeo.getAttribute("color");
     const posAttr = this.terrainGeo.getAttribute("position");
@@ -1117,7 +1128,9 @@ export class OcMapStage {
         const i = iz * resX + ix;
         const ft = elevationsFt[i]!;
         if (landMask[i]! < 0.5) {
-          depthColor(-ft, c);
+          // The card blends each point's colour into the land next to it: sea blue there showed as specks behind the beach.
+          if (this.touchesLand(ix, iz)) Object.assign(c, BEACH);
+          else depthColor(-ft, c);
           colorAttr.setXYZ(i, srgbToLinear(c.r), srgbToLinear(c.g), srgbToLinear(c.b));
           continue;
         }

@@ -77,6 +77,7 @@ import {
   countyDim,
   countyLineStrength,
   sandStrength,
+  shallowStrength,
   shoreDistances,
   surfStrength,
 } from "../src/features/ocmap/shore.ts";
@@ -1005,6 +1006,7 @@ for (const [w, h] of [[455, 648], [748, 570], [1050, 648]]) {
   check("every grid point is on the right side: land or sea, in or out of the county", wrongSide === 0, `${wrongSide} wrong`);
 
   check("the sand is full at the shore and gone by 250 m inland, and seaward of the surf", sandStrength(0) === 1 && sandStrength(0.15) > 0.3 && sandStrength(0.25) === 0 && sandStrength(3) === 0 && sandStrength(-0.45) === 0);
+  check("just past the surf the water is one even shallow colour, never on the land", shallowStrength(-0.5) > 0.9 && shallowStrength(-0.8) === 0 && shallowStrength(-0.3) === 0 && shallowStrength(0.1) === 0);
   const across = (f, perPx) => { let px = 0; for (let d = -8; d <= 8; d += 0.01) px += f(d * perPx, perPx) * 0.01; return px; };
   const wide = [0.005, 0.05, 0.3].map((k) => across((km, perPx) => countyLineStrength(km, 5, perPx), k));
   check("the county line is 1.5 to 2.5 px wide at three zooms", wide.every((w) => w >= 1.5 && w <= 2.5), wide.map((w) => w.toFixed(2)).join(", "));
@@ -1048,10 +1050,10 @@ for (const [w, h] of [[455, 648], [748, 570], [1050, 648]]) {
   const smoothstep = (lo, hi, v) => { const t = Math.min(1, Math.max(0, (v - lo) / (hi - lo))); return t * t * (3 - 2 * t); };
   const asJs = (glsl) => glsl.replace(/^float (\w+)\(([^)]*)\) \{/gm, (_, name, args) => `function ${name}(${args.replace(/float /g, "")}) {`)
     .replace(/\bfloat (?=\w+ =)/g, "const ").replace(/\b(max|min|abs)\(/g, "Math.$1(");
-  const card = new Function("smoothstep", `${asJs(SHORE_GLSL)} return { sandStrength, surfStrength, countyLineStrength, countyDim };`)(smoothstep);
+  const card = new Function("smoothstep", `${asJs(SHORE_GLSL)} return { sandStrength, shallowStrength, surfStrength, countyLineStrength, countyDim };`)(smoothstep);
   let apart = 0;
   for (let a = -1.6; a <= 1.6; a += 0.013) for (const perPx of [0, 0.004, 0.05, 0.4]) {
-    apart = Math.max(apart, Math.abs(card.sandStrength(a) - sandStrength(a)), Math.abs(card.surfStrength(a, perPx) - surfStrength(a, perPx)));
+    apart = Math.max(apart, Math.abs(card.sandStrength(a) - sandStrength(a)), Math.abs(card.shallowStrength(a) - shallowStrength(a)), Math.abs(card.surfStrength(a, perPx) - surfStrength(a, perPx)));
     for (const coastAt of [-1, -0.2, 0.3]) apart = Math.max(apart, Math.abs(card.countyLineStrength(a, coastAt, perPx) - countyLineStrength(a, coastAt, perPx)), Math.abs(card.countyDim(a, coastAt, perPx) - countyDim(a, coastAt, perPx)));
   }
   const seaCard = new Function("smoothstep", "vec2", `${asJs(SEA_GLSL.slice(SEA_GLSL.indexOf("float waveFade")))} return waveFade;`)(smoothstep);
@@ -1069,6 +1071,14 @@ for (const [w, h] of [[455, 648], [748, 570], [1050, 648]]) {
     if (Math.abs(color.getX(i) - srgbToLinear(Math.min(1, c.r * stage.shade[i]))) > 1e-5 || Math.abs(color.getZ(i) - srgbToLinear(Math.min(1, c.b * stage.shade[i]))) > 1e-5) painted++;
   }
   check("the land's own colours hold no beach or border paint", painted === 0, `${painted} painted`);
+  // Every triangle with a land corner: its colour is blended across it, so a sea-blue corner would show behind the beach.
+  let blue = 0;
+  const cells = stage.terrainGeo.index.array;
+  for (let i = 0; i < cells.length; i += 3) {
+    const three = [cells[i], cells[i + 1], cells[i + 2]];
+    if (three.some((v) => stage.grid.landMask[v] > 0.5) && three.some((v) => color.getZ(v) > color.getX(v) && stage.grid.elevationsFt[v] < 350)) blue++;
+  }
+  check("no sea blue is blended into the land behind the beach", blue === 0, `${blue} triangles`);
   const on = stage.countyOn.value;
   stage.setLayers({ ...LAYERS, shadingMode: "weather_radar" });
   const inRadar = stage.countyOn.value;

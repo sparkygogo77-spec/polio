@@ -111,7 +111,11 @@ function kmToIsland(lat: number, lng: number): number {
       const north = (lat - o.lat) * KM_PER_DEG_LAT;
       const cos = Math.cos((o.turnDeg * Math.PI) / 180);
       const sin = Math.sin((o.turnDeg * Math.PI) / 180);
-      return (Math.hypot((east * cos + north * sin) / o.longKm, (north * cos - east * sin) / o.shortKm) - 1) * o.shortKm;
+      const u = (east * cos + north * sin) / o.longKm;
+      const v = (north * cos - east * sin) / o.shortKm;
+      const out = Math.hypot(u, v);
+      // Divided by how fast `out` grows here, so the pale shore is as thin at the oval's ends as along its sides.
+      return out < 0.01 ? -o.shortKm : ((out - 1) * out) / Math.hypot(u / o.longKm, v / o.shortKm);
     }),
   );
 }
