@@ -634,7 +634,8 @@ export function brakeStop(v: VehicleData, i: BrakeStopInput): Result<BrakeStop> 
       recoveredKj += energy.value * ((2 * k + 1) / (n * n)) * (split.value.regenLbf / demandLbf);
     }
   }
-  const heat = energy.value - recoveredKj;
+  /* Rounding can leave a hair under zero when the motors take it all. */
+  const heat = Math.max(0, energy.value - recoveredKj);
   const frontKj = (heat * loads.value.frontLb) / weight, rearKj = heat - frontKj;
   /* Two discs share each axle's heat. */
   const hot = (kj: number, discLb: number) => AIR_F + ((i.stops * kj * 1000) / (2 * discLb * KG_PER_LB * IRON_J_PER_KG_C)) * 1.8;

@@ -12,7 +12,7 @@ import {
 } from "./data/engineering";
 import { LineChart } from "./charts";
 import { COMPARE_ROWS, POWER_SPLIT, VEHICLES, getVehicle } from "./data/vehicles";
-import { LAYERS, LEAN_DRAWN, SLOW_MOTION, SUSPENSION_TRAVEL_IN, VehiclesStage, type ViewId } from "./scene";
+import { LAYERS, SLOW_MOTION, SUSPENSION_TRAVEL_IN, VehiclesStage, leanDrawn, type ViewId } from "./scene";
 import type { DriveSolution, Fact, LayerId, SceneState, Spec, VehicleData, VehicleId } from "./types";
 
 const REPORT = "/research/us-vehicle-engineering";
@@ -160,7 +160,7 @@ export function VehiclesPage(_props: RouteProps) {
   const [layers, setLayers] = React.useState<Record<LayerId, boolean>>({ body: true, frame: true, power: true, driveline: true, suspension: true, brakes: true });
   const [brakes, setBrakes] = React.useState(() => startBrakes(START));
   const [bumpIn, setBumpIn] = React.useState(0);
-  const [cornerG, setCornerG] = React.useState(0.4);
+  const [cornerG, setCornerG] = React.useState(0);
   const [barOn, setBarOn] = React.useState(true);
   const [trailerLb, setTrailerLb] = React.useState(3000);
   const [tonguePct, setTonguePct] = React.useState(12);
@@ -359,7 +359,7 @@ export function VehiclesPage(_props: RouteProps) {
               </>
             )}
             <Slider label="Cornering" value={cornerG} shown={`${cornerG.toFixed(2)} g`} min={0} max={0.8} step={0.05} onChange={setCornerG} />
-            <p className="-mt-0.5 mb-1.5 text-[11px] text-slate-400">A left turn. Lean drawn {LEAN_DRAWN}x.</p>
+            <p className="-mt-0.5 mb-1.5 text-[11px] text-slate-400">{roll.ok && roll.value > 0.05 ? `A left turn. Lean drawn ${(leanDrawn(roll.value) / roll.value).toFixed(1)}x.` : "Slide it to lean the body in a left turn."}</p>
             <button type="button" aria-pressed={barOn} onClick={() => setBarOn((b) => !b)} className={barOn ? BUTTON_ON : BUTTON}>Sway bar {barOn ? "connected" : "unhooked"}</button>
             {roll.ok && <Row label="Body leans" value={`${roll.value.toFixed(1)}°`} est />}
             {v.id !== "wrangler" && !barOn && <p className="text-[11px] text-slate-400">Only the Rubicon can do this with a switch. Here it shows what the bar is for.</p>}

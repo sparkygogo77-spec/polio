@@ -17,8 +17,15 @@ const IN = 0.0254;
 /** Real engine speeds would blur into a flicker, so everything turns this many times slower than life. */
 export const SLOW_MOTION = 40;
 export const SUSPENSION_TRAVEL_IN = 8;
-/** Real lean is only a few degrees, so the view draws it this many times larger. */
+/** Real lean is only a few degrees, so the view draws a small one this many times larger. */
 export const LEAN_DRAWN = 3;
+/** The drawn lean eases off toward this and never passes it. */
+export const LEAN_MOST_DEG = 24;
+
+/** Degrees to draw for a real lean. More roll always draws more lean, so the sway bar shows even in a hard turn. */
+export function leanDrawn(rollDeg: number): number {
+  return LEAN_MOST_DEG * Math.tanh((rollDeg * LEAN_DRAWN) / LEAN_MOST_DEG);
+}
 const ARROW_GAP = 0.42;
 const ARROW_SPEED = 0.9;
 
@@ -910,12 +917,12 @@ export function createVehicleRig(): VehicleRig {
       }
       run.mesh.instanceMatrix.needsUpdate = true;
     }
-    const lean = state.cornerG > 0 ? (-state.rollDeg * LEAN_DRAWN * Math.PI) / 180 : 0;
+    const lean = state.cornerG > 0 ? -THREE.MathUtils.degToRad(leanDrawn(state.rollDeg)) : 0;
     if (lean !== leaned.get(car)) {
       leaned.set(car, lean);
       const c = Math.cos(lean), s = Math.sin(lean), y0 = car.pivotY;
       car.sprung.rotation.x = lean;
-      /* Drawn three times larger, a hard turn would push a low sill through the road, so the body rides up just enough. */
+      /* Drawn larger than life, a hard turn would push a low sill through the road, so the body rides up just enough. */
       const lift = lean ? Math.max(0, 0.02 - (y0 + (car.sill[0] - y0) * c - car.sill[1] * Math.abs(s))) : 0;
       car.sprung.position.set(0, y0 * (1 - c) + lift, -y0 * s);
       for (const tie of car.ties) {

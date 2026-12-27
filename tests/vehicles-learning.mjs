@@ -343,6 +343,14 @@ check("disc heat follows the hand sum, stacks up stop by stop, and falls with a 
   for (const x of D.VEHICLES) for (const d of Object.values(x.discLb)) assert.equal(d.status, "estimated");
 });
 
+check("a gentle stop the motors handle alone leaves no minus-zero heat", () => {
+  const v = car("camry");
+  for (const loadLb of [0, 200, 1200]) for (const mph of [5, 10, 15]) {
+    const r = must(M.brakeStop(v, stopFor(v, { mph, brakeG: 0.1, loadLb })));
+    for (const k of ["frontKj", "rearKj"]) assert.ok(r[k] >= 0 && !Object.is(r[k], -0), `${k} ${r[k]} at ${mph} mph, ${loadLb} lb`);
+  }
+});
+
 /* ---------- bad input ---------- */
 
 check("zero, negative, NaN and Infinity give an error, never a wild number", () => {
@@ -475,7 +483,7 @@ check("the body leans out of the turn, more with more g and with the bar unhooke
     const small = at(0.2, true), big = at(0.6, true), off = at(0.6, false);
     /* Left is +z, so a left turn throws the roof toward -z. */
     assert.ok(small < 0 && big < small && off < big, `${v.id} ${small} ${big} ${off}`);
-    near(-big, Math.sin((roll(0.6, true) * 3 * Math.PI) / 180), 1e-9, "drawn three times larger");
+    near(-big, Math.sin((Scene.leanDrawn(roll(0.6, true)) * Math.PI) / 180), 1e-9, "drawn as leanDrawn says");
     at(0.8, false);
     for (const part of rig.cars[v.id].parts.values()) {
       const low = new THREE.Box3().setFromObject(partGroup(v.id, part.id), true).min.y;
@@ -485,6 +493,31 @@ check("the body leans out of the turn, more with more g and with the bar unhooke
     at(0, true);
     for (const [o, m] of before) assert.deepEqual(o.matrixWorld.toArray(), m, `${v.id} moved at 0 g`);
   }
+});
+
+check("the drawn lean is close to 3x when small, always grows, and never passes 24 degrees", () => {
+  assert.equal(Scene.leanDrawn(0), 0);
+  assert.ok(Scene.leanDrawn(1) > 2.9 && Scene.leanDrawn(1) < 3, `${Scene.leanDrawn(1)}`);
+  for (let d = 0.25; d <= 20; d += 0.25) assert.ok(Scene.leanDrawn(d) > Scene.leanDrawn(d - 0.25) && Scene.leanDrawn(d) < 24, `${d} degrees`);
+});
+
+check("a loaded car in a hard turn still shows the sway bar, and stays under 24 degrees in the 3D view", () => {
+  for (const v of D.VEHICLES) {
+    const shown = (on) => {
+      const rollDeg = must(M.bodyRoll(v.curbLb.value + 1500, 0.8, v.cgHeightIn.value, v.rollStiffness.value, v.barStiffness.value, on));
+      rig.apply(stateFor(v.id, { cornerG: 0.8, rollDeg }), 0);
+      rig.scene.updateMatrixWorld(true);
+      return (Math.asin(-leanOf(v.id)) * 180) / Math.PI;
+    };
+    const on = shown(true), off = shown(false);
+    assert.ok(off > on && on > 0 && off < 24, `${v.id}: ${on.toFixed(1)} with the bar, ${off.toFixed(1)} without`);
+  }
+});
+
+check("cars open standing level, and the page says how much larger the lean is drawn", () => {
+  const page = code("vehicles", "VehiclesPage.tsx");
+  assert.match(page, /\[cornerG, setCornerG\] = React\.useState\(0\)/);
+  assert.match(page, /leanDrawn\(roll\.value\) \/ roll\.value/);
 });
 
 check("wheels and solid axles stay put when the body leans, with or without a bump, and no spring or link comes off", () => {
