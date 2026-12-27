@@ -1232,7 +1232,7 @@ export class OcMapStage {
       // Close enough together to hug passes and canyons, with every corner rounded.
       const kmPerUnit = ((OC_BOUNDS.maxLat - OC_BOUNDS.minLat) * 110.916) / OC_WORLD_DEPTH;
       const line = roundedLine(feature.points.map((p) => latLngToWorld(p.lat, p.lng)), {
-        step: LINE_STEP_UNITS,
+        step: isFreeway ? LINE_STEP_UNITS : LINE_STEP_UNITS * 0.75, // canyon floors bend more sharply than roads
         reach: CORNER_REACH_KM / kmPerUnit,
         maxShift: CORNER_SHIFT_KM / kmPerUnit,
         // Creek beds follow the sharp line: a curve that would climb the bank is not drawn.
