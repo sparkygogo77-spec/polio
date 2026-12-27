@@ -169,3 +169,50 @@ test("a gun another tab took off the list goes here too; a cleared or broken lis
     assert.equal(stored(TUNE)[b.M.partKey(M16)].on.Barrel.length, 1.1);
   }
 });
+
+/* ---- 3. the physics, gore and movement numbers */
+const PHYS = "play/physicsSettings.ts";
+/** Each set: two of its numbers, a third a preset lays over, and how a tab reads, changes, overlays and resets it. */
+const SETS = [
+  { what: "physics", file: PHYS, key: "polio.physics.v1", a: ["gravityScale", 0.5, 1], b: ["knockbackScale", 2, 1], over: ["gravityScale", 0.15],
+    now: (M) => M.getPhysicsSettings(), set: (M, p) => M.updatePhysicsSettings(p), lay: (M, p) => M.overridePhysicsSettings(p), lift: (M) => M.clearPhysicsOverride(), reset: (M) => M.resetPhysicsSettings() },
+  { what: "gore", file: PHYS, key: "polio.pixelgore.v1", a: ["decayMinutes", 12, 5], b: ["corpseDragging", false, true], over: ["decayMinutes", 1],
+    now: (M) => M.getPixelGoreSettings(), set: (M, p) => M.updatePixelGoreSettings(p), lay: (M, p) => M.overridePixelGoreSettings(p), lift: (M) => M.clearPixelGoreOverride(), reset: (M) => M.resetPixelGoreSettings() },
+  { what: "movement", file: "play/modPhysics.ts", key: "polio.modPhysics.v1", a: ["slideSpeed", 9, 6.578], b: ["frostWalker", true, false], over: ["slideSpeed", 11],
+    now: (M) => M.useModPhysics.getState(), set: (M, p) => M.useModPhysics.getState().update(p), lay: (M, p) => M.useModPhysics.getState().override(p), lift: (M) => M.useModPhysics.getState().clearOverride(),
+    reset: (M) => M.useModPhysics.getState().resetSlideSpeeds() },
+];
+for (const s of SETS) {
+  const [ka, va, da] = s.a, [kb, vb, db] = s.b, [ko, vo] = s.over;
+  const is = (t, k, v, how) => { const n = s.now(t.M)[k]; assert.ok(typeof v === "number" ? Math.abs(n - v) < 1e-6 : n === v, `${how ?? k}: ${n}, not ${v}`); };
+  /** What is stored: these, and every other number at its default. */
+  const has = (set) => assert.deepEqual(stored(s.key), { ...first, ...set });
+  let first;
+  const two = async () => { fresh(s.key); const t = [await tab(s.file), await tab(s.file)]; first = JSON.parse(JSON.stringify(s.now(t[0].M))); delete first.activeBlackHoles; return t; };
+  for (const told of [true, false]) test(`${s.what}: a number set in one tab is kept when another is changed in the other (${told ? "told" : "not told yet"})`, async () => {
+    const [a, b] = await two(); is(a, ka, da, "default"); is(a, kb, db, "default");
+    s.set(a.M, { [ka]: va }); if (told) { b.hear(s.key); is(b, ka, va, "heard"); }
+    s.set(b.M, { [kb]: vb }); a.hear(s.key); b.hear(s.key);
+    for (const t of [a, b, await tab(s.file)]) { is(t, ka, va); is(t, kb, vb); }
+    has({ [ka]: va, [kb]: vb });
+  });
+  test(`${s.what}: under a sandbox preset the other tab's change goes to J's own numbers, and the preset is never saved as his`, async () => {
+    const [a, b] = await two();
+    s.lay(b.M, { [ko]: vo }); s.set(a.M, { [ka]: va }); const n = writes; b.hear(s.key);
+    is(b, ko, vo, "the preset stays live"); assert.equal(writes, n, "hearing writes nothing");
+    s.set(b.M, { [kb]: vb }); has({ [ka]: va, [kb]: vb });
+    is(b, ko, vo, "still live"); s.lift(b.M); is(b, ka, va, "his own again"); is(b, kb, vb);
+  });
+  test(`${s.what}: a reset in one tab stays a reset`, async () => {
+    const [a, b] = await two();
+    s.set(a.M, { [ka]: va }); b.hear(s.key); is(b, ka, va, "heard");
+    s.reset(a.M); s.set(b.M, { [kb]: vb }); a.hear(s.key); b.hear(s.key);
+    for (const t of [a, b, await tab(s.file)]) { is(t, ka, da, "reset"); is(t, kb, vb); }
+  });
+  test(`${s.what}: a number a full browser would not store stays in its tab and is stored with the next change`, async () => {
+    const [a, b] = await two();
+    full = true; s.set(a.M, { [ka]: va }); full = false; is(a, ka, va, "held");
+    s.set(b.M, { [kb]: vb }); a.hear(s.key); is(a, ka, va, "still held"); is(a, kb, vb);
+    s.set(a.M, { [kb]: db }); has({ [ka]: va, [kb]: db });
+  });
+}

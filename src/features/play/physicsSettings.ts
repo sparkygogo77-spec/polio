@@ -45,6 +45,31 @@ export function presetOf(s: Readonly<PhysicsSettings>): PhysicsPreset | null {
   return (Object.keys(PHYSICS_PRESETS) as PhysicsPreset[]).find((p) => PHYSICS_KEYS.every((k) => Math.abs(PHYSICS_PRESETS[p][k] - s[k]) < 1e-6)) ?? null;
 }
 
+/**
+ * One saved set of numbers that two tabs share. A change puts only its own numbers over what is stored (`valid` makes a whole,
+ * safe set of it); `hear` is called with the stored set when another tab changed it. What a full browser would not store waits here for the next change.
+ */
+export function sharedSet<T extends object>(key: string, valid: (stored: Partial<T>) => T, hear: (mine: T) => void) {
+  let waiting: Partial<T> = {};
+  const stored = (): Partial<T> => {
+    try { const v = JSON.parse(localStorage.getItem(key) ?? "{}") as unknown; return v && typeof v === "object" && !Array.isArray(v) ? (v as Partial<T>) : {}; }
+    catch { return {}; }
+  };
+  if (typeof window !== "undefined") window.addEventListener?.("storage", (e) => {
+    if (e.key !== key && e.key !== null) return;
+    try { if (localStorage.getItem(key) === null) waiting = {}; } catch { /* nothing to read */ }
+    hear(valid({ ...stored(), ...waiting }));
+  });
+  return {
+    /** Stores the numbers `patch` names, as they are in `mine`. */
+    save(patch: Partial<T>, mine: T) {
+      for (const k of Object.keys(patch) as (keyof T)[]) if (k in mine && patch[k] !== undefined) waiting[k] = mine[k];
+      try { localStorage.setItem(key, JSON.stringify(valid({ ...stored(), ...waiting }))); waiting = {}; } catch { /* this session only */ }
+    },
+    clear() { waiting = {}; try { localStorage.removeItem(key); } catch { /* this session only */ } },
+  };
+}
+
 export const PHYSICS_STORAGE_KEY = "polio.physics.v1";
 export function readPhysics(): PhysicsSettings {
   try { return validPhysics(JSON.parse(localStorage.getItem(PHYSICS_STORAGE_KEY) ?? "{}")); }
@@ -53,11 +78,15 @@ export function readPhysics(): PhysicsSettings {
 /* Read once on loading; the panel only opens in the browser, so the first read finds what was saved. */
 export const usePhysicsSettings = create<PhysicsSettings>(() => readPhysics());
 export const getPhysicsSettings = (): PhysicsSettings => usePhysicsSettings.getState();
+/** Another tab's change: J's own numbers, so a sandbox preset lying over them stays as it is. */
+const physicsSet = sharedSet<PhysicsSettings>(PHYSICS_STORAGE_KEY, (stored) => validPhysics(stored), (mine) => {
+  if (own) own = mine; else usePhysicsSettings.setState(mine);
+});
 export function updatePhysicsSettings(patch: Partial<PhysicsSettings>): PhysicsSettings {
   const next = validPhysics(patch, getPhysicsSettings());
   if (own) own = validPhysics(patch, own);
   usePhysicsSettings.setState(next);
-  try { localStorage.setItem(PHYSICS_STORAGE_KEY, JSON.stringify(own ?? next)); } catch { /* this session only */ }
+  physicsSet.save(patch, own ?? next);
   return next;
 }
 /** J's own numbers while a sandbox preset lies over them. */
@@ -80,7 +109,7 @@ export function resetPhysicsSettings(): PhysicsSettings {
   const next = { ...PHYSICS_DEFAULTS };
   own = null;
   usePhysicsSettings.setState(next);
-  try { localStorage.removeItem(PHYSICS_STORAGE_KEY); } catch { /* this session only */ }
+  physicsSet.clear();
   return next;
 }
 
@@ -181,11 +210,15 @@ export function readPixelGore(): PixelGoreSettings {
 export const usePixelGoreSettings = create<PixelGoreSettings>(() => readPixelGore());
 export const getPixelGoreSettings = (): PixelGoreSettings => usePixelGoreSettings.getState();
 
+/** Another tab's change, as for the physics numbers. */
+const goreSet = sharedSet<PixelGoreSettings>(PIXELGORE_STORAGE_KEY, (stored) => validPixelGore(stored), (mine) => {
+  if (ownGore) ownGore = mine; else usePixelGoreSettings.setState(mine);
+});
 export function updatePixelGoreSettings(patch: Partial<PixelGoreSettings>): PixelGoreSettings {
   const next = validPixelGore(patch, getPixelGoreSettings());
   if (ownGore) ownGore = validPixelGore(patch, ownGore);
   usePixelGoreSettings.setState(next);
-  try { localStorage.setItem(PIXELGORE_STORAGE_KEY, JSON.stringify(ownGore ?? next)); } catch { /* session only */ }
+  goreSet.save(patch, ownGore ?? next);
   return next;
 }
 /** J's own gore settings while a sandbox preset lies over them. */
@@ -208,6 +241,6 @@ export function resetPixelGoreSettings(): PixelGoreSettings {
   const next = { ...PIXELGORE_DEFAULTS };
   ownGore = null;
   usePixelGoreSettings.setState(next);
-  try { localStorage.removeItem(PIXELGORE_STORAGE_KEY); } catch { /* session only */ }
+  goreSet.clear();
   return next;
 }
