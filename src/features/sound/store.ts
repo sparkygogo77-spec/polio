@@ -5,6 +5,7 @@
  */
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import { followOtherTabs, neverSaved } from "@/core/otherTabs";
 import { PRESETS, presetOf } from "./presets";
 import type { Cue, Layer, Sound } from "./synth";
 
@@ -63,3 +64,13 @@ export const useSounds = create<State>()(
     },
   ),
 );
+
+/* A sound added or changed in another tab is taken in, so the next change here does not save over it. */
+followOtherTabs(useSounds, (saved, now, was) => {
+  if (!Array.isArray(saved.sounds) || !saved.sounds.every((s) => typeof s?.id === "string" && Array.isArray(s.layers))) return null;
+  const theirs = saved.sounds as Sound[];
+  /* A preset the other tab's older copy lacks is in this tab's list already. */
+  const mine = now.sounds.filter((s) => !theirs.some((t) => t.id === s.id) && presetOf(s.id));
+  const unsaved = neverSaved(now.sounds, [...theirs, ...mine], was && (was.sounds ?? []), (s) => s.id);
+  return { ...now, sounds: [...theirs, ...unsaved, ...mine], inModels: typeof saved.inModels === "boolean" ? saved.inModels : now.inModels };
+});
