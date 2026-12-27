@@ -42,7 +42,7 @@ await ok("each holds its active waves and one completed roll-up; C130_W1 and \"W
   assert.deepEqual(titles(t.active), ["Wave 3"]);
   assert.deepEqual(titles(t.completed), ["Wave 1", "Wave 2"]);
   assert.equal(t.completed[0].counts.total, 2);
-  assert.equal(t.completedRollup.title, "Completed waves (2)");
+  assert.equal(t.completedRollup.title, "Completed (2)");
   assert.equal(t.completedRollup.tokens, 3500);
   assert.ok(t.completedRollup.costUsd > 0);
   assert.deepEqual(titles(find(group(feed), "C128").active), ["Wave 1"], "a review needs somebody");
@@ -108,7 +108,7 @@ async function draw(fn) {
 await ok("deck: active waves stand open, completed ones wait in one folded row", () => draw(async () => {
   assert.deepEqual(keys(), ["C130", "C128", "C129", "C127", "group"]);
   assert.ok(has("d") && !has("a") && !has("c"));
-  assert.match($("[data-completed-waves='C130']").textContent, /Completed waves \(2\).*4k tok.*\$/i);
+  assert.match($("[data-completed-waves='C130']").textContent, /Completed \(2\).*4k tok.*\$/i);
   assert.equal($$("[data-completed-waves]").length, 1);
   await click("[data-completed-toggle]");
   assert.deepEqual($$("[data-completed-waves='C130'] [data-unified-stack]").map((e) => e.dataset.stackOpen), ["0", "0"]);
