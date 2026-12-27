@@ -168,6 +168,8 @@ const SOLID_THIN_MUSCLE = 0.18;
 const COVER_MARGIN = 0.03;
 /** Drawn after every solid part, and before the halos. */
 const AFTER_SOLID_ORDER = 4.5;
+/** Simple stand-ins for the ribs and the spine, for when the Skeleton is off. */
+const BONE_DOUBLES: ReadonlySet<string> = new Set(["organ-ribcage", "organ-spine"]);
 /** Thin sheets wrapped round other organs: see-through even in Solid view. */
 const VEIL_ORGANS: ReadonlySet<string> = new Set([
   "heart-fibrous-pericardium", "dig-mesentery", "dig-greater-omentum",
@@ -3531,7 +3533,10 @@ export class AnatomyStage {
       v.peelAlpha = this.computePeelAlpha(v.effectiveLayerDepth);
       v.isPeeledOut = v.peelAlpha <= 0.03;
 
-      const visible = sysVisible && !v.isPeeledOut;
+      const id = v.structure.id;
+      const doubled =
+        BONE_DOUBLES.has(id) && this.visibleSystems.skeletal !== false && id !== this.selectedId && id !== this.injuryTargetId;
+      const visible = sysVisible && !v.isPeeledOut && !doubled;
       v.group.visible = visible;
       if (!visible) continue;
 

@@ -1134,36 +1134,39 @@ check("Solid stays solid beside a picked part; X-Ray, wireframe, Solo and injuri
   view.dispose();
   view.dispose();
 });
-/* Every part's look boiled down to one short code, so any change at all shows. */
-const looks = (view, parts = view.visuals) => createHash("sha256").update(parts.map((v) => v.group.visible ? [
+/** The simple second rib cage and spine. They have their own check, as the Skeleton system now stands in for them. */
+const DOUBLES = ["organ-ribcage", "organ-spine"];
+/* Every other part's look boiled down to one short code, so any change at all shows. */
+const looks = (view, parts = view.visuals) => createHash("sha256").update(parts.filter((v) => !DOUBLES.includes(v.structure.id)).map((v) => v.group.visible ? [
   v.structure.id, v.targetOpacity.toFixed(4), v.targetEmissive.toFixed(4), v.targetHaloOpacity.toFixed(4),
   v.mainMaterial.depthWrite, v.xrayMaterial.depthWrite, v.mainMeshes.map((m) => m.renderOrder).join("+"),
 ].join(" ") : v.structure.id + " hidden").join("\n")).digest("hex").slice(0, 12);
-/* Recorded on commit a268b074e, before Solid view was made solid. */
+/* First recorded on commit a268b074e, before Solid view was made solid. Recorded again without the doubles on e407d424d,
+   where the codes with them in were still the same. */
 const OLD_LOOKS = {
-  "xray null": "adc3d2c9aaf4",
-  "xray art-aorta-arch": "a5a8b9a60f7a",
-  "xray skin-thorax-anterior": "ba9808143d4a",
-  "xray peeled": "8176197fdc8f",
-  "peel null": "ceba80d134e7",
-  "peel art-aorta-arch": "26f69fb3d53f",
-  "peel skin-thorax-anterior": "ab948316b013",
-  "peel peeled": "979d232eb756",
-  "ct_slice null": "4ac81e6f5fc7",
-  "ct_slice art-aorta-arch": "26f69fb3d53f",
-  "ct_slice skin-thorax-anterior": "ab948316b013",
-  "ct_slice peeled": "08dd7894ea2f",
-  "wireframe null": "ae4ac9b75ec5",
-  "wireframe art-aorta-arch": "26f69fb3d53f",
-  "wireframe skin-thorax-anterior": "ab948316b013",
-  "wireframe peeled": "bf33f5158bc5",
+  "xray null": "6195eb3f1a32",
+  "xray art-aorta-arch": "f14941d43ea4",
+  "xray skin-thorax-anterior": "9a172c07d429",
+  "xray peeled": "f9aed3cf1a69",
+  "peel null": "68785d7e1b5e",
+  "peel art-aorta-arch": "0885ee3cac93",
+  "peel skin-thorax-anterior": "0d9386cc45c8",
+  "peel peeled": "a569fd7a4ea7",
+  "ct_slice null": "bbf4eb91ed85",
+  "ct_slice art-aorta-arch": "0885ee3cac93",
+  "ct_slice skin-thorax-anterior": "0d9386cc45c8",
+  "ct_slice peeled": "c4a8832cdc5e",
+  "wireframe null": "3716e27251f1",
+  "wireframe art-aorta-arch": "0885ee3cac93",
+  "wireframe skin-thorax-anterior": "0d9386cc45c8",
+  "wireframe peeled": "910f3a4a2f4f",
   "solid, muscles fading": "c6cd465e8383",
   "solid, hovered chest": "0.84 0.5 0.36 false",
-  "solid injury": "3f3c5f90e624",
-  "solo muscular null": "06c3bd013a8a",
-  "solo muscular musc-pec-major-left": "05254fbd9d2d",
-  "solo organ null": "7187c0b672ae",
-  "solo organ dig-spleen": "88d51e9ac8c2",
+  "solid injury": "be50c92edde8",
+  "solo muscular null": "ad9a01259e0f",
+  "solo muscular musc-pec-major-left": "bdd41ee3fe78",
+  "solo organ null": "27399d4e8869",
+  "solo organ dig-spleen": "446a27578c97",
 };
 check("X-Ray, Peel, CT, Wire, Solo, injury, hover and peel depth look exactly as they did", () => {
   const view = mount();
@@ -1199,6 +1202,32 @@ check("X-Ray, Peel, CT, Wire, Solo, injury, hover and peel depth look exactly as
     }
   }
   assert.deepEqual(now, OLD_LOOKS);
+  view.dispose();
+});
+check("One rib cage and one spine: the simple doubles show only without the Skeleton, or when picked", () => {
+  const view = mount();
+  const all = Object.fromEntries(ALL_SYSTEMS.map((s) => [s, true]));
+  const shown = () => DOUBLES.filter((id) => view.visualById.get(id).group.visible);
+  const canPick = () => {
+    view.pickStructure(300, 360);
+    return DOUBLES.filter((id) => view.visualById.get(id).hitObjects.some((o) => view.pickTargets.includes(o)));
+  };
+  for (const mode of ["solid", "xray", "peel", "ct_slice", "wireframe"]) {
+    view.setViewMode(mode);
+    view.setVisibleSystems(all);
+    view.setSelected(null);
+    assert.deepEqual([shown(), canPick()], [[], []], `${mode}: drawn or picked twice`);
+    for (const id of DOUBLES) {
+      view.setSelected(id);
+      assert.deepEqual([shown(), canPick()], [[id], [id]], `${mode}: ${id} picked from search`);
+    }
+    view.setSelected(null);
+    for (const systems of [{ ...all, skeletal: false }, only("organ")]) {
+      view.setVisibleSystems(systems);
+      assert.deepEqual([shown(), canPick()], [DOUBLES, DOUBLES], `${mode}: Skeleton off`);
+    }
+  }
+  for (const id of DOUBLES) assert.ok(searchAnatomyStructures(getStructureById(id).name).some((s) => s.id === id), `${id} is in search`);
   view.dispose();
 });
 check("Solid: muscles hide what is behind them, and only thin over the picked part", () => {
