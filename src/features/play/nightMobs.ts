@@ -2,6 +2,7 @@ import * as THREE from "three";
 import type { Creature, PlayCtx } from "./kit";
 import { postFeel } from "../playtest/feel/bus.ts";
 import { clearLine, type EditedGround } from "../zombies/standing.ts";
+import { buildFlow, flowDir, type Flow } from "../zombies/flow.ts";
 
 export const NIGHT_MOB_SPAWN_EGGS = [
   { name: "Skeleton", shell: "#dedbcf", spots: "#777379" },
@@ -16,8 +17,10 @@ export const NIGHT_MOB_SPAWN_EGGS = [
 export type Egg = typeof NIGHT_MOB_SPAWN_EGGS[number];
 
 type Limb = { pivot: THREE.Object3D; axis: "x" | "z"; rest: number; swing: number };
+/** How it goes to you: straight, by the path round a wall, or not at all (no way in: it waits where it is). */
+type Way = "straight" | "path" | "wait";
 /** One mob's own way of moving: `phase` and `pace` differ per mob; `stunT` above 0 holds it still after a hit. */
-type Life = { phase: number; pace: number; stunT: number; swipeCd: number; swipeT: number; reach: Limb[]; limbs: Limb[]; head: THREE.Object3D; jaw?: THREE.Object3D; jawRest: number };
+type Life = { way: Way; look: number; phase: number; pace: number; stunT: number; swipeCd: number; swipeT: number; reach: Limb[]; limbs: Limb[]; head: THREE.Object3D; jaw?: THREE.Object3D; jawRest: number };
 
 function build(egg: Egg) {
   const root = new THREE.Group(), kind = egg.name;
@@ -106,6 +109,9 @@ const STAGGER = .16, STEADY = .4;
 /** Blocks two mobs keep between them. */
 const APART = .75;
 
+/** Seconds between two looks for a way in, how far the path search goes, and how near a wall with no way in a mob waits. */
+const LOOK_EVERY = .5, SEARCH = 24, WAIT_AT = 1.2;
+
 /** Blocks a mob stops at, how near it must be to land a swipe, how much higher or lower you can be, and seconds between two. */
 const STOP = 1.6, REACH = 2, LEVEL = 1.5, SWIPE_EVERY = 1;
 /** The shake a zombie's swipe gives (stage/zombies.ts); the kick is the same `player_hurt`. */
@@ -123,6 +129,13 @@ export function floorNear(world: Pick<PlayCtx["world"], "heightAt" | "solid">, x
   return top;
 }
 
+/** The same for a path search from height `near`: a rise on the way is floor too, not a wall (two or three blocks, or six up a ramp from a lower room). */
+export function floorOnWay(world: Pick<PlayCtx["world"], "heightAt" | "solid">, x: number, z: number, near: number) {
+  let y = floorNear(world,x,z,near);
+  for (const rise of [3,6]) if (y > near+rise+1) { const up = floorNear(world,x,z,near+rise); if (up <= near+rise+1) y = up; }
+  return y;
+}
+
 export class NightPack {
   private serial = 0;
   readonly targets: Creature[] = [];
@@ -131,6 +144,11 @@ export class NightPack {
   solid?: (x: number, y: number, z: number) => boolean;
   /** The same blocks for walking: a wall J builds is walked along, not climbed. */
   edited?: EditedGround;
+  /** The way to you round the walls: one search shared by the whole pack, made only when one of them is walled off. */
+  private field: Flow | null = null;
+  private fieldAge = Infinity;
+  /** Path searches made so far. */
+  searches = 0;
   /** Swipes landed and not yet shaken: whoever holds the stage takes them. */
   private landed: Swipe[] = [];
   takeSwipes(): Swipe[] { return this.landed.length ? this.landed.splice(0) : []; }
@@ -141,7 +159,7 @@ export class NightPack {
       const { root, limbs, reach, head, jaw } = build(egg), n = ++this.serial;
       // Spread by the golden ratio, so neighbours are never in step.
       const own = (n*.618034)%1;
-      const life: Life = { phase: own*Math.PI*2, pace: .85+.3*((n*.7548777)%1), stunT: 0, swipeCd: 0, swipeT: 0, reach, limbs, head, jaw, jawRest: .3+.06*own };
+      const life: Life = { way: "straight", look: own*LOOK_EVERY, phase: own*Math.PI*2, pace: .85+.3*((n*.7548777)%1), stunT: 0, swipeCd: 0, swipeT: 0, reach, limbs, head, jaw, jawRest: .3+.06*own };
       const yaw = bearing + (i-(eggs.length-1)/2)*.18;
       const x = ctx.eye.x + 8*Math.sin(yaw), z = ctx.eye.z + 8*Math.cos(yaw);
       root.position.set(x, (floorNear(ctx.world,x,z,ctx.eye.y-1.62) ?? ctx.eye.y-1.62) + (egg.name === "Phantom" ? 2 : 0), z);
@@ -167,6 +185,7 @@ export class NightPack {
   /** Moves them all one frame. Hands back the swipes that landed in it. */
   step(ctx: PlayCtx, stunned?: ReadonlyMap<string, number>): Swipe[] {
     const swipes: Swipe[] = [];
+    this.fieldAge += ctx.dt;
     for (const mob of [...this.targets]) {
       if (!mob.alive?.() || mob.root.parent !== ctx.scene) { this.remove(mob); continue; }
       if ((stunned?.get(mob.id) ?? 0) > 0) continue;
@@ -176,7 +195,6 @@ export class NightPack {
         life.stunT = Math.max(-STEADY,life.stunT-ctx.dt);
         if (life.stunT > 0) { this.pose(life,ctx.dt,0); continue; }
       }
-      mob.root.rotation.y = Math.atan2(dx,dz);
       const fromX = p.x, fromZ = p.z, feet = p.y - (mob.name === "Phantom" ? 2 : 0);
       if (life) {
         life.swipeT = Math.max(0,life.swipeT-ctx.dt*2.5);
@@ -189,11 +207,15 @@ export class NightPack {
           swipes.push(swipe);
         }
       }
-      const speed = distance > STOP ? (mob.name === "Spider" ? 1.4 : .75)*(life?.pace ?? 1) : 0;
+      if (life && (life.look -= ctx.dt) <= 0) { life.look = LOOK_EVERY; life.way = this.wayFrom(ctx,p.x,feet,p.z,distance); }
+      const path = life?.way === "path" && this.field ? flowDir(this.field,p.x,p.z) : null;
+      const waits = life?.way === "wait";
+      mob.root.rotation.y = path ? Math.atan2(path[0],path[1]) : Math.atan2(dx,dz);
+      const speed = !waits && (path || distance > STOP) ? (mob.name === "Spider" ? 1.4 : .75)*(life?.pace ?? 1) : 0;
       if (speed) {
-        const k = ctx.dt*speed/distance;
-        p.x += dx*k;
-        p.z += dz*k;
+        const k = ctx.dt*speed;
+        p.x += (path ? path[0] : dx/distance)*k;
+        p.z += (path ? path[1] : dz/distance)*k;
       }
       for (const other of this.targets) {
         if (other === mob || !other.alive?.()) continue;
@@ -206,21 +228,61 @@ export class NightPack {
       }
       if (life) this.pose(life,ctx.dt,mob.name === "Phantom" ? 1 : speed);
       let ground = this.floor(ctx,p.x,p.z,feet);
-      // Under a roof a pillar or wall is walked round: climbing it would come out on top of the cave.
-      const built = this.edited?.has(p.x,p.z) && ground > feet+1.05, most = built ? 1.05 : 3;
-      if (built || ground > feet+3 && ctx.world.heightAt(fromX,fromZ) > feet+3) {
+      // A wall or pillar is walked along: climbing it would come out on top of the cave, or of J's house.
+      if (this.barred(ctx,fromX,fromZ,feet,p.x,p.z,ground)) {
         const toX = p.x, toZ = p.z;
+        let open = false;
         for (const [x,z] of [[toX,fromZ],[fromX,toZ],[fromX,fromZ]] as const) {
           p.x = x; p.z = z;
           ground = this.floor(ctx,x,z,feet);
-          if (ground <= feet+most) break;
+          open = !this.barred(ctx,fromX,fromZ,feet,x,z,ground);
+          if (open) break;
         }
-        if (ground > feet+most) ground = feet;
+        if (!open) ground = feet;
       }
       if (ground != null) p.y = ground + (mob.name === "Phantom" ? 2 : 0);
     }
     this.landed = [...this.landed,...swipes].slice(-8);
     return swipes;
+  }
+  /** Whether a step from one spot to another is into a wall: over one block up onto what J built, over three under a roof. */
+  private barred(ctx: PlayCtx, fromX: number, fromZ: number, feet: number, x: number, z: number, ground: number): boolean {
+    if (this.edited?.has(x,z) ? ground > feet+1.05 : ground > feet+3 && ctx.world.heightAt(fromX,fromZ) > feet+3) return true;
+    // Two of his blocks meeting at a corner leave no gap to slip through.
+    if (!this.edited?.any || Math.floor(x) === Math.floor(fromX) || Math.floor(z) === Math.floor(fromZ)) return false;
+    return [[x,fromZ],[fromX,z]].every(([a,b]) => this.edited!.has(a!,b!) && this.floor(ctx,a!,b!,feet) > feet+1.05);
+  }
+  /** How far it can walk straight at you before a wall; Infinity when nothing is in the way. */
+  private walledAt(ctx: PlayCtx, x: number, feet: number, z: number, distance: number): number {
+    // Open ground J has not built on has nothing it would not climb.
+    if (!this.edited?.any && !(ctx.world.heightAt(x,z) > feet+3)) return Infinity;
+    const ux = (ctx.eye.x-x)/(distance || 1), uz = (ctx.eye.z-z)/(distance || 1);
+    let atX = x, atZ = z, y = feet;
+    for (let d = .25; d < Math.min(distance,SEARCH*1.5); d += .25) {
+      const nx = x+ux*d, nz = z+uz*d, ground = this.floor(ctx,nx,nz,y);
+      if (this.barred(ctx,atX,atZ,y,nx,nz,ground)) return d;
+      atX = nx; atZ = nz; y = ground;
+    }
+    return Infinity;
+  }
+  /** Straight at you when it can; else the zombies' path search (zombies/flow.ts) says the way round, or that there is none. */
+  private wayFrom(ctx: PlayCtx, x: number, feet: number, z: number, distance: number): Way {
+    const wall = this.walledAt(ctx,x,feet,z,distance);
+    if (wall === Infinity) return "straight";
+    if (this.fieldAge >= LOOK_EVERY) {
+      const level = ctx.eye.y-1.62;
+      this.field = buildFlow(ctx.eye.x,ctx.eye.z,SEARCH,(a,b) => this.edited?.has(a,b) ? this.floor(ctx,a,b,level) : floorOnWay(ctx.world,a,b,level));
+      this.fieldAge = 0;
+      this.searches++;
+    }
+    if (flowDir(this.field!,x,z)) return "path";
+    if (wall <= WAIT_AT) return "wait";
+    // Behind others that wait, it waits too: pushing on would only jostle them along the wall.
+    for (const other of this.targets) {
+      const o = other.root.position;
+      if (this.lives.get(other)?.way === "wait" && Math.hypot(o.x-x,o.z-z) < APART+.35 && Math.hypot(o.x-x,o.z-z) > 1e-4) return "wait";
+    }
+    return "straight";
   }
   /** Nothing solid between its chest and you. */
   private clear(ctx: PlayCtx, x: number, feet: number, z: number) {
@@ -256,5 +318,5 @@ export class NightPack {
       }
     });
   }
-  dispose() { this.landed = []; for (const mob of [...this.targets]) this.remove(mob); }
+  dispose() { this.landed = []; this.field = null; this.fieldAge = Infinity; for (const mob of [...this.targets]) this.remove(mob); }
 }

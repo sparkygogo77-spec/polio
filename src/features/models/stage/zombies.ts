@@ -19,7 +19,7 @@ import * as R from "@/features/zombies/rules";
 import { ZOMBIES } from "@/features/zombies/numbers";
 import { buildFlow, flowDir, flowStale, flowSteps, groundKey, type Flow } from "@/features/zombies/flow";
 import { clearLine, EditedGround } from "@/features/zombies/standing";
-import { floorNear } from "@/features/play/nightMobs";
+import { floorNear, floorOnWay } from "@/features/play/nightMobs";
 import { Wounds } from "@/features/play/wounds";
 import { matterOf } from "@/features/play/woundRules";
 import { poseFigure, zombieFigure, ZOMBIE_TALL, type Figure } from "@/features/zombies/figure";
@@ -198,12 +198,7 @@ export class ZombieMode {
     let y = this.floors.get(key);
     if (y === undefined) {
       if (this.edited.has(x, z)) y = this.edited.floor(x, z, h, this.stage.groundAt(i + 0.5, k + 0.5));
-      else {
-        const w = this.stage.oneWorld();
-        y = floorNear(w, i + 0.5, k + 0.5, h);
-        /* a rise on the way is floor too, not a wall: two or three blocks, or six up a ramp from a lower room */
-        for (const rise of [3, 6]) if (y > h + rise + 1) { const up = floorNear(w, i + 0.5, k + 0.5, h + rise); if (up <= h + rise + 1) y = up; }
-      }
+      else y = floorOnWay(this.stage.oneWorld(), i + 0.5, k + 0.5, h);
       this.floors.set(key, y);
     }
     return y;

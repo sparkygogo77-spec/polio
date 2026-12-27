@@ -81,3 +81,73 @@ test("a big cave's mouth in a hillside counts as the cave", () => {
   const mode = turnOn(built(hill), [3.5, 0, 0.5]);
   assert.equal(mode.roofed, true); assert.ok(mode.spawners.some((s) => s.x < 0)); mode.dispose();
 });
+
+/* ---- 2. night mobs look for the way in */
+/** J's room: 5 by 5 outside, three high, with a lid. `door`: a doorway two high on the far (west) side. */
+function room(edits, door) {
+  for (let x = -2; x <= 2; x++) for (let z = -2; z <= 2; z++) {
+    put(edits, x, 3, z);
+    if (Math.max(Math.abs(x), Math.abs(z)) === 2) for (let y = 0; y < 3; y++) if (!(door && x === -2 && z === 0 && y < 2)) put(edits, x, y, z);
+  }
+}
+/** `count` night zombies set down in rows on the east side, as Play steps them; `look` reads J's blocks again. */
+function pack(edits, count = 1, world = flat, eye = [0.5, 1.62, 0.5]) {
+  const night = new NightPack(), ctx = { dt: 1 / 60, scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera(), world, eye: new THREE.Vector3(...eye) };
+  const look = () => { (night.edited ??= new EditedGround()).look(world, edits); night.solid = night.edited.solid; };
+  look(); night.spawn(ctx, Array(count).fill(EGGS.find((e) => e.name === "Zombie")));
+  night.targets.forEach((m, i) => m.root.position.set(6.5 + Math.floor(i / 5) * 1.2, 0, -1.9 + (i % 5) * 1.2));
+  const run = (seconds, each = noop) => { let swipes = 0; for (let i = 0; i < seconds * 60; i++) { swipes += night.step(ctx).length; each(i); } return swipes; };
+  return { night, ctx, look, run, at: () => night.targets.map((m) => m.root.position) };
+}
+const within = (p) => p.x > -1 && p.x < 2 && p.z > -1 && p.z < 2;
+test("a sealed room: no night mob gets in or hits you, and they wait at the wall without jitter", () => {
+  for (const corners of [true, false]) for (const count of [1, 8]) {
+    const edits = new BlockEdits(); room(edits, false);
+    if (!corners) for (const x of [-2, 2]) for (const z of [-2, 2]) for (let y = 0; y < 3; y++) edits.own.delete(`${x},${y},${z}`);
+    const p = pack(edits, count); let got = 0;
+    const swipes = p.run(40, () => { got += p.at().filter(within).length; });
+    assert.deepEqual([got, swipes], [0, 0]);
+    assert.ok(Math.min(...p.at().map((q) => Math.hypot(q.x - 0.5, q.z - 0.5))) < 4, "they came up to it");
+    const was = p.at().map((q) => q.clone()); let moved = 0;
+    p.run(5, () => { p.at().forEach((q, i) => { moved = Math.max(moved, q.distanceTo(was[i])); }); });
+    assert.ok(moved < 0.05, `${count} waiting: moved ${moved}`);
+    p.night.dispose();
+  }
+});
+test("a doorway on the far side: they walk round and come in through it", () => {
+  const edits = new BlockEdits(); room(edits, true);
+  const p = pack(edits, 3); let by = false, high = 0;
+  const swipes = p.run(60, () => { for (const q of p.at()) { high = Math.max(high, q.y); if (Math.floor(q.x) === -2 && Math.floor(q.z) === 0) by = true; } });
+  assert.ok(by, "through the doorway"); assert.ok(swipes > 0 && p.at().some(within)); assert.equal(high, 0, "never over the wall");
+  p.night.dispose();
+});
+test("you stand against the wall with a mob right behind it: it still goes round to the door", () => {
+  const edits = new BlockEdits(); room(edits, true);
+  const p = pack(edits, 1, flat, [1.7, 1.62, 0.5]); p.at()[0].set(3.2, 0, 0.5);
+  assert.ok(p.run(40) > 0); assert.ok(within(p.at()[0])); p.night.dispose();
+});
+test("the wall opened later: the ones waiting find it", () => {
+  const edits = new BlockEdits(); room(edits, false);
+  const p = pack(edits, 2); assert.equal(p.run(30), 0);
+  for (const y of [0, 1]) edits.own.delete(`-2,${y},0`);
+  p.look(); assert.ok(p.run(40) > 0); assert.ok(p.at().some(within)); p.night.dispose();
+});
+test("20 mobs: at most one search a frame and two a second for them all, none at all in the open", () => {
+  for (const door of [false, true]) {
+    const edits = new BlockEdits(); room(edits, door);
+    const p = pack(edits, 20); let was = 0, most = 0, slow = 0, t = performance.now();
+    p.run(30, () => { most = Math.max(most, p.night.searches - was); was = p.night.searches; const n = performance.now(); slow = Math.max(slow, n - t); t = n; });
+    assert.equal(most, 1); assert.ok(p.night.searches <= 61, `${p.night.searches} searches in 30 s`);
+    console.log(`# 20 mobs, door ${door}: ${p.night.searches} searches in 30 s, slowest frame ${slow.toFixed(1)} ms`);
+    p.night.dispose();
+  }
+  const p = pack(new BlockEdits(), 20); p.run(10); assert.equal(p.night.searches, 0); p.night.dispose();
+});
+test("in the cave with nothing built, a night mob still comes from the hall to the ledge", () => {
+  const p = pack(new BlockEdits(), 1, cave, [-30.5, 1.62, 0.5]); p.at()[0].set(-12.5, 0, 7.5);
+  assert.ok(p.run(90) > 0, `stopped at ${p.at()[0].toArray()}`); p.night.dispose();
+});
+test("and down the ramp to you in the lower room", () => {
+  const p = pack(new BlockEdits(), 1, cave, [25.5, -3.38, 17.5]); p.at()[0].set(8.5, 0, 12.5);
+  assert.ok(p.run(90) > 0, `stopped at ${p.at()[0].toArray()}`); p.night.dispose();
+});
