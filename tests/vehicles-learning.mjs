@@ -15,6 +15,7 @@ import * as THREE from "three";
 
 import * as D from "../src/features/vehicles/data/vehicles.ts";
 import * as M from "../src/features/vehicles/data/engineering.ts";
+import * as T from "../src/features/vehicles/data/traction.ts";
 import * as Scene from "../src/features/vehicles/scene.ts";
 import { isShownInScene } from "../src/features/ocmap/stageKit.ts";
 
@@ -386,6 +387,88 @@ check("every slider position gives real numbers for every car and gearbox", () =
     const pts = M.forceCurve(v, v.gearboxes[0].id);
     assert.ok(pts.length > 20 && pts.every((p) => Number.isFinite(p.lbf) && p.lbf > 0), `${v.id} chart`);
     assert.ok(pts.at(-1).lbf < pts[0].lbf, `${v.id} pulls less when fast`);
+  }
+});
+
+/* ---------- grip on each side ---------- */
+
+const ON = { front: true, rear: true };
+const open = { kind: "open" }, locked = { kind: "locked" }, limited = (bias) => ({ kind: "limited", bias });
+const pullOf = (v, diff, left, right) => {
+  const c = must(T.axleGrip(diff, left, right)).share, e = M.emptyWeight(v, v.gearboxes[0]);
+  return must(T.tractionPull({ weightLb: e.lb, frontShare: e.frontShare, cgIn: v.cgHeightIn.value, wheelbaseIn: v.wheelbaseIn.value, front: v.driven === "rear" ? 0 : c, rear: v.driven === "front" ? 0 : c })).lbf;
+};
+
+check("left tyres at 0.1 and right at 0.9 give the worked-out pull for open, limited-slip and locked", () => {
+  for (const [id, diff, want] of [["civic", open, 172.1], ["civic", locked, 799.5], ["mustang", open, 179.1], ["mustang", limited(2.5), 318], ["mustang", locked, 969.4],
+    ["wrangler", open, 459.4], ["wrangler", locked, 2297], ["model-y", open, 440], ["f150", open, 495], ["f150", locked, 2475]]) near(pullOf(car(id), diff, 0.1, 0.9), want, 0.2, `${id} ${diff.kind}`);
+  /* The page's own route to the same numbers. */
+  for (const [id, lockers, want] of [["civic", T.LOCKERS_OFF, 172.1], ["mustang", T.LOCKERS_OFF, 318], ["wrangler", T.LOCKERS_OFF, 459.4], ["wrangler", ON, 2297], ["model-y", T.LOCKERS_OFF, 440], ["f150", ON, 495]]) {
+    const g = must(T.carTraction(car(id), car(id).gearboxes[0].id, "left", lockers, { loadLb: 0, mph: 0 }));
+    near(g.holdLbf, want, 0.2, id); near(g.leftLbf + g.rightLbf, g.holdLbf, 1e-6, `${id} sides add up`);
+  }
+});
+
+check("equal grip gives today's grip limit, and a differential only matters when the sides differ", () => {
+  for (const v of D.VEHICLES) for (const grip of [0.05, 0.3, 0.9, 1.4, 6]) for (const diff of [open, limited(2.5), locked]) {
+    const e = M.emptyWeight(v, v.gearboxes[0]);
+    near(pullOf(v, diff, grip, grip), must(M.gripLimitedPull(v.driven, e.lb, e.frontShare, v.cgHeightIn.value, v.wheelbaseIn.value, grip)), 0.01, `${v.id} ${grip}`);
+  }
+  for (const v of D.VEHICLES) for (const a of [0, 0.1, 0.4, 0.9]) for (const b of [0, 0.1, 0.4, 0.9]) {
+    const [o, l, k] = [open, limited(2.5), locked].map((d) => pullOf(v, d, a, b));
+    assert.ok([o, l, k].every(Number.isFinite) && o <= l + 1e-9 && l <= k + 1e-9, `${v.id} ${a} ${b}`);
+    near(pullOf(v, limited(1), a, b), o, 1e-9, "bias 1 is open");
+    if (Math.min(a, b) > 0) near(pullOf(v, limited(1e9), a, b), k, 1e-9, "a huge bias is locked");
+    for (const d of [open, limited(2.5), locked]) assert.equal(pullOf(v, d, a, b), pullOf(v, d, b, a), "left and right swapped");
+  }
+  for (const v of D.VEHICLES) assert.equal(pullOf(v, locked, 0, 0), 0);
+});
+
+check("bad grip numbers are refused in plain words", () => {
+  for (const x of BAD) {
+    refused(T.axleGrip(open, x, 0.9), "grip"); refused(T.axleGrip(limited(x), 0.1, 0.9), "bias");
+    refused(T.carTraction(car("civic"), "cvt", "left", ON, { loadLb: x, mph: 0 }), "load"); refused(T.carTraction(car("civic"), "cvt", "left", ON, { loadLb: 0, mph: x }), "speed");
+    for (const key of ["weightLb", "frontShare", "cgIn", "wheelbaseIn", "front", "rear"]) refused(T.tractionPull({ weightLb: 3000, frontShare: 0.5, cgIn: 20, wheelbaseIn: 110, front: 0.5, rear: 0.5, [key]: x }), key);
+  }
+  refused(T.axleGrip(limited(0.5), 0.1, 0.9), "bias under 1");
+  refused(T.carTraction(car("civic"), "cvt", "moon", ON, { loadLb: 0, mph: 0 }), "surface");
+});
+
+check("on a dry road the new sums are today's numbers, for every car, gearbox and speed", () => {
+  for (const v of D.VEHICLES) for (const box of v.gearboxes) for (const mph of [0, 5, 30, 70]) for (const lowRange of [false, true]) for (const lockers of [T.LOCKERS_OFF, ON]) {
+    const g = must(T.carTraction(v, box.id, "dry", lockers, { loadLb: 300, mph, lowRange }));
+    near(g.hillPct, must(M.steepestHill(v, box.id, mph, 300, lowRange)).percent, 1e-6, `${v.id} hill at ${mph}`);
+    if (!lowRange) near(g.usableLbf, must(M.driveAt(v, box.id, 0, 1, 300)).forceLbf, mph ? Infinity : 1e-6, `${v.id} setting off`);
+    assert.equal(must(T.sceneGrip(v, box.id, "dry", lockers, must(M.driveAt(v, box.id, mph, 1, 300)), 300)), null);
+  }
+  const page = code("vehicles", "VehiclesPage.tsx");
+  assert.match(page, /React\.useState<SurfaceId>\("dry"\)/);
+});
+
+check("the pull that gets used is never more than the engine or the tyres can give, and each Tesla motor only drives its own end", () => {
+  for (const v of D.VEHICLES) for (const { id } of T.SURFACES) for (const mph of [0, 20, 80]) for (const lockers of [T.LOCKERS_OFF, ON]) {
+    const g = must(T.carTraction(v, v.gearboxes[0].id, id, lockers, { loadLb: 0, mph }));
+    assert.ok(g.usableLbf <= g.holdLbf + 1e-6 && g.usableLbf <= g.engineLbf + 1e-6 && g.hillPct >= 0, `${v.id} ${id}`);
+  }
+  /* Front left on ice: the rear motor gives its most, 330 N·m x 9 x 0.92 at a 14 in radius = 1,727 lbf. The front adds 0.1 x what it carries. */
+  const y = must(T.carTraction(car("model-y"), "single", "front-one", T.LOCKERS_OFF, { loadLb: 0, mph: 0 }));
+  near(y.usableLbf, (1727.4 + 0.1 * 4400 * 0.48) / (1 + 0.1 * (20 / 114)), 1, "Model Y");
+  assert.deepEqual(y.spinning, ["front-left"]);
+  /* One icy front wheel does not trouble a rear-drive car, nor a rear one a front-drive car. */
+  const same = (id, surface) => { const v = car(id), at = (s) => must(T.carTraction(v, v.gearboxes[0].id, s, T.LOCKERS_OFF, { loadLb: 0, mph: 5 })); assert.deepEqual(at(surface), at("dry"), id); };
+  same("mustang", "front-one"); same("civic", "rear-one"); same("camry", "rear-one");
+});
+
+check("open axles spin the icy wheel only, locked axles spin both, and the two new table lines are direct calls", () => {
+  const spin = (id, lockers) => must(T.carTraction(car(id), car(id).gearboxes[0].id, "left", lockers, { loadLb: 0, mph: 0 })).spinning;
+  assert.deepEqual(spin("civic", ON), ["front-left"]); assert.deepEqual(spin("mustang", ON), ["rear-left"]);
+  assert.deepEqual(spin("wrangler", T.LOCKERS_OFF), ["front-left", "rear-left"]);
+  assert.deepEqual(spin("wrangler", { front: false, rear: true }), ["front-left", "rear-left", "rear-right"]);
+  for (const v of D.VEHICLES) for (const lockers of [T.LOCKERS_OFF, ON]) {
+    const box = v.gearboxes[0].id, [pull, hill] = T.iceTest(v, box, lockers);
+    assert.equal(pull.value, must(T.carTraction(v, box, "left", lockers, { loadLb: 0, mph: 0 })).usableLbf);
+    assert.equal(hill.value, must(T.carTraction(v, box, "left", lockers, { loadLb: 0, mph: 5, lowRange: true })).hillPct);
+    assert.ok(pull.est && hill.est); assert.equal(Boolean(pull.note), v.id === "wrangler");
   }
 });
 

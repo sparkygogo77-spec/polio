@@ -510,11 +510,12 @@ export function driveAt(v: VehicleData, gearboxId: string, mph: number, throttle
   return r.ok ? ok({ ...r.value, gear: input.gear }) : r;
 }
 
-/** Most pull at the road at one speed, in the best gear, cut to tyre grip. Zero where the car has run out of gearing. */
-function mostPull(v: VehicleData, box: Gearbox, axle: number, mph: number, loadLb: number, low = 1): number {
+/** Most pull the engine or motors can send to the road at one speed, in the best gear, before any grip limit. */
+export function drivePull(v: VehicleData, box: Gearbox, axle: number, mph: number, loadLb: number, low = 1): number {
+  const radiusFt = v.tyreDiameterIn.value / 24;
   if (v.kind !== "stepped" || !v.engine) {
     const r = solveDrive(v, { throttle: 1, brake: 0, loadLb, gearboxId: box.id, lowRange: false, axleRatio: axle, rpm: 0, mph, gear: 1 });
-    return r.ok ? r.value.forceLbf : 0;
+    return r.ok ? r.value.wheelTorqueLbFt / radiusFt : 0;
   }
   const wheel = wheelRpmAt(mph, v.tyreDiameterIn.value);
   if (!wheel.ok) return 0;
@@ -523,8 +524,27 @@ function mostPull(v: VehicleData, box: Gearbox, axle: number, mph: number, loadL
     const rpm = wheel.value * r.value * low * axle;
     /* Setting off, the clutch or converter slips, so first gear can be used from 1,500 rpm up. */
     const torque = engineTorque(v.engine!, n === 0 ? Math.max(PULL_AWAY_RPM, rpm) : rpm);
-    if (torque.ok) best = Math.max(best, (torque.value * r.value * low * axle * v.efficiency.value) / (v.tyreDiameterIn.value / 24));
+    if (torque.ok) best = Math.max(best, (torque.value * r.value * low * axle * v.efficiency.value) / radiusFt);
   });
+  return best;
+}
+
+/** How a car with a motor at each end shares its pull at one speed. Null when one engine or motor does it all. */
+export function motorShare(v: VehicleData, mph: number): { front: number; rear: number } | null {
+  const { front, rear } = v.motors ?? {};
+  const wheel = wheelRpmAt(mph, v.tyreDiameterIn.value);
+  if (!front || !rear || !wheel.ok) return null;
+  const at = (m: typeof front) => {
+    const t = motorTorque(m.torqueNm.value, m.powerKw.value, wheel.value * m.ratio.value);
+    return t.ok ? t.value * m.ratio.value : 0;
+  };
+  const f = at(front), r = at(rear);
+  return { front: f / (f + r), rear: r / (f + r) };
+}
+
+/** The same pull cut to dry tyre grip. Zero where the car has run out of gearing. */
+function mostPull(v: VehicleData, box: Gearbox, axle: number, mph: number, loadLb: number, low = 1): number {
+  const best = drivePull(v, box, axle, mph, loadLb, low);
   const empty = emptyWeight(v, box);
   const grip = gripLimitedPull(v.driven, empty.lb + loadLb, empty.frontShare, v.cgHeightIn.value, v.wheelbaseIn.value, DRY_GRIP);
   return grip.ok ? Math.min(best, grip.value) : best;
@@ -726,9 +746,9 @@ export const TEST_MPH = 70;
 export const TEST_CORNER_G = 0.5;
 export const TEST_HILL_MPH = 5;
 
-export type SameTestKey = "weight" | "share" | "pull" | "sixty" | "drag" | "hold" | "lean" | "disc" | "recovered" | "hill";
+export type SameTestKey = "weight" | "share" | "pull" | "sixty" | "drag" | "hold" | "lean" | "disc" | "recovered" | "hill" | "ice-pull" | "ice-hill";
 /** `value` is null when the sum has no answer; `error` then says why. For "share" it is the front share in percent. */
-export interface SameTestRow { key: SameTestKey; label: string; unit: string; value: number | null; error?: string; digits: number; est: boolean }
+export interface SameTestRow { key: SameTestKey; label: string; unit: string; value: number | null; error?: string; digits: number; est: boolean; /** Said beside the number: a switch that was on for it. */ note?: string }
 
 /** Every line of the side-by-side table for one car, with nobody and nothing in it. */
 export function sameTest(v: VehicleData, gearboxId: string, axleRatio?: number): SameTestRow[] {
