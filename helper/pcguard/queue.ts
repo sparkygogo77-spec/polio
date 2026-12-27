@@ -12,6 +12,13 @@
  *   · when the job's own child pid (`child`, sent with the ask or later with the id) has ended;
  *   · when it is past its kind's limit (KIND_MIN) and the guard's looks saw no CPU under its holder for IDLE_MS
  *     (observe(), fed by the guard after each look). Never by the holder's pid alone.
+ *
+ * 🧹 SLOTSPLIT (27 Dec, the swarm jam): two more ways a turn was held for nothing.
+ *   · A dev server that stays up all day is not a build: a server's turn takes a slot only for its first SERVER_START_MS
+ *     (the compile burst), and one running without a ticket takes none (guard.ts). The memory floor still covers both.
+ *   · A runner that never exits (run-opus-swarm.mjs) and always has some child busy looked "busy" forever, so a turn it
+ *     forgot was never stale. The guard now also says whether the holder runs the kind of work the turn is for; none seen
+ *     for REAP_MS and the turn is given back, whatever else the holder does.
  * done({id}) or done({lane}) frees a turn from anywhere (the coordinator's `heavy-lock.mjs free <id|lane>`), and the
  * view names each ticket's id, pid, lane and how long its holder has run nothing.
  *
@@ -25,6 +32,8 @@ export type Ticket = {
   /** 🚦 HOLDFIX: the chat's code word (sent, or the "LANE: " in front of what), the job's own process, the last look that
       saw CPU under the holder and the last look at all (null: the guard has not looked since the turn began). */
   lane: string | null; child: number | null; busyAt: number; lookAt: number | null;
+  /** 🧹 SLOTSPLIT: the last look that saw this turn's own kind of work under its holder. */
+  workAt: number;
 };
 export type Answer = { ok: true; id: string; go: boolean; place: number; why: "" | "full" | "memory"; slots: number; running: number };
 export type RunningView = { chat?: string | null; id: string; kind: JobKind; what: string; lane: string | null; pid: number | null; child: number | null; forMin: number; idleMin: number | null; stale: boolean };
@@ -38,6 +47,8 @@ export type QueueDeps = {
   outside(granted: Ticket[]): number;
   alive(pid: number): boolean;
   clock(): number;
+  /** 🧹 SLOTSPLIT: a leaked turn was given back (for the log). */
+  reaped?(t: Ticket): void;
 };
 
 export const LOST_MS = 2 * 60_000;
@@ -46,6 +57,10 @@ export const SLOTS_DEFAULT = 2;
 /** 🚦 HOLDFIX: a turn this old (minutes, by kind) whose holder ran nothing for IDLE_MS is given back. */
 export const KIND_MIN: Record<string, number> = { build: 20, gradle: 30, browser: 20, server: 60 };
 export const IDLE_MS = 10 * 60_000;
+/** 🧹 SLOTSPLIT: a turn whose holder ran none of its kind of work for this long was leaked: given back. */
+export const REAP_MS = 15 * 60_000;
+/** 🧹 SLOTSPLIT: a server's turn takes a slot only while it starts and first compiles. */
+export const SERVER_START_MS = 3 * 60_000;
 const kindMin = (k: string) => KIND_MIN[k] ?? 30;
 const laneOf = (lane: unknown, what: string) => {
   const l = typeof lane === "string" ? lane : /^([A-Za-z][A-Za-z0-9_-]{0,23}):\s/.exec(what)?.[1] ?? "";
@@ -72,16 +87,20 @@ export class HeavyQueue {
     if (t.child !== null && !this.deps.alive(t.child)) return true;
     if (t.pid === null) return now - t.granted > HOLD_MS;
     if (!this.deps.alive(t.pid)) return true;
+    if (this.leaked(t)) { this.deps.reaped?.(t); return true; }
     return this.stale(t, now);
   }
+  /** 🧹 SLOTSPLIT: by the guard's looks, never by time alone (a guard that cannot read the PC reaps nothing). */
+  private leaked(t: Ticket) { return t.lookAt !== null && t.lookAt - t.workAt >= REAP_MS; }
   /** 🚦 HOLDFIX: past its kind's limit and the guard's looks saw its holder run nothing for IDLE_MS. */
   private stale(t: Ticket, now: number) {
     if (t.granted === null || t.lookAt === null) return false;
     return now - t.granted > kindMin(t.kind) * 60_000 && t.lookAt - t.busyAt >= IDLE_MS;
   }
   /** 🚦 HOLDFIX: after each look, the guard says which holders' processes used CPU (true) or not (false); a holder it
-      could not see is left out and keeps its time. */
-  observe(busy: Map<number, boolean>) {
+      could not see is left out and keeps its time. `work` (🧹 SLOTSPLIT) says the same per ticket id for that turn's own
+      kind of work; a ticket it leaves out goes by `busy`. */
+  observe(busy: Map<number, boolean>, work?: Map<string, boolean>) {
     const now = this.deps.clock();
     for (const t of this.line) {
       if (t.granted === null) continue;
@@ -89,20 +108,25 @@ export class HeavyQueue {
       if (b === undefined) continue;
       t.lookAt = now;
       if (b) t.busyAt = now;
+      if (work?.get(t.id) ?? b) t.workAt = now;
     }
     this.tick();
   }
   /** 🚦 HOLDFIX: the pids the guard should watch: each turn's holder and its job's own process. */
   holders(): number[] { return [...new Set(this.granted().flatMap((t) => [t.pid, t.child]).filter((p): p is number => p !== null))]; }
+  /** 🧹 SLOTSPLIT: the turns the guard should look for work under. */
+  turns(): { id: string; kind: JobKind; pid: number | null; child: number | null }[] { return this.granted().map(({ id, kind, pid, child }) => ({ id, kind, pid, child })); }
   private granted() { return this.line.filter((t) => t.granted !== null); }
-  private used() { const g = this.granted(); return g.length + Math.max(0, this.deps.outside(g)); }
+  /** 🧹 SLOTSPLIT: a server past its start no longer takes a slot. */
+  private takesSlot(t: Ticket) { return t.kind !== "server" || this.deps.clock() - t.granted! < SERVER_START_MS; }
+  private used() { const g = this.granted().filter((t) => this.takesSlot(t)); return g.length + Math.max(0, this.deps.outside(g)); }
   /** Lets in whoever is first while there is room. */
   private admit(now: number) {
     if (this.deps.paused()) return;
     for (const t of this.line) {
       if (t.granted !== null) continue;
       if (this.used() >= Math.max(1, this.deps.slots())) return;
-      t.granted = now; t.busyAt = now; t.lookAt = null;
+      t.granted = now; t.busyAt = now; t.workAt = now; t.lookAt = null;
     }
   }
 
@@ -116,12 +140,12 @@ export class HeavyQueue {
       const kind = HEAVY_KINDS.includes(b.kind as JobKind) ? (b.kind as JobKind) : null;
       if (!kind) return { ok: false, status: 400, error: `kind must be one of ${HEAVY_KINDS.join(", ")}` };
       const what = text(b.what, 80) || kind;
-      t = { id: `h${now.toString(36)}${(++this.n).toString(36)}`, kind, what, pid: pidIn(b.pid), asked: now, seen: now, granted: null, lane: laneOf(b.lane, what), child: null, busyAt: now, lookAt: null };
+      t = { id: `h${now.toString(36)}${(++this.n).toString(36)}`, kind, what, pid: pidIn(b.pid), asked: now, seen: now, granted: null, lane: laneOf(b.lane, what), child: null, busyAt: now, lookAt: null, workAt: now };
       this.line.push(t);
     }
     // 🚦 HOLDFIX: the job's own process, sent with the ask or later with the id; the turn ends with it
     const child = pidIn(b.child);
-    if (child !== null && child !== t.child) { t.child = child; t.busyAt = now; }
+    if (child !== null && child !== t.child) { t.child = child; t.busyAt = now; t.workAt = now; }
     t.seen = now;
     this.admit(now);
     const waiting = this.line.filter((x) => x.granted === null);
