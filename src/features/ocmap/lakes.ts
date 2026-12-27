@@ -4,7 +4,7 @@
  */
 import { KM_PER_DEG_LAT, KM_PER_DEG_LNG } from "./data/terrain.ts";
 // harbors.ts reads this file too: each only calls the other from inside functions.
-import { kmToHarbor, waterShapes, type Harbor, type HarborShape } from "./harbors.ts";
+import { kmToHarbor, kmToListedShape, waterShapes, type Harbor, type HarborShape } from "./harbors.ts";
 import type { OcLandmark } from "./types";
 
 export const OC_LAKES: readonly Harbor[] = [
@@ -64,7 +64,7 @@ function getBasins(ground: Ground): Basin[] {
     let levelFt = Infinity;
     for (let lat = box.south; lat <= box.north; lat += 0.05 / KM_PER_DEG_LAT) {
       for (let lng = box.west; lng <= box.east; lng += 0.05 / KM_PER_DEG_LNG) {
-        if (kmToHarbor(lake, lat, lng) <= LEVEL_KM) levelFt = Math.min(levelFt, ground(lat, lng));
+        if (kmToListedShape(lake, lat, lng) <= LEVEL_KM) levelFt = Math.min(levelFt, ground(lat, lng));
       }
     }
     return { lake, levelFt: Math.floor(levelFt), ...box };
@@ -76,7 +76,7 @@ function getBasins(ground: Ground): Basin[] {
 export function levelForLakesFt(lat: number, lng: number, ft: number, ground: Ground): number {
   for (const b of getBasins(ground)) {
     if (lat < b.south || lat > b.north || lng < b.west || lng > b.east) continue;
-    const t = Math.min(1, Math.max(0, (kmToHarbor(b.lake, lat, lng) - LEVEL_KM) / BANK_KM));
+    const t = Math.min(1, Math.max(0, (kmToListedShape(b.lake, lat, lng) - LEVEL_KM) / BANK_KM));
     return Math.min(ft, b.levelFt + (ft - b.levelFt) * t * t * (3 - 2 * t));
   }
   return ft;

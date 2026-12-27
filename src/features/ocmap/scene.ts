@@ -29,11 +29,12 @@ import {
   isOcean,
   latLngToWorld,
   sampleElevationFt,
+  signedCoastDistanceKm,
   worldToLatLng,
 } from "./data/terrain.ts";
 import { OC_CITIES } from "./data/cities.ts";
 import { OC_ZIPS, nearestPlace } from "./data/zips.ts";
-import { interpolateWeatherAt } from "./data/weather.ts";
+import { cloudDeckAt, interpolateWeatherAt } from "./data/weather.ts";
 import {
   BEACH,
   PILLAR_STOPS,
@@ -45,13 +46,14 @@ import {
   srgbToLinear,
   topoColor,
 } from "./palette.ts";
-import { fitCamera, type Vec3 } from "./framing.ts";
+import { COAST_VIEW_KM, coastCamera, fitCamera, type Vec3 } from "./framing.ts";
 import type { Rect } from "./stageKit.ts";
 import { easeRoadFt, gradeRoadFt, gridElevationFt, gridSlopes, hillShade, rayToGround } from "./relief.ts";
 import { roundedLine } from "./lines.ts";
 import { addLandLines } from "./contours.ts";
 import { patchSeaShader } from "./seaPattern.ts";
-import { shoreDistances } from "./shore.ts";
+import { pierMesh, placePiers } from "./piers.ts";
+import { runToSurf, shoreDistances } from "./shore.ts";
 import { CASING_SHARE, CLOSE_LINE_WIDTH, LINE_LIFT, RIVER_RADIUS, ROAD_RADIUS, clearBedFt, lineTube, slimWithZoom } from "./lineTubes.ts";
 import { detailStrength } from "./landDetail.ts";
 import { dryFoot, spotsAlong, standsBetween, towerWidth } from "./towers.ts";
@@ -423,6 +425,7 @@ export class OcMapStage {
   private readonly cloudSoftTex: THREE.DataTexture;
 
   private readonly harborGroup = new THREE.Group();
+  private readonly piers = pierMesh();
   private readonly lakeGroup = new THREE.Group();
   private readonly freewayGroup = new THREE.Group();
   private readonly riverGroup = new THREE.Group();
@@ -632,7 +635,7 @@ export class OcMapStage {
     this.scene.add(oceanMesh);
 
     this.initHarbors();
-    this.scene.add(this.harborGroup, this.lakeGroup);
+    this.scene.add(this.harborGroup, this.lakeGroup, this.piers);
 
     // Subtle deep-ocean reference frame ring & base slab
     const basePlateGeo = new THREE.BoxGeometry(OC_WORLD_WIDTH + 0.6, 0.6, OC_WORLD_DEPTH + 0.6);
@@ -852,6 +855,19 @@ export class OcMapStage {
     const ring = this.selectionRing;
     const picked = ring.visible && Math.hypot(ring.position.x - w.x, ring.position.z - w.z) < 1;
     this.flownTo = picked ? null : new THREE.Vector3(w.x, targetY - 0.5, w.z);
+    if (signedCoastDistanceKm(lat, lng) < COAST_VIEW_KM) {
+      const view = { w: this.lastRenderW, h: this.lastRenderH };
+      const seaAt = (x: number, z: number) => {
+        const at = worldToLatLng(x, z);
+        return isOcean(at.lat, at.lng);
+      };
+      const goal = coastCamera(target, { x: -19, y: 18, z: 22 }, this.camera.fov, view, this.callbacks.freeRect?.() ?? null, seaAt);
+      this.cameraGoal = {
+        position: new THREE.Vector3(goal.position.x, goal.position.y, goal.position.z),
+        target: new THREE.Vector3(goal.target.x, goal.target.y, goal.target.z),
+      };
+      return;
+    }
     // Flattering coastal-facing 3/4 view angle
     const offset = new THREE.Vector3(-19, 18, 22);
     const pos = target.clone().add(offset);
@@ -981,6 +997,7 @@ export class OcMapStage {
   }
 
   private moveHarbors(): void {
+    placePiers(this.piers, (x, z) => Math.max(WATER_LEVEL_Y, elevationFtToWorldY(this.groundFtAt(x, z), this.currentExag)));
     this.harborGroup.position.y = elevationFtToWorldY(HARBOR_GROUND_FT, this.currentExag) + HARBOR_LIFT_Y;
     this.lakeGroup.children.forEach((mesh, i) => {
       const { lat, lng } = OC_LAKES[i]!.line[1]!;
@@ -1223,18 +1240,22 @@ export class OcMapStage {
     radius: number,
     isFreeway: boolean,
   ): void {
-    for (const feature of features) {
-      if (feature.points.length < 2) continue;
+    // Depths are drawn flatter than heights, so a river's bed over the sand is worked out as if the sea bed were at 0 ft: never too low.
+    const shoreGrid = isFreeway ? this.grid : { ...this.grid, elevationsFt: this.grid.elevationsFt.map((ft) => Math.max(0, ft)) };
+    const bedFt = (x: number, z: number) => gridElevationFt(shoreGrid, x, z);
+    for (const listed of features) {
+      if (listed.points.length < 2) continue;
+      const feature = isFreeway ? listed : { ...listed, points: [...runToSurf(listed.points)] };
       // Close enough together to hug passes and canyons, with every corner rounded.
       const kmPerUnit = ((OC_BOUNDS.maxLat - OC_BOUNDS.minLat) * 110.916) / OC_WORLD_DEPTH;
       const line = roundedLine(feature.points.map((p) => latLngToWorld(p.lat, p.lng)), {
-        step: LINE_STEP_UNITS,
+        step: isFreeway ? LINE_STEP_UNITS : LINE_STEP_UNITS * 0.75, // canyon floors bend more sharply than roads
         reach: CORNER_REACH_KM / kmPerUnit,
         maxShift: CORNER_SHIFT_KM / kmPerUnit,
         // Creek beds follow the sharp line: a curve that would climb the bank is not drawn.
         allow: isFreeway ? undefined : (at, bed) => this.groundFtAt(at.x, at.z) - this.groundFtAt(bed.x, bed.z) <= BANK_CLIMB_FT,
       });
-      const samples: PolylineRecord["samples"] = line.map(({ x, z }) => ({ x, z, elevFt: this.groundFtAt(x, z) }));
+      const samples: PolylineRecord["samples"] = line.map(({ x, z }) => ({ x, z, elevFt: bedFt(x, z) }));
       if (isFreeway) {
         const alongKm = [0];
         for (let i = 1; i < samples.length; i++) {
@@ -1247,7 +1268,7 @@ export class OcMapStage {
         samples.forEach((s, i) => (s.elevFt = road[i]!));
       }
 
-      const clear = clearBedFt(samples, (x, z) => this.groundFtAt(x, z));
+      const clear = clearBedFt(samples, bedFt);
       samples.forEach((s, i) => (s.elevFt = clear[i]!));
 
       const baseColor = new THREE.Color(feature.color || (isFreeway ? "#fbbf24" : "#38bdf8"));
@@ -1678,7 +1699,7 @@ export class OcMapStage {
 
     // 1. Volumetric cloud decks
     for (const st of stations) {
-      if (st.cloudCoverPct < 28 && !st.isRaining) continue;
+      if (cloudDeckAt(st, st.elevationFt) === "none") continue;
       // The marine layer's low deck is the fog sheet, not separate puffs.
       if (marine && st.cloudBaseFt < 2000) continue;
       const w = latLngToWorld(st.lat, st.lng);

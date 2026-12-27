@@ -1089,6 +1089,28 @@ function approxDistanceKm(
   return Math.hypot(dx, dy);
 }
 
+/** Less cover than this, with no rain, is no cloud deck: the map draws no clouds and the page names no base. */
+export const CLOUD_DECK_MIN_PCT = 28;
+
+/**
+ * Where the clouds are for someone standing at `groundFt`. A base height is worked out from warmth and damp alone, so there is
+ * one even under a clear sky: only trust it when there are clouds.
+ */
+export function cloudDeckAt(
+  sky: { cloudCoverPct: number; cloudBaseFt: number; isRaining: boolean },
+  groundFt: number,
+): "none" | "above" | "inside" {
+  if (sky.cloudCoverPct < CLOUD_DECK_MIN_PCT && !sky.isRaining) return "none";
+  return sky.cloudBaseFt <= groundFt ? "inside" : "above";
+}
+
+/** The page's one short line about the cloud deck. */
+export function cloudDeckText(sky: Parameters<typeof cloudDeckAt>[0], groundFt: number): string {
+  const deck = cloudDeckAt(sky, groundFt);
+  if (deck === "none") return "No cloud deck";
+  return deck === "inside" ? "In cloud deck" : `Base ${Math.round(sky.cloudBaseFt).toLocaleString("en-US")} ft`;
+}
+
 function deriveConditionFromSample(
   rainInPerHr: number,
   rainProbPct: number,
@@ -1103,7 +1125,7 @@ function deriveConditionFromSample(
   if (rainProbPct >= 65 && rainInPerHr > 0.005) return "Light Drizzle";
   if (cloudCoverPct >= 88) return "Overcast";
   if (cloudCoverPct >= 62) return "Mostly Cloudy";
-  if (cloudCoverPct >= 28) return "Partly Cloudy";
+  if (cloudCoverPct >= CLOUD_DECK_MIN_PCT) return "Partly Cloudy";
   if (cloudCoverPct >= 10) return "Mostly Clear";
   if (cloudCoverPct < 10) return "Clear Sky";
   return fallback;
