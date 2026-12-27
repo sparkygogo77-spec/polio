@@ -6,6 +6,7 @@ import type { Standins } from "../creatures/standins";
 import { SLAM_NOTE, TUNE, type LandingImpact, type Vec3 } from "../playtest/physics.ts";
 import { plasmaSplash, playSound } from "./specialWeaponsAudio.ts";
 import { computePowerLanding, computeSlamCrater, computeSlamShockwave, createLandingEffect, usePowerSlam } from "./powerSlam.ts";
+import { EditedGround } from "../zombies/standing.ts";
 import { crushDefaults, crushRanges, landingCrush, underFeet } from "./landingCrush.ts";
 
 export { crushDefaults, crushRanges };
@@ -729,6 +730,7 @@ export function bindModPhysics(st: ModelStage, player: Player) {
     rate.set(slowed);
     restore.set(key, () => { if (rate.get() === slowed) rate.set(original); });
   }
+  let nightLook = 0;
   function frame(dt: number) {
     if (!runs(dt)) return;
     resetRates();
@@ -736,6 +738,11 @@ export function bindModPhysics(st: ModelStage, player: Player) {
     const night = st.playKit()?.night;
     if (night?.targets.length) {
       night.solid ??= (x, y, z) => st.playKit()?.edits.solid(st.oneWorld(), Math.floor(x), Math.floor(y), Math.floor(z)) ?? false;
+      nightLook -= dt;
+      if (!night.edited || nightLook <= 0) {
+        nightLook = 1;
+        (night.edited ??= new EditedGround()).look(st.oneWorld(), st.playKit()?.edits);
+      }
       for (const swipe of night.takeSwipes()) { st.shakeAmp = Math.max(st.shakeAmp, swipe.shake); st.isDirty = true; }
     }
     const cfg = useModPhysics.getState(), body = player.body;

@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import type { Creature, PlayCtx } from "./kit";
 import { postFeel } from "../playtest/feel/bus.ts";
+import { clearLine, type EditedGround } from "../zombies/standing.ts";
 
 export const NIGHT_MOB_SPAWN_EGGS = [
   { name: "Skeleton", shell: "#dedbcf", spots: "#777379" },
@@ -128,6 +129,8 @@ export class NightPack {
   private lives = new WeakMap<Creature, Life>();
   /** The stage's own blocks dug and placed in Play, when it is told of them: a wall J builds stops a swipe. */
   solid?: (x: number, y: number, z: number) => boolean;
+  /** The same blocks for walking: a wall J builds is walked along, not climbed. */
+  edited?: EditedGround;
   /** Swipes landed and not yet shaken: whoever holds the stage takes them. */
   private landed: Swipe[] = [];
   takeSwipes(): Swipe[] { return this.landed.length ? this.landed.splice(0) : []; }
@@ -202,16 +205,17 @@ export class NightPack {
         p.z += Math.cos(away)*push;
       }
       if (life) this.pose(life,ctx.dt,mob.name === "Phantom" ? 1 : speed);
-      let ground = floorNear(ctx.world,p.x,p.z,feet);
+      let ground = this.floor(ctx,p.x,p.z,feet);
       // Under a roof a pillar or wall is walked round: climbing it would come out on top of the cave.
-      if (ground > feet+3 && ctx.world.heightAt(fromX,fromZ) > feet+3) {
+      const built = this.edited?.has(p.x,p.z) && ground > feet+1.05, most = built ? 1.05 : 3;
+      if (built || ground > feet+3 && ctx.world.heightAt(fromX,fromZ) > feet+3) {
         const toX = p.x, toZ = p.z;
         for (const [x,z] of [[toX,fromZ],[fromX,toZ],[fromX,fromZ]] as const) {
           p.x = x; p.z = z;
-          ground = floorNear(ctx.world,x,z,feet);
-          if (ground <= feet+3) break;
+          ground = this.floor(ctx,x,z,feet);
+          if (ground <= feet+most) break;
         }
-        if (ground > feet+3) ground = feet;
+        if (ground > feet+most) ground = feet;
       }
       if (ground != null) p.y = ground + (mob.name === "Phantom" ? 2 : 0);
     }
@@ -220,13 +224,12 @@ export class NightPack {
   }
   /** Nothing solid between its chest and you. */
   private clear(ctx: PlayCtx, x: number, feet: number, z: number) {
-    const from = new THREE.Vector3(x,feet+1.2,z), to = new THREE.Vector3(ctx.eye.x,ctx.eye.y-.4,ctx.eye.z);
-    const n = Math.ceil(from.distanceTo(to)/.2), at = new THREE.Vector3();
-    for (let i = 1; i < n; i++) {
-      at.lerpVectors(from,to,i/n);
-      if (this.solid ? this.solid(at.x,at.y,at.z) : ctx.world.solid(at.x,at.y,at.z)) return false;
-    }
-    return true;
+    return clearLine(this.solid ?? ((a,b,c) => ctx.world.solid(a,b,c)), { x, y: feet+1.2, z }, { x: ctx.eye.x, y: ctx.eye.y-.4, z: ctx.eye.z });
+  }
+  /** The floor a mob at `feet` stands on, J's own blocks counted. */
+  private floor(ctx: PlayCtx, x: number, z: number, feet: number): number {
+    if (!this.edited?.has(x,z)) return floorNear(ctx.world,x,z,feet);
+    return this.edited.floor(x,z,feet,ctx.world.heightAt(x,z)) ?? feet;
   }
   /** Limbs in stride with its speed; the jaw hangs, lower once a round has knocked it loose (wounds.ts). */
   private pose(life: Life, dt: number, speed: number) {
