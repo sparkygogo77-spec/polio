@@ -49,7 +49,9 @@ check("the note an older Helper gets says it in words", V.verdictNote("b", "agai
 check("the answer a Pick writes: the key, then the words", V.pickAnswer("b", "") === "b" && V.pickAnswer("b", " warmer ") === "b: warmer");
 check("tags: one seeded, \"life stages\", meaning the four stages", V.tagsOrSeed(null).length === 1 && V.tagsOrSeed(null)[0].name === "life stages" && /baby, young, adolescent and adult/.test(V.tagsOrSeed(null)[0].means) && V.tagsOrSeed([]).length === 0);
 const T = V.addTag(V.tagsOrSeed(null), V.cleanTag("  four   legs ", "walks on four legs"));
-check("a new tag goes first, one of the same name replaces it, an empty one is refused", T.map((t) => t.name).join() === "four legs,life stages" && V.addTag(T, { name: "Four Legs", means: "x" })[0].means === "x" && V.addTag(T, { name: "Four Legs", means: "x" }).length === 2 && V.cleanTag(" ", "x") === null);
+check("a new tag goes first, one of the same name replaces it, an empty one is refused", T.map((t) => t.name).join() === "four legs,life stages" && V.addTag(T, { name: "Four Legs", means: "x" })[0].means === "x" && V.addTag(T, { name: "Four Legs", means: "x" }).length === 2 && V.cleanTag(" ", " ") === null);
+/* NOTEANSWER (23a0a23b, J, 12 Dec: "cant keep new tags?"): words in the second box alone make the tag. */
+check("a tag with no name is named by its words", JSON.stringify(V.cleanTag(" ", " x ")) === JSON.stringify({ name: "x", means: "x" }));
 check("ticked tags ride on the press and in the older Helper's note", JSON.stringify(V.verdictPress("q", "a", "again", "", [T[0]]).tags) === JSON.stringify([{ name: "four legs", means: "walks on four legs" }]) && /Tags \(do these\): four legs = walks on four legs/.test(V.verdictNote("a", "again", "", [T[0]])));
 check("three buttons, in this order, no other scale", V.LEVELS.join() === "pick,bad,again" && V.LEVELS.map((l) => V.LEVEL_WORDS[l]).join() === "Pick,Bad attempt,Try again");
 
@@ -59,7 +61,8 @@ const OC = src("src/features/verdict/OptionCard.tsx"), FV = src("src/features/fe
 check("one shared size: OPTION_ASPECT, and a grid whose rows are all as tall as the tallest", OC.includes('OPTION_ASPECT = "16 / 10"') && OC.includes('gridAutoRows: "1fr"'));
 check("Feed: an option with no picture gets the plain panel, in the same-size grid", FV.includes(": <PlainOption optionKey={o.key} label={o.label}") && FV.includes("sameSizeGrid(210)") && FV.includes('aspectRatio: "16 / 10"'));
 check("rounds and the swap view: a take with no picture shows its words in the picture's box", RS.split("plain={{ key: ").length === 3 && RS.includes("plain ? <PlainOption optionKey={plain.key} label={plain.label} desc={plain.desc} w={w} h={h}"));
-check("the question stack: the same plain panel", QS.includes("<PlainOption optionKey={o.key}"));
+/* QBOARD (c2423b52) took the picture cards out of the stack: an option there is a row with its letter, its label and its words. */
+check("the question stack: an option with no picture is a row with its letter, label and words", !QS.includes("PlainOption") && !/no picture/i.test(QS) && QS.includes("<b data-qbox-letter={x.key}") && /<span data-qbox-label=\{x\.key\}[^\n]*>\{optionLabel\(x\.key, x\.label\)\}<\/span>/.test(QS) && /\{x\.desc \? <span data-qbox-desc=\{x\.key\}[^\n]*>\{x\.desc\}<\/span> : null\}/.test(QS));
 
 /* ---- 1. the Helper ---- */
 const root = mkdtempSync(join(tmpdir(), "verdict-"));

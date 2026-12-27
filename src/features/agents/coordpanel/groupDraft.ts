@@ -56,5 +56,10 @@ export const recipientStill = (to: string, ids: readonly string[]): string => (t
 
 /** `sent` went out after its panel was shut: the same words kept or brought back since are done with, any others stay. */
 export function landedLater<S>(box: GroupBox<S>, sent: GroupBox<S>): GroupBox<S> {
+  /* He pressed another suggestion since: it stays. By its question and letter, as a reopened panel holds new objects. */
+  if (box.on && !(box.on.fill.id === sent.on?.fill.id && box.on.fill.key === sent.on.fill.key)) {
+    const aside = box.aside.filter((h) => h.on || h.text !== sent.text || h.reply?.id !== sent.reply?.id);
+    return aside.length === box.aside.length ? box : { ...box, aside };
+  }
   return draftOf(box, "") === draftOf(sent, "") ? boxOf(readDraft(draftOf(sentBox(sent, sent), ""))) : box;
 }

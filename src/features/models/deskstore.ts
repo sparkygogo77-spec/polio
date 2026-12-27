@@ -103,5 +103,6 @@ if (typeof window !== "undefined") {
     if (e.key === PICKS_KEY) useRoundDesk.setState({ picks: read(PICKS_KEY, {}) });
     if (e.key === MIX_KEY) useRoundDesk.setState({ mix: read(MIX_KEY, {}) });
     if (e.key === COLOURS_KEY) useRoundDesk.setState({ colours: read(COLOURS_KEY, {}) });
+    if (e.key === SENT_KEY) useRoundDesk.setState({ sent: read(SENT_KEY, {}) });
   });
 }

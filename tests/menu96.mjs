@@ -31,7 +31,8 @@ assert.equal(railRates(null, take), false);
 
 const src = (p) => fs.readFileSync(new URL(`../src/features/models/${p}`, import.meta.url), "utf8");
 assert.match(src("float/RateDrawer.tsx"), /data-rate-drawer-in-round/, "the drawer hands rating to the round");
-assert.match(src("float/RateDrawer.tsx"), /<FocusRating name=\{cleanName\} \/>/, "with no round out the drawer still rates");
-assert.match(src("ViewBar.tsx"), /data-hint-fit=\{mode\}/, "the notice says how it fits");
+assert.match(src("float/RateDrawer.tsx"), /\) : <FocusRating key=\{JSON\.stringify\(\[focus\.id, focus\.url, active\.question, active\.option\]\)\} name=\{cleanName\} target=\{active\} begin=\{begin\} \/>\}/, "with no round out the drawer still rates");
+/* The cursor notice was taken off the view on 19 Dec (225a93867, HOTBARINV): it must not come back over the rail without its fit. */
+assert.doesNotMatch(src("ViewBar.tsx"), /PlayHint|data-model-play-mode/, "no cursor notice lies over the rail");
 assert.match(src("float/FloatModels.tsx"), /foldOnEntry\(p\.open\)/, "Models here folds on entry");
 console.log("PASS one rating and Send in view, Models here folded on entry, the cursor notice yields");

@@ -134,22 +134,29 @@ try {
   assert.equal(find("textarea"), null);
   await press("Restore Notes");
   assert.ok(find("textarea"));
-  // Changing selection while typing keeps the draft and moves the slider to the new actor.
+  // C118 (c6cf4717): a note line belongs to its model. A redraw keeps it; another model never gets it, and the slider moves over.
   const field = find("textarea");
+  await act(async () => root.render(h(App)));
+  assert.equal(find("textarea"), field);
   const main = actor;
   actor = guest;
   await act(async () => root.render(h(App)));
   await press("Slide");
   assert.equal(guest.size, 1.55);
   assert.equal(stage.sized, 2);
-  assert.equal(find("textarea"), field);
+  assert.equal(field.isConnected, false);
+  assert.equal(find("textarea"), null);
   actor = main;
   await act(async () => root.render(h(App)));
   assert.equal(find("output").textContent, "1.00\u00d7");
   actor = guest;
   await act(async () => root.render(h(App)));
   assert.equal(find("output").textContent, "1.55\u00d7");
+  await press("Restore Notes");
+  assert.ok(find("textarea"));
+  assert.equal(document.activeElement, find("textarea"));
   await press("Close");
+  assert.equal(find("textarea"), null);
   await press("Restore Notes");
   assert.ok(find("textarea"));
 } finally {

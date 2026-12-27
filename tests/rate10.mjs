@@ -47,7 +47,7 @@ check("the press leads with the rating: 'Rated 9/10 (Love it): …'", vp.kind ==
 check("a rating with no words is its own words", V.verdictPress("q", "a", "bad", "", [], 1).text === "Rated 1/10 (Bin it)");
 check("the note for an older Helper says it too", V.verdictNote("c", "again", "", [], 10) === "Rated 10/10 (Perfect): C");
 check("the keys: 1 to 9, 0 for 10, nothing else", V.scoreOfKey("7") === 7 && V.scoreOfKey("0") === 10 && V.scoreOfKey("a") === null);
-check("a tag with only a name is kept (what it means is filled in)", V.cleanTag(" glow eyes ", "")?.name === "glow eyes" && /glow eyes/.test(V.cleanTag("glow eyes", "").means) && V.cleanTag("  ", "x") === null);
+check("a tag with only a name is kept (what it means is filled in)", V.cleanTag(" glow eyes ", "")?.name === "glow eyes" && /glow eyes/.test(V.cleanTag("glow eyes", "").means) && V.cleanTag("  ", " ") === null && V.cleanTag("  ", "x")?.name === "x");
 check("every score has a face, a word and a colour", V.SCORES.every((n) => V.SCORE_FACE[n]?.face && V.SCORE_FACE[n]?.word && V.scoreColour(n)));
 
 /* ---- the stand-in Helper and the board ---- */
