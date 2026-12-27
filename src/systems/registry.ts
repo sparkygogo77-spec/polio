@@ -70,6 +70,21 @@ export const SYSTEMS_CATALOG: readonly SystemManifest[] = [
     load: () => import("./car-service/CarServiceSystem").then((m) => ({ default: m.CarServiceSystem })),
   },
   {
+    id: "mod-workshop",
+    name: "Universal Modification Workshop",
+    shortName: "Mod Workshop",
+    tagline: "Click-in-3D parts bay with openable hoods, real engine swaps & plain-English physics beyond stat bars.",
+    description:
+      "Hands-on 3D modification bay starting with Corvette V8, Honda Civic Type R, 2011 Red BMW 335i, and Speedboat: swap turbos, superchargers, brakes, intercoolers, tires, coilovers, diffs, and props directly on the model and watch real heat soak, brake fade, unsprung bounce, squat, and planing respond.",
+    category: "automotive",
+    accent: "#f43f5e",
+    estBundleKb: 168,
+    runtimeTech: ["Three.js 3D Bay", "Animated Cutaway Engines", "Coupled Physics Bench"],
+    defaultEnabled: true,
+    routeAlias: "/workshop",
+    load: () => import("./mod-workshop/ModWorkshopSystem").then((m) => ({ default: m.ModWorkshopSystem })),
+  },
+  {
     id: "vfx-studio",
     name: "Live VFX & Shader Pass Studio",
     shortName: "Live VFX",
