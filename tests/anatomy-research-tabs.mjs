@@ -11,7 +11,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { fileURLToPath } from "node:url";
 
-import { ALL_ANATOMY_STRUCTURES, getStructureById } from "../src/features/anatomy/catalog.ts";
+import { ALL_ANATOMY_STRUCTURES, ANATOMY_LAYERS, REGION_LABELS, SYSTEM_META, getStructureById, getStructureLayerDepth } from "../src/features/anatomy/catalog.ts";
 import { ANATOMY_REPORT_SECTION_MAP, paperSectionFor } from "../src/features/anatomy/paperSections.ts";
 import { anatomyProfileDoc, anatomyProfileId, isAnatomyProfileId } from "../src/features/research/anatomyProfiles.ts";
 import { readDoc, safeId } from "../src/features/research/format.ts";
@@ -63,6 +63,7 @@ await check("a section is there exactly when the catalog has its text, in the ca
     ["attachments-joints", ["originInsertion", "articulations"]],
     ["what-it-does", ["whatItDoes", "pathwaySummary"]],
     ["clinical", ["clinicalImpact", "clinicalRelevance"]],
+    ["fun-fact", ["funFact"]],
   ];
   for (const part of ALL_ANATOMY_STRUCTURES) {
     const doc = docOf(part.id);
@@ -71,6 +72,21 @@ await check("a section is there exactly when the catalog has its text, in the ca
       assert.equal(!!section(doc, id), texts.length > 0, `${part.id}/${id}`);
       for (const text of texts) assert.ok(section(doc, id).body.includes(text), `${part.id}/${id} lost text`);
     }
+  }
+});
+
+await check("quick facts come first, topics worth looking up come last, all in the catalog's own values", () => {
+  for (const part of ALL_ANATOMY_STRUCTURES) {
+    const doc = docOf(part.id);
+    assert.equal(doc.sections[0].id, "quick-facts", part.id);
+    const depth = getStructureLayerDepth(part);
+    for (const fact of [SYSTEM_META[part.system].label, REGION_LABELS[part.region], `Layer: ${depth} of 5, ${ANATOMY_LAYERS[depth].label}`, `${part.radiusMm.toFixed(1)} mm`]) {
+      assert.ok(fact && doc.sections[0].body.includes(fact), `${part.id}: ${fact}`);
+    }
+    const topics = (part.biologyTopics ?? []).map((t) => t.trim()).filter(Boolean);
+    assert.equal(!!section(doc, "worth-looking-up"), topics.length > 0, part.id);
+    for (const topic of topics) assert.ok(section(doc, "worth-looking-up").body.includes(topic), `${part.id}: ${topic}`);
+    if (topics.length) assert.equal(doc.sections.at(-1).id, "worth-looking-up");
   }
 });
 

@@ -21,6 +21,7 @@ import {
   ANATOMY_PRESETS,
   ANATOMY_RESEARCH_REPORT_ID,
   CAMERA_PRESETS,
+  REGION_LABELS,
   ROADMAP_RESEARCH_REPORT_ID,
   SYSTEM_META,
   closestAnatomyNames,
@@ -187,15 +188,6 @@ const REGION_OPTIONS: readonly { value: AnatomyRegion; label: string }[] = [
   { value: "spine_trunk", label: "Spine & Trunk" },
 ];
 
-const REGION_LABEL_MAP: Record<AnatomyRegion, string> = {
-  head_neck: "Head & Neck",
-  thorax: "Thorax",
-  abdomen_pelvis: "Abdomen & Pelvis",
-  upper_limb: "Upper Limb",
-  lower_limb: "Lower Limb",
-  spine_trunk: "Spine & Trunk",
-};
-
 const QUICK_REGION_JUMPS: readonly {
   region: AnatomyRegion;
   label: string;
@@ -257,7 +249,7 @@ function getSystemDisplayLabel(system: AnatomySystem): string {
 }
 
 function formatRegionLabel(region: AnatomyRegion): string {
-  return REGION_LABEL_MAP[region] ?? region;
+  return REGION_LABELS[region] ?? region;
 }
 
 function formatDirection(item: AnatomyStructure): string {

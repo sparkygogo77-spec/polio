@@ -125,6 +125,15 @@ for (const item of ALL_ANATOMY_STRUCTURES) {
   }
 }
 
+export const REGION_LABELS: Record<AnatomyRegion, string> = {
+  head_neck: "Head & Neck",
+  thorax: "Thorax",
+  abdomen_pelvis: "Abdomen & Pelvis",
+  upper_limb: "Upper Limb",
+  lower_limb: "Lower Limb",
+  spine_trunk: "Spine & Trunk",
+};
+
 const REGION_SEARCH_LABELS: Record<AnatomyRegion, string> = {
   head_neck: "head neck skull brain face cranial cervical",
   thorax: "thorax chest ribcage heart lung mediastinum",
