@@ -28,6 +28,7 @@ import {
   useWorkspaceOwner,
 } from "@/core/shell/workspacePages";
 import * as ResearchFloat from "@/features/research/float";
+import { usePageDrawers } from "@/features/ocmap/pageDrawers";
 import {
   CRUST_LAYERS,
   FAULTS_MAX_DEPTH_KM,
@@ -67,6 +68,7 @@ export function FaultsPage(_props: RouteProps): React.JSX.Element {
   const inWorkspace = useInWorkspace();
   useWorkspaceOwner("FAULTS 3D", "SoCal Faults 3D");
 
+  const pageRef = React.useRef<HTMLDivElement | null>(null);
   const containerRef = React.useRef<HTMLDivElement | null>(null);
   const stageRef = React.useRef<FaultsStage | null>(null);
 
@@ -81,10 +83,13 @@ export function FaultsPage(_props: RouteProps): React.JSX.Element {
   const [showSWaves, setShowSWaves] = React.useState<boolean>(true);
   const [showFaultRibbons, setShowFaultRibbons] = React.useState<boolean>(true);
   const [showCityBeacons, setShowCityBeacons] = React.useState<boolean>(true);
-  const [leftOpen, setLeftOpen] = React.useState<boolean>(true);
-  const [rightOpen, setRightOpen] = React.useState<boolean>(true);
+  const { leftOpen, rightOpen, narrow, setLeftOpen, setRightOpen } = usePageDrawers(pageRef, {
+    left: true,
+    right: true,
+  });
   const [hoverLabel, setHoverLabel] = React.useState<string | null>(null);
   const [contextLost, setContextLost] = React.useState<boolean>(false);
+  const [stageEpoch, setStageEpoch] = React.useState<number>(0);
 
   const activeScenario = React.useMemo(
     () => getScenarioById(activeScenarioId) ?? RUPTURE_SCENARIOS[0]!,
@@ -132,7 +137,7 @@ export function FaultsPage(_props: RouteProps): React.JSX.Element {
     ],
   );
 
-  // Mount Three.js stage once.
+  // Mount the Three.js stage; a new stageEpoch rebuilds only this.
   React.useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
@@ -160,24 +165,42 @@ export function FaultsPage(_props: RouteProps): React.JSX.Element {
       }
     };
 
-    const stage = new FaultsStage({
-      container: el,
-      state: viewState,
-      callbacks: {
-        onSelect: handleSelect,
-        onHover: handleHover,
-        onContextLost: setContextLost,
-        onTimeUpdate: (t) => setElapsedSec(t),
-      },
-    });
+    let stage: FaultsStage;
+    try {
+      stage = new FaultsStage({
+        container: el,
+        state: viewState,
+        callbacks: {
+          onSelect: handleSelect,
+          onHover: handleHover,
+          onContextLost: setContextLost,
+          onTimeUpdate: (t) => setElapsedSec(t),
+        },
+      });
+    } catch {
+      setContextLost(true); // no graphics context to be had right now: leave the restart button up
+      return;
+    }
     stageRef.current = stage;
+    setContextLost(false);
 
     return () => {
       stage.dispose();
       stageRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [stageEpoch]);
+
+  const restartStage = () => {
+    setHoverLabel(null);
+    setStageEpoch((n) => n + 1);
+  };
+
+  /** Moves the stage's own clock and the page's copy of it together. */
+  const seekTo = (sec: number) => {
+    setElapsedSec(sec);
+    stageRef.current?.seek(sec);
+  };
 
   React.useEffect(() => {
     stageRef.current?.setState(viewState);
@@ -188,7 +211,7 @@ export function FaultsPage(_props: RouteProps): React.JSX.Element {
     if (!sc) return;
     setActiveScenarioId(sc.id);
     setSelectedFaultId(sc.faultId);
-    setElapsedSec(0);
+    seekTo(0);
     setPlaying(true);
     setDepthSliceKm(Math.min(FAULTS_MAX_DEPTH_KM, Math.round(sc.hypocenter.depthKm)));
   };
@@ -202,13 +225,16 @@ export function FaultsPage(_props: RouteProps): React.JSX.Element {
   };
 
   return (
-    <div className="relative flex h-full w-full overflow-hidden bg-[#040914] text-slate-100 select-none">
+    <div
+      ref={pageRef}
+      className="relative flex h-full w-full overflow-hidden bg-[#040914] text-slate-100 select-none"
+    >
       {/* Left Explorer Drawer */}
       <aside
         data-faults-explorer
         onWheel={(e) => e.stopPropagation()}
         className={`${
-          leftOpen ? "w-[300px]" : "w-0 border-r-0"
+          leftOpen ? "w-[300px] max-w-[50%]" : "w-0 border-r-0"
         } shrink-0 z-20 transition-all duration-200 bg-slate-950/88 backdrop-blur-md border-r border-slate-800/80 flex flex-col overflow-hidden relative`}
       >
         <div className="flex items-center justify-between px-3.5 py-3 border-b border-slate-800/80">
@@ -475,7 +501,7 @@ export function FaultsPage(_props: RouteProps): React.JSX.Element {
         {/* Top-center Live Floating HUD & Research Paper Button */}
         <div
           data-faults-hud=""
-          className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 z-10 flex w-max max-w-[calc(100%-16px)] flex-wrap items-center justify-center gap-1.5"
+          className={`pointer-events-none absolute ${narrow ? "top-12" : "top-3"} left-1/2 -translate-x-1/2 z-10 flex w-max max-w-[calc(100%-16px)] flex-wrap items-center justify-center gap-1.5`}
         >
           <div className="pointer-events-auto flex flex-col items-center justify-center rounded-xl border border-slate-700/80 bg-slate-950/88 backdrop-blur-md px-3 py-1.5 text-[11px] leading-tight shadow-xl">
             <div className="flex items-center gap-1.5 whitespace-nowrap">
@@ -510,7 +536,9 @@ export function FaultsPage(_props: RouteProps): React.JSX.Element {
 
         {/* Hover Pill */}
         {hoverLabel && (
-          <div className="pointer-events-none absolute top-[66px] left-1/2 -translate-x-1/2 z-10 rounded-md border border-slate-700/80 bg-slate-950/90 backdrop-blur-md px-2.5 py-1 text-[11px] text-slate-100 shadow-lg">
+          <div
+            className={`pointer-events-none absolute ${narrow ? "top-[136px]" : "top-[66px]"} left-1/2 -translate-x-1/2 z-10 rounded-md border border-slate-700/80 bg-slate-950/90 backdrop-blur-md px-2.5 py-1 text-[11px] text-slate-100 shadow-lg`}
+          >
             {hoverLabel}
           </div>
         )}
@@ -529,7 +557,7 @@ export function FaultsPage(_props: RouteProps): React.JSX.Element {
             <button
               type="button"
               onClick={() => {
-                setElapsedSec(0);
+                seekTo(0);
                 setPlaying(true);
               }}
               className="flex items-center justify-center w-8 h-8 rounded-lg bg-slate-800/80 hover:bg-slate-700 border border-slate-700 text-slate-300 transition-colors shrink-0"
@@ -555,7 +583,7 @@ export function FaultsPage(_props: RouteProps): React.JSX.Element {
                 value={elapsedSec}
                 onChange={(e) => {
                   setPlaying(false);
-                  setElapsedSec(Number(e.target.value));
+                  seekTo(Number(e.target.value));
                 }}
                 className="w-full accent-rose-400 cursor-pointer h-1.5 bg-slate-800 rounded-lg"
               />
@@ -567,10 +595,17 @@ export function FaultsPage(_props: RouteProps): React.JSX.Element {
         {contextLost && (
           <div className="absolute inset-0 z-30 flex items-center justify-center bg-slate-950/92 p-6">
             <div className="max-w-sm rounded-lg border border-rose-500/40 bg-slate-900 p-4 text-center space-y-2">
-              <div className="text-sm font-semibold text-rose-300">WebGL Context Lost</div>
+              <div className="text-sm font-semibold text-rose-300">3D view paused</div>
               <div className="text-xs text-slate-400">
-                The browser reset the 3D GPU context. Wait a moment or reload this tab to restore the subsurface cutaway.
+                The graphics driver paused the subsurface cutaway. Your scenario and settings are kept.
               </div>
+              <button
+                type="button"
+                onClick={restartStage}
+                className="rounded-md border border-rose-400/50 bg-rose-500/20 px-3 py-1 text-xs font-semibold text-rose-100 transition-colors hover:bg-rose-500/35"
+              >
+                Restart 3D view
+              </button>
             </div>
           </div>
         )}
@@ -581,7 +616,7 @@ export function FaultsPage(_props: RouteProps): React.JSX.Element {
         data-faults-inspector
         onWheel={(e) => e.stopPropagation()}
         className={`${
-          rightOpen ? "w-[330px]" : "w-0 border-l-0"
+          rightOpen ? "w-[330px] max-w-[50%]" : "w-0 border-l-0"
         } shrink-0 z-20 transition-all duration-200 bg-slate-950/88 backdrop-blur-md border-l border-slate-800/80 flex flex-col overflow-hidden relative`}
       >
         <div className="flex items-center justify-between px-3.5 py-3 border-b border-slate-800/80">

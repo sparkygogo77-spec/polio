@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { OC_BOUNDS, sampleElevationFt } from "../ocmap/data/terrain.ts";
+import { isShownInScene } from "../ocmap/stageKit.ts";
 import {
   CRUST_LAYERS,
   FAULTS_MAX_DEPTH_KM,
@@ -41,6 +42,7 @@ export interface FaultsStageCallbacks {
   onSelect?: (entity: FaultPickEntity) => void;
   onHover?: (entity: FaultPickEntity) => void;
   onContextLost?: (lost: boolean) => void;
+  /** The running time, about 10 times a second while playing, at once on a wrap to 0, and once on pause. */
   onTimeUpdate?: (elapsedSec: number) => void;
 }
 
@@ -74,6 +76,9 @@ interface CameraGoal {
   position: THREE.Vector3;
   target: THREE.Vector3;
 }
+
+const TIME_UPDATE_MS = 100;
+const MAX_ELAPSED_SEC = 180;
 
 const CAMERA_PRESETS: Record<FaultCameraPresetId, { position: [number, number, number]; target: [number, number, number] }> = {
   socal_overview: { position: [-42, 68, 128], target: [8, -6, 6] },
@@ -267,13 +272,18 @@ export class FaultsStage {
   private state: FaultsViewState;
   private rafId: number | null = null;
   private lastFrameMs = 0;
+  private lastTimeUpdateMs = 0;
   private disposed = false;
+  private contextLost = false;
+  private lastRenderW = 0;
+  private lastRenderH = 0;
+  private lastRenderDpr = 0;
   private resizeObserver: ResizeObserver | null = null;
   private cameraGoal: CameraGoal | null = null;
 
   private readonly raycaster = new THREE.Raycaster();
   private readonly pointerNdc = new THREE.Vector2();
-  private pointerDownPos = { x: 0, y: 0 };
+  private pointerDownPos: { x: number; y: number } | null = null;
 
   private surfaceMesh!: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
   private slicePlane!: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
@@ -301,6 +311,8 @@ export class FaultsStage {
   private readonly handlePointerMoveBound: (e: PointerEvent) => void;
   private readonly handlePointerDownBound: (e: PointerEvent) => void;
   private readonly handlePointerUpBound: (e: PointerEvent) => void;
+  private readonly handlePointerLeaveBound: () => void;
+  private readonly handleControlStartBound: () => void;
   private readonly handleContextLostBound: (e: Event) => void;
   private readonly handleContextRestoredBound: () => void;
   readonly tick: (nowMs: number) => void;
@@ -325,8 +337,12 @@ export class FaultsStage {
       alpha: false,
       powerPreference: "high-performance",
     });
-    this.renderer.setPixelRatio(Math.min(typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1, 2));
+    const dpr = this.pixelRatio();
+    this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(w, h);
+    this.lastRenderW = w;
+    this.lastRenderH = h;
+    this.lastRenderDpr = dpr;
     this.container.appendChild(this.renderer.domElement);
 
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
@@ -355,18 +371,31 @@ export class FaultsStage {
       this.pointerDownPos = { x: e.clientX, y: e.clientY };
     };
     this.handlePointerUpBound = (e) => this.onPointerUp(e);
+    this.handlePointerLeaveBound = () => {
+      this.pointerDownPos = null;
+      this.setHover(null);
+    };
+    // The user took hold of the view: a camera flight must not pull against them.
+    this.handleControlStartBound = () => {
+      this.cameraGoal = null;
+    };
+    this.controls.addEventListener("start", this.handleControlStartBound);
     this.handleContextLostBound = (e) => {
       e.preventDefault();
+      this.contextLost = true;
       this.callbacks.onContextLost?.(true);
     };
     this.handleContextRestoredBound = () => {
+      this.contextLost = false;
       this.callbacks.onContextLost?.(false);
+      if (!this.disposed) this.draw();
     };
 
     const dom = this.renderer.domElement as unknown as EventTarget;
     dom.addEventListener("pointermove", this.handlePointerMoveBound as EventListener);
     dom.addEventListener("pointerdown", this.handlePointerDownBound as EventListener);
     dom.addEventListener("pointerup", this.handlePointerUpBound as EventListener);
+    dom.addEventListener("pointerleave", this.handlePointerLeaveBound);
     dom.addEventListener("webglcontextlost", this.handleContextLostBound);
     dom.addEventListener("webglcontextrestored", this.handleContextRestoredBound);
 
@@ -385,16 +414,18 @@ export class FaultsStage {
 
       if (this.state.playing) {
         let nextTime = this.state.elapsedSec + dtSec * 3.0;
-        if (nextTime > this.activeScenario.simDurationSec) {
-          nextTime = 0;
-        }
+        const wrapped = nextTime > this.activeScenario.simDurationSec;
+        if (wrapped) nextTime = 0;
         this.state.elapsedSec = nextTime;
-        this.callbacks.onTimeUpdate?.(nextTime);
+        if (wrapped || safeNow - this.lastTimeUpdateMs >= TIME_UPDATE_MS) {
+          this.lastTimeUpdateMs = safeNow;
+          this.callbacks.onTimeUpdate?.(nextTime);
+        }
       }
 
       this.updateWavesAndCities(safeNow * 0.001);
       this.controls.update();
-      this.renderer.render(this.scene, this.camera);
+      this.draw();
       this.rafId = requestAnimationFrame(this.tick);
     };
 
@@ -859,12 +890,21 @@ export class FaultsStage {
     this.sWaveRing.position.set(hw.x, 0.78, hw.z);
   }
 
+  /** Jump to a time, playing or not. The only way to move the clock while it runs. */
+  seek(sec: number): void {
+    if (this.disposed) return;
+    this.state.elapsedSec = clamp(sec, 0, MAX_ELAPSED_SEC);
+    this.updateWavesAndCities(this.lastFrameMs * 0.001);
+  }
+
   setState(next: FaultsViewState): void {
     if (this.disposed) return;
+    // While playing the stage owns the time: the page's copy is up to a tenth of a second old.
+    const wasPlaying = this.state.playing;
     this.state = {
       selectedFaultId: next.selectedFaultId ?? null,
       activeScenarioId: next.activeScenarioId,
-      elapsedSec: clamp(next.elapsedSec, 0, 180),
+      elapsedSec: clamp(wasPlaying ? this.state.elapsedSec : next.elapsedSec, 0, MAX_ELAPSED_SEC),
       playing: Boolean(next.playing),
       depthSliceKm: clamp(next.depthSliceKm, 0, FAULTS_MAX_DEPTH_KM),
       surfaceOpacity: clamp(next.surfaceOpacity, 0.05, 1),
@@ -912,6 +952,7 @@ export class FaultsStage {
     }
 
     this.updateWavesAndCities(0);
+    if (wasPlaying && !this.state.playing) this.callbacks.onTimeUpdate?.(this.state.elapsedSec);
   }
 
   private updateWavesAndCities(clockSec: number): void {
@@ -1015,6 +1056,7 @@ export class FaultsStage {
     this.raycaster.setFromCamera(this.pointerNdc, this.camera);
     const hits = this.raycaster.intersectObjects(this.pickableMeshes, false);
     for (const hit of hits) {
+      if (!isShownInScene(hit.object)) continue;
       const entity = hit.object.userData?.pickEntity as FaultPickEntity | undefined;
       if (entity) return entity;
     }
@@ -1022,7 +1064,10 @@ export class FaultsStage {
   }
 
   private onPointerMove(e: PointerEvent): void {
-    const picked = this.pickAtClient(e.clientX, e.clientY);
+    this.setHover(this.pickAtClient(e.clientX, e.clientY));
+  }
+
+  private setHover(picked: FaultPickEntity): void {
     const same =
       picked?.kind === this.hoverEntity?.kind && picked?.id === this.hoverEntity?.id;
     if (!same) {
@@ -1034,8 +1079,11 @@ export class FaultsStage {
   }
 
   private onPointerUp(e: PointerEvent): void {
-    const dx = e.clientX - this.pointerDownPos.x;
-    const dy = e.clientY - this.pointerDownPos.y;
+    const down = this.pointerDownPos;
+    this.pointerDownPos = null;
+    if (!down) return;
+    const dx = e.clientX - down.x;
+    const dy = e.clientY - down.y;
     if (Math.hypot(dx, dy) > 6) return;
     const picked = this.pickAtClient(e.clientX, e.clientY);
     if (picked) {
@@ -1047,9 +1095,24 @@ export class FaultsStage {
     if (this.disposed) return;
     const w = Math.max(1, this.container.clientWidth || 800);
     const h = Math.max(1, this.container.clientHeight || 600);
+    const dpr = this.pixelRatio();
+    if (w === this.lastRenderW && h === this.lastRenderH && dpr === this.lastRenderDpr) return;
+    this.lastRenderW = w;
+    this.lastRenderH = h;
+    this.lastRenderDpr = dpr;
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(w, h);
+    this.draw(); // setSize wipes the canvas: draw now, or a drag shows a blank frame at every step
+  }
+
+  private pixelRatio(): number {
+    return Math.min(typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1, 2);
+  }
+
+  private draw(): void {
+    if (!this.contextLost) this.renderer.render(this.scene, this.camera);
   }
 
   dispose(): void {
@@ -1066,6 +1129,7 @@ export class FaultsStage {
     dom.removeEventListener("pointermove", this.handlePointerMoveBound as EventListener);
     dom.removeEventListener("pointerdown", this.handlePointerDownBound as EventListener);
     dom.removeEventListener("pointerup", this.handlePointerUpBound as EventListener);
+    dom.removeEventListener("pointerleave", this.handlePointerLeaveBound);
     dom.removeEventListener("webglcontextlost", this.handleContextLostBound);
     dom.removeEventListener("webglcontextrestored", this.handleContextRestoredBound);
 
@@ -1088,8 +1152,10 @@ export class FaultsStage {
     this.sliceTex?.dispose();
     this.strataTex?.dispose();
 
+    this.controls.removeEventListener("start", this.handleControlStartBound);
     this.controls.dispose();
     this.renderer.dispose();
+    this.renderer.forceContextLoss();
     if (this.renderer.domElement.parentElement === this.container) {
       this.container.removeChild(this.renderer.domElement);
     }

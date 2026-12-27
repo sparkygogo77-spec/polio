@@ -230,6 +230,7 @@ const hooks = registerHooks({
         setPixelRatio() {}
         setSize() {}
         dispose() {}
+        forceContextLoss() {}
         render(scene, camera) { scene.updateMatrixWorld(); camera.updateMatrixWorld(); }
       }
       class FakeControls extends EventTarget {
