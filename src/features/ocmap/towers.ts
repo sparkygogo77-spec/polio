@@ -7,9 +7,9 @@ import type { LatLng, WorldXZ } from "./types";
 export const CLOSE_WIDTH = 0.45;
 
 /** How wide to draw towers, 0.45 to 1, with the camera this far from what it looks at. */
-export function towerWidth(away: number, closest: number, fullCounty: number): number {
+export function towerWidth(away: number, closest: number, fullCounty: number, closeWidth = CLOSE_WIDTH): number {
   const t = Math.min(1, Math.max(0, (away - closest) / Math.max(1, fullCounty - closest)));
-  return CLOSE_WIDTH + (1 - CLOSE_WIDTH) * t * t * (3 - 2 * t);
+  return closeWidth + (1 - closeWidth) * t * t * (3 - 2 * t);
 }
 
 /** Is all of a round foot this wide on dry ground? */

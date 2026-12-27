@@ -12,18 +12,22 @@ export const OC_LAKES: readonly Harbor[] = [
     id: "irvine-lake",
     name: "Irvine Lake",
     line: [
-      { lat: 33.7806, lng: -117.7225, widthKm: 0.26 },
-      { lat: 33.7802, lng: -117.7185, widthKm: 0.38 },
-      { lat: 33.7793, lng: -117.7155, widthKm: 0.24 },
+      // Along the north side of Santiago Creek, clear of it, with one arm up the side canyon: out to its tip and back.
+      { lat: 33.7692, lng: -117.7031, widthKm: 0.24 },
+      { lat: 33.771, lng: -117.7081, widthKm: 0.44 },
+      { lat: 33.7731, lng: -117.7141, widthKm: 0.58 },
+      { lat: 33.7785, lng: -117.7113, widthKm: 0.16 },
+      { lat: 33.7731, lng: -117.7141, widthKm: 0.58 },
+      { lat: 33.7753, lng: -117.72, widthKm: 0.34 },
     ],
   },
   {
     id: "lake-mission-viejo",
     name: "Lake Mission Viejo",
     line: [
-      { lat: 33.6471, lng: -117.6462, widthKm: 0.22 },
-      { lat: 33.6438, lng: -117.6474, widthKm: 0.34 },
-      { lat: 33.6409, lng: -117.6471, widthKm: 0.24 },
+      { lat: 33.6473, lng: -117.6462, widthKm: 0.26 },
+      { lat: 33.6438, lng: -117.6474, widthKm: 0.43 },
+      { lat: 33.6406, lng: -117.6471, widthKm: 0.28 },
     ],
   },
 ];

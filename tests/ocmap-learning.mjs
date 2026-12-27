@@ -88,8 +88,10 @@ import { clearOfCards, declutterLabels, placeRovingLabels } from "../src/feature
 import { roundedLine } from "../src/features/ocmap/lines.ts";
 import { CLOSE_WIDTH, standsBetween, towerWidth } from "../src/features/ocmap/towers.ts";
 import { OC_LAKES, lakeAt } from "../src/features/ocmap/lakes.ts";
+import { DETAIL_GLSL, DETAIL_LIMIT, landDetail } from "../src/features/ocmap/landDetail.ts";
+import { CASING_SHARE, CLOSE_LINE_WIDTH, LINE_LIFT, ROAD_RADIUS, clearBedFt, patchLineShader } from "../src/features/ocmap/lineTubes.ts";
 import { fogDensityAt } from "../src/features/ocmap/weatherFx.ts";
-import { OC_HARBORS, harborAt, harborKm, placeById } from "../src/features/ocmap/harbors.ts";
+import { kmToHarbor, OC_HARBORS, harborAt, harborKm, placeById } from "../src/features/ocmap/harbors.ts";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -1633,8 +1635,29 @@ for (const [w, h] of [[455, 648], [748, 570], [1050, 648]]) {
 {
   const { stage, frame } = makeStage();
   const meshes = stage.lakeGroup.children;
-  const sizes = OC_LAKES.map((l) => { const [a, b] = [l.line[0], l.line.at(-1)]; return Math.hypot((a.lat - b.lat) * 110.916, (a.lng - b.lng) * 92.42) + (a.widthKm + b.widthKm) / 2; });
-  check("two lakes are drawn, each about 1 km long and from a small mesh", meshes.length === 2 && sizes.every((k) => k > 0.8 && k < 1.2) && meshes.every((m) => m.geometry.getAttribute("position").count / 3 < 3000), sizes.map((k) => `${k.toFixed(2)} km`).join(", "));
+  // Measured on the drawn water: the furthest two points of it, and the widest circle that fits.
+  const sizes = OC_LAKES.map((lake, n) => {
+    const p = meshes[n].geometry.getAttribute("position");
+    const at = Array.from({ length: p.count }, (_, i) => worldToLatLng(p.getX(i), p.getZ(i)));
+    let long = 0;
+    for (const s of at.filter((_, i) => i % 5 === 0)) for (const e of at) long = Math.max(long, Math.hypot((s.lat - e.lat) * 110.916, (s.lng - e.lng) * 92.42));
+    return { long, wide: 2 * Math.max(...at.map((s) => -kmToHarbor(lake, s.lat, s.lng))) };
+  });
+  check("Irvine Lake is about 2 km long and up to 0.6 km wide", sizes[0].long > 1.85 && sizes[0].long < 2.15 && sizes[0].wide > 0.45 && sizes[0].wide <= 0.6, `${sizes[0].long.toFixed(2)} by ${sizes[0].wide.toFixed(2)} km`);
+  check("Lake Mission Viejo is about 1 km long and up to 0.45 km wide", sizes[1].long > 0.9 && sizes[1].long < 1.1 && sizes[1].wide > 0.35 && sizes[1].wide <= 0.45, `${sizes[1].long.toFixed(2)} by ${sizes[1].wide.toFixed(2)} km`);
+  check("two lakes are drawn, each from a small mesh", meshes.length === 2 && meshes.every((m) => m.geometry.getAttribute("position").count / 3 < 3000), meshes.map((m) => m.geometry.getAttribute("position").count / 3).join(", "));
+  // The drawn lines at their full width, and every tower's whole foot.
+  const inWater = [];
+  const kmToLake = (x, z) => { const { lat, lng } = worldToLatLng(x, z); return Math.min(...OC_LAKES.map((l) => kmToHarbor(l, lat, lng))); };
+  for (const rec of [...stage.freewayRecords, ...stage.riverRecords]) {
+    const p = (rec.casing ?? rec.tube).geometry.getAttribute("position");
+    for (let i = 0; i < p.count; i++) if (kmToLake(p.getX(i), p.getZ(i)) < 0) { inWater.push(rec.feature.label); break; }
+  }
+  for (const populationMode of ["zip", "city"]) {
+    stage.setLayers({ ...LAYERS, populationMode });
+    for (const p of stage.pillarRecords) if (kmToLake(p.worldX, p.worldZ) < p.radius * 0.5546) inWater.push(p.key);
+  }
+  check("no drawn road, creek edge or tower foot is in a lake", inWater.length === 0, inWater.join(", "));
   const gaps = [];
   let uneven = 0;
   for (const exag of [1, 2.8, 6]) {
@@ -1677,6 +1700,127 @@ for (const [w, h] of [[455, 648], [748, 570], [1050, 648]]) {
   stage.dispose();
   stage.dispose();
   check("each lake is freed once", freed === 4 && parts.length === 4, `${freed}`);
+}
+
+// ---------------------------------------------------------------------------
+// 20. Roads and rivers slim down close up and lie on the land; steep land shows its folds
+// ---------------------------------------------------------------------------
+{
+  const { stage, frame } = makeStage({ layers: { populationMode: "off", showPeaks: false } });
+  const lines = [...stage.freewayRecords, ...stage.riverRecords];
+  const std = THREE.ShaderLib.standard;
+  const patched = (mat, lib) => { const s = { uniforms: {}, vertexShader: lib.vertexShader, fragmentShader: lib.fragmentShader }; mat.onBeforeCompile(s); return s; };
+  const SLIM = "transformed -= acrossLine * (1.0 - lineWidth);";
+  const once = (text, part) => text.split(part).length === 2;
+  check("every road, dark edge and river is slimmed by one shared number", lines.every((r) => [[r.tube, std], ...(r.casing ? [[r.casing, THREE.ShaderLib.basic]] : [])].every(([m, lib]) => { const s = patched(m.material, lib); return s.uniforms.lineWidth === stage.lineWidth && once(s.vertexShader, SLIM); })));
+  const odd = { uniforms: {}, vertexShader: "void main(){}" };
+  check("a line shader without the expected places is left alone", !patchLineShader(odd, { value: 1 }) && odd.vertexShader === "void main(){}");
+
+  /** The shader's own sum: half the width on the map of ring `r`, and its middle. */
+  const ringOf = (mesh, r, w) => {
+    const p = mesh.geometry.getAttribute("position");
+    const a = mesh.geometry.getAttribute("acrossLine");
+    const mid = new THREE.Vector3();
+    const at = Array.from({ length: 6 }, (_, k) => new THREE.Vector3().fromBufferAttribute(p, r * 7 + k).sub(new THREE.Vector3().fromBufferAttribute(a, r * 7 + k).multiplyScalar(1 - w)));
+    at.forEach((v) => mid.add(v));
+    mid.divideScalar(6);
+    return { mid, half: Math.max(...at.map((v) => Math.hypot(v.x - mid.x, v.z - mid.z))) };
+  };
+  const widest = (mesh, w) => { const n = mesh.geometry.getAttribute("position").count / 7; return Math.max(...Array.from({ length: Math.ceil(n / 9) }, (_, i) => ringOf(mesh, i * 9, w).half)); };
+  const road = stage.freewayRecords[0];
+  const creek = stage.riverRecords.find((r) => r.feature.id === "santiago-creek");
+  const zoomTo = (away) => {
+    const dir = stage.camera.position.clone().sub(stage.controls.target).normalize();
+    stage.cameraGoal = null;
+    stage.camera.position.copy(stage.controls.target).addScaledVector(dir, away);
+    stage.updateTowers(0.016);
+    return stage.lineWidth.value;
+  };
+  const [near, far] = [stage.controls.minDistance, stage.fullCountyAway];
+  const seen = [far, (near + far) / 2, near].map((away) => { const w = zoomTo(away); return { w, detail: stage.detailOn.value, road: widest(road.tube, w), edge: widest(road.casing, w), creek: widest(creek.tube, w) }; });
+  const close = (a, b) => Math.abs(a - b) < 1e-5;
+  /** Seen from above, every point is where the plain round tube these lines used to be has it. */
+  const sameWidth = (mesh, radius) => {
+    const p = mesh.geometry.getAttribute("position");
+    const { path: middle, tubularSegments } = mesh.geometry.parameters;
+    const was = new THREE.TubeGeometry(middle, tubularSegments, radius, 6, false).getAttribute("position");
+    return was.count === p.count && Array.from({ length: p.count }, (_, i) => Math.hypot(was.getX(i) - p.getX(i), was.getZ(i) - p.getZ(i))).every((d) => d < 1e-5);
+  };
+  check("in the full-county view a road, its edge and a creek are as wide as they were", seen[0].w === 1 && sameWidth(road.tube, 0.105) && sameWidth(road.casing, 0.1995) && sameWidth(creek.tube, 0.11), [seen[0].road, seen[0].edge, seen[0].creek].map((v) => v.toFixed(3)).join(", "));
+  check("they ease to 40% at the closest zoom, the edge keeping its share", Math.abs(seen[2].w - 0.4) < 1e-9 && seen[1].w > 0.6 && seen[1].w < 0.8 && seen.every((s) => close(s.road, seen[0].road * s.w) && close(s.creek, seen[0].creek * s.w) && Math.abs(s.edge / s.road - CASING_SHARE) < 0.001), seen.map((s) => s.w.toFixed(2)).join(", "));
+  check("a freeway with its edge is wider than a creek at every zoom", seen.every((s) => s.edge > s.creek * 1.5));
+  let shifted = 0;
+  for (const r of lines) for (const mesh of [r.tube, r.casing].filter(Boolean)) for (let i = 0; i < mesh.geometry.getAttribute("position").count / 7; i += 11) shifted = Math.max(shifted, ringOf(mesh, i, 1).mid.distanceTo(ringOf(mesh, i, 0.4).mid));
+  check("slimming never moves a line's middle", shifted < 1e-5, `${shifted.toExponential(1)} units`);
+  const madeOnce = lines.map((r) => r.tube.geometry);
+  zoomTo(near);
+  frame();
+  check("zooming rebuilds no tube", lines.every((r, i) => r.tube.geometry === madeOnce[i]));
+
+  // What a pointer ray can hit is the mesh, which keeps its full width: aim beside the slim line, inside the full one.
+  stage.scene.updateMatrixWorld();
+  const ray = new THREE.Raycaster();
+  const missed = lines.filter((r) => {
+    const { mid } = ringOf(r.tube, 20, 1);
+    const next = ringOf(r.tube, 21, 1).mid;
+    const len = Math.hypot(next.x - mid.x, next.z - mid.z);
+    ray.set(new THREE.Vector3(mid.x + ((next.z - mid.z) / len) * r.radius * 0.7, 90, mid.z - ((next.x - mid.x) / len) * r.radius * 0.7), new THREE.Vector3(0, -1, 0));
+    const hit = ray.intersectObjects(lines.map((l) => l.tube), false)[0];
+    return lines.find((l) => l.tube === hit?.object) !== r;
+  }).map((r) => r.feature.label);
+  check("at the closest zoom a ray beside the slim line still finds the right road or creek", stage.lineWidth.value < 0.41 && missed.length === 0, missed.join(", "));
+
+  const hump = clearBedFt([{ x: 0, z: 0, elevFt: 0 }, { x: 1, z: 0, elevFt: 0 }, { x: 2, z: 0, elevFt: 0 }], (x) => (x < 1 ? 10 * Math.sin(Math.PI * x) : 0));
+  check("a bed is lifted over a hump between two of its points, and nowhere else", Math.abs(hump[0] - 10) < 0.2 && Math.abs(hump[1] - 10) < 0.2 && hump[2] === 0, hump.map((v) => v.toFixed(1)).join(", "));
+  // The bed is the ground, or the fill a road is carried on over a dip and the few feet that clear a hump: that fill is measured apart.
+  const GAP = 0.06;
+  for (const exag of [1, 2.8, 6]) {
+    stage.setLayers({ ...stage.layers, verticalExaggeration: exag });
+    for (let i = 0; i < 200; i++) frame(50);
+    let low = Infinity, high = -Infinity, carriedHigh = 0, onLand = 0, all = 0;
+    for (const r of lines) {
+      const fill = r.samples.map((s) => Math.max(0, elevationFtToWorldY(s.elevFt - gridElevationFt(stage.grid, s.x, s.z), exag)));
+      for (let i = 0; i < r.tube.geometry.getAttribute("position").count / 7; i++) {
+        const { mid } = ringOf(r.tube, i, 1);
+        const over = mid.y - Math.max(0.03, elevationFtToWorldY(gridElevationFt(stage.grid, mid.x, mid.z), exag));
+        let best = 0, d = Infinity;
+        r.samples.forEach((s, k) => { const q = Math.hypot(s.x - mid.x, s.z - mid.z); if (q < d) [d, best] = [q, k]; });
+        const carried = Math.max(fill[best - 1] ?? 0, fill[best], fill[best + 1] ?? 0);
+        low = Math.min(low, over);
+        carriedHigh = Math.max(carriedHigh, over);
+        all++;
+        if (carried < 0.005) { onLand++; high = Math.max(high, over); }
+      }
+    }
+    check(`at ${exag}x every line runs over the land, and where it has no fill by its slim half width and ${GAP} units at most`, stage.currentExag === exag && low > 0 && high <= ROAD_RADIUS * CLOSE_LINE_WIDTH + GAP, `${low.toFixed(3)} to ${high.toFixed(3)} units; ${((100 * onLand) / all).toFixed(0)}% of the way has no fill, and the highest fill stands ${carriedHigh.toFixed(2)}`);
+  }
+  check("the lines lie far lower than the 0.2 units roads stood at", LINE_LIFT < 0.07, LINE_LIFT.toFixed(3));
+
+  // The land's close-up light and shade
+  check("land detail is exactly 0 in the full-county view and whole at the closest zoom", seen[0].detail === 0 && seen[1].detail === 0 && seen[2].detail === 1, seen.map((s) => s.detail).join(", "));
+  const land = patched(stage.terrainMat, std);
+  check("the detail goes into the land shader once, beside the contour and shore sums", once(land.fragmentShader, "diffuseColor.rgb *= landDetail(") && once(land.fragmentShader, "float landDetail(") && /surfStrength\(vCoastKm/.test(land.fragmentShader) && /contoursOn \* contourStrength/.test(land.fragmentShader) && land.uniforms.detailOn === stage.detailOn && /vGrade = grade/.test(land.vertexShader));
+  const spots = Array.from({ length: 6000 }, (_, i) => [((i * 7.317) % 120) - 60, ((i * 3.771) % 114) - 57]);
+  const spread = (grade, perPx, strength) => { const v = spots.map(([x, z]) => landDetail(x, z, grade, perPx, strength) - 1); return { most: Math.max(...v.map(Math.abs)), rms: Math.sqrt(v.reduce((s, q) => s + q * q, 0) / v.length) }; };
+  const [steep, flat, off, blurred] = [spread(0.6, 0.017, 1), spread(0.01, 0.017, 1), spread(0.6, 0.017, 0), spread(0.6, 0.45, 1)];
+  check("it changes brightness by 12% at most, and is seen on steep ground but hardly on the plain", DETAIL_LIMIT === 0.12 && steep.most <= 0.12 + 1e-12 && steep.rms > 0.02 && flat.most <= 0.0061, `steep ${(steep.rms * 100).toFixed(1)}% typical, ${(steep.most * 100).toFixed(1)}% most; plain ${(flat.most * 100).toFixed(1)}% most`);
+  check("it is nothing at strength 0, and nothing once a fold is under two pixels wide", off.most === 0 && blurred.most === 0);
+  const strip = Array.from({ length: 400 }, (_, i) => landDetail(i * 0.05 - 10, 3.3, 0.6, 0.017, 1) - 1);
+  const like = (lag) => { let s = 0, n = 0; for (let i = 0; i + lag < 400; i++) { s += strip[i] * strip[i + lag]; n += strip[i] ** 2; } return s / n; };
+  const repeat = Math.max(...Array.from({ length: 180 }, (_, i) => like(i + 40)));
+  check("the folds do not repeat across the land", repeat < 0.6, `most alike ${repeat.toFixed(2)}`);
+  const js = DETAIL_GLSL.replace(/^float (\w+)\(([^)]*)\) \{/gm, (_, name, args) => `function ${name}(${args.replace(/float /g, "")}) {`).replace(/\bfloat (?=\w+ =)/g, "const ").replace(/\b(max|min|floor)\(/g, "Math.$1(");
+  const smooth = (lo, hi, v) => { const q = Math.min(1, Math.max(0, (v - lo) / (hi - lo))); return q * q * (3 - 2 * q); };
+  const card = new Function("smoothstep", "fract", `${js} return landDetail;`)(smooth, (v) => v - Math.floor(v));
+  const apart = Math.max(...spots.map(([x, z], i) => Math.abs(card(x, z, (i % 50) / 50, (i % 7) * 0.03, 0.8) - landDetail(x, z, (i % 50) / 50, (i % 7) * 0.03, 0.8))));
+  check("the shader's detail sum is the tested one", apart < 1e-12, `worst ${apart}`);
+
+  let freed = 0;
+  const parts = [stage.terrainGeo, stage.terrainMat, ...lines.flatMap((r) => [r.tube, r.casing].filter(Boolean).flatMap((m) => [m.geometry, m.material]))];
+  for (const part of parts) part.addEventListener("dispose", () => freed++);
+  stage.dispose();
+  stage.dispose();
+  check("the land and every line are freed once, dispose called twice", freed === parts.length, `${freed} of ${parts.length}`);
 }
 function groundPoints(points) {
   return points.slice(1).flatMap((b, i) => Array.from({ length: 60 }, (_, k) => [points[i].lat + ((b.lat - points[i].lat) * k) / 60, points[i].lng + ((b.lng - points[i].lng) * k) / 60]));

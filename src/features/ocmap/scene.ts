@@ -52,6 +52,8 @@ import { roundedLine } from "./lines.ts";
 import { addLandLines } from "./contours.ts";
 import { patchSeaShader } from "./seaPattern.ts";
 import { shoreDistances } from "./shore.ts";
+import { CASING_SHARE, CLOSE_LINE_WIDTH, LINE_LIFT, RIVER_RADIUS, ROAD_RADIUS, clearBedFt, lineTube, slimWithZoom } from "./lineTubes.ts";
+import { detailStrength } from "./landDetail.ts";
 import { dryFoot, spotsAlong, standsBetween, towerWidth } from "./towers.ts";
 import { OC_LAKES, lakeAt, lakeShapes } from "./lakes.ts";
 import { HARBOR_GROUND_FT, OC_HARBORS, harborAt, harborShapes, placeById, type HarborShape } from "./harbors.ts";
@@ -130,7 +132,6 @@ interface PolylineRecord {
   feature: OcPolylineFeature;
   tube: THREE.Mesh<THREE.TubeGeometry, THREE.MeshStandardMaterial>;
   samples: Array<{ x: number; z: number; elevFt: number }>;
-  liftY: number;
   radius: number;
   /** Freeways only: the dark edge around the road. */
   casing: THREE.Mesh<THREE.TubeGeometry, THREE.MeshBasicMaterial> | null;
@@ -404,6 +405,10 @@ export class OcMapStage {
   private readonly contoursOn = { value: 1 };
   /** The same for the county line: on in every view but the rain radar. */
   private readonly countyOn = { value: 1 };
+  /** How much of the close-up light and shade shows: 0 in the full-county view. */
+  private readonly detailOn = { value: 0 };
+  /** How wide roads and rivers are drawn, as a share of their full-county width: one number for all of them. */
+  private readonly lineWidth = { value: 1 };
   private contoursFailed = false;
   /** The line shader could not be built: the land outside the county is dimmed point by point instead. */
   private plainLand = false;
@@ -576,9 +581,12 @@ export class OcMapStage {
     this.terrainGeo.setAttribute("coastKm", new THREE.BufferAttribute(coastKm, 1));
     this.terrainGeo.setAttribute("countyKm", new THREE.BufferAttribute(countyKm, 1));
     this.terrainGeo.setAttribute("lineShade", new THREE.BufferAttribute(this.shade.slice(), 1));
+    const grade = new Float32Array(vertCount);
+    for (let i = 0; i < vertCount; i++) grade[i] = Math.hypot(this.slopes[i * 2]!, this.slopes[i * 2 + 1]!) / (KM_PER_UNIT * 3280.84);
+    this.terrainGeo.setAttribute("grade", new THREE.BufferAttribute(grade, 1));
     this.contoursOn.value = this.layers.showContours ? 1 : 0;
     this.countyOn.value = this.layers.shadingMode === "weather_radar" ? 0 : 1;
-    addLandLines(this.terrainMat, { contours: this.contoursOn, county: this.countyOn });
+    addLandLines(this.terrainMat, { contours: this.contoursOn, county: this.countyOn, detail: this.detailOn });
     this.guardContourShader();
     this.terrainMesh = new THREE.Mesh(this.terrainGeo, this.terrainMat);
     this.terrainMesh.name = "oc-terrain";
@@ -716,8 +724,8 @@ export class OcMapStage {
     this.rainGroup.add(this.rainLines);
 
     // Build initial geometry & overlays
-    this.initPolylineRecords(OC_FREEWAYS, this.freewayRecords, this.freewayGroup, 0.2, 0.105, true);
-    this.initPolylineRecords(OC_RIVERS, this.riverRecords, this.riverGroup, 0.14, 0.11, false);
+    this.initPolylineRecords(OC_FREEWAYS, this.freewayRecords, this.freewayGroup, ROAD_RADIUS, true);
+    this.initPolylineRecords(OC_RIVERS, this.riverRecords, this.riverGroup, RIVER_RADIUS, false);
     this.initLandmarks();
     this.initCityLabels();
     this.initRoadNames();
@@ -1212,7 +1220,6 @@ export class OcMapStage {
     features: readonly OcPolylineFeature[],
     targetArr: PolylineRecord[],
     group: THREE.Group,
-    liftY: number,
     radius: number,
     isFreeway: boolean,
   ): void {
@@ -1240,6 +1247,9 @@ export class OcMapStage {
         samples.forEach((s, i) => (s.elevFt = road[i]!));
       }
 
+      const clear = clearBedFt(samples, (x, z) => this.groundFtAt(x, z));
+      samples.forEach((s, i) => (s.elevFt = clear[i]!));
+
       const baseColor = new THREE.Color(feature.color || (isFreeway ? "#fbbf24" : "#38bdf8"));
       // Water is a deep matte blue, roads are bright: at a glance they are not the same kind of line.
       if (!isFreeway) baseColor.lerp(new THREE.Color(0x0b3a8c), 0.4);
@@ -1250,6 +1260,7 @@ export class OcMapStage {
         roughness: 0.35,
         metalness: 0.15,
       });
+      slimWithZoom(mat, this.lineWidth);
       const dummyGeo = new THREE.TubeGeometry(
         new THREE.LineCurve3(new THREE.Vector3(), new THREE.Vector3(0, 0.01, 0)),
         2,
@@ -1263,36 +1274,38 @@ export class OcMapStage {
       if (isFreeway) {
         // Only its far side is drawn, so it shows as an edge and never covers the road.
         casing = new THREE.Mesh(dummyGeo.clone(), new THREE.MeshBasicMaterial({ color: 0x0b1220, side: THREE.BackSide }));
+        slimWithZoom(casing.material, this.lineWidth);
         group.add(casing);
       }
-      targetArr.push({ feature, tube, samples, liftY, radius, casing });
+      targetArr.push({ feature, tube, samples, radius, casing });
     }
   }
 
   /** The height a road or river is drawn at, where its own height is `elevFt`. */
-  private lineY(rec: PolylineRecord, elevFt: number): number {
-    return Math.max(WATER_LEVEL_Y + 0.08, elevationFtToWorldY(elevFt, this.currentExag)) + rec.liftY;
+  private lineY(elevFt: number): number {
+    return Math.max(WATER_LEVEL_Y + 0.08, elevationFtToWorldY(elevFt, this.currentExag)) + LINE_LIFT;
   }
 
   private moveRoadNames(): void {
     for (const r of this.roadNames) {
       const s = r.spots[r.at];
-      if (s) r.sprite.position.y = this.lineY(r.road, s.elevFt);
+      if (s) r.sprite.position.y = this.lineY(s.elevFt);
     }
   }
 
   private rebuildPolylineGeometries(records: PolylineRecord[]): void {
+    const groundY = (x: number, z: number) => this.lineY(this.groundFtAt(x, z));
     for (const rec of records) {
       if (rec.samples.length < 2) continue;
-      const vecs = rec.samples.map((s) => new THREE.Vector3(s.x, this.lineY(rec, s.elevFt), s.z));
+      const vecs = rec.samples.map((s) => new THREE.Vector3(s.x, this.lineY(s.elevFt), s.z));
       const curve = new THREE.CatmullRomCurve3(vecs);
       const steps = Math.max(24, vecs.length * 2);
       curve.arcLengthDivisions = steps * 2;
       rec.tube.geometry.dispose();
-      rec.tube.geometry = new THREE.TubeGeometry(curve, steps, rec.radius, 6, false);
+      rec.tube.geometry = lineTube(curve, steps, rec.radius, false, groundY);
       if (rec.casing) {
         rec.casing.geometry.dispose();
-        rec.casing.geometry = new THREE.TubeGeometry(curve, steps, rec.radius * 1.9, 6, false);
+        rec.casing.geometry = lineTube(curve, steps, rec.radius * CASING_SHARE, true, groundY);
       }
     }
   }
@@ -1620,7 +1633,10 @@ export class OcMapStage {
   /** Towers get slimmer as the camera comes closer, and the ones before the chosen place fade. Their heights are the numbers: never touched. */
   private updateTowers(dt: number): void {
     const eye = this.camera.position;
-    this.towerScale = towerWidth(eye.distanceTo(this.controls.target), this.controls.minDistance, this.fullCountyAway);
+    const away = eye.distanceTo(this.controls.target);
+    this.towerScale = towerWidth(away, this.controls.minDistance, this.fullCountyAway);
+    this.lineWidth.value = towerWidth(away, this.controls.minDistance, this.fullCountyAway, CLOSE_LINE_WIDTH);
+    this.detailOn.value = detailStrength(away, this.controls.minDistance, this.fullCountyAway);
     const chosen = entityKey(this.selected);
     const y = this.selectionRing.position.y;
     const spots = this.flownTo ? [this.flownTo] : this.focusSpots.map((s) => ({ x: s.x, y, z: s.z }));
@@ -2502,7 +2518,7 @@ export class OcMapStage {
     const names = this.roadNames.map((r) => {
       const { w, h } = r.sprite.userData.px as { w: number; h: number };
       const spots = r.spots.map((s) => {
-        at.set(s.x, this.lineY(r.road, s.elevFt), s.z).applyMatrix4(this.camera.matrixWorldInverse);
+        at.set(s.x, this.lineY(s.elevFt), s.z).applyMatrix4(this.camera.matrixWorldInverse);
         const k = focal / -at.z;
         // Behind the camera: nowhere on screen.
         if (-at.z <= this.camera.near) return { x: -1e6, y: -1e6, w, h };
@@ -2523,7 +2539,7 @@ export class OcMapStage {
       if (!s) return;
       const { w, h } = r.sprite.userData.px as { w: number; h: number };
       r.sprite.scale.set(w / focal, h / focal, 1);
-      r.sprite.position.set(s.x, this.lineY(r.road, s.elevFt), s.z);
+      r.sprite.position.set(s.x, this.lineY(s.elevFt), s.z);
     });
   }
 
