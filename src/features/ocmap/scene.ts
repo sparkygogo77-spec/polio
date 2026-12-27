@@ -51,6 +51,7 @@ import { roundedLine } from "./lines.ts";
 import { addLandLines } from "./contours.ts";
 import { patchSeaShader } from "./seaPattern.ts";
 import { shoreDistances } from "./shore.ts";
+import { HARBOR_GROUND_FT, harborAt, harborShapes, placeById } from "./harbors.ts";
 import { WindStreaks, createFogSheets } from "./weatherFx.ts";
 import { windToward } from "./wind.ts";
 import { clearOfCards, declutterLabels, placeRovingLabels, type LabelBox } from "./declutter.ts";
@@ -198,6 +199,8 @@ const BANK_CLIMB_FT = 15;
 const RAIN_SPREAD = 8.5;
 const SKIRT_BOTTOM_Y = -2.4;
 const WATER_LEVEL_Y = -0.05;
+/** Harbor water lies this far above its flat ground: too little to see, enough for the two not to flicker. */
+const HARBOR_LIFT_Y = 0.035;
 const GRID_RES = 256;
 /** The height scale the baked hill shading is worked out for; it does not change with the height slider. */
 const SHADE_EXAGGERATION = 2.4;
@@ -390,6 +393,7 @@ export class OcMapStage {
   private readonly waterNormalTex: THREE.DataTexture;
   private readonly cloudSoftTex: THREE.DataTexture;
 
+  private readonly harborGroup = new THREE.Group();
   private readonly freewayGroup = new THREE.Group();
   private readonly riverGroup = new THREE.Group();
   private readonly landmarkGroup = new THREE.Group();
@@ -584,6 +588,9 @@ export class OcMapStage {
     const oceanMesh = new THREE.Mesh(oceanGeo, this.waterMat);
     oceanMesh.position.y = WATER_LEVEL_Y;
     this.scene.add(oceanMesh);
+
+    this.initHarbors();
+    this.scene.add(this.harborGroup);
 
     // Subtle deep-ocean reference frame ring & base slab
     const basePlateGeo = new THREE.BoxGeometry(OC_WORLD_WIDTH + 0.6, 0.6, OC_WORLD_DEPTH + 0.6);
@@ -899,6 +906,27 @@ export class OcMapStage {
     }
     geo.setAttribute("color", new THREE.BufferAttribute(colors, 4));
     return geo;
+  }
+
+  private initHarbors(): void {
+    for (const { harbor, positions, colors } of harborShapes()) {
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+      geo.setAttribute("color", new THREE.BufferAttribute(colors, 4));
+      const up = new Float32Array(positions.length);
+      for (let i = 1; i < up.length; i += 3) up[i] = 1;
+      geo.setAttribute("normal", new THREE.BufferAttribute(up, 3));
+      const mat = new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, depthWrite: false, roughness: 0.42, metalness: 0.1 });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.name = harbor.id;
+      mesh.renderOrder = 1; // after the open sea, which it covers at the harbor mouth
+      this.harborGroup.add(mesh);
+    }
+    this.moveHarbors();
+  }
+
+  private moveHarbors(): void {
+    this.harborGroup.position.y = elevationFtToWorldY(HARBOR_GROUND_FT, this.currentExag) + HARBOR_LIFT_Y;
   }
 
   /** A graphics card that cannot build the line shader would draw no land at all: note it, and draw the next frame without lines. */
@@ -1900,7 +1928,7 @@ export class OcMapStage {
           : `${Math.round(zip.densityPerSqMi).toLocaleString("en-US")}/mi² · ${zip.neighborhood}`;
       accent = "#38bdf8";
     } else {
-      const lm = OC_LANDMARKS.find((l) => l.id === sel.id);
+      const lm = placeById(sel.id);
       if (!lm) {
         this.selectionRing.visible = false;
         this.selectionHalo.visible = false;
@@ -2035,12 +2063,21 @@ export class OcMapStage {
         targets.push(lm.hitMesh);
       }
     }
-    if (targets.length === 0) return null;
-    const hits = this.raycaster.intersectObjects(targets, false);
-    const first = hits[0];
-    if (!first) return null;
+    const first = this.raycaster.intersectObjects(targets, false)[0];
+    if (!first) return this.pickHarbor();
     const entity = first.object.userData.entity as SelectedMapEntity | undefined;
     return entity ?? null;
+  }
+
+  /** The harbor whose water is under the pointer, with no hill in front of it. */
+  private pickHarbor(): SelectedMapEntity {
+    const drawn = this.terrainGeo.getAttribute("position");
+    const { origin, direction } = this.raycaster.ray;
+    const at = rayToGround(this.grid, (i) => drawn.getY(i), origin, direction);
+    if (!at) return null;
+    const { lat, lng } = worldToLatLng(at.x, at.z);
+    const harbor = harborAt(lat, lng);
+    return harbor && { kind: "landmark", id: harbor.id };
   }
 
   private readonly handlePointerDown = (ev: PointerEvent): void => {
@@ -2158,6 +2195,7 @@ export class OcMapStage {
       this.rebuildPolylineGeometries(this.freewayRecords);
       this.rebuildPolylineGeometries(this.riverRecords);
       this.moveRoadNames();
+      this.moveHarbors();
       this.repositionLandmarks();
       this.repositionWeatherOverlays();
       this.updatePillarTargets(false);

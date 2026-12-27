@@ -85,6 +85,7 @@ import { createWaterNormalTexture } from "../src/features/ocmap/surfaceTextures.
 import { clearOfCards, declutterLabels } from "../src/features/ocmap/declutter.ts";
 import { roundedLine } from "../src/features/ocmap/lines.ts";
 import { fogDensityAt } from "../src/features/ocmap/weatherFx.ts";
+import { OC_HARBORS, harborAt, harborKm, placeById } from "../src/features/ocmap/harbors.ts";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -1303,6 +1304,115 @@ for (const [w, h] of [[455, 648], [748, 570], [1050, 648]]) {
     check(`no freeway is under the drawn ground at ${exag}x height`, stage.currentExag === exag && low > 0, `closest ${low.toFixed(3)} units (${where})`);
   }
   stage.dispose();
+}
+
+// ---------------------------------------------------------------------------
+// 16. The harbors
+// ---------------------------------------------------------------------------
+{
+  const { stage, frame } = makeStage();
+  const meshes = stage.harborGroup.children;
+  check("three harbors are drawn, each from a small mesh", meshes.length === 3 && meshes.every((m) => { const n = m.geometry.getAttribute("position").count / 3; return n > 200 && n < 12000; }), meshes.map((m) => `${m.name} ${m.geometry.getAttribute("position").count / 3} triangles`).join(", "));
+
+  /** Is this spot under a drawn water triangle of that harbor? */
+  const wet = (mesh, lat, lng) => {
+    const w = latLngToWorld(lat, lng);
+    const p = mesh.geometry.getAttribute("position").array;
+    for (let i = 0; i < p.length; i += 9) {
+      const side = (a, b) => (p[i + b] - p[i + a]) * (w.z - p[i + a + 2]) - (p[i + b + 2] - p[i + a + 2]) * (w.x - p[i + a]);
+      const [x, y, z] = [side(0, 3), side(3, 6), side(6, 0)];
+      if ((x >= -1e-6 && y >= -1e-6 && z >= -1e-6) || (x <= 1e-6 && y <= 1e-6 && z <= 1e-6)) return true;
+    }
+    return false;
+  };
+  const any = (lat, lng) => meshes.some((m) => wet(m, lat, lng));
+  const lido = (lat, lng) => Math.hypot((lat - 33.611) * 110.916, (lng + 117.916) * 92.42) < 0.5;
+  const dry = [];
+  let onLido = 0;
+  for (const h of OC_HARBORS) h.line.slice(1).forEach((b, i) => {
+    const a = h.line[i];
+    for (let k = 0; k <= 20; k++) {
+      const [lat, lng] = [a.lat + ((b.lat - a.lat) * k) / 20, a.lng + ((b.lng - a.lng) * k) / 20];
+      if (any(lat, lng)) continue;
+      if (lido(lat, lng)) onLido++;
+      else dry.push(`${h.name} ${lat.toFixed(4)}, ${lng.toFixed(4)}`);
+    }
+  });
+  check("water covers every centre line, but for where Newport's crosses Lido Isle", dry.length === 0 && onLido > 0 && onLido < 20, `${onLido} spots on the island; ${dry.slice(0, 3).join("; ")}`);
+  const around = (lat, lng, km) => Array.from({ length: 12 }, (_, i) => [lat + (Math.sin(i) * km) / 110.916, lng + (Math.cos(i) * km) / 92.42]);
+  check("Lido Isle and Balboa Island are dry land", [[33.611, -117.916], [33.606, -117.889]].every(([lat, lng]) => around(lat, lng, 0.08).every(([a, b]) => !any(a, b) && !harborAt(a, b) && sampleElevationFt(a, b) >= 2)));
+  const beside = [[33.6135, -117.916], [33.6085, -117.916]];
+  check("there is water on both sides of Lido Isle", beside.every(([lat, lng]) => any(lat, lng)));
+
+  const [newport, backBay] = meshes;
+  const touching = Array.from({ length: 60 }, (_, i) => 33.605 + i * 0.0002).filter((lat) => wet(newport, lat, -117.9048) || wet(backBay, lat, -117.9048)).length;
+  check("Newport Harbor runs into the Back Bay with no dry gap", wet(newport, 33.608, -117.905) && wet(backBay, 33.6165, -117.904) && touching === 60, `${touching} of 60`);
+  check("and out to the sea by the Wedge", wet(newport, 33.5935, -117.8795) && isOcean(33.59, -117.8783) && wet(newport, 33.59, -117.8783));
+
+  let strays = 0;
+  let coarse = 0;
+  const gap = [];
+  for (const exag of [1, 2.8, 6]) {
+    stage.setLayers({ ...LAYERS, verticalExaggeration: exag });
+    for (let i = 0; i < 200; i++) frame(50);
+    stage.scene.updateMatrixWorld();
+    let low = Infinity;
+    for (const m of meshes) {
+      const p = m.geometry.getAttribute("position");
+      for (let i = 0; i < p.count; i += 3) {
+        for (const [a, b, c] of [[1, 0, 0], [0, 1, 0], [0, 0, 1], [1 / 3, 1 / 3, 1 / 3]]) {
+          const x = p.getX(i) * a + p.getX(i + 1) * b + p.getX(i + 2) * c;
+          const z = p.getZ(i) * a + p.getZ(i + 1) * b + p.getZ(i + 2) * c;
+          low = Math.min(low, m.matrixWorld.elements[13] - elevationFtToWorldY(gridElevationFt(stage.grid, x, z), exag));
+          if (exag !== 1) continue;
+          coarse++;
+          const at = worldToLatLng(x, z);
+          if (!isInsideOrangeCounty(at.lat, at.lng) && !isOcean(at.lat, at.lng)) strays++;
+        }
+      }
+    }
+    gap.push(low);
+  }
+  check("harbor water is above the drawn ground everywhere at 1x, 2.8x and 6x", gap.every((g) => g > 0.02), `closest ${gap.map((g) => g.toFixed(3)).join(", ")} units`);
+  check("all three stay inside the county, or off its shore", strays === 0 && coarse > 1000, `${strays} of ${coarse} spots`);
+
+  const pch = stage.freewayRecords.find((r) => r.feature.id === "pch-sr1").samples.map((s) => worldToLatLng(s.x, s.z));
+  const fine = pch.slice(1).flatMap((b, i) => Array.from({ length: 10 }, (_, k) => [pch[i].lat + ((b.lat - pch[i].lat) * k) / 10, pch[i].lng + ((b.lng - pch[i].lng) * k) / 10]));
+  const crossings = fine.filter(([lat, lng]) => harborKm(lat, lng) < 0);
+  check("PCH is over water only at the Back Bay bridge", crossings.length > 0 && crossings.every(([lat, lng]) => Math.hypot((lat - 33.6165) * 110.916, (lng + 117.904) * 92.42) < 0.35), `${crossings.length} of ${fine.length} spots`);
+  const creek = OC_RIVERS.find((r) => r.id === "san-diego-creek").points;
+  check("San Diego Creek ends in the Back Bay and does not run on beside it", harborAt(creek.at(-1).lat, creek.at(-1).lng)?.id === "upper-newport-bay" && creek.slice(0, -1).every((p) => harborKm(p.lat, p.lng) > 0));
+
+  // Straight down on the water, as a pointer would: no tower or pin in the way.
+  stage.setLayers({ ...LAYERS, populationMode: "off", showPeaks: false });
+  for (let i = 0; i < 200; i++) frame(50);
+  let clicked;
+  let hovered;
+  stage.callbacks.onSelect = (e) => (clicked = e);
+  stage.callbacks.onHoverEntity = (e) => (hovered = e);
+  const point = (lat, lng) => {
+    const w = latLngToWorld(lat, lng);
+    stage.camera.position.set(w.x, 20, w.z + 0.01);
+    stage.camera.lookAt(w.x, 0, w.z);
+    stage.camera.updateMatrixWorld();
+    const ev = { clientX: 525, clientY: 324 };
+    stage.handlePointerMove(ev);
+    stage.handlePointerDown(ev);
+    stage.handlePointerUp(ev);
+    return [hovered?.id, clicked?.id].join();
+  };
+  const named = [[33.604, -117.896], [33.638, -117.886], [33.7185, -118.0615]].map(([lat, lng]) => point(lat, lng));
+  check("a click or hover on the water names it", named.join(" ") === "newport-harbor,newport-harbor upper-newport-bay,upper-newport-bay huntington-harbour,huntington-harbour" && OC_HARBORS.every((h) => placeById(h.id)), named.join(" "));
+  check("and dry land next to it names nothing", point(33.7, -117.95) === ",");
+  stage.setSelected({ kind: "landmark", id: "newport-harbor" });
+  check("a chosen harbor gets the map's ring and label", stage.selectionRing.visible && stage.selectionSprite !== null);
+
+  let freed = 0;
+  const parts = meshes.flatMap((m) => [m.geometry, m.material]);
+  for (const part of parts) part.addEventListener("dispose", () => freed++);
+  stage.dispose();
+  stage.dispose();
+  check("each harbor is freed once", freed === parts.length && parts.length === 6, `${freed}`);
 }
 
 // ---------------------------------------------------------------------------

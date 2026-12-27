@@ -10,6 +10,8 @@ import type {
 } from "../types.ts";
 import { OC_CITIES } from "./cities.ts";
 import { OC_ZIPS } from "./zips.ts";
+// harbors.ts reads this file too: each only calls the other from inside functions.
+import { easeToHarborFt } from "../harbors.ts";
 
 /** Geographic bounding box covering Orange County and immediate coastal/mountain context. */
 export const OC_BOUNDS: GeoBounds = {
@@ -864,7 +866,7 @@ export function sampleElevationFt(lat: number, lng: number): number {
     const seabedNoise = fbm2D(lng * 18.0, lat * 22.0, 2) * 14 * clamp(offKm / 3, 0, 1);
     return Math.min(-4, shelf + seabedNoise);
   }
-  return carveCreeks(lat, lng, fittedLandElevationFt(lat, lng, coastKm), getCreekBeds());
+  return easeToHarborFt(lat, lng, carveCreeks(lat, lng, fittedLandElevationFt(lat, lng, coastKm), getCreekBeds()));
 }
 
 /** Build a complete 2D terrain grid for Three.js heightfield mesh generation and CPU queries. */
@@ -1259,8 +1261,10 @@ export const OC_FREEWAYS: OcPolylineFeature[] = [
       { lat: 33.686, lng: -118.031 },
       { lat: 33.658, lng: -118.001 },
       { lat: 33.628, lng: -117.951 },
-      { lat: 33.612, lng: -117.916 },
-      { lat: 33.600, lng: -117.874 },
+      { lat: 33.6175, lng: -117.925 }, // north of Newport Harbor
+      { lat: 33.6165, lng: -117.904 }, // the Back Bay bridge
+      { lat: 33.610, lng: -117.888 },
+      { lat: 33.600, lng: -117.873 },
       { lat: 33.575, lng: -117.837 },
       { lat: 33.544, lng: -117.784 },
       { lat: 33.530, lng: -117.766 }, // a little inland of the bluff's face
@@ -1319,8 +1323,7 @@ export const OC_RIVERS: OcPolylineFeature[] = [
       { lat: 33.694, lng: -117.768 },
       { lat: 33.680, lng: -117.812 },
       { lat: 33.662, lng: -117.848 },
-      { lat: 33.648, lng: -117.876 },
-      { lat: 33.630, lng: -117.893 },
+      { lat: 33.650, lng: -117.868 }, // into the Back Bay
     ],
   },
   {
@@ -1357,7 +1360,7 @@ export const OC_RIVERS: OcPolylineFeature[] = [
 
 /** Said once on the page, by the terrain sources. */
 export const OC_TERRAIN_NOTE =
-  "Ground between the known heights is modelled, not surveyed. Creek and river lines are simplified, and the land beside them is shaped so the water runs downhill.";
+  "Ground between the known heights is modelled, not surveyed. Creek and river lines are simplified, and the land beside them is shaped so the water runs downhill. Harbor shapes are simplified too.";
 
 /** Authoritative public sources grounding Orange County terrain, boundaries, and watersheds. */
 export const OC_TERRAIN_SOURCES: SourceRef[] = [
