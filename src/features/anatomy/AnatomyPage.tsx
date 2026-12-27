@@ -680,12 +680,20 @@ export function AnatomyPage(_props: RouteProps) {
     const container = stageContainerRef.current;
     if (!container) return;
 
-    const stage = new AnatomyStage(container, {
-      onSelect: handleSceneSelect,
-      onHover: handleSceneHover,
-      onContextLost: handleContextLost,
-    });
+    let stage: AnatomyStage;
+    try {
+      stage = new AnatomyStage(container, {
+        onSelect: handleSceneSelect,
+        onHover: handleSceneHover,
+        onContextLost: handleContextLost,
+      });
+    } catch {
+      // No 3D context to be had: keep the page up and offer Restart 3D view.
+      setContextLost(true);
+      return;
+    }
     stageRef.current = stage;
+    setContextLost(false);
 
     // Initial full state sync
     stage.setSystemVisibility(visibleSystems);
@@ -953,7 +961,6 @@ export function AnatomyPage(_props: RouteProps) {
 
   const handleRestartStage = () => {
     setHoverInfo(null);
-    setContextLost(false);
     setStageEpoch((n) => n + 1);
   };
 

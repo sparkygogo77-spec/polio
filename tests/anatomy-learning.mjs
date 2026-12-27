@@ -207,7 +207,7 @@ check("A lost 3D view restarts only the stage, with the page's current state", (
   const src = readFileSync(PAGE_PATH, "utf8");
   assert.doesNotMatch(src, /location\.reload/);
   assert.match(src, /Restart 3D view/);
-  assert.match(src, /setContextLost\(false\);\s*setStageEpoch\(\(n\) => n \+ 1\)/);
+  assert.match(src, /setHoverInfo\(null\);\s*setStageEpoch\(\(n\) => n \+ 1\)/);
   const mountEffect = src.slice(src.indexOf("new AnatomyStage("), src.indexOf("}, [stageEpoch]);"));
   assert.ok(mountEffect.length > 0 && mountEffect.length < 2500, "the mount effect must depend on stageEpoch alone");
   for (const call of ["setSystemVisibility(visibleSystems)", "setViewMode(viewMode)", "setLayerPeelDepth(layerPeelDepth)", "setSliceState(sliceState)", "setPhysiology(physiology)", "setSelected(selectedId", "goToPreset(activeCameraPreset)"]) {
@@ -702,6 +702,19 @@ check("Independent views release each slice resource and frame exactly once", ()
   assert.deepEqual([...frames], [other.tick]);
   other.dispose();
   assert.equal(frames.size, 0);
+});
+
+check("A 3D view that cannot start shows the restart banner, which stays until a stage exists", () => {
+  const src = readFileSync(PAGE_PATH, "utf8");
+  assert.match(
+    src,
+    /try \{\s*stage = new AnatomyStage\(container, \{[^}]*\}\);\s*\} catch \{[^}]*setContextLost\(true\);\s*return;\s*\}\s*stageRef\.current = stage;\s*setContextLost\(false\);/,
+    "building the stage must be caught, raise the banner and stop; only a built stage clears it",
+  );
+  const restart = src.match(/const handleRestartStage = \(\) => \{([\s\S]*?)\n\s*\};/);
+  assert.ok(restart, "handleRestartStage must exist");
+  assert.match(restart[1], /setStageEpoch\(/);
+  assert.doesNotMatch(restart[1], /setContextLost/, "restart must not clear the banner before a stage exists");
 });
 
 // 13. Camera presets
