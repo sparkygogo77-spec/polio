@@ -7,7 +7,7 @@ import * as THREE from "three";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 import type { GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { lateSize } from "@/core/lib/lateSize";
-import { letGo } from "@/features/hub/floor/contextCare";
+import { letGo, watchContext, type ContextCare } from "@/features/hub/floor/contextCare";
 import { makeVillager, noisy, pixelBox } from "@/features/models/anvil/pixels";
 import { wearJSpider } from "@/features/creatures/looks";
 import { standing } from "./measure";
@@ -84,8 +84,11 @@ export class Lineup {
   onFrame: (() => void) | null = null;
   private raf = 0;
   private gone = false;
+  private care: ContextCare;
   constructor(readonly canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
+    /* the browser took the picture away and gave it back: it is empty until drawn again */
+    this.care = watchContext(canvas, { onRestored: () => this.draw() });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.setClearColor(0, 0);
     this.scene.add(new THREE.HemisphereLight(0xeaf0ff, 0x4a3a30, 1.9));
@@ -169,7 +172,7 @@ export class Lineup {
     this.onFrame?.();
     if (moving) this.draw();
   }
-  dispose() { this.gone = true; cancelAnimationFrame(this.raf); letGo(this.renderer); }
+  dispose() { this.gone = true; cancelAnimationFrame(this.raf); this.care.stop(); letGo(this.renderer); }
 }
 /** Steps for the ruler: 1, 2, 5, 10 … blocks, at least `gap` pixels apart. */
 export function rulerStep(ppb: number, gap = 34): number {

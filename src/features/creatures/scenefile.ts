@@ -225,6 +225,10 @@ const getJSON = (kv: KV, k: string): unknown => { try { return JSON.parse(kv.get
 /** Saves a scene under its own key and in the list. */
 export function putScene(kv: KV, sc: Scene) {
   kv.setItem(sceneKey(sc.id), JSON.stringify(sc));
+  listScene(kv, sc);
+}
+/** Puts a scene in the saved scenes' list. */
+export function listScene(kv: KV, sc: Scene) {
   kv.setItem(SCENE_INDEX, JSON.stringify(indexWith(readIndex(getJSON(kv, SCENE_INDEX)), sc)));
 }
 export function getScene(kv: KV, id: string): Scene | null { return readScene(getJSON(kv, sceneKey(id))); }

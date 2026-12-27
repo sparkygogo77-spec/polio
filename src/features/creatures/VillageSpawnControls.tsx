@@ -7,21 +7,9 @@
  * Open Forge Smithy, Grand Guild Hall, and surrounding village buildings.
  */
 import * as React from "react";
+import { changeRule, rulesFrom, useVillageRules, type SpawnTier, type VillageBuildingRule } from "./villageRules";
 
-export type SpawnTier = "mandatory" | "common" | "rare" | "off";
-
-export type VillageBuildingRule = {
-  id: string;
-  label: string;
-  tier: SpawnTier;
-  rate: number; // 0..100 %
-  maxCount: number;
-  w: number;
-  d: number;
-  color: string;
-  riverSnap?: boolean;
-  model?: string;
-};
+export { DEFAULT_VILLAGE_RULES, type SpawnTier, type VillageBuildingRule } from "./villageRules";
 
 export type PlacedStructure = {
   id: string;
@@ -34,20 +22,6 @@ export type PlacedStructure = {
   tier: SpawnTier;
   riverSnap?: boolean;
 };
-
-const STORE_KEY = "polio.village.spawn.v1";
-
-export const DEFAULT_VILLAGE_RULES: VillageBuildingRule[] = [
-  { id: "fountain", label: "Fountain Square", tier: "mandatory", rate: 100, maxCount: 1, w: 13, d: 13, color: "#4cc9f0", model: "neon_village_fountain_v1" },
-  { id: "smithy", label: "Open Forge Smithy", tier: "mandatory", rate: 100, maxCount: 1, w: 12, d: 10, color: "#ff8c42", model: "neon_village_smithy_v1" },
-  { id: "guildhall", label: "Grand Guild Hall", tier: "mandatory", rate: 100, maxCount: 1, w: 14, d: 11, color: "#c792ea", model: "neon_village_guildhall_v1" },
-  { id: "aqueduct", label: "Stone Aqueduct Bridge", tier: "rare", rate: 45, maxCount: 2, w: 22, d: 7, color: "#6be5ff", riverSnap: true, model: "neon_village_aqueduct_v1" },
-  { id: "cottage", label: "Timber Cottage", tier: "common", rate: 85, maxCount: 5, w: 8, d: 7, color: "#a7c957" },
-  { id: "well", label: "Stone Well", tier: "common", rate: 65, maxCount: 2, w: 5, d: 5, color: "#80ed99" },
-  { id: "bakery", label: "Stone Oven Bakery", tier: "common", rate: 60, maxCount: 1, w: 9, d: 8, color: "#f4d35e" },
-  { id: "watchtower", label: "Stone Watchtower", tier: "rare", rate: 30, maxCount: 2, w: 7, d: 7, color: "#a0a8c0" },
-  { id: "barn", label: "Granary Barn", tier: "rare", rate: 35, maxCount: 1, w: 11, d: 8, color: "#d4a373" },
-];
 
 const TIER_COLORS: Record<SpawnTier, string> = {
   mandatory: "#5dffa8",
@@ -65,32 +39,6 @@ function mulberry32(seed: number) {
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
-}
-
-function loadRules(): VillageBuildingRule[] {
-  if (typeof window === "undefined") return DEFAULT_VILLAGE_RULES;
-  try {
-    const raw = JSON.parse(localStorage.getItem(STORE_KEY) ?? "null") as Record<string, Partial<VillageBuildingRule>> | null;
-    if (!raw || typeof raw !== "object") return DEFAULT_VILLAGE_RULES;
-    return DEFAULT_VILLAGE_RULES.map((b) => {
-      const saved = raw[b.id];
-      if (!saved) return b;
-      const tier = saved.tier === "mandatory" || saved.tier === "common" || saved.tier === "rare" || saved.tier === "off" ? saved.tier : b.tier;
-      const rate = tier === "mandatory" ? 100 : tier === "off" ? 0 : Math.max(0, Math.min(100, Number(saved.rate ?? b.rate) || 0));
-      const maxCount = Math.max(1, Math.min(8, Math.round(Number(saved.maxCount ?? b.maxCount) || b.maxCount)));
-      return { ...b, tier, rate, maxCount };
-    });
-  } catch {
-    return DEFAULT_VILLAGE_RULES;
-  }
-}
-
-function saveRules(rules: VillageBuildingRule[]) {
-  try {
-    const packed: Record<string, { tier: SpawnTier; rate: number; maxCount: number }> = {};
-    for (const r of rules) packed[r.id] = { tier: r.tier, rate: r.rate, maxCount: r.maxCount };
-    localStorage.setItem(STORE_KEY, JSON.stringify(packed));
-  } catch { /* private window */ }
 }
 
 /** Generate a deterministic non-overlapping village layout across a 120×120m plot with a curving river. */
@@ -147,23 +95,11 @@ const EDGE = "rgba(190,200,255,0.2)";
 
 export function VillageSpawnControls() {
   const [open, setOpen] = React.useState(false);
-  const [rules, setRules] = React.useState<VillageBuildingRule[]>(loadRules);
+  const kept = useVillageRules((s) => s.kept);
+  const rules = React.useMemo(() => rulesFrom(kept), [kept]);
   const [seed, setSeed] = React.useState(40219);
 
   const layout = React.useMemo(() => rollVillageLayout(rules, seed), [rules, seed]);
-
-  const update = (id: string, patch: Partial<VillageBuildingRule>) => {
-    setRules((prev) => {
-      const next = prev.map((r) => {
-        if (r.id !== id) return r;
-        const tier = patch.tier ?? r.tier;
-        const rate = tier === "mandatory" ? 100 : tier === "off" ? 0 : Math.max(0, Math.min(100, patch.rate ?? r.rate));
-        return { ...r, ...patch, tier, rate };
-      });
-      saveRules(next);
-      return next;
-    });
-  };
 
   const riverPath = React.useMemo(() => {
     const pts: string[] = [];
@@ -253,7 +189,7 @@ export function VillageSpawnControls() {
                 <select
                   aria-label={`${r.label} tier`}
                   value={r.tier}
-                  onChange={(e) => update(r.id, { tier: e.target.value as SpawnTier })}
+                  onChange={(e) => changeRule(r.id, { tier: e.target.value as SpawnTier })}
                   className="rounded text-[10px]"
                   style={{ height: 18, color: TIER_COLORS[r.tier], background: "rgba(18,22,34,.9)", border: `1px solid ${EDGE}` }}
                 >
@@ -270,7 +206,7 @@ export function VillageSpawnControls() {
                   disabled={r.tier === "mandatory" || r.tier === "off"}
                   value={r.rate}
                   aria-label={`${r.label} spawn rate`}
-                  onChange={(e) => update(r.id, { rate: Number(e.target.value) })}
+                  onChange={(e) => changeRule(r.id, { rate: Number(e.target.value) })}
                   style={{ width: "100%", accentColor: r.color, margin: 0 }}
                 />
                 <span style={{ color: DIM, textAlign: "right", fontVariantNumeric: "tabular-nums" }}>{r.rate}%</span>
