@@ -64,17 +64,31 @@ export class Companion {
     return false;
   }
 
-  private clearTrunk() {
+  /** Where he is easing to, out of a trunk he stands in. */
+  private out: { x: number; z: number } | null = null;
+  /** Inside a trunk he walks out of it, never in one jump. True while he does. */
+  private clearTrunk(dt: number): boolean {
     const p = this.person.position;
-    if (!this.inTrunk(p.x, p.y, p.z)) return;
+    if (!this.inTrunk(p.x, p.y, p.z)) { this.out = null; return false; }
+    this.out ??= this.wayOut();
+    if (!this.out) return false;
+    const dx = this.out.x - p.x, dz = this.out.z - p.z, d = Math.hypot(dx, dz), k = Math.min(1, (SPEED * dt) / Math.max(d, 1e-6));
+    p.x += dx * k; p.z += dz * k;
+    if (k === 1) this.out = null;
+    this.speed = SPEED;
+    this.face(Math.atan2(dx, dz), dt);
+    return true;
+  }
+  private wayOut() {
+    const p = this.person.position;
     for (const radius of [.5, 1, 1.5, 2, 2.5, 3]) for (let i = 0; i < 8; i++) {
       const x = p.x + radius * Math.cos(i * Math.PI / 4), z = p.z + radius * Math.sin(i * Math.PI / 4);
       const y = this.st.groundAt(x, z);
       if (y == null || Math.abs(y - p.y) > 1.25 || (this.st.gen?.waterAt(x, z) ?? -Infinity) > y ||
           this.inTrunk(x, y, z) || this.wallAt(x, y + .5, z)) continue;
-      p.set(x, y, z);
-      return;
+      return { x, z };
     }
+    return null;
   }
   private plant: { x: number; z: number; mesh: THREE.InstancedMesh; i: number } | null = null;
   private seen = 0;
@@ -359,12 +373,15 @@ export class Companion {
       const far = (u: number, v: number) => Math.max(Math.abs(u - s.x), Math.abs(v - s.z)), r = far(x, z);
       return r >= 2.85 || r > far(me.x, me.z) + 0.05;
     };
+    const v = this.scared ? SPEED * 2 : this.doing === "fetch" ? SPEED * 1.4 : SPEED;
+    const speed = this.speed + (Math.min(v, d * 3 + 0.6) - this.speed) * Math.min(1, dt * 8), inside = this.inTrunk(me.x, me.y, me.z);
+    /* the step itself too: a look ahead can pass the corner of a trunk the step ends in */
+    const clear = (x: number, z: number) => inside || !this.inTrunk(x, me.y, z);
     let a = 0;
-    for (const t of [0, 0.5, -0.5, 1, -1, 1.6, -1.6, 2.3, -2.3]) { const c = Math.cos(t), s = Math.sin(t); if (ok(me.x + (dx * c - dz * s) * 0.6, me.z + (dx * s + dz * c) * 0.6)) { a = t; break; } if (t === -2.3) a = 9; }
+    for (const t of [0, 0.5, -0.5, 1, -1, 1.6, -1.6, 2.3, -2.3]) { const c = Math.cos(t), s = Math.sin(t), x = dx * c - dz * s, z = dx * s + dz * c; if (ok(me.x + x * 0.6, me.z + z * 0.6) && clear(me.x + x * speed * dt, me.z + z * speed * dt)) { a = t; break; } if (t === -2.3) a = 9; }
     if (a === 9) { this.stuck += dt; this.speed = 0; if (this.stuck > 2.5) { this.go = null; this.stuck = 0; if (this.doing === "chop" && this.tree) { this.bad.add(`${Math.floor(this.tree.x)},${Math.floor(this.tree.z)}`); this.trees = this.trees.filter((t) => t !== this.tree); this.tree = null; } } return false; }
     const c = Math.cos(a), s = Math.sin(a), vx = dx * c - dz * s, vz = dx * s + dz * c;
-    const v = this.scared ? SPEED * 2 : this.doing === "fetch" ? SPEED * 1.4 : SPEED;
-    this.speed += (Math.min(v, d * 3 + 0.6) - this.speed) * Math.min(1, dt * 8);
+    this.speed = speed;
     me.x += vx * this.speed * dt; me.z += vz * this.speed * dt;
     this.face(Math.atan2(vx, vz), dt);
     return false;
@@ -392,7 +409,7 @@ export class Companion {
     /* a hit's shove, dying away (never up a step or two) */
     if (this.knock.lengthSq() > 1e-4) {
       const nx = p.position.x + this.knock.x * dt, nz = p.position.z + this.knock.z * dt, gy = st.groundAt(nx, nz);
-      if (gy !== null && gy - p.position.y <= 0.6) { p.position.x = nx; p.position.z = nz; } else this.knock.set(0, 0, 0);
+      if (gy !== null && gy - p.position.y <= 0.6 && (!this.inTrunk(nx, gy, nz) || this.inTrunk(p.position.x, p.position.y, p.position.z))) { p.position.x = nx; p.position.z = nz; } else this.knock.set(0, 0, 0);
       this.knock.multiplyScalar(Math.exp(-7 * dt));
     }
     /* another place: his house and what he cut stayed in the last one */
@@ -406,8 +423,7 @@ export class Companion {
     const scare = this.view === null ? this.scare : null;
     if (scare) { this.scared = true; this.go = scare.still ? null : { x: scare.x, z: scare.z, near: 0.5 }; }
     else if (this.scared) { this.scared = false; this.go = null; this.think = 0; }
-    this.clearTrunk();
-    const there = this.walk(dt);
+    const there = !this.clearTrunk(dt) && this.walk(dt);
     let reach: THREE.Vector3 | null = null, swing = 0;
     const ray = new THREE.Vector3();
     if (!scare) switch (this.doing) {

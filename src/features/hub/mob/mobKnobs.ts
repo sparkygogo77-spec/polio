@@ -20,8 +20,8 @@ export type Mob = {
 };
 
 const r2 = (v: number) => Math.round(v * 100) / 100;
-/** The main model's measured hit radius, kept the first time a hitbox is set (its mainR is then a multiple of it). */
-const mainR0 = new WeakMap<ModelStage, number>();
+/** Each main model's own measured hit radius, kept the first time its hitbox is set (its mainR is then a multiple of it). */
+const mainR0 = new WeakMap<THREE.Object3D, number>();
 
 /** The creatures standing in this sandbox: the main one (while a world stands) then every guest. */
 export function mobIds(st: ModelStage): { id: string; name: string }[] {
@@ -38,7 +38,7 @@ export function mobOf(st: ModelStage, id: string): Mob | null {
     const L = st.life;
     return {
       id, name: plain(st.world?.look.name || "Main model"), root: st.root, clips: (st.world?.clips ?? st.clips).map((c) => c.name),
-      size: r2(st.sizeNow()), hitbox: r2(st.mainR / (mainR0.get(st) ?? st.mainR)), damage: damageBy(id), hp: st.status.hp, maxHp: st.status.maxHp,
+      size: r2(st.sizeNow()), hitbox: r2(st.mainR / (mainR0.get(st.root) ?? st.mainR)), damage: damageBy(id), hp: st.status.hp, maxHp: st.status.maxHp,
       pace: r2(st.paceNow()), auto: L?.auto ?? false, mood: st.status.mood, holding: st.holdingNow(),
       roles: L ? { moves: [...L.sort.moves], rests: [...L.sort.rests], acts: [...L.sort.acts] } : null,
     };
@@ -59,7 +59,7 @@ export function setKnob(st: ModelStage, id: string, k: "size" | "hitbox" | "dama
   if (k === "size") { if (g) g.setSize(v); else st.setSize(v); }
   else if (k === "hitbox") {
     if (g) g.hitbox(v);
-    else { if (!mainR0.has(st)) mainR0.set(st, st.mainR); st.mainR = mainR0.get(st)! * Math.max(0.2, Math.min(4, v)); }
+    else if (st.root) { if (!mainR0.has(st.root)) mainR0.set(st.root, st.mainR); st.mainR = mainR0.get(st.root)! * Math.max(0.2, Math.min(4, v)); }
   } else if (k === "damage") setMobDamage(id, v);
   else if (k === "maxHp") {
     const s = g ? g.status : st.status, m = Math.max(1, Math.round(v));
@@ -126,6 +126,8 @@ function drop(st: ModelStage, key: string) {
   o.removeFromParent(); o.traverse((x) => { const l = x as THREE.LineSegments; l.geometry?.dispose(); (l.material as THREE.Material | undefined)?.dispose?.(); });
   drawn(st).delete(key); st.dirty = true;
 }
+/** The skeleton and hitbox ring of a creature that left (another version took its place). */
+export function dropHelpers(st: ModelStage, id: string): void { drop(st, `bones:${id}`); drop(st, `hit:${id}`); }
 export const shownHelper = (st: ModelStage, key: string) => drawn(st).has(key);
 
 export function showBones(st: ModelStage, id: string, on: boolean): void {

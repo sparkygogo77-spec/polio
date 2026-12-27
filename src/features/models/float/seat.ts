@@ -10,6 +10,7 @@ import { HeadLook, bodyRadius, footGap, mergeParts, setPieces } from "@/features
 import { wearJSpider } from "@/features/creatures/looks";
 import { savedSettings, savedSize } from "@/features/creatures/sizes";
 import { simFor } from "@/features/hub/hubData";
+import { dropHelpers } from "@/features/hub/mob/mobKnobs";
 import { glowUrl } from "@/features/hub/glow";
 import { standing } from "@/features/sizechart/measure";
 import { heldFor } from "../stage/anvil";
@@ -39,6 +40,7 @@ export function watchSwap(st: ModelStage) {
 export function seatMain(st: ModelStage, url: string) {
   const view = before.get(st)?.view, root = st.root, w = st.world;
   if (!root || st.disposed || !view) return;
+  dropHelpers(st, "main");
   if (!w) { st.applyView(view.carry); return; }
   const sim = simFor(url), item = st.mainIsItem(), scenery = st.mainIsScenery(), floor = sim?.world.floor ?? true;
   if (st.status.dead) st.revive();
