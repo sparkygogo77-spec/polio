@@ -578,6 +578,8 @@ export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef, fill
   /* Every chat by id, so a coordinator J renamed goes by that name here too. */
   const chatOf = React.useMemo(() => chatFinder((lanesFeed?.coordinators ?? []).flatMap((c) => c.chats ?? [])), [lanesFeed]);
   const coords = React.useMemo(() => shownProfiles(readCoords, chatOf, priv), [readCoords, chatOf, priv]);
+  /* The deck groups by the real names and hides them itself, so private mode moves no card. */
+  const deckProfiles = React.useMemo(() => shownProfiles(readCoords, chatOf), [readCoords, chatOf]);
   const lanes = React.useMemo(() => laneLeads(lanesFeed?.coordinators ?? [], (id) => { const c = chatOf(id); return c?.namedAt ? chatName(c) : ""; }), [lanesFeed, chatOf]);
   const look = React.useMemo(() => ({ chatOf, priv, lanes }), [chatOf, priv, lanes]);
   useHighlightListener();
@@ -891,7 +893,7 @@ export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef, fill
           onOnlyJ={setOnlyJ}
           findIdea={findIdea}
           panes={unifiedPanes}
-          profiles={coords}
+          profiles={deckProfiles}
           usageSessions={usageSessions}
           colors={colors}
           onReply={(m) => replyToMessage(m as GroupMessage)}

@@ -4,7 +4,7 @@
  * the small `meta` beside the name ("C130 · O5.6L"). Pure; tests/c131-sender-names.mjs runs it in node.
  */
 import { MODEL_INFO, modelKeyOf, modelKeyOfWords, type ChatMessage, type ChatProfile, type ModelKey } from "./groupChatModel";
-import { exactDesktopTitle, hasLeadingIcon } from "../desktopTitle";
+import { exactDesktopTitle, hasLeadingIcon, isRawChatId } from "../desktopTitle";
 
 /** A chat of the lanes feed, as far as its name goes. `namedAt`: J renamed it, and its code is then the name he typed. */
 export type NamedChat = { id: string; name?: string; desktopTitle?: string; deskTitle?: string; appTitle?: string; code?: string; emoji?: string; model?: string; namedAt?: string };
@@ -86,6 +86,13 @@ export function chatName(chat: NamedChat | null | undefined): string {
   return own;
 }
 
+/** What a private screen calls a chat: the name J typed, else its code word, else its model. Never its desktop title, never an id. */
+export function privateName(who: { id: string; code?: string | null; model?: string | null }, chat?: NamedChat | null, profile?: ChatProfile | null): string {
+  const typed = chat?.namedAt ? chatName(chat) : "";
+  const code = [who.code, chat?.code].map((c) => c?.trim() ?? "").find((c) => c && c !== who.id && !isRawChatId(c));
+  return typed || code || MODEL_INFO[modelKeyOf({ fromId: who.id, model: who.model || chat?.model }, profile)].name;
+}
+
 /**
  * The group chat's profiles as they are drawn: the Helper writes the desktop title over a profile's name, so a chat J named
  * himself gets his name back, and a private screen (`priv`) gets its code word, else its model. Nothing to change: the same list.
@@ -99,7 +106,7 @@ export function shownProfiles<P extends { id: string; name?: string; desktopTitl
     if (!typed && !priv) return p;
     changed = true;
     const { code, model } = p as { code?: string; model?: string };
-    return { ...p, desktopTitle: undefined, name: typed || code?.trim() || chat?.code?.trim() || MODEL_INFO[modelKeyOf({ fromId: p.id, model }, p)].name };
+    return { ...p, desktopTitle: undefined, name: priv ? privateName({ id: p.id, code, model }, chat, p) : typed };
   });
   return changed ? out : profiles;
 }

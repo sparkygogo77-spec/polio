@@ -30,7 +30,7 @@ import {
 } from "./groupChatModel";
 import { estimateTokenCost, relativeCostWeight, type TokenCostInput } from "./tokenCostModel";
 import { hasLeadingIcon, isRealDesktopTitle } from "../desktopTitle";
-import { messageSender, type NamedChat } from "./senderName";
+import { messageSender, privateName, shownProfiles, type NamedChat } from "./senderName";
 
 export type ItemStatus = "running" | "live" | "review" | "blocked" | "warm" | "idle";
 export type StackKind = "swarm" | "wave" | "turn" | "thread" | "single";
@@ -116,7 +116,12 @@ export type UnifiedItem = {
   /** What J asked for that this answers. */
   origins: Origin[];
   originalMessage?: ChatMessage;
+  /** What a private screen shows instead. The item keeps its real names until it is grouped, so the groups stay the same. */
+  masked?: MaskedWords;
 };
+
+/** The words of an item that can carry a chat's title. */
+type MaskedWords = Pick<UnifiedItem, "speaker" | "title" | "summary" | "rawText" | "reportMeta" | "coordinator" | "stackLabel" | "lead">;
 
 export type StackModelPill = {
   key: string;
@@ -394,6 +399,28 @@ export function paneToUnifiedItem(p: UnifiedPaneInput): UnifiedItem {
   };
 }
 
+/** A live chat as a private screen may show it: code word, else model, for the chat and for its coordinator. */
+export function privatePane(p: UnifiedPaneInput, chatOf: SenderLook["chatOf"] = () => undefined, profile?: ChatProfile): UnifiedPaneInput {
+  return {
+    ...p,
+    name: privateName({ id: p.id, code: p.code, model: p.model }, chatOf(p.id)),
+    desktopTitle: undefined,
+    coordinator: p.coordinator || p.runBy ? privateName({ id: p.runBy ?? "", code: profile?.code, model: profile?.model }, chatOf(p.runBy), profile) : undefined,
+  };
+}
+
+function withMask(real: UnifiedItem, shown: UnifiedItem, coordinator = shown.coordinator, lead?: LaneLead): UnifiedItem {
+  const { speaker, title, summary, rawText, reportMeta, stackLabel } = shown;
+  return { ...real, masked: { speaker, title, summary, rawText, reportMeta, stackLabel, coordinator, lead } };
+}
+
+/** The item as it is drawn: on a private screen its real names are gone from it. */
+function asDrawn(it: UnifiedItem): UnifiedItem {
+  if (!it.masked) return it;
+  const { masked, profileName: _real, ...rest } = it;
+  return { ...rest, ...masked };
+}
+
 const TURN_WINDOW_MS = 10 * 60_000;
 
 function rollupStack(id: string, kind: StackKind, title: string, items: UnifiedItem[]): UnifiedStack {
@@ -503,9 +530,23 @@ export function buildUnifiedStacks(
 ): UnifiedStack[] {
   const byId = new Map(profiles.map((p) => [p.id, p]));
   const feedById = new Map(feed.map((m) => [m.id, m]));
+  /* A private screen groups by the real names and shows others, so switching it moves nothing. */
+  const open: SenderLook = { ...look, priv: false }, chatOf = look.chatOf ?? (() => undefined);
+  const hidden = look.priv ? new Map(shownProfiles([...profiles], chatOf, true).map((p) => [p.id, p])) : null;
   const allItems: UnifiedItem[] = [
-    ...messages.map((m) => messageToUnifiedItem(m, byId, feedById, look)),
-    ...panes.map((p) => paneToUnifiedItem(p)),
+    ...messages.map((m) => {
+      const real = messageToUnifiedItem(m, byId, feedById, open);
+      if (!hidden) return real;
+      const { lead } = real;
+      return withMask(real, messageToUnifiedItem(m, hidden, feedById, look), undefined,
+        lead && { id: lead.id, name: hidden.get(lead.id)?.name ?? privateName({ id: lead.id }, chatOf(lead.id)) });
+    }),
+    ...panes.map((p) => {
+      const real = paneToUnifiedItem(p);
+      if (!hidden) return real;
+      const pane = privatePane(p, chatOf, hidden.get(p.runBy ?? ""));
+      return withMask(real, paneToUnifiedItem(pane), pane.coordinator);
+    }),
   ].sort((a, b) => a.atMs - b.atMs);
 
   const byItemId = new Map(allItems.map((it) => [it.id, it]));
@@ -688,6 +729,12 @@ function groupsByNick(profiles: readonly ChatProfile[], codeByName: ReadonlyMap<
   return out;
 }
 
+/** The group of the coordinator that runs a lane; "" when its name says nobody. */
+function groupOfLead(lead: LaneLead, codeByName: ReadonlyMap<string, string>): string {
+  const name = detectCoordinator(`${lead.name} ${lead.id}`, lead.name, seatHolder(lead.id, lead.name));
+  return name === "Group" ? "" : groupOfName(name, codeByName);
+}
+
 type Owners = { codeByName: ReadonlyMap<string, string>; byNick: ReadonlyMap<string, string> };
 /** Whose an item is: a seat's holder for what the seat says; else who says so itself, then its lane, then its sender, then who runs
  * the lane it is about. A code it only mentions comes last. */
@@ -703,10 +750,8 @@ function ownerOf(it: UnifiedItem, stackCode: string, { codeByName, byNick }: Own
   const sender = byName(it.source === "message" ? known : it.coordinator);
   if (sender) return sender;
   const { lead } = it;
-  if (lead) {
-    const name = detectCoordinator(`${lead.name} ${lead.id}`, lead.name, seatHolder(lead.id, lead.name));
-    if (name !== "Group") return groupOfName(name, codeByName);
-  }
+  const led = lead ? groupOfLead(lead, codeByName) : "";
+  if (led) return led;
   if (stackCode) return stackCode;
   const code = /\bC\d{2,3}\b/.exec(it.coordinator)?.[0];
   if (code) return code;
@@ -777,6 +822,31 @@ export function filterCoordinatorGroup(g: CoordinatorGroup, keep: (s: UnifiedSta
   return kept.length === all.length ? g : kept.length ? coordinatorGroup(g.key, { label: g.label, icon: g.icon }, kept, g.newestMs) : null;
 }
 
+/** A stack without its chats' real names; its place and its id stay. */
+function privateStack(s: UnifiedStack): UnifiedStack {
+  const items = s.items.map(asDrawn), first = items[0]!;
+  const isWave = s.kind === "wave" || s.kind === "swarm", plain = /^(?:Wave \d+|C-Panel wave)$/;
+  const said = isWave && !plain.test(s.title) ? items.map((it) => waveTitleInGroup(it.stackLabel)).find((t) => t && !items.some((it) => t === it.coordinator)) : "";
+  const title = s.kind === "single" ? first.title
+    : s.kind === "thread" ? `Thread · ${first.title}`
+    : isWave && !plain.test(s.title) ? said || (s.kind === "swarm" ? "Swarm" : "Wave") : s.title;
+  return rollupStack(s.id, s.kind, title, items);
+}
+
+/** What a private screen calls each group: a code by the names the messages themselves say, any other by its coordinator's private name. */
+function privateLooks(byOwner: ReadonlyMap<string, readonly UnifiedStack[]>, codeByName: ReadonlyMap<string, string>) {
+  const names = coordinatorNames([...byOwner.values()].flatMap((l) => l.flatMap((s) => s.items.map(asDrawn))));
+  return (key: string): { label: string; icon: string } => {
+    if (key === SHARED || /^C\d{2,3}$/.test(key)) return coordinatorLook(key, names);
+    const items = (byOwner.get(key) ?? []).flatMap((s) => s.items);
+    const known = items.map((it) => {
+      const { masked, lead } = it;
+      return masked?.lead && lead && groupOfLead(lead, codeByName) === key ? masked.lead.name : masked?.coordinator ?? "";
+    }).find((n) => n && !/^(?:Group|Coordinator)$/.test(n));
+    return { label: known ?? "Coordinator", icon: "⚡" };
+  };
+}
+
 /**
  * One group per coordinator, the newest last, each with its waves. A stack that mixes coordinators is split,
  * and two stacks for one wave ("C124_W3" and "Wave 3") become one, so nothing is lost or shown twice.
@@ -832,6 +902,8 @@ export function groupStacksByCoordinator(
     list.push(rollupStack(b.id, one ? "single" : b.kind, title, b.items));
     byOwner.set(b.owner, list);
   }
-  return [...byOwner].map(([key, list]) => coordinatorGroup(key, coordinatorLook(key, names, desktopByCode), list, newestMs))
+  const isPrivate = stacks.some((s) => s.items.some((it) => it.masked));
+  const lookOf = isPrivate ? privateLooks(byOwner, codeByName) : (key: string) => coordinatorLook(key, names, desktopByCode);
+  return [...byOwner].map(([key, list]) => coordinatorGroup(key, lookOf(key), isPrivate ? list.map(privateStack) : list, newestMs))
     .sort((a, b) => a.rollup.latestMs - b.rollup.latestMs || codeNumber(a.key) - codeNumber(b.key));
 }
