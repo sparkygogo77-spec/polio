@@ -53,7 +53,8 @@ import { addLandLines } from "./contours.ts";
 import { patchSeaShader } from "./seaPattern.ts";
 import { shoreDistances } from "./shore.ts";
 import { dryFoot, spotsAlong, standsBetween, towerWidth } from "./towers.ts";
-import { HARBOR_GROUND_FT, OC_HARBORS, harborAt, harborShapes, placeById } from "./harbors.ts";
+import { OC_LAKES, lakeAt, lakeShapes } from "./lakes.ts";
+import { HARBOR_GROUND_FT, OC_HARBORS, harborAt, harborShapes, placeById, type HarborShape } from "./harbors.ts";
 import { WindStreaks, createFogSheets } from "./weatherFx.ts";
 import { windToward } from "./wind.ts";
 import { clearOfCards, declutterLabels, placeRovingLabels, type LabelBox } from "./declutter.ts";
@@ -417,6 +418,7 @@ export class OcMapStage {
   private readonly cloudSoftTex: THREE.DataTexture;
 
   private readonly harborGroup = new THREE.Group();
+  private readonly lakeGroup = new THREE.Group();
   private readonly freewayGroup = new THREE.Group();
   private readonly riverGroup = new THREE.Group();
   private readonly landmarkGroup = new THREE.Group();
@@ -622,7 +624,7 @@ export class OcMapStage {
     this.scene.add(oceanMesh);
 
     this.initHarbors();
-    this.scene.add(this.harborGroup);
+    this.scene.add(this.harborGroup, this.lakeGroup);
 
     // Subtle deep-ocean reference frame ring & base slab
     const basePlateGeo = new THREE.BoxGeometry(OC_WORLD_WIDTH + 0.6, 0.6, OC_WORLD_DEPTH + 0.6);
@@ -949,7 +951,13 @@ export class OcMapStage {
   }
 
   private initHarbors(): void {
-    for (const { harbor, positions, colors } of harborShapes()) {
+    this.addWater(harborShapes(), this.harborGroup);
+    this.addWater(lakeShapes(), this.lakeGroup);
+    this.moveHarbors();
+  }
+
+  private addWater(shapes: readonly HarborShape[], group: THREE.Group): void {
+    for (const { harbor, positions, colors } of shapes) {
       const geo = new THREE.BufferGeometry();
       geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
       geo.setAttribute("color", new THREE.BufferAttribute(colors, 4));
@@ -960,13 +968,17 @@ export class OcMapStage {
       const mesh = new THREE.Mesh(geo, mat);
       mesh.name = harbor.id;
       mesh.renderOrder = 1; // after the open sea, which it covers at the harbor mouth
-      this.harborGroup.add(mesh);
+      group.add(mesh);
     }
-    this.moveHarbors();
   }
 
   private moveHarbors(): void {
     this.harborGroup.position.y = elevationFtToWorldY(HARBOR_GROUND_FT, this.currentExag) + HARBOR_LIFT_Y;
+    this.lakeGroup.children.forEach((mesh, i) => {
+      const { lat, lng } = OC_LAKES[i]!.line[1]!;
+      const w = latLngToWorld(lat, lng);
+      mesh.position.y = elevationFtToWorldY(this.groundFtAt(w.x, w.z), this.currentExag) + HARBOR_LIFT_Y;
+    });
   }
 
   /** A graphics card that cannot build the line shader would draw no land at all: note it, and draw the next frame without lines. */
@@ -2047,7 +2059,7 @@ export class OcMapStage {
       accent = "#fbbf24";
     }
 
-    const harbor = sel.kind === "landmark" ? OC_HARBORS.find((h) => h.id === sel.id) : undefined;
+    const harbor = sel.kind === "landmark" ? [...OC_HARBORS, ...OC_LAKES].find((h) => h.id === sel.id) : undefined;
     this.focusSpots = harbor ? spotsAlong(harbor.line, 0.3) : [{ x, z }];
 
     this.selectionRing.position.set(x, 0, z);
@@ -2175,14 +2187,14 @@ export class OcMapStage {
     return entity ?? null;
   }
 
-  /** The harbor whose water is under the pointer, with no hill in front of it. */
+  /** The harbor or lake whose water is under the pointer, with no hill in front of it. */
   private pickHarbor(): SelectedMapEntity {
     const drawn = this.terrainGeo.getAttribute("position");
     const { origin, direction } = this.raycaster.ray;
     const at = rayToGround(this.grid, (i) => drawn.getY(i), origin, direction);
     if (!at) return null;
     const { lat, lng } = worldToLatLng(at.x, at.z);
-    const harbor = harborAt(lat, lng);
+    const harbor = harborAt(lat, lng) ?? lakeAt(lat, lng);
     return harbor && { kind: "landmark", id: harbor.id };
   }
 

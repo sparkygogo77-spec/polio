@@ -12,6 +12,7 @@ import { OC_CITIES } from "./cities.ts";
 import { OC_ZIPS } from "./zips.ts";
 // harbors.ts reads this file too: each only calls the other from inside functions.
 import { easeToHarborFt } from "../harbors.ts";
+import { levelForLakesFt } from "../lakes.ts";
 import { roundedLine, type FlatPoint } from "../lines.ts";
 
 /** Geographic bounding box covering Orange County and immediate coastal/mountain context. */
@@ -938,6 +939,11 @@ function getCreekBeds(): CreekBed[] {
   return beds;
 }
 
+/** The land before its two lakes are levelled into it. */
+function dryLandFt(lat: number, lng: number, coastKm = signedCoastDistanceKm(lat, lng)): number {
+  return easeToHarborFt(lat, lng, carveCreeks(lat, lng, fittedLandElevationFt(lat, lng, coastKm), getCreekBeds()));
+}
+
 /**
  * Sample deterministic elevation in feet for any lat/lng in or near Orange County, fitted to the listed heights.
  * Pacific Ocean returns negative bathymetry (-10 to -450 ft).
@@ -951,7 +957,7 @@ export function sampleElevationFt(lat: number, lng: number): number {
     const seabedNoise = fbm2D(lng * 18.0, lat * 22.0, 2) * 14 * clamp(offKm / 3, 0, 1);
     return Math.min(-4, shelf + seabedNoise);
   }
-  return easeToHarborFt(lat, lng, carveCreeks(lat, lng, fittedLandElevationFt(lat, lng, coastKm), getCreekBeds()));
+  return levelForLakesFt(lat, lng, dryLandFt(lat, lng, coastKm), dryLandFt);
 }
 
 /** Build a complete 2D terrain grid for Three.js heightfield mesh generation and CPU queries. */
@@ -1445,7 +1451,7 @@ export const OC_RIVERS: OcPolylineFeature[] = [
 
 /** Said once on the page, by the terrain sources. */
 export const OC_TERRAIN_NOTE =
-  "Ground between the known heights is modelled, not surveyed. Creek and river lines are simplified, and the land beside them is shaped so the water runs downhill. Harbor shapes are simplified too.";
+  "Ground between the known heights is modelled, not surveyed. Creek and river lines are simplified, and the land beside them is shaped so the water runs downhill. Harbor and lake shapes are simplified too, and so are the two lakes' places and heights.";
 
 /** Authoritative public sources grounding Orange County terrain, boundaries, and watersheds. */
 export const OC_TERRAIN_SOURCES: SourceRef[] = [

@@ -87,6 +87,7 @@ import { createWaterNormalTexture } from "../src/features/ocmap/surfaceTextures.
 import { clearOfCards, declutterLabels, placeRovingLabels } from "../src/features/ocmap/declutter.ts";
 import { roundedLine } from "../src/features/ocmap/lines.ts";
 import { CLOSE_WIDTH, standsBetween, towerWidth } from "../src/features/ocmap/towers.ts";
+import { OC_LAKES, lakeAt } from "../src/features/ocmap/lakes.ts";
 import { fogDensityAt } from "../src/features/ocmap/weatherFx.ts";
 import { OC_HARBORS, harborAt, harborKm, placeById } from "../src/features/ocmap/harbors.ts";
 
@@ -1624,6 +1625,61 @@ for (const [w, h] of [[455, 648], [748, 570], [1050, 648]]) {
   stage.dispose();
   stage.dispose();
   check("each tower is freed once", freed === parts.size, `${freed} of ${parts.size}`);
+}
+
+// ---------------------------------------------------------------------------
+// 19. The two lakes
+// ---------------------------------------------------------------------------
+{
+  const { stage, frame } = makeStage();
+  const meshes = stage.lakeGroup.children;
+  const sizes = OC_LAKES.map((l) => { const [a, b] = [l.line[0], l.line.at(-1)]; return Math.hypot((a.lat - b.lat) * 110.916, (a.lng - b.lng) * 92.42) + (a.widthKm + b.widthKm) / 2; });
+  check("two lakes are drawn, each about 1 km long and from a small mesh", meshes.length === 2 && sizes.every((k) => k > 0.8 && k < 1.2) && meshes.every((m) => m.geometry.getAttribute("position").count / 3 < 3000), sizes.map((k) => `${k.toFixed(2)} km`).join(", "));
+  const gaps = [];
+  let uneven = 0;
+  for (const exag of [1, 2.8, 6]) {
+    stage.setLayers({ ...LAYERS, verticalExaggeration: exag });
+    for (let i = 0; i < 200; i++) frame(50);
+    stage.scene.updateMatrixWorld();
+    for (const m of meshes) {
+      const p = m.geometry.getAttribute("position");
+      const heights = [];
+      for (let i = 0; i < p.count; i++) heights.push(m.matrixWorld.elements[13] - elevationFtToWorldY(gridElevationFt(stage.grid, p.getX(i), p.getZ(i)), exag));
+      gaps.push(Math.min(...heights));
+      if (Math.max(...heights) - Math.min(...heights) > 0.002) uneven++;
+    }
+  }
+  check("each lies on level ground at its own height, not at sea level, at 1x, 2.8x and 6x", gaps.every((g) => g > 0.02 && g < 0.05) && uneven === 0 && meshes.every((m) => m.position.y > 1), `${Math.min(...gaps).toFixed(3)} to ${Math.max(...gaps).toFixed(3)} units over the ground`);
+  const steepest = Math.max(...OC_LAKES.flatMap((l) => l.line.flatMap((c) => Array.from({ length: 36 }, (_, i) => {
+    const at = (km) => sampleElevationFt(c.lat + (Math.sin(i / 5.73) * km) / 110.916, c.lng + (Math.cos(i / 5.73) * km) / 92.42);
+    return Math.max(...Array.from({ length: 40 }, (_, k) => Math.abs(at(k * 0.03 + 0.03) - at(k * 0.03)) / (0.03 * 3280.84)));
+  }))));
+  check("the banks ease up with no cliff: 45 degrees at the very most", steepest < 1, `${((Math.atan(steepest) * 180) / Math.PI).toFixed(0)} degrees at the steepest`);
+  const near = [...OC_FREEWAYS, ...OC_RIVERS].filter((f) => groundPoints(f.points).some(([lat, lng]) => lakeAt(lat, lng))).map((f) => f.label);
+  check("no road, creek or tower stands in a lake", near.length === 0 && [...OC_CITIES, ...OC_ZIPS].every((p) => !lakeAt(p.lat, p.lng)), near.join(", "));
+
+  stage.setLayers({ ...LAYERS, populationMode: "off", showPeaks: false });
+  for (let i = 0; i < 200; i++) frame(50);
+  const named = OC_LAKES.map((l) => {
+    const c = l.line[1];
+    const w = latLngToWorld(c.lat, c.lng);
+    stage.camera.position.set(w.x, 40, w.z + 0.01);
+    stage.camera.lookAt(w.x, 0, w.z);
+    stage.camera.updateMatrixWorld();
+    stage.pointerNdc.set(0, 0);
+    return stage.pickInteractiveEntity()?.id;
+  });
+  const cards = OC_LAKES.map((l) => placeById(l.id));
+  check("a click names it, and its card says it is simplified and gives the height it is drawn at", named.join() === "irvine-lake,lake-mission-viejo" && cards.every((c) => /simplified/.test(c.description) && Math.abs(c.elevationFt - sampleElevationFt(c.lat, c.lng)) < 1), cards.map((c) => `${c.name} ${c.elevationFt} ft`).join(", "));
+  let freed = 0;
+  const parts = meshes.flatMap((m) => [m.geometry, m.material]);
+  for (const part of parts) part.addEventListener("dispose", () => freed++);
+  stage.dispose();
+  stage.dispose();
+  check("each lake is freed once", freed === 4 && parts.length === 4, `${freed}`);
+}
+function groundPoints(points) {
+  return points.slice(1).flatMap((b, i) => Array.from({ length: 60 }, (_, k) => [points[i].lat + ((b.lat - points[i].lat) * k) / 60, points[i].lng + ((b.lng - points[i].lng) * k) / 60]));
 }
 
 // ---------------------------------------------------------------------------
