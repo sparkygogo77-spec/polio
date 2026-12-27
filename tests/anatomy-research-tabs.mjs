@@ -160,4 +160,65 @@ await check("the page's Study buttons open the selected part's own tab on the ri
   assert.match(page, /Open Anatomy Research Paper/);
 });
 
+/* The real pages as HTML in Node. A report reads its document through live.ts, so that one import is swapped. */
+await import("./lib/node-ts.mjs");
+registerHooks({
+  resolve(spec, context, next) {
+    if (spec === "@site") spec = new URL("../site.config.ts", import.meta.url).href;
+    if (/^next\/[a-z]+$/.test(spec)) spec += ".js";
+    if (spec === "./live" && context.parentURL?.endsWith("/research/ReportPage.tsx")) {
+      return { url: "data:text/javascript,export const useResearchDoc = () => ({ doc: globalThis.testDoc, reached: true });", shortCircuit: true };
+    }
+    return next(spec, context);
+  },
+  /* Only the bundler can read styles and the What's New count. */
+  load(url, context, next) {
+    const source = url.endsWith(".css") ? "" : url.endsWith("/version/updates.ts") ? "export const UPDATES = 0;" : null;
+    return source === null ? next(url, context) : { format: "module", source, shortCircuit: true };
+  },
+});
+const { createElement } = await import("react");
+const { renderToStaticMarkup } = await import("react-dom/server");
+const { ReportPage } = await import("../src/features/research/ReportPage.tsx");
+const { AnatomyPage } = await import("../src/features/anatomy/AnatomyPage.tsx");
+const reportHtml = (doc) => {
+  globalThis.testDoc = doc;
+  return renderToStaticMarkup(createElement(ReportPage, { params: { id: doc.id } }));
+};
+
+await check("a study tab prints no \"not recorded\", offers no replay, and puts ideas after the text", () => {
+  const doc = docOf("organ-heart");
+  const html = reportHtml(doc);
+  assert.match(html, /data-sources/);
+  assert.doesNotMatch(html, /not recorded/);
+  assert.doesNotMatch(html, /Watch it compile/);
+  const ideas = html.indexOf('data-ideas="report"');
+  assert.ok(ideas > html.lastIndexOf("data-section="), "ideas must follow the last section");
+});
+
+await check("an ordinary paper keeps its blanks, its replay button and its ideas on top", () => {
+  const doc = { ...ANATOMY_REPORT, sources: ANATOMY_REPORT.sources.map(({ stance, reach, published, date, ...s }) => s) };
+  const html = reportHtml(readDoc(doc));
+  for (const words of [">not recorded<", "stance not recorded", "reach not recorded", "Watch it compile"]) assert.ok(html.includes(words), words);
+  const ideas = html.indexOf('data-ideas="report"');
+  assert.ok(ideas > 0 && ideas < html.indexOf("data-section="), "ideas must come first");
+  assert.doesNotMatch(reportHtml(readDoc({ ...doc, thinking: [] })), /Watch it compile/, "nothing to replay");
+});
+
+await check("the Anatomy header opens with its filter rows folded and every control still there", () => {
+  const html = renderToStaticMarkup(createElement(AnatomyPage, { params: {} }));
+  const header = html.slice(html.indexOf("data-anatomy-header"), html.indexOf("</header>"));
+  assert.match(header, /data-anatomy-filters-toggle=""[^>]*aria-expanded="false"/);
+  assert.doesNotMatch(header, /data-anatomy-filter-count/, "nothing is filtered yet");
+  const [open, folded] = header.split(/<div id="anatomy-filters"[^>]*hidden=""[^>]*>/);
+  assert.ok(folded, "the filter rows must start hidden");
+  assert.match(open, /data-anatomy-view-modes/);
+  for (const row of ["solo-bar", "region-jumps", "presets"]) {
+    assert.ok(folded.includes(`data-anatomy-${row}`) && !open.includes(`data-anatomy-${row}`), row);
+  }
+  assert.equal(folded.match(/data-anatomy-solo-system=/g)?.length, 11);
+  assert.ok(folded.match(/data-anatomy-region-jump=/g)?.length >= 5);
+  assert.match(read("anatomy/AnatomyPage.tsx"), /data-anatomy-subsystem-pills/);
+});
+
 console.log(process.exitCode ? "Some checks failed." : `All ${passed} checks passed.`);

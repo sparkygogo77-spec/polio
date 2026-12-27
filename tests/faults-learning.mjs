@@ -29,6 +29,7 @@ import {
   brittleStrengthFactor,
   classifyCrustLayer,
   computeWaveSnapshot,
+  distanceToTraceKm,
   estimatePgaG,
   evaluateCityShaking,
   haversineDistanceKm,
@@ -173,6 +174,87 @@ check("Alluvial basin amplifies PGA & MMI relative to bedrock", () => {
   assert.ok(estimatePgaG(7.0, 10, 1.0) > estimatePgaG(7.0, 80, 1.0), "closer distance yields larger PGA");
 });
 
+check("MMI never falls as PGA rises", () => {
+  let last = 0;
+  for (let g = 0.0005; g <= 1.8; g += 0.0001) {
+    const mmi = pgaToMmi(g);
+    assert.ok(mmi >= last, `MMI fell from ${last} to ${mmi} at ${g} g`);
+    assert.ok(mmi - last < 0.2 || last === 0, `MMI jumped at ${g} g`);
+    last = mmi;
+  }
+});
+
+check("rock PGA at M7.8 stays under 1 g and falls with distance", () => {
+  let last = Infinity;
+  for (let km = 0; km <= 400; km += 1) {
+    const g = estimatePgaG(7.8, km, 1);
+    assert.ok(g < 1 && g < last, `${g} g at ${km} km`);
+    last = g;
+  }
+  // Worked by hand from the published equation: ln(g) = 0.4473 - 0.1662*2.3 - 0.50139*ln(R) - 0.008088*(R-1), R = hypot(20, 4.5)
+  assert.ok(Math.abs(estimatePgaG(7.8, 20, 1) - 0.2005) < 0.0002, `${estimatePgaG(7.8, 20, 1)}`);
+});
+
+check("closest distance is measured to the trace's lines, not only its points", () => {
+  const trace = [{ lat: 34, lng: -118 }, { lat: 34, lng: -117 }];
+  assert.ok(distanceToTraceKm(34, -117.5, trace) < 1e-6, "on the line");
+  assert.ok(Math.abs(distanceToTraceKm(34.1, -117.5, trace) - 11.12) < 0.02, "beside the middle");
+  const past = distanceToTraceKm(34, -116.5, trace);
+  assert.ok(Math.abs(past - haversineDistanceKm(34, -116.5, 34, -117)) < 0.1, "past the end");
+  assert.ok(Math.abs(distanceToTraceKm(34.1, -118, [trace[0]]) - 11.12) < 0.02, "a single point");
+});
+
+const shakingOf = (id) =>
+  Object.fromEntries(evaluateCityShaking(getScenarioById(id), 0).map((r) => [r.city.id, r]));
+
+check("ShakeOut shakes the cities beside the rupture hardest", () => {
+  const r = shakingOf("shakeout-78");
+  for (const id of ["san-bernardino", "palm-springs"]) {
+    assert.ok(Math.round(r[id].mmi) >= 8, `${id}: MMI ${r[id].mmi}`);
+  }
+  assert.ok(r["downtown-la"].mmi >= 6 && r["downtown-la"].mmi <= 8, `Downtown LA: MMI ${r["downtown-la"].mmi}`);
+  assert.ok(r["san-bernardino"].ruptureDistanceKm < 10);
+  assert.ok(r["san-bernardino"].epicentralDistanceKm > 160);
+});
+
+check("every rupture says how deep its top is and where that comes from", () => {
+  for (const sc of RUPTURE_SCENARIOS) {
+    assert.ok(sc.ruptureTopDepthKm >= 0 && sc.ruptureTopDepthKm < sc.hypocenter.depthKm, sc.id);
+    assert.ok(sc.ruptureTopSource.length > 20, sc.id);
+    for (const r of evaluateCityShaking(sc, 0)) assert.ok(r.ruptureDistanceKm >= sc.ruptureTopDepthKm, sc.id);
+  }
+  assert.equal(getScenarioById("shakeout-78").ruptureTopDepthKm, 0);
+  assert.ok(getScenarioById("northridge-1994").ruptureTopDepthKm > 0);
+});
+
+check("arrival times are still measured from the hypocentre", () => {
+  for (const sc of RUPTURE_SCENARIOS) {
+    for (const r of evaluateCityShaking(sc, 0)) {
+      const h = sc.hypocenter;
+      const slant = Math.hypot(haversineDistanceKm(h.lat, h.lng, r.city.lat, r.city.lng), h.depthKm);
+      assert.ok(Math.abs(r.pArrivalSec - slant / 6) < 1e-9 && Math.abs(r.sArrivalSec - slant / 3.5) < 1e-9);
+    }
+  }
+});
+
+check("Northridge and Ridgecrest name no drawn fault, and the page shows their own card", () => {
+  for (const sc of RUPTURE_SCENARIOS) {
+    const none = sc.id === "northridge-1994" || sc.id === "ridgecrest-2019";
+    assert.equal(sc.faultId === null, none, sc.id);
+    if (!none) assert.ok(getFaultById(sc.faultId), sc.id);
+  }
+  const page = readFileSync(join(FAULTS_DIR, "FaultsPage.tsx"), "utf8");
+  assert.doesNotMatch(page, /\?\? SOCAL_FAULTS\[0\]/, "must not fall back to a fault that did not cause it");
+  const card = page.slice(page.indexOf("data-faults-event"));
+  for (const field of ["faultLabel", "summary", "sourceUrl"]) assert.ok(card.includes(`activeScenario.${field}`), field);
+});
+
+check("the first fault card is the first rupture's own fault", () => {
+  const page = readFileSync(join(FAULTS_DIR, "FaultsPage.tsx"), "utf8");
+  assert.match(page, /setSelectedFaultId\] = React\.useState<string \| null>\(\s*\(\) => getScenarioById\(FIRST_SCENARIO_ID\)\?\.faultId/);
+  assert.match(page, /setActiveScenarioId\] = React\.useState<string>\(FIRST_SCENARIO_ID\)/);
+});
+
 check("0-20 km brittle/ductile crust layer classification & strength curve", () => {
   assert.equal(CRUST_LAYERS.length, 4);
   assert.equal(classifyCrustLayer(1).regime, "sediments");
@@ -306,6 +388,17 @@ check("FaultsStage constructs, animates, switches scenarios, and disposes cleanl
   });
   stage.handleResize();
   stage.tick(150);
+
+  const lit = (id) => {
+    const sc = getScenarioById(id);
+    stage.setState({ ...stage.state, selectedFaultId: sc.faultId, activeScenarioId: id });
+    return stage.faultVisuals
+      .filter((fv) => fv.ribbons.some((rib) => rib.material.emissiveIntensity > 0.35))
+      .map((fv) => fv.fault.id);
+  };
+  assert.deepEqual(lit("northridge-1994"), []);
+  assert.deepEqual(lit("ridgecrest-2019"), []);
+  assert.deepEqual(lit("long-beach-1933"), ["newport-inglewood"]);
 
   const resourceCounts = new Map();
   stage.scene.traverse((obj) => {

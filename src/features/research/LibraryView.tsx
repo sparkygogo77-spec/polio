@@ -27,6 +27,9 @@ const hostOf = (url: string) => { try { return new URL(url).hostname.replace(/^w
 
 /** The site's own icon, asked of that site only; a letter tile when it has none. */
 /* 🧺 SWEEPUP (NEONRESEARCH): a site that had no icon is not asked again on this visit, and icons load only when on screen. */
+/** A body part's own study tab. By prefix: anatomyProfiles.ts would pull the whole anatomy catalogue in here. */
+export const isStudyTab = (doc: ResearchDoc): boolean => doc.id.startsWith("anatomy-structure-");
+
 const NO_ICON = new Set<string>();
 function SiteIcon({ s }: { s: Source }) {
   const host = hostOf(s.url);
@@ -43,6 +46,9 @@ function Row({ s, n, lit }: { s: Source; n: number; lit: boolean }) {
   const st = stanceInfo(s.stance);
   const premise = doc.premises.find((p) => p.id === s.stanceOn)?.text;
   const ago = daysAgo(s.published);
+  /* A study tab's sources are plain references: no blanks for what they never had. */
+  const quiet = isStudyTab(doc);
+  const date = shortDate(s);
   const title = <a href={s.url || undefined} target="_blank" rel="noreferrer noopener" style={{ color: "var(--fg)", textDecoration: "none", fontSize: 13, fontWeight: 600 }}>{s.title}</a>;
   return (
     <div className="lb-row" data-source={s.id} data-lit={lit} data-stance={s.stance ?? "none"}>
@@ -52,8 +58,8 @@ function Row({ s, n, lit }: { s: Source; n: number; lit: boolean }) {
         {s.gist || s.forYou ? <Tip pop={<>{s.gist}{s.forYou && <span style={{ display: "block", marginTop: 5, color: "var(--fg-muted)" }}>{s.forYou}</span>}</>}>{title}</Tip> : title}
         <div className="lb-meta">
           <span>{s.publisher || "publisher not recorded"}</span>
-          <span title={ago || undefined} data-date>{shortDate(s)}</span>
-          {s.stance ? <Tip pop={<>{premise ? <b style={{ display: "block" }}>{premise}</b> : null}{s.stanceWhy || "No reason recorded."}</>}><span tabIndex={0} style={{ color: st.colour, fontWeight: 700 }}>{st.word}</span></Tip> : <span>stance not recorded</span>}
+          {quiet && date === "not recorded" ? null : <span title={ago || undefined} data-date>{date}</span>}
+          {s.stance ? <Tip pop={<>{premise ? <b style={{ display: "block" }}>{premise}</b> : null}{s.stanceWhy || "No reason recorded."}</>}><span tabIndex={0} style={{ color: st.colour, fontWeight: 700 }}>{st.word}</span></Tip> : quiet ? null : <span>stance not recorded</span>}
           {s.reach ? (
             <Tip pop={<>{s.reach.evidence || "No evidence recorded."}{!s.reach.measured && <span style={{ display: "block", color: "var(--warn)" }}>judged, not measured</span>}</>}>
               <span tabIndex={0} aria-label={`Reach ${s.reach.level} of 5`} style={{ display: "inline-flex", gap: 2, alignItems: "center" }}>
@@ -61,7 +67,7 @@ function Row({ s, n, lit }: { s: Source; n: number; lit: boolean }) {
                 {s.reach.audiences.map((a) => <small key={a} style={{ fontSize: 9.5, marginLeft: 3 }}>{a}</small>)}
               </span>
             </Tip>
-          ) : <span>reach not recorded</span>}
+          ) : quiet ? null : <span>reach not recorded</span>}
           {s.excerpts && <button type="button" className="rs-btn" data-quote={s.id} aria-label={`Quoted passage from ${s.title}`} title="Read the quoted passage" onClick={() => open.excerpt(s.id)} style={{ padding: "0 8px", fontSize: 15, lineHeight: "16px" }}>”</button>}
         </div>
       </div>

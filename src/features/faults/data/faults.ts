@@ -604,6 +604,9 @@ export const RUPTURE_SCENARIOS: RuptureScenario[] = [
       { lat: 34.67, lng: -118.42 },
     ],
     ruptureLengthKm: 300,
+    ruptureTopDepthKm: 0,
+    ruptureTopSource:
+      "Breaks the surface: USGS Open-File Report 2008-1150 (The ShakeOut Scenario), primary surface rupture. https://pubs.usgs.gov/of/2008/1150/",
     durationSec: 110,
     simDurationSec: 95,
     summary:
@@ -634,6 +637,9 @@ export const RUPTURE_SCENARIOS: RuptureScenario[] = [
       { lat: 33.89, lng: -117.80 },
     ],
     ruptureLengthKm: 48,
+    ruptureTopDepthKm: 3,
+    ruptureTopSource:
+      "Buried: the top of the Puente Hills thrust on this page's own fault card (3 km).",
     durationSec: 28,
     simDurationSec: 45,
     summary:
@@ -664,6 +670,9 @@ export const RUPTURE_SCENARIOS: RuptureScenario[] = [
       { lat: 33.78, lng: -118.17 },
     ],
     ruptureLengthKm: 24,
+    ruptureTopDepthKm: 3,
+    ruptureTopSource:
+      "Our estimate, not a measurement: Hough & Graves (2020) report no surface rupture, but no published depth to the top was found. https://pubs.usgs.gov/publication/70223191",
     durationSec: 15,
     simDurationSec: 40,
     summary:
@@ -678,7 +687,7 @@ export const RUPTURE_SCENARIOS: RuptureScenario[] = [
     name: "1994 Northridge",
     year: 1994,
     kind: "historic",
-    faultId: "puente-hills",
+    faultId: null,
     faultLabel: "Northridge Blind Thrust (Pico/Oak Ridge system)",
     magnitudeMw: 6.7,
     hypocenter: {
@@ -693,6 +702,9 @@ export const RUPTURE_SCENARIOS: RuptureScenario[] = [
       { lat: 34.33, lng: -118.58 },
     ],
     ruptureLengthKm: 18,
+    ruptureTopDepthKm: 5,
+    ruptureTopSource:
+      "Buried: the rupture stopped about 5-6 km down, USGS Open-File Report 96-263. https://pubs.usgs.gov/of/1996/ofr-96-0263/mainshk.htm",
     durationSec: 18,
     simDurationSec: 50,
     summary:
@@ -707,7 +719,7 @@ export const RUPTURE_SCENARIOS: RuptureScenario[] = [
     name: "2019 Ridgecrest",
     year: 2019,
     kind: "historic",
-    faultId: "san-andreas",
+    faultId: null,
     faultLabel: "Eastern California Shear Zone (Little Lake / Airport Lake)",
     magnitudeMw: 7.1,
     hypocenter: {
@@ -723,6 +735,9 @@ export const RUPTURE_SCENARIOS: RuptureScenario[] = [
       { lat: 35.51, lng: -117.34 },
     ],
     ruptureLengthKm: 50,
+    ruptureTopDepthKm: 0,
+    ruptureTopSource:
+      "Broke the surface for about 50 km: DuRoss et al. (2020). https://pubs.usgs.gov/publication/70210864",
     durationSec: 25,
     simDurationSec: 80,
     summary:

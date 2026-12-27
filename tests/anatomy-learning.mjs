@@ -36,6 +36,7 @@ import {
   searchAnatomyStructures,
 } from "../src/features/anatomy/catalog.ts";
 import { anatomyKeyAction } from "../src/features/anatomy/keys.ts";
+import { activeFilterCount, drawersForWidth } from "../src/features/anatomy/headerState.ts";
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const INDEX_PATH = join(ROOT, "src", "features", "anatomy", "index.ts");
@@ -170,6 +171,22 @@ check("Narrow drawer layout, unobstructed viewport and virtualized All search", 
   assert.match(src, /rect.top - root.top \+ hoverInfo.y/);
   assert.match(src, /<VirtualList\s+items=\{filteredStructures\}/);
   assert.match(src, /peelDepth: filterByVisibleSystems \? layerPeelDepth : undefined/);
+});
+
+check("A page that opens narrow starts with both drawers closed; one that shrinks keeps the left", () => {
+  const both = { left: true, right: true };
+  assert.deepEqual(drawersForWidth(939, null, both), { left: false, right: false });
+  assert.deepEqual(drawersForWidth(940, null, both), both);
+  assert.deepEqual(drawersForWidth(800, 1200, both), { left: true, right: false });
+  const opened = { left: false, right: true };
+  assert.deepEqual(drawersForWidth(780, 800, opened), opened, "a drawer opened by hand stays open on resize");
+});
+
+check("The Filters button counts systems, sub-part and region", () => {
+  const none = { visibleSystems: 11, totalSystems: 11, subsystem: "all", region: "all" };
+  assert.equal(activeFilterCount(none), 0);
+  assert.equal(activeFilterCount({ ...none, visibleSystems: 1 }), 1);
+  assert.equal(activeFilterCount({ visibleSystems: 1, totalSystems: 11, subsystem: "Coronary", region: "thorax" }), 3);
 });
 
 check("Nervous preset includes the brain without other organ meshes", () => {
