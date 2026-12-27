@@ -2,11 +2,14 @@
  * Marks with the Builder open in two tabs, what a send that got no answer says, and the account's saved settings.
  *   1. a change to the sent marks in one tab shows in the other, with one listener and nothing written back;
  *   2. a send we stopped waiting for says the Helper is slow and to check first; a refused one keeps its words;
+ *   3. account settings that arrive but cannot be read stop the sync and are never written over.
  *
  *   node --import ./tests/lib/ts-resolve.mjs tests/osw7-markup-tabs.mjs
  *
- * Covers: src/features/markup/pending.ts, src/features/markup/MarkupLayer.tsx
+ * Covers: src/features/markup/pending.ts, src/features/markup/MarkupLayer.tsx, src/features/account/sync.ts
  */
+import { registerHooks } from "node:module";
+
 let bad = 0;
 const check = (name, ok, extra = "") => { if (ok !== true) bad++; console.log(`${ok === true ? "  ok  " : " FAIL "} ${name}${ok === true ? "" : ` (${extra})`}`); };
 
@@ -68,6 +71,53 @@ const check = (name, ok, extra = "") => { if (ok !== true) bad++; console.log(`$
   check("2 the time limit says so on any Builder", words?.(true, false) === slow && !!slow);
   check("2 not running keeps its words", words?.(false, true) === "Not saved: the Helper isn't running, or is older than this Builder. Start it from the dock's Helper tab, then press again.");
   check("2 not the live Builder keeps its words", words?.(false, false) === "Not saved: the Helper takes presses from the live Builder only.");
+}
+
+/* ------------------------------------------------------------------ 3. the account's saved settings */
+{
+  /* Only what sync.ts uses of the Builder; the sync is the real one, and the account is a Map. */
+  const stub = {
+    "@vercel/blob/client": "export const upload = async () => { throw new Error('not here'); };",
+    "@/features/builds/store": "const s = { projects: [], activeId: null }; export const useBuilds = { getState: () => s, setState() {}, persist: { rehydrate: async () => {} } };",
+    "@/features/studio/backup": "export const readBackup = () => ({ ok: false }); export const loadBackup = async () => ({ ok: false }); export const makeBackup = async () => null;",
+    "@/features/studio/docStore": "export const flushDocs = async () => {}; export const writeDocNow = async () => {};",
+    "@/features/studio/pictures": "export const keepAll = async () => {};",
+    "@/features/studio/captureRuns": "export const keepAllRuns = () => {}; export const mergeRemembered = (a) => a; export const readRuns = () => [];",
+    "@/features/studio/shelf/ui": "export const learnedNow = () => ({}); export const useLearned = { getState: () => ({ take() {} }) };",
+    "@/features/studio/system/store": "export const libraryList = () => []; export const mergeLibrary = () => {};",
+  };
+  registerHooks({ resolve: (s, c, next) => (stub[s] ? { url: `data:text/javascript,${encodeURIComponent(stub[s])}`, shortCircuit: true } : next(s, c)) });
+  const PREFS = "data/prefs.json", TEXTURES = "builder.savedTextures";
+  const mem = new Map(), account = new Map();
+  let puts = 0, listed = null;
+  globalThis.localStorage = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, String(v)), removeItem: (k) => mem.delete(k) };
+  const json = (v, status = 200) => new Response(JSON.stringify(v), { status });
+  globalThis.fetch = async (url, init) => {
+    const path = new URL(url, "http://x").searchParams.get("path");
+    if (init?.method === "PUT") { puts++; account.set(path, await init.body.text()); return json({ etag: `e${puts}` }); }
+    if (!path) return json({ items: (listed ?? [...account.keys()]).map((p) => ({ path: p, etag: "e", size: 1 })) });
+    return account.has(path) ? new Response(account.get(path)) : json({}, 404);
+  };
+  const { syncAll, AccountError } = await import("../src/features/account/sync.ts");
+  const MINE = JSON.stringify([{ key: "mine" }]);
+  /** One sync of a browser with one saved texture, against an account whose settings file holds `text` (null: none). */
+  const sync = async (text, list = null) => {
+    mem.clear(); account.clear(); puts = 0; listed = list;
+    mem.set(TEXTURES, MINE);
+    if (text !== null) account.set(PREFS, text);
+    try { await syncAll("k"); return null; } catch (e) { return e; }
+  };
+  for (const [what, text] of [["cut short", '{"kind":"polio-account-prefs","textures":[{"key":"th'], ["empty", ""], ["a web page", "<html>busy</html>"], ["null", "null"], ["a list", "[]"], ["a word", '"hello"']]) {
+    const err = await sync(text);
+    check(`3 settings that are ${what}: the sync stops in plain words, the account's file and this browser's stay`, err instanceof AccountError && /cannot be read/.test(err.message) && puts === 0 && account.get(PREFS) === text && mem.get(TEXTURES) === MINE, `${err?.message ?? "no error"}, ${puts} saved, now ${account.get(PREFS)}`);
+  }
+  const keysIn = () => JSON.parse(account.get(PREFS) ?? "{}").textures?.map((t) => t.key).join();
+  let err = await sync(null);
+  check("3 no settings file is still a first sync", !err && puts === 1 && keysIn() === "mine", `${err}, ${puts}`);
+  err = await sync(null, [PREFS]);
+  check("3 one that is gone by the time it is read is a first sync too", !err && puts === 1 && keysIn() === "mine", `${err}, ${puts}`);
+  err = await sync(JSON.stringify({ kind: "polio-account-prefs", version: 1, textures: [{ key: "theirs" }] }));
+  check("3 good settings are joined with this browser's, none lost", !err && puts === 1 && keysIn() === "mine,theirs" && JSON.parse(mem.get(TEXTURES)).length === 2, `${err}, ${keysIn()}`);
 }
 
 console.log(bad ? `\n${bad} failed` : "\nAll passed");
