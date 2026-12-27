@@ -27,6 +27,7 @@ import {
   OC_FREEWAYS,
   OC_LANDMARKS,
   OC_RIVERS,
+  OC_SHORE_SOURCE_POINTS,
   buildTerrainGrid,
   elevationFtToWorldY,
   isInsideOrangeCounty,
@@ -269,10 +270,11 @@ const peakMiss = OC_LANDMARKS.filter((l) => l.kind === "peak").map((l) => Math.a
 check("every named peak is within 15 ft of its listed height", peakMiss.length === 7 && Math.max(...peakMiss) <= 15, `worst ${Math.max(...peakMiss).toFixed(1)} ft`);
 
 // Heights the plain lookup gave (every summit worked out again for every sample), before the land was fitted.
+// Dana Point (33.465) reads 0.25 ft lower since the shore beside it was rounded.
 const plainHeights = [
   [33.7106, -117.5342, 5691.99], [33.72, -117.55, 5211.626], [33.7, -117.52, 4919.551], [33.68, -117.505, 4593.035],
   [33.66, -117.47, 4348.484], [33.795, -117.61, 3765.262], [33.85, -117.65, 2916.964], [33.61, -117.8, 1051.624],
-  [33.465, -117.705, 190.468], [33.7455, -117.8677, 130.264],
+  [33.465, -117.705, 190.218], [33.7455, -117.8677, 130.264],
 ];
 const lookupOff = Math.max(...plainHeights.map(([lat, lng, ft]) => Math.abs(shapedLandElevationFt(lat, lng, signedCoastDistanceKm(lat, lng)) - ft)));
 check("the faster summit lookup gives the plain one's heights", lookupOff <= 0.01, `worst ${lookupOff.toFixed(4)} ft`);
@@ -1423,6 +1425,53 @@ for (const [w, h] of [[455, 648], [748, 570], [1050, 648]]) {
   stage.dispose();
   stage.dispose();
   check("each harbor is freed once", freed === parts.length && parts.length === 6, `${freed}`);
+}
+
+// ---------------------------------------------------------------------------
+// 17. The rounded shore, and roads that end on the county line
+// ---------------------------------------------------------------------------
+{
+  const km = (a, b) => [(b.lng - a.lng) * 92.42, (b.lat - a.lat) * 110.916];
+  const kmTo = (p, line) => Math.min(...line.slice(1).map((b, i) => {
+    const [dx, dy] = km(line[i], b);
+    const [px, py] = km(line[i], p);
+    const u = Math.min(1, Math.max(0, (px * dx + py * dy) / (dx * dx + dy * dy)));
+    return Math.hypot(px - dx * u, py - dy * u);
+  }));
+  const dana = (p) => [[33.458, -117.714], [33.462, -117.686]].some(([lat, lng]) => Math.hypot(...km(p, { lat, lng })) < 1.3);
+  const turnsOf = (line) => line.slice(1, -1).map((p, i) => {
+    const [ax, ay] = km(line[i], p);
+    const [bx, by] = km(p, line[i + 2]);
+    return { p, deg: (Math.abs(Math.atan2(ax * by - ay * bx, ax * bx + ay * by)) * 180) / Math.PI };
+  });
+  const sharpest = (line) => Math.max(...turnsOf(line).filter((t) => !dana(t.p)).map((t) => t.deg));
+  check("the shore turns by 12 degrees or less at a time; the listed line does not", sharpest(EXTENDED_COASTLINE) <= 12 && sharpest(OC_SHORE_SOURCE_POINTS) > 12, `${sharpest(EXTENDED_COASTLINE).toFixed(1)} now, ${sharpest(OC_SHORE_SOURCE_POINTS).toFixed(1)} listed`);
+  const moved = (from, line, at) => Math.max(...from.filter((p) => dana(p) === at).map((p) => kmTo(p, line)));
+  const [plain, atDana] = [false, true].map((at) => Math.max(moved(OC_COASTLINE_POINTS, OC_SHORE_SOURCE_POINTS, at), moved(OC_SHORE_SOURCE_POINTS, OC_COASTLINE_POINTS, at)));
+  check("no corner moved more than 60 m, or 150 m at Dana Point", plain <= 0.0601 && atDana <= 0.1501 && atDana > 0.1, `${(plain * 1000).toFixed(0)} m, ${(atDana * 1000).toFixed(0)} m`);
+  check("Dana Point is still a headland: the shore turns by over 60 degrees there", turnsOf(OC_COASTLINE_POINTS).filter((t) => Math.hypot(...km(t.p, { lat: 33.458, lng: -117.714 })) < 0.8).reduce((sum, t) => sum + t.deg, 0) > 60);
+  check("longitude always rises along the shore", EXTENDED_COASTLINE.every((p, i) => !i || p.lng > EXTENDED_COASTLINE[i - 1].lng));
+  const same = (a, b) => a.lat === b.lat && a.lng === b.lng;
+  check("both ends of the shore are where they were", same(OC_COASTLINE_POINTS[0], { lat: 33.742, lng: -118.113 }) && same(OC_COASTLINE_POINTS.at(-1), { lat: 33.386, lng: -117.594 }));
+  const at = EXTENDED_COASTLINE.indexOf(OC_COASTLINE_POINTS[0]);
+  check("land, sea, distances and county all use the one line", at > 0 && OC_COASTLINE_POINTS.length > 60 && OC_COASTLINE_POINTS.every((p, i) =>
+    p === OC_COUNTY_POLYGON[i] && p === EXTENDED_COASTLINE[at + i] && Math.abs(signedCoastDistanceKm(p.lat, p.lng)) < 1e-6 && isOcean(p.lat - 0.0001, p.lng) && !isOcean(p.lat + 0.0001, p.lng)), `${OC_COASTLINE_POINTS.length} points`);
+  let off = 0;
+  for (let i = 0; i < 400; i++) {
+    const p = { lat: 33.38 + ((i * 37) % 400) * 0.001425, lng: -118.12 + ((i * 91) % 400) * 0.001775 };
+    off = Math.max(off, Math.abs(Math.abs(signedCoastDistanceKm(p.lat, p.lng)) - kmTo(p, EXTENDED_COASTLINE)));
+  }
+  check("skipping far stretches of shore gives the same distance as adding up all of them", off < 1e-9, `${off}`);
+  const mouths = ["santa-ana-river", "aliso-creek", "san-juan-creek"].map((id) => OC_RIVERS.find((r) => r.id === id).points);
+  check("the three creeks end at the water, and nowhere before it", mouths.every((m) => kmTo(m.at(-1), OC_COASTLINE_POINTS) < 0.001 && m.slice(0, -1).every((p) => signedCoastDistanceKm(p.lat, p.lng) > 0.2)));
+  const pch = OC_FREEWAYS.find((f) => f.id === "pch-sr1").points;
+  const wetRoad = pch.slice(1).flatMap((b, i) => Array.from({ length: 50 }, (_, k) => [pch[i].lat + ((b.lat - pch[i].lat) * k) / 50, pch[i].lng + ((b.lng - pch[i].lng) * k) / 50])).filter(([lat, lng]) => isOcean(lat, lng));
+  check("PCH never runs into the sea", wetRoad.length === 0, `${wetRoad.length}`);
+
+  const border = OC_COUNTY_POLYGON.slice(OC_COASTLINE_POINTS.length - 1);
+  const road = (id) => OC_FREEWAYS.find((f) => f.id === id).points;
+  const ends = [road("i-5")[0], road("sr-91")[0], road("sr-91").at(-1)].map((p) => kmTo(p, border) * 1000);
+  check("I-5 and both ends of SR-91 stop within 100 m of the county line", ends.every((m) => m < 100), ends.map((m) => `${m.toFixed(0)} m`).join(", "));
 }
 
 // ---------------------------------------------------------------------------

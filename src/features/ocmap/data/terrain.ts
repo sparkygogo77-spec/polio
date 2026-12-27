@@ -12,6 +12,7 @@ import { OC_CITIES } from "./cities.ts";
 import { OC_ZIPS } from "./zips.ts";
 // harbors.ts reads this file too: each only calls the other from inside functions.
 import { easeToHarborFt } from "../harbors.ts";
+import { roundedLine, type FlatPoint } from "../lines.ts";
 
 /** Geographic bounding box covering Orange County and immediate coastal/mountain context. */
 export const OC_BOUNDS: GeoBounds = {
@@ -60,8 +61,8 @@ export function elevationFtToWorldY(elevFt: number, verticalExaggeration = 2.6):
   return depthRatio * 0.45 * Math.min(verticalExaggeration, 3.5);
 }
 
-/** High-detail Orange County Pacific shoreline ordered strictly West-to-East (NW-to-SE). */
-export const OC_COASTLINE_POINTS: LatLng[] = [
+/** The Pacific shore as listed, ordered strictly West-to-East (NW-to-SE). Nothing is drawn from these: the map uses the rounded line below. */
+export const OC_SHORE_SOURCE_POINTS: readonly LatLng[] = [
   { lat: 33.742, lng: -118.113 }, // Seal Beach / San Gabriel River mouth
   { lat: 33.729, lng: -118.089 }, // Surfside
   { lat: 33.719, lng: -118.074 }, // Sunset Beach
@@ -90,12 +91,66 @@ export const OC_COASTLINE_POINTS: LatLng[] = [
   { lat: 33.386, lng: -117.594 }, // San Mateo Point (San Diego County line)
 ];
 
-/** Extended coastline used solely for smooth edge interpolation across the full bounding box. */
-export const EXTENDED_COASTLINE: LatLng[] = [
+/** Furthest the rounded shore may leave a listed corner. Dana Point's two are so sharp that they need more. */
+export const SHORE_SHIFT_KM = 0.06;
+export const DANA_SHIFT_KM = 0.15;
+const DANA_CORNERS_LNG: readonly number[] = [-117.714, -117.686];
+
+/** Past the county's two ends the shore runs straight on for this long before it turns, so the ends themselves are not corners. */
+const END_STRAIGHT_KM = 0.2;
+
+function straightOn(end: LatLng, before: LatLng): LatLng {
+  const k = END_STRAIGHT_KM / Math.hypot((end.lng - before.lng) * KM_PER_DEG_LNG, (end.lat - before.lat) * KM_PER_DEG_LAT);
+  return { lat: end.lat + (end.lat - before.lat) * k, lng: end.lng + (end.lng - before.lng) * k };
+}
+
+function roundShore(points: readonly LatLng[]): LatLng[] {
+  const listed = new Map<FlatPoint, LatLng>(points.map((p) => [{ x: p.lng * KM_PER_DEG_LNG, z: p.lat * KM_PER_DEG_LAT }, p]));
+  const line = roundedLine([...listed.keys()], {
+    step: Infinity,
+    reach: Infinity,
+    maxShift: (corner) => (DANA_CORNERS_LNG.includes(listed.get(corner)!.lng) ? DANA_SHIFT_KM : SHORE_SHIFT_KM),
+  });
+  return line.map((p) => listed.get(p) ?? { lat: p.z / KM_PER_DEG_LAT, lng: p.x / KM_PER_DEG_LNG });
+}
+
+const SHORE_FIRST = OC_SHORE_SOURCE_POINTS[0]!;
+const SHORE_LAST = OC_SHORE_SOURCE_POINTS[OC_SHORE_SOURCE_POINTS.length - 1]!;
+
+/** The shore as drawn, run on past both ends of the county to the edges of the map. Longitude always rises along it. */
+export const EXTENDED_COASTLINE: LatLng[] = roundShore([
   { lat: 33.758, lng: -118.175 },
-  ...OC_COASTLINE_POINTS,
+  straightOn(SHORE_FIRST, OC_SHORE_SOURCE_POINTS[1]!),
+  ...OC_SHORE_SOURCE_POINTS,
+  straightOn(SHORE_LAST, OC_SHORE_SOURCE_POINTS[OC_SHORE_SOURCE_POINTS.length - 2]!),
   { lat: 33.338, lng: -117.528 },
-];
+]);
+
+/** The county's own part of that same line. */
+export const OC_COASTLINE_POINTS: LatLng[] = EXTENDED_COASTLINE.slice(
+  EXTENDED_COASTLINE.indexOf(SHORE_FIRST),
+  EXTENDED_COASTLINE.indexOf(SHORE_LAST) + 1,
+);
+
+/** The spot on the drawn shore nearest to a listed one: creeks end here, at the water. */
+function onShore(lat: number, lng: number): LatLng {
+  let best: LatLng = { lat, lng };
+  let least = Infinity;
+  for (let i = 1; i < OC_COASTLINE_POINTS.length; i++) {
+    const a = OC_COASTLINE_POINTS[i - 1]!;
+    const b = OC_COASTLINE_POINTS[i]!;
+    const dx = (b.lng - a.lng) * KM_PER_DEG_LNG;
+    const dy = (b.lat - a.lat) * KM_PER_DEG_LAT;
+    const px = (lng - a.lng) * KM_PER_DEG_LNG;
+    const py = (lat - a.lat) * KM_PER_DEG_LAT;
+    const u = Math.min(1, Math.max(0, (px * dx + py * dy) / (dx * dx + dy * dy)));
+    const far = Math.hypot(px - dx * u, py - dy * u);
+    if (far >= least) continue;
+    least = far;
+    best = { lat: a.lat + (b.lat - a.lat) * u, lng: a.lng + (b.lng - a.lng) * u };
+  }
+  return best;
+}
 
 /** Closed polygon tracing Orange County's real political & watershed boundary. */
 export const OC_COUNTY_POLYGON: LatLng[] = [
@@ -149,17 +204,18 @@ function coastlineLatAtLng(lng: number): number {
   if (lng <= first.lng) return first.lat;
   if (lng >= last.lng) return last.lat;
 
-  for (let i = 0; i < pts.length - 1; i++) {
-    const a = pts[i];
-    const b = pts[i + 1];
-    if (!a || !b) continue;
-    if (lng >= a.lng && lng <= b.lng) {
-      const span = b.lng - a.lng;
-      const t = span > 1e-9 ? (lng - a.lng) / span : 0;
-      return a.lat + (b.lat - a.lat) * t;
-    }
+  // Longitude rises along the line, so halve the search each time.
+  let lo = 0;
+  let hi = pts.length - 1;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (pts[mid]!.lng <= lng) lo = mid;
+    else hi = mid;
   }
-  return last.lat;
+  const a = pts[lo]!;
+  const b = pts[hi]!;
+  const span = b.lng - a.lng;
+  return span > 1e-9 ? a.lat + ((b.lat - a.lat) * (lng - a.lng)) / span : a.lat;
 }
 
 /** Minimum unsigned distance in km from (lat, lng) to a polyline in local tangent plane. */
@@ -190,6 +246,35 @@ function distanceKmToPolyline(lat: number, lng: number, pts: LatLng[]): number {
   return Math.sqrt(minSq);
 }
 
+/** Stretches of shore kept together, with the box round them: a box further off than the best stretch so far is skipped whole. */
+const SHORE_PIECE = 8;
+const shorePieces = Array.from({ length: Math.ceil((EXTENDED_COASTLINE.length - 1) / SHORE_PIECE) }, (_, n) => {
+  const line = EXTENDED_COASTLINE.slice(n * SHORE_PIECE, (n + 1) * SHORE_PIECE + 1);
+  const lats = line.map((p) => p.lat);
+  const lngs = line.map((p) => p.lng);
+  return { line, south: Math.min(...lats), north: Math.max(...lats), west: Math.min(...lngs), east: Math.max(...lngs) };
+});
+
+/** Kilometres to the shore, exact however far away. */
+function kmToShore(lat: number, lng: number): number {
+  const kmToBox = (p: (typeof shorePieces)[number]) => {
+    const x = Math.max(p.west - lng, lng - p.east, 0) * KM_PER_DEG_LNG;
+    const y = Math.max(p.south - lat, lat - p.north, 0) * KM_PER_DEG_LAT;
+    return Math.sqrt(x * x + y * y);
+  };
+  let first = shorePieces[0]!;
+  let nearest = Infinity;
+  for (const p of shorePieces) {
+    const km = kmToBox(p);
+    if (km >= nearest) continue;
+    nearest = km;
+    first = p;
+  }
+  let best = distanceKmToPolyline(lat, lng, first.line);
+  for (const p of shorePieces) if (p !== first && kmToBox(p) < best) best = Math.min(best, distanceKmToPolyline(lat, lng, p.line));
+  return best;
+}
+
 /** True if point lies southwest of the interpolated Orange County coastline curve (Pacific Ocean). */
 export function isOcean(lat: number, lng: number): boolean {
   return lat < coastlineLatAtLng(lng);
@@ -197,7 +282,7 @@ export function isOcean(lat: number, lng: number): boolean {
 
 /** Signed distance in km to coastline: positive on land, negative over the Pacific Ocean. */
 export function signedCoastDistanceKm(lat: number, lng: number): number {
-  const dist = distanceKmToPolyline(lat, lng, EXTENDED_COASTLINE);
+  const dist = kmToShore(lat, lng);
   return isOcean(lat, lng) ? -dist : dist;
 }
 
@@ -493,7 +578,7 @@ const CANYON_CUTS: Array<{ pts: LatLng[]; widthKm: number; depthFrac: number; ma
       { lat: 33.588, lng: -117.700 },
       { lat: 33.550, lng: -117.718 },
       { lat: 33.522, lng: -117.735 },
-      { lat: 33.510, lng: -117.752 },
+      onShore(33.510, -117.752),
     ],
     widthKm: 0.95,
     depthFrac: 0.48,
@@ -1090,7 +1175,7 @@ export const OC_FREEWAYS: OcPolylineFeature[] = [
     label: "I-5",
     color: "#f59e0b",
     points: [
-      { lat: 33.872, lng: -118.015 },
+      { lat: 33.8825, lng: -118.0273 }, // the county line
       { lat: 33.849, lng: -117.988 },
       { lat: 33.830, lng: -117.947 },
       { lat: 33.809, lng: -117.912 },
@@ -1149,13 +1234,13 @@ export const OC_FREEWAYS: OcPolylineFeature[] = [
     label: "SR-91",
     color: "#fb923c",
     points: [
-      { lat: 33.860, lng: -118.044 },
+      { lat: 33.8599, lng: -118.0410 }, // the county line
       { lat: 33.858, lng: -117.992 },
       { lat: 33.856, lng: -117.926 },
       { lat: 33.853, lng: -117.856 },
       { lat: 33.854, lng: -117.795 },
       { lat: 33.866, lng: -117.734 },
-      { lat: 33.872, lng: -117.665 },
+      { lat: 33.8714, lng: -117.6713 }, // the county line
     ],
   },
   {
@@ -1293,7 +1378,7 @@ export const OC_RIVERS: OcPolylineFeature[] = [
       { lat: 33.758, lng: -117.902 },
       { lat: 33.715, lng: -117.918 },
       { lat: 33.668, lng: -117.942 },
-      { lat: 33.631, lng: -117.959 },
+      onShore(33.631, -117.959),
     ],
   },
   {
@@ -1353,7 +1438,7 @@ export const OC_RIVERS: OcPolylineFeature[] = [
       { lat: 33.536, lng: -117.584 },
       { lat: 33.504, lng: -117.648 },
       { lat: 33.482, lng: -117.669 },
-      { lat: 33.462, lng: -117.686 },
+      onShore(33.462, -117.686),
     ],
   },
 ];

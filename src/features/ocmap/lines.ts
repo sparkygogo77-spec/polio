@@ -5,12 +5,12 @@ export interface FlatPoint {
 }
 
 export interface RoundingRules {
-  /** Longest gap between two points. */
+  /** Longest gap between two points; Infinity leaves the straights whole. */
   step: number;
   /** How far before and after a corner its curve may start and end. */
   reach: number;
-  /** Furthest a corner may move. */
-  maxShift: number;
+  /** Furthest a corner may move: one figure for all, or asked for each corner. */
+  maxShift: number | ((corner: FlatPoint) => number);
   /** Asked for each point of a curve, with the spot on the sharp line it stands in for. One "no" leaves the corner sharp. */
   allow?: (curved: FlatPoint, sharp: FlatPoint) => boolean;
 }
@@ -27,7 +27,8 @@ function curveAt(a: FlatPoint, b: FlatPoint, c: FlatPoint, rules: RoundingRules)
   const kink = Math.hypot((c.x - b.x) / after - (b.x - a.x) / before, (c.z - b.z) / after - (b.z - a.z) / before);
   if (kink < 0.03) return null;
   // The corner itself moves by reach x kink / 4. Two corners share the straight between them.
-  const reach = Math.min(rules.reach, before * 0.45, after * 0.45, (rules.maxShift * 4) / kink);
+  const maxShift = typeof rules.maxShift === "number" ? rules.maxShift : rules.maxShift(b);
+  const reach = Math.min(rules.reach, before * 0.45, after * 0.45, (maxShift * 4) / kink);
   const from = toward(b, a, reach / before);
   const to = toward(b, c, reach / after);
   const parts = Math.max(4, Math.ceil(kink / 0.15));
