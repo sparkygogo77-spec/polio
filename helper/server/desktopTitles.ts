@@ -364,6 +364,77 @@ export function readAntigravityDbTitles(dbFile: string): Map<string, TitleEntry>
   return rows;
 }
 
+/**
+ * A Claude chat's file is up to 1 MB of connector settings, and its title sits in the first 2 KB. A thousand of them read
+ * whole took 9 s of the Helper's first start, so only this much is read when it holds every field asked for.
+ */
+const HEAD_BYTES = 16_384;
+const CLAUDE_FIELDS = ["sessionId", "cliSessionId", "title", "lastActivityAt"] as const;
+
+/** The end of the JSON string that opens at `i` (just past its closing quote), or -1 when the text stops inside it. */
+function stringEnd(text: string, i: number): number {
+  for (let k = i + 1; k < text.length; k++) {
+    if (text[k] === "\\") k++;
+    else if (text[k] === '"') return k + 1;
+  }
+  return -1;
+}
+
+/**
+ * The asked-for fields of the outermost object, from the start of its JSON text. Null unless every one is there whole: a
+ * nested field of the same name (a tool's own "title") never counts, and the caller then reads the whole file.
+ */
+export function headFields(text: string, wanted: readonly string[]): Record<string, unknown> | null {
+  const out: Record<string, unknown> = {};
+  let i = text.charCodeAt(0) === 0xfeff ? 1 : 0, left = wanted.length, depth = 0, key: string | null = null;
+  try {
+    while (i < text.length) {
+      const ch = text[i]!;
+      if (ch === '"') {
+        const end = stringEnd(text, i);
+        if (end < 0) return null;
+        if (depth === 1) {
+          if (key === null) key = JSON.parse(text.slice(i, end)) as string;
+          else if (wanted.includes(key) && !(key in out)) { out[key] = JSON.parse(text.slice(i, end)); left--; }
+        }
+        i = end;
+      } else if (ch === "{" || ch === "[") {
+        if (depth === 0 && ch === "[") return null;
+        /* A wanted field that is an object or a list is no title or id: the whole read decides. */
+        if (depth === 1 && key !== null && wanted.includes(key)) return null;
+        depth++; i++;
+      } else if (ch === "}" || ch === "]") {
+        if (--depth === 0) return null;
+        i++;
+      } else if (ch === ",") {
+        if (depth === 1) key = null;
+        i++;
+      } else if (depth === 1 && key !== null && /[-\dtfn]/.test(ch)) {
+        const word = /^[-+.\w]+/.exec(text.slice(i, i + 64))![0];
+        /* Cut off by the end of what was read: its last digits may be missing. */
+        if (i + word.length >= text.length) return null;
+        if (wanted.includes(key) && !(key in out)) { out[key] = JSON.parse(word); left--; }
+        i += word.length;
+      } else i++;
+      if (!left) return out;
+    }
+  } catch { /* not JSON: the whole read says so */ }
+  return null;
+}
+
+/** A Claude chat file's title fields: from its first bytes when they are all there, else from the whole file. */
+function readClaudeFields(file: string, size: number): Record<string, unknown> {
+  if (size > HEAD_BYTES) {
+    const fd = openSync(file, "r");
+    try {
+      const b = Buffer.allocUnsafe(HEAD_BYTES), got = readSync(fd, b, 0, HEAD_BYTES, 0);
+      const head = headFields(b.toString("utf8", 0, got), CLAUDE_FIELDS);
+      if (head) return head;
+    } finally { closeSync(fd); }
+  }
+  return JSON.parse(readFileSync(file, "utf8").replace(/^\uFEFF/, "")) as Record<string, unknown>;
+}
+
 /** Read `%APPDATA%/Claude/claude-code-sessions/<org>/<project>/local_*.json`. */
 export function readClaudeDesktopTitles(roots: readonly string[]): Map<string, TitleEntry> {
   const out = new Map<string, TitleEntry>();
@@ -387,7 +458,7 @@ export function readClaudeDesktopTitles(roots: readonly string[]): Map<string, T
           let hit = claudeFileCache.get(full);
           if (!hit || hit.stamp !== stamp) {
             try {
-              const j = JSON.parse(readFileSync(full, "utf8").replace(/^\uFEFF/, "")) as Record<string, unknown>;
+              const j = readClaudeFields(full, st.size);
               const id = typeof j.sessionId === "string" ? j.sessionId.trim() : file.slice(0, -5);
               const cli = typeof j.cliSessionId === "string" ? j.cliSessionId.trim() : "";
               const title = safeDesktopTitle(j.title);

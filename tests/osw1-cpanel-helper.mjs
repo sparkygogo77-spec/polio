@@ -4,11 +4,11 @@
  *
  *   node --import ./tests/lib/ts-resolve.mjs tests/osw1-cpanel-helper.mjs
  *
- * Covers: helper/server/groupchat.ts, helper/server/usage.ts, helper/server/lanes.ts, helper/server/agentChats.ts, helper/server/chatsNow.ts, helper/server/bench.ts, helper/pcguard/guard.ts, helper/pcguard/programs.ts, src/features/agents/running/running.ts
+ * Covers: helper/server/groupchat.ts, helper/server/usage.ts, helper/server/lanes.ts, helper/server/agentChats.ts, helper/server/chatsNow.ts, helper/server/pcLanes.ts, helper/server/desktopTitles.ts, helper/server/bench.ts, helper/pcguard/guard.ts, helper/pcguard/programs.ts, src/features/agents/running/running.ts
  */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, truncateSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -19,6 +19,8 @@ import { DEAD_WORDS, QUIET_RUN_WORDS, forgetKept, readLanes } from "../helper/se
 import { readAgentChats } from "../helper/server/agentChats.ts";
 import { benchReader } from "../helper/server/bench.ts";
 import { forDisplay, freshen, readChatsNow, stopProgram } from "../helper/server/chatsNow.ts";
+import { pcLaneControl } from "../helper/server/pcLanes.ts";
+import { forgetDesktopTitleCaches, headFields, readClaudeDesktopTitles } from "../helper/server/desktopTitles.ts";
 import { windowsReader } from "../helper/pcguard/guard.ts";
 import { chatSessions, isChatHost, isChatProgram, readSeats } from "../helper/pcguard/programs.ts";
 import { OLD_HELPER_WORDS, RETRY_WORDS, canAfter, canWords, jobName, keepsList, readRunning } from "../src/features/agents/running/running.ts";
@@ -295,6 +297,68 @@ try {
     const list = { ...whole, chats: whole.chats.map((c) => (c.pid === 1004 ? { ...c, coord: true } : c)) };
     const r = await stopProgram(join(root, "stop", "handovers", "lanes.json"), { pid: 2000 }, { look: async () => ({ name: "bash.exe", path: null, cmd: null }), stop: async () => assert.fail("must not stop") }, list);
     assert.deepEqual([r.ok, r.status], [false, 409]);
+  });
+
+  await check("one dispatched run is one row in both lists of this PC, with its name, badge, clock and memory", async () => {
+    const at = now - 600_000, p = (pid, ppid, name, cmd, mb, startMs = at + pid) => ({ pid, ppid, name, path: null, cmd, mb, cpuMs: 0, startMs });
+    const opus = (pid, code, mb) => p(pid, 1, "node.exe", `node agents/neon/dispatch-opus.mjs --code ${code} --prompt "x"`, mb);
+    const procs = [
+      opus(3001, "ALPHA", 40), p(3002, 3001, "claude.exe", "claude -p x", 200), p(3003, 3002, "bash.exe", "bash -c x", 5),
+      opus(3011, "BETA", 41), p(3012, 3011, "claude.exe", "claude -p x", 201),
+      p(3021, 1, "node.exe", "node agents/neon/dispatch-codex.mjs --code GAMMA", 42), p(3022, 3021, "codex.exe", "codex exec -", 202),
+      opus(3031, "ALONE", 43), p(3041, 1, "claude.exe", "claude", 204),
+      /* A number Windows gave again: this dispatcher is newer than the chat, so it did not start it. */
+      p(3052, 3051, "claude.exe", "claude", 205), { ...opus(3051, "LATER", 44), startMs: at + 9000 },
+      opus(3061, "DELTA", 45), p(3062, 3061, "claude.exe", "claude -p x", 206),
+    ];
+    const s = (pid, name, status) => ({ pid, name, status, sessionId: `s${pid}`, chat: null, since: now - 300_000 });
+    const sessions = [s(3002, "🧠 ALPHA · Reviewer", "busy"), s(3012, "🔧 BETA · Fixer", "idle"), s(3041, "J's own", "idle"), s(3062, "🧭 DELTA lead", "busy")];
+    const want = [[3002, "🧠 ALPHA · Reviewer", "busy", 240], [3012, "🔧 BETA · Fixer", "running", 242], [3022, "GAMMA", "running", 244], [3031, "ALONE", "running", 43], [3041, "J's own", "idle", 204], [3051, "LATER", "running", 44], [3052, "Claude Code", "running", 205]];
+    const brief = (rows) => rows.map((r) => [r.pid, r.name, r.status, r.mb]).sort((a, b) => a[0] - b[0]);
+
+    mkdirSync(join(root, "once", "handovers"), { recursive: true });
+    const applied = [], control = pcLaneControl(join(root, "once", "handovers", "lanes.json"), { scanLanes: async () => ({ procs, socks: [], sessions, now, labels: [] }) }, async (op, t) => (applied.push([op, t.map((x) => x.pid)]), true));
+    const { lanes } = await control({ action: "list" }), isRun = (r) => r.pid < 3060 && ["claude", "codex", "dispatch-opus", "dispatch-codex"].includes(r.kind);
+    assert.deepEqual(brief(lanes.filter(isRun)), want);
+    assert.equal(lanes.find((l) => l.pid === 3002).startMs, at + 3002, "a Stop still names the chat's own program");
+    assert.deepEqual(lanes.filter((l) => l.pid > 3060).map((l) => [l.pid, l.coord, l.blocked]).sort((a, b) => a[0] - b[0]), [[3061, false, true], [3062, true, false]], "a coordinator's chat under a plain dispatcher: both stay, both protected");
+    await control({ action: "stop-idle" });
+    assert.deepEqual(applied, [["stop", [3041]]], "a run between two turns is not idle");
+    await control({ action: "stop", pid: 3002 });
+    assert.deepEqual(applied[1], ["stop", [3002, 3003]], "its dispatcher is left to write down how the run ended");
+
+    const base = { ok: true, now, updated: null, stale: false, watcher: "on", idleLimitMin: 10, idleWithWorkLimitMin: 60, servers: [], jobs: [],
+      chats: procs.map((x) => ({ pid: x.pid, chat: null, name: "", status: "running", idleMin: 0, mb: x.mb, running: [], startedAt: x.pid === 3012 ? null : new Date(x.startMs).toISOString(), stopsAt: null })) };
+    const live = { sessions: chatSessions(procs, sessions, readSeats()), alive: new Set(procs.map((x) => x.pid)), gone: new Set() };
+    const seen = forDisplay(freshen(base, live, now)).chats, row = (pid) => seen.find((c) => c.pid === pid);
+    assert.deepEqual(brief(seen.filter((c) => c.pid < 3060)), want, "the same rows as the other list");
+    /* The badge id is what the Builder finds the run's step and tokens by. */
+    assert.deepEqual([3002, 3012, 3022, 3031].map((k) => row(k).chat), ["neon:ALPHA", "neon:BETA", "neon:GAMMA", "neon:ALONE"]);
+    assert.deepEqual([row(3002).startedAt, row(3012).startedAt], [new Date(at + 3002).toISOString(), new Date(at + 3011).toISOString()], "a chat too new for the last look has its dispatcher's clock");
+  });
+
+  await check("desktop titles: a big chat file is read only at its start, an unchanged one not at all, a rename at once", () => {
+    const desk = join(root, "desk-big"), dir = join(desk, "org", "p"), file = join(dir, "local_big.json"), big = "x".repeat(900_000);
+    mkdirSync(dir, { recursive: true });
+    const title = () => readClaudeDesktopTitles([desk]).get(uuid(71))?.title;
+    const write = (f, o) => writeFileSync(f, JSON.stringify(o)), chat = (t) => ({ sessionId: "local_big", cliSessionId: uuid(71), nested: { title: "A tool's title", list: ["}", { title: "\"" }] }, lastActivityAt: 5, title: t, servers: [{ title: "Not this", big }] });
+    forgetDesktopTitleCaches();
+    write(file, chat("🚪 Café \"door\" \\ names"));
+    /* The end is cut off, so a read of the whole file would fail: only a read of its start can give the title. */
+    truncateSync(file, 500_000);
+    assert.equal(title(), "🚪 Café \"door\" \\ names");
+    const was = statSync(file);
+    writeFileSync(file, "?".repeat(was.size)); utimesSync(file, was.atime, was.mtime);
+    assert.equal(title(), "🚪 Café \"door\" \\ names", "same size and time: not opened");
+    write(file, chat("Second name"));
+    assert.equal(title(), "Second name");
+    /* The title after the big part, or no title at all: the whole file decides, as before. */
+    write(file, { sessionId: "local_big", cliSessionId: uuid(71), lastActivityAt: 5, servers: [{ title: "Not this", big }], title: "At the end" });
+    assert.equal(title(), "At the end");
+    write(file, { sessionId: "local_big", cliSessionId: uuid(71), lastActivityAt: 5, servers: [{ title: "Not this", big }] });
+    assert.equal(title(), undefined);
+    assert.deepEqual(headFields('{"a":"1","b":-2.5,"c":{"a":"3"}}', ["a", "b"]), { a: "1", b: -2.5 });
+    for (const cut of ['{"a":"1","b":12', '{"a":"1","b":"x', '{"a":"1"}', '[{"a":1,"b":2}]', '{"a":{"b":1},"b":2}', "", "?"]) assert.equal(headFields(cut, ["a", "b"]), null, cut);
   });
 
   await check("Builder: a Java job is on the list", () => {
