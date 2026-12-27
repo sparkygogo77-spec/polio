@@ -23,6 +23,7 @@ import { useUsageFeed } from "./UsageStrip";
 import { deskTitleOf } from "../cpages/agentchats/store";
 import { displayChatTitle, hasLeadingIcon, secondaryCodeBadge, withSingleEmoji } from "../desktopTitle";
 import { chatFinder, chatName, messageSender, recipientName, shownProfiles, type SenderName } from "./senderName";
+import { sendGate } from "./groupDraft";
 import { FullReportDrawer } from "./FullReportDrawer";
 import { AtJBadge, AtJFilter, MentionText, OriginChips, UnifiedGroupDeck, atJRing, type FindIdea } from "./UnifiedGroupDeck";
 import { laneLeads, type UnifiedPaneInput } from "./swarmStackModel";
@@ -524,14 +525,13 @@ function Bubble({ m, byId, colors, notes, messages, whoOf, depth, onReply, onRea
 function ThreadComposer({ root, parentId, coords, onPost }: { root: GroupMessage; parentId: string; coords: CoordProfile[]; onPost: (body: Record<string, unknown>) => Promise<boolean> }) {
   const [text, setText] = React.useState("");
   const [as, setAs] = React.useState("j");
-  const [busy, setBusy] = React.useState(false);
+  const [gate] = React.useState(sendGate);
+  const busy = React.useSyncExternalStore(gate.subscribe, gate.busy, () => false);
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (!text.trim() || busy) return;
-    setBusy(true);
-    const ok = await onPost(threadReplyBody(root, parentId, text, as));
-    setBusy(false);
-    if (ok) setText("");
+    if (!text.trim()) return;
+    /* Words typed while it goes out stay. */
+    await gate.run(async () => { if (await onPost(threadReplyBody(root, parentId, text, as))) setText((now) => (now === text ? "" : now)); });
   }
   return <form data-thread-composer={root.id} onSubmit={submit} style={{ display: "flex", gap: 4, alignItems: "center", marginTop: 2 }}>
     <select aria-label="Who answers next in this thread" value={as} onChange={(e) => setAs(e.target.value)}
@@ -552,6 +552,9 @@ const findIdea: FindIdea = async (id) => {
   return ideaWordsFor(id, ((await r.json()) as { ideas?: unknown } | null)?.ideas);
 };
 
+/* One for the page, not per opening: a message still going out when the panel is shut and opened again is not sent twice. */
+const boxGate = sendGate();
+
 export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef, fill = false }: { onOpenRef?: (ref: { kind: string; id: string; label: string }) => void; fill?: boolean }) {
   const header = useChatHeader(fill);
   const [readCoords, setCoords] = usePollRows<CoordProfile>();
@@ -565,7 +568,7 @@ export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef, fill
   /* While J's box answers a question, Send goes to that question, not to the group. */
   const line = useAnswerBox<GroupMessage>();
   const { draft, setDraft, answering, replyTo } = line;
-  const [sending, setSending] = React.useState(false);
+  const sending = React.useSyncExternalStore(boxGate.subscribe, boxGate.busy, () => false);
   const boxRef = React.useRef<HTMLTextAreaElement>(null);
   const [status, setStatus] = React.useState("");
   const [answered, setAnswered] = React.useState("");
@@ -674,18 +677,18 @@ export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef, fill
   async function onSend(e: React.FormEvent) {
     e.preventDefault();
     const text = draft.trim();
-    if (!text || sending) return;
-    setAnswered("");
-    if (answering) {
-      setSending(true);
-      const no = await sendAnswer(answering, draft);
-      setSending(false);
-      if (no) { setStatus(no); return; }
-      line.sent(); setStatus(""); setAnswered(`Answered: ${answering.s.title}`);
-      return;
-    }
-    const ok = await post({ fromId: "j", to: replyGoesTo(replyTo, target), replyTo: replyTo?.id ?? null, text });
-    if (ok) { line.sent(); setStatus(""); setPinned(true); }
+    if (!text) return;
+    await boxGate.run(async () => {
+      setAnswered("");
+      if (answering) {
+        const no = await sendAnswer(answering, draft);
+        if (no) { setStatus(no); return; }
+        line.sent(); setStatus(""); setAnswered(`Answered: ${answering.s.title}`);
+        return;
+      }
+      const ok = await post({ fromId: "j", to: replyGoesTo(replyTo, target), replyTo: replyTo?.id ?? null, text });
+      if (ok) { line.sent(); setStatus(""); setPinned(true); }
+    });
   }
 
   const asksShown = target === "all" && modelFilter === "all" && !onlyJ;
