@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { findPlaywright, NO_PLAYWRIGHT, type PWPage } from "../headless";
+import { findPlaywright, NO_PLAYWRIGHT, type PWContext, type PWPage } from "../headless";
 import { readZipInfo } from "@/features/studio/zipFile";
 import { checkZip, contentType, fileFor, hadScripts, MAX_ZIP_BYTES, sansScripts, ZIP_BUDGET_MS, ZIP_REFUSAL_SAYS } from "@/features/studio/bring-in";
 import { MAX_ELEMENTS } from "@/features/studio/siteFetch";
@@ -162,14 +162,14 @@ export async function POST(request: Request) {
        * socket or an event stream cannot even be opened: the page draws
        * from its own sample data or not at all.
        */
-      const context = await browser.newContext({ viewport: { width, height: screenH }, deviceScaleFactor: 1 });
+      const context = await browser.newContext({ viewport: { width, height: screenH }, deviceScaleFactor: 1, serviceWorkers: "block" });
       await context.addInitScript(() => {
         const refuse = function () { throw new Error("A still is taken with no network."); };
         Object.defineProperty(window, "WebSocket", { value: refuse });
         Object.defineProperty(window, "EventSource", { value: refuse });
       }, null);
       const page = await context.newPage();
-      await serveZip(page, names, "", unpacked);
+      await serveZip(context, names, "", unpacked);
       const stills: StillTaken[] = [];
       const missed: string[] = [];
       for (const shot of stillsAsked.shots) {
@@ -206,7 +206,7 @@ export async function POST(request: Request) {
      * as what it draws: its data: address, or read through a canvas.
      */
     if (picturesAsk) {
-      await serveZip(page, names, "", (n) => unpacked(n));
+      await serveZip(context, names, "", (n) => unpacked(n));
       const out: Record<string, Record<string, string>> = {};
       for (const file of picturesAsk) {
         if (!names.has(file)) continue;
@@ -220,14 +220,14 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: true, name, pictures: out, took: took() });
     }
     if (screensAsk) {
-      await serveZip(page, names, "", (n) => unpacked(n));
+      await serveZip(context, names, "", (n) => unpacked(n));
       const got = await readScreens(page, screensAsk, width);
       await context.close();
       return NextResponse.json({ ok: true, name, screens: got, took: took() });
     }
     /* Every page is opened as its HTML says without its scripts: the entry, and in the reading by parts each other page too. */
     const htmlOf = new Map<string, string>([[gate.entry, entryHtml]]);
-    await serveZip(page, names, gate.dir, (n) => {
+    await serveZip(context, names, gate.dir, (n) => {
       if (n === gate.entry) return new TextEncoder().encode(sansScripts(entryHtml));
       if (byParts && /\.html?$/i.test(n)) {
         const text = htmlOf.get(n) ?? (() => { try { return new TextDecoder().decode(unpacked(n)); } catch { return ""; } })();
@@ -270,7 +270,7 @@ export async function POST(request: Request) {
           if (/^data:/i.test(url)) return all;
           if (!url.startsWith(`${HOME}/`)) { lost = true; return all; }
           if (!dataOf.has(url)) {
-            const hit = fileFor(decodeURIComponent(url.slice(HOME.length + 1).split(/[?#]/)[0] ?? ""), names, gate.dir);
+            const hit = fileFor(url.slice(HOME.length + 1), names, gate.dir);
             const bytes = hit ? unpacked(hit) : null;
             const type = hit && bytes?.length ? contentType(hit, bytes) : null;
             dataOf.set(url, bytes && type && bytes.length <= 300_000 ? `data:${type.split(";")[0]};base64,${Buffer.from(bytes).toString("base64")}` : null);
@@ -383,7 +383,7 @@ export async function POST(request: Request) {
     const used = readings.map((r) => (r as { type?: { face?: string | null } }).type?.face ?? "").filter(Boolean);
     const faces = await carryFaces(read, used, `zip:${name}/${gate.entry}`, async (url) => {
       if (!url.startsWith(`${HOME}/`)) return { error: "the zip cannot reach beyond itself" };
-      const hit = fileFor(decodeURIComponent(url.slice(HOME.length + 1).split(/[?#]/)[0] ?? ""), names, gate.dir);
+      const hit = fileFor(url.slice(HOME.length + 1), names, gate.dir);
       const bytes = hit ? unpacked(hit) : null;
       return bytes && bytes.length ? { bytes } : { error: "that file is not in the zip" };
     });
@@ -402,15 +402,18 @@ export async function POST(request: Request) {
 /**
  * Every request the page makes, answered from the zip or refused.
  *
+ * Set on the whole context, not the page: a page's own route does not cover
+ * a window its script opens, and that window reached the network.
+ *
  * The route surface this server's page type declares carries `continue`
  * and `abort`, which is what every other route here needs; answering a
  * request with bytes is `fulfill`, which Playwright's route has always
  * had and only this route uses. It is reached through a narrower view of
  * the same object rather than by widening a type five routes share.
  */
-async function serveZip(page: PWPage, names: ReadonlySet<string>, dir: string, bytesOf: (name: string) => Uint8Array): Promise<void> {
+async function serveZip(context: PWContext, names: ReadonlySet<string>, dir: string, bytesOf: (name: string) => Uint8Array): Promise<void> {
   type Answering = { request: () => { url: () => string }; abort: () => Promise<void>; fulfill: (o: { status: number; contentType?: string; body: Buffer }) => Promise<void> };
-  await page.route("**/*", (route) => {
+  await (context as unknown as Pick<PWPage, "route">).route("**/*", (route) => {
     const r = route as unknown as Answering;
     const url = r.request().url();
     if (!url.startsWith(`${HOME}/`)) { void r.abort(); return; }
@@ -564,7 +567,8 @@ async function readScreens(page: PWPage, ask: { page: string | null; list: { nam
   for (const s of listed.slice(0, 40)) {
     let u: URL | null = null;
     try { u = new URL(s.href); } catch { /* no address of its own */ }
-    const file = u && u.origin === HOME ? decodeURIComponent(u.pathname.slice(1)) : "";
+    let file = "";
+    try { file = u && u.origin === HOME ? decodeURIComponent(u.pathname.slice(1)) : ""; } catch { /* a % that is not an escape names no page */ }
     /* Its address is the preview page again (PonsStars' links open the screen alone there): what the preview copied in is the screen, and its page is the one whose hooks it carries (`boardStates.ts`). */
     if (!file || file === ask.page || !u) {
       if (s.shows?.length) out.push({ name: s.name, label: s.label, page: "", shows: s.shows, ...(s.boxes ? { boxes: s.boxes } : {}), ...(s.pictures ? { pictures: s.pictures } : {}), ...(s.texts ? { texts: s.texts } : {}), ...(s.sizes ? { sizes: s.sizes } : {}), ...(s.opened ? { opened: s.opened } : {}), ...(s.step ? { step: s.step } : {}) });

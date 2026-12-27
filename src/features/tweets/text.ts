@@ -21,6 +21,19 @@ const LIGHT: [number, number][] = [
   [8242, 8247],
 ];
 
+/** One emoji as X counts it, however many pieces it is made of: a flag, a keycap, or a picture with its skin tone, style mark and joined others. */
+const EMOJI_RE = /\p{RI}\p{RI}|[0-9#*]\uFE0F?\u20E3|\p{Extended_Pictographic}(?:\uFE0F|\p{EMod})?(?:[\u{E0020}-\u{E007F}]+|(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|\p{EMod})?)*)/uy;
+
+/** The piece of text starting at `i` that is counted, and cut, as one: how long it is and what it weighs. */
+function unitAt(text: string, i: number): { length: number; weight: number } {
+  const cp = text.codePointAt(i) ?? 0;
+  const one = cp > 0xffff ? 2 : 1;
+  EMOJI_RE.lastIndex = i;
+  const emoji = EMOJI_RE.exec(text)?.[0].length ?? 0;
+  if (emoji > one) return { length: emoji, weight: 2 };
+  return { length: one, weight: LIGHT.some(([a, b]) => cp >= a && cp <= b) ? 1 : 2 };
+}
+
 /** Something X will turn into a link: http(s) URLs and bare domains with a real TLD. */
 const URL_RE = /(?:https?:\/\/[^\s<>"']+)|(?:(?<![@\w.])[a-z0-9][a-z0-9-]*(?:\.[a-z0-9-]+)*\.(?:com|net|org|io|co|app|dev|xyz|ai|me|tv|gg|so|sh|ly|to|info|biz|edu|gov|uk|us|de|fr|es|it|nl|ca|au|jp|br|in)(?:\/[^\s<>"']*)?(?![\w.]))/gi;
 
@@ -53,9 +66,9 @@ export function weighedLength(text: string): number {
       u++;
       continue;
     }
-    const cp = text.codePointAt(i) ?? 0;
-    n += LIGHT.some(([a, b]) => cp >= a && cp <= b) ? 1 : 2;
-    i += cp > 0xffff ? 2 : 1;
+    const unit = unitAt(text, i);
+    n += unit.weight;
+    i += unit.length;
   }
   return n;
 }
@@ -90,9 +103,13 @@ export function splitThread(text: string, limit: number, numbering: "none" | "sl
     if (cut < 0) cut = tryBoundary(/[.!?…]["')\]]?\s+/g);
     if (cut < 0) cut = tryBoundary(/\s+/g);
     if (cut <= 0) {
-      // no boundary fits: cut by weight
+      // no boundary fits: cut by weight, never inside an emoji
       let at = 0;
-      while (at < rest.length && weighedLength(rest.slice(0, at + 1)) <= room) at++;
+      while (at < rest.length) {
+        const next = at + unitAt(rest, at).length;
+        if (weighedLength(rest.slice(0, next)) > room) break;
+        at = next;
+      }
       cut = Math.max(1, at);
     }
     // never cut inside a link

@@ -111,7 +111,8 @@ export async function githubLogin(token: string, o: { fetch?: typeof fetch; now?
   if (res.ok) {
     const b = (await res.json().catch(() => ({}))) as { login?: unknown };
     login = typeof b.login === "string" && b.login ? b.login : null;
-  } else if (res.status !== 401 && res.status !== 403) {
+  } else if (res.status !== 401 && (res.status !== 403 || res.headers.get("x-ratelimit-remaining") === "0" || res.headers.has("retry-after"))) {
+    /* A 403 is also how GitHub says "too many questions": that is about the moment, not about whose key it is. */
     throw new GithubDown(`GitHub answered ${res.status}.`);
   }
   if (githubSeen.size > 500) githubSeen.clear();

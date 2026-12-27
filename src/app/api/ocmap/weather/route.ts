@@ -22,6 +22,8 @@ let cachedLive: { expiresAt: number; payload: WeatherSnapshot } | null = null;
 
 interface OpenMeteoCurrent {
   time?: string;
+  /** Seconds the rain below was counted over: a quarter hour (900), not an hour. */
+  interval?: number;
   temperature_2m?: number;
   relative_humidity_2m?: number;
   apparent_temperature?: number;
@@ -120,7 +122,8 @@ function parseOpenMeteoStation(
   );
   const rainVal = asFinite(current.rain, 0);
   const precipVal = asFinite(current.precipitation, 0);
-  const rainInPerHr = round2(Math.max(0, Math.max(rainVal, precipVal)));
+  const countedS = asFinite(current.interval, 0) > 0 ? asFinite(current.interval, 0) : 900;
+  const rainInPerHr = round2((Math.max(0, rainVal, precipVal) * 3600) / countedS);
   const rainProbPct = extractCurrentRainProb(current.time, payload.hourly);
   const cloudCoverPct = Math.min(
     100,
