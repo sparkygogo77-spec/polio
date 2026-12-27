@@ -58,7 +58,7 @@ function Figure({ label, spec }: { label: string; spec: Spec }) {
 
 function Official({ v, gearboxId }: { v: VehicleData; gearboxId: string }) {
   const o = OFFICIAL[v.id];
-  if (!o.combined) return <p className="mt-1 text-xs text-slate-300">Official figure: <span className="text-amber-200">not confirmed</span>. <span className="text-slate-400">{o.about}</span></p>;
+  if (!o.combined) return <p className="mt-1 text-xs text-slate-300">Official figure: <span className="text-amber-200">{o.about}</span></p>;
   return (
     <p className="mt-1 text-xs text-slate-300">Official figure:{" "}
       <span className="font-medium tabular-nums text-slate-100">
@@ -80,7 +80,7 @@ function UseChart({ cars, gradePct, loadLb, mph }: { cars: readonly EnergyCar[];
   const words = unit === "mpg" ? "mpg" : "kWh per 100 miles";
   return (
     <LineChart label={`Use against steady speed for ${lines.map((l) => l.name).join(" and ")}, ${words}`} lines={lines} xMin={20} xMax={80} xTicks={[20, 40, 60, 80]}
-      xLabel="Steady road speed, mph" xUnit="mph" yLabel={unit === "mpg" ? "Miles per gallon: higher uses less" : "kWh per 100 miles: lower uses less"} yUnit={words} now={mph} height={150} cursor={cursor} onCursor={setCursor} />
+      xLabel="Steady road speed, mph" xUnit="mph" yLabel={unit === "mpg" ? "Miles per gallon: higher uses less" : "kWh per 100 miles: lower uses less"} yUnit={words} now={mph >= 20 && mph <= 80 ? mph : undefined} height={150} cursor={cursor} onCursor={setCursor} />
   );
 }
 
@@ -99,10 +99,10 @@ export function EnergySection({ cars, gradePct, loadLb, mph, lowRange }: { cars:
         <p className="my-1 text-[11px] text-slate-400">Ours is a warm car at one steady speed, so it will not match a label.</p>
         <UseChart cars={cars} gradePct={gradePct} loadLb={loadLb} mph={mph} />
         <ul className="mt-1.5 list-disc space-y-1 pl-4 text-[11px] text-slate-400">
-          <li>It holds {mph.toFixed(0)} mph{gradePct > 0 ? ` up the ${gradePct}% hill` : ""}, whatever your throttle and gear are.{cars.some((c) => c.v.kind === "stepped") && " The page picks the tallest gear that does the job, and a gear change makes a step in the line."}</li>
+          <li>{mph > 0 ? `Worked out for holding ${mph.toFixed(0)} mph${gradePct > 0 ? ` up the ${gradePct}% hill` : ""}` : "Worked out for a parked car that is switched on"}, whatever your throttle and gear are.{cars.some((c) => c.v.kind === "stepped") && " The page picks the tallest gear that does the job, and a gear change makes a step in the line."}</li>
           {lowRange && <li>Low range is not counted here.</li>}
           {cars.some((c) => c.v.kind === "hybrid") && <li>Below {ENERGY.hybridLeastKw.value} kW the Camry&apos;s engine runs only part of the time and fills the battery. Its gear losses are left out.</li>}
-          {both && <li>Each bar is that car&apos;s own whole. A gallon is counted as {ENERGY.gallonKwh.value} kWh<EstMark />. Making and sending the electricity is not counted.</li>}
+          {both && <li>Each bar is that car&apos;s own whole. A gallon counts as {ENERGY.gallonKwh.value} kWh<EstMark />, and making and sending the electricity is not counted.</li>}
           <li>The radiator in the 3D view goes from blue to yellow to red with this heat.</li>
         </ul>
       </Section>

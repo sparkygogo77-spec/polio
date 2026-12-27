@@ -1253,9 +1253,9 @@ check("every new number is marked, the official figures carry links, and the Civ
   assert.deepEqual(D.VEHICLES.map((v) => v.engine?.litres.value ?? null), [3.5, 3.6, 2, 2.5, null, 5]);
   const said = (id) => { const o = E.OFFICIAL[id]; return [o.city?.value, o.highway?.value, o.combined?.value]; };
   assert.deepEqual(D.VEHICLES.map((v) => said(v.id)), [[16, 24, 19], [16, 22, 19], [undefined, undefined, undefined], [53, 50, 51], [undefined, undefined, 29], [14, 23, 17]]);
-  assert.match(E.OFFICIAL.civic.about, /Not confirmed/); assert.match(E.OFFICIAL.mustang.about, /not on the EPA's page/);
+  assert.match(E.OFFICIAL.civic.about, /not confirmed/); assert.match(E.OFFICIAL.mustang.about, /not on the EPA's page/);
   const section = code("vehicles", "EnergySection.tsx");
-  assert.match(section, /not confirmed/); assert.match(section, /it will not match a label/); assert.match(section, /not a town mpg/);
+  assert.match(section, /if \(!o\.combined\) return[^\n]*\{o\.about\}/); assert.match(section, /it will not match a label/); assert.match(section, /not a town mpg/);
   assert.doesNotMatch(section, /winner|better car/i);
   for (const m of section.matchAll(/text-\[(\d+)px\]/g)) assert.ok(Number(m[1]) >= 11);
   assert.doesNotMatch(code("vehicles", "data", "energy.ts"), /\b(window|document|navigator|localStorage)\b/);

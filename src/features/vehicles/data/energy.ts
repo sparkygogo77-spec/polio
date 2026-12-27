@@ -36,7 +36,7 @@ const mpg = (city: number, highway: number, combined: number, source: string, no
 export const OFFICIAL: Record<VehicleId, OfficialUse> = {
   f150: { about: "2025 truck, same engine", ...mpg(16, 24, 19, `${FEG}bymodel/2025_Ford_F150.shtml`, "2025 page, 3.5L, 4WD.") },
   wrangler: { about: "2025 Wrangler, manual", gearboxId: "manual", ...mpg(16, 22, 19, `${FEG}bymodel/2025_Jeep_Wrangler.shtml`, "2025 page, manual.") },
-  civic: { about: "Not confirmed for the 2.0L Civic." },
+  civic: { about: "not confirmed for the 2.0L Civic." },
   camry: { about: "2025 Camry LE, front-wheel drive", ...mpg(53, 50, 51, `${FEG}bymodel/2025_Toyota_Camry.shtml`, "2025 page, LE, front-wheel drive.") },
   "model-y": { about: "2024 Model Y Long Range", combined: read(29, "kWh per 100 miles", `${FEG}Find.do?action=sbs&id=48474`, "2024 car.") },
   mustang: { about: "2024 Mustang GT, manual. Read in a review, not on the EPA's page", gearboxId: "manual", ...mpg(14, 23, 17, "https://AutoGuide.com/auto/manufacturers/ford/2024-ford-mustang-gt-review-first-drive-44607091", "2024 car, read in a review.") },
