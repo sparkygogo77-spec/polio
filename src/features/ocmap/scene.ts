@@ -50,7 +50,8 @@ import {
 } from "./palette.ts";
 import { fitCamera, type Vec3 } from "./framing.ts";
 import type { Rect } from "./stageKit.ts";
-import { gradeRoadFt, gridElevationFt, gridSlopes, hillShade } from "./relief.ts";
+import { gradeRoadFt, gridElevationFt, gridSlopes, hillShade, rayToGround } from "./relief.ts";
+import { roundedLine } from "./lines.ts";
 import { addContourLines } from "./contours.ts";
 import { WindStreaks, createFogSheets } from "./weatherFx.ts";
 import { windToward } from "./wind.ts";
@@ -119,7 +120,7 @@ interface LandmarkRecord {
 interface PolylineRecord {
   feature: OcPolylineFeature;
   tube: THREE.Mesh<THREE.TubeGeometry, THREE.MeshStandardMaterial>;
-  samples: Array<{ lat: number; lng: number; x: number; z: number; elevFt: number }>;
+  samples: Array<{ x: number; z: number; elevFt: number }>;
   liftY: number;
   radius: number;
   /** Freeways only: the dark edge around the road. */
@@ -174,8 +175,13 @@ const CITY_LABELS = 9;
 const LABEL_GAP = 0.9;
 /** Station rates adding up to this many inches an hour use every drop; a drizzle uses its share. */
 const FULL_RAIN = 2.4;
-/** Roads and rivers read the drawn ground this often, about one grid cell, so they follow it between bends. */
-const LINE_STEP_UNITS = 0.45;
+/** Roads and rivers read the drawn ground this often, under one grid cell, so they follow it between bends. */
+const LINE_STEP_UNITS = 0.32;
+/** A corner's curve starts and ends within this of the bend, and moves the bend itself by no more than the second. */
+const CORNER_REACH_KM = 0.4;
+const CORNER_SHIFT_KM = 0.13;
+/** A rounded river may stand this far above its bed; past that the corner stays sharp. */
+const BANK_CLIMB_FT = 15;
 const RAIN_SPREAD = 8.5;
 const SKIRT_BOTTOM_Y = -2.4;
 const WATER_LEVEL_Y = -0.05;
@@ -1134,28 +1140,17 @@ export class OcMapStage {
   ): void {
     for (const feature of features) {
       if (feature.points.length < 2) continue;
-      // Densify points so ribbons hug mountain passes & canyons smoothly
-      const sampleAt = (lat: number, lng: number) => {
-        const w = latLngToWorld(lat, lng);
-        samples.push({ lat, lng, x: w.x, z: w.z, elevFt: this.groundFtAt(w.x, w.z) });
-      };
-      const samples: PolylineRecord["samples"] = [];
-      for (let i = 0; i < feature.points.length - 1; i++) {
-        const a = feature.points[i];
-        const b = feature.points[i + 1];
-        if (!a || !b) continue;
-        const from = latLngToWorld(a.lat, a.lng);
-        const to = latLngToWorld(b.lat, b.lng);
-        const steps = Math.max(4, Math.ceil(Math.hypot(to.x - from.x, to.z - from.z) / LINE_STEP_UNITS));
-        for (let s = 0; s < steps; s++) {
-          const u = s / steps;
-          sampleAt(lerp(a.lat, b.lat, u), lerp(a.lng, b.lng, u));
-        }
-      }
-      const last = feature.points[feature.points.length - 1];
-      if (last) sampleAt(last.lat, last.lng);
+      // Close enough together to hug passes and canyons, with every corner rounded.
+      const kmPerUnit = ((OC_BOUNDS.maxLat - OC_BOUNDS.minLat) * 110.916) / OC_WORLD_DEPTH;
+      const line = roundedLine(feature.points.map((p) => latLngToWorld(p.lat, p.lng)), {
+        step: LINE_STEP_UNITS,
+        reach: CORNER_REACH_KM / kmPerUnit,
+        maxShift: CORNER_SHIFT_KM / kmPerUnit,
+        // Creek beds follow the sharp line: a curve that would climb the bank is not drawn.
+        allow: isFreeway ? undefined : (at, bed) => this.groundFtAt(at.x, at.z) - this.groundFtAt(bed.x, bed.z) <= BANK_CLIMB_FT,
+      });
+      const samples: PolylineRecord["samples"] = line.map(({ x, z }) => ({ x, z, elevFt: this.groundFtAt(x, z) }));
       if (isFreeway) {
-        const kmPerUnit = ((OC_BOUNDS.maxLat - OC_BOUNDS.minLat) * 110.916) / OC_WORLD_DEPTH;
         const alongKm = [0];
         for (let i = 1; i < samples.length; i++) {
           const p = samples[i - 1]!;
@@ -2077,14 +2072,14 @@ export class OcMapStage {
     this.lastProbeMs = now;
 
     this.raycaster.setFromCamera(this.pointerNdc, this.camera);
-    const hits = this.raycaster.intersectObject(this.terrainMesh, false);
-    const hit = hits[0];
-    if (!hit) {
+    const drawn = this.terrainGeo.getAttribute("position");
+    const { origin, direction } = this.raycaster.ray;
+    const pt = rayToGround(this.grid, (i) => drawn.getY(i), origin, direction);
+    if (!pt) {
       this.callbacks.onProbe?.(null);
       return;
     }
 
-    const pt = hit.point;
     const ll = worldToLatLng(pt.x, pt.z);
     const ocean = isOcean(ll.lat, ll.lng);
     const rawElevFt = Math.round(sampleElevationFt(ll.lat, ll.lng));

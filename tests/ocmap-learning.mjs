@@ -62,9 +62,10 @@ import {
   linearToSrgb,
   srgbToLinear,
 } from "../src/features/ocmap/palette.ts";
-import { CONTOUR_GLSL, ROAD_MAX_FILL_FT, contourStrength, gradeRoadFt, gridElevationFt } from "../src/features/ocmap/relief.ts";
+import { CONTOUR_GLSL, ROAD_MAX_FILL_FT, contourStrength, gradeRoadFt, gridElevationFt, rayToGround } from "../src/features/ocmap/relief.ts";
 import { patchLandShader } from "../src/features/ocmap/contours.ts";
 import { clearOfCards, declutterLabels } from "../src/features/ocmap/declutter.ts";
+import { roundedLine } from "../src/features/ocmap/lines.ts";
 import { fogDensityAt } from "../src/features/ocmap/weatherFx.ts";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -795,6 +796,105 @@ for (const [w, h] of [[455, 648], [748, 570], [1050, 648]]) {
   stage.dispose();
   stage.dispose();
   check("the card watcher is let go once", off === 1 && stage.cardObserver === null);
+}
+
+// ---------------------------------------------------------------------------
+// 11. Rounded corners, and the hover ray
+// ---------------------------------------------------------------------------
+{
+  const KM = ((OC_BOUNDS.maxLat - OC_BOUNDS.minLat) * 110.916) / 114;
+  const corner = [{ x: 0, z: 0 }, { x: 10, z: 0 }, { x: 10, z: 10 }];
+  const rules = { step: 0.5, reach: 1, maxShift: 1 };
+  const kept = (line) => line.some((p) => p.x === 10 && p.z === 0);
+  check("a corner whose curve would climb the bank stays sharp", !kept(roundedLine(corner, rules)) && kept(roundedLine(corner, { ...rules, allow: () => false })));
+  const { stage, frame } = makeStage();
+  frame();
+  const toLine = (p, line) => Math.min(...line.slice(1).map((b, i) => {
+    const a = line[i];
+    const u = Math.min(1, Math.max(0, ((p.x - a.x) * (b.x - a.x) + (p.z - a.z) * (b.z - a.z)) / ((b.x - a.x) ** 2 + (b.z - a.z) ** 2)));
+    return Math.hypot(p.x - a.x - (b.x - a.x) * u, p.z - a.z - (b.z - a.z) * u);
+  }));
+  const turn = (a, b, c) => {
+    const d = Math.atan2(c.z - b.z, c.x - b.x) - Math.atan2(b.z - a.z, b.x - a.x);
+    return (Math.abs(Math.atan2(Math.sin(d), Math.cos(d))) * 180) / Math.PI;
+  };
+  let moved = 0;
+  let farBend = 0;
+  let corners = 0;
+  const sharp = { road: [], river: [] };
+  let worstClimb = 0;
+  for (const [kind, records] of [["road", stage.freewayRecords], ["river", stage.riverRecords]]) {
+    for (const rec of records) {
+      const old = rec.feature.points.map((p) => latLngToWorld(p.lat, p.lng));
+      const now = rec.samples;
+      // The drawn tube's middle, not only the points it is strung on.
+      const p = rec.tube.geometry.getAttribute("position");
+      const drawn = [];
+      for (let i = 0; i + 6 < p.count; i += 7) {
+        let x = 0, z = 0;
+        for (let k = 0; k < 6; k++) { x += p.getX(i + k) / 6; z += p.getZ(i + k) / 6; }
+        drawn.push({ x, z });
+      }
+      for (const q of drawn) {
+        const off = toLine(q, old) * KM;
+        moved = Math.max(moved, off);
+        if (off > 0.02) farBend = Math.max(farBend, Math.min(...old.map((o) => Math.hypot(o.x - q.x, o.z - q.z))) * KM);
+      }
+      for (const o of old) moved = Math.max(moved, toLine(o, drawn) * KM);
+      old.slice(1, -1).forEach((b, i) => {
+        const was = turn(old[i], b, old[i + 2]);
+        if (was < 2) return;
+        corners++;
+        const nearby = now.map((q, n) => [q, n]).filter(([q, n]) => n > 0 && n < now.length - 1 && Math.hypot(q.x - b.x, q.z - b.z) * KM < 0.42);
+        const is = Math.max(...nearby.map(([, n]) => turn(now[n - 1], now[n], now[n + 1])));
+        if (is > was * 0.5) sharp[kind].push(`${rec.feature.name} ${was.toFixed(0)} deg`);
+      });
+      if (kind === "river") {
+        let low = Infinity;
+        for (const s of now) {
+          low = Math.min(low, s.elevFt);
+          worstClimb = Math.max(worstClimb, s.elevFt - low);
+        }
+      }
+    }
+  }
+  check("no rounded line is more than 150 m from the old one, and only near its bends", moved <= 0.15 && farBend <= 0.42, `${(moved * 1000).toFixed(0)} m at most, within ${farBend.toFixed(2)} km of a bend`);
+  check("every road bend is at least twice as gentle as before", sharp.road.length === 0 && corners > 40, `${corners} corners; ${sharp.road.join(", ")}`);
+  check("river bends are too, but for the few that would climb the bank", sharp.river.length <= 6, `left sharp: ${sharp.river.join(", ") || "none"}`);
+  check("rounded rivers still run downhill: no climb over 15 ft", worstClimb <= 15, `${worstClimb.toFixed(1)} ft`);
+
+  const ray = new THREE.Raycaster();
+  const drawnY = stage.terrainGeo.getAttribute("position");
+  let worst = 0;
+  let split = 0;
+  let hits = 0;
+  let slow = 0;
+  let quick = 0;
+  const views = [stage.camera.position.clone(), new THREE.Vector3(20, 12, 30), new THREE.Vector3(-50, 6, 40), new THREE.Vector3(0, 90, 0.01)];
+  for (const from of views) {
+    stage.camera.position.copy(from);
+    stage.camera.lookAt(from.x === 20 ? 40 : 0, 2, 0);
+    stage.camera.updateMatrixWorld();
+    for (let x = -0.95; x < 1; x += 0.27) for (let y = -0.95; y < 1; y += 0.31) {
+      ray.setFromCamera(new THREE.Vector2(x, y), stage.camera);
+      let t0 = performance.now();
+      const was = ray.intersectObject(stage.terrainMesh, false)[0]?.point;
+      slow += performance.now() - t0;
+      t0 = performance.now();
+      const is = rayToGround(stage.grid, (i) => drawnY.getY(i), ray.ray.origin, ray.ray.direction);
+      quick += performance.now() - t0;
+      if (!was !== !is) split++;
+      else if (is) {
+        hits++;
+        worst = Math.max(worst, Math.hypot(was.x - is.x, was.z - is.z) * KM * 1000);
+      }
+    }
+  }
+  const down = rayToGround(stage.grid, (i) => drawnY.getY(i), { x: 3, y: 90, z: 4 }, { x: 0, y: -1, z: 0 });
+  check("the quick hover ray lands where the slow one did, to within 20 m", hits > 80 && split === 0 && worst < 20 && down?.x === 3 && down?.z === 4, `${hits} hits, worst ${worst.toFixed(3)} m, ${split} disagree`);
+  const tries = views.length * 8 * 7;
+  check("and takes a fraction of the time", quick * 5 < slow, `${(slow / tries).toFixed(2)} ms before, ${(quick / tries).toFixed(3)} ms now`);
+  stage.dispose();
 }
 
 // ---------------------------------------------------------------------------
