@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import * as THREE from "three";
-import { Standins } from "../src/features/creatures/standins.ts";
+import { Standins, STAY_DEAD } from "../src/features/creatures/standins.ts";
 import { Ragdoll } from "../src/features/creatures/ragdoll.ts";
 const here = { x:0, z:0 };
 function drop(hz,dir,zone) {
@@ -23,7 +23,10 @@ function drop(hz,dir,zone) {
       assert(Math.abs(head.rotation.z)>.03 && legs[0].rotation.z*legs[1].rotation.z<0);
     }
   }
-  for(let i=0;i<hz*5;i++) tick({x:100,z:0});
+  /* it lies there until STAY_DEAD (a minute, on purpose), out of sight or not, then gets up in 0.8 s */
+  for(let i=0;i<hz*(STAY_DEAD-4.5);i++) tick({x:100,z:0});
+  assert(m.down!==null && m.hp<=0 && !m.root.visible);
+  for(let i=0;i<hz*1.5;i++) tick({x:100,z:0});
   assert(m.hp===20 && m.down===null && !m.doll && !m.root.visible);
   tick();
   assert(m.root.visible && Math.abs(m.root.rotation.z)<1e-6);
@@ -36,7 +39,7 @@ assert.notDeepEqual(a,drop(60,[-1,0],"body"));
 // A moving joint on a stationary creature cannot freeze the simulation.
 const rag=new Ragdoll();
 let y=0,disposed=0;
-rag.physics={step:()=>{},dispose:()=>disposed++};
+rag.physics={step:()=>{},body:()=>null,dispose:()=>disposed++};
 rag.creature={vel:()=>[0,0,0],bones:()=>[{a:[0,0,0],b:[0,y,0],rot:[0,0,0,1]}]};
 for(let i=0;i<150;i++){ y+=.01; rag.step(1/60); }
 assert(!rag.settled);

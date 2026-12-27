@@ -14,7 +14,7 @@
  * its page shell (keys, mouse, wheel, pointer lock) and its camera.
  */
 import * as THREE from "three";
-import { EYE, FLY_SPEED, Player } from "../world/player.ts";
+import { FLY_SPEED, Player } from "../world/player.ts";
 import { looseWorld, type World } from "../world/world.ts";
 import { Moves, easeFov, fovFor } from "../play/hand.ts";
 import { slotOfCode } from "../play/hotbar.ts";
@@ -155,6 +155,9 @@ export class Flyer {
     return out.set(x, y, z);
   }
 
+  /** Where your feet are. The eye sits lower crouched or swimming, so it is the player's own lift under it, not a fixed 1.62.
+   *  Rounded, so a hair of arithmetic never puts them inside the block underfoot. */
+  get feet() { return Math.round((this.player.y - this.player.eyeLift) * 1e6) / 1e6; }
   private locked() { return typeof document !== "undefined" && document.pointerLockElement === this.el; }
   /** Which way the mouse is used now (shown on screen while you play). */
   lookNow(): FlyLook { return this.locked() ? "mouse" : this.cursor ? "cursor" : "drag"; }
@@ -254,7 +257,7 @@ export class Flyer {
       if (e.button === 0 && !this.locked() && (el.closest("[data-sandselect]") || el.querySelector("[data-sandselect]"))) { this.drag = { x: e.clientX, y: e.clientY }; this.cursor = false; return; }
       /* ✋ PLAYHAND: with a block in your hand a right press places it; with anything else it is the cursor menu (pick C). */
       if (e.button === 2 && this.play && !this.cursor && this.onUse?.()) { e.preventDefault(); e.stopPropagation(); this.wake(); return; }
-      if (e.button === 2 && this.play && this.locked() && this.kit?.use({ x: this.player.x, feet: this.player.y - EYE, z: this.player.z })) { e.preventDefault(); e.stopPropagation(); this.wake(); return; }
+      if (e.button === 2 && this.play && this.locked() && this.kit?.use({ x: this.player.x, feet: this.feet, z: this.player.z })) { e.preventDefault(); e.stopPropagation(); this.wake(); return; }
       if ((e.button === 2 || e.button === 0) && this.play && !this.cursor && this.charge?.(true, { left: (e.buttons & 1) === 1, right: (e.buttons & 2) === 2 })) { e.preventDefault(); e.stopPropagation(); this.wake(); return; }
       if (e.button === 2 && this.play) { e.preventDefault(); e.stopPropagation(); this.menu = true; this.freeMouse(); return; }
       if (e.button !== 0) return;
@@ -333,7 +336,7 @@ export class Flyer {
     /* On foot the flying speed rests at normal, so a flight started from anywhere (Space, Play, Mod Hub's own setMode)
        starts there. A speed set together with the take-off, or during the flight, is kept. */
     if (P.mode === "walk") this.speed = FLY_SPEED;
-    const feet = () => P.y - P.eyeLift;
+    const feet = () => this.feet;
     const w = this.kit ? this.kit.worldFor(w0, feet) : this.edits?.world(w0, feet) ?? w0;
     const bx = P.x, bz = P.z;
     /* ✋ PLAYHAND: double-tap forward sprints (fly fast in the air), as a held Ctrl does; it ends when forward is let go. */
@@ -343,10 +346,14 @@ export class Flyer {
     const ctrl = down("ControlLeft") || down("ControlRight");
     P.step(dt, w, this.moves.sprint);
     // Flight already sweeps the edited world's solids on all three axes.
-    if (P.mode === "walk" && this.kit && this.kit.edits.blocks(P.x, P.y - EYE, P.z)) {
-      if (!this.kit.edits.blocks(bx, P.y - EYE, P.z)) P.x = bx;
-      else if (!this.kit.edits.blocks(P.x, P.y - EYE, bz)) P.z = bz;
+    if (P.mode === "walk" && this.kit && this.kit.edits.blocks(P.x, feet(), P.z)) {
+      if (!this.kit.edits.blocks(bx, feet(), P.z)) P.x = bx;
+      else if (!this.kit.edits.blocks(P.x, feet(), bz)) P.z = bz;
       else { P.x = bx; P.z = bz; }
+    }
+    if (this.kit) {
+      this.kit.eyeLift = P.eyeLift;
+      if (this.kit.gun?.casesDue?.(dt)) this.wake();
     }
     this.sprinting = (this.moves.sprint || ctrl) && fwd;
     this.ground = w.heightAt(P.x, P.z);

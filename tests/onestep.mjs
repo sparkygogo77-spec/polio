@@ -53,29 +53,33 @@ const inputOf = (row) => {
   return { forward: k.has("KeyW"), sprint: k.has("ControlLeft"), jump: k.has("Space"), fire: k.has("Mouse0"), yaw: row[2], pitch: row[3] };
 };
 
-const a = P.newPlayer([0.5, 8, 0.5]);
-const b = new Player();
-b.place(0.5, 8 + EYE, 0.5, 0, 0);
-b.setMode("walk");
-let worst = 0, worstAt = "", fired = false, landed = false;
-const FPS = 60, N = 10 * FPS;
-for (let f = 0; f < N; f++) {
-  const t = f / FPS, row = keysAt(t);
-  /* Play: whole 480 Hz steps, as PlayStage runs them. */
-  for (let i = 0; i < P.STEPS_PER_SECOND / FPS; i++) P.step(play, a, inputOf(row), 1 / P.STEPS_PER_SECOND);
-  /* The sandbox: one 60 fps frame. */
-  b.held = new Set(row[1]); b.yaw = row[2]; b.pitch = row[3];
-  b.step(1 / FPS, sandbox);
-  if (a.line) fired = true;
-  if (a.landing) landed = true;
-  if ((f + 1) % FPS === 0) {
-    const sa = P.length(a.vel), sb = P.length(b.body.vel);
-    const dp = Math.hypot(a.pos[0] - b.x, a.pos[1] - (b.y - EYE), a.pos[2] - b.z), far = Math.max(1, P.length(a.pos));
-    const err = Math.max(Math.abs(sa - sb) / Math.max(1, sa), dp / far);
-    if (err > worst) { worst = err; worstAt = `t ${t + 1}s: speed ${sa.toFixed(3)}/${sb.toFixed(3)}, place ${a.pos.map((v) => v.toFixed(2))} / ${[b.x, b.y - EYE, b.z].map((v) => v.toFixed(2))}`; }
+/* Super speed is opt-in in the sandbox (f759a75e) and on in Play when nothing is said: the same setting on both sides, both ways. */
+for (const superSpeed of [true, false]) {
+  const a = P.newPlayer([0.5, 8, 0.5]);
+  const b = new Player();
+  b.superSpeed = superSpeed;
+  b.place(0.5, 8 + EYE, 0.5, 0, 0);
+  b.setMode("walk");
+  let worst = 0, worstAt = "", fired = false, landed = false;
+  const FPS = 60, N = 10 * FPS;
+  for (let f = 0; f < N; f++) {
+    const t = f / FPS, row = keysAt(t);
+    /* Play: whole 480 Hz steps, as PlayStage runs them. */
+    for (let i = 0; i < P.STEPS_PER_SECOND / FPS; i++) P.step(play, a, { ...inputOf(row), ...(superSpeed ? {} : { superSpeed }) }, 1 / P.STEPS_PER_SECOND);
+    /* The sandbox: one 60 fps frame. */
+    b.held = new Set(row[1]); b.yaw = row[2]; b.pitch = row[3];
+    b.step(1 / FPS, sandbox);
+    if (a.line) fired = true;
+    if (a.landing) landed = true;
+    if ((f + 1) % FPS === 0) {
+      const sa = P.length(a.vel), sb = P.length(b.body.vel);
+      const dp = Math.hypot(a.pos[0] - b.x, a.pos[1] - (b.y - EYE), a.pos[2] - b.z), far = Math.max(1, P.length(a.pos));
+      const err = Math.max(Math.abs(sa - sb) / Math.max(1, sa), dp / far);
+      if (err > worst) { worst = err; worstAt = `t ${t + 1}s: speed ${sa.toFixed(3)}/${sb.toFixed(3)}, place ${a.pos.map((v) => v.toFixed(2))} / ${[b.x, b.y - EYE, b.z].map((v) => v.toFixed(2))}`; }
+    }
   }
+  check(`1. Super speed ${superSpeed ? "on" : "off"}: one 10 s script (walk, sprint, sprint-jump, hard landing, swing) gives Play and the sandbox the same speed and place every second (within 1%)`, worst <= 0.01 && fired && landed, `worst ${(worst * 100).toFixed(3)}% ${worstAt}; web held ${fired}, hard landing ${landed}; end ${a.pos.map((v) => v.toFixed(1))}`);
 }
-check("1. One 10 s script (walk, sprint, sprint-jump, hard landing, swing) gives Play and the sandbox the same speed and place every second (within 1%)", worst <= 0.01 && fired && landed, `worst ${(worst * 100).toFixed(3)}% ${worstAt}; web held ${fired}, hard landing ${landed}; end ${a.pos.map((v) => v.toFixed(1))}`);
 
 /* 2. A sliding landing's note goes 1 s after the landing ends. */
 {

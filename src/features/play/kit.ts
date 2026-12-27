@@ -392,7 +392,7 @@ export class PlayKit {
       const wx = x + dx*Math.cos(yaw) + dz*Math.sin(yaw);
       const wz = z + dz*Math.cos(yaw) - dx*Math.sin(yaw);
       const y = ctx.world.heightAt(wx, wz);
-      return { x: wx, y: Number.isFinite(y) ? y : ctx.eye.y - 1.62, z: wz };
+      return { x: wx, y: Number.isFinite(y) ? y : ctx.eye.y - this.eyeLift, z: wz };
     };
   }
 
@@ -471,7 +471,7 @@ export class PlayKit {
   }
   private recordActors(ctx: PlayCtx) {
     const { eye, look } = ctx;
-    const player: Actor = { id: "player", x: eye.x, y: eye.y - 1.62, z: eye.z,
+    const player: Actor = { id: "player", x: eye.x, y: eye.y - this.eyeLift, z: eye.z, eyeHeight: this.eyeLift,
       yaw: look.yaw, pitch: this.tabletOverride?.lookPitchRad ?? look.pitch };
     const actors = [player];
     const p = new THREE.Vector3(), dir = new THREE.Vector3();
@@ -490,7 +490,7 @@ export class PlayKit {
     if (!this.rival || !gap || gap < 3 || gap > 16) {
       const x = eye.x - Math.sin(look.yaw)*7, z = eye.z - Math.cos(look.yaw)*7;
       const h = ctx.world.heightAt(x, z);
-      this.rival = { ...player, id: "practice-rival", name: "Rook", x, y: Number.isFinite(h) ? h : player.y, z };
+      this.rival = { ...player, eyeHeight: undefined, id: "practice-rival", name: "Rook", x, y: Number.isFinite(h) ? h : player.y, z };
     }
     const rival = this.rival;
     rival.yaw = Math.atan2(rival.x-player.x, rival.z-player.z);
@@ -581,10 +581,13 @@ export class PlayKit {
   /** ⚡ SPECIAL_WEAPONS_FX: the ray gun's plasma rings and the Wunderwaffe's chain lightning, on top of the gun's round. */
   readonly special = new SpecialWeaponsFx();
 
+  /** How far your eye is over your feet now (1.62 standing, lower crouched or swimming): the Flyer sets it each step. */
+  eyeLift = 1.62;
+
   constructor() {
     this.gun.wounds.bodyWorld = () => {
       const ctx = this.ctx;
-      return ctx ? this.worldFor(ctx.world, () => ctx.eye.y - 1.62) : undefined;
+      return ctx ? this.worldFor(ctx.world, () => ctx.eye.y - this.eyeLift) : undefined;
     };
     this.hand.name = "play_hand";
     this.armInner = this.arm.group.children[0]!;
@@ -950,7 +953,7 @@ export class PlayKit {
     const p = (this.pose = this.motion.step(dt, ctx.look, moved, ctx.onGround, ctx.slide));
     /* 🎭 DOOMBEAM: your shadow on the ground in first person (third person has your real body) */
     if (this.me.root.parent !== ctx.scene) ctx.scene.add(this.me.root);
-    this.me.set(this.feetAt.set(ctx.eye.x, ctx.eye.y - 1.62, ctx.eye.z), ctx.look.yaw, this.motion.walk, dt > 0 ? Math.hypot(moved.dx, moved.dz) / dt / 4.3 : 0, this.hand.visible);
+    this.me.set(this.feetAt.set(ctx.eye.x, ctx.eye.y - this.eyeLift, ctx.eye.z), ctx.look.yaw, this.motion.walk, dt > 0 ? Math.hypot(moved.dx, moved.dz) / dt / 4.3 : 0, this.hand.visible);
     const k = handScale(camera.fov);
     this.hand.scale.set(k, k, 1);
     this.arm.group.scale.set(1, 1, 1);

@@ -93,13 +93,15 @@ const B = await import("../src/features/play/hotbar.ts");
 /* Hotbar. */
 {
   const b = new B.Hotbar();
-  const first = b.held.id;
-  b.press(0); const second = b.held.id;
-  const c = b.press(1);
-  b.press(0); const back = b.held.id;
-  let placeable = false;
-  for (let i = 0; i < B.ITEMS.length; i++) { b.press(0); if (b.placeable()) { placeable = true; break; } }
-  check("8. Hotbar: nine slots on 1..8 and 0, each press of 1 moves to the next item under test (lantern first), 2 is Mark up, blocks are placeable", B.SLOTS.length === 9 && B.SLOTS[8].key === "0" && first === "dark_lantern" && second !== first && c === "markup" && back !== second && placeable && B.slotOfCode("Digit0") === 8 && B.slotOfCode("Numpad3") === 2, `first ${first} second ${second} slot2 ${c} after ${back}`);
+  const first = b.held.id, bar = b.slots.map((x) => x?.kind ?? null);
+  /* each number picks its own slot and pressing it again keeps it: nothing cycles */
+  const picked = B.SLOTS.map((_, i) => { const was = b.press(i), id = b.held.id; b.press(i); return was === "item" && b.selected === i && b.held.id === id ? id : "moved"; });
+  const own = picked.every((id, i) => id === (b.slots[i] ?? B.HAND).id), same = b.slots.map((x) => x?.kind ?? null).join() === bar.join();
+  b.press(2); const place = b.placeable(); b.press(0); const lamp = b.placeable();
+  const past = b.press(9);
+  check("8. Hotbar: nine slots on 1 to 9, each number picks its own slot (lantern first, a gun, a block, the rest an empty hand) and never cycles; a block is placeable",
+    B.SLOTS.length === 9 && B.SLOTS.every((x, i) => x.key === String(i + 1) && B.slotOfCode(`Digit${i + 1}`) === i && B.slotOfCode(`Numpad${i + 1}`) === i) && B.slotOfCode("Digit0") === -1
+    && first === "dark_lantern" && bar.join() === "lantern,gun,block,,,,,," && own && same && place && !lamp && past === null && b.selected === 0, `picked ${picked} bar ${bar}`);
 }
 /* Wired in. */
 {
@@ -108,6 +110,9 @@ const B = await import("../src/features/play/hotbar.ts");
   const bar = readFileSync("src/features/models/ViewBar.tsx", "utf8");
   const rightFirst = fly.indexOf("this.kit?.use(") > 0 && fly.indexOf("this.kit?.use(") < fly.indexOf("this.menu = true; this.freeMouse()");
   check("9. Sandbox Play uses them: the Flyer sprints on double-tap W, eases the FOV, keys 1..0, left swings, right places before the cursor menu", /this\.moves\.press/.test(fly) && /fovFor\(/.test(fly) && /slotOfCode\(/.test(fly) && /kit\.attack\(true\)/.test(fly) && rightFirst);
-  check("10. The stage carries the play kit (hand, blocks) and the bar the hotbar and Mark up", /new PlayKit\(\)/.test(cam) && /<PlayHotbar/.test(bar) && /openMarkup\((["'][a-z]+["'])?\)/.test(bar)); // the sandbox's Mark up opens as openMarkup("model") since "Mark models vs Mark the Builder"
+  /* HOTBARINV (225a9386) took Mark up off the bar: in the sandbox it opens from the item's own bar, elsewhere from "Mark models" */
+  const float = readFileSync("src/features/models/float/FloatModels.tsx", "utf8");
+  check("10. The stage carries the play kit (hand, blocks), the bar the hotbar (a press picks a slot), and Mark up opens in the sandbox and out of it", /new PlayKit\(\)/.test(cam) && /<PlayHotbar[^>]*press=\{\(i\) => stage\(\)\?\.playKit\(\)\?\.slot\(i\)\}/.test(bar)
+    && /inSandbox && session \? <AnvilUi [^\n]*onMark=\{\(\) => \{[^\n]*openMarkup\("model"\)/.test(float) && /session && !inSandbox \? \([^]{0,900}?openMarkup\("model"\)/.test(float));
 }
 process.exit(done());

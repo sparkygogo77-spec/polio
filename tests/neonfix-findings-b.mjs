@@ -79,7 +79,7 @@ try {
 /* 7 */
 {
   const t = src("models/float/FloatModels.tsx");
-  const eff = part(t, /three\.js, the viewer and MARK3D's session load/, /\}, \[m\.id\]\);/);
+  const eff = part(t, /three\.js, the viewer and MARK3D's session load/, /\}, \[m\.id, worldRev\]\);/);
   const clean = eff.slice(eff.lastIndexOf("return () => {"));
   const load = eff.indexOf("await stage.load(src, m.name);"), world = eff.indexOf("stage.setWorld("), glow = eff.indexOf("stage.addGlow(");
   const guards = [eff.slice(load, world), eff.slice(world, glow)].map((s) => /if \(gone\) return;/.test(s));

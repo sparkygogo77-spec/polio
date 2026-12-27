@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import * as THREE from "three";
-import { Standins } from "../src/features/creatures/standins.ts";
+import { Standins, STAY_DEAD } from "../src/features/creatures/standins.ts";
 import { ImpactPose } from "../src/features/creatures/impactPose.ts";
 import { shoulderCam } from "../src/features/play/charge.ts";
 
@@ -16,8 +16,8 @@ f.held = new Set(["ShiftLeft"]);
 for(const play of [true,false]) {
   f.play = play;
   for(let i=0;i<100;i++) f.step(1/60,camera,target,()=>1,()=>null);
-  assert(Math.abs(camera.position.y - (play ? 2.62 : 1.3)) < 1e-6);
-  if(play) assert(Math.abs(f.player.body.pos[1]-1) < 1e-6);
+  /* the whole body is swept down to the ground, in Play and in the free camera (C114): it stops on it, a hair over at most, never in it */
+  for (const over of [camera.position.y - 2.62, f.player.body.pos[1] - 1]) assert(over > -1e-9 && over < 1.2e-4, `${play}: ${over}`);
 }
 f.end();
 for (const pitch of [-1.25,-0.4,0,0.45,1.25]) {
@@ -42,6 +42,8 @@ pack.hurt(m,[1,0],1,12,"limb"); pack.step(.1,pos,[],pos);
 assert(m.reaction.legs[0].rotation.x>0 && m.reaction.legs[1].rotation.x<0);
 pack.hurt(m,[-1,0],1,200,"body");
 assert.equal(m.down,0);
-for(let i=0;i<100;i++) pack.step(.1,pos,[],pos);
+for(let i=0;i<(STAY_DEAD-1)*10;i++) pack.step(.1,pos,[],pos);
+assert(m.down!==null && m.hp<=0); // down for the whole of STAY_DEAD
+for(let i=0;i<20;i++) pack.step(.1,pos,[],pos);
 assert(m.down===null && m.hp===20 && Math.abs(m.reaction.head.rotation.z)===0);
 console.log("Flight clearance, pitch tracking, joint response at 10/120 Hz, knockdown and recovery passed.");
