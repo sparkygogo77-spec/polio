@@ -11,7 +11,10 @@ import {
   accelerationRun, balanceSpeed, bodyRoll, brakeStop, bumpTilt, crawlRatio, downhillHeat, driveAt, emptyWeight, enginePowerCurve, forceCurve, getGearbox, motorPowerCurve, roadLoad, sameTest, shiftPoints, solveDrive, steepestHill, towing, AIR_F, DRIVER_LB, DRY_GRIP, FIRM_STOP, KW_PER_HP,
   type SameTestRow,
 } from "./data/engineering";
+import { energyTest, steadyUse } from "./data/energy";
 import { LineChart } from "./charts";
+import { EnergySection } from "./EnergySection";
+import { Est, EstMark, Row, Section } from "./ui";
 import { LOCKERS_OFF, SLIP_BIAS, SURFACES, carTraction, differentialFact, iceTest, sceneGrip, type Lockers, type SurfaceId } from "./data/traction";
 import { COMPARE_ROWS, POWER_SPLIT, VEHICLES, getVehicle } from "./data/vehicles";
 import { LAYERS, SLOW_MOTION, SUSPENSION_TRAVEL_IN, VehiclesStage, leanDrawn, type Picked, type ViewId } from "./scene";
@@ -29,37 +32,6 @@ const VIEW_BUTTONS: readonly { id: ViewId; label: string }[] = [
 
 const stopWheel = (e: React.WheelEvent) => e.stopPropagation();
 const whole = (n: number) => Math.round(n).toLocaleString("en-US");
-
-/** The small mark beside anything that is our estimate rather than a published figure. */
-function Est({ of }: { of: Spec | Fact }) {
-  if (of.status === "sourced") return null;
-  return <span title={of.source} className="ml-1 rounded bg-amber-400/15 px-1 text-[11px] font-normal text-amber-200">est.</span>;
-}
-
-function EstMark() {
-  return <span className="ml-1 rounded bg-amber-400/15 px-1 text-[11px] font-normal text-amber-200">est.</span>;
-}
-
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <section className="border-t border-white/8 px-3.5 py-3">
-      <h3 className="mb-1.5 text-xs font-semibold text-slate-300">{title}</h3>
-      {children}
-    </section>
-  );
-}
-
-function Row({ label, value, est, warn }: { label: string; value: string; est?: boolean; warn?: boolean }) {
-  return (
-    <div className="flex items-baseline justify-between gap-3 py-0.5 text-xs">
-      <span className="min-w-0 text-slate-400">{label}</span>
-      <span className={`shrink-0 font-medium tabular-nums ${warn ? "text-amber-200" : "text-slate-100"}`}>
-        {value}
-        {est && <span title="Uses at least one estimated number" className="ml-1 rounded bg-amber-400/15 px-1 text-[11px] font-normal text-amber-200">est.</span>}
-      </span>
-    </div>
-  );
-}
 
 function Slider({ label, value, shown, min, max, step, onChange }: { label: string; value: number; shown: string; min: number; max: number; step: number; onChange: (v: number) => void }) {
   return (
@@ -210,7 +182,7 @@ function GripSection({ cars, surface, onSurface, lockers, onLockers, mph }: {
 }
 
 function SameTest({ cars, lockers }: { cars: readonly { v: VehicleData; gearboxId: string; axleRatio?: number }[]; lockers: Lockers }) {
-  const [a, b] = cars.map((c) => [...sameTest(c.v, c.gearboxId, c.axleRatio), ...iceTest(c.v, c.gearboxId, lockers, c.axleRatio)]) as [SameTestRow[], SameTestRow[]];
+  const [a, b] = cars.map((c) => [...sameTest(c.v, c.gearboxId, c.axleRatio), ...iceTest(c.v, c.gearboxId, lockers, c.axleRatio), ...energyTest(c.v, c.gearboxId, c.axleRatio)]) as [SameTestRow[], SameTestRow[]];
   return (
     <Section title="Same test, both cars">
       <table className="w-full table-fixed text-left text-xs">
@@ -353,14 +325,25 @@ export function VehiclesPage(_props: RouteProps) {
     return list;
   }, [v, other, s, beside, surface, lockers, drive.gearboxId, drive.lowRange, drive.axleRatio, drive.loadLb, drive.gradePct]);
   const gripOf = (i: number) => { const now = gripCars[i]?.now; return now?.ok ? now.value : null; };
+  /* Fuel and heat at the present speed and hill, for each car on show. The radiators take their colour from it. */
+  const energyCars = React.useMemo(() => {
+    const of = (c: VehicleData, gearboxId: string, mph: number, axleRatio?: number) => ({
+      v: c, gearboxId, axleRatio, use: steadyUse(c, { gearboxId, mph, gradePct: drive.gradePct, loadLb: drive.loadLb, axleRatio }),
+    });
+    const list = [of(v, drive.gearboxId, s.mph, drive.axleRatio)];
+    if (beside) list.push(of(other, other.gearboxes[0]!.id, beside.solution.mph));
+    return list;
+  }, [v, other, s.mph, beside, drive.gearboxId, drive.axleRatio, drive.gradePct, drive.loadLb]);
+  const heatOf = (i: number) => { const use = energyCars[i]?.use; return use?.ok ? use.value.heatKw : undefined; };
   /* A part on a car that has left the view is no longer picked. */
   const onShow = (p: Picked | null) => (p && (p.vehicleId === vehicleId || p.vehicleId === beside?.car.vehicleId) ? p : null);
   const picked = onShow(selectedPart);
   const sceneState: SceneState = {
     vehicleId, layers, solution: s, bumpIn, cornerG, rollDeg: roll.ok ? roll.value : 0,
-    selectedId: picked?.id ?? null, selectedCar: picked?.vehicleId, second: beside?.car ?? null, secondGrip: gripOf(1), grip: gripOf(0),
+    selectedId: picked?.id ?? null, selectedCar: picked?.vehicleId, heatKw: heatOf(0), second: beside?.car ?? null, secondGrip: gripOf(1), grip: gripOf(0),
     discF: stop.ok ? { front: stop.value.frontF, rear: stop.value.rearF } : { front: AIR_F, rear: AIR_F },
   };
+  if (sceneState.second) sceneState.second = { ...sceneState.second, heatKw: heatOf(1) };
   const stateRef = React.useRef(sceneState);
   stateRef.current = sceneState;
 
@@ -456,6 +439,7 @@ export function VehiclesPage(_props: RouteProps) {
 
   const specs: { label: string; spec: Spec; shown?: string }[] = [
     ...(v.engine ? [
+      { label: "Engine size", spec: v.engine.litres },
       { label: `Power at ${whole(v.engine.hpRpm.value)} rpm`, spec: v.engine.hp },
       { label: `Torque at ${whole(v.engine.torqueRpm.value)} rpm`, spec: v.engine.torqueLbFt },
     ] : []),
@@ -717,6 +701,8 @@ export function VehiclesPage(_props: RouteProps) {
               <p className="mt-1 text-[11px] text-slate-400">The same hill, going down. A worst case: no cooling, and no engine braking is counted.{canRecover && " The battery is taken to have room."}</p>
             </Section>
           )}
+
+          <EnergySection cars={energyCars} gradePct={drive.gradePct} loadLb={drive.loadLb} mph={s.mph} lowRange={drive.lowRange} />
 
           <Section title="Most pull at each speed">
             <ForceChart v={v} other={other} gearboxId={drive.gearboxId} axleRatio={drive.axleRatio} mph={s.mph} />

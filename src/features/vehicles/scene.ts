@@ -8,6 +8,7 @@
  */
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { POWER_SPLIT, VEHICLES } from "./data/vehicles.ts";
 import { bumpTilt } from "./data/engineering.ts";
 import { applyFrame, frameView, isShownInScene } from "../ocmap/stageKit.ts";
@@ -41,7 +42,7 @@ export const LAYERS: readonly { id: LayerId; label: string }[] = [
 export type PartKind =
   | "body" | "ladder-frame" | "unibody" | "engine" | "turbo" | "exhaust" | "fuel-tank" | "motor" | "gearbox" | "cvt"
   | "planetary" | "transfer-case" | "shaft" | "differential" | "half-shaft" | "solid-axle" | "leaf-spring" | "coil"
-  | "strut" | "link" | "sway-bar" | "brake" | "battery-pack" | "battery-floor" | "heat-pump" | "wheel";
+  | "strut" | "link" | "sway-bar" | "brake" | "battery-pack" | "battery-floor" | "heat-pump" | "wheel" | "radiator";
 
 export interface PartInfo {
   id: string;
@@ -80,6 +81,8 @@ export interface CarRig {
   outline: { lower: Point[]; cabin: Point[] };
   /** The brake discs have their own colour at each end, so they can glow. */
   discs: { front: THREE.MeshStandardMaterial; rear: THREE.MeshStandardMaterial };
+  /** The radiator has its own colour too, so it can warm up. `heatKw` is the heat drawn now, easing toward the real one. */
+  radiator: { paint: THREE.MeshStandardMaterial; heatKw: number | null };
 }
 
 /** A part, and the car it is on: several cars share part ids such as "engine". */
@@ -152,6 +155,16 @@ export function discGlow(tempF: number): [number, number, number] {
   return [a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k, a[3] + (b[3] - a[3]) * k];
 }
 
+const COOL = new THREE.Color("#5b8fc9"), WARM = new THREE.Color("#fbbf24"), HOT = new THREE.Color("#ef4444");
+
+/** Radiator colour for the heat it carries away: blue when idle, yellow at about 40 kW, toward red above. One scale for every car. */
+export function radiatorColor(heatKw: number, to = new THREE.Color()): THREE.Color {
+  const k = heatKw > 0 ? heatKw / (heatKw + 40) : 0;
+  return k < 0.5 ? to.lerpColors(COOL, WARM, k * 2) : to.lerpColors(WARM, HOT, k * 2 - 1);
+}
+/** How quickly the drawn heat follows the real one, per second. */
+const HEAT_EASE = 3;
+
 /** How fast one turning piece goes. On ice each wheel has its own speed and the gears behind it follow. */
 function turnRate(s: Spinner, solved: number, grip: SceneGrip | null | undefined): number {
   if (!grip) return solved;
@@ -214,7 +227,7 @@ class CarBuilder {
     this.rig = {
       group, sprung, pivotY: 0, sill: [0, 0], ties: [], outline: { lower: [], cabin: [] }, parts: new Map(), layered: [], spinners: [], arrows: [],
       rear: { axle: null, left: null, restY: 0 }, fit: { center: new THREE.Vector3(), half: new THREE.Vector3(1, 1, 1) }, shellZ: { min: Infinity, max: -Infinity },
-      discs: { front: mats.brake.clone(), rear: mats.brake.clone() },
+      discs: { front: mats.brake.clone(), rear: mats.brake.clone() }, radiator: { paint: mats.steel.clone(), heatKw: null },
     };
   }
 
@@ -519,7 +532,7 @@ function buildShell(b: CarBuilder, body: THREE.Group, v: VehicleData, cut: Shell
     const tl: V3 = pickup ? [0.05, 0.34, 0.12] : [0.06, 0.1, v.body === "coupe" ? 0.5 : 0.36];
     b.mesh(body, new THREE.BoxGeometry(...tl), paint.tailLamp, [tail + (pickup ? 0.02 : 0.04), pickup ? 1.02 : tailTop + 0.13, z * (w2 - (pickup ? 0.03 : 0.12) - tl[2] / 2)]);
   }
-  /* The electric car has nothing to cool behind a grille, so its nose is plain. */
+  /* The electric car needs only a small cooler low down, so its nose has no grille. */
   if (v.kind !== "electric") b.mesh(body, new THREE.BoxGeometry(0.03, pickup ? 0.34 : 0.14, pickup ? 1.15 : 1.0), paint.trim, [nose + 0.005, pickup ? 0.98 : 0.5, 0]).userData.grille = true;
 }
 
@@ -625,6 +638,32 @@ function buildCar(v: VehicleData, mats: Record<ColorId, THREE.MeshStandardMateri
     const tank = b.part("fuel-tank", "fuel-tank", "power", "Fuel tank", "Stores the gasoline.");
     /* On a ladder frame it hangs between the left rail and the driveshaft, clear of both. */
     b.box(tank, [0.55, 0.18, ladder ? 0.26 : 0.7], "fuel", ladder ? [-0.4, r + 0.05, 0.235] : [-half + 0.62, floor + 0.14, v.driven === "rear" ? 0.02 : 0.18]);
+  }
+
+  /* ---- cooling ---- */
+  {
+    const electric = v.kind === "electric", tall = electric ? 0.16 : ladder ? 0.4 : 0.36, wide = electric ? 0.6 : 0.7;
+    const x = v.body === "boxy" ? half + 0.49 : electric ? half + 0.58 : half + 0.55, thick = 0.045;
+    /* Above the frame rails on a truck; between them, behind the bumper beam, on the others. */
+    const y = electric ? floor + 0.12 : ladder ? r + 0.47 : floor + 0.24;
+    const cool = b.part("radiator", "radiator", "power", electric ? "Front cooler and fan" : "Radiator and fan", electric
+      ? "Air through the nose cools the liquid from the motors and battery. Motors waste little, so it is small."
+      : "Hot liquid from the engine runs through it, and air through the grille carries the heat away. The fan helps when the car is slow.");
+    b.box(cool, [thick, tall, wide], "steel", [x, y, 0]).material = b.rig.radiator.paint;
+    const fanR = tall / 2 - 0.05, blades: THREE.BufferGeometry[] = [new THREE.CylinderGeometry(fanR * 0.28, fanR * 0.28, 0.03, 8).rotateZ(Math.PI / 2)];
+    for (let i = 0; i < 5; i++) blades.push(new THREE.BoxGeometry(0.012, fanR * 0.8, fanR * 0.45).rotateY(0.5).translate(0, fanR * 0.6, 0).rotateX((i * Math.PI * 2) / 5));
+    const fan = mergeGeometries(blades);
+    for (const g of blades) g.dispose();
+    b.mesh(cool, fan, "dark", [x - thick / 2 - 0.016, y, 0]).userData.fan = true;
+    /* Hot out at the top, cooled back in at the bottom. */
+    const back = x - thick / 2 + 0.005, high = y + tall / 2 - 0.03, low = y - tall / 2 + 0.03;
+    const [ex, ey] = engineAt, front = lengthways ? ex + (v.cylinders / 2) * 0.075 + 0.045 : ex + 0.115;
+    const hoses: [V3, V3][] = electric
+      ? [[[back, high, 0.24], [half + 0.35, r + 0.09, 0.2]], [[back, low, 0.12], [half + 0.35, r + 0.03, 0.08]]]
+      : lengthways
+        ? [[[back, high, 0.26], [front, ey + 0.03, 0.14]], [[back, low, -0.26], [front, ey - 0.12, -0.14]]]
+        : [[[back, high, 0.27], [front, ey + 0.03, 0.2]], [[back, low, 0.22], [front, ey - 0.12, 0.12]]];
+    for (const [from, to] of hoses) b.bar(cool, from, to, 0.035, "dark").userData.hose = true;
   }
 
   /* ---- driveline ---- */
@@ -1040,6 +1079,11 @@ export function createVehicleRig(): VehicleRig {
       m.color.set(COLORS.brake).multiplyScalar(1 - Math.min(0.85, red * 1.8));
     }
 
+    /* The heat eases to its new value while time runs, and is right at once when a car first comes on show. */
+    const cooler = car.radiator, heat = own.heatKw ?? cooler.heatKw ?? 0;
+    cooler.heatKw = cooler.heatKw === null || dt <= 0 ? heat : cooler.heatKw + (heat - cooler.heatKw) * (1 - Math.exp(-HEAT_EASE * dt));
+    radiatorColor(cooler.heatKw, cooler.paint.color);
+
     bump.visible = rise > 0;
     bump.scale.y = Math.max(0.001, rise);
     bump.position.set((-v.wheelbaseIn.value * IN) / 2, 0, car.group.position.z + track / 2);
@@ -1131,7 +1175,7 @@ export function createVehicleRig(): VehicleRig {
     /* Some shapes are shared, so each is freed once. */
     for (const geo of made) geo.dispose();
     grid.dispose();
-    for (const car of Object.values(cars)) { car.discs.front.dispose(); car.discs.rear.dispose(); }
+    for (const car of Object.values(cars)) { car.discs.front.dispose(); car.discs.rear.dispose(); car.radiator.paint.dispose(); }
     for (const m of [...Object.values(mats), ...shells, glow, arrowMat]) m.dispose();
     scene.clear();
   };

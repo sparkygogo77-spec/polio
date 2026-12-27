@@ -17,6 +17,7 @@ import { OBB } from "three/examples/jsm/math/OBB.js";
 import * as D from "../src/features/vehicles/data/vehicles.ts";
 import * as M from "../src/features/vehicles/data/engineering.ts";
 import * as T from "../src/features/vehicles/data/traction.ts";
+import * as E from "../src/features/vehicles/data/energy.ts";
 import * as Scene from "../src/features/vehicles/scene.ts";
 import { isShownInScene } from "../src/features/ocmap/stageKit.ts";
 
@@ -1172,6 +1173,168 @@ check("each car is lighter to draw than the last version, and under 12,000 trian
     let meshes = 0, triangles = 0;
     rig.cars[id].group.traverse((o) => { if (!o.isMesh) return; meshes++; triangles += ((o.geometry.index?.count ?? o.geometry.getAttribute("position").count) / 3) * (o.isInstancedMesh ? o.count : 1); });
     assert.ok(meshes <= was - 40 && triangles < 12000, `${id}: ${meshes} meshes, ${triangles} triangles`);
+  }
+});
+
+/* ---------- fuel, heat and the radiator ---------- */
+
+const use = (id, mph, patch = {}) => E.steadyUse(car(id), { gearboxId: car(id).gearboxes[0].id, mph, ...patch });
+
+check("steady-speed fuel and charge match the worked-out figures at 35, 55 and 70 mph", () => {
+  for (const [id, ...want] of [["f150", 36.6, 29.5, 22.0], ["wrangler", 33.4, 26.7, 20.3], ["civic", 63.3, 54.6, 41.8], ["camry", 106.7, 68.5, 50.0], ["mustang", 30.1, 31.4, 26.0], ["model-y", 13.8, 20.6, 28.2]])
+    [35, 55, 70].forEach((mph, i) => { const u = must(use(id, mph)); near(id === "model-y" ? u.kwhPer100 : u.mpg, want[i], want[i] * 0.005, `${id} at ${mph}`); });
+  /* One by hand: the Civic at 70. 109.62 lbf x 70 x 1.98848 W = 15.26 kW at the wheels, / 0.85 + 0.5 = 18.45 kW. Its tallest ratio turns the engine 1,495 rpm at least. */
+  const c = must(use("civic", 70));
+  near(c.needKw, 18.45, 0.03, "power"); near(c.totalKw, (18.45 + (150 * 2 * c.rpm) / 120000) / 0.4, 0.1, "fuel"); assert.ok(c.rpm >= 1495 - 1);
+});
+
+check("the five parts add up to the whole, for every car, gearbox, speed and hill", () => {
+  for (const [v, box] of everyBox) for (let mph = 0; mph <= 85; mph += 5) for (let gradePct = 0; gradePct <= 10; gradePct += 2) {
+    const r = E.steadyUse(v, { gearboxId: box.id, mph, gradePct });
+    if (!r.ok) { assert.fail(`${v.id} ${mph} mph ${gradePct}%: ${r.error}`); }
+    const u = r.value, parts = Object.values(u.parts);
+    assert.ok(parts.every((n) => Number.isFinite(n) && n >= -1e-9), `${v.id} ${mph}`);
+    near(parts.reduce((a, b) => a + b, 0), u.totalKw, u.totalKw * 0.001, `${v.id} ${mph} ${gradePct}`);
+    assert.equal(u.parts.climbing > 0, mph > 0 && gradePct > 0);
+    if (v.engine) assert.ok(u.parts.engine > u.needKw, `${v.id}: an engine wastes more than it gives`); else assert.equal(u.parts.engine, 0);
+  }
+});
+
+check("more hill never uses less, and more speed above 45 mph never does except at a change up", () => {
+  const changes = new Set();
+  for (const [v, box] of everyBox) {
+    for (let mph = 1; mph <= 85; mph += 4) { let last = 0; for (let gradePct = 0; gradePct <= 10; gradePct += 0.5) { const u = must(E.steadyUse(v, { gearboxId: box.id, mph, gradePct })); assert.ok(u.totalKw >= last - 1e-9, `${v.id} ${mph} mph ${gradePct}%`); last = u.totalKw; } }
+    for (const gradePct of [0, 3, 6, 10]) {
+      let last = null;
+      for (let mph = 45; mph <= 85; mph++) {
+        const u = must(E.steadyUse(v, { gearboxId: box.id, mph, gradePct }));
+        if (last && u.kwhPer100 < last.kwhPer100 - 1e-9) { assert.ok(v.kind === "stepped" && u.gear > last.gear, `${v.id} uses less at ${mph} mph, ${gradePct}%, with no change up`); if (!gradePct) changes.add(`${v.id} ${box.id} ${last.gear} to ${u.gear} at ${mph}`); }
+        last = u;
+      }
+    }
+  }
+  /* Where it happens on the flat. */
+  for (const line of ["f150 auto 8 to 9 at 49", "f150 auto 9 to 10 at 53", "mustang manual 5 to 6 at 48"]) assert.ok(changes.has(line), `${line} not in ${[...changes].join("; ")}`);
+});
+
+check("standing still has gallons an hour but no mpg, and bad numbers or too steep a hill give a plain error", () => {
+  for (const v of D.VEHICLES) for (const gradePct of [0, 8]) {
+    const u = must(use(v.id, 0, { gradePct }));
+    assert.equal(u.mpg, null); assert.equal(u.kwhPer100, null);
+    if (v.engine) assert.ok(u.gallonsPerHour > 0 && u.gallonsPerHour < 0.6, `${v.id} ${u.gallonsPerHour}`); else assert.equal(u.gallonsPerHour, null);
+  }
+  for (const v of D.VEHICLES) {
+    for (const x of BAD) { refused(use(v.id, x), "speed"); refused(use(v.id, 50, { gradePct: x }), "hill"); refused(use(v.id, 50, { loadLb: x }), "load"); refused(use(v.id, 50, { axleRatio: x }), "axle"); }
+    refused(use(v.id, 70, { gradePct: 60 }), `${v.id} on a 60% hill`); refused(use(v.id, 10, { gradePct: 95 }), `${v.id} on a 95% hill`);
+    assert.doesNotMatch(use(v.id, 70, { gradePct: 60 }).error, /NaN|Infinity|undefined/);
+  }
+  refused(use("wrangler", 250), "a Jeep at 250 mph");
+});
+
+check("the hybrid's engine runs part of the time below 15 kW, and use is smooth across that line", () => {
+  let crossed = false, last = null;
+  for (let mph = 20; mph <= 85; mph += 0.25) { const u = must(use("camry", mph)); if (last) { near(u.totalKw, last.totalKw, 0.8, `jump at ${mph}`); if (last.partTime && !u.partTime) { crossed = true; near(u.needKw, 15, 0.2, "where it changes"); } } last = u; }
+  assert.ok(crossed);
+});
+
+check("one stop from 30 mph: what the brakes burn and what goes back to the battery", () => {
+  for (const [id, brakes, battery] of [["f150", 205, 0], ["wrangler", 188, 0], ["civic", 121, 0], ["mustang", 156, 0], ["camry", 4, 141], ["model-y", 5, 163]]) {
+    const v = car(id), s = must(E.townStop(v, v.gearboxes[0].id)), tol = (n) => Math.max(1, n * 0.02);
+    near(s.brakesKj, brakes, tol(brakes), `${id} brakes`); near(s.batteryKj, battery, tol(battery), `${id} battery`);
+    near(s.dragKj + s.brakesKj + s.batteryKj + s.lostKj, s.wheelsKj, 1e-6, `${id} adds up`);
+    assert.ok(s.brakesKj + s.batteryKj + s.lostKj < s.motionKj, `${id}: drag does part of the slowing`);
+  }
+});
+
+check("every new number is marked, the official figures carry links, and the Civic's says not confirmed", () => {
+  const specs = [...D.collectSpecs(E.ENERGY), ...D.collectSpecs(E.OFFICIAL), ...D.VEHICLES.flatMap((v) => (v.engine ? [{ path: `${v.id}.litres`, spec: v.engine.litres }] : []))];
+  assert.equal(specs.length, 12 + 13 + 5);
+  for (const { path, spec } of specs) { assert.ok(spec.value > 0 && spec.unit, path); if (spec.status === "sourced") assert.match(spec.source, /^https:\/\//, path); else assert.match(spec.source, /^Estimate: .{10,}/, path); }
+  assert.deepEqual(D.VEHICLES.map((v) => v.engine?.litres.value ?? null), [3.5, 3.6, 2, 2.5, null, 5]);
+  const said = (id) => { const o = E.OFFICIAL[id]; return [o.city?.value, o.highway?.value, o.combined?.value]; };
+  assert.deepEqual(D.VEHICLES.map((v) => said(v.id)), [[16, 24, 19], [16, 22, 19], [undefined, undefined, undefined], [53, 50, 51], [undefined, undefined, 29], [14, 23, 17]]);
+  assert.match(E.OFFICIAL.civic.about, /Not confirmed/); assert.match(E.OFFICIAL.mustang.about, /not on the EPA's page/);
+  const section = code("vehicles", "EnergySection.tsx");
+  assert.match(section, /not confirmed/); assert.match(section, /it will not match a label/); assert.match(section, /not a town mpg/);
+  assert.doesNotMatch(section, /winner|better car/i);
+  for (const m of section.matchAll(/text-\[(\d+)px\]/g)) assert.ok(Number(m[1]) >= 11);
+  assert.doesNotMatch(code("vehicles", "data", "energy.ts"), /\b(window|document|navigator|localStorage)\b/);
+});
+
+check("the two new table lines are direct calls, in one unit for gas and electric", () => {
+  for (const [v, box] of everyBox) {
+    const [burn, stop] = E.energyTest(v, box.id), u = must(E.steadyUse(v, { gearboxId: box.id, mph: 70 }));
+    assert.equal(burn.value, u.kwhPer100); assert.equal(burn.unit, "kWh per 100 miles"); assert.equal(burn.note, v.engine ? `${u.mpg.toFixed(1)} mpg` : undefined);
+    assert.equal(stop.value, must(E.townStop(v, box.id)).brakesKj); assert.ok(burn.est && stop.est);
+  }
+  assert.match(code("vehicles", "VehiclesPage.tsx"), /\.\.\.iceTest\([^)]*\), \.\.\.energyTest\(/);
+});
+
+const obbOf = (o) => { o.geometry.computeBoundingBox(); return new OBB().fromBox3(o.geometry.boundingBox).applyMatrix4(o.matrixWorld); };
+const meshesOf = (g) => { const out = []; g.traverse((o) => { if (o.isMesh && !o.isInstancedMesh) out.push(o); }); return out; };
+const insideOutline = (poly, x, y) => { let inside = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const [xi, yi] = poly[i], [xj, yj] = poly[j]; if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside; } return inside; };
+
+check("each radiator is inside its shell, touches nothing but its own hoses, and both hoses meet it and the engine", () => {
+  const wrong = [];
+  for (const v of D.VEHICLES) {
+    rig.apply(stateFor(v.id), 0); rig.scene.updateMatrixWorld(true);
+    const group = partGroup(v.id, "radiator"), own = meshesOf(group), hoses = own.filter((o) => o.userData.hose), core = own.find((o) => o.material === rig.cars[v.id].radiator.paint);
+    assert.ok(core && own.some((o) => o.userData.fan), v.id); assert.equal(hoses.length, 2, v.id);
+    /* The outline is cut away over the wheels. A hose may cross that gap in the middle of the car, where the engine is. */
+    const r = (v.tyreDiameterIn.value * 0.0254) / 2, half = (v.wheelbaseIn.value * 0.0254) / 2;
+    /* The Jeep's nose is 1.16 m wide; the others draw in 0.1 m a side toward the front. */
+    const wide = v.id === "wrangler" ? 0.58 : (v.trackIn.value * 0.0254 + 0.12) / 2 - 0.1, point = new THREE.Vector3();
+    for (const o of own) { const p = o.geometry.getAttribute("position"); for (let i = 0; i < p.count; i++) { point.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld); const arch = o.userData.hose && Math.hypot(point.x - half, point.y - r) < r + 0.06; if (!(arch || insideOutline(rig.cars[v.id].outline.lower, point.x, point.y)) || Math.abs(point.z) > wide) { wrong.push(`${v.id} pokes out at ${point.toArray().map((n) => n.toFixed(2))}`); break; } } }
+    const source = v.engine ? "engine" : "front-motor", boxes = own.map((o) => [o, obbOf(o)]);
+    for (const o of meshesOf(rig.cars[v.id].group)) {
+      const id = Scene.partOf(o), lamp = o.userData.headlamp || (v.id === "wrangler" && id === "body" && o.geometry.type === "CylinderGeometry");
+      if (id === "radiator" || (id === "body" && !lamp)) continue;
+      const other = obbOf(o);
+      for (const [mine, b] of boxes) if (b.intersectsOBB(other) && !(mine.userData.hose && id === source)) wrong.push(`${v.id} ${mine.userData.hose ? "hose" : mine.userData.fan ? "fan" : "core"} touches ${id}`);
+    }
+    for (const h of hoses) {
+      const b = obbOf(h);
+      if (!b.intersectsOBB(obbOf(core))) wrong.push(`${v.id} hose misses the radiator`);
+      if (!meshesOf(partGroup(v.id, source)).some((o) => b.intersectsOBB(obbOf(o)))) wrong.push(`${v.id} hose misses the ${source}`);
+      const fan = own.find((o) => o.userData.fan); if (b.intersectsOBB(obbOf(fan))) wrong.push(`${v.id} hose touches the fan`);
+    }
+  }
+  assert.deepEqual([...new Set(wrong)], []);
+});
+
+check("the radiator can be picked from the front, says what it does, and goes with the Power layer", () => {
+  for (const v of D.VEHICLES) {
+    const layers = { ...ALL, frame: false };
+    rig.apply(stateFor(v.id, { layers }), 0); rig.scene.updateMatrixWorld(true);
+    const at = boxOf(partGroup(v.id, "radiator")).getCenter(new THREE.Vector3()), ray = new THREE.Raycaster(new THREE.Vector3(9, at.y, 0.05), new THREE.Vector3(-1, 0, 0));
+    assert.equal(rig.pick(ray)?.id, "radiator", v.id);
+    const info = rig.cars[v.id].parts.get("radiator"); assert.equal(info.layer, "power"); assert.ok(info.job.length > 40 && info.job.length < 200);
+    rig.apply(stateFor(v.id, { layers: { ...layers, power: false } }), 0);
+    assert.equal(isShownInScene(partGroup(v.id, "radiator")), false); assert.notEqual(rig.pick(ray)?.id, "radiator");
+  }
+});
+
+check("the radiator warms and cools smoothly, and each of two cars shows its own heat", () => {
+  const red = (id) => rig.cars[id].radiator.paint.color, close = (c, kw) => near(Math.hypot(...["r", "g", "b"].map((k) => c[k] - Scene.radiatorColor(kw)[k])), 0, 1e-6, `${kw} kW`);
+  /* Never a jump along the scale. */
+  for (let kw = 1; kw <= 300; kw++) { const a = Scene.radiatorColor(kw - 1), b = Scene.radiatorColor(kw); assert.ok(Math.hypot(a.r - b.r, a.g - b.g, a.b - b.b) < 0.06, `${kw} kW`); }
+  rig.apply(stateFor("civic", { heatKw: 5 }), 0); close(red("civic"), 5);
+  const run = (kw) => { const seen = []; for (let i = 0; i < 300; i++) { rig.apply(stateFor("civic", { heatKw: kw }), 0.016); seen.push(rig.cars.civic.radiator.heatKw); } return seen; };
+  const up = run(90), down = run(5);
+  assert.ok(up[0] < 15 && up.every((n, i) => !i || n >= up[i - 1]) && up.at(-1) > 89.9, "warms bit by bit"); assert.ok(down[0] > 80 && down.every((n, i) => !i || n <= down[i - 1]) && down.at(-1) < 5.1, "and cools");
+  const heat = (id) => must(use(id, 70)).heatKw;
+  rig.apply(stateFor("f150", { heatKw: heat("f150"), second: besideOf("model-y", { heatKw: heat("model-y") }) }), 0);
+  close(red("f150"), heat("f150")); close(red("model-y"), heat("model-y")); assert.ok(red("f150").r > red("model-y").r && red("model-y").b > red("f150").b);
+  /* No answer for a hill it cannot climb: the colour stays where it was. */
+  rig.apply(stateFor("f150"), 0); close(red("f150"), heat("f150"));
+  const page = code("vehicles", "VehiclesPage.tsx"); assert.match(page, /heatKw: heatOf\(0\)/); assert.match(page, /heatKw: heatOf\(1\)/);
+});
+
+check("with the radiator in, every car stays under 215 pieces to draw and 9,000 triangles", () => {
+  for (const v of D.VEHICLES) {
+    let meshes = 0, triangles = 0;
+    rig.cars[v.id].group.traverse((o) => { if (!o.isMesh) return; meshes++; triangles += ((o.geometry.index?.count ?? o.geometry.getAttribute("position").count) / 3) * (o.isInstancedMesh ? o.count : 1); });
+    assert.ok(meshes <= 215 && triangles <= 9000, `${v.id}: ${meshes}, ${triangles}`);
   }
 });
 
