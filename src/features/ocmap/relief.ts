@@ -18,6 +18,23 @@ export function gridElevationFt(grid: TerrainGrid, x: number, z: number): number
   return fx + fz <= 1 ? a + (d - a) * fx + (b - a) * fz : c + (b - c) * (1 - fx) + (d - c) * (1 - fz);
 }
 
+/** Steepest a drawn road climbs where a fill can help. */
+export const ROAD_MAX_GRADE = 0.08;
+/** Highest a road is ever lifted off the ground to get there. */
+export const ROAD_MAX_FILL_FT = 60;
+
+/**
+ * Road heights along a line, from the ground under it: dips are filled so the road climbs no more than
+ * ROAD_MAX_GRADE, by at most ROAD_MAX_FILL_FT. Only ever raises: a cut would hide the road under the ground.
+ */
+export function gradeRoadFt(groundFt: readonly number[], alongKm: readonly number[]): number[] {
+  const out = [...groundFt];
+  const drop = (i: number, j: number) => Math.abs(alongKm[i]! - alongKm[j]!) * 3280.84 * ROAD_MAX_GRADE;
+  for (let i = 1; i < out.length; i++) out[i] = Math.max(out[i]!, out[i - 1]! - drop(i, i - 1));
+  for (let i = out.length - 2; i >= 0; i--) out[i] = Math.max(out[i]!, out[i + 1]! - drop(i, i + 1));
+  return out.map((ft, i) => Math.min(ft, groundFt[i]! + ROAD_MAX_FILL_FT));
+}
+
 /** Feet climbed per world unit going east (even places) and south (odd places), for every grid point. */
 export function gridSlopes(grid: TerrainGrid): Float32Array {
   const { resX, resZ, elevationsFt: e } = grid;

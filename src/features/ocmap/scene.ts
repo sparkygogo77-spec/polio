@@ -18,6 +18,7 @@ import type {
 import {
   OC_COASTLINE_POINTS,
   OC_COUNTY_POLYGON,
+  OC_BOUNDS,
   OC_FREEWAYS,
   OC_LANDMARKS,
   OC_RIVERS,
@@ -49,7 +50,7 @@ import {
 } from "./palette.ts";
 import { fitCamera, type Vec3 } from "./framing.ts";
 import type { Rect } from "./stageKit.ts";
-import { gridElevationFt, gridSlopes, hillShade } from "./relief.ts";
+import { gradeRoadFt, gridElevationFt, gridSlopes, hillShade } from "./relief.ts";
 import { WindStreaks, createFogSheets } from "./weatherFx.ts";
 import { windToward } from "./wind.ts";
 import { declutterLabels, type LabelBox } from "./declutter.ts";
@@ -165,13 +166,15 @@ interface BeaconRecord {
 }
 
 const RAIN_COUNT = 3600;
-/** Station rates adding up to this many inches an hour use every drop; a drizzle uses its share. */
 /** Labels are drawn at 22 and 17 px type, then shown at this scale: 14.5 and 11.2 px on screen. */
 const LABEL_SCALE = 0.66;
 const CITY_LABELS = 9;
 /** Gap between a tower's top and the selected place's label. */
 const LABEL_GAP = 0.9;
+/** Station rates adding up to this many inches an hour use every drop; a drizzle uses its share. */
 const FULL_RAIN = 2.4;
+/** Roads and rivers read the drawn ground this often, about one grid cell, so they follow it between bends. */
+const LINE_STEP_UNITS = 0.45;
 const RAIN_SPREAD = 8.5;
 const SKIRT_BOTTOM_Y = -2.4;
 const WATER_LEVEL_Y = -0.05;
@@ -1091,31 +1094,35 @@ export class OcMapStage {
     for (const feature of features) {
       if (feature.points.length < 2) continue;
       // Densify points so ribbons hug mountain passes & canyons smoothly
+      const sampleAt = (lat: number, lng: number) => {
+        const w = latLngToWorld(lat, lng);
+        samples.push({ lat, lng, x: w.x, z: w.z, elevFt: this.groundFtAt(w.x, w.z) });
+      };
       const samples: PolylineRecord["samples"] = [];
       for (let i = 0; i < feature.points.length - 1; i++) {
         const a = feature.points[i];
         const b = feature.points[i + 1];
         if (!a || !b) continue;
-        const steps = 4;
+        const from = latLngToWorld(a.lat, a.lng);
+        const to = latLngToWorld(b.lat, b.lng);
+        const steps = Math.max(4, Math.ceil(Math.hypot(to.x - from.x, to.z - from.z) / LINE_STEP_UNITS));
         for (let s = 0; s < steps; s++) {
           const u = s / steps;
-          const lat = lerp(a.lat, b.lat, u);
-          const lng = lerp(a.lng, b.lng, u);
-          const w = latLngToWorld(lat, lng);
-          const elevFt = sampleElevationFt(lat, lng);
-          samples.push({ lat, lng, x: w.x, z: w.z, elevFt });
+          sampleAt(lerp(a.lat, b.lat, u), lerp(a.lng, b.lng, u));
         }
       }
       const last = feature.points[feature.points.length - 1];
-      if (last) {
-        const w = latLngToWorld(last.lat, last.lng);
-        samples.push({
-          lat: last.lat,
-          lng: last.lng,
-          x: w.x,
-          z: w.z,
-          elevFt: sampleElevationFt(last.lat, last.lng),
-        });
+      if (last) sampleAt(last.lat, last.lng);
+      if (isFreeway) {
+        const kmPerUnit = ((OC_BOUNDS.maxLat - OC_BOUNDS.minLat) * 110.916) / OC_WORLD_DEPTH;
+        const alongKm = [0];
+        for (let i = 1; i < samples.length; i++) {
+          const p = samples[i - 1]!;
+          const q = samples[i]!;
+          alongKm.push(alongKm[i - 1]! + Math.hypot(q.x - p.x, q.z - p.z) * kmPerUnit);
+        }
+        const road = gradeRoadFt(samples.map((s) => s.elevFt), alongKm);
+        samples.forEach((s, i) => (s.elevFt = road[i]!));
       }
 
       const baseColor = new THREE.Color(feature.color || (isFreeway ? "#fbbf24" : "#38bdf8"));
@@ -1156,7 +1163,8 @@ export class OcMapStage {
         return new THREE.Vector3(s.x, y, s.z);
       });
       const curve = new THREE.CatmullRomCurve3(vecs);
-      const steps = Math.min(140, Math.max(24, vecs.length * 2));
+      const steps = Math.max(24, vecs.length * 2);
+      curve.arcLengthDivisions = steps * 2;
       rec.tube.geometry.dispose();
       rec.tube.geometry = new THREE.TubeGeometry(curve, steps, rec.radius, 6, false);
       if (rec.casing) {
