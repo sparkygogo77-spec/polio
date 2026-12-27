@@ -10,7 +10,7 @@ import { pollHelper, readSince, sinceStart } from "../since";
 import { useLive } from "../feed";
 import { useTokenStore, useTokensLive } from "../graph/useTokens";
 import { tok } from "../graph/tokenLay";
-import { aggregateUsage, recentUsage, usageFeedOf, usageIndex, type UsageFeed } from "../cpages/modelUsage";
+import { addLiveTokens, aggregateUsage, recentUsage, usageFeedOf, usageIndex, type UsageFeed } from "../cpages/modelUsage";
 import { deskTitleOf } from "../cpages/agentchats/store";
 import { compactModels, hourWords, usageTop } from "./usageTop";
 
@@ -98,9 +98,7 @@ export function useUsageFeed() {
         });
       }
     }
-    if (read?.ok) for (const chat of read.chats) {
-      if (chat?.id) records.set(chat.id, { ...records.get(chat.id), ...chat, total: chat.total || records.get(chat.id)?.tokens || 0 });
-    }
+    if (read?.ok) addLiveTokens(records, read.chats);
     // Apply the archive last so stale lane snapshots cannot reset completed runs.
     return raw.astraLog?.runs?.length ? usageIndex({ chats: [...records.values()], astraLog: raw.astraLog }) : records;
   }, [raw, read, feed]);

@@ -576,6 +576,11 @@ export function askerName(x: Parameters<typeof labelOf>[0], priv = false): strin
 /** The same name for a row that draws the chat's icon itself. */
 export const askerWords = (x: Parameters<typeof labelOf>[0], priv = false): string => { const s = askerName(x, priv); return withoutLeadingEmoji(s, x.emoji) ?? s; };
 
+/** The same name with the chat's emoji in front, once: for a tag or a line that names the chat on its own. */
+export const askerTag = (x: Parameters<typeof labelOf>[0], priv = false): string => withSingleEmoji(x.emoji, askerName(x, priv));
+/** That name cut to what a small picture has room for. */
+export const askerShort = (x: Parameters<typeof labelOf>[0], priv = false, max = 26): string => { const s = askerName(x, priv), all = Array.from(s); return all.length <= max ? s : all.slice(0, max - 1).join("").trimEnd() + "…"; };
+
 /** Mark 17 (GUESS, built first): a finished chat is archived once it finished more than a day ago and nothing about it waits on J. */
 export const ARCHIVE_AFTER_MS = 24 * 3600_000;
 const seen = (x: LaneChat) => { const t = Date.parse(x.lastSeen); return Number.isFinite(t) ? t : x.sentAt ?? 0; };

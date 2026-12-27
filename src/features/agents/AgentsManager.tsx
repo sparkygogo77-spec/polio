@@ -2401,7 +2401,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                   </div>
                   {/* 📊 PANEL96 (J, note 2388: "all of these should be one dynamic status line interface"): the work log, the
                       task list, the background work and the Latest block are one task line, every agent in its colour. */}
-                  {isDocked && col.coord ? col.coord.code === "C96" ? <SandboxWork dock /> : <TaskLine coord={col.coord} chats={everyChat} tones={tones} coordTone={cc.inner} scrub={(s) => scrub(priv, s)}><HeadTasks coord id={col.coord.id} scrub={(s) => scrub(priv, s)} /></TaskLine> : null}
+                  {isDocked && col.coord ? col.coord.code === "C96" ? <SandboxWork dock /> : <TaskLine coord={col.coord} chats={everyChat} tones={tones} coordTone={cc.inner} priv={priv} nameOf={askerWords} scrub={(s) => scrub(priv, s)}><HeadTasks coord id={col.coord.id} scrub={(s) => scrub(priv, s)} /></TaskLine> : null}
                   {isDocked && col.coord && col.coord.code!=="C96" && <SandboxWork dock />}
                   {col.coord ? (
                     <>

@@ -1,6 +1,6 @@
 "use client";
 import { inspectionChips, NoteUpload } from "./ModelNote";
-import { usePromptPictures, picturesBody } from "../park/promptPictures";
+import { usePromptPictures, picturesBody, sendPicturesAfter } from "../park/promptPictures";
 import { MessageWords } from "../panel/MessageWords";
 import { requestRound } from "@/features/previews/rounds";
 import { InspoWikiCard } from "../inspo/InspoCard";
@@ -10,7 +10,7 @@ import { bareLabel } from "@/features/rounds/rateRules";
 import { pollHelper, readSince, sinceStart } from "../since";
 import { saveSmall } from "@/core/keepSmall";
 import { FullReportDrawer } from "../coordpanel/FullReportDrawer";
-import { fullReportOf, hasJMention, ideaWordsFor, isOriginRef, mentionsJ, normalizeMessages, normalizeProfiles, originsOf, plainSummary, reportMeta, splitMentions, type ChatMessage, type Origin } from "../coordpanel/groupChatModel";
+import { boxRows, fillsLine, fullReportOf, hasJMention, ideaWordsFor, isOriginRef, mentionsJ, normalizeMessages, normalizeProfiles, originsOf, plainSummary, reportMeta, splitMentions, typedWords, type ChatMessage, type Origin } from "../coordpanel/groupChatModel";
 import { chatFinder, chatName, isBareFamily, labelWithIcon, replySender, replySpeaker, senderName, shownProfiles, type SenderInput } from "../coordpanel/senderName";
 import { AT_J_GOLD, AtJFilter, OriginChips } from "../coordpanel/UnifiedGroupDeck";
 import { useLive, usePrivate } from "../feed";
@@ -21,7 +21,9 @@ import { dotsOf, doneWords } from "../coordpanel/taskDots";
 import { chatsAbout, isOpen, pictureUrl, veilFeed, type LaneChat, type LanesFeed } from "../lanes";
 import type { Slide } from "../manager";
 import { chooseIn, useSlides } from "@/features/hub/sandui/Questions";
-import { CompactQuestion } from "../coordpanel/QuestionInChat";
+import { AnswerBar, CompactQuestion, LINE_BOX, sendAnswer, useAnswerBox } from "../coordpanel/QuestionInChat";
+import { suggestAnswer, type AskFill } from "../askRow";
+import { picTags } from "../panel/inlineTokens";
 import { useChatHeader, usePollRows, StatusLineBadges, LiveDock, noteStyle, FontPicker, filterStatusEvents, triggers, type Trigger, type Profile, type GroupMessage } from "../coordpanel/CoordGroupChat";
 import { askRoundFor, wantRound } from "@/features/sandrounds/store";
 import { Button } from "@/core/ui";
@@ -165,12 +167,16 @@ export function questionCards(feed: LanesFeed, slides: Slide[], tokens: Record<s
   }).sort((a,b) => (a.at || 0)-(b.at || 0));
 }
 
-function QuestionCard({card, base, onReply}: {onReply?:(q:Reply)=>void; card: ReturnType<typeof questionCards>[number]; base:string}) {
+type Fill = { onFill?:(s:Slide,fill:AskFill)=>void; filled?:AskFill|null };
+function QuestionCard({card, base, onReply, onFill, filled}: Fill & {onReply?:(q:Reply)=>void; card: ReturnType<typeof questionCards>[number]; base:string}) {
   const {s, owner, options, picture, model, usage} = card;
   const priv = usePrivate(s=>s.on);
   const [notice, say] = React.useState(""), [picked, pick] = React.useState<string[]>([]);
   const [busy, pending] = React.useState(false);
   const visual = !!model || !!picture || s.kind==="round";
+  /* A letter puts its answer in the message box, as in the group chat; a question that takes several keeps its ticks. */
+  const inLine = !!onFill && fillsLine({visual, multi:s.kind==="question" && s.d.multi!==false});
+  const [lettered, letter] = React.useState("");
   async function open() {
     if (model) {
       const {openAllTakes, optionsOf} = await import("../RoundSwap");
@@ -190,11 +196,14 @@ function QuestionCard({card, base, onReply}: {onReply?:(q:Reply)=>void; card: Re
       badge={scrub(priv,badge(owner,s.who))}
       hint={visual ? "Open in sandbox" : "Show question and options"}
       onOpen={visual ? open : ()=>setExpanded(!expanded)}>
-      {options.map(o => visual
+      {options.map(o => inLine
+        ? <Button key={o.key} size="xs" data-chat-question-letter={o.key} aria-pressed={filled?.id===s.id && lettered===o.key} variant={filled?.id===s.id && lettered===o.key?"primary":"outline"} title={scrub(priv,o.label ?? "")}
+            onClick={()=>{letter(o.key);onFill(s,suggestAnswer(s.id,o.key,scrub(priv,o.label ?? "")))}}>{visual ? o.key : <>{o.key} · {scrub(priv,bareLabel({ key: o.key, label: o.label ?? "" }))}</>}</Button>
+        : visual
         ? <span key={o.key} title={scrub(priv,o.label ?? "")} className="rounded bg-accent-soft px-1.5 text-plain text-accent">{o.key}</span>
         : <Button key={o.key} size="xs" disabled={busy} aria-pressed={picked.includes(o.key)} variant={picked.includes(o.key)?"primary":"outline"}
             onClick={()=>pick(picked.includes(o.key)?picked.filter(k=>k!==o.key):s.kind==="question" && s.d.multi===false?[o.key]:[...picked,o.key])}>{o.key} · {scrub(priv,bareLabel({ key: o.key, label: o.label ?? "" }))}</Button>)}
-      {!visual && <Button size="xs" disabled={!picked.length || busy} onClick={async()=>{pending(true); const error=await chooseIn(s,picked.join(", ")); say(error || "Sent"); pending(false)}}>Send answer</Button>}
+      {!visual && !inLine && <Button size="xs" disabled={!picked.length || busy} onClick={async()=>{pending(true); const error=await chooseIn(s,picked.join(", ")); say(error || "Sent"); pending(false)}}>Send answer</Button>}
       <InspoWikiCard modelId={model&&!priv?title+" "+model.glb:""}><span className="text-plain text-fg-muted">{model?"3D model":picture?"Image":"Question"}{usage!=null && " · "+tok(usage)+" tok/run"}</span></InspoWikiCard>
       {onReply && <Button size="xs" onClick={()=>onReply({id:s.id,root:s.id,who:badge(owner,s.who),text:title})}>Reply</Button>}
     </CompactQuestion>
@@ -203,14 +212,14 @@ function QuestionCard({card, base, onReply}: {onReply?:(q:Reply)=>void; card: Re
   </article>;
 }
 
-export function GroupQuestions({search="",onReply}:{search?:string;onReply?:(q:Reply)=>void}) {
+export function GroupQuestions({search="",onReply,onFill,filled}:Fill & {search?:string;onReply?:(q:Reply)=>void}) {
   const {slides,base} = useSlides();
   const feed = useLive(s=>s.lanes.feed), tokens = useTokenStore(s=>s.byId);
   const [count, setCount] = React.useState(2);
   const cards = React.useMemo(()=>feed ? questionCards(feed,slides,tokens).filter(c=>(c.s.title ?? "").toLowerCase().includes(search.toLowerCase())) : [],[feed,slides,tokens,search]);
   return <>
     {cards.length>count && <Button size="xs" onClick={()=>setCount(count+4)}>Earlier questions ({cards.length-count})</Button>}
-    {cards.slice(-count).map(card=><QuestionCard key={card.s.id} card={card} base={base} onReply={onReply}/>)}
+    {cards.slice(-count).map(card=><QuestionCard key={card.s.id} card={card} base={base} onReply={onReply} onFill={onFill} filled={filled}/>)}
   </>;
 }
 const clean = (s:string) => s.replace(/^\[Thread [\w#:-]+\]\s*/, "").replace(/^\[Reply [\w#:-]+\]\s*/, "");
@@ -336,7 +345,7 @@ export function Conversation({now,embedded=false}:{now:number;embedded?:boolean}
   const activeName = whoTo==="neon" ? (neonDesktop || "⚡ NEON") : whoTo==="astra" ? (astraCoord && deskTitleOf(astraCoord) ? astraLabel : `✦ ${astraLabel}`) : recipient==="all"?"💬 All Coordinators":recipient;
   const activeShort = whoTo==="neon" ? (neonDesktop || "Neon") : whoTo==="astra" ? astraLabel : recipient==="all"?"all coordinators":recipient;
   const opus=people.filter(c=>c.code==="RELAY96" && /opus/i.test(c.model??"") && nowOf(tokens[c.id] as LiveChat|undefined,now)?.busy);
-  const [draft,write]=React.useState(""),[quote,reply]=React.useState<Reply|null>(null),[search,find]=React.useState("");
+  const line=useAnswerBox<Reply>(), {draft,setDraft:write,answering,replyTo:quote,reply}=line, [search,find]=React.useState("");
   const [limit,more]=React.useState(40),[busy,pending]=React.useState(false),[notice,notify]=React.useState("");
   const pictures = usePromptPictures(draft, write, sessionKey);
   const [onlyJ,setOnlyJ]=React.useState(false);
@@ -360,7 +369,9 @@ export function Conversation({now,embedded=false}:{now:number;embedded?:boolean}
     }
     ready(true);
   },[]);
-  React.useEffect(()=>{if(loaded)saveSmall(sessionKey,JSON.stringify({draft,quote,target:whoTo,recipient}))},[draft,quote,whoTo,recipient,loaded]);
+  /* Only words he typed are kept over a reload: a suggested answer is not one of them. */
+  const typed=typedWords(line.box), typedTo=quote ?? line.box.aside.findLast(h=>h.reply)?.reply ?? null;
+  React.useEffect(()=>{if(loaded)saveSmall(sessionKey,JSON.stringify({draft:typed,quote:typedTo,target:whoTo,recipient}))},[typed,typedTo,whoTo,recipient,loaded]);
   React.useEffect(()=>{
     const since=sinceStart();
     return pollHelper(async signal=>{
@@ -441,6 +452,23 @@ export function Conversation({now,embedded=false}:{now:number;embedded?:boolean}
   const shown=all.slice(-limit);
   const newestId=shown.at(-1)?.rows.at(-1)?.id;
   const cascade=useCascade(pane,groupMsgs,whoTo==="group" && !search && !onlyJ,stick);
+  function fillLine(s:Slide,fill:AskFill){line.fill(s,fill);notify("");field.current?.focus()}
+  /* The answer's own pictures go after it; with words for something else put aside they may be those words', so they stay. */
+  async function sendPictures(s:Slide){
+    if(!pictures.count)return "";
+    if(!picTags(draft).size || line.box.aside.some(h=>picTags(h.text).size))return "Your pictures are still here.";
+    return sendPicturesAfter(pictures,s.chat?.id ?? s.id,`Pictures with J's answer to "${s.title}": ${draft.trim()}`);
+  }
+  async function answer(on:NonNullable<typeof answering>){
+    if(saving.current||pictures.reading)return;
+    saving.current=true;pending(true);notify("");
+    try {
+      const no=await sendAnswer(on,draft);
+      if(no)return notify(no);
+      const pics=await sendPictures(on.s);
+      line.sent();notify([`Answered: ${scrub(priv,on.s.title)}`,pics].filter(Boolean).join(". "));
+    } finally { pending(false);saving.current=false; }
+  }
   function beginReply(q:Reply){reply(q);notify("");field.current?.focus()}
   React.useLayoutEffect(()=>{
     const el=pane.current;
@@ -448,6 +476,7 @@ export function Conversation({now,embedded=false}:{now:number;embedded?:boolean}
   },[newestId]);
   async function send(e:React.FormEvent){
     e.preventDefault();
+    if(answering)return answer(answering);
     if(saving.current||pictures.reading||(!draft.trim()&&!pictures.count))return;
     const text=(quote?"[Thread "+quote.root+"] [Reply "+quote.id+"] ":"")+[...chipsOf(inspectionChips()).filter(c=>!removed.includes(c)), draft.trim() || "[picture 1]"].filter(Boolean).join(" ");
     saving.current=true;pending(true);notify("");
@@ -473,7 +502,7 @@ export function Conversation({now,embedded=false}:{now:number;embedded?:boolean}
         const urls=pictures.pics.map(p=>"data:"+p.mime+";base64,"+p.data);
         setPreviews(old=>({...Object.fromEntries(Object.entries(old).slice(-9)),[savedId]:urls}));
       }
-      remove([]);pictures.clear();write("");reply(null);notify(`Saved to ${activeShort}'s inbox`);
+      remove([]);pictures.clear();line.sent();notify(`Saved to ${activeShort}'s inbox`);
     } catch { notify("Delivery unconfirmed. Your draft is here."); }
     finally { pending(false);saving.current=false; }
   }
@@ -485,9 +514,9 @@ export function Conversation({now,embedded=false}:{now:number;embedded?:boolean}
       [data-notes-conversation] button:not(.tactile):disabled{cursor:default;opacity:.55}
       [data-notes-conversation] :is(input,textarea){border-radius:15px;padding:7px 10px;min-width:0;font:inherit;background:#16273d;color:#f5f8ff;border:1px solid #364a62}
     `}</style>
-    <header className="flex min-w-0 shrink-0 items-center gap-1">
+    <header className="flex min-w-0 shrink-0 flex-wrap items-center gap-1">
       {header.compact ? (
-        <select aria-label="Conversation destination" value={whoTo} className="min-w-0 flex-1 rounded bg-panel text-fg"
+        <select aria-label="Conversation destination" value={whoTo} className="min-w-0 flex-[1_1_9rem] rounded bg-panel text-fg"
           onChange={e=>{setRecipient("all");setWhoTo(e.target.value as typeof whoTo)}}>
           <option value="group">Group</option>
           <option value="neon">Neon</option>
@@ -502,7 +531,7 @@ export function Conversation({now,embedded=false}:{now:number;embedded?:boolean}
         </Button>
       ))}
       </div>}
-      {whoTo==="group" && (recipient!=="all" || (embedded && profiles.length>0)) && <select aria-label="Group recipient" className="min-w-0 max-w-[35%] rounded-full border border-accent/40 bg-panel px-2 py-1 font-mono text-plain text-accent" value={recipient} onChange={e=>setRecipient(e.target.value)}>
+      {whoTo==="group" && (recipient!=="all" || (embedded && profiles.length>0)) && <select aria-label="Group recipient" className="min-w-0 max-w-full flex-[0_1_9rem] rounded-full border border-accent/40 bg-panel px-2 py-1 font-mono text-plain text-accent" value={recipient} onChange={e=>setRecipient(e.target.value)}>
         <option value="all">All</option>{recipient!=="all" && !profiles.some(p=>p.id===recipient) && <option value={recipient}>{recipient}</option>}{profiles.map(p=><option key={p.id} value={p.id}>{p.desktopTitle || p.name}</option>)}
       </select>}
       <AtJFilter count={forJ} on={onlyJ} onToggle={()=>{stick.current=true;setOnlyJ(!onlyJ)}}/>
@@ -527,9 +556,9 @@ export function Conversation({now,embedded=false}:{now:number;embedded?:boolean}
         return <article key={r.id} data-message-id={r.id} style={{alignSelf:mine?"flex-end":"flex-start",maxWidth:"91%",flexShrink:0,overflowWrap:"anywhere"}}>
           <small style={{display:"flex",alignItems:"center",gap:4,minWidth:0,whiteSpace:"nowrap",marginBottom:6,color:"#a8bbd4",fontSize:10,justifyContent:mine?"flex-end":"flex-start"}}>
             <b data-sender-name="" title={mine?undefined:scrub(priv,r.who)} className="min-w-0 truncate rounded-full bg-panel px-2 py-1 text-plain text-fg" style={{color:note?.color}}>{note && note.label+" · "}{scrub(priv,r.who)}</b>
-            {r.meta && <span data-sender-meta="" className="shrink-0" style={{fontSize:9,opacity:.85}}>{scrub(priv,r.meta)}</span>}
-            <span data-sender-time="" className="shrink-0">· {clock(r.at)}</span>
-            <span className="min-w-0 truncate" title={scrub(priv,r.mark)} style={{flexShrink:3}}>· {scrub(priv,r.mark)}{r.sender && <SenderUsage id={r.sender}/>}</span>
+            {r.meta && <span data-sender-meta="" title={scrub(priv,r.meta)} className="min-w-0 truncate" style={{fontSize:9,opacity:.85,flexShrink:20}}>{scrub(priv,r.meta)}</span>}
+            <span data-sender-time="" className="min-w-0 truncate" title={clock(r.at)} style={{flexShrink:40}}>· {clock(r.at)}</span>
+            <span className="min-w-0 truncate" title={scrub(priv,r.mark)} style={{flexShrink:80}}>· {scrub(priv,r.mark)}{r.sender && <SenderUsage id={r.sender}/>}</span>
           </small>
           <div style={{background:note?.background ?? r.accent,borderRadius:mine?"16px 16px 4px 16px":"16px 16px 16px 4px",padding:"10px 13px",whiteSpace:"pre-wrap",boxShadow:r.forJ?"0 0 0 1.5px "+AT_J_GOLD:undefined,border:r.neon?"1px solid var(--accent)":undefined}}>
             {parent&&<div style={{borderLeft:"2px solid #70e1d4",marginBottom:5,paddingLeft:7,color:"#cfe1ec",fontSize:11}}>{scrub(priv,parent.who+" · "+parent.text.slice(0,90))}</div>}
@@ -555,7 +584,7 @@ export function Conversation({now,embedded=false}:{now:number;embedded?:boolean}
         const summary=first.note.label+(single?" · "+scrub(priv,first.text):"–"+last.note?.label+" · "+group.rows.length+" notes · "+clock(group.at)+" · click to expand");
         return <NoteFold key={first.id+single} summary={summary} initial={single && index===shown.length-1 || !!search}>{articles}</NoteFold>;
       })}
-      {whoTo==="group" && !onlyJ && <GroupQuestions search={search} onReply={beginReply}/>}
+      {whoTo==="group" && !onlyJ && <GroupQuestions search={search} onReply={beginReply} onFill={fillLine} filled={answering?.fill}/>}
     </div>
     {quote&&<div data-quoted-note="" className="max-h-[12%] overflow-y-auto" style={{borderLeft:"3px solid #7be7d3",paddingLeft:8,fontSize:11,overflowWrap:"anywhere"}}><button aria-label="Cancel reply" type="button" disabled={busy} onClick={()=>reply(null)} style={{float:"right"}}>✕</button>{scrub(priv,quote.who+" · "+quote.text)}</div>}
     {context && <div className="flex min-h-0 shrink-0 overflow-x-auto whitespace-nowrap gap-1">{chipsOf(context).map(c=>
@@ -565,10 +594,11 @@ export function Conversation({now,embedded=false}:{now:number;embedded?:boolean}
         {scrub(priv,c.slice(1,-1))} {removed.includes(c)?"+":"×"}
       </Button></InspoWikiCard>)}</div>}
     {pictures.row}
+    <AnswerBar box={line.box} onUnfill={line.unfill} hide={t=>scrub(priv,t)}/>
     <form onSubmit={send} style={{display:"flex",alignItems:"center",gap:5}}>
       <NoteUpload pictures={pictures} busy={busy} />
-      <textarea {...pictures.field} ref={field} aria-label={`Message ${activeShort}`} placeholder={quote?"Reply…":`Message ${activeShort}…`} rows={1} value={draft} onChange={e=>{write(e.target.value);notify("")}} disabled={busy} onKeyDown={e=>{e.stopPropagation();if(e.key==="Enter"&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();e.currentTarget.form?.requestSubmit()}}} style={{flex:1,resize:"vertical",maxHeight:120}}/>
-      <button type="submit" aria-label={`Send to ${activeShort}`} disabled={busy||pictures.reading||(!draft.trim()&&!pictures.count)} style={{background:"#75e5cb",borderRadius:"50%",width:34,height:34,fontSize:19,color:"#122739"}}>↑</button>
+      <textarea {...pictures.field} ref={field} aria-label={`Message ${activeShort}`} placeholder={answering?"Your answer…":quote?"Reply…":`Message ${activeShort}…`} rows={answering?boxRows(draft):1} value={draft} onChange={e=>{write(e.target.value);notify("")}} disabled={busy} onKeyDown={e=>{e.stopPropagation();if(e.key==="Enter"&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();e.currentTarget.form?.requestSubmit()}}} style={{flex:1,resize:"vertical",maxHeight:120,...(answering?LINE_BOX:null)}}/>
+      <button type="submit" aria-label={answering?"Send this answer":`Send to ${activeShort}`} disabled={busy||pictures.reading||(!draft.trim()&&!pictures.count)} style={{background:"#75e5cb",borderRadius:"50%",width:34,height:34,fontSize:19,color:"#122739"}}>↑</button>
     </form>
     <small role="status" className="max-h-[12%] overflow-y-auto [overflow-wrap:anywhere]" style={{color:"#a8bbd4"}}>{notice||`${activeShort} reads & replies to notes live here.`}</small>
   </section>;

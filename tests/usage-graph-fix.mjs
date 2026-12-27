@@ -52,6 +52,7 @@ const panel = source("cpages/AllInOneCoordPanel.tsx");
 assert.doesNotMatch(panel, /\.slice\(0,\s*(12|14)\)/);
 for (const list of ["activeNow", "filteredChats"]) assert.ok(panel.includes("items={" + list + "}"));
 assert.match(source("cpages/UsagePage.tsx"), /VirtualList .*items=\{rows\}/);
-assert.match(source("coordpanel/UsageStrip.tsx"), /overflow-auto/);
+/* The opened strip wraps its rows, so it has a height limit and scrolls down only. */
+assert.match(source("coordpanel/UsageStrip.tsx"), /className="[^"]*max-h-\[[^"]*flex-wrap[^"]*overflow-y-auto[^"]*\[overflow-wrap:anywhere\]/);
 assert.match(source("graph/useTokens.ts"), /\.map\(cleanChat\)/);
 console.log("PASS finite Neon graph, stable partial refresh, all seven families and 119 lanes");

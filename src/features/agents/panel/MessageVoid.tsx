@@ -27,7 +27,7 @@ import { discardPastePic, usePastePic } from "@/features/studio/pastepic/store";
 import { QG_TABS } from "../inbox/InboxShelf";
 import { closeInbox, pressShelf, useInbox } from "../inbox/store";
 import { openNaming } from "../naming/store";
-import { EFFORTS, MODELS, SAY_WHEN, modelOf, type Colours } from "../manager";
+import { EFFORTS, MODELS, SAY_WHEN, askerName, askerTag, askerWords, modelOf, type Colours } from "../manager";
 import { scrub } from "../privacy";
 import { BLOCKED_WORDS, useConnect } from "./connect";
 import { SAID_KEY, headersOf, voidLines, type SaidLine, type VoidCoord, type VoidLook } from "./voidFeed";
@@ -329,7 +329,9 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
   const writeList = React.useMemo(() => chatsToWrite(feed, coord?.id), [feed, coord?.id]);
   const picked = !toChat && pickTo ? writeList.find((c) => c.id === pickTo) : undefined;
   const recipient = picked ?? coord;
-  const coordTo: NoteTo | undefined = recipient ? { id: recipient.id, label: [recipient.emoji, recipient.code || name || coord?.name].filter(Boolean).join(" ") } : undefined;
+  /* A chat picked from the list may carry no name of its own, only its code. */
+  const toCalled = recipient ? { ...recipient, name: recipient.name || recipient.code || name || "the coordinator" } : null;
+  const coordTo: NoteTo | undefined = recipient && toCalled ? { id: recipient.id, label: askerTag(toCalled, priv) } : undefined;
   /* 📝 NOTES4 (J, 11 Dec 07:58: "it needs to be inline and shown and hoverable again"): each sent note keeps its pictures,
      shrunk, in the browser's big store, so its red picture chips still show them big on hover. */
   const dropRef = React.useRef<LinePic[]>([]);
@@ -667,13 +669,13 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
     const next = [...readSaid(), row].slice(-60);
     keepSaid(next); setSaid(readSaid()); sentText();
     stuck.current = true;
-    setSays(kind === "answer" ? "Answered." : `Saved for ${recipient.code || "the coordinator"}. Waiting for a reply.`);
+    setSays(kind === "answer" ? "Answered." : `Saved for ${toCalled ? askerName(toCalled, priv) : "the coordinator"}. Waiting for a reply.`);
   };
   /* 🧩 SETPICK 4 part F1: a line for the open round's chat, tagged as SETPICK 3's line box tagged it; kept edits,
      pictures and a new coordinator still go the box's own way. */
-  const chatCode = toChat ? toChat.chat.code || toChat.chat.name : "";
+  const chatCode = toChat ? toChat.chat.code || toChat.chat.name : "", chatCalled = toChat ? askerName(toChat.chat, priv) : "";
   const forChat = !!toChat && !kept.length && !pictureCount && !toNew && !foldedLines.length;
-  const sendLabel = forChat ? chatCode : recipient?.code || "coordinator";
+  const sendLabel = forChat ? chatCalled : toCalled ? askerName(toCalled, priv) : "coordinator";
   const sendToChat = async () => {
     if (!busy && tokensIn(text).some((t) => t.kind === "round")) { setBusy(true); const said = await sendRoundsInPrompt(text.trim()); setBusy(false); if (said != null) { setSays(said); if (said.startsWith("Sent as")) sentText(); return; } }
     const words = expandRefs(text.trim());
@@ -684,15 +686,15 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
     setBusy(false);
     if (!r.ok) { setSays(r.says); return; }
     const next = [...readSaid(), { at: r.at || new Date().toISOString(), kind: "say", text: words, to: toChat.chat.id } as SaidLine].slice(-60);
-    keepSaid(next); setSaid(readSaid()); sentText({ id: toChat.chat.id, label: [toChat.chat.emoji, chatCode].filter(Boolean).join(" ") });
-    setSays(`Saved for ${chatCode}. Waiting for a reply.`);
+    keepSaid(next); setSaid(readSaid()); sentText({ id: toChat.chat.id, label: askerTag(toChat.chat, priv) });
+    setSays(`Saved for ${chatCalled}. Waiting for a reply.`);
   };
   React.useEffect(() => { if (toChat?.focus) typing.current?.focus(); }, [toChat?.focus]);
   /* 🔤 CHATTEXT Part 2, P2.1: whose end-of-turn questions show here (the coordinator first, then the chats it runs); a
      press sends that answer to that chat as Send does. */
   const askWho = React.useMemo(() => (coord ? [
-    { id: coord.id, label: [coord.emoji, coord.code || name || coord.name].filter(Boolean).join(" ") },
-    ...askingChats(feed, coord.id).map((x) => ({ id: x.id, label: [x.emoji, x.code || x.name].filter(Boolean).join(" "), reply: scrub(priv, x.messages?.[x.messages.length - 1]?.text ?? "") })),
+    { id: coord.id, label: askerTag(coord, priv) },
+    ...askingChats(feed, coord.id).map((x) => ({ id: x.id, label: askerTag(x, priv), reply: scrub(priv, x.messages?.[x.messages.length - 1]?.text ?? "") })),
   ] : []), [coord, feed, name, priv]);
   const answerAsk = async (id: string, words: string): Promise<string | null> => {
     const r = await post(`${HELPER_ORIGIN}/lanes/press`, { kind: "say", target: id, text: words }, true);
@@ -849,7 +851,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
               : <span key={i} data-void-typed-line={l.n || undefined} style={{ color: l.colour }}><InlineParts line={l.text} pics={drop} />{i < lineColoured.length - 1 ? "\n" : ""}</span>)}{bare ? null : "\u200b"}
           </div>
           <textarea ref={typing} data-void-text-input="" data-terminal-line={bare ? "" : undefined} aria-label={question && !forChat ? `Answer, or say something to ${sendLabel}` : `Say something to ${sendLabel}`} data-void-to={forChat ? toChat?.chat.id : recipient?.id}
-            placeholder={forChat && toChat ? `Say something to ${[toChat.chat.emoji, chatCode].filter(Boolean).join(" ")} about this` : question ? "Type an answer, a note, or a new chat's brief" : `Say something to ${sendLabel}`}
+            placeholder={forChat && toChat ? `Say something to ${askerTag(toChat.chat, priv)} about this` : question ? "Type an answer, a note, or a new chat's brief" : `Say something to ${sendLabel}`}
             value={text} rows={bare ? 1 : 2} onChange={(e) => typedOn(e.target)} onSelect={(e) => lineOf(e.currentTarget)}
             onMouseMove={(e) => pointAt(e.clientX, e.clientY)} onMouseLeave={() => setInlineBig(null)}
             onKeyDown={(e) => {
@@ -969,9 +971,9 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
         {/* ⭐ RATEPLUS (J, 12 Dec: "there are two question tiles on top the prompt line when i have a question open"): one tile, the
             chat's chip with the option in view, and that chat's newest line beside it, its marks (**, #) taken off. */}
         {toChat ? (
-          <span data-void-chat={toChat.chat.id} title={chatLast ? chatLast.text : `No messages from ${chatCode} yet.`}
+          <span data-void-chat={toChat.chat.id} title={chatLast ? chatLast.text : `No messages from ${chatCalled} yet.`}
             style={{ display: "flex", alignItems: "center", gap: 7, minWidth: 0, paddingRight: 10, fontSize: 11.5, color: SOFT_LINE, textShadow: EDGE }}>
-            <QuestionAttached about={toChat.about} chat={toChat.chat} />
+            <QuestionAttached about={toChat.about} chat={toChat.chat} priv={priv} />
             <span data-void-chat-last="" style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{chatLast ? scrub(priv, plainLine(chatLast.text)) : "no messages yet"}</span>
           </span>
         ) : null}
@@ -1113,13 +1115,14 @@ const plainLine = (s: string) => s.replace(/[*`]+/g, "").replace(/(^|\n)\s*(#+|[
 
 /** 🎯 PANELPICKS (CARDLINE part 5): a small chip in the prompt line saying the open question (and the option on screen) goes with what J types. */
 /* 📝 NOTES (J, 10 Dec: "when a question is open put the icon of the chat in the prompt as a chip"): the chip wears the asking chat's emoji and code word. */
-function QuestionAttached({ about, chat }: { about: { id: string; title: string }; chat: { emoji?: string; code?: string; name: string } }) {
+function QuestionAttached({ about, chat, priv }: { about: { id: string; title: string }; chat: Parameters<typeof askerWords>[0]; priv: boolean }) {
+  const called = askerWords(chat, priv);
   const shown = useShownOption((s) => s.shown);
   const opt = shown && shown.id === about.id ? shown : null;
   return (
-    <span data-void-attached={about.id} data-void-attached-chat={chat.code || chat.name} data-void-attached-option={opt?.key ?? ""} title={`What you type goes to ${chat.code || chat.name} with this: ${about.title}${opt ? `, looking at ${opt.key.toUpperCase()} (${opt.label})` : ""}`}
+    <span data-void-attached={about.id} data-void-attached-chat={chat.code || chat.name} data-void-attached-option={opt?.key ?? ""} title={`What you type goes to ${called} with this: ${about.title}${opt ? `, looking at ${opt.key.toUpperCase()} (${opt.label})` : ""}`}
       style={{ flexShrink: 0, display: "inline-flex", alignItems: "center", gap: 4, maxWidth: 220, padding: "1px 8px", borderRadius: 999, fontSize: 11, fontWeight: 700, color: "#04121c", background: "#ffd98a", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-      <span aria-hidden style={{ fontSize: 13 }}>{chat.emoji || "💬"}</span>{chat.code || chat.name}{opt ? ` · ${opt.key.toUpperCase()}` : ""}
+      <span aria-hidden style={{ fontSize: 13 }}>{chat.emoji || "💬"}</span><span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>{called}</span>{opt ? ` · ${opt.key.toUpperCase()}` : ""}
     </span>
   );
 }

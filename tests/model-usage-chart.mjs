@@ -43,7 +43,10 @@ assert.deepEqual([get("medium").weekly, get("high").weekly, get("high").outputSh
 const keys = filter => rows.filter(r => matchesFilter(r.key, filter)).map(r => r.key);
 assert.deepEqual(keys("Astra"), ["medium", "high"]);
 assert.deepEqual(keys("Fable"), ["fable"]);
-assert.equal(keys("All").length, 6);
+/* Helium has three rows of its own (Low, Med, High) since it joined; empty here, so they count nothing twice. */
+assert.deepEqual(keys("All"), ["neon", "heliumLow", "heliumMed", "heliumHigh", "medium", "high", "opus", "fable", "other"]);
+assert.deepEqual(keys("Helium").map(k => [get(k).total, get(k).active + get(k).idle + get(k).returned]), [[0, 0], [0, 0], [0, 0]]);
+assert.equal(rows.reduce((sum, r) => sum + r.active + r.idle + r.returned, 0), 8, "each of the eight chats is in one row");
 assert.equal(compactModels(aggregateUsage([], now).rows).length, 0);
 assert.equal(usageTop({ windows: [null, { label: {}, pct: 23 }] }, null, now), null);
 console.log("PASS model families, totals, shares, rates, status, context, quotas and filters");

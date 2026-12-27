@@ -162,6 +162,18 @@ export function usageIndex(feed: UsageFeed) {
   return index;
 }
 
+/** An Antigravity chat with no seat: the usage list and its transcript both count it, so the larger count is the whole one. */
+const TWIN = /^(?:helium|neon-worker)-[0-9a-f]{8}$/i;
+/** The live steps of each chat laid over its usage row, one row per chat. */
+export function addLiveTokens(records: Map<string, Session>, chats: readonly (Session & { id: string; total: number })[]) {
+  for (const chat of chats) {
+    if (!chat?.id) continue;
+    const row = records.get(chat.id), known = Math.max(count(row?.tokens), count(row?.total));
+    records.set(chat.id, { ...row, ...chat, total: TWIN.test(chat.id) ? Math.max(chat.total || 0, known) : chat.total || row?.tokens || 0 });
+  }
+  return records;
+}
+
 // Keep the coordinator strip's all-time default. The comparison selects its own window.
 export function aggregateUsage(chats: readonly (Session | null | undefined)[], now: number, providers: Session[] = [], period: UsageWindow = "All") {
   const duration = period === "10m" ? 600_000 : period === "1h" ? 3_600_000 : 0;

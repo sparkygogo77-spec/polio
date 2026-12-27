@@ -45,7 +45,7 @@ import {
   type Body, type Decision, type LaneChat, type LaneCoordinator, type LanesFeed, type NeonPromptEntry, type Rgb, type Seen,
   onlyCoordinator, boardBusy, ignoredRadius, ignoredShare, quietHours,
 } from "./lanes";
-import { areaColour, hitRadius, keepInside } from "./manager";
+import { areaColour, askerShort, askerWords, hitRadius, keepInside } from "./manager";
 import { InstallHelper } from "./connect/InstallHelper";
 
 /** J may drop the chat panel's field and Send; the rest of the panel stays. */
@@ -1351,8 +1351,8 @@ const OrreryBoard = React.memo(function OrreryBoard({ beside, latest: besideRef 
       ));
     }
     {
-      const code = c.chats.find((x) => x.kind === "coordinator" && x.code)?.code ?? name;
-      const short = `${code}${beside.counts?.[c.id] ? ` · ${beside.counts[c.id]}?` : ""}`, tb = textBox(short, LABEL.sun);
+      const lead = c.chats.find((x) => x.kind === "coordinator" && x.code);
+      const short = `${lead ? askerShort(lead, priv) : name}${beside.counts?.[c.id] ? ` · ${beside.counts[c.id]}?` : ""}`, tb = textBox(short, LABEL.sun);
       asks.push({ id: `sun:${c.id}`, ...tb, spots: roundSun(tb.w, tb.h, "below") });
       drawLabel.set(`sun:${c.id}`, (b) => (
         <text key={`sun-name:${c.id}`} data-orrery-sun-name={c.id} x={fmt(b.x + px(1))} y={fmt(b.y + LABEL.sun * 0.98)} stroke="#05030a" paintOrder="stroke" fill={beside.colours[c.id]?.[1] ?? seat}
@@ -1572,7 +1572,7 @@ const OrreryBoard = React.memo(function OrreryBoard({ beside, latest: besideRef 
           {hits}
           {h ? (
             <text data-orrery-hover={h.chat.id} x={v.x + px(6)} y={v.y + v.h - px(6)} stroke="#05030a" strokeWidth={px(3)} paintOrder="stroke" fill="#ffffff" style={{ font: `700 ${fmt(px(11))}px ${mono}`, pointerEvents: "none" }}>
-              {`${h.chat.emoji ? `${h.chat.emoji} ` : ""}${h.chat.code ?? h.chat.name} · ${h.piece ? `${h.piece.title.slice(0, 60)} (${PIECE_WORD[h.piece.state]})` : (h.chat.note || h.chat.name).slice(0, 70)}${h.chat.veer ? ` · ⚡ Veered from ${h.chat.veer.fromModel} → Neon` : ""}`}
+              {`${h.chat.emoji ? `${h.chat.emoji} ` : ""}${askerWords(h.chat, priv)} · ${h.piece ? `${h.piece.title.slice(0, 60)} (${PIECE_WORD[h.piece.state]})` : (h.chat.note || h.chat.name).slice(0, 70)}${h.chat.veer ? ` · ⚡ Veered from ${h.chat.veer.fromModel} → Neon` : ""}`}
             </text>
           ) : null}
         </svg>

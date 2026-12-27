@@ -10,7 +10,9 @@ import { create } from "zustand";
 import { HELPER_ORIGIN } from "../../agents/context";
 import { useTokenStore, useTokensLive } from "../../agents/graph/useTokens";
 import { tok } from "../../agents/graph/tokenLay";
-import { chatLabel, colourOfChat, coordLabel, type UsageChat, type UsageRead, type WeekRead } from "../../agents/graphs/model";
+import { useLive, usePrivate } from "../../agents/feed";
+import { chartName } from "../../agents/graphs/chartName";
+import { colourOfChat, type UsageChat, type UsageRead, type WeekRead } from "../../agents/graphs/model";
 import { useLoadLive } from "../load";
 import { LiveChart, type ChartChat } from "./LiveChart";
 import { TokenBar } from "./Bars";
@@ -79,14 +81,16 @@ export function UsageLive({ only = null, compact = false }: { only?: readonly Na
 
   const byId = React.useMemo(() => new Map(usage.map((u) => [u.id, u])), [usage]);
   const named = React.useMemo(() => (only ? new Map(only.map((n) => [n.id, n])) : null), [only]);
+  const priv = usePrivate((s) => s.on), feed = useLive((s) => s.lanes.feed);
+  const lanes = React.useMemo(() => new Map((feed?.coordinators ?? []).flatMap((c) => c.chats ?? []).map((x) => [x.id, x])), [feed]);
   const chats: ChartChat[] = React.useMemo(() => (read && read.ok ? read.chats : []).filter((c) => c.steps.length && (!named || named.has(c.id))).map((c) => {
-    const u = byId.get(c.id), n = named?.get(c.id), coord = u?.kind === "coordinator";
+    const u = byId.get(c.id), n = named?.get(c.id);
     return {
-      id: c.id, label: n?.label || (u ? (coord ? coordLabel(u) : chatLabel(u)) : c.id.slice(-5)), emoji: n?.emoji || u?.emoji || "💬", colour: n?.colour || (u ? colourOfChat(u) : "#b9a7ff"),
+      id: c.id, label: chartName(c.id, n?.label, u, lanes.get(c.id), priv), emoji: n?.emoji || u?.emoji || "💬", colour: n?.colour || (u ? colourOfChat(u) : "#b9a7ff"),
       kind: u?.kind ?? "lane", runBy: u?.runBy ?? null, model: u?.model ?? "", effort: u?.effort ?? "", weekPct: week?.chats[c.id]?.pct ?? null, notes: u?.notes, mb: load?.by.get(c.id)?.mb ?? null,
       steps: c.steps, turns: c.turns,
     };
-  }), [read, byId, named, week, load]);
+  }), [read, byId, named, week, load, lanes, priv]);
   const steps: WeekStep[] = React.useMemo(() => (week?.steps ?? []).map((s) => ({ pct: s.pct, at: Date.parse(s.at), id: s.id })), [week]);
   const key = (on: boolean): React.CSSProperties => ({ height: 22, padding: "0 9px", borderRadius: 7, border: `1px solid ${on ? "#cdbfff" : GRID}`, background: on ? "rgba(185,167,255,0.22)" : "transparent", color: INK, fontSize: 11.5, fontWeight: 700, cursor: "pointer" });
 
@@ -112,7 +116,7 @@ const when = (iso: string) => { const d = new Date(iso); return `${d.getDate()} 
 
 /** Every chat, the newest first: its bar is its tokens; along it the model, J's turns and the wakes, the average a turn, the $ and its part of the week. */
 function AllBars({ usage, week, compact }: { usage: UsageChat[]; week: WeekRead | null; compact: boolean }) {
-  const byId = useTokenStore((s) => s.byId);
+  const byId = useTokenStore((s) => s.byId), priv = usePrivate((s) => s.on);
   const rows = React.useMemo(() => usage.map((u) => {
     const live = byId[u.id], sum = live ? live.steps.reduce((a, s) => a + s.tokens, 0) : 0;
     return { u, steps: live?.steps ?? null, turns: live ? turnFacts(live).turns : (u.turnsJ ?? 0) + (u.wakes ?? 0), tokens: Math.max(u.tokens ?? 0, sum), at: live?.steps.at(-1)?.at ?? (Date.parse(u.to || u.lastSeen || u.from || "") || 0) };
@@ -122,7 +126,7 @@ function AllBars({ usage, week, compact }: { usage: UsageChat[]; week: WeekRead 
   return (
     <div data-usage-bars={rows.length} className="flex flex-col" style={{ gap: 4, maxHeight: compact ? 240 : 560, overflowY: "auto" }}>
       {rows.map(({ u, steps, turns, tokens }) => {
-        const name = u.kind === "coordinator" ? coordLabel(u) : chatLabel(u);
+        const name = chartName(u.id, undefined, u, null, priv);
         return (
           <TokenBar key={u.id} chat={{ id: u.id, label: name, emoji: u.emoji, colour: colourOfChat(u), tokens, steps }} most={most}
             title={`${name}: ${tokens.toLocaleString()} tokens${u.from ? `, ${when(u.from)}` : ""}`}

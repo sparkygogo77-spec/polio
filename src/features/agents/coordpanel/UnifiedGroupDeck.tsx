@@ -45,6 +45,7 @@ import {
   groupStacksByCoordinator,
   type CoordinatorGroup,
   type ItemStatus,
+  type SenderLook,
   type StackKind,
   type UnifiedItem,
   type UnifiedPaneInput,
@@ -758,6 +759,7 @@ export function UnifiedGroupDeck({
   onOpenRef,
   findIdea,
   feed = messages,
+  look,
   onlyJ,
   onOnlyJ,
 }: {
@@ -771,6 +773,8 @@ export function UnifiedGroupDeck({
   findIdea?: FindIdea;
   /** The whole feed, when `messages` is a filtered part of it. */
   feed?: readonly ChatMessage[];
+  /** What names a sender besides its profile, and who runs each lane. */
+  look?: SenderLook;
   /** The @J filter, when the panel around the deck holds it. */
   onlyJ?: boolean;
   onOnlyJ?: (on: boolean) => void;
@@ -787,8 +791,8 @@ export function UnifiedGroupDeck({
   const [allOpen, setAllOpen] = React.useState<boolean | null>(null);
 
   const stacks = React.useMemo(
-    () => (forJ ? buildUnifiedStacks(messagesForJ, [], profiles, feed) : buildUnifiedStacks(messages, panes, profiles, feed)),
-    [forJ, messagesForJ, messages, panes, profiles, feed],
+    () => (forJ ? buildUnifiedStacks(messagesForJ, [], profiles, feed, look) : buildUnifiedStacks(messages, panes, profiles, feed, look)),
+    [forJ, messagesForJ, messages, panes, profiles, feed, look],
   );
 
   const groups = React.useMemo(() => groupStacksByCoordinator(stacks, profiles), [stacks, profiles]);

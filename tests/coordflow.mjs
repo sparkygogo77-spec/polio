@@ -51,7 +51,12 @@ ok("readTokens carries the plan to the Builder", () => {
     { type: "user", timestamp: new Date().toISOString(), message: { content: "go" } },
     { ...step("a", 1, "mcp__ccd_turn__update_plan", { items: [{ content: "Merge the lanes", status: "in_progress" }] }), timestamp: new Date().toISOString() },
   ].map((x) => JSON.stringify(x)).join("\n") + "\n");
-  const r = feed.readTokens({ pleo, projects });
+  /* Not this PC's own Antigravity chats, which readTokens lists too. */
+  const was = process.env.NEON_BRAIN_DIR;
+  process.env.NEON_BRAIN_DIR = join(root, "brain");
+  let r;
+  try { r = feed.readTokens({ pleo, projects }); }
+  finally { if (was === undefined) delete process.env.NEON_BRAIN_DIR; else process.env.NEON_BRAIN_DIR = was; }
   assert.equal(r.ok, true);
   assert.equal(r.chats[0].plan.items[0].content, "Merge the lanes");
 });

@@ -83,7 +83,7 @@ globalThis.document = { hidden: true, body: {}, addEventListener() {}, removeEve
 /* 3. The Notes draft's reader */
 {
   const src = read("cpages/Conversation.tsx");
-  assert.match(src, /JSON\.stringify\(\{draft,quote,target:whoTo,recipient\}\)/);
+  assert.match(src, /JSON\.stringify\(\{draft:typed,quote:typedTo,target:whoTo,recipient\}\)/);
   assert.match(src, /typeof old\.recipient==="string" && old\.recipient\) setRecipient\(old\.recipient\)/);
   assert.match(src, /whoTo==="group" && \(recipient!=="all" \|\|/);
   pass("a group draft is saved with its reader, and the reader is always shown (source check)");

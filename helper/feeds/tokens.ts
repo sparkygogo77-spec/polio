@@ -14,7 +14,7 @@
  * short words a chat wrote for a person to read.
  */
 import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { readAnswers, readNotes, type NoteAnswer, type NoteRead } from "./notesRead.ts";
 
 export type StepKind = "think" | "tool" | "reply";
@@ -449,6 +449,29 @@ function seatsByConversation(pleo: string): Map<string, string> | null {
   }
   return out;
 }
+/** The usage list's own row for an Antigravity chat with no seat (`helium-1a2b3c4d`, `neon-worker-…`), by those 8 characters. */
+const TWIN = /^(?:helium|neon-worker)-([0-9a-f]{8})$/i;
+const twinReads = new Map<string, { stamp: string; ids: string[] }>();
+function twinRows(handovers: string): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const name of ["usage.json", "lanes.json"]) {
+    const file = join(handovers, name);
+    let ids: string[] = [];
+    try {
+      const st = statSync(file), stamp = `${st.mtimeMs}:${st.size}`, kept = twinReads.get(file);
+      if (kept?.stamp === stamp) ids = kept.ids;
+      else {
+        const v = json(file) as { chats?: unknown; coordinators?: unknown } | null;
+        const rows = [...Object.values((v?.chats ?? {}) as object), ...(Array.isArray(v?.coordinators) ? v.coordinators.flatMap((c: { chats?: unknown } | null) => (Array.isArray(c?.chats) ? c.chats : [])) : [])];
+        ids = rows.map((x: { id?: unknown } | null) => str(x?.id, 80).trim()).filter((id) => TWIN.test(id));
+        /* A file caught mid-write is read again next time. */
+        if (v) twinReads.set(file, { stamp, ids });
+      }
+    } catch { /* not there */ }
+    for (const id of ids) { const key = TWIN.exec(id)![1]!.toLowerCase(); if (!out.has(key)) out.set(key, id); }
+  }
+  return out;
+}
 /** A transcript folded once for each time it changed. */
 const neonFolds = new Map<string, { mtimeMs: number; size: number; row: string; chat: TokenChat | null }>();
 
@@ -497,6 +520,13 @@ export function readTokens(dirs: TokenDirs, now = Date.now(), only: string[] | n
         const st = statSync(f);
         if (now - st.mtimeMs <= TOKENS_KEEP_MS && st.size <= READ_MAX) found.push({ file: f, row: seats ? seats.get(d.toLowerCase()) ?? d : "antigravity-neon-1", mtimeMs: st.mtimeMs, size: st.size });
       } catch { /* ignore */ }
+    }
+    /* One chat, one row: a chat with no seat goes by the row the usage list has for it, unless two chats share those 8 characters. */
+    if (seats) {
+      const twins = twinRows(join(dirs.pleo, "handovers")), first8 = (id: string) => id.slice(0, 8).toLowerCase(), many = new Map<string, number>();
+      const all = new Set([...seats.keys(), ...found.map((f) => basename(join(f.file, "..", "..", "..")).toLowerCase())]);
+      for (const id of all) many.set(first8(id), (many.get(first8(id)) ?? 0) + 1);
+      for (const f of found) if (/^[0-9a-f]{8}-/i.test(f.row) && many.get(first8(f.row)) === 1) f.row = twins.get(first8(f.row)) ?? f.row;
     }
     found.sort((a, b) => b.mtimeMs - a.mtimeMs);
     if (!seats) found = found.slice(0, 1);

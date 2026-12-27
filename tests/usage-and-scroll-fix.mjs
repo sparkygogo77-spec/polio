@@ -3,13 +3,14 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import { aggregateUsage, classifyModel, models, usageIndex } from "../src/features/agents/cpages/modelUsage.ts";
+import { displayChatTitle, isRawChatId } from "../src/features/agents/desktopTitle.ts";
 import { cardFacts } from "../src/features/usage/cardFacts.ts";
 
 const read = file => readFileSync(new URL("../src/features/agents/" + file + ".tsx", import.meta.url), "utf8");
 const page = read("cpages/UsagePage");
 // Run the page helper with its real imports without loading the React tree.
 const source = page.match(/export (function mergeUsageChats[^]*?\n\})/)[1];
-const merge = Function("models", "classifyModel", "cardFacts", stripTypeScriptTypes(source) + "\nreturn mergeUsageChats;")(models, classifyModel, cardFacts);
+const merge = Function("models", "classifyModel", "cardFacts", "displayChatTitle", "isRawChatId", stripTypeScriptTypes(source) + "\nreturn mergeUsageChats;")(models, classifyModel, cardFacts, displayChatTitle, isRawChatId);
 const neon = { id: "antigravity-neon-1", label: "My Neon", emoji: "N", colour: "green" };
 const raw = {
   chats: [{ id: neon.id, tokens: 100 },
@@ -39,14 +40,15 @@ assert.match(page, /aggregateUsage\(all\.map\(r => r\.session\)/);
 const notes = read("cpages/Conversation");
 const group = read("coordpanel/CoordGroupChat");
 for (const [view, marker] of [[notes, "data-notes-conversation"], [group, "data-coord-groupchat"]]) {
-  const section = view.split("\n").find(line => line.includes("<section " + marker));
-  const feed = view.split("\n").find(line => line.includes('overflowY: "auto"') && line.includes("overscrollBehavior"));
+  const section = view.split("\n").find(line => line.includes("<section ") && line.includes(marker));
+  const feed = view.split("\n").find(line => line.includes('overflowY: "auto"') && line.includes("overscrollBehavior") && line.includes('aria-label="Messages'));
   for (const line of [section, feed]) assert.match(line, /onWheel=\{\(e\) => e\.stopPropagation\(\)\}/);
   assert.ok(feed.includes('overscrollBehavior: "contain"') && feed.includes('touchAction: "pan-y"'));
   if (view === notes) {
-    assert.ok(section.includes('height: embedded ? "min(64dvh, 580px)"'));
-    assert.ok(feed.includes("ref={pane}") && feed.includes("minHeight: 0"));
-  } else assert.ok(feed.includes('maxHeight: "min(56dvh, 460px)"') && feed.includes("minHeight: 160"));
+    /* Since the compact mode (C120) both views fill the panel they stand in: the section never outgrows it, the feed inside scrolls. */
+    assert.ok(section.includes('flex: "1 1 auto", minHeight: 0, height: "100%", maxHeight: "100%", overflow:"hidden"'));
+    assert.ok(feed.includes("ref={pane}") && feed.includes('flex: "1 1 0%", minHeight: 0'));
+  } else assert.ok(feed.includes('maxHeight: "min(56dvh, 460px)"') && feed.includes('flex: "1 1 0%", minHeight: 0'));
 }
 assert.match(notes, /const newestId=shown\.at\(-1\)\?\.rows\.at\(-1\)\?\.id/);
 assert.match(notes, /if\(el&&stick\.current\)el\.scrollTop=el\.scrollHeight;\s*\},\[newestId\]\)/);
