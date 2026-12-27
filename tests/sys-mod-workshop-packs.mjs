@@ -230,6 +230,103 @@ test("the hood or hatch swings up, and the engine has the right cylinders", () =
   }
 });
 
+test("the Corvette leaves the factory with its geared limited-slip; the open one is a cheaper step down", () => {
+  const vette = WORKSHOP_PACKS[0];
+  const slot = vette.slots.find((s) => s.id === "differential");
+  assert.equal(vette.specs.stockDiff, "helical-lsd");
+  assert.equal(slot.defaultOptionId, "helical-lsd");
+  assert.equal(vette.presets[0].selections.differential, "helical-lsd");
+  const open = slot.options.find((o) => o.id === "open");
+  assert.ok(open.massDeltaLb < 0 && /budget/i.test(open.name), "open is the lighter budget part");
+  const factory = run(vette, getDefaultSelections(vette), "factory").zeroToSixtySec;
+  assert.ok(Math.abs(factory - 3.89) < 0.05, `factory 0-60 is ${factory}`);
+  assert.ok(run(vette, withBuild(vette, { differential: "open" }), "open").zeroToSixtySec > factory);
+});
+
+/** Rows of the turn matrix for a part's XYZ rotation (same order the 3D bay uses). */
+const turnOf = ([x, y, z] = [0, 0, 0]) => {
+  const [a, b, c, d, e, f] = [Math.cos(x), Math.sin(x), Math.cos(y), Math.sin(y), Math.cos(z), Math.sin(z)];
+  return [[c * e, -c * f, d], [a * f + b * e * d, a * e - b * f * d, -b * c], [b * f - a * e * d, b * e + a * f * d, a * c]];
+};
+const AXES = [0, 1, 2];
+const INCH = 0.0254;
+
+test("wheel arches leave room for the tyre when the car is lowered", () => {
+  // The height slider's own tip says the wheels run out of room past 1.6"; the bodywork must allow that and a bit more.
+  const ROOM_IN = 2;
+  for (const p of cars) {
+    const drops = [run(p, withBuild(p, { suspension: "sport-springs" }), "springs"), ...p.presets.map((b) => run(p, { slots: b.selections, tuning: b.tuning }, b.id))].map((r) => -r.rideHeightDeltaIn);
+    assert.ok(Math.max(...drops) > 1 && Math.max(...drops) < ROOM_IN, `${p.id}: a preset is lowered ${Math.max(...drops)} in`);
+    const tyres = p.rig.parts.filter((x) => x.id.startsWith("tyre-"));
+    const panels = p.rig.parts.filter((x) => x.rigGroup === "bodyShell" && /^(side-low|side-high|arch|sill|door-seam)-/.test(x.id));
+    assert.ok(tyres.length === 12 && panels.some((x) => x.id.startsWith("arch-")));
+    for (const x of panels) {
+      const m = turnOf(x.rotation);
+      for (const sx of [-1, 1]) for (let i = -4; i <= 4; i++) for (let j = -4; j <= 4; j++) {
+        const local = [sx, i / 4, j / 4].map((k, n) => (k * x.size[n]) / 2);
+        const [y, z] = [1, 2].map((r) => x.position[r] + AXES.reduce((sum, n) => sum + m[r][n] * local[n], 0));
+        for (const t of tyres) {
+          const gap = Math.hypot(y - ROOM_IN * INCH - t.position[1], z - t.position[2]) - t.size[0] / 2;
+          assert.ok(gap > 0, `${p.id}: ${x.id} cuts ${(-gap * 1000).toFixed(0)} mm into ${t.id} when lowered ${ROOM_IN} in`);
+        }
+      }
+    }
+  }
+});
+
+/** How far along a ray a part is hit, or Infinity. */
+function rayHit(part, eye, dir, drop) {
+  const m = turnOf(part.rotation);
+  const from = AXES.map((i) => eye[i] - part.position[i] + (i === 1 ? drop : 0));
+  const [o, d] = [from, dir].map((v) => AXES.map((i) => AXES.reduce((sum, r) => sum + m[r][i] * v[r], 0) / (part.size[i] / 2)));
+  let [near, far] = [1e-6, Infinity];
+  const clip = (a, b) => { near = Math.max(near, Math.min(a, b)); far = Math.min(far, Math.max(a, b)); };
+  const round = (axes) => {
+    const dot = (u, v) => axes.reduce((sum, i) => sum + u[i] * v[i], 0);
+    const [a, b] = [dot(d, d), dot(o, d)];
+    const k = b * b - a * (dot(o, o) - 1);
+    if (k < 0) far = -1;
+    else clip((-b - Math.sqrt(k)) / a, (-b + Math.sqrt(k)) / a);
+  };
+  const flat = (i) => clip((-1 - o[i]) / d[i], (1 - o[i]) / d[i]);
+  if (part.primitive === "sphere") round(AXES);
+  else if (part.primitive === "cylinder") { round([0, 2]); flat(1); } else AXES.forEach(flat);
+  return near <= far ? near : Infinity;
+}
+
+test("the differential can be seen and clicked from its own camera view", () => {
+  for (const p of cars) {
+    const slot = p.slots.find((s) => s.id === "differential");
+    const { position: eye, target } = p.cameraPresets.find((c) => c.id === slot.cameraPresetId);
+    assert.ok(eye[1] >= 0.07, `${p.id}: the 3D bay keeps the camera 7 cm off the floor`);
+    for (const preset of p.presets) for (const { id: diff } of slot.options) {
+      const slots = { ...preset.selections, differential: diff };
+      const drop = -run(p, { slots, tuning: preset.tuning }, preset.id).rideHeightDeltaIn * INCH;
+      const fitted = p.rig.parts.filter((x) => !/glass/.test(x.id) && (!x.onlyVariants || x.onlyVariants.includes(p.slots.find((s) => s.id === x.slotId).options.find((o) => o.id === slots[x.slotId]).visualVariant)));
+      const hit = (x, dir) => rayHit(x, eye, dir, /Wheels|brakes|suspension/.test(x.rigGroup) ? 0 : drop);
+      const ahead = AXES.map((i) => target[i] - eye[i]);
+      const flatLen = Math.hypot(ahead[0], ahead[2]);
+      const across = [ahead[2] / flatLen, 0, -ahead[0] / flatLen];
+      const len = Math.hypot(...ahead);
+      const up = [across[1] * ahead[2] - across[2] * ahead[1], across[2] * ahead[0] - across[0] * ahead[2], across[0] * ahead[1] - across[1] * ahead[0]].map((v) => Math.abs(v) < 1e-12 ? 0 : v / len);
+      let [aimed, clear] = [0, 0];
+      const blockers = new Set();
+      for (let i = -4; i <= 4; i++) for (let j = -4; j <= 4; j++) {
+        // The tiny nudge keeps rays off exact part edges.
+        const dir = AXES.map((n) => ahead[n] + across[n] * (i * 0.04 + 0.001) + up[n] * (j * 0.04 + 0.001));
+        const mine = Math.min(...fitted.filter((x) => x.slotId === "differential").map((x) => hit(x, dir)));
+        if (mine === Infinity) continue;
+        aimed++;
+        const first = fitted.find((x) => x.slotId !== "differential" && hit(x, dir) < mine);
+        if (first) blockers.add(first.id);
+        else clear++;
+      }
+      assert.ok(aimed > 20, `${p.id}: the view is not aimed at the differential`);
+      assert.ok(clear / aimed > 0.7, `${p.id} ${preset.id} ${diff}: only ${Math.round((100 * clear) / aimed)}% clickable, behind ${[...blockers].join(", ")}`);
+    }
+  }
+});
+
 test("camera views exist, and engine-bay parts ask for the cover to open", () => {
   for (const p of WORKSHOP_PACKS) {
     const views = Object.fromEntries(p.cameraPresets.map((c) => [c.id, c]));

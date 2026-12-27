@@ -287,7 +287,7 @@ const PAINT = "#f3f4f6";
 const TRIM = "#14171c";
 const RED = "#dc2626";
 const BODY: BodyShape = {
-  axleZ: 1.368, wheelR: 0.323, archR: 0.37, nose: 2.27, tail: -2.3, tuck: 0.06, lean: 0.42,
+  axleZ: 1.368, wheelR: 0.323, archR: 0.405, nose: 2.27, tail: -2.3, tuck: 0.06, lean: 0.42,
   half: [[-2.3, 0.8], [-2.1, 0.88], [-1.368, 0.945], [-0.8, 0.905], [0.8, 0.905], [1.368, 0.945], [1.85, 0.91], [2.12, 0.82], [2.27, 0.68]],
   sill: [[-2.3, 0.38], [-1.76, 0.25], [-1, 0.17], [1.8, 0.18], [2.27, 0.2]],
   crease: [[-2.3, 0.76], [-1.368, 0.76], [0, 0.7], [1.368, 0.72], [1.9, 0.63], [2.27, 0.56]],
@@ -321,12 +321,16 @@ for (const [side, name] of SIDES) {
   box(`headlight-${name}`, "bodyShell", "#0f141b", [side * 0.7, 0.67, 2.15], [0.3, 0.12, 0.12], { ...SHELL, rotation: [0, side * 0.72, 0] });
   box(`headlight-strip-${name}`, "bodyShell", "#f8fafc", [side * 0.715, 0.7, 2.187], [0.27, 0.018, 0.06], { ...SHELL, rotation: [0, side * 0.72, 0] });
   for (let i = 0; i < 2; i++) box(`headlight-lamp-${name}-${i}`, "bodyShell", "#dbeafe", [side * (0.68 + i * 0.085), 0.655, 2.228 - i * 0.075], [0.06, 0.035, 0.03], { ...SHELL, rotation: [0, side * 0.72, 0] });
-  for (const [id, z] of [["front", 0.72], ["middle", -0.36], ["rear", -1.02]] as const) box(`door-seam-${id}-${name}`, "bodyShell", "#8b929e", [side * 0.902, 0.55, z], [0.012, 0.68, 0.01], SHELL);
+  for (const [id, z] of [["front", 0.72], ["middle", -0.36], ["rear", -1.02]] as const) {
+    // The rear seam stops at the wheel arch instead of hanging across the opening.
+    const low = id === "rear" ? 0.55 : 0.21;
+    box(`door-seam-${id}-${name}`, "bodyShell", "#8b929e", [side * 0.902, (0.89 + low) / 2, z], [0.012, 0.89 - low, 0.01], SHELL);
+  }
   for (const [id, z] of [["front", -0.2], ["rear", -0.88]] as const) box(`door-handle-${id}-${name}`, "bodyShell", PAINT, [side * 0.905, 0.8, z], [0.03, 0.03, 0.16], SHELL);
   box(`fender-vent-${name}`, "bodyShell", TRIM, [side * 0.915, 0.6, 0.88], [0.03, 0.2, 0.07], { ...SHELL, rotation: [0.25, 0, 0] });
   box(`mirror-${name}`, "bodyShell", TRIM, [side * 0.97, 1.02, 0.6], [0.18, 0.11, 0.12], SHELL);
   box(`mirror-arm-${name}`, "bodyShell", TRIM, [side * 0.87, 0.95, 0.6], [0.12, 0.03, 0.05], SHELL);
-  box(`sill-${name}`, "bodyShell", TRIM, [side * 0.89, 0.16, 0], [0.09, 0.05, 1.96], SHELL);
+  box(`sill-${name}`, "bodyShell", TRIM, [side * 0.89, 0.16, 0], [0.09, 0.05, 1.92], SHELL);
   box(`tail-light-${name}`, "bodyShell", "#e11d2e", [side * 0.6, 0.875, -2.3], [0.42, 0.085, 0.03], SHELL);
   box(`tail-light-core-${name}`, "bodyShell", "#ff8a8a", [side * 0.6, 0.875, -2.318], [0.36, 0.02, 0.01], SHELL);
   box(`rear-vent-${name}`, "bodyShell", TRIM, [side * 0.66, 0.5, -2.32], [0.14, 0.2, 0.03], SHELL);
@@ -345,7 +349,8 @@ box("dash", "chassis", "#1c2027", [0, 0.86, 0.6], [1.4, 0.17, 0.3]);
 cyl("steering-wheel", "chassis", "#0f1217", [0.38, 0.88, 0.3], [0.34, 0.03, 0.34], { rotation: [1.25, 0, 0] });
 box("firewall", "chassis", "#2a2f37", [0, 0.55, 0.9], [1.3, 0.66, 0.03]);
 box("rear-bench", "chassis", "#20242b", [0, 0.45, -1.0], [1.2, 0.18, 0.46], { roughness: 0.9 });
-box("front-crossmember", "chassis", "#59616d", [0, 0.21, 1.2], [1.0, 0.07, 0.16], { metalness: 0.5 });
+// Ahead of the engine, so it no longer runs through the differential.
+box("front-crossmember", "chassis", "#59616d", [0, 0.21, 1.7], [1.0, 0.07, 0.16], { metalness: 0.5 });
 box("rear-beam", "chassis", "#59616d", [0, 0.28, -1.368], [1.0, 0.09, 0.12], { metalness: 0.5 });
 for (const [side, name] of SIDES) {
   box(`frame-rail-${name}`, "chassis", "#59616d", [side * 0.53, 0.42, 1.55], [0.07, 0.1, 1.15], { metalness: 0.5 });
@@ -560,7 +565,7 @@ export const CIVIC_TYPE_R_PACK: ModdableItemPack = {
     { id: "hero", label: "Whole car", position: [3.7, 1.85, 4.3], target: [0, 0.6, 0.1] },
     { id: "engine-bay", label: "Engine bay", position: [1.05, 1.95, 3.0], target: [0, 0.52, 1.5], openCover: true },
     { id: "front-wheel", label: "Front wheel", position: [2.45, 0.65, 1.95], target: [0.85, 0.34, 1.368] },
-    { id: "front-low", label: "Under the nose", position: [-0.5, 0.06, 2.75], target: [-0.22, 0.3, 1.24] },
+    { id: "front-low", label: "Underneath", position: [-0.53, 0.1, 0.89], target: [-0.24, 0.3, 1.24] },
     { id: "nose", label: "Nose", position: [0.75, 0.65, 4.1], target: [0, 0.42, 2] },
     { id: "rear", label: "Back end", position: [2.1, 1.45, -4.6], target: [0, 0.75, -1.95] },
   ],
