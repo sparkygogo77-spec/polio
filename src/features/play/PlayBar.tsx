@@ -16,7 +16,7 @@ import { SLOTS, type HeldItem } from "./hotbar";
 import "./review.css";
 
 /** Laid over the view, but the view still shows through it. */
-const LOOK_THROUGH = "[data-mark-words-3d],[data-play-inventory],[data-mod-physics],[data-small-wheel],[data-sandui-menu-shade],[data-sandui-placed],[data-sandui-placed]+span,[data-mod-hub-panel]";
+const LOOK_THROUGH = "[data-mark-words-3d],[data-play-inventory],[data-mod-physics],[data-small-wheel],[data-sandui-menu-shade],[data-sandui-placed],[data-sandui-placed]+span,[data-mod-hub-panel],[data-inhand-list]";
 
 export type HotbarState = { item: HeldItem; slots: (HeldItem | null)[]; inventory: boolean; selected: number; breaking: { t: number; total: number } | null; sprinting: boolean; ammo?: string | null } | null;
 

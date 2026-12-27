@@ -142,6 +142,7 @@ export class Flyer {
     if (typeof document !== "undefined" && document.pointerLockElement === this.el) document.exitPointerLock?.();
   }
   setMode(m: FlyMode) {
+    if (this.play && m === "fly") this.speed = FLY_SPEED;
     this.player.setMode(m);
     this.play = m === "walk";
     this.inventory = this.menu = false;
@@ -221,8 +222,8 @@ export class Flyer {
       /* 🎥 THIRDVIEW: F5 swaps the view while you Play (the page is not reloaded). */
       if (e.code === "F5" && this.play && !e.ctrlKey && !e.shiftKey && this.viewKey) { e.preventDefault(); e.stopPropagation(); if (!e.repeat) this.viewKey(); this.wake(); return; }
       if (e.code === "KeyR" && e.shiftKey && this.play && !e.repeat && this.lanternKey?.()) { e.preventDefault(); e.stopPropagation(); this.wake(); return; }
-      /* 🔫 GUN1911B: R reloads and T inspects while a gun is in your hand. */
-      if (this.play && this.kit && !e.ctrlKey && !e.shiftKey && (e.code === "KeyR" || e.code === "KeyT" || (e.code === "KeyV" && this.kit.holdsPower())) && (this.kit.holdsGun() || this.kit.holdsWorn() || this.kit.holdsPower())) { /* 🎭 DOOMBEAM: V, the next feel of the beam */ e.preventDefault(); e.stopPropagation(); if (!e.repeat) this.kit.key(e.code); this.wake(); return; }
+      /* 🔫 GUN1911B: R reloads, T inspects and G throws a charge while a gun is in your hand. */
+      if (this.play && this.kit && !e.ctrlKey && !e.shiftKey && (e.code === "KeyR" || e.code === "KeyT" || (e.code === "KeyV" && this.kit.holdsPower()) || (e.code === "KeyG" && this.kit.holdsGun())) && (this.kit.holdsGun() || this.kit.holdsWorn() || this.kit.holdsPower())) { /* 🎭 DOOMBEAM: V, the next feel of the beam */ e.preventDefault(); e.stopPropagation(); if (!e.repeat) this.kit.key(e.code); this.wake(); return; }
       /* 🔨 ANVIL (J, 11 Dec: "i need hand swinging and punching motions in the sandbox"): H empties your hand (bare fists
          punch, left and right in turn) and takes the item out again. */
       /* 💍 ITEMFIX (J: "it should be droppable"): Q drops what is in your hand, as in the game. */
@@ -237,6 +238,8 @@ export class Flyer {
       /* Space twice out of the free Fly lands you in Play (hand, hotbar, Play's view), as the Play button does. */
       if (before !== this.mode && this.mode === "walk" && !this.play) { this.setMode("walk"); this.fov = keptFov(); }
       // Creative flight stays in Play, with the hotbar and Play FOV intact.
+      /* every flight out of a walk starts at the normal speed, whatever the last one was turned up to */
+      if (before !== this.mode && this.mode === "fly") this.speed = FLY_SPEED;
       if (before !== this.mode) this.el.dispatchEvent?.(new Event("builder-flight-change", { bubbles: true }));
       this.wake();
     };
@@ -280,7 +283,8 @@ export class Flyer {
     const release = (e?: PointerEvent) => { this.drag = null; if (!e || e.button === 0) this.kit?.attack(false); if (!e || e.button === 2) this.kit?.useUp(); if (!e || e.button === 2 || e.button === 0) { this.charge?.(false, { left: !!e && (e.buttons & 1) === 1, right: !!e && (e.buttons & 2) === 2 }); this.wake(); } };
     const wheel = (e: WheelEvent) => {
       e.preventDefault(); e.stopPropagation();
-      if (e.deltaY) this.speed *= e.deltaY < 0 ? 1.25 : 0.8;
+      /* only in the air: turned on foot it was saved up for the next flight, which then shot off */
+      if (e.deltaY && this.mode === "fly") this.speed *= e.deltaY < 0 ? 1.25 : 0.8;
     };
     /* The browser's own Esc lets the mouse go without telling the page a key was pressed: that is cursor mode too. */
     const lockSeen = () => {

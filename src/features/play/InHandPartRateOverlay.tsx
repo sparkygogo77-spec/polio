@@ -13,7 +13,7 @@ import { keepRates, ratesOf, useRates } from "../rounds/rates";
 import { isEffect, partName } from "../sandrounds/rules";
 import { boundStage } from "@/features/tune/stageSettings";
 import type { PlayKit } from "./kit";
-import { floatHeld, overDrag, type Over } from "./lookOver";
+import { floatHeld, overDrag, placeParts, type Over, type ViewRoom } from "./lookOver";
 
 const priority = ["sight", "sight_rear", "sight_front", "barrel", "mag", "grip", "muzzle", "rail", "stock", "receiver"];
 const aliases = new Map([["rear_sight", "sight_rear"], ["front_sight", "sight_front"], ["magazine", "mag"]]);
@@ -130,8 +130,8 @@ export function useInHandParts(flyer: Flyer | null | undefined, kit: PlayKit | n
 
 type Round = { question: string; option: string };
 const stop = (e: React.SyntheticEvent) => e.stopPropagation();
-export function InHandPartRateOverlay({ kit, round, onClose, left, top }: {
-  kit: PlayKit; round: Round | null; onClose: () => void; left: number; top: number;
+export function InHandPartRateOverlay({ kit, round, onClose, view }: {
+  kit: PlayKit; round: Round | null; onClose: () => void; view: ViewRoom;
 }) {
   const { root, url, name } = kit.itemNow();
   const [, refresh] = React.useReducer(n => n + 1, 0);
@@ -150,6 +150,14 @@ export function InHandPartRateOverlay({ kit, round, onClose, left, top }: {
     boundStage()?.wakeFights();
     return () => { out(); boundStage()?.wakeFights(); };
   }, [root, lit]);
+  /* the list and the gun share what is free of the view: the gun comes to rest beside the list, never behind it */
+  const { w, h, left, right, top, bottom } = view;
+  const place = React.useMemo(() => placeParts({ w, h, left, right, top, bottom }), [w, h, left, right, top, bottom]);
+  /* after the layout pass: that is where opening the list brings the gun up */
+  React.useEffect(() => {
+    if (kit.lookOver) kit.lookOver = { ...kit.lookOver, at: place.spot };
+    boundStage()?.wakeFights();
+  }, [kit, place]);
   const drag = React.useRef<{ x: number; y: number } | null>(null);
   const turn = overDrag(drag, () => kit.lookOver, (o: Over) => { kit.lookOver = o; boundStage()?.wakeFights(); });
   const scores = usePartRates(s => s.all);
@@ -172,9 +180,11 @@ export function InHandPartRateOverlay({ kit, round, onClose, left, top }: {
       onPointerDown={e => { stop(e); turn.onPointerDown(e); }} onPointerMove={e => { stop(e); turn.onPointerMove(e); }}
       onPointerUp={e => { stop(e); turn.onPointerUp(); }} onPointerCancel={turn.onPointerCancel} onWheel={turn.onWheel} onClick={stop}
       onContextMenu={e => { e.preventDefault(); stop(e); }} onKeyDown={stop} onKeyUp={stop}>
-      <section role="dialog" aria-label="Rate gun parts" onPointerDown={stop} onPointerMove={stop} onPointerUp={stop} onWheel={stop}
-        className="absolute w-80 cursor-default touch-auto max-w-full overflow-y-auto overscroll-contain rounded-xl border border-border bg-panel/90 p-3 text-large text-fg shadow-xl backdrop-blur-md"
-        style={{ left: Math.max(0, left), top, maxHeight: `calc(100% - ${top + 8}px)`, maxWidth: `calc(100% - ${left}px)` }}>
+      {/* The rating panel (beside the view, not in it), the ability strip and Gun settings step aside, kept as they are, so what was open is there again after. */}
+      <style>{`[data-float-model]:has([data-inhand-parts]) ~ [data-rate-corner]{visibility:hidden!important} [data-float-model]:has([data-inhand-parts]) :is([data-mod-physics],[data-physics-stack],[data-ballistics]){visibility:hidden!important}`}</style>
+      <section role="dialog" data-inhand-list={place.side} aria-label="Rate gun parts" onPointerDown={stop} onPointerMove={stop} onPointerUp={stop} onWheel={stop}
+        className="absolute cursor-default touch-auto overflow-y-auto overscroll-contain rounded-xl border border-border bg-panel/90 p-3 text-large text-fg shadow-xl backdrop-blur-md"
+        style={{ left: place.list.left, top: place.list.top, width: place.list.width, maxHeight: place.list.height }}>
         <header className="mb-2 flex items-center gap-2">
           <strong className="flex-1 truncate">{name} · Parts</strong>
           <Button autoFocus size="xs" onClick={onClose} shortcut="esc">Close</Button>
@@ -204,7 +214,8 @@ export function InHandPartRateOverlay({ kit, round, onClose, left, top }: {
                 onClick={() => rate(n)}>{n}</Button>)}
           </div>
         </>}
-        <AttachmentRoundTuning url={url} />
+        {/* its button opens Gun settings, which waits out of sight while this list is open: the list makes way */}
+        <div onClick={e => { if ((e.target as Element).closest("button[data-attachment-round-tuning]")) onClose(); }}><AttachmentRoundTuning url={url} /></div>
       </section>
     </div>
   );

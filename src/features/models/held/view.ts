@@ -39,6 +39,7 @@ import type { Feel } from "@/features/sandrounds/rules";
 import { noisy, pixelBox } from "@/features/models/anvil/pixels";
 import { movesOf, ringLight, secondsOf, tour, type Move, type Pane } from "./fit";
 import { FpHands, HandPass, rebakeRoom, room } from "./hands";
+import { handPlace } from "./handPlace";
 import { lookDir } from "./aimRules";
 import { HeldCopy, lightTint, loadHeld, ringLevel, type HeldModel } from "./item";
 import { HeldMan } from "./man";
@@ -722,7 +723,7 @@ export class HeldStage {
     const reloadProgress = now.id === "reload" ? this.t / (clip || now.for || 1.8) : undefined;
     const gunTune = kind === "gun" ? partValues(this.model.url, "gun") : {};
     const { fpScale, fpWidth, tpScale, tpWidth } = gunTune;
-    this.hands.pose({ dt, fpScale, fpWidth, reloadProgress, mode: this.previewPose ?? (this.walk > 0.1 ? "walk" : "rest"), aim: this.aim, swing, sway: p.sway, bob: p.bob, hang: p.lantern, kick: this.recoil, lit });
+    this.hands.pose({ dt, fpScale, fpWidth, place: kind === "gun" ? handPlace(this.model.url) : undefined, reloadProgress, mode: this.previewPose ?? (this.walk > 0.1 ? "walk" : "rest"), aim: this.aim, swing, sway: p.sway, bob: p.bob, hang: p.lantern, kick: this.recoil, lit });
     const { item, group, holder } = this.hands;
     if (item?.kind === "gun" && item.m.gun) {
       const aimBlend = this.aim * (1 - this.hands.load);

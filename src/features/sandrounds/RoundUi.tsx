@@ -711,7 +711,7 @@ export function RoundUi({ stage, wrap, mark, mainUrl, marking, marks, right, lef
       ) : null}
 
       {parts.open && gunKit && (
-        <InHandPartRateOverlay kit={gunKit} onClose={parts.close} left={free.left} top={free.top}
+        <InHandPartRateOverlay kit={gunKit} onClose={parts.close} view={{ ...free, right: edge }}
           round={held0?.review ?? (open && heldKey && now ? {
             question: rateKey(now.s, optionsOf(now.s).find(o => o.key === heldKey) ?? {}), option: heldKey,
           } : null)} />

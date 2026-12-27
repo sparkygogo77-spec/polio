@@ -265,7 +265,7 @@ export class ChargeRig {
     this.manAt.copy(feet);
     man.root.position.copy(feet); man.root.rotation.y = Math.atan2(dir.x, dir.z);
     const tp = m?.url ? partValues(m.url, "gun") : {};
-    man.pose({ dt, slide: kit.slideBlend, speed: this.manSpeed, aim: m?.aim ?? 0, pitch: Math.asin(Math.max(-1, Math.min(1, dir.y))), swing: m?.swing || (kit.pose?.swing ?? 0), tpScale: tp.tpScale, tpWidth: tp.tpWidth });
+    man.pose({ dt, slide: kit.slideBlend, hop: kit.hopBody, speed: this.manSpeed, aim: m?.aim ?? 0, pitch: Math.asin(Math.max(-1, Math.min(1, dir.y))), swing: m?.swing || (kit.pose?.swing ?? 0), tpScale: tp.tpScale, tpWidth: tp.tpWidth });
     /* The pose has just brought this gun's matrices up to date; one that came into his hands since has not been posed. */
     let fresh = man.item?.m.gun ? man.item : null;
     kit.gun.outside = (p) => {
@@ -277,7 +277,7 @@ export class ChargeRig {
       c.root.updateMatrix();
       return c.root.parent!.localToWorld(at.applyMatrix4(c.root.matrix));
     };
-    return !!shot || this.manSpeed > 0.02;
+    return !!shot || this.manSpeed > 0.02 || kit.hopBody.push > 0 || kit.hopBody.tuck > 0;
   }
   /** Back in first person (or a lantern in hand, whose rig has its own body): he steps out of sight. */
   private manAway(kit: PlayKit) { if (this.man) this.man.root.visible = false; kit.gun.outside = null; this.manLast = 0; }
