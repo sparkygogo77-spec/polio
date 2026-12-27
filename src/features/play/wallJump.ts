@@ -674,20 +674,36 @@ function loadWallJumpSettings(): WallJumpSettings {
 }
 
 type WallJumpStore = WallJumpSettings & {
+  /** What J sets himself: live now and saved, that change alone when a sandbox preset lies over his settings. */
   update(patch: Partial<WallJumpSettings>): void;
+  /** A sandbox preset's settings: live now, never saved as J's own. */
+  override(patch: Partial<WallJumpSettings>): void;
+  /** The sandbox is left: J's own settings are live again. */
+  clearOverride(): void;
   reset(): void;
 };
 
+/** J's own settings while a sandbox preset lies over them. */
+let own: WallJumpSettings | null = null;
 export const useWallJump = create<WallJumpStore>((set, get) => ({
   ...loadWallJumpSettings(),
   update(patch) {
     const next = sanitize({ ...get(), ...patch });
+    if (own) own = sanitize({ ...own, ...patch });
     set(next);
     try {
-      if (typeof localStorage !== "undefined") localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+      if (typeof localStorage !== "undefined") localStorage.setItem(STORAGE_KEY, JSON.stringify(own ?? next));
     } catch {
       /* session only */
     }
+  },
+  override(patch) {
+    own ??= sanitize(get());
+    set(sanitize({ ...own, ...patch }));
+  },
+  clearOverride() {
+    if (own) set(own);
+    own = null;
   },
   reset() {
     get().update(WALL_JUMP_DEFAULTS);

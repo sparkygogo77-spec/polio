@@ -32,13 +32,15 @@ type Bit = { on: boolean; p: THREE.Vector3; v: THREE.Vector3; r: THREE.Euler; w:
 type Struck = { id: string; root: THREE.Object3D; name?: string; alive?: () => boolean };
 type Dragger = { x: number; y: number; z: number; eyeLift?: number };
 const validDragger = (p: Dragger) => p && [p.x, p.y, p.z, p.eyeLift ?? 1.62].every(Number.isFinite);
-type Gone = { root: THREE.Object3D; undo: () => void; alive?: () => boolean; died: boolean; t: number; limb?: THREE.Group; velocity?: THREE.Vector3; spin?: THREE.Vector3 };
+type Gone = { root: THREE.Object3D; undo: () => void; alive?: () => boolean; died: boolean; t: number; stump?: THREE.Object3D; limb?: THREE.Group; /** put out of sight for good, to keep the number of limbs down */ spent?: boolean; velocity?: THREE.Vector3; spin?: THREE.Vector3 };
 type Patient = { injury: Injury; alive?: Struck["alive"]; age: number; falling?: Ragdoll | ReturnType<typeof standInFall>; started?: boolean };
 /** `jaw`: it struck the jaw. `zone` still says "head" then, so the gun pays a headshot for it. */
 export type Wound = { zone: Exclude<Zone, "jaw">; jaw?: boolean; stopped: boolean; burst: boolean; bones?: ReturnType<SkeletonRig["hit"]> };
 const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), V = new THREE.Vector3(), C = new THREE.Color();
 const W = new THREE.Vector3(), M3 = new THREE.Matrix3(), PART = new THREE.Box3();
 const UNIT = new THREE.BoxGeometry(1, 1, 1);
+/** Most severed limbs in sight at once; past that the oldest goes. */
+export const LIMBS_SHOWN = 48;
 /** Every hole's flat splatter: one square, scaled to the hole. */
 const SQUARE = new THREE.PlaneGeometry(1, 1);
 const noRay = () => {};
@@ -227,6 +229,8 @@ export class Wounds {
   /** Jaws knocked loose, with how they hung before. */
   private jaws = new Map<THREE.Object3D, { root: THREE.Object3D; was: number; alive?: Struck["alive"]; died: boolean }>();
   private gone: Gone[] = [];
+  /** Each shot skeleton's rig: its broken-off bones lie in our group, and dust takes them too. */
+  private bones = new Map<THREE.Object3D, SkeletonRig>();
   private patients = new Map<THREE.Object3D, Patient>();
   /** PixelGore+: per-creature 4×4×4 voxel torso masks (64-bit BigInt). */
   private torsos = new Map<string, bigint>();
@@ -366,9 +370,41 @@ export class Wounds {
     return moving;
   }
 
+  private rigOf(root: THREE.Object3D) {
+    const rig = injuries.get(root)?.rig ?? new SkeletonRig(root, this.group);
+    this.bones.set(root, rig);
+    return rig;
+  }
+  /** `loose` is the rig's own list of what lies about; it is only read here. */
+  private looseBones(root: THREE.Object3D) { return this.bones.get(root)?.["loose"] ?? []; }
+  /** Undone (a revive, or the body gone): the rig has taken its bones back. */
+  private tidyBones() {
+    for (const root of [...this.bones.keys()]) if (!this.looseBones(root).length && !injuries.get(root)?.rig && !this.patients.has(root)) this.bones.delete(root);
+  }
+  /** Dust takes a body's stumps, severed limbs and broken bones out of sight. They are only hidden: `undo` still makes it whole on a revive. */
+  private showGore(root: THREE.Object3D, on: boolean) {
+    for (const { group } of this.looseBones(root)) group.visible = on;
+    for (const g of this.gone) {
+      if (g.root !== root) continue;
+      if (g.stump) g.stump.visible = on;
+      if (g.limb) g.limb.visible = on && !g.spent;
+    }
+    if (on) this.trimLimbs();
+  }
+  private trimLimbs() {
+    let shown = 0;
+    for (let i = this.gone.length - 1; i >= 0; i--) {
+      const g = this.gone[i]!;
+      if (!g.limb?.visible || ++shown <= LIMBS_SHOWN) continue;
+      g.spent = true;
+      g.limb.visible = false;
+    }
+  }
+
   private restoreCorpse(root: THREE.Object3D) {
     const rec = this.corpseVisuals.get(root);
     if (!rec) return;
+    if (rec.stage === "dust") this.showGore(root, true);
     for (const [mesh, { visible, original, worn, colors }] of rec.saved) {
       mesh.visible = visible;
       ownSkin(mesh, current => current === worn ? original : current);
@@ -388,7 +424,7 @@ export class Wounds {
   /** Collision normal points away from the surface, in world coordinates. */
   impact(c: Struck, speed: number, normal: THREE.Vector3, hitZone = "chest") {
     if (speed < slamThreshold || classifyMobKind(c.name || c.root.name || c.id) !== "skeleton") return;
-    const rig = injuries.get(c.root)?.rig ?? new SkeletonRig(c.root,this.group);
+    const rig = this.rigOf(c.root);
     rig.impact(speed,normal.toArray(),hitZone);
     this.remember(c,{kind:"skeleton",scenario:"wall-slam",hit:{impactSpeed:speed,normal:normal.toArray(),hitZone},rig});
   }
@@ -531,6 +567,7 @@ export class Wounds {
       });
       mesh.visible = stage !== "dust" && orig.visible;
     }
+    if (stage === "dust") this.showGore(root, false);
 
     let torsoMask: bigint | undefined;
     if (id !== undefined) {
@@ -602,7 +639,7 @@ export class Wounds {
       this.spray(hit.point,n,5,.045,matterOf(zone,"bone"),2.8);
       this.made++;
       if (corpse) return { zone, jaw, stopped:false, burst:false };
-      const rig = injuries.get(c.root)?.rig ?? new SkeletonRig(c.root,this.group);
+      const rig = this.rigOf(c.root);
       strike.hitZone = round.hitZone ?? skeletonContact(hit,names,zone,c.root);
       const bones = rig.hit(strike);
       this.remember(c,{kind,scenario,hit:strike,rig});
@@ -726,8 +763,9 @@ export class Wounds {
     this.spray(at, dir, 12, .05, inside, 3.5);
     const velocity = dir.clone().multiplyScalar(Math.min(5, 1.2 + force * .6));
     velocity.y += 2;
-    this.gone.push({ root: c.root, alive: c.alive, died: c.alive?.() === false, t: 0, limb, velocity,
+    this.gone.push({ root: c.root, alive: c.alive, died: c.alive?.() === false, t: 0, stump, limb, velocity,
       undo: () => { restore(); stump.removeFromParent(); limb.removeFromParent(); } });
+    this.trimLimbs();
   }
 
   /**
@@ -737,6 +775,7 @@ export class Wounds {
    * block where it would be. Returns how many came off.
    */
   blastLimbs(c: Struck, limbs: readonly DetachedLimb[]): number {
+    if (this.corpseVisuals.get(c.root)?.stage === "dust" && c.alive?.() === false) return 0;
     let n = 0;
     const body = visibleBody(c.root), size = body.getSize(new THREE.Vector3()), mid = body.getCenter(new THREE.Vector3());
     const { stuff, blood } = madeOf(c.name || c.root.name || c.id), inside = matterOf("limb", stuff), gore = blood ? [blood, ...inside] : inside;
@@ -771,10 +810,11 @@ export class Wounds {
       const v = new THREE.Vector3(...limbLaunch(d.velocity));
       this.spray(limb.position, v.clone().normalize(), 8, .05, gore, 3.2);
       const stump = cut ? this.stump((cut as THREE.Object3D).parent ?? c.root, limb.position.clone(), THREE.MathUtils.clamp(Math.min(size.x, size.z) * 0.2, .08, .3), gore) : null;
-      this.gone.push({ root: c.root, alive: c.alive, died: c.alive?.() === false, t: 0, limb, velocity: v, spin: new THREE.Vector3(...d.spin).multiplyScalar(0.5),
+      this.gone.push({ root: c.root, alive: c.alive, died: c.alive?.() === false, t: 0, stump: stump ?? undefined, limb, velocity: v, spin: new THREE.Vector3(...d.spin).multiplyScalar(0.5),
         undo: () => { restore(); stump?.removeFromParent(); limb.removeFromParent(); } });
       this.made++; n++;
     }
+    this.trimLimbs();
     return n;
   }
 
@@ -793,7 +833,7 @@ export class Wounds {
     const mid = box.getCenter(new THREE.Vector3());
     this.scatter(mid, size, dir, skinOf(hit), inside, round.force);
     const undo = head.hide(), stump = this.stump(head.under, new THREE.Vector3(mid.x, box.min.y, mid.z), Math.max(0.1, Math.min(size.x, size.z) * 0.5), inside);
-    this.gone.push({ root: c.root, undo: () => { undo(); stump.removeFromParent(); }, alive: c.alive, died: false, t: 0 });
+    this.gone.push({ root: c.root, undo: () => { undo(); stump.removeFromParent(); }, stump, alive: c.alive, died: false, t: 0 });
   }
   /** What is left on the neck: flesh with the bone in the middle. */
   private stump(on: THREE.Object3D, at: THREE.Vector3, s: number, inside: string[], rotation?: THREE.Quaternion) {
@@ -968,13 +1008,14 @@ export class Wounds {
         else { injuries.delete(root); this.patients.delete(root); }
       }
     }
+    if (this.bones.size) this.tidyBones();
     for (let i = this.gone.length - 1; i >= 0; i--) {
       const g = this.gone[i]!; g.t += dt;
       const alive = g.alive?.() ?? true; if (!alive) g.died = true;
       /* one with no life of its own (a plain model) has it back after a while, to be shot at again */
       if ((g.died && alive) || (!g.died && g.t > 12) || !g.root.parent) { g.undo(); this.gone.splice(i, 1); moving = true; continue; }
       const { limb, velocity: v } = g;
-      if (limb && v && dt > 0) {
+      if (limb?.visible && v && dt > 0) {
         moving = true;
         v.y -= 14 * dt;
         limb.position.addScaledVector(v, dt);
@@ -1034,6 +1075,7 @@ export class Wounds {
     for (const jaw of [...this.jaws.keys()]) this.healJaw(jaw);
     for (const g of this.gone) g.undo();
     this.gone = [];
+    this.tidyBones();
     for (const h of this.holes) h.removeFromParent();
     this.holes = [];
     this.bits.forEach((bit, i) => {

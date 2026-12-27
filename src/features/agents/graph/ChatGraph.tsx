@@ -7,7 +7,7 @@
  * token read as 📈 TOKENGRAPH (useTokens) and the Usage page's chats (their kind, colour and runBy).
  */
 import * as React from "react";
-import { arrowWords, chatGraph, nearestArrow, type GraphChat } from "./chatGraphLay";
+import { arrowWords, chatGraph, nearestArrow, nodeWords, tipEscape, type GraphChat } from "./chatGraphLay";
 import { tok } from "./tokenLay";
 import { useTokenStore, useTokensLive } from "./useTokens";
 
@@ -19,6 +19,8 @@ export function ChatGraph({ chats }: { chats: ChatInfo[] }) {
   const read = useTokenStore((s) => s.read);
   const box = React.useRef<HTMLDivElement>(null);
   const [w, setW] = React.useState(720);
+  /* The dot the keyboard is on: its ring. */
+  const [ring, setRing] = React.useState<string | null>(null);
   const [hover, setHover] = React.useState<{ key: string; node: boolean; x: number; y: number } | null>(null);
   React.useEffect(() => {
     const el = box.current;
@@ -44,6 +46,14 @@ export function ChatGraph({ chats }: { chats: ChatInfo[] }) {
   const clock = (t: number) => new Date(t).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
   const hn = hover?.node ? nodeOf.get(hover.key) : null;
   const ha = hover && !hover.node ? g.arrows.find((a) => a.key === hover.key) : null;
+  const tip = !!(ha || hn);
+  /* On the window, ahead of the page's own Escape: the tip may be the mouse's, with the focus anywhere. */
+  React.useEffect(() => {
+    if (!tip) return;
+    const down = (e: KeyboardEvent) => tipEscape(e, true, () => setHover(null));
+    window.addEventListener("keydown", down, true);
+    return () => window.removeEventListener("keydown", down, true);
+  }, [tip]);
   const wakes = g.arrows.filter((a) => a.type === "wake").length;
 
   return (
@@ -73,7 +83,14 @@ export function ChatGraph({ chats }: { chats: ChatInfo[] }) {
             );
           })}
           {g.nodes.map((n) => (
-            <g key={n.id} data-chat-node={n.id} data-node-kind={n.kind}>
+            <g key={n.id} data-chat-node={n.id} data-node-kind={n.kind} tabIndex={0} role="img" aria-label={nodeWords(n)} style={{ outline: "none" }}
+              onFocus={(e) => {
+                if (e.currentTarget.matches(":focus-visible")) setRing(n.id);
+                const svg = e.currentTarget.ownerSVGElement!.getBoundingClientRect();
+                setHover({ key: n.id, node: true, x: n.x, y: n.y + svg.top - box.current!.getBoundingClientRect().top });
+              }}
+              onBlur={() => { setRing(null); setHover(null); }}>
+              {ring === n.id ? <circle data-chat-focus="" cx={n.x} cy={n.y} r={n.r + 4} fill="none" stroke={INK} strokeWidth={2} /> : null}
               <circle cx={n.x} cy={n.y} r={n.r} fill={`${n.colour}44`} stroke={n.colour} strokeWidth={n.kind === "coordinator" ? 2.4 : 1.4} style={{ filter: `drop-shadow(0 0 4px ${n.colour}88)` }} />
               <text x={n.x} y={n.y + 4} fontSize={Math.min(14, n.r)} textAnchor="middle">{n.emoji}</text>
             </g>
@@ -84,7 +101,7 @@ export function ChatGraph({ chats }: { chats: ChatInfo[] }) {
         <div data-chat-tip={hover.key} style={{ position: "absolute", left: Math.max(0, Math.min(hover.x + 12, w - 250)), top: hover.y + 10, width: 240, maxWidth: "100%", overflowWrap: "anywhere", pointerEvents: "none", whiteSpace: "pre-line",
           background: "rgba(14,8,30,.96)", border: `1px solid ${ha?.colour ?? hn?.colour}`, borderRadius: 8, padding: "6px 8px", fontSize: 11, lineHeight: 1.35, color: INK, boxShadow: "0 6px 20px rgba(0,0,0,.5)", zIndex: 5 }}>
           {ha ? arrowWords(ha, name, clock) + (ha.type === "start" ? "\n" + tok(nodeOf.get(ha.to)!.total) + " tokens" : "")
-            : hn && name(hn.id) + " · " + tok(hn.total) + " tokens"}
+            : hn && nodeWords(hn)}
         </div>
       ) : null}
     </div>

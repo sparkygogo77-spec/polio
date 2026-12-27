@@ -43,7 +43,9 @@ export type ChatProgram = { pid: number; chat: string | null; name: string; stat
   /** 📊 USAGELINES: what an idle chat still has going ("shell", "test server", "helper"): it is waiting on it, not done. */
   background?: string[]; kind?: ChatKind;
   /** A chat app's background program, not a chat: known here (a Stop checks who owns a job), left out of what J sees (`forDisplay`). */
-  host?: boolean };
+  host?: boolean;
+  /** A dispatcher's `--code`; and, on the chat it started, that dispatcher's pid. J sees the two as one row (`forDisplay`). */
+  code?: string; parent?: number };
 /**
  * 🧹 SWEEP3: one test server = one tree (its starter, the server and its build workers), `pid` its top, `mb` all of it.
  * `owner` is the chat program's pid when the watch knows whose it is; `stopsAt` when the watch will stop it.
@@ -73,7 +75,7 @@ export type ChatsNow = {
 /** Only an idle chat may be stopped from the list; a busy or waiting one is working. */
 export const isWorking = (status: string) => status !== "idle";
 /** One chat program's own status file, as the guard reads it (helper/pcguard/guard.ts readSessions). */
-export type LiveSession = { pid: number; chat: string | null; name: string; status: string; since: number; kind?: ChatKind; coord?: boolean; helpers?: number; sessionId?: string | null; host?: boolean };
+export type LiveSession = { pid: number; chat: string | null; name: string; status: string; since: number; kind?: ChatKind; coord?: boolean; helpers?: number; sessionId?: string | null; host?: boolean; code?: string; parent?: number };
 /**
  * 📊 USAGELINES (J, 12 Dec 2026: "stop all idle stopped all my running chats and failed their background commands"): a chat
  * program says "idle" the moment its turn ends, also while a command it left running is about to wake it. So an idle chat
@@ -118,7 +120,7 @@ export function freshen(base: ChatsNow, live: LiveChats, now = base.now, titleOf
       pid: s.pid, chat: s.chat && /^[\w-]{1,80}$/.test(s.chat) ? s.chat : row?.chat ?? null, name: title || words(s.name, 200) || row?.name || "(unnamed)", status,
       idleMin: status === "idle" && s.since ? Math.max(0, Math.floor((now - s.since) / 60_000)) : 0,
       mb: row?.mb ?? 0, running: row?.running ?? [], startedAt: row?.startedAt ?? null, stopsAt: null,
-      since: s.since ? new Date(s.since).toISOString() : null, coord: !!(s.coord || row?.coord || isCoordinatorName(s.name) || isCoordinatorName(title)), ...(s.host ? { host: true } : {}), kind: s.kind ?? row?.kind,
+      since: s.since ? new Date(s.since).toISOString() : null, coord: !!(s.coord || row?.coord || isCoordinatorName(s.name) || isCoordinatorName(title)), ...(s.host ? { host: true } : {}), ...(s.code ? { code: s.code } : {}), ...(s.parent ? { parent: s.parent } : {}), kind: s.kind ?? row?.kind,
       background: backgroundOf({ pid: s.pid, running: row?.running ?? [] }, (base.jobs ?? []).filter((j) => !live.gone.has(j.pid)), base.servers.filter((x) => !live.gone.has(x.pid)), s.helpers ?? 0),
     });
   }
@@ -126,8 +128,28 @@ export function freshen(base: ChatsNow, live: LiveChats, now = base.now, titleOf
   return { ...base, chats, servers: base.servers.filter(kept), ...(base.jobs ? { jobs: base.jobs.filter(kept) } : {}), live: true };
 }
 
-/** The list as J sees it: the chat apps' background programs are not chats. A Stop is still checked against the whole list. */
-export const forDisplay = (list: ChatsNow): ChatsNow => ({ ...list, chats: list.chats.filter((c) => !c.host) });
+/**
+ * The list as J sees it: the chat apps' background programs are not chats, and a dispatched run (the dispatcher and the chat
+ * it started) is one row: the chat's pid, both memories, the lane's own id so its badge shows, and working for as long as
+ * its dispatcher is up. A Stop is still checked against the whole list, where both stay.
+ */
+export function forDisplay(list: ChatsNow): ChatsNow {
+  const byPid = new Map(list.chats.map((c) => [c.pid, c]));
+  /* dispatcher -> the row it went into */
+  const into = new Map<number, number>();
+  const chats = list.chats.filter((c) => !c.host).map((c) => {
+    const by = c.parent === undefined ? undefined : byPid.get(c.parent);
+    if (!by) return c;
+    const first = !into.has(by.pid);
+    if (first) into.set(by.pid, c.pid);
+    const plain = c.kind && c.name === CHAT_NAMES[c.kind];
+    return { ...c, name: plain ? by.name : c.name, chat: by.code ? `neon:${by.code.toUpperCase()}` : c.chat, coord: !!(c.coord || by.coord), mb: c.mb + (first ? by.mb : 0),
+      ...(isWorking(c.status) ? {} : { status: "running", idleMin: 0 }) };
+  }).filter((c) => !into.has(c.pid))
+    .map((c) => (c.code && !c.chat ? { ...c, chat: `neon:${c.code.toUpperCase()}` } : c));
+  const owned = <T extends { owner: number | null }>(x: T): T => (x.owner !== null && into.has(x.owner) ? { ...x, owner: into.get(x.owner)! } : x);
+  return { ...list, chats, servers: list.servers.map(owned), ...(list.jobs ? { jobs: list.jobs.map(owned) } : {}) };
+}
 
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.round(v) : 0);
 const pidOf = (v: unknown) => (typeof v === "number" && Number.isInteger(v) && v > 0 ? v : null);

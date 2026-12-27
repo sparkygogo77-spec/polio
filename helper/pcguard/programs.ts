@@ -70,7 +70,8 @@ export function readSeats(file?: string) {
  * Never infer idle from low CPU, missing metadata, or a previous occupant of this PID. */
 export function chatSessions(procs: ProgramProcess[], sessions: Session[], seats: ReturnType<typeof readSeats>) {
   const byPid = new Map(sessions.map((s) => [s.pid, s]));
-  const rows: (Session & { kind: ChatKind; coord: boolean; host?: true })[] = [];
+  const dispatches = new Map(procs.filter((p) => chatKind(p)?.startsWith("dispatch-")).map((p) => [p.pid, p]));
+  const rows: (Session & { kind: ChatKind; coord: boolean; host?: true; code?: string; parent?: number })[] = [];
   for (const p of procs) {
     const kind = chatKind(p);
     if (!kind) continue;
@@ -78,8 +79,12 @@ export function chatSessions(procs: ProgramProcess[], sessions: Session[], seats
     const valid = s && s.since >= p.startMs && Number.isFinite(s.since);
     const code = kind.startsWith("dispatch-") && p.cmd?.match(/(?:^|\s)--code(?:=|\s+)"?([\w-]{1,48})"?(?:\s|$)/i)?.[1];
     const row = valid ? s : { pid: p.pid, sessionId: null, chat: null, name: code || CHAT_NAMES[kind], status: "running", since: p.startMs };
-    rows.push({ ...row, kind, coord: seats.matches({ ...row, cmd: p.cmd }) || !!(s && seats.matches(s)), ...(isChatHost(p) ? { host: true as const } : {}) });
+    /* The dispatcher that started it. A pid Windows gave again to a newer program is not the parent. Only a direct child:
+     * both dispatchers start claude.exe and codex.exe themselves, with no shell between. */
+    const by = kind.startsWith("dispatch-") ? undefined : dispatches.get(p.ppid);
+    const parent = by && by.pid !== p.pid && by.startMs <= p.startMs ? by.pid : undefined;
+    rows.push({ ...row, ...(code ? { code } : {}), ...(parent ? { parent } : {}), kind, coord: seats.matches({ ...row, cmd: p.cmd }) || !!(s && seats.matches(s)), ...(isChatHost(p) ? { host: true as const } : {}) });
   }
   return rows;
 }
-export type ProgramProcess = Program & Pick<Proc, "pid" | "startMs">;
+export type ProgramProcess = Program & Pick<Proc, "pid" | "ppid" | "startMs">;

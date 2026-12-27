@@ -20,7 +20,7 @@ import { defaultsFor, useBallistics, type FireMode } from "./ballistics.ts";
 import { createDefenseBuild } from "./defenseBuild.ts";
 import { DOOM_EXTRA, GUNS, ITEMS, POWERS, corps, type Corps, type HeldItem } from "./hotbar.ts";
 import { DESTRUCTION_PRESETS, makeDestructionConfig, type DestructionPreset } from "./killstreakTablet.ts";
-import { slideDefaults, slideSpeedDefaults, useModPhysics } from "./modPhysics.ts";
+import { slideSpeedDefaults, useModPhysics } from "./modPhysics.ts";
 import { MOON_SETTINGS } from "./moonRingLab.ts";
 import { DEFAULT_COMBAT, SKILL_PRESETS, bulletDamage, type MpCombatRules } from "./mpCombatRules.ts";
 import { NIGHT_MOB_SPAWN_EGGS, type Egg } from "./nightMobs.ts";
@@ -29,12 +29,12 @@ import {
   PHYSICS_FIELDS,
   PIXELGORE_DEFAULTS,
   PIXELGORE_FIELDS,
+  clearPhysicsOverride,
+  clearPixelGoreOverride,
   getPhysicsSettings,
   getPixelGoreSettings,
   overridePhysicsSettings,
-  resetPhysicsSettings,
-  resetPixelGoreSettings,
-  updatePixelGoreSettings,
+  overridePixelGoreSettings,
   validPhysics,
   validPixelGore,
   type PhysicsSettings,
@@ -1650,8 +1650,8 @@ function applyConfigToStores(config: Readonly<ModHubSandboxConfig>) {
   PLAYER_PHYSICS_TUNE.flySpeed = config.gravity.flySpeed;
   PLAYER_PHYSICS_TUNE.moonGravity = config.gravity.moonGravity;
 
-  // 3. Movement / Slide / Speedster / Verlet Rope
-  useModPhysics.getState().update({
+  // 3. Movement / Slide / Speedster / Verlet Rope (3, 4 and 6 lie over J's own settings for this session, like 1)
+  useModPhysics.getState().override({
     slideEnabled: config.movement.slideEnabled,
     frostWalker: config.movement.frostWalker,
     slideSpeed: config.movement.slideSpeed,
@@ -1664,7 +1664,7 @@ function applyConfigToStores(config: Readonly<ModHubSandboxConfig>) {
   });
 
   // 4. Wall-jump & Survival No-Fly
-  useWallJump.getState().update({
+  useWallJump.getState().override({
     enabled: config.movement.wallJumpEnabled,
     cameraMode: config.movement.wallJumpCameraMode,
     gunStyle: config.movement.wallJumpGunStyle,
@@ -1675,7 +1675,7 @@ function applyConfigToStores(config: Readonly<ModHubSandboxConfig>) {
   usePowerSlam.getState().setMode(config.movement.landingMode);
 
   // 6. PixelGore+ wounds & corpses
-  updatePixelGoreSettings(config.pixelGore);
+  overridePixelGoreSettings(config.pixelGore);
 
   // 7. Sky lighting angle/strength
   SKYSET.turn = config.lighting.skyTurn;
@@ -1954,11 +1954,11 @@ export function applyPresetToLiveSandbox(
 }
 
 /**
- * Resets all Mod Hub settings, physics, PixelGore+, daylight, defense budget, mobs, and terrain
+ * Leaves the sandbox: J's own physics, movement, wall-jump and PixelGore+ settings come back, and daylight, defense budget, mobs, and terrain go
  * cleanly back to the Default Sandbox while preserving camera, open tabs, and ratings.
  */
 export function resetLiveSandbox(adapters: LiveSandboxAdapters = {}): ApplySandboxResult {
-  const config = resetModHubConfig();
+  let config = resetModHubConfig();
   const appliedSystems: string[] = [];
   const preserveCamera = adapters.preserveCamera !== false;
   const syncStores = adapters.syncStores !== false;
@@ -1983,25 +1983,16 @@ export function resetLiveSandbox(adapters: LiveSandboxAdapters = {}): ApplySandb
 
   if (syncStores) {
     currentLaunch = undefined;
-    resetPhysicsSettings();
-    resetPixelGoreSettings();
-    PLAYER_PHYSICS_TUNE.gravity = PLAYER_PHYSICS_DEFAULTS.gravity;
+    /* J's own settings come back; each panel's own Reset is what puts them to the defaults. */
+    clearPixelGoreOverride();
+    PLAYER_PHYSICS_TUNE.gravity = playerGravityFor(clearPhysicsOverride().gravityScale);
     PLAYER_PHYSICS_TUNE.jump = PLAYER_PHYSICS_DEFAULTS.jump;
     PLAYER_PHYSICS_TUNE.flySpeed = PLAYER_PHYSICS_DEFAULTS.flySpeed;
     PLAYER_PHYSICS_TUNE.moonGravity = PLAYER_PHYSICS_DEFAULTS.moonGravity;
-    useModPhysics.getState().update({
-      ...slideDefaults,
-      ...slideSpeedDefaults,
-      frostWalker: false,
-      slideEnabled: true,
-      timeSlowEnabled: true,
-      timeSlowRadius: 10,
-      timeSlowScale: 0.25,
-      waterRunEnabled: true,
-      verletRopeEnabled: true,
-    });
-    useWallJump.getState().reset();
+    useModPhysics.getState().clearOverride();
+    useWallJump.getState().clearOverride();
     usePowerSlam.getState().setMode("dissolve");
+    config = snapshotLiveSettings(config);
     SKYSET.turn = 0;
     SKYSET.sky = 1;
     LOOK.sky = "always";
