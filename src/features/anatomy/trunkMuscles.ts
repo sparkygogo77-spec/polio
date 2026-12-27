@@ -205,17 +205,17 @@ export function buildTrunkSheet(sheet: TrunkSheet, side: 1 | -1): THREE.BufferGe
 }
 
 /** Share of the way back from the belly straps, then the upper and lower edge of the side belly muscle. */
-const OBLIQUE_EDGES: Knots = [[0, 1.272, 0.9], [0.3, 1.262, 0.925], [0.6, 1.232, 0.962], [0.85, 1.196, 0.992], [1, 1.17, 1.004]];
+const OBLIQUE_EDGES: Knots = [[0, 1.272, 0.9], [0.3, 1.262, 0.925], [0.6, 1.24, 0.962], [0.85, 1.224, 0.992], [1, 1.218, 1.004]];
 /** Share of the way back from under the chest muscle, then the upper and lower edge of the muscle over the side ribs. */
-const SERRATUS_EDGES: Knots = [[0, 1.34, 1.2], [0.4, 1.356, 1.19], [0.75, 1.35, 1.185], [1, 1.335, 1.2]];
+const SERRATUS_EDGES: Knots = [[0, 1.34, 1.2], [0.4, 1.356, 1.19], [0.75, 1.35, 1.182], [1, 1.335, 1.182]];
 
 /** The two flat muscles at the side of the trunk. They run in under the chest, the belly straps and the back. */
 export function buildSideSheet(sheet: "serratus" | "oblique", side: 1 | -1): THREE.BufferGeometry {
   if (sheet === "serratus") {
     return buildSlab({
       nu: 18, nv: 18, front: true, side, thick: 0.006,
-      /* Behind the chest muscle at the top, just under the skin below it. */
-      under: (y) => 0.002 + 0.0065 * Math.min(1, Math.max(0, (y - 1.29) / 0.03)),
+      /* Behind the chest muscle at the top, just under the skin below it, and fuller over the seventh rib. */
+      under: (y) => 0.002 - 0.0052 * Math.exp(-Math.pow((y - 1.237) / 0.017, 2)) + 0.0065 * Math.min(1, Math.max(0, (y - 1.29) / 0.03)),
       at: (u, v) => {
         const top = read(SERRATUS_EDGES, u, 1);
         return { angle: (24 + 80 * u) * DEG, y: top + (read(SERRATUS_EDGES, u, 2) - top) * v };
@@ -232,7 +232,7 @@ export function buildSideSheet(sheet: "serratus" | "oblique", side: 1 | -1): THR
       const top = read(OBLIQUE_EDGES, u, 1);
       const y = top + (read(OBLIQUE_EDGES, u, 2) - top) * v;
       const from = angleOf(Math.max(0.012, read(BELLY_EDGE, y) - 0.008), y);
-      return { angle: from + (100 * DEG - from) * u, y };
+      return { angle: from + (106 * DEG - from) * u, y };
     },
     relief: (u, v) => ridges(v + u * 0.45, 8),
   });

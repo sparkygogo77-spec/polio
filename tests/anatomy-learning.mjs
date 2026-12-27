@@ -2084,6 +2084,33 @@ check("Solid: a click on the chest picks the chest, not a rib it hides", () => {
   assert.equal(view.pickStructure(300, 360)?.structure.id, "musc-pec-major-left");
   view.dispose();
 });
+check("Side of the chest: from straight outside no rib comes before a muscle; the thigh muscles end narrow at the tendon", () => {
+  const view = mount();
+  view.scene.updateMatrixWorld(true);
+  const near = (m) => { const box = new THREE.Box3().setFromObject(m); return box.max.y > 1.13 && box.min.y < 1.29 && box.max.z > -0.04 && box.min.z < 0.09; };
+  const owner = new Map(view.visuals.filter((v) => v.structure.system === "muscular" || v.structure.system === "skeletal").flatMap((v) => v.mainMeshes.filter(near).map((m) => [m, v.structure])));
+  /* The arm hangs in front of the chest from here. */
+  const meshes = [...owner.keys()].filter((m) => !/upper_limb/.test(owner.get(m).region));
+  const ray = new THREE.Raycaster();
+  let [ribs, all] = [0, 0];
+  for (const s of [1, -1]) for (let y = 1.14; y <= 1.28; y += 0.004) for (let z = -0.03; z <= 0.08; z += 0.004) {
+    ray.set(new THREE.Vector3(s, y + 0.0003, z), new THREE.Vector3(-s, 0, 0));
+    const first = owner.get(ray.intersectObjects(meshes, false)[0]?.object);
+    all++;
+    if (first?.system === "skeletal") ribs++;
+  }
+  console.log(`       rib first at ${ribs} of ${all} points`);
+  assert.equal(ribs, 0);
+  for (const side of ["left", "right"]) for (const n of ["lateralis", "medialis"]) {
+    const muscle = bodyPoints(view.visualById.get(`musc-vastus-${n}-${side}`));
+    const low = Math.min(...muscle.map((p) => p.y));
+    const end = muscle.filter((p) => p.y < low + 0.002);
+    assert.ok(end.length > 3 && spread(end, "x") <= 0.01 && spread(end, "z") <= 0.01, `vastus ${n} ends ${mm(spread(end, "x"))} by ${mm(spread(end, "z"))} mm wide`);
+    const tendon = view.visualById.get(`musc-rectus-femoris-${side}`);
+    for (const p of end) assert.ok(toSurface(p, tendon) <= 0.002 || holds(asPart(view, `musc-rectus-femoris-${side}`), p), `vastus ${n} ends ${mm(toSurface(p, tendon))} mm from the tendon`);
+  }
+  view.dispose();
+});
 check("A drawer over the view: the body is centred beside it, picking still hits, closing clears it", () => {
   assert.equal(drawerShift(700, { left: 0, right: 0 }), 0);
   assert.equal(drawerShift(700, { left: 288, right: 0 }), -144);
