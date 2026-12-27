@@ -24,6 +24,7 @@ import {
   getHeartPresetById,
   sampleCardiacCycle,
 } from "./data/physiology.ts";
+import { isShownInScene } from "../ocmap/stageKit.ts";
 import type {
   CardiacSample,
   HeartCameraPresetId,
@@ -1063,6 +1064,10 @@ export class HeartStage {
   } | null = null;
   private downPos: { x: number; y: number } | null = null;
   private disposed = false;
+  private contextLost = false;
+  private lastRenderW = 0;
+  private lastRenderH = 0;
+  private lastRenderDpr = 0;
 
   constructor(container: HTMLElement, callbacks: HeartStageCallbacks) {
     this.container = container;
@@ -1081,8 +1086,12 @@ export class HeartStage {
       alpha: false,
       powerPreference: "high-performance",
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(width, height, false);
+    this.lastRenderW = width;
+    this.lastRenderH = height;
+    this.lastRenderDpr = dpr;
     this.renderer.domElement.style.width = "100%";
     this.renderer.domElement.style.height = "100%";
     this.renderer.domElement.style.display = "block";
@@ -1095,10 +1104,12 @@ export class HeartStage {
     this.controls.maxDistance = 14.0;
     this.controls.target.set(...initial.target);
     this.controls.update();
+    this.controls.addEventListener("start", this.handleControlStart);
 
     this.renderer.domElement.addEventListener("pointerdown", this.handlePointerDown);
     this.renderer.domElement.addEventListener("pointerup", this.handlePointerUp);
     this.renderer.domElement.addEventListener("pointermove", this.handlePointerMove);
+    this.renderer.domElement.addEventListener("pointerleave", this.handlePointerLeave);
     this.renderer.domElement.addEventListener("webglcontextlost", this.handleContextLost);
     this.renderer.domElement.addEventListener("webglcontextrestored", this.handleContextRestored);
 
@@ -1121,9 +1132,20 @@ export class HeartStage {
     if (this.disposed) return;
     const width = Math.max(1, this.container.clientWidth);
     const height = Math.max(1, this.container.clientHeight);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    if (width === this.lastRenderW && height === this.lastRenderH && dpr === this.lastRenderDpr) return;
+    this.lastRenderW = width;
+    this.lastRenderH = height;
+    this.lastRenderDpr = dpr;
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
+    this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(width, height, false);
+    this.draw(); // setSize wipes the canvas: draw now, or a drag shows a blank frame at every step
+  }
+
+  private draw() {
+    if (!this.contextLost) this.renderer.render(this.rig.scene, this.camera);
   }
 
   private findStructureId(obj: THREE.Object3D | null): string | null {
@@ -1144,7 +1166,7 @@ export class HeartStage {
     this.raycaster.setFromCamera(this.pointer, this.camera);
     const hits = this.raycaster.intersectObjects(this.rig.heartBody.children, true);
     for (const hit of hits) {
-      if (!hit.object.visible) continue;
+      if (!isShownInScene(hit.object)) continue;
       const sid = this.findStructureId(hit.object);
       if (sid) return sid;
     }
@@ -1180,13 +1202,26 @@ export class HeartStage {
     });
   };
 
+  private handlePointerLeave = () => {
+    this.downPos = null;
+    this.callbacks.onHover?.(null);
+  };
+
+  /** The user took hold of the view: a camera flight must not pull against them. */
+  private handleControlStart = () => {
+    this.flight = null;
+  };
+
   private handleContextLost = (e: Event) => {
     e.preventDefault();
+    this.contextLost = true;
     this.callbacks.onContextLost?.(true);
   };
 
   private handleContextRestored = () => {
+    this.contextLost = false;
     this.callbacks.onContextLost?.(false);
+    if (!this.disposed) this.draw();
   };
 
   public setCameraPreset(id: HeartCameraPresetId) {
@@ -1239,7 +1274,7 @@ export class HeartStage {
 
     this.controls.update();
     this.rig.applySample(sample, layers, selectedId, dtSec, presetId);
-    this.renderer.render(this.rig.scene, this.camera);
+    this.draw();
   }
 
   public dispose() {
@@ -1249,11 +1284,14 @@ export class HeartStage {
     this.renderer.domElement.removeEventListener("pointerdown", this.handlePointerDown);
     this.renderer.domElement.removeEventListener("pointerup", this.handlePointerUp);
     this.renderer.domElement.removeEventListener("pointermove", this.handlePointerMove);
+    this.renderer.domElement.removeEventListener("pointerleave", this.handlePointerLeave);
     this.renderer.domElement.removeEventListener("webglcontextlost", this.handleContextLost);
     this.renderer.domElement.removeEventListener("webglcontextrestored", this.handleContextRestored);
+    this.controls.removeEventListener("start", this.handleControlStart);
     this.controls.dispose();
     this.rig.dispose();
     this.renderer.dispose();
+    this.renderer.forceContextLoss();
     this.renderer.domElement.remove();
   }
 }

@@ -16,6 +16,7 @@ import {
   Eye,
   Flame,
   Gauge,
+  GraduationCap,
   Hash,
   Layers,
   MapPin,
@@ -31,6 +32,7 @@ import {
   X,
 } from "lucide-react";
 import type { RouteProps } from "@/core/types";
+import { openPage } from "@/core/shell/workspacePages";
 import * as ResearchFloat from "@/features/research/float";
 import {
   OC_CITIES,
@@ -59,6 +61,8 @@ import {
   getZipPopulationRank,
   getZipsForCity,
 } from "./data/zips";
+import { usePageDrawers } from "./pageDrawers";
+import { createLatestRequest } from "./stageKit";
 import { OcMapStage } from "./scene";
 import type {
   CameraPresetId,
@@ -254,12 +258,13 @@ function isValidWeatherSnapshot(data: unknown): data is WeatherSnapshot {
 }
 
 export function OcMapPage(_props: RouteProps) {
+  const pageRef = React.useRef<HTMLDivElement | null>(null);
   const stageContainerRef = React.useRef<HTMLDivElement | null>(null);
   const stageRef = React.useRef<OcMapStage | null>(null);
 
   const [layers, setLayers] = React.useState<OcMapLayerState>(DEFAULT_LAYERS);
   const [scenarioId, setScenarioId] = React.useState<WeatherScenarioId>("live");
-  const scenarioIdRef = React.useRef<WeatherScenarioId>("live");
+  const [weatherRequest] = React.useState(createLatestRequest);
   const [weather, setWeather] = React.useState<WeatherSnapshot>(() =>
     getScenarioWeatherSnapshot("live"),
   );
@@ -276,18 +281,21 @@ export function OcMapPage(_props: RouteProps) {
   const [searchQuery, setSearchQuery] = React.useState("");
   const [searchFocused, setSearchFocused] = React.useState(false);
   const [dirTab, setDirTab] = React.useState<DirectoryTab>("cities");
-  const [leftOpen, setLeftOpen] = React.useState(true);
-  const [rightOpen, setRightOpen] = React.useState(true);
+  const { leftOpen, rightOpen, narrow, setLeftOpen, setRightOpen } = usePageDrawers(pageRef, {
+    left: true,
+    right: true,
+  });
   const [activePreset, setActivePreset] = React.useState<CameraPresetId>("full_county");
   const [stageError, setStageError] = React.useState<string | null>(null);
   const [contextLost, setContextLost] = React.useState(false);
+  const [stageEpoch, setStageEpoch] = React.useState(0);
 
   // Refs holding latest state for initial OcMapStage mount without recreating WebGL context
   const initialLayersRef = React.useRef(layers);
   const initialWeatherRef = React.useRef(weather);
   const initialSelectedRef = React.useRef(selected);
 
-  // Mount Three.js stage cleanly (OcMapStage owns its own ResizeObserver & synchronous resize render)
+  // Mount Three.js stage cleanly; a new stageEpoch rebuilds only this (OcMapStage owns its own ResizeObserver & synchronous resize render)
   React.useEffect(() => {
     const container = stageContainerRef.current;
     if (!container) return;
@@ -333,7 +341,16 @@ export function OcMapPage(_props: RouteProps) {
       stage?.dispose();
       stageRef.current = null;
     };
-  }, []);
+  }, [stageEpoch, setRightOpen]);
+
+  const restartStage = () => {
+    initialLayersRef.current = layers;
+    initialWeatherRef.current = weather;
+    initialSelectedRef.current = selected;
+    setHoveredEntity(null);
+    setProbe(null);
+    setStageEpoch((n) => n + 1);
+  };
 
   // Push state updates cleanly into the Three.js stage
   React.useEffect(() => {
@@ -350,13 +367,14 @@ export function OcMapPage(_props: RouteProps) {
 
   // Fetch live Open-Meteo weather snapshot from API route
   const fetchLiveWeather = React.useCallback(async (forceRefresh = false) => {
+    const { signal, isCurrent } = weatherRequest.start();
     setWeatherLoading(true);
     setWeatherError(null);
     try {
       const url = forceRefresh
         ? "/api/ocmap/weather?refresh=1"
         : "/api/ocmap/weather";
-      const res = await fetch(url, { cache: "no-store" });
+      const res = await fetch(url, { cache: "no-store", signal });
       if (!res.ok) {
         throw new Error(`Weather API returned HTTP ${res.status}`);
       }
@@ -364,39 +382,39 @@ export function OcMapPage(_props: RouteProps) {
       if (!isValidWeatherSnapshot(payload)) {
         throw new Error("Invalid weather payload received");
       }
-      if (scenarioIdRef.current !== "live") return;
-      setWeather(payload);
+      if (isCurrent()) setWeather(payload);
     } catch (err) {
-      if (scenarioIdRef.current !== "live") return;
-      const fallback = getScenarioWeatherSnapshot("live");
-      setWeather(fallback);
+      if (!isCurrent()) return;
+      setWeather(getScenarioWeatherSnapshot("live"));
       setWeatherError(
         err instanceof Error
           ? `Using climatology fallback (${err.message})`
           : "Using climatology fallback",
       );
     } finally {
-      setWeatherLoading(false);
+      if (isCurrent()) setWeatherLoading(false);
     }
-  }, []);
+  }, [weatherRequest]);
 
-  // Load live weather once on mount
+  // Load live weather once on mount; leaving the page drops whatever is still on its way
   React.useEffect(() => {
     void fetchLiveWeather(false);
-  }, [fetchLiveWeather]);
+    return () => weatherRequest.cancel();
+  }, [fetchLiveWeather, weatherRequest]);
 
   const handleSelectScenario = React.useCallback(
     (nextId: WeatherScenarioId) => {
-      scenarioIdRef.current = nextId;
       setScenarioId(nextId);
-      setWeatherError(null);
       if (nextId === "live") {
         void fetchLiveWeather(false);
       } else {
+        weatherRequest.cancel();
+        setWeatherLoading(false);
+        setWeatherError(null);
         setWeather(getScenarioWeatherSnapshot(nextId));
       }
     },
-    [fetchLiveWeather],
+    [fetchLiveWeather, weatherRequest],
   );
 
   const handleSelectEntity = React.useCallback(
@@ -415,7 +433,7 @@ export function OcMapPage(_props: RouteProps) {
         if (lm) stageRef.current?.flyToLatLng(lm.lat, lm.lng, lm.elevationFt);
       }
     },
-    [],
+    [setRightOpen],
   );
 
   const handleCameraPreset = React.useCallback((preset: CameraPresetId) => {
@@ -666,11 +684,14 @@ export function OcMapPage(_props: RouteProps) {
     : "";
 
   return (
-    <div className="bg-[#070b14] text-slate-100 h-full w-full flex overflow-hidden relative select-none">
+    <div
+      ref={pageRef}
+      className="bg-[#070b14] text-slate-100 h-full w-full flex overflow-hidden relative select-none"
+    >
       {/* LEFT CONTROL DRAWER */}
       <aside
         className={`${
-          leftOpen ? "w-[268px] translate-x-0" : "w-0 -translate-x-full border-r-0"
+          leftOpen ? "w-[268px] max-w-[50%] translate-x-0" : "w-0 -translate-x-full border-r-0"
         } shrink-0 z-20 transition-all duration-200 bg-slate-950/88 backdrop-blur-md border-r border-slate-800/80 flex flex-col overflow-hidden relative`}
       >
         <div className="px-3 py-3 border-b border-slate-800/80 shrink-0">
@@ -707,6 +728,25 @@ export function OcMapPage(_props: RouteProps) {
             <span className="font-mono font-semibold text-slate-100">
               {fmtInt(OC_COUNTY_TOTAL_POPULATION)}
             </span>
+          </div>
+
+          <div className="mt-2 grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              onClick={() => openPage("/faults", "SoCal Faults 3D")}
+              className="flex items-center justify-center gap-1.5 rounded border border-slate-800 bg-slate-900/70 hover:bg-slate-800 px-2 py-1 text-[11px] text-rose-300 transition-colors"
+            >
+              <Activity className="w-3.5 h-3.5" />
+              Faults 3D
+            </button>
+            <button
+              type="button"
+              onClick={() => openPage("/learn", "Learning Hub")}
+              className="flex items-center justify-center gap-1.5 rounded border border-slate-800 bg-slate-900/70 hover:bg-slate-800 px-2 py-1 text-[11px] text-emerald-300 transition-colors"
+            >
+              <GraduationCap className="w-3.5 h-3.5" />
+              Learn Hub
+            </button>
           </div>
 
           {/* INSTANT SEARCH */}
@@ -843,7 +883,6 @@ export function OcMapPage(_props: RouteProps) {
               <button
                 type="button"
                 onClick={() => {
-                  scenarioIdRef.current = "live";
                   setScenarioId("live");
                   void fetchLiveWeather(true);
                 }}
@@ -1084,8 +1123,8 @@ export function OcMapPage(_props: RouteProps) {
 
         {/* TOP-RIGHT FLOATING "ACTIVE RAIN & HIGH-ELEVATION WEATHER" CHIPS */}
         <div
-          className={`absolute top-3 ${
-            rightOpen ? "right-3" : "right-28"
+          className={`absolute ${
+            narrow ? "top-12 left-3 right-3" : rightOpen ? "top-3 right-3" : "top-3 right-28"
           } z-10 flex flex-col items-end gap-2 max-w-[380px] pointer-events-none`}
         >
           {/* Rain Watch Chip */}
@@ -1220,13 +1259,13 @@ export function OcMapPage(_props: RouteProps) {
             data-oc-context-lost=""
             className="absolute inset-x-4 top-20 z-30 mx-auto flex max-w-md items-center justify-between gap-3 rounded-xl border border-amber-400/40 bg-amber-950/92 px-3.5 py-2.5 text-xs text-amber-100 shadow-2xl backdrop-blur-md"
           >
-            <span>WebGL 3D terrain context paused by graphics driver. Wait a moment or reload to restore.</span>
+            <span>The graphics driver paused the 3D map. Your layers and selection are kept.</span>
             <button
               type="button"
-              onClick={() => window.location.reload()}
+              onClick={restartStage}
               className="shrink-0 rounded-md border border-amber-300/40 bg-amber-500/20 px-2.5 py-1 font-medium text-amber-100 hover:bg-amber-500/35"
             >
-              Reload
+              Restart 3D view
             </button>
           </div>
         )}
@@ -1291,7 +1330,7 @@ export function OcMapPage(_props: RouteProps) {
       <aside
         data-oc-inspector={rightOpen ? "open" : "closed"}
         className={`${
-          rightOpen ? "w-[292px] translate-x-0" : "w-0 translate-x-full border-l-0"
+          rightOpen ? "w-[292px] max-w-[50%] translate-x-0" : "w-0 translate-x-full border-l-0"
         } shrink-0 z-20 transition-all duration-200 bg-slate-950/90 backdrop-blur-md border-l border-slate-800/80 flex flex-col overflow-hidden`}
       >
         <div className="px-3.5 py-2.5 border-b border-slate-800/80 flex items-center justify-between shrink-0">

@@ -4,6 +4,8 @@ import * as React from "react";
 import type { RouteProps } from "@/core/types";
 import { openPage, useInWorkspace } from "@/core/shell/workspacePages";
 import * as ResearchFloat from "@/features/research/float";
+import { usePageDrawers } from "@/features/ocmap/pageDrawers";
+import { placeTooltip } from "@/features/ocmap/stageKit";
 import {
   Activity,
   BookOpen,
@@ -406,7 +408,9 @@ function WiggersChart({
 
 export function HeartPage(_props: RouteProps) {
   const inWorkspace = useInWorkspace();
+  const pageRef = React.useRef<HTMLDivElement | null>(null);
   const canvasHostRef = React.useRef<HTMLDivElement | null>(null);
+  const tooltipRef = React.useRef<HTMLDivElement | null>(null);
   const stageRef = React.useRef<HeartStage | null>(null);
 
   const [presetId, setPresetId] = React.useState<HeartPresetId>("normal_sinus");
@@ -419,8 +423,11 @@ export function HeartPage(_props: RouteProps) {
   const [selectedId, setSelectedId] = React.useState<string | null>("left_ventricle");
   const [hoverInfo, setHoverInfo] = React.useState<{ id: string; x: number; y: number } | null>(null);
   const [contextLost, setContextLost] = React.useState(false);
-  const [leftOpen, setLeftOpen] = React.useState(true);
-  const [rightOpen, setRightOpen] = React.useState(!inWorkspace);
+  const [stageEpoch, setStageEpoch] = React.useState(0);
+  const { leftOpen, rightOpen, setLeftOpen, setRightOpen } = usePageDrawers(pageRef, {
+    left: true,
+    right: !inWorkspace,
+  });
 
   // Refs synced for the 60fps requestAnimationFrame loop (avoids restarting loop every frame)
   const simRef = React.useRef({
@@ -433,33 +440,41 @@ export function HeartPage(_props: RouteProps) {
     selectedId: "left_ventricle" as string | null,
   });
 
+  // The loop owns the phase (handleScrub writes it straight in): the one held by React is always a little behind.
   React.useEffect(() => {
-    simRef.current.phase = phase;
     simRef.current.bpm = bpm;
     simRef.current.playing = playing;
     simRef.current.speed = speed;
     simRef.current.presetId = presetId;
     simRef.current.layers = layers;
     simRef.current.selectedId = selectedId;
-  }, [phase, bpm, playing, speed, presetId, layers, selectedId]);
+  }, [bpm, playing, speed, presetId, layers, selectedId]);
 
-  // Mount Three.js HeartStage cleanly and dispose on unmount
+  // Mount Three.js HeartStage cleanly and dispose on unmount; a new stageEpoch rebuilds only this
   React.useEffect(() => {
     const host = canvasHostRef.current;
     if (!host) return;
-    const stage = new HeartStage(host, {
-      onSelect: (id) => {
-        if (id) {
-          setSelectedId(id);
-          setRightOpen(true);
-        } else {
-          setSelectedId(null);
-        }
-      },
-      onHover: (info) => setHoverInfo(info),
-      onContextLost: (lost) => setContextLost(lost),
-    });
+    let stage: HeartStage;
+    try {
+      stage = new HeartStage(host, {
+        onSelect: (id) => {
+          if (id) {
+            setSelectedId(id);
+            setRightOpen(true);
+          } else {
+            setSelectedId(null);
+          }
+        },
+        onHover: (info) => setHoverInfo(info),
+        onContextLost: (lost) => setContextLost(lost),
+      });
+    } catch {
+      setContextLost(true); // no graphics context to be had right now: leave the restart button up
+      return;
+    }
     stageRef.current = stage;
+    setContextLost(false);
+    if (cameraPresetId !== "anterior_cutaway") stage.setCameraPreset(cameraPresetId);
 
     let raf = 0;
     let lastTs = performance.now();
@@ -490,7 +505,13 @@ export function HeartPage(_props: RouteProps) {
       stage.dispose();
       stageRef.current = null;
     };
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stageEpoch]);
+
+  const restartStage = () => {
+    setHoverInfo(null);
+    setStageEpoch((n) => n + 1);
+  };
 
   const preset = React.useMemo(() => getHeartPresetById(presetId), [presetId]);
   const hemo = React.useMemo(() => computeHemodynamics(presetId, bpm), [presetId, bpm]);
@@ -498,6 +519,20 @@ export function HeartPage(_props: RouteProps) {
   const sample = React.useMemo(() => sampleCardiacCycle(phase, presetId, bpm), [phase, presetId, bpm]);
   const selectedStructure = React.useMemo(() => getHeartStructureById(selectedId), [selectedId]);
   const hoveredStructure = React.useMemo(() => getHeartStructureById(hoverInfo?.id ?? null), [hoverInfo]);
+
+  // Place the tooltip once its own size is known, so all of it stays inside the 3D view
+  React.useLayoutEffect(() => {
+    const tip = tooltipRef.current;
+    const host = canvasHostRef.current;
+    if (!tip || !host || !hoverInfo) return;
+    const at = placeTooltip(
+      hoverInfo,
+      { width: tip.offsetWidth, height: tip.offsetHeight },
+      { width: host.clientWidth, height: host.clientHeight }
+    );
+    tip.style.left = `${at.left}px`;
+    tip.style.top = `${at.top}px`;
+  }, [hoverInfo, hoveredStructure]);
 
   const maxPressure = React.useMemo(
     () => (preset.lvPeakMmHg > 155 ? 200 : 165),
@@ -547,6 +582,7 @@ export function HeartPage(_props: RouteProps) {
 
   return (
     <div
+      ref={pageRef}
       className="relative h-full w-full overflow-hidden bg-[#060b14] text-slate-100"
       data-heart-studio=""
     >
@@ -560,13 +596,13 @@ export function HeartPage(_props: RouteProps) {
       {contextLost && (
         <div className="pointer-events-auto absolute left-1/2 top-20 z-40 flex -translate-x-1/2 items-center gap-2 rounded-xl border border-amber-400/40 bg-amber-950/90 px-4 py-2 text-xs text-amber-100 shadow-lg backdrop-blur-md">
           <ShieldAlert className="h-4 w-4 text-amber-300" />
-          <span>WebGL context paused by the graphics driver. Reload to restore the 3D heart.</span>
+          <span>The graphics driver paused the 3D heart.</span>
           <button
             type="button"
-            onClick={() => window.location.reload()}
-            className="rounded-md border border-amber-300/40 bg-amber-500/20 px-2 py-0.5 font-semibold"
+            onClick={restartStage}
+            className="shrink-0 rounded-md border border-amber-300/40 bg-amber-500/20 px-2 py-0.5 font-semibold"
           >
-            Reload
+            Restart 3D view
           </button>
         </div>
       )}
@@ -574,11 +610,8 @@ export function HeartPage(_props: RouteProps) {
       {/* Hover Tooltip */}
       {hoverInfo && hoveredStructure && (
         <div
-          className="pointer-events-none absolute z-30 flex items-center gap-2 rounded-lg border border-white/15 bg-[#0a101d]/94 px-2.5 py-1.5 text-xs shadow-xl backdrop-blur-md"
-          style={{
-            left: Math.min(hoverInfo.x + 14, 920),
-            top: Math.max(12, hoverInfo.y - 12),
-          }}
+          ref={tooltipRef}
+          className="pointer-events-none absolute left-0 top-0 z-30 flex w-max max-w-[calc(100%-16px)] items-center gap-2 rounded-lg border border-white/15 bg-[#0a101d]/94 px-2.5 py-1.5 text-xs shadow-xl backdrop-blur-md"
         >
           <span
             className="h-2.5 w-2.5 rounded-full"
@@ -690,7 +723,7 @@ export function HeartPage(_props: RouteProps) {
 
               <button
                 type="button"
-                onClick={() => setLeftOpen((v) => !v)}
+                onClick={() => setLeftOpen(!leftOpen)}
                 className={`flex h-7 w-7 items-center justify-center rounded-lg border transition ${
                   leftOpen
                     ? "border-rose-400/40 bg-rose-500/20 text-rose-100"
@@ -702,7 +735,7 @@ export function HeartPage(_props: RouteProps) {
               </button>
               <button
                 type="button"
-                onClick={() => setRightOpen((v) => !v)}
+                onClick={() => setRightOpen(!rightOpen)}
                 className={`flex h-7 w-7 items-center justify-center rounded-lg border transition ${
                   rightOpen
                     ? "border-sky-400/40 bg-sky-500/20 text-sky-100"
@@ -723,7 +756,7 @@ export function HeartPage(_props: RouteProps) {
             <aside
               data-heart-controls=""
               onWheel={(e) => e.stopPropagation()}
-              className="pointer-events-auto flex w-[272px] shrink-0 flex-col gap-2.5 overflow-y-auto rounded-2xl border border-white/10 bg-[#0a101d]/86 p-3 shadow-[0_12px_36px_rgba(0,0,0,0.45)] backdrop-blur-md"
+              className="pointer-events-auto flex w-[272px] max-w-[50%] shrink-0 flex-col gap-2.5 overflow-y-auto rounded-2xl border border-white/10 bg-[#0a101d]/86 p-3 shadow-[0_12px_36px_rgba(0,0,0,0.45)] backdrop-blur-md"
             >
               {/* Playback & Slow-Mo */}
               <div className="space-y-2 rounded-xl border border-white/8 bg-black/28 p-2.5">
@@ -955,7 +988,7 @@ export function HeartPage(_props: RouteProps) {
             <aside
               data-heart-inspector=""
               onWheel={(e) => e.stopPropagation()}
-              className="pointer-events-auto flex w-[288px] shrink-0 flex-col gap-2.5 overflow-y-auto rounded-2xl border border-white/10 bg-[#0a101d]/86 p-3 shadow-[0_12px_36px_rgba(0,0,0,0.45)] backdrop-blur-md"
+              className="pointer-events-auto flex w-[288px] max-w-[50%] shrink-0 flex-col gap-2.5 overflow-y-auto rounded-2xl border border-white/10 bg-[#0a101d]/86 p-3 shadow-[0_12px_36px_rgba(0,0,0,0.45)] backdrop-blur-md"
             >
               {/* Selected Structure Detail Card */}
               {selectedStructure ? (

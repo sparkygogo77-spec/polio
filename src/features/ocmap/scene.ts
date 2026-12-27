@@ -30,11 +30,17 @@ import {
   latLngToWorld,
   sampleElevationFt,
   worldToLatLng,
-} from "./data/terrain";
-import { OC_CITIES, findNearestCity } from "./data/cities";
-import { OC_ZIPS, findNearestZip } from "./data/zips";
-import { interpolateWeatherAt } from "./data/weather";
-import { declutterLabels, type LabelBox } from "./declutter";
+} from "./data/terrain.ts";
+import { OC_CITIES, findNearestCity } from "./data/cities.ts";
+import { OC_ZIPS, findNearestZip } from "./data/zips.ts";
+import { interpolateWeatherAt } from "./data/weather.ts";
+import { declutterLabels, type LabelBox } from "./declutter.ts";
+import {
+  createSoftCloudTexture,
+  createWaterAlbedoTexture,
+  createWaterNormalTexture,
+  seededRand,
+} from "./surfaceTextures.ts";
 
 export interface OcMapStageCallbacks {
   onSelect?: (entity: SelectedMapEntity) => void;
@@ -282,105 +288,6 @@ function formatCompactPop(value: number): string {
   return Math.round(value).toLocaleString("en-US");
 }
 
-function seededRand(seed: number): () => number {
-  let s = seed % 2147483647;
-  if (s <= 0) s += 2147483646;
-  return () => {
-    s = (s * 16807) % 2147483647;
-    return (s - 1) / 2147483646;
-  };
-}
-
-function createWaterNormalTexture(): THREE.CanvasTexture {
-  const size = 256;
-  const canvas = document.createElement("canvas");
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext("2d");
-  if (ctx) {
-    const img = ctx.createImageData(size, size);
-    const data = img.data;
-    for (let y = 0; y < size; y++) {
-      const ny = (y / size) * Math.PI * 2;
-      for (let x = 0; x < size; x++) {
-        const nx = (x / size) * Math.PI * 2;
-        const w1 = Math.sin(nx * 4 + ny * 2);
-        const w2 = Math.cos(nx * 3 - ny * 5 + 1.2);
-        const w3 = Math.sin(nx * 9 + ny * 7 + 0.4) * 0.45;
-        const dx = Math.cos(nx * 4 + ny * 2) * 0.45 - Math.sin(nx * 3 - ny * 5 + 1.2) * 0.35;
-        const dy = Math.cos(nx * 4 + ny * 2) * 0.25 + Math.sin(nx * 3 - ny * 5 + 1.2) * 0.42;
-        const bump = (w1 + w2 + w3) * 0.14;
-        const idx = (y * size + x) * 4;
-        data[idx] = Math.round(clamp(128 + dx * 48 + bump * 18, 0, 255));
-        data[idx + 1] = Math.round(clamp(128 + dy * 48 + bump * 18, 0, 255));
-        data[idx + 2] = 255;
-        data[idx + 3] = 255;
-      }
-    }
-    ctx.putImageData(img, 0, 0);
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(9, 9);
-  return tex;
-}
-
-function createWaterAlbedoTexture(): THREE.CanvasTexture {
-  const size = 256;
-  const canvas = document.createElement("canvas");
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext("2d");
-  if (ctx) {
-    ctx.fillStyle = "#082036";
-    ctx.fillRect(0, 0, size, size);
-    const rng = seededRand(90210);
-    for (let i = 0; i < 420; i++) {
-      const x = rng() * size;
-      const y = rng() * size;
-      const w = 8 + rng() * 24;
-      const h = 1.2 + rng() * 2.4;
-      ctx.fillStyle =
-        rng() > 0.45 ? "rgba(56, 189, 248, 0.08)" : "rgba(125, 211, 252, 0.045)";
-      ctx.fillRect(x, y, w, h);
-    }
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(6, 6);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-function createSoftCloudTexture(): THREE.CanvasTexture {
-  const size = 128;
-  const canvas = document.createElement("canvas");
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext("2d");
-  if (ctx) {
-    const grad = ctx.createRadialGradient(
-      size * 0.5,
-      size * 0.5,
-      size * 0.06,
-      size * 0.5,
-      size * 0.5,
-      size * 0.5,
-    );
-    grad.addColorStop(0.0, "rgba(255, 255, 255, 0.92)");
-    grad.addColorStop(0.32, "rgba(242, 247, 255, 0.68)");
-    grad.addColorStop(0.68, "rgba(214, 226, 244, 0.24)");
-    grad.addColorStop(1.0, "rgba(200, 216, 240, 0.0)");
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, size, size);
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
 function createPillSprite(
   title: string,
   subtitle: string | undefined,
@@ -519,9 +426,9 @@ export class OcMapStage {
   private readonly skirtMesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
 
   private readonly waterMat: THREE.MeshStandardMaterial;
-  private readonly waterAlbedoTex: THREE.CanvasTexture;
-  private readonly waterNormalTex: THREE.CanvasTexture;
-  private readonly cloudSoftTex: THREE.CanvasTexture;
+  private readonly waterAlbedoTex: THREE.DataTexture;
+  private readonly waterNormalTex: THREE.DataTexture;
+  private readonly cloudSoftTex: THREE.DataTexture;
 
   private readonly coastGroup = new THREE.Group();
   private readonly freewayGroup = new THREE.Group();
@@ -548,11 +455,15 @@ export class OcMapStage {
   private readonly rainPositions: Float32Array;
   private readonly rainColors: Float32Array;
   private rainDrops: RainDropState[] = [];
+  /** The raining stations, in the order a drop's stationIdx counts them. */
+  private rainStations: WeatherStationReading[] = [];
   private activeRainCount = 0;
 
   private readonly selectionRing: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
   private readonly selectionHalo: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
   private selectionSprite: THREE.Sprite | null = null;
+  /** Enough to put the selection ring and label back on the ground at another height exaggeration. */
+  private selectionAnchor: { elevationFt: number; minGroundY: number; labelY: number } | null = null;
 
   private readonly popDensityGrid: Float32Array;
 
@@ -956,6 +867,7 @@ export class OcMapStage {
     this.cloudSoftTex.dispose();
 
     this.renderer.dispose();
+    this.renderer.forceContextLoss();
     if (dom.parentElement === this.container) {
       this.container.removeChild(dom);
     }
@@ -1829,10 +1741,36 @@ export class OcMapStage {
     return [...picked.values()];
   }
 
+  /** Where a station's rain starts and ends at the current height exaggeration. */
+  private rainColumn(st: WeatherStationReading): { groundY: number; topY: number } {
+    const exag = this.currentExag;
+    const groundY = Math.max(0.0, elevationFtToWorldY(st.elevationFt, exag));
+    const topY = groundY + clamp(
+      elevationFtToWorldY(Math.max(st.cloudBaseFt - st.elevationFt, 1600), exag) * 0.65 + 4.2,
+      4.2,
+      13.2,
+    );
+    return { groundY, topY };
+  }
+
+  /** Slides the drops already falling into their stations' new columns: the cheap stand-in for a rebuild while heights animate. */
+  private moveRainPool(): void {
+    const columns = this.rainStations.map((st) => this.rainColumn(st));
+    for (const d of this.rainDrops) {
+      const col = columns[d.stationIdx];
+      if (!col) continue;
+      const fallen = (d.y - d.bottomY) / (d.topY - d.bottomY);
+      d.bottomY = col.groundY;
+      d.topY = col.topY;
+      d.y = lerp(col.groundY, col.topY, fallen);
+    }
+  }
+
   private rebuildRainPool(): void {
     const raining = this.weather.stations.filter(
       (s) => s.isRaining && s.rainInPerHr > 0.01,
     );
+    this.rainStations = raining;
     this.rainDrops = [];
     this.activeRainCount = 0;
     if (raining.length === 0) {
@@ -1844,7 +1782,6 @@ export class OcMapStage {
     for (const st of raining) weightSum += Math.max(0.08, st.rainInPerHr);
 
     const rng = seededRand(7741);
-    const exag = this.currentExag;
     for (let si = 0; si < raining.length; si++) {
       const st = raining[si];
       if (!st) continue;
@@ -1857,12 +1794,7 @@ export class OcMapStage {
       if (count === 0) continue;
 
       const w = latLngToWorld(st.lat, st.lng);
-      const groundY = Math.max(0.0, elevationFtToWorldY(st.elevationFt, exag));
-      const topY = groundY + clamp(
-        elevationFtToWorldY(Math.max(st.cloudBaseFt - st.elevationFt, 1600), exag) * 0.65 + 4.2,
-        4.2,
-        13.2,
-      );
+      const { groundY, topY } = this.rainColumn(st);
       const spread = st.rainInPerHr >= 0.4 ? 7.6 : 6.0;
       const windRad = ((st.windDirDeg + 180) * Math.PI) / 180;
       const windDrift = clamp(st.windMph / 10, 0.2, 2.8);
@@ -1964,7 +1896,6 @@ export class OcMapStage {
       const groundY = Math.max(0.05, elevationFtToWorldY(b.station.elevationFt, exag));
       b.group.position.y = groundY;
     }
-    this.rebuildRainPool();
   }
 
   private applyVisibilityFlags(): void {
@@ -1986,6 +1917,7 @@ export class OcMapStage {
 
   private updateSelectionVisuals(): void {
     this.clearSelectionSprite();
+    this.selectionAnchor = null;
     for (const p of this.pillarRecords) {
       this.applyPillarStyle(p);
     }
@@ -1999,7 +1931,8 @@ export class OcMapStage {
 
     let x = 0;
     let z = 0;
-    let groundY = 0;
+    let elevationFt = 0;
+    let minGroundY = 0.06;
     let labelY = 2.6;
     let title = "";
     let subtitle = "";
@@ -2015,7 +1948,7 @@ export class OcMapStage {
       const w = latLngToWorld(city.lat, city.lng);
       x = w.x;
       z = w.z;
-      groundY = Math.max(0.06, elevationFtToWorldY(city.elevationFt, this.currentExag));
+      elevationFt = city.elevationFt;
       const pillar = this.pillarRecords.find((p) => p.key === `city:${city.id}`);
       labelY = (pillar ? pillar.targetHeight : 0.8) + 2.4;
       title = city.name;
@@ -2034,7 +1967,7 @@ export class OcMapStage {
       const w = latLngToWorld(zip.lat, zip.lng);
       x = w.x;
       z = w.z;
-      groundY = Math.max(0.06, elevationFtToWorldY(zip.elevationFt, this.currentExag));
+      elevationFt = zip.elevationFt;
       const pillar = this.pillarRecords.find((p) => p.key === `zip:${zip.zip}`);
       labelY = (pillar ? pillar.targetHeight : 0.8) + 2.4;
       title = `ZIP ${zip.zip} · ${zip.city}`;
@@ -2053,24 +1986,19 @@ export class OcMapStage {
       const w = latLngToWorld(lm.lat, lm.lng);
       x = w.x;
       z = w.z;
-      groundY = Math.max(
-        0.08,
-        elevationFtToWorldY(
-          Math.max(lm.elevationFt, sampleElevationFt(lm.lat, lm.lng)),
-          this.currentExag,
-        ),
-      );
+      elevationFt = Math.max(lm.elevationFt, sampleElevationFt(lm.lat, lm.lng));
+      minGroundY = 0.08;
       labelY = 5.4;
       title = lm.name;
       subtitle = `${lm.elevationFt.toLocaleString("en-US")} ft · ${lm.kind}`;
       accent = "#fbbf24";
     }
 
-    this.selectionRing.position.set(x, groundY + 0.14, z);
+    this.selectionRing.position.set(x, 0, z);
     this.selectionRing.material.color.set(accent);
     this.selectionRing.visible = true;
 
-    this.selectionHalo.position.set(x, groundY + 0.12, z);
+    this.selectionHalo.position.set(x, 0, z);
     this.selectionHalo.material.color.set(accent);
     this.selectionHalo.visible = true;
 
@@ -2081,9 +2009,21 @@ export class OcMapStage {
       2.35,
       "rgba(7, 11, 20, 0.94)",
     );
-    sprite.position.set(x, groundY + labelY, z);
+    sprite.position.set(x, 0, z);
     this.selectionSprite = sprite;
     this.selectionGroup.add(sprite);
+    this.selectionAnchor = { elevationFt, minGroundY, labelY };
+    this.moveSelection();
+  }
+
+  /** Puts the ring, halo and label at the right height for the current exaggeration, without making a new label. */
+  private moveSelection(): void {
+    const at = this.selectionAnchor;
+    if (!at) return;
+    const groundY = Math.max(at.minGroundY, elevationFtToWorldY(at.elevationFt, this.currentExag));
+    this.selectionRing.position.y = groundY + 0.14;
+    this.selectionHalo.position.y = groundY + 0.12;
+    if (this.selectionSprite) this.selectionSprite.position.y = groundY + at.labelY;
   }
 
   private computePresetGoal(preset: CameraPresetId): CameraGoal {
@@ -2290,7 +2230,14 @@ export class OcMapStage {
       this.repositionLandmarks();
       this.repositionWeatherOverlays();
       this.updatePillarTargets(false);
-      this.updateSelectionVisuals();
+      if (this.currentExag === this.targetExag) {
+        this.rebuildRainPool();
+        this.updateSelectionVisuals();
+      } else {
+        // Still moving: 60 new labels and rain pools a second is what made the slider stutter.
+        this.moveRainPool();
+        this.moveSelection();
+      }
       this.needsOverlaysReposition = false;
     }
 
