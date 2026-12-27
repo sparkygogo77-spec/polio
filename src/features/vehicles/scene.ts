@@ -13,6 +13,8 @@ import { POWER_SPLIT, VEHICLES } from "./data/vehicles.ts";
 import { bumpTilt } from "./data/engineering.ts";
 import { carSteer } from "./data/steering.ts";
 import { BELT, EPI, autoShapes, beltRadii, beltShape, coneShape, coneShift, gearShape, joined, layBelt, manualLayout, manualShapes, openCase, rodShape } from "./gearboxModels.ts";
+import { ENGINES } from "./data/engines.ts";
+import { CRANK_Y, bankShape, blockShape, boreShape, crankShape, engineLayout, pistonShape, poseEngine, rodLinkShape, type EngineRig } from "./engineModels.ts";
 import { applyFrame, frameView, isShownInScene } from "../ocmap/stageKit.ts";
 import type { End, LayerId, SceneGrip, SceneState, SecondCar, VehicleData, VehicleId, WheelId } from "./types.ts";
 
@@ -105,6 +107,8 @@ export interface CarRig {
   /** The works of each stepped gearbox this car is sold with. Only the chosen one is on show. */
   works: { gearboxId: string; node: THREE.Group }[];
   belt: BeltRig | null;
+  /** Null in the car with no engine. */
+  engine: EngineRig | null;
   /** The side view the shell was cut from, metres. */
   outline: { lower: Point[]; cabin: Point[] };
   /** The brake discs have their own colour at each end, so they can glow. */
@@ -275,7 +279,7 @@ class CarBuilder {
     }
     group.add(sprung);
     this.rig = {
-      group, sprung, pivotY: 0, sill: [0, 0], ties: [], steer: { left: new THREE.Group(), right: new THREE.Group(), halves: [], rack: null, arm: null, rods: [] }, works: [], belt: null, outline: { lower: [], cabin: [] }, parts: new Map(), layered: [], spinners: [], arrows: [],
+      group, sprung, pivotY: 0, sill: [0, 0], ties: [], steer: { left: new THREE.Group(), right: new THREE.Group(), halves: [], rack: null, arm: null, rods: [] }, works: [], belt: null, engine: null, outline: { lower: [], cabin: [] }, parts: new Map(), layered: [], spinners: [], arrows: [],
       rear: { axle: null, left: null, restY: 0 }, fit: { center: new THREE.Vector3(), half: new THREE.Vector3(1, 1, 1) }, shellZ: { min: Infinity, max: -Infinity },
       discs: { front: mats.brake.clone(), rear: mats.brake.clone() }, radiator: { paint: mats.steel.clone(), heatKw: null },
     };
@@ -379,6 +383,7 @@ class CarBuilder {
     const mesh = new THREE.InstancedMesh(geo, mat, Math.max(2, Math.round(length / ARROW_GAP)));
     mesh.frustumCulled = false;
     mesh.renderOrder = 5;
+    mesh.userData.arrow = true;
     (bolted ? this.rig.sprung : this.rig.group).add(mesh);
     this.rig.arrows.push({ mesh, curve, length, flow, phase: 0 });
   }
@@ -705,25 +710,39 @@ function buildCar(v: VehicleData, mats: Record<ColorId, THREE.MeshStandardMateri
     eng.userData.direction = v.engineDirection;
     eng.position.set(...engineAt);
     if (!lengthways) eng.rotation.y = Math.PI / 2;
-    const banks = v.cylinders === 4 ? 1 : 2;
-    const perBank = v.cylinders / banks;
-    const len = perBank * 0.15 + 0.1;
-    b.box(eng, [len, 0.26, banks === 2 ? 0.36 : 0.24], "engine", [0, -0.05, 0]);
+    const shape = ENGINES[v.id]!, l = engineLayout(shape, v.cylinders as 4 | 6 | 8), len = l.long;
+    const works = new THREE.Group();
+    works.position.y = CRANK_Y;
+    eng.add(works);
+    b.mesh(works, blockShape(l), "engine", [0, 0, 0]);
     b.box(eng, [len * 0.9, 0.1, 0.22], "dark", [0, -0.22, 0]);
-    for (let k = 0; k < banks; k++) {
+    l.banks.forEach((lean, k) => {
       const bank = new THREE.Group();
-      bank.rotation.x = banks === 2 ? (k ? -0.6 : 0.6) : 0;
-      eng.add(bank);
-      b.box(bank, [len, 0.2, 0.17], "engine", [0, 0.17, 0]);
-      b.box(bank, [len * 0.96, 0.07, 0.19], "head", [0, 0.3, 0]);
-      for (let c = 0; c < perBank; c++) b.tube(bank, 0.035, 0.05, "y", "dark", [(c - (perBank - 1) / 2) * 0.15, 0.36, 0], 8);
-    }
+      bank.rotation.x = lean;
+      bank.userData.bank = k;
+      works.add(bank);
+      if (k === l.open) b.mesh(bank, bankShape(l), "engine", [0, 0, 0]);
+      else b.box(bank, [len, 0.2, 0.17], "engine", [0, 0.25, 0]);
+      b.box(bank, [len * 0.96, 0.07, 0.19], "head", [0, 0.38, 0]);
+      b.mesh(bank, joined(Array.from({ length: l.perBank }, (_, c) => new THREE.CylinderGeometry(0.035, 0.035, 0.05, 8).translate((c - (l.perBank - 1) / 2) * 0.15, 0.44, 0))), "dark", [0, 0, 0]);
+    });
+    b.mesh(works, boreShape(l), "dark", [0, 0, 0]);
+    /* The pulley and the crankshaft are one turning piece. */
     const pulley = new THREE.Group();
-    pulley.position.set(len / 2 + 0.04, -0.08, 0);
-    eng.add(pulley);
-    b.tube(pulley, 0.09, 0.05, "x", "steel", [0, 0, 0], 10);
-    b.box(pulley, [0.06, 0.15, 0.03], "mark", [0, 0, 0]);
+    works.add(pulley);
+    b.tube(pulley, 0.09, 0.05, "x", "steel", [len / 2 + 0.04, 0, 0], 10);
+    b.box(pulley, [0.06, 0.15, 0.03], "mark", [len / 2 + 0.04, 0, 0]);
+    b.mesh(pulley, crankShape(l), "shaft", [0, 0, 0]);
     b.rig.spinners.push({ node: pulley, axis: "x", key: "engineRpm", sign: 1 });
+    const many = (geo: THREE.BufferGeometry, color: ColorId) => {
+      const mesh = new THREE.InstancedMesh(geo, mats[color], l.cylinders.length);
+      /* They never leave the engine, so one fixed ball round it does for every crank angle. */
+      mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 0.7);
+      works.add(mesh);
+      return mesh;
+    };
+    b.rig.engine = { layout: l, shaft: pulley, pistons: many(pistonShape(l), "mark"), rods: many(rodLinkShape(l), "steel"), laid: null };
+    poseEngine(b.rig.engine);
     if (v.id === "f150") {
       const t = b.part("turbos", "turbo", "power", "Twin turbochargers", "Exhaust gas spins them, and they push extra air into the engine for strong pull at low engine speed.");
       for (const z of [1, -1]) {
@@ -1242,7 +1261,7 @@ export function createVehicleRig(): VehicleRig {
     const [carId, partId] = id?.split("/") ?? [];
     if (!carId || !partId || partId === "body") return;
     cars[carId as VehicleId].group.traverse((o) => {
-      if (o instanceof THREE.Mesh && !(o instanceof THREE.InstancedMesh) && partOf(o) === partId) {
+      if (o instanceof THREE.Mesh && !o.userData.arrow && partOf(o) === partId) {
         plain.set(o, o.material);
         o.material = glow;
       }
@@ -1377,6 +1396,7 @@ export function createVehicleRig(): VehicleRig {
       const rpm = s.sign * turnRate(s, own.solution[s.key], grip) + (s.plus ? s.plus.sign * turnRate({ ...s, key: s.plus.key }, own.solution[s.plus.key], grip) : 0);
       s.node.rotation[s.axis] = (s.node.rotation[s.axis] + (rpm * Math.PI * 2 * dt) / 60 / SLOW_MOTION) % (Math.PI * 2);
     }
+    if (car.engine) poseEngine(car.engine);
     const gearboxId = v.gearboxes.some((g) => g.id === own.gearboxId) ? own.gearboxId : v.gearboxes[0]!.id;
     for (const w of car.works) w.node.visible &&= w.gearboxId === gearboxId;
     if (car.belt) {
@@ -1481,7 +1501,7 @@ export function createVehicleRig(): VehicleRig {
     let nearest: VehicleId | null = null;
     let shellHit: Picked | null = null;
     for (const h of hits) {
-      if (h.object instanceof THREE.InstancedMesh || !isShownInScene(h.object)) continue;
+      if (h.object.userData.arrow || !isShownInScene(h.object)) continue;
       const id = partOf(h.object);
       /* The see-through shell only counts when nothing is behind it. */
       if (!id) continue;

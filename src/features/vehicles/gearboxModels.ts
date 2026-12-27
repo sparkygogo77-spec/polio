@@ -45,13 +45,13 @@ function hoopShape(inner: number, outer: number, width: number, x: number): THRE
   return laid(new THREE.LatheGeometry(cut, 20), "x", [x, 0, 0]);
 }
 
-export type OpenSide = "+z" | "-z" | "+y";
+export type OpenSide = "+z" | "-z" | "+y" | "-y";
 /** A box with walls and one or two sides cut away. Its top may be smaller, like the solid box it replaces. */
 export function openCase(size: V3, at: V3, open: readonly OpenSide[], wall = 0.012, taper: { rear: number; side: number } = { rear: 0, side: 0 }): THREE.BufferGeometry {
   const [l, h, w] = size;
   const corner = (sx: number, sy: number, sz: number, inside: boolean): THREE.Vector3 => {
     const off = (axis: OpenSide | "") => (inside && !open.includes(axis as OpenSide) ? wall : 0);
-    const y = sy * (h / 2 - (sy > 0 ? off("+y") : off(""))), up = (y + h / 2) / h;
+    const y = sy * (h / 2 - (sy > 0 ? off("+y") : off("-y"))), up = (y + h / 2) / h;
     const x = sx * (l / 2 - off("")) + (sx < 0 ? taper.rear * up : 0);
     return new THREE.Vector3(x, y, sz * (w / 2 - taper.side * up - (sz > 0 ? off("+z") : off("-z"))));
   };
