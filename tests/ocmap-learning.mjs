@@ -87,7 +87,8 @@ import {
 import { SEA_GLSL, patchSeaShader, secondWaveUv, waveFade } from "../src/features/ocmap/seaPattern.ts";
 import { createWaterNormalTexture } from "../src/features/ocmap/surfaceTextures.ts";
 import { clearOfCards, declutterLabels, placeRovingLabels } from "../src/features/ocmap/declutter.ts";
-import { pierLines } from "../src/features/ocmap/piers.ts";
+import { coastCamera, fitCamera } from "../src/features/ocmap/framing.ts";
+import { pierLines, pierMesh, placePiers } from "../src/features/ocmap/piers.ts";
 import { roundedLine } from "../src/features/ocmap/lines.ts";
 import { CLOSE_WIDTH, standsBetween, towerWidth } from "../src/features/ocmap/towers.ts";
 import { OC_LAKES, lakeAt, lakeShapes } from "../src/features/ocmap/lakes.ts";
@@ -1994,6 +1995,55 @@ function groundPoints(points) {
   stage.dispose();
   check("the piers are one mesh, freed once", freed === 2, `${freed}`);
 }
+{
+  const { stage, frame } = makeStage();
+  const group = stage.pierGroup;
+  check("the piers hang in their own group in the scene", group.parent === stage.scene && group.children.length === 1 && group.children[0] === stage.piers);
+  // Whole decks, not just their corners: the underside against the drawn sand and the sea, all along and across.
+  const under = [1, 2.8, 6].map((exag) => {
+    stage.setLayers({ ...LAYERS, verticalExaggeration: exag });
+    for (let i = 0; i < 200; i++) frame(50);
+    const p = stage.piers.geometry.getAttribute("position");
+    let low = Infinity;
+    for (let base = 0; base < p.count; base += 8) for (let i = 0; i <= 60; i++) for (let k = 0; k <= 4; k++) {
+      const [u, v] = [i / 60, k / 4];
+      const mix = (get) => (get(base + 4) * (1 - u) + get(base + 5) * u) * (1 - v) + (get(base + 7) * (1 - u) + get(base + 6) * u) * v;
+      const ground = elevationFtToWorldY(gridElevationFt(stage.grid, mix((n) => p.getX(n)), mix((n) => p.getZ(n))), exag);
+      low = Math.min(low, mix((n) => p.getY(n)) - Math.max(-0.05, ground));
+    }
+    return low;
+  });
+  check("the whole underside of each deck is clear of sea and sand at 1x, 2.8x and 6x", under.every((v) => v > 0.05), under.map((v) => v.toFixed(3)).join(", "));
+
+  const loose = pierMesh();
+  placePiers(loose, () => -9, -0.05);
+  const ys = Array.from(loose.geometry.getAttribute("position").array).filter((_, i) => i % 3 === 1);
+  check("over deep ground a deck still stands on the water level, not on the sea bed", Math.min(...ys) > 0 && Math.max(...ys) < 0.1, `${Math.min(...ys).toFixed(3)} to ${Math.max(...ys).toFixed(3)}`);
+
+  // The smallest height a 24-bit depth buffer can tell apart, against the thinnest gap at the shore (harbor water over its ground at 1x).
+  const step = (away) => {
+    stage.camera.position.copy(stage.controls.target).add(new THREE.Vector3(0, away * 0.6, away * 0.8));
+    stage.cameraGoal = null;
+    stage.heldPreset = null;
+    frame(16);
+    const d = stage.camera.position.distanceTo(stage.controls.target);
+    return { d, near: stage.camera.near, size: (d * d) / (stage.camera.near * 2 ** 24), drawn: Math.abs(stage.camera.projectionMatrix.elements[14] + (2 * 900 * stage.camera.near) / (900 - stage.camera.near)) < 1e-6 };
+  };
+  const steps = [14, 60, 150, 420].map(step);
+  check("water and ground at the shore are over five depth steps apart, close by and from furthest out", steps.every((s) => s.drawn && s.size * 5 < 0.0229), steps.map((s) => `${s.d.toFixed(0)}: near ${s.near.toFixed(2)}, ${s.size.toFixed(4)}`).join("; "));
+  check("close by nothing more is cut off than before", steps[0].near === 0.5 && steps[1].near < 0.7);
+
+  // Every last thing in the scene is freed, the piers among them.
+  const parts = new Set();
+  stage.scene.traverse((o) => [o.geometry, ...[o.material].flat()].forEach((part) => part && parts.add(part)));
+  const freed = new Map();
+  for (const part of parts) part.addEventListener("dispose", () => freed.set(part, (freed.get(part) ?? 0) + 1));
+  stage.dispose();
+  stage.dispose();
+  const kept = [...parts].filter((part) => !freed.has(part)).map((part) => part.type);
+  check("closing the map empties the pier group and frees its shape and paint once each", group.children.length === 0 && freed.get(stage.piers.geometry) === 1 && freed.get(stage.piers.material) === 1);
+  check("and leaves nothing else in the scene behind", parts.size > 50 && kept.length === 0, `${kept.length} of ${parts.size} kept: ${kept.slice(0, 5).join(", ")}`);
+}
 
 // ---------------------------------------------------------------------------
 // 24. Flights to the coast look at land, not at open sea
@@ -2050,6 +2100,31 @@ function groundPoints(points) {
   check("open sea fills 36% or less of the free view at six coast places, panels open or closed, at 1x, 2.8x and 6x", report.length === 54 && report.every((q) => q.share <= 0.36), `at most: ${most.join(", ")}`);
   check("and the chosen place stays in the middle half of it", off === 0, `${off} of 54 outside`);
   check("a flight inland is the same as before", inlandMoved < 1e-6, `${inlandMoved}`);
+}
+
+// ---------------------------------------------------------------------------
+// 25. A view with no size yet never gives a camera spot that is not a number
+// ---------------------------------------------------------------------------
+{
+  const place = { x: 3, y: 1, z: -4 };
+  const from = { x: -19, y: 18, z: 22 };
+  const free = { x: 300, y: 60, w: 430, h: 520 };
+  const NONE = [[0, 0], [0, 648], [1050, 0], [NaN, NaN], [NaN, 648], [Infinity, 648], [1050, Infinity], [-5, -5]];
+  const isFiniteSpot = (g) => [g.position, g.target].every((p) => [p.x, p.y, p.z].every(Number.isFinite));
+  const bad = [];
+  for (const [w, h] of NONE) for (const rect of [null, free, { x: NaN, y: NaN, w: NaN, h: NaN }]) for (const sea of [() => false, () => true, (x) => x < 0]) {
+    const goal = coastCamera(place, from, 42, { w, h }, rect, sea);
+    if (!isFiniteSpot(goal) || goal.position.y <= place.y || Math.abs(goal.target.y - place.y) > 1e-9) bad.push(`coast ${w}x${h}`);
+    if (!isFiniteSpot(fitCamera([place, { x: 9, y: 0, z: 9 }], from, 42, { w, h }, rect))) bad.push(`fit ${w}x${h}`);
+  }
+  check("a view of 0x0, NaN or endless size still gives a real camera spot above the place", bad.length === 0, bad.slice(0, 4).join(", "));
+  check("a broken free part counts as no panels", JSON.stringify(coastCamera(place, from, 42, { w: 1050, h: 648 }, { x: NaN, y: 0, w: NaN, h: 9 }, () => false)) === JSON.stringify(coastCamera(place, from, 42, { w: 1050, h: 648 }, null, () => false)));
+
+  const { stage, frame } = makeStage({ w: 0, h: 0 });
+  stage.flyToLatLng(33.658, -118.002, 22);
+  for (let i = 0; i < 30; i++) frame(50);
+  check("a flight to the pier in a hidden map keeps the camera real", isFiniteSpot({ position: stage.camera.position, target: stage.controls.target }));
+  stage.dispose();
 }
 
 // ---------------------------------------------------------------------------

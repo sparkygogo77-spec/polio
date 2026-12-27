@@ -14,6 +14,13 @@ export interface ViewSize {
 
 const dot = (a: Vec3, b: Vec3) => a.x * b.x + a.y * b.y + a.z * b.z;
 
+/** A view with no size yet, as in a hidden tab, cannot be framed for: this stands in for it, so no camera spot is ever NaN. */
+const NO_SIZE_YET: ViewSize = { w: 1000, h: 1000 };
+
+function sizedView(view: ViewSize): ViewSize {
+  return Number.isFinite(view.w) && Number.isFinite(view.h) && view.w > 0 && view.h > 0 ? view : NO_SIZE_YET;
+}
+
 /** The free part, kept inside the view. A leftover too small to frame for counts as no panels at all. */
 export function usableRect(view: ViewSize, free: Rect | null): Rect {
   const whole = { x: 0, y: 0, w: view.w, h: view.h };
@@ -33,17 +40,18 @@ export function fitCamera(
   points: readonly Vec3[],
   from: Vec3,
   fovDeg: number,
-  view: ViewSize,
+  size: ViewSize,
   free: Rect | null,
   margin = 14,
 ): { position: Vec3; target: Vec3 } {
+  const view = sizedView(size);
   const len = Math.hypot(from.x, from.y, from.z);
   const f = { x: -from.x / len, y: -from.y / len, z: -from.z / len };
   const flat = Math.hypot(f.x, f.z);
   const right = { x: -f.z / flat, y: 0, z: f.x / flat };
   const up = { x: right.y * f.z - right.z * f.y, y: right.z * f.x - right.x * f.z, z: right.x * f.y - right.y * f.x };
 
-  const rect = usableRect(view, free);
+  const rect = usableRect(view, view === size ? free : null);
   const tanY = Math.tan((fovDeg * Math.PI) / 360);
   const perPx = (2 * tanY) / view.h;
   const left = (rect.x + margin - view.w / 2) * perPx;
@@ -77,6 +85,14 @@ export function fitCamera(
   return { position: at(c), target: at(Math.max(depth, c + 10)) };
 }
 
+/**
+ * How near the camera starts to draw, from its distance to what it looks at. Further out it can start later, which leaves the graphics
+ * card enough depth steps to tell harbor water from the flat ground just under it: with one fixed start they flicker from far off.
+ */
+export function nearPlane(away: number): number {
+  return Math.max(0.5, away * 0.01);
+}
+
 /** Within this of the shore a flight is framed for land. */
 export const COAST_VIEW_KM = 3;
 /** The most of the free view that open sea should fill, a little under the third that is asked for. */
@@ -90,11 +106,12 @@ export function coastCamera(
   place: Vec3,
   from: Vec3,
   fovDeg: number,
-  view: ViewSize,
+  size: ViewSize,
   free: Rect | null,
   isSea: (x: number, z: number) => boolean,
 ): { position: Vec3; target: Vec3 } {
-  const rect = usableRect(view, free);
+  const view = sizedView(size);
+  const rect = usableRect(view, view === size ? free : null);
   const perPx = (2 * Math.tan((fovDeg * Math.PI) / 360)) / view.h;
   const away = Math.hypot(from.x, from.y, from.z);
   let best: { position: Vec3; target: Vec3 } | null = null;
