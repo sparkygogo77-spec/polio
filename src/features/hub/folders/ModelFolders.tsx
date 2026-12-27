@@ -13,42 +13,24 @@ import * as React from "react";
 import { create } from "zustand";
 import { ChevronRight, Folder as FolderIcon, FolderInput, FolderOpen, FolderPlus, Trash2 } from "lucide-react";
 import {
-  countIn, deleteFolder, EMPTY, folderFor, folderOf, foldersIn, makeFolder, moveFolder, moveThings, pathTo, readFiles, renameFolder,
-  ROOT_NAME, seed, thingsIn, thingsUnder, familyOf, type Files, type Folder, type Thing,
+  countIn, deleteFolder, EMPTY, folderFor, folderOf, foldersIn, makeFolder, moveFolder, moveThings, newId, pathTo, renameFolder,
+  ROOT_NAME, thingsIn, thingsUnder, familyOf, type Files, type Folder, type Thing,
 } from "./folderRules";
+import { changeFiles, filesOf, forgetFiles, openFolder, seedFiles, useModelFiles } from "./folderStore";
+
+export { changeFiles, openFolder, useModelFiles };
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.16)";
 const SANS = "Inter, system-ui, sans-serif";
-const KEY = (mod: string) => `polio.modelfiles.${mod}`;
 export const MODEL_DRAG = "application/x-polio-model";
 const FOLDER_DRAG = "application/x-polio-folder";
-
-type S = { files: Record<string, Files>; open: Record<string, string | null> };
-export const useModelFiles = create<S>(() => ({ files: {}, open: {} }));
-
-function filesOf(mod: string): Files {
-  const had = useModelFiles.getState().files[mod];
-  if (had) return had;
-  let f: Files = { ...EMPTY };
-  try { f = readFiles(localStorage.getItem(KEY(mod))); } catch { /* none kept */ }
-  useModelFiles.setState((s) => ({ files: { ...s.files, [mod]: f } }));
-  return f;
-}
-export function changeFiles(mod: string, fn: (f: Files) => Files) {
-  const was = filesOf(mod);
-  const next = fn(was);
-  if (next === was) return;
-  useModelFiles.setState((s) => ({ files: { ...s.files, [mod]: next } }));
-  try { localStorage.setItem(KEY(mod), JSON.stringify(next)); } catch { /* this visit */ }
-}
-export const openFolder = (mod: string, id: string | null) => useModelFiles.setState((s) => ({ open: { ...s.open, [mod]: id } }));
 
 /** The mod's folders (made on the first visit that has models; a new kind's when it first shows up), the folder open now, and what sits where. */
 export function useModFiles<T extends Thing>(mod: string, things: readonly T[]) {
   const files = useModelFiles((s) => s.files[mod]) ?? EMPTY;
   const wanted = useModelFiles((s) => s.open[mod] ?? null);
   React.useEffect(() => { filesOf(mod); }, [mod]);
-  React.useEffect(() => { if (things.length) changeFiles(mod, (f) => seed(f, things)); }, [mod, things]);
+  React.useEffect(() => { if (things.length) seedFiles(mod, things); }, [mod, things]);
   /* A folder that went (deleted, or a first-visit one left empty) opens its nearest folder still there. */
   const shown = (id: string | null): boolean => id == null || foldersIn(files, files.folders.find((f) => f.id === id)?.parent ?? null, things).some((f) => f.id === id);
   let open = wanted;
@@ -109,7 +91,7 @@ export function FolderBar({ mod, files, open, tint, count, children }: { mod: st
       ))}
       <span data-files-count="" style={{ color: DIM, font: `600 12px ${SANS}` }}>{count} model{count === 1 ? "" : "s"}</span>
       <button type="button" data-files-new="" title={`A new folder in ${path.at(-1)?.name ?? ROOT_NAME}`} className="tactile"
-        onClick={() => { const before = new Set(filesOf(mod).folders.map((f) => f.id)); changeFiles(mod, (x) => makeFolder(x, open)); const made = filesOf(mod).folders.find((f) => !before.has(f.id)); if (made) useRename.setState({ id: made.id }); }}
+        onClick={() => { const id = newId(); changeFiles(mod, (x) => makeFolder(x, open, undefined, id)); useRename.setState({ id }); }}
         style={chip(false, tint)}><FolderPlus size={13} />New folder</button>
       {children}
     </div>
@@ -273,6 +255,6 @@ export function MoveTo({ mod, t, things, files, tint }: { mod: string; t: Thing;
 if (typeof window !== "undefined") {
   (window as unknown as { __modelFiles?: unknown }).__modelFiles = {
     state: (mod: string) => JSON.parse(JSON.stringify({ files: useModelFiles.getState().files[mod] ?? null, open: useModelFiles.getState().open[mod] ?? null })),
-    reset: (mod: string) => { try { localStorage.removeItem(KEY(mod)); } catch { /* none */ } useModelFiles.setState((s) => { const files = { ...s.files }; delete files[mod]; return { files, open: { ...s.open, [mod]: null } }; }); },
+    reset: forgetFiles,
   };
 }

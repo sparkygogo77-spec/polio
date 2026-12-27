@@ -6,6 +6,7 @@
  * (`paint`, see `features/texmake`); it lies over the colour, and null is the plain colour.
  */
 import { create } from "zustand";
+import { hearOtherTabs, isPlain, parsed, rebase } from "../../../core/otherTabs.ts";
 import { paintCss, paintOf, type Paint } from "../../texmake/paint.ts";
 
 export interface NoteBox { ground: string; solid: number; size: number; lead: number; paint: Paint | null }
@@ -40,15 +41,33 @@ export function groundOf(b: NoteBox): string {
 export const edgeOn = (b: NoteBox): boolean => b.paint !== null || b.solid < 0.5;
 
 export const useNoteBox = create<{ box: NoteBox; loaded: boolean }>(() => ({ box: BOX_DEFAULT, loaded: false }));
+/** The last copy this tab shared with the browser. */
+let base: NoteBox = BOX_DEFAULT;
+function held(): NoteBox | undefined {
+  try { const v = parsed(localStorage.getItem(BOX_KEY)); return isPlain(v) ? boxOf(v) : undefined; } catch { return undefined; }
+}
+/** The fields this tab changed, over what the browser holds. */
+const joined = (saved: NoteBox): NoteBox => boxOf(rebase<unknown>({ ...base }, { ...useNoteBox.getState().box }, { ...saved }));
+/* Another tab's change is taken in; nothing is written. Before the first read, that read brings it. */
+hearOtherTabs(BOX_KEY, () => {
+  const saved = held();
+  if (!saved || !useNoteBox.getState().loaded) return;
+  const box = joined(saved);
+  base = saved;
+  useNoteBox.setState({ box });
+});
+
 export function loadNoteBox() {
   if (useNoteBox.getState().loaded || typeof localStorage === "undefined") return;
-  let box = BOX_DEFAULT;
-  try { box = boxOf(JSON.parse(localStorage.getItem(BOX_KEY) ?? "null")); } catch { /* the default */ }
-  useNoteBox.setState({ box, loaded: true });
+  base = held() ?? BOX_DEFAULT;
+  useNoteBox.setState({ box: base, loaded: true });
 }
+/** Some fields changed, the others as saved; null resets all of them. */
 export function setNoteBox(change: Partial<NoteBox> | null) {
   loadNoteBox();
-  const box = change ? boxOf({ ...useNoteBox.getState().box, ...change }) : BOX_DEFAULT;
+  const saved = held() ?? base;
+  const box = change ? boxOf({ ...joined(saved), ...change }) : BOX_DEFAULT;
+  base = saved;
   useNoteBox.setState({ box });
-  try { localStorage.setItem(BOX_KEY, JSON.stringify(box)); } catch { /* this visit only */ }
+  try { localStorage.setItem(BOX_KEY, JSON.stringify(box)); base = box; } catch { /* too full: this visit, or the next save there is room for */ }
 }

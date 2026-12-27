@@ -10,6 +10,7 @@
  *   live     yellow: a merge that was sending is now live, until J has seen it (one press, or a minute).
  */
 import { create } from "zustand";
+import { isPlain, keptEntries } from "../../../core/otherTabs.ts";
 import type { LaneChat, LanesFeed, MergeLine } from "../lanes";
 
 export type MergeLook = "plain" | "ready" | "sending" | "live";
@@ -50,19 +51,33 @@ export function waitingMerges(feed: LanesFeed | null): MergeWait[] {
 
 interface Kept { pressed: Record<string, number>; liveAt: Record<string, number>; seen: Record<string, boolean> }
 const KEY = "polio.agents.merge.v1";
-const read = (): Kept => { try { const v = JSON.parse(localStorage.getItem(KEY) ?? "null"); if (v && typeof v === "object") return { pressed: v.pressed ?? {}, liveAt: v.liveAt ?? {}, seen: v.seen ?? {} }; } catch { /* none kept */ } return { pressed: {}, liveAt: {}, seen: {} }; };
-const write = (k: Kept) => { try { localStorage.setItem(KEY, JSON.stringify(k)); } catch { /* still live this visit */ } };
+const PARTS = ["pressed", "liveAt", "seen"] as const;
+/* One entry per merge and part ("pressed 5"), so what two tabs did to different merges, or parts, joins. */
+type Mark = number | boolean;
+const marksOf = (k: Partial<Record<keyof Kept, unknown>>): Record<string, Mark> =>
+  Object.fromEntries(PARTS.flatMap((part) => { const v = k[part]; return isPlain(v) ? Object.entries(v).map(([n, x]) => [`${part} ${n}`, x as Mark]) : []; }));
+function partsOf(marks: Record<string, Mark>): Kept {
+  const k: Record<keyof Kept, Record<string, Mark>> = { pressed: {}, liveAt: {}, seen: {} };
+  for (const [id, x] of Object.entries(marks)) { const [part, n] = id.split(" ") as [keyof Kept, string]; k[part][n] = x; }
+  return k as unknown as Kept;
+}
+const kept = keptEntries<Mark>(KEY, (): Record<string, Mark> => marksOf(useMergePress.getState()), (marks): void => useMergePress.setState(partsOf(marks)),
+  { from: (v) => (isPlain(v) ? marksOf(v) : undefined), to: partsOf });
 
-/** The presses J made and the merges he has seen go live, shared by every panel on the page and kept in this browser. */
+/** The presses J made and the merges he has seen go live, shared by every panel on the page and by every tab, and kept in this browser. */
 export const useMergePress = create<Kept & { load: () => void; press: (n: number) => void; unpress: (n: number) => void; went: (ns: number[], at: number) => void; see: (n: number) => void }>((set, get) => ({
   pressed: {}, liveAt: {}, seen: {},
-  load: () => set(read()),
-  press: (n) => { const k = { ...pick(get()), pressed: { ...get().pressed, [n]: Date.now() } }; write(k); set(k); },
-  unpress: (n) => { const pressed = { ...get().pressed }; delete pressed[n]; const k = { ...pick(get()), pressed }; write(k); set(k); },
-  went: (ns, at) => { const fresh = ns.filter((n) => !get().liveAt[n]); if (!fresh.length) return; const k = { ...pick(get()), liveAt: { ...get().liveAt, ...Object.fromEntries(fresh.map((n) => [n, at])) } }; write(k); set(k); },
-  see: (n) => { const k = { ...pick(get()), seen: { ...get().seen, [n]: true } }; write(k); set(k); },
+  /* What this tab could not save stays: joined before the copy it is measured from moves on. */
+  load: () => { const now = kept.latest(); kept.load(); set(partsOf(now)); },
+  press: (n) => kept.save({ ...marksOf(get()), [`pressed ${n}`]: Date.now() }),
+  unpress: (n) => { const marks = marksOf(get()); delete marks[`pressed ${n}`]; kept.save(marks); },
+  went: (ns, at) => {
+    /* The other tab may have seen it go live a moment ago: the first time stands. */
+    const known = kept.latest(), fresh = ns.filter((n) => !get().liveAt[n] && !known[`liveAt ${n}`]);
+    if (fresh.length) kept.save({ ...marksOf(get()), ...Object.fromEntries(fresh.map((n) => [`liveAt ${n}`, at])) });
+  },
+  see: (n) => kept.save({ ...marksOf(get()), [`seen ${n}`]: true }),
 }));
-const pick = (s: Kept): Kept => ({ pressed: s.pressed, liveAt: s.liveAt, seen: s.seen });
 
 /** The look from the feed and J's presses. Purple first (something J can do), then red, then yellow. */
 export function mergeState(feed: LanesFeed | null, kept: Kept, now: number): MergeState {
