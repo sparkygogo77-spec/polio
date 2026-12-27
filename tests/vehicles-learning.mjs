@@ -12,6 +12,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as THREE from "three";
+import { OBB } from "three/examples/jsm/math/OBB.js";
 
 import * as D from "../src/features/vehicles/data/vehicles.ts";
 import * as M from "../src/features/vehicles/data/engineering.ts";
@@ -603,6 +604,15 @@ check("cars open standing level, and the page says how much larger the lean is d
   assert.match(page, /leanDrawn\(roll\.value\) \/ roll\.value/);
 });
 
+/** Where a bump carries a wheel end, by hand: a solid axle turns about its right tyre, an independent left wheel goes straight up. */
+const footAt = (v, a, bumpIn) => {
+  const track = v.trackIn.value * 0.0254, r = (v.tyreDiameterIn.value * 0.0254) / 2, rise = Math.min(bumpIn, 8) * 0.0254;
+  if (a.x > 0 || !rise) return a.clone();
+  if (v.rearAxle !== "solid") return a.z > 0 ? a.clone().setY(a.y + rise) : a.clone();
+  const t = Math.asin(rise / track), dy = a.y - r;
+  return new THREE.Vector3(a.x, r + rise / 2 + dy * Math.cos(t) + a.z * Math.sin(t), a.z * Math.cos(t) - dy * Math.sin(t));
+};
+
 check("wheels and solid axles stay put when the body leans, with or without a bump, and no spring or link comes off", () => {
   for (const v of D.VEHICLES) for (const bumpIn of [0, 4]) {
     rig.apply(stateFor(v.id, { bumpIn }), 0);
@@ -617,7 +627,7 @@ check("wheels and solid axles stay put when the body leans, with or without a bu
       /* Where the two ends sit in the part's own space at rest, then where the part has carried them. */
       const own = new THREE.Matrix4().compose(t.at, t.turn, new THREE.Vector3(1, 1, 1)).invert();
       const wheelEnd = t.a.clone().applyMatrix4(own).applyMatrix4(t.node.matrixWorld), bodyEnd = t.b.clone().applyMatrix4(own).applyMatrix4(t.node.matrixWorld);
-      near(wheelEnd.distanceTo(t.a), 0, 1e-6, `${v.id} wheel end`);
+      near(wheelEnd.distanceTo(footAt(v, t.a, bumpIn)), 0, 1e-6, `${v.id} wheel end`);
       near(bodyEnd.distanceTo(t.b.clone().applyMatrix4(sprung.matrixWorld)), 0, 1e-6, `${v.id} body end`);
     }
   }
@@ -1020,6 +1030,142 @@ check("front lamps lie on the shell instead of sticking out past the nose, and t
   }
 });
 
+/* ---------- ice, frame, tyres and springs in 3D ---------- */
+
+const iced = (id, surface, lockers = T.LOCKERS_OFF, patch = {}) => { const v = car(id), solution = must(M.driveAt(v, v.gearboxes[0].id, 20, 1, 0, patch)); return { solution, grip: must(T.sceneGrip(v, v.gearboxes[0].id, surface, lockers, solution, 0)) }; };
+/** Real turning speed of every piece, read off the 3D parts, in rpm. */
+const turning = (id, state) => {
+  const all = rig.cars[id].spinners;
+  rig.apply(state, 0);
+  const was = all.map((s) => s.node.rotation[s.axis]);
+  rig.apply(state, 0.001);
+  return all.map((s, i) => { let d = s.node.rotation[s.axis] - was[i]; d -= Math.round(d / (2 * Math.PI)) * 2 * Math.PI; return { ...s, rpm: (d * s.sign * 60 * Scene.SLOW_MOTION) / (2 * Math.PI * 0.001) }; });
+};
+const wheelRpm = (list, end, side) => { const got = list.filter((s) => s.key === "wheelRpm" && s.end === end && s.side === side).map((s) => s.rpm); for (const g of got) near(g, got[0], 1e-6, "half shaft turns with its wheel"); return got[0]; };
+
+check("on ice an open axle spins one wheel, a locked axle turns as one, and the ring is always the average", () => {
+  for (const v of D.VEHICLES) for (const surface of ["left", "front-one", "rear-one"]) for (const lockers of [T.LOCKERS_OFF, ON]) {
+    const { solution, grip } = iced(v.id, surface, lockers), list = turning(v.id, stateFor(v.id, { solution, grip }));
+    for (const end of ["front", "rear"]) {
+      const l = wheelRpm(list, end, "left"), r = wheelRpm(list, end, "right"), driven = v.driven === "all" || v.driven === end;
+      near((l + r) / 2, grip.ring[end], 1e-6, `${v.id} ${end} ring`);
+      if (!driven) { near(l, solution.wheelRpm, 1e-6, "free wheel"); continue; }
+      const icy = surface === "left" || surface === `${end}-one`;
+      if (T.differentials(v, lockers)[end].kind === "locked") near(l, r, 1e-6, `${v.id} ${end} locked`);
+      /* With only one tyre on ice the others may still hold everything the engine has; with a whole side they never can here. */
+      else if (icy && surface !== "left" && !grip.spinning.length) near(l, r, 1e-6, `${v.id} ${end} holds`);
+      else if (icy) { assert.ok(l > r + 1, `${v.id} ${end} icy wheel slips: ${l} ${r}`); near(r, solution.wheelRpm, 1e-6, `${v.id} ${end} gripping wheel`); }
+    }
+    const shaft = list.find((s) => s.key === "shaftRpm");
+    if (shaft) near(shaft.rpm, Math.max(grip.ring.front, grip.ring.rear) * v.gearboxes[0].axle.value, 1e-6, `${v.id} shaft meshes with the ring`);
+    for (const m of list.filter((s) => s.key === "motorRpm" && v.kind === "electric")) near(m.rpm, grip.ring[m.end] * 9, 1e-5, `${v.id} ${m.end} motor`);
+    if (v.kind === "hybrid") { const of = (key) => list.find((s) => s.key === key).rpm; near(30 * of("sunRpm") + 78 * of("ringRpm"), 108 * of("carrierRpm"), 1e-3, "planetary still meshes"); }
+  }
+  /* No throttle, or the brake on, and nothing slips. */
+  const v = car("civic"), idle = must(M.driveAt(v, "cvt", 20, 0, 0));
+  assert.deepEqual(must(T.sceneGrip(v, "cvt", "left", ON, idle, 0)).spinning, []);
+});
+
+check("half shafts turn the same way as their wheels", () => {
+  for (const id of ["civic", "model-y", "mustang", "f150"]) {
+    rig.apply(stateFor(id), 0); rig.scene.updateMatrixWorld(true);
+    const turns = rig.cars[id].spinners.filter((s) => s.key === "wheelRpm").map((s) => new THREE.Vector3(s.axis === "x" ? 1 : 0, 0, s.axis === "z" ? 1 : 0).applyQuaternion(s.node.parent.getWorldQuaternion(new THREE.Quaternion())).z * s.sign);
+    assert.ok(turns.length > 4 && turns.every((t) => Math.abs(t + 1) < 1e-6), `${id} ${turns}`);
+  }
+});
+
+check("ice lies under the right tyres, goes when the road is dry, and each of two cars has its own", () => {
+  const shown = (n) => Object.entries(rig.ice[n]).filter(([, m]) => m.visible).map(([id]) => id);
+  for (const { id: surface, icy } of T.SURFACES) for (const [a, b] of PAIRS) {
+    const one = iced(a, surface), two = iced(b, surface);
+    rig.apply(stateFor(a, { ...one, second: besideOf(b, { solution: two.solution }), secondGrip: two.grip }), 0);
+    rig.scene.updateMatrixWorld(true);
+    for (const [n, id] of [[0, a], [1, b]]) {
+      assert.deepEqual(shown(n), [...icy]);
+      for (const w of icy) { const p = rig.ice[n][w].getWorldPosition(new THREE.Vector3()), t = partGroup(id, `${w}-wheel`).getWorldPosition(new THREE.Vector3()); near(Math.hypot(p.x - t.x, p.z - t.z), 0, 1e-6, `${id} ${w}`); assert.ok(p.y > 0 && p.y < 0.02); }
+    }
+    rig.apply(stateFor(a), 0);
+    assert.deepEqual([...shown(0), ...shown(1)], []);
+  }
+  /* Same road, different sums: the Jeep's lockers do not reach the Civic beside it. */
+  const jeep = iced("wrangler", "left", ON), civic = iced("civic", "left", ON);
+  const st = stateFor("wrangler", { ...jeep, second: besideOf("civic", { solution: civic.solution }), secondGrip: civic.grip });
+  const j = turning("wrangler", st), c = turning("civic", st);
+  near(wheelRpm(j, "front", "left"), wheelRpm(j, "front", "right"), 1e-6, "Jeep locked");
+  assert.ok(wheelRpm(c, "front", "left") > wheelRpm(c, "front", "right") + 1);
+});
+
+check("nothing on any frame floats: every piece is joined to all the others", () => {
+  const loose = [];
+  for (const v of D.VEHICLES) {
+    rig.apply(stateFor(v.id), 0); rig.scene.updateMatrixWorld(true);
+    const boxes = [];
+    partGroup(v.id, "frame").traverse((o) => {
+      if (!o.isMesh) return;
+      o.geometry.computeBoundingBox();
+      const b = new OBB().fromBox3(o.geometry.boundingBox).applyMatrix4(o.matrixWorld);
+      b.halfSize.addScalar(0.0005);
+      boxes.push(b);
+    });
+    const joined = new Set([0]);
+    for (const i of joined) boxes.forEach((b, k) => { if (!joined.has(k) && b.intersectsOBB(boxes[i])) joined.add(k); });
+    if (joined.size !== boxes.length) loose.push(`${v.id}: ${boxes.length - joined.size} of ${boxes.length} loose`);
+  }
+  assert.deepEqual(loose, []);
+});
+
+check("tyres are round, on the road, to scale and shared, and the disc shows from outside", () => {
+  assert.ok(Scene.TYRE_SIDES >= 28);
+  for (const v of D.VEHICLES) {
+    rig.apply(stateFor(v.id), 0); rig.scene.updateMatrixWorld(true);
+    const shapes = new Set(), r = (v.tyreDiameterIn.value * 0.0254) / 2;
+    for (const end of ["front", "rear"]) for (const side of ["left", "right"]) {
+      const wheel = partGroup(v.id, `${end}-${side}-wheel`), at = wheel.getWorldPosition(new THREE.Vector3());
+      const tyres = wheel.children.filter((o) => o.geometry?.type === "LatheGeometry");
+      assert.equal(tyres.length, 1); shapes.add(tyres[0].geometry);
+      const b = boxOf(tyres[0]); near(b.min.y, 0, 0.004, `${v.id} on the road`); near(b.max.y, 2 * r, 0.004, `${v.id} height`);
+      /* Between the spokes, straight in from outside: the first thing hit is the brake. */
+      const out = side === "left" ? 1 : -1; let seen = 0;
+      for (let i = 0; i < 24; i++) {
+        const a = (i / 24) * Math.PI * 2, ray = new THREE.Raycaster(new THREE.Vector3(at.x + Math.cos(a) * r * 0.4, at.y + Math.sin(a) * r * 0.4, at.z + out), new THREE.Vector3(0, 0, -out), 0, 2);
+        const hit = ray.intersectObjects([wheel, partGroup(v.id, `${end}-${side}-brake`)], true)[0];
+        if (hit && Scene.partOf(hit.object).endsWith("-brake")) seen++;
+      }
+      assert.ok(seen >= 12, `${v.id} ${end} ${side}: disc seen in ${seen} of 24`);
+    }
+    assert.equal(shapes.size, 1, `${v.id} shares one tyre`);
+  }
+});
+
+check("each spring is one spiral that meets the wheel and the body over the whole bump, and rises with the F-150's axle", () => {
+  for (const v of D.VEHICLES) for (let bumpIn = 0; bumpIn <= 10; bumpIn++) {
+    rig.apply(stateFor(v.id, { bumpIn }), 0); rig.scene.updateMatrixWorld(true);
+    const springs = rig.cars[v.id].ties.filter((t) => t.along === "y");
+    assert.equal(springs.length, v.rearSprings === "leaf" ? 2 : 4, v.id);
+    for (const t of springs) {
+      const wire = t.node.children.filter((o) => o.geometry.type === "TubeGeometry");
+      assert.equal(wire.length, 1);
+      const foot = footAt(v, t.a, bumpIn), length = foot.distanceTo(t.b), g = wire[0].geometry;
+      g.computeBoundingBox();
+      const ends = [g.boundingBox.min.y, g.boundingBox.max.y].map((y) => new THREE.Vector3(0, y, 0).applyMatrix4(wire[0].matrixWorld));
+      near(ends[0].distanceTo(foot), 0, 0.006, `${v.id} bottom at ${bumpIn} in`); near(ends[1].distanceTo(t.b), 0, 0.006, `${v.id} top at ${bumpIn} in`);
+      assert.ok(length > 0.08, `${v.id} squashed flat at ${bumpIn} in: ${length}`);
+    }
+  }
+  const strip = () => { rig.scene.updateMatrixWorld(true); let y = 0; rig.cars.f150.rear.axle.traverse((o) => { if (o.isMesh && o.parent.userData.partId === "rear-springs") y ||= boxOf(o).getCenter(new THREE.Vector3()).y; }); return y; };
+  rig.apply(stateFor("f150"), 0); const flat = strip();
+  rig.apply(stateFor("f150", { bumpIn: 4 }), 0); assert.ok(flat > 0 && strip() > flat + 0.03, "leaf strips rise with the axle");
+});
+
+check("each car is lighter to draw than the last version, and under 12,000 triangles", () => {
+  const before = { f150: 215, wrangler: 221, civic: 205, camry: 225, "model-y": 237, mustang: 216 };
+  for (const [id, was] of Object.entries(before)) {
+    let meshes = 0, triangles = 0;
+    rig.cars[id].group.traverse((o) => { if (!o.isMesh) return; meshes++; triangles += ((o.geometry.index?.count ?? o.geometry.getAttribute("position").count) / 3) * (o.isInstancedMesh ? o.count : 1); });
+    assert.ok(meshes <= was - 40 && triangles < 12000, `${id}: ${meshes} meshes, ${triangles} triangles`);
+  }
+});
+
 check("disposing twice is safe and frees every shape once", () => {
   const r = Scene.createVehicleRig();
   let freed = 0, shapes = new Set(), paints = new Set(), unpainted = 0;
@@ -1029,7 +1175,7 @@ check("disposing twice is safe and frees every shape once", () => {
   r.dispose();
   const once = freed;
   r.dispose();
-  assert.ok(once >= shapes.size);
+  assert.equal(once, shapes.size, "every shape freed once, shared or not");
   assert.equal(unpainted, paints.size, "every material freed once");
   assert.equal(freed, once);
   assert.equal(r.scene.children.length, 0);

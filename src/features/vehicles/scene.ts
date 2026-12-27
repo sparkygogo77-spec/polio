@@ -11,7 +11,7 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { POWER_SPLIT, VEHICLES } from "./data/vehicles.ts";
 import { bumpTilt } from "./data/engineering.ts";
 import { applyFrame, frameView, isShownInScene } from "../ocmap/stageKit.ts";
-import type { LayerId, SceneState, SecondCar, VehicleData, VehicleId } from "./types.ts";
+import type { End, LayerId, SceneGrip, SceneState, SecondCar, VehicleData, VehicleId, WheelId } from "./types.ts";
 
 const IN = 0.0254;
 /** Real engine speeds would blur into a flicker, so everything turns this many times slower than life. */
@@ -52,9 +52,9 @@ export interface PartInfo {
 }
 
 type SpinKey = "engineRpm" | "shaftRpm" | "wheelRpm" | "sunRpm" | "carrierRpm" | "ringRpm" | "motorRpm";
-interface Spinner { node: THREE.Object3D; axis: "x" | "y" | "z"; key: SpinKey; sign: number }
+interface Spinner { node: THREE.Object3D; axis: "x" | "y" | "z"; key: SpinKey; sign: number; end?: End; side?: "left" | "right" }
 /** A spring or link between a wheel (`a`, stays put) and the body (`b`, leans). Its resting place is kept so 0 g is exact. */
-interface Tie { node: THREE.Object3D; along: "x" | "y"; a: THREE.Vector3; b: THREE.Vector3; at: THREE.Vector3; turn: THREE.Quaternion }
+interface Tie { node: THREE.Object3D; along: "x" | "y"; a: THREE.Vector3; b: THREE.Vector3; at: THREE.Vector3; turn: THREE.Quaternion; /** Where the wheel end is now: a bump carries it up. */ foot: THREE.Vector3 }
 interface ArrowRun { mesh: THREE.InstancedMesh; curve: THREE.CurvePath<THREE.Vector3>; length: number; flow: "engine" | "drive" | "battery"; phase: number }
 
 export interface CarRig {
@@ -92,6 +92,8 @@ export interface VehicleRig {
   scene: THREE.Scene;
   cars: Record<VehicleId, CarRig>;
   apply: (state: SceneState, dt: number) => void;
+  /** Pale patches under tyres on ice: a set for each car that can be on show. */
+  ice: Record<WheelId, THREE.Mesh>[];
   /** The box round every car on show, for the camera. */
   fit: { center: THREE.Vector3; half: THREE.Vector3 };
   pick: (ray: THREE.Raycaster) => Picked | null;
@@ -150,8 +152,44 @@ export function discGlow(tempF: number): [number, number, number] {
   return [a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k, a[3] + (b[3] - a[3]) * k];
 }
 
+/** How fast one turning piece goes. On ice each wheel has its own speed and the gears behind it follow. */
+function turnRate(s: Spinner, solved: number, grip: SceneGrip | null | undefined): number {
+  if (!grip) return solved;
+  if (s.key === "wheelRpm") return s.end && s.side ? grip.wheels[`${s.end}-${s.side}`] : solved;
+  if (s.key === "motorRpm") return solved + grip.motor[s.end ?? "front"];
+  return solved + (s.key === "carrierRpm" ? 0 : grip.add[s.key]);
+}
+
 type V3 = [number, number, number];
 type Point = readonly [number, number];
+
+/** A round tyre lying along z: flat tread, rounded shoulders, and open in the middle so the brake shows. */
+function tyreShape(r: number, width: number): THREE.BufferGeometry {
+  const w = width / 2;
+  const cut = [[r - 0.13, -w + 0.02], [r - 0.045, -w], [r - 0.013, -w + 0.013], [r, -w + 0.045], [r, w - 0.045], [r - 0.013, w - 0.013], [r - 0.045, w], [r - 0.13, w - 0.02], [r - 0.13, -w + 0.02]];
+  const geo = new THREE.LatheGeometry(cut.map(([x, y]) => new THREE.Vector2(x, y)), TYRE_SIDES);
+  geo.rotateX(Math.PI / 2);
+  return geo;
+}
+export const TYRE_SIDES = 32;
+
+/** One spring wire wound from y = 0 up to `height`. */
+class Helix extends THREE.Curve<THREE.Vector3> {
+  private readonly radius: number;
+  private readonly height: number;
+  private readonly wire: number;
+  constructor(radius: number, height: number, wire: number) {
+    super();
+    this.radius = radius;
+    this.height = height;
+    this.wire = wire;
+  }
+  override getPoint(t: number, to = new THREE.Vector3()): THREE.Vector3 {
+    const a = t * COIL_TURNS * Math.PI * 2, r = this.radius - this.wire;
+    return to.set(Math.cos(a) * r, this.wire + t * (this.height - 2 * this.wire), Math.sin(a) * r);
+  }
+}
+const COIL_TURNS = 5;
 
 /** Collects one car. Every mesh it makes is tagged with the part it belongs to. */
 class CarBuilder {
@@ -159,8 +197,11 @@ class CarBuilder {
   private readonly layers = {} as Record<LayerId, THREE.Group>;
   private readonly mats: Record<ColorId, THREE.MeshStandardMaterial>;
 
-  constructor(mats: Record<ColorId, THREE.MeshStandardMaterial>) {
+  private readonly shapes: Map<string, THREE.BufferGeometry>;
+
+  constructor(mats: Record<ColorId, THREE.MeshStandardMaterial>, shapes: Map<string, THREE.BufferGeometry>) {
     this.mats = mats;
+    this.shapes = shapes;
     const group = new THREE.Group(), sprung = new THREE.Group();
     for (const { id } of LAYERS) {
       const g = new THREE.Group();
@@ -193,6 +234,13 @@ class CarBuilder {
     return m;
   }
 
+  /** A shape used more than once: made the first time, shared after that. */
+  shared(key: string, make: () => THREE.BufferGeometry): THREE.BufferGeometry {
+    const geo = this.shapes.get(key) ?? make();
+    this.shapes.set(key, geo);
+    return geo;
+  }
+
   box(to: THREE.Object3D, size: V3, color: ColorId, at: V3): THREE.Mesh {
     return this.mesh(to, new THREE.BoxGeometry(...size), color, at);
   }
@@ -216,7 +264,7 @@ class CarBuilder {
 
   /** Keep `node` stretched between the wheel end `a` and the body end `b` while the body leans. */
   tie<T extends THREE.Object3D>(node: T, a: V3, b: V3, along: "x" | "y" = "x"): T {
-    this.rig.ties.push({ node, along, a: new THREE.Vector3(...a), b: new THREE.Vector3(...b), at: node.position.clone(), turn: node.quaternion.clone() });
+    this.rig.ties.push({ node, along, a: new THREE.Vector3(...a), b: new THREE.Vector3(...b), at: node.position.clone(), turn: node.quaternion.clone(), foot: new THREE.Vector3(...a) });
     return node;
   }
 
@@ -226,7 +274,7 @@ class CarBuilder {
   }
 
   /** A turning rod. The pale strip along it is what lets you see it turn. */
-  shaft(to: THREE.Object3D, a: V3, b: V3, radius: number, key: SpinKey, sign = 1, color: ColorId = "shaft"): void {
+  shaft(to: THREE.Object3D, a: V3, b: V3, radius: number, key: SpinKey, sign = 1, on: Pick<Spinner, "end" | "side"> = {}): void {
     const from = new THREE.Vector3(...a), end = new THREE.Vector3(...b);
     const length = from.distanceTo(end);
     const holder = new THREE.Group();
@@ -234,20 +282,20 @@ class CarBuilder {
     holder.quaternion.setFromUnitVectors(new THREE.Vector3(1, 0, 0), end.sub(from).normalize());
     const spin = new THREE.Group();
     holder.add(spin);
-    this.tube(spin, radius, length, "x", color, [0, 0, 0], 8);
+    this.tube(spin, radius, length, "x", "shaft", [0, 0, 0], 8);
     this.box(spin, [length * 0.94, radius * 0.5, radius * 0.5], "mark", [0, radius, 0]);
     to.add(holder);
-    this.rig.spinners.push({ node: spin, axis: "x", key, sign });
+    this.rig.spinners.push({ node: spin, axis: "x", key, sign, ...on });
   }
 
   coil(parent: THREE.Object3D, at: V3, height: number, radius = 0.06): void {
-    const turns = 5;
     /* Its origin is the wheel end, so squashing it never slides it sideways. */
     const to = new THREE.Group(), foot = -height / 2;
     to.position.set(at[0], at[1] + foot, at[2]);
     parent.add(to);
     this.tie(to, [at[0], at[1] - height / 2, at[2]], [at[0], at[1] + height / 2, at[2]], "y");
-    for (let i = 0; i < turns; i++) this.tube(to, radius, height / turns / 2.2, "y", "spring", [0, ((i + 0.5) / turns) * height, 0], 8);
+    const wire = radius * 0.17;
+    this.mesh(to, this.shared(`coil ${height} ${radius}`, () => new THREE.TubeGeometry(new Helix(radius, height, wire), COIL_TURNS * 12, wire, 5)), "spring", [0, 0, 0]);
     this.tube(to, radius * 0.35, height * 1.15, "y", "steel", [0, -foot, 0], 6);
   }
 
@@ -475,8 +523,8 @@ function buildShell(b: CarBuilder, body: THREE.Group, v: VehicleData, cut: Shell
   if (v.kind !== "electric") b.mesh(body, new THREE.BoxGeometry(0.03, pickup ? 0.34 : 0.14, pickup ? 1.15 : 1.0), paint.trim, [nose + 0.005, pickup ? 0.98 : 0.5, 0]).userData.grille = true;
 }
 
-function buildCar(v: VehicleData, mats: Record<ColorId, THREE.MeshStandardMaterial>, paint: ShellPaint, arrowGeo: THREE.BufferGeometry, arrowMat: THREE.Material): CarRig {
-  const b = new CarBuilder(mats);
+function buildCar(v: VehicleData, mats: Record<ColorId, THREE.MeshStandardMaterial>, paint: ShellPaint, arrowGeo: THREE.BufferGeometry, arrowMat: THREE.Material, shapes: Map<string, THREE.BufferGeometry>): CarRig {
+  const b = new CarBuilder(mats, shapes);
   const half = (v.wheelbaseIn.value * IN) / 2;
   const r = (v.tyreDiameterIn.value * IN) / 2;
   const side = (v.trackIn.value * IN) / 2;
@@ -507,11 +555,19 @@ function buildCar(v: VehicleData, mats: Record<ColorId, THREE.MeshStandardMateri
     const f = b.part("frame", "unibody", "frame", "One-piece body structure", "Floor, sills, rails and strut towers welded together, so there is no separate frame to carry around.");
     /* The electric car's floor is left out, because the battery under it is the part to see. */
     if (v.kind !== "electric") b.box(f, [half * 2 - r * 2 - 0.1, 0.03, side * 2 - 0.2], "dark", [0, floor + 0.02, 0]);
+    const railY = floor + 0.2, sillEnd = half - r - 0.05;
     for (const z of [1, -1]) {
       b.box(f, [half * 2 - r * 2 - 0.1, 0.12, 0.1], "steel", [0, floor + 0.05, z * (side - 0.05)]);
-      b.box(f, [0.9, 0.1, 0.07], "steel", [half + 0.12, floor + 0.2, z * 0.46]);
-      b.box(f, [0.8, 0.1, 0.07], "steel", [-half - 0.2, floor + 0.2, z * 0.46]);
+      /* A rail at each end runs from behind the wheel right out to the bumper beam. */
+      for (const [inner, outer] of [[half - 0.33, nose - 0.12], [-half + 0.29, tail + 0.12]] as const) {
+        b.box(f, [Math.abs(outer - inner), 0.1, 0.07], "steel", [(inner + outer) / 2, railY, z * 0.46]);
+        /* A brace takes its load out to the sill, clear of the tyre. */
+        const way = Math.sign(outer);
+        b.bar(f, [inner + way * 0.01, floor + 0.12, z * 0.46], [way * (sillEnd - 0.03), floor + 0.12, z * (side - 0.06)], 0.1, "steel");
+      }
+      /* The strut top stands on an upright from the rail, just behind the spring. */
       b.box(f, [0.2, 0.08, 0.2], "steel", [half - 0.06, floor + 0.55, z * (hub - 0.16)]);
+      b.box(f, [0.05, 0.36, 0.07], "steel", [half - 0.155, floor + 0.37, z * 0.46]);
     }
     b.box(f, [0.08, 0.1, 1], "steel", [nose - 0.12, floor + 0.2, 0]);
     b.box(f, [0.08, 0.1, 1], "steel", [tail + 0.12, floor + 0.2, 0]);
@@ -611,7 +667,7 @@ function buildCar(v: VehicleData, mats: Record<ColorId, THREE.MeshStandardMateri
       }
       const hs = b.part(`${end}-half-shafts`, "half-shaft", "driveline", `${label} half shafts`, "Short jointed shafts that keep driving while each wheel moves up and down.", carriers[end]);
       for (const z of [1, -1]) {
-        b.shaft(hs, [0, 0, z * 0.13], [0, 0, z * hub], 0.03, "wheelRpm", z);
+        b.shaft(hs, [0, 0, z * 0.13], [0, 0, z * hub], 0.03, "wheelRpm", -z, { end, side: z > 0 ? "left" : "right" });
         b.tube(hs, 0.055, 0.08, "z", "dark", [0, 0, z * (hub - 0.05)], 8);
       }
     }
@@ -708,7 +764,7 @@ function buildCar(v: VehicleData, mats: Record<ColorId, THREE.MeshStandardMateri
       face.position.set(x + dir * 0.24, r + 0.06, 0.3);
       g.add(face);
       b.box(face, [rad * 1.6, 0.035, 0.03], "mark", [0, 0, 0]);
-      b.rig.spinners.push({ node: face, axis: "z", key: "motorRpm", sign: -1 });
+      b.rig.spinners.push({ node: face, axis: "z", key: "motorRpm", sign: -1, end });
       const red = b.part(`${end}-reduction`, "gearbox", "driveline", `${end === "front" ? "Front" : "Rear"} single gear, 9:1`, "One fixed gear set. The motor turns nine times for each turn of the wheels.");
       b.box(red, [0.42, 0.26, 0.12], "gear", [x + dir * 0.11, r + 0.03, -0.12]);
       b.arrows([[0, floor + 0.05, 0.3], [x + dir * 0.24, r + 0.06, 0.12]], "battery", arrowGeo, arrowMat);
@@ -733,10 +789,15 @@ function buildCar(v: VehicleData, mats: Record<ColorId, THREE.MeshStandardMateri
       leaf ? "Stacked steel strips. They hold up heavy loads and also keep the axle in its place, so no links are needed."
         : strut ? "Spring, damper and upper steering pivot in one leg, which leaves room for a sideways engine."
           : "The coil holds the car up. The damper beside it stops the bouncing.");
-    if (leaf) {
+    /* The strips are clamped to the axle, so they hang from it and rise with it. */
+    const leaves = leaf ? new THREE.Group() : null;
+    if (leaves) {
+      leaves.userData = { ...springs.userData };
+      b.rig.layered.push(leaves);
+      carriers[end].add(leaves);
       for (const z of [0.5, -0.5]) {
         /* Three stacked strips, each shorter than the last, with ends that curve up to the frame. */
-        for (let i = 0; i < 4; i++) b.box(springs, [0.95 - i * 0.2, 0.022, 0.07], "spring", [x, r - 0.07 - i * 0.026, z]);
+        for (let i = 0; i < 4; i++) b.box(leaves!, [0.95 - i * 0.2, 0.022, 0.07], "spring", [0, -0.07 - i * 0.026, z]);
         b.link(springs, [x + 0.46, r - 0.07, z], [x + 0.72, r + 0.06, z], 0.03, "spring");
         b.link(springs, [x - 0.46, r - 0.07, z], [x - 0.72, r + 0.06, z], 0.03, "spring");
         b.link(springs, [x + 0.1, r + 0.02, z * 0.8], [x + 0.28, r + 0.42, z * 0.7], 0.05, "steel");
@@ -776,15 +837,10 @@ function buildCar(v: VehicleData, mats: Record<ColorId, THREE.MeshStandardMateri
       const spin = new THREE.Group();
       spin.position.set(0, 0, z * side);
       corner.add(spin);
-      b.rig.spinners.push({ node: spin, axis: "z", key: "wheelRpm", sign: -1 });
+      b.rig.spinners.push({ node: spin, axis: "z", key: "wheelRpm", sign: -1, end, side: sideName });
       const w = b.part(`${end}-${sideName}-wheel`, "wheel", "suspension", `${label} ${sideName} wheel`, "The only thing touching the road. Every pull, turn and stop goes through a patch about the size of a hand.", spin);
       /* An open tyre ring, so the brake behind the spokes can be seen. */
-      const n = 14;
-      for (let i = 0; i < n; i++) {
-        const a = (i / n) * Math.PI * 2;
-        const m = b.box(w, [0.13, (2 * Math.PI * r) / n + 0.012, tyreW], "tyre", [Math.cos(a) * (r - 0.065), Math.sin(a) * (r - 0.065), 0]);
-        m.rotation.z = a;
-      }
+      b.mesh(w, b.shared(`tyre ${r} ${tyreW}`, () => tyreShape(r, tyreW)), "tyre", [0, 0, 0]);
       for (let i = 0; i < 5; i++) {
         const a = (i / 5) * Math.PI * 2;
         const m = b.box(w, [r - 0.1, 0.05, 0.03], "rim", [Math.cos(a) * (r - 0.1) / 2, Math.sin(a) * (r - 0.1) / 2, z * (tyreW / 2 - 0.05)]);
@@ -855,6 +911,7 @@ export function createVehicleRig(): VehicleRig {
   shells.push(glass, trim, lamp, tailLamp);
 
   const cars = {} as Record<VehicleId, CarRig>;
+  const shapes = new Map<string, THREE.BufferGeometry>();
   const data = Object.fromEntries(VEHICLES.map((v) => [v.id, v])) as Record<VehicleId, VehicleData>;
   /* One bump for each car that can be on show. */
   const bumps = [0, 1].map(() => {
@@ -866,11 +923,25 @@ export function createVehicleRig(): VehicleRig {
     scene.add(bump);
     return bump;
   });
+  const iceMat = new THREE.MeshStandardMaterial({ color: "#d6f1ff", roughness: 0.12, metalness: 0.1, transparent: true, opacity: 0.85 });
+  shells.push(iceMat);
+  const iceGeo = new THREE.CircleGeometry(0.36, 9);
+  iceGeo.rotateX(-Math.PI / 2);
+  iceGeo.scale(1.25, 1, 0.75);
+  const ice = [0, 1].map(() => {
+    const set = {} as Record<WheelId, THREE.Mesh>;
+    for (const id of ["front-left", "front-right", "rear-left", "rear-right"] as const) {
+      const mesh = set[id] = new THREE.Mesh(iceGeo, iceMat);
+      mesh.visible = false;
+      scene.add(mesh);
+    }
+    return set;
+  });
   for (const v of VEHICLES) {
     const shell = new THREE.MeshStandardMaterial({ color: v.color, transparent: true, opacity: 0.17, depthWrite: false, side: THREE.DoubleSide, roughness: 0.4, flatShading: true });
     const pillar = new THREE.MeshStandardMaterial({ color: v.color, transparent: true, opacity: 0.5, depthWrite: false, roughness: 0.5, flatShading: true });
     shells.push(shell, pillar);
-    const car = buildCar(v, mats, { shell, pillar, glass, trim, lamp, tailLamp }, arrowGeo, arrowMat);
+    const car = buildCar(v, mats, { shell, pillar, glass, trim, lamp, tailLamp }, arrowGeo, arrowMat, shapes);
     car.group.visible = false;
     scene.add(car.group);
     cars[v.id] = car;
@@ -880,7 +951,7 @@ export function createVehicleRig(): VehicleRig {
   const at = new THREE.Vector3(), way = new THREE.Vector3(), forward = new THREE.Vector3(1, 0, 0), size = new THREE.Vector3(1, 1, 1);
   const turn = new THREE.Quaternion(), matrix = new THREE.Matrix4();
   const rest = new THREE.Vector3(), now = new THREE.Vector3();
-  const leaned = new Map<CarRig, number>();
+  const posed = new Map<CarRig, { lean: number; rise: number }>();
   const hits: THREE.Intersection[] = [];
   let lit: string | null = null;
   let first: VehicleId | null = null, second: VehicleId | null = null;
@@ -932,18 +1003,23 @@ export function createVehicleRig(): VehicleRig {
   const apply = (state: SceneState, dt: number) => {
     const other = state.second && state.second.vehicleId !== state.vehicleId ? state.second : null;
     arrange(state.vehicleId, other?.vehicleId ?? null);
-    applyCar(state, state, bumps[0]!, dt);
-    if (other) applyCar(state, other, bumps[1]!, dt); else bumps[1]!.visible = false;
+    applyCar(state, state, state.grip, 0, dt);
+    if (other) applyCar(state, other, state.secondGrip, 1, dt);
+    else {
+      bumps[1]!.visible = false;
+      for (const mesh of Object.values(ice[1]!)) mesh.visible = false;
+    }
     light(state.selectedId ? `${state.selectedCar ?? state.vehicleId}/${state.selectedId}` : null);
   };
 
   /** One car: the sliders are shared, the numbers in `own` are its own. */
-  const applyCar = (state: SceneState, own: SecondCar, bump: THREE.Group, dt: number) => {
+  const applyCar = (state: SceneState, own: SecondCar, grip: SceneGrip | null | undefined, place: 0 | 1, dt: number) => {
+    const bump = bumps[place]!;
     const car = cars[own.vehicleId];
     const v = data[own.vehicleId];
     for (const node of car.layered) node.visible = state.layers[node.userData.layer as LayerId];
     for (const s of car.spinners) {
-      s.node.rotation[s.axis] = (s.node.rotation[s.axis] + (s.sign * own.solution[s.key] * Math.PI * 2 * dt) / 60 / SLOW_MOTION) % (Math.PI * 2);
+      s.node.rotation[s.axis] = (s.node.rotation[s.axis] + (s.sign * turnRate(s, own.solution[s.key], grip) * Math.PI * 2 * dt) / 60 / SLOW_MOTION) % (Math.PI * 2);
     }
 
     const track = v.trackIn.value * IN;
@@ -968,6 +1044,13 @@ export function createVehicleRig(): VehicleRig {
     bump.scale.y = Math.max(0.001, rise);
     bump.position.set((-v.wheelbaseIn.value * IN) / 2, 0, car.group.position.z + track / 2);
 
+    for (const [id, mesh] of Object.entries(ice[place]!) as [WheelId, THREE.Mesh][]) {
+      mesh.visible = grip?.icy.includes(id) ?? false;
+      const [end, side] = id.split("-");
+      /* Just clear of the road, and on top of the bump when there is one. */
+      mesh.position.set(((end === "front" ? 1 : -1) * v.wheelbaseIn.value * IN) / 2, 0.006 + (id === "rear-left" ? rise : 0), car.group.position.z + ((side === "left" ? 1 : -1) * track) / 2);
+    }
+
     for (const run of car.arrows) {
       const dir = own.solution.flow[run.flow];
       run.mesh.visible = dir !== 0;
@@ -983,8 +1066,9 @@ export function createVehicleRig(): VehicleRig {
       run.mesh.instanceMatrix.needsUpdate = true;
     }
     const lean = state.cornerG > 0 ? -THREE.MathUtils.degToRad(leanDrawn(own.rollDeg)) : 0;
-    if (lean !== leaned.get(car)) {
-      leaned.set(car, lean);
+    const pose = posed.get(car);
+    if (lean !== pose?.lean || rise !== pose.rise) {
+      posed.set(car, { lean, rise });
       const c = Math.cos(lean), s = Math.sin(lean), y0 = car.pivotY;
       car.sprung.rotation.x = lean;
       /* Drawn larger than life, a hard turn would push a low sill through the road, so the body rides up just enough. */
@@ -994,14 +1078,20 @@ export function createVehicleRig(): VehicleRig {
         tie.node.scale.set(1, 1, 1);
         tie.node.position.copy(tie.at);
         tie.node.quaternion.copy(tie.turn);
-        if (!lean) continue;
+        /* A bump lifts the wheel end: with the whole axle, or with the left wheel alone. */
+        tie.foot.copy(tie.a);
+        const axle = tie.a.x < 0 ? car.rear.axle : null;
+        if (rise && axle) {
+          tie.foot.sub(now.set(axle.position.x, car.rear.restY, 0)).applyQuaternion(axle.quaternion).add(axle.position);
+        } else if (rise && tie.a.x < 0 && tie.a.z > 0) tie.foot.y += rise;
+        if (!lean && !rise) continue;
         rest.subVectors(tie.b, tie.a);
         /* The body end, after the lean, measured from the wheel end that stays put. */
         const up = tie.b.y - y0;
-        now.set(tie.b.x, y0 + lift + up * c - tie.b.z * s, up * s + tie.b.z * c).sub(tie.a);
+        now.set(tie.b.x, y0 + lift + up * c - tie.b.z * s, up * s + tie.b.z * c).sub(tie.foot);
         const stretch = now.length() / rest.length();
         turn.setFromUnitVectors(rest.normalize(), now.normalize());
-        tie.node.position.sub(tie.a).multiplyScalar(stretch).applyQuaternion(turn).add(tie.a);
+        tie.node.position.sub(tie.a).multiplyScalar(stretch).applyQuaternion(turn).add(tie.foot);
         tie.node.quaternion.premultiply(turn);
         tie.node.scale[tie.along] = stretch;
       }
@@ -1033,17 +1123,20 @@ export function createVehicleRig(): VehicleRig {
     if (disposed) return;
     disposed = true;
     light(null);
+    const made = new Set<THREE.BufferGeometry>();
     scene.traverse((o) => {
       if (o instanceof THREE.InstancedMesh) o.dispose();
-      if (o instanceof THREE.Mesh) o.geometry.dispose();
+      if (o instanceof THREE.Mesh) made.add(o.geometry);
     });
+    /* Some shapes are shared, so each is freed once. */
+    for (const geo of made) geo.dispose();
     grid.dispose();
     for (const car of Object.values(cars)) { car.discs.front.dispose(); car.discs.rear.dispose(); }
     for (const m of [...Object.values(mats), ...shells, glow, arrowMat]) m.dispose();
     scene.clear();
   };
 
-  return { scene, cars, fit, apply, pick, dispose };
+  return { scene, cars, ice, fit, apply, pick, dispose };
 }
 
 /** A point and direction on a run of straight pieces, written into the vectors given. */
