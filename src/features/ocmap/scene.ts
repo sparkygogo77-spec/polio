@@ -219,7 +219,7 @@ function createPillSprite(
   const titleFont = "700 22px system-ui, -apple-system, Segoe UI, sans-serif";
   const subFont = "600 17px ui-monospace, SFMono-Regular, Menlo, monospace";
 
-  let textW = 140;
+  let textW = 60;
   if (mctx) {
     mctx.font = titleFont;
     textW = Math.max(textW, mctx.measureText(title).width);
@@ -626,7 +626,7 @@ export class OcMapStage {
     // Build initial geometry & overlays
     this.initCoastlineSamples();
     this.initPolylineRecords(OC_FREEWAYS, this.freewayRecords, this.freewayGroup, 0.2, 0.105, true);
-    this.initPolylineRecords(OC_RIVERS, this.riverRecords, this.riverGroup, 0.14, 0.088, false);
+    this.initPolylineRecords(OC_RIVERS, this.riverRecords, this.riverGroup, 0.14, 0.11, false);
     this.initLandmarks();
     this.initCityLabels();
 
@@ -1120,7 +1120,7 @@ export class OcMapStage {
 
       const baseColor = new THREE.Color(feature.color || (isFreeway ? "#fbbf24" : "#38bdf8"));
       // Water is a deep matte blue, roads are bright: at a glance they are not the same kind of line.
-      if (!isFreeway) baseColor.lerp(new THREE.Color(0x0b3a8c), 0.55);
+      if (!isFreeway) baseColor.lerp(new THREE.Color(0x0b3a8c), 0.4);
       const mat = new THREE.MeshStandardMaterial({
         color: baseColor,
         emissive: baseColor,
