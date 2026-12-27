@@ -334,3 +334,14 @@ export interface TestBenchState {
   activeStopIndex: number; // 1..8
   compareStock: boolean;
 }
+
+export interface Workshop3DCanvasProps {
+  pack: ModdableItemPack;
+  selections: BuildSelections;
+  report: WorkshopPhysicsReport;
+  bench: TestBenchState;
+  activeSlotId: ModSlotId | null;
+  cameraPresetId: string;
+  onSelectSlot: (slotId: ModSlotId) => void;
+}
+
