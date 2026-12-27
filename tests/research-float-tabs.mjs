@@ -1,4 +1,4 @@
-// 📚 RESEARCH v2 + multi-tab floating papers: verifies the 6 bundled learning
+// 📚 RESEARCH v2 + multi-tab floating papers: verifies the 7 bundled learning
 // reports (schema, sections, source URLs/fields/claims/excerpts, glossary linking),
 // parity with handovers/open/research/*.json on disk, sampleOf()/learningReportRows()
 // routing + dedup, and the float.ts multi-tab state machine.
@@ -27,6 +27,7 @@ const EXPECTED_IDS = [
   "socal-earthquake-faults",
   "human-heart-hemodynamics",
   "electronic-circuits-rf",
+  "us-vehicle-engineering",
 ];
 
 const REQUIRED_SECTIONS = {
@@ -56,6 +57,7 @@ const MIN_SOURCES = {
   "socal-earthquake-faults": 10,
   "human-heart-hemodynamics": 10,
   "electronic-circuits-rf": 10,
+  "us-vehicle-engineering": 10,
 };
 
 const MIN_GLOSSARY = {
@@ -65,14 +67,15 @@ const MIN_GLOSSARY = {
   "socal-earthquake-faults": 12,
   "human-heart-hemodynamics": 18,
   "electronic-circuits-rf": 12,
+  "us-vehicle-engineering": 12,
 };
 
 const FORBIDDEN_URL = /(?:example\.invalid|localhost|placeholder)/i;
 
 // 1. Schema, IDs, status, kind, closing, premises, thinking, forUs, next
 const docs = new Map();
-ok("all 6 bundled LEARNING_REPORTS parse cleanly with readDoc()", () => {
-  assert.equal(LR.LEARNING_REPORTS.length, 6);
+ok("all 7 bundled LEARNING_REPORTS parse cleanly with readDoc()", () => {
+  assert.equal(LR.LEARNING_REPORTS.length, 7);
   assert.deepEqual([...LR.LEARNING_REPORT_IDS], EXPECTED_IDS);
   assert.deepEqual(SL.LEARNING_REPORTS, LR.LEARNING_REPORTS, "sampleLibrary re-exports LEARNING_REPORTS");
 
@@ -228,7 +231,7 @@ ok("disk JSON parity with ../handovers/open/research", () => {
 });
 
 // 6. sampleOf() & learningReportRows() routing and dedup
-ok("sampleOf() resolves all 6 learning reports and legacy samples", () => {
+ok("sampleOf() resolves all 7 learning reports and legacy samples", () => {
   for (const id of EXPECTED_IDS) {
     const found = SL.sampleOf(id);
     assert.ok(found, `sampleOf("${id}") returned null`);
@@ -242,7 +245,7 @@ ok("sampleOf() resolves all 6 learning reports and legacy samples", () => {
 
 ok("learningReportRows() builds rows and deduplicates against seen", () => {
   const all = LR.learningReportRows();
-  assert.equal(all.length, 6);
+  assert.equal(all.length, 7);
   for (const row of all) {
     assert.ok(EXPECTED_IDS.includes(row.id));
     assert.equal(row.kind, "report");
@@ -251,10 +254,10 @@ ok("learningReportRows() builds rows and deduplicates against seen", () => {
     assert.ok(row.title && row.thesis);
   }
   const filtered = LR.learningReportRows(new Set(["anatomy-vascular-nervous"]));
-  assert.equal(filtered.length, 5);
+  assert.equal(filtered.length, 6);
   assert.deepEqual(
     filtered.map((r) => r.id).sort(),
-    ["electronic-circuits-rf", "human-heart-hemodynamics", "learning-models-roadmap", "oc-terrain-weather-population", "socal-earthquake-faults"],
+    ["electronic-circuits-rf", "human-heart-hemodynamics", "learning-models-roadmap", "oc-terrain-weather-population", "socal-earthquake-faults", "us-vehicle-engineering"],
   );
 });
 

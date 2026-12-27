@@ -260,16 +260,16 @@ function buildCar(v: VehicleData, mats: Record<ColorId, THREE.MeshStandardMateri
     if (!lengthways) eng.rotation.y = Math.PI / 2;
     const banks = v.cylinders === 4 ? 1 : 2;
     const perBank = v.cylinders / banks;
-    const len = perBank * 0.125 + 0.08;
+    const len = perBank * 0.15 + 0.1;
     b.box(eng, [len, 0.26, banks === 2 ? 0.36 : 0.24], "engine", [0, -0.05, 0]);
     b.box(eng, [len * 0.9, 0.1, 0.22], "dark", [0, -0.22, 0]);
     for (let k = 0; k < banks; k++) {
       const bank = new THREE.Group();
-      bank.rotation.x = banks === 2 ? (k ? -0.7 : 0.7) : 0;
+      bank.rotation.x = banks === 2 ? (k ? -0.6 : 0.6) : 0;
       eng.add(bank);
       b.box(bank, [len, 0.2, 0.17], "engine", [0, 0.17, 0]);
       b.box(bank, [len * 0.96, 0.07, 0.19], "head", [0, 0.3, 0]);
-      for (let c = 0; c < perBank; c++) b.tube(bank, 0.035, 0.05, "y", "dark", [(c - (perBank - 1) / 2) * 0.125, 0.36, 0], 8);
+      for (let c = 0; c < perBank; c++) b.tube(bank, 0.035, 0.05, "y", "dark", [(c - (perBank - 1) / 2) * 0.15, 0.36, 0], 8);
     }
     const pulley = new THREE.Group();
     pulley.position.set(len / 2 + 0.04, -0.08, 0);
