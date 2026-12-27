@@ -26,8 +26,8 @@ export const OC_WORLD_DEPTH = 114;
 /** Real USGS elevation of Santiago Peak, the highest summit in Orange County. */
 const SANTIAGO_PEAK_FT = 5689;
 
-const KM_PER_DEG_LAT = 110.916;
-const KM_PER_DEG_LNG = 92.42; // cos(33.665 deg) * 111.32
+export const KM_PER_DEG_LAT = 110.916;
+export const KM_PER_DEG_LNG = 92.42; // cos(33.665 deg) * 111.32
 
 /** Convert geographic lat/lng to Three.js world XZ (North = -Z, South = +Z, West = -X, East = +X). */
 export function latLngToWorld(lat: number, lng: number): WorldXZ {
@@ -89,7 +89,7 @@ export const OC_COASTLINE_POINTS: LatLng[] = [
 ];
 
 /** Extended coastline used solely for smooth edge interpolation across the full bounding box. */
-const EXTENDED_COASTLINE: LatLng[] = [
+export const EXTENDED_COASTLINE: LatLng[] = [
   { lat: 33.758, lng: -118.175 },
   ...OC_COASTLINE_POINTS,
   { lat: 33.338, lng: -117.528 },

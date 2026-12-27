@@ -20,7 +20,9 @@ import { fileURLToPath } from "node:url";
 import * as THREE from "three";
 
 import {
+  EXTENDED_COASTLINE,
   OC_BOUNDS,
+  OC_COASTLINE_POINTS,
   OC_COUNTY_POLYGON,
   OC_FREEWAYS,
   OC_LANDMARKS,
@@ -66,6 +68,19 @@ import {
 } from "../src/features/ocmap/palette.ts";
 import { CONTOUR_GLSL, ROAD_MAX_FILL_FT, contourStrength, gradeRoadFt, gridElevationFt, rayToGround } from "../src/features/ocmap/relief.ts";
 import { patchLandShader } from "../src/features/ocmap/contours.ts";
+import {
+  COUNTY_LAND_LINE,
+  LINE_REACH_KM,
+  SHORE_GLSL,
+  SURF_AT_KM,
+  countyDim,
+  countyLineStrength,
+  sandStrength,
+  shoreDistances,
+  surfStrength,
+} from "../src/features/ocmap/shore.ts";
+import { SEA_GLSL, patchSeaShader, secondWaveUv, waveFade } from "../src/features/ocmap/seaPattern.ts";
+import { createWaterNormalTexture } from "../src/features/ocmap/surfaceTextures.ts";
 import { clearOfCards, declutterLabels } from "../src/features/ocmap/declutter.ts";
 import { roundedLine } from "../src/features/ocmap/lines.ts";
 import { fogDensityAt } from "../src/features/ocmap/weatherFx.ts";
@@ -721,7 +736,7 @@ for (const [w, h] of [[455, 648], [748, 570], [1050, 648]]) {
   stage.terrainMat.onBeforeCompile(shader);
   check("the lines go into this Three.js version's land shader", shader.uniforms.contoursOn === stage.contoursOn && /vHeightFt = heightFt/.test(shader.vertexShader) && /fwidth\(vHeightFt\)/.test(shader.fragmentShader));
   const odd = { uniforms: {}, vertexShader: "void main(){}", fragmentShader: "void main(){}" };
-  check("a shader without the expected places is left alone", !patchLandShader(odd, { value: 1 }) && odd.vertexShader === "void main(){}" && odd.fragmentShader === "void main(){}");
+  check("a shader without the expected places is left alone", !patchLandShader(odd, { contours: { value: 1 }, county: { value: 1 } }) && odd.vertexShader === "void main(){}" && odd.fragmentShader === "void main(){}");
 
   const said = console.error;
   console.error = () => {};
@@ -934,6 +949,196 @@ for (const [w, h] of [[455, 648], [748, 570], [1050, 648]]) {
   check("the quick hover ray lands where the slow one did, to within 20 m", hits > 80 && split === 0 && worst < 20 && down?.x === 3 && down?.z === 4, `${hits} hits, worst ${worst.toFixed(3)} m, ${split} disagree`);
   const tries = views.length * 8 * 7;
   check("and takes a fraction of the time", quick * 5 < slow, `${(slow / tries).toFixed(2)} ms before, ${(quick / tries).toFixed(3)} ms now`);
+  stage.dispose();
+}
+
+// ---------------------------------------------------------------------------
+// 12. The shore, the county line and the sea, drawn per pixel
+// ---------------------------------------------------------------------------
+{
+  const times = [];
+  let dist = null;
+  for (let i = 0; i < 4; i++) {
+    const t0 = performance.now();
+    dist = shoreDistances(full);
+    times.push(performance.now() - t0);
+  }
+  check("shore and county distances take under 150 ms", Math.min(...times) < 150, `${times.map((t) => t.toFixed(0)).join(", ")} ms`);
+  const { coastKm, countyKm } = dist;
+
+  /** The slow way: this point against every stretch of the line. */
+  const slowKm = (at, line) => Math.min(...line.slice(1).map((b, i) => {
+    const a = line[i];
+    const [ax, ay, bx, by] = [(a.lng - at.lng) * 92.42, (a.lat - at.lat) * 110.916, (b.lng - at.lng) * 92.42, (b.lat - at.lat) * 110.916];
+    const u = Math.min(1, Math.max(0, -(ax * (bx - ax) + ay * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2)));
+    return Math.hypot(ax + (bx - ax) * u, ay + (by - ay) * u);
+  }));
+  const spotAt = (i) => worldToLatLng(((i % 256) / 255 - 0.5) * 120, (Math.floor(i / 256) / 255 - 0.5) * 114);
+  for (const [what, got, line] of [["shore", coastKm, EXTENDED_COASTLINE], ["county line", countyKm, COUNTY_LAND_LINE]]) {
+    // 200 spots spread evenly over the points within reach.
+    const near = [...got.keys()].filter((i) => Math.abs(got[i]) < LINE_REACH_KM);
+    const spots = Array.from({ length: 200 }, (_, k) => near[Math.floor((k * near.length) / 200)]);
+    const off = Math.max(...spots.map((i) => Math.abs(Math.abs(got[i]) - slowKm(spotAt(i), line)) * 1000));
+    const far = [...got.keys()].filter((i) => Math.abs(got[i]) >= LINE_REACH_KM).filter((_, k) => k % 300 === 0);
+    check(`distance to the ${what} matches the slow sum at 200 spots to 20 m, and is only cut short out of reach`, off < 20 && far.length > 50 && far.every((i) => slowKm(spotAt(i), line) >= LINE_REACH_KM - 0.02), `worst ${off.toFixed(2)} m, ${far.length} far spots`);
+  }
+  let wrongSide = 0;
+  coastKm.forEach((km, i) => {
+    const land = full.landMask[i] > 0.5;
+    if (km > 0 !== land || (land && km > 0 && countyKm[i] !== 0 && countyKm[i] > 0 !== full.ocMask[i] > 0.5)) wrongSide++;
+  });
+  check("every grid point is on the right side: land or sea, in or out of the county", wrongSide === 0, `${wrongSide} wrong`);
+
+  check("the sand is full at the shore and gone by 250 m inland, and seaward of the surf", sandStrength(0) === 1 && sandStrength(0.15) > 0.3 && sandStrength(0.25) === 0 && sandStrength(3) === 0 && sandStrength(-0.45) === 0);
+  const across = (f, perPx) => { let px = 0; for (let d = -8; d <= 8; d += 0.01) px += f(d * perPx, perPx) * 0.01; return px; };
+  const wide = [0.005, 0.05, 0.3].map((k) => across((km, perPx) => countyLineStrength(km, 5, perPx), k));
+  check("the county line is 1.5 to 2.5 px wide at three zooms", wide.every((w) => w >= 1.5 && w <= 2.5), wide.map((w) => w.toFixed(2)).join(", "));
+  check("the surf is never thinner than 2 px", [0.03, 0.05, 0.3].every((k) => across((km, perPx) => surfStrength(km + SURF_AT_KM, perPx), k) > 1.9));
+  check("land outside the county is half as bright; the open sea is not dimmed", countyDim(-1, 1, 0.01) === 0.5 && countyDim(1, 1, 0.01) === 1 && countyDim(-1, -1, 0.01) === 1);
+
+  // Three.js draws each cell as two triangles, and the card blends the corners' numbers across them.
+  const blend = (values, w) => gridElevationFt({ ...full, elevationsFt: values }, w.x, w.z);
+  const coast = OC_COASTLINE_POINTS.slice(1).flatMap((b, i) => Array.from({ length: 40 }, (_, k) => {
+    const a = OC_COASTLINE_POINTS[i];
+    const u = k / 40;
+    const [from, to] = [latLngToWorld(a.lat, a.lng), latLngToWorld(b.lat, b.lng)];
+    const long = Math.hypot(to.x - from.x, to.z - from.z);
+    return { x: from.x + (to.x - from.x) * u, z: from.z + (to.z - from.z) * u, seaX: (from.z - to.z) / long, seaZ: (to.x - from.x) / long };
+  }));
+  // The two ends are where the county line comes ashore.
+  const middle = coast.filter((_, n) => n > 12 && n < coast.length - 12);
+  const lineAtSea = middle.filter((w) => [-0.3, -0.1, 0, 0.1].some((o) => countyLineStrength(blend(countyKm, w), blend(coastKm, w) + o, 0.1) > 0)).length;
+  check("no county line along the sea", lineAtSea === 0, `${lineAtSea} of ${middle.length} spots`);
+
+  // Walk straight out to sea from each spot until the surf.
+  const surf = [];
+  for (const w of coast) {
+    let best = null;
+    for (let k = 0; k <= 150; k++) {
+      const at = { x: w.x + w.seaX * k * 0.01, z: w.z + w.seaZ * k * 0.01 };
+      const off = Math.abs(blend(coastKm, at) - SURF_AT_KM);
+      if (!best || off < best.off) best = { ...at, off };
+    }
+    surf.push(best);
+  }
+  const gaps = surf.map((s, i) => ({ i, off: s.off, county: blend(countyKm, s) })).filter((s) => surfStrength(SURF_AT_KM + s.off, 0.01) < 1 || s.county <= 0);
+  check("one unbroken surf line from Seal Beach to San Clemente", gaps.length === 0, `${gaps.length} gaps in ${surf.length} spots ${gaps.slice(0, 3).map((g) => `#${g.i} ${g.off.toFixed(3)} ${g.county.toFixed(2)}`).join(", ")}`);
+  const heights = surf.map((s) => gridElevationFt(full, s.x, s.z));
+  check("the surf's inner edge is past the widest bluff face", SURF_AT_KM + 0.06 <= -Math.hypot((120 / 255) * 0.5468, (114 / 255) * 0.5546));
+  check("the surf is on the sea side, on smooth sea bed clear of the bluffs", heights.every((ft) => ft < 0 && ft > -30), `${Math.min(...heights).toFixed(0)} to ${Math.max(...heights).toFixed(0)} ft`);
+  const oldBuried = [1, 2.8, 6].map((exag) => coast.filter((w) => elevationFtToWorldY(gridElevationFt(full, w.x, w.z), exag) > 0.03 + 0.09).length);
+  check("where the old fixed-height tube was under the land at every exaggeration, the new line cannot be", oldBuried.every((n) => n > 50), `tube buried at ${oldBuried.join(", ")} of ${coast.length} spots`);
+
+  // The graphics card's own text, read as JavaScript, against the functions.
+  const smoothstep = (lo, hi, v) => { const t = Math.min(1, Math.max(0, (v - lo) / (hi - lo))); return t * t * (3 - 2 * t); };
+  const asJs = (glsl) => glsl.replace(/^float (\w+)\(([^)]*)\) \{/gm, (_, name, args) => `function ${name}(${args.replace(/float /g, "")}) {`)
+    .replace(/\bfloat (?=\w+ =)/g, "const ").replace(/\b(max|min|abs)\(/g, "Math.$1(");
+  const card = new Function("smoothstep", `${asJs(SHORE_GLSL)} return { sandStrength, surfStrength, countyLineStrength, countyDim };`)(smoothstep);
+  let apart = 0;
+  for (let a = -1.6; a <= 1.6; a += 0.013) for (const perPx of [0, 0.004, 0.05, 0.4]) {
+    apart = Math.max(apart, Math.abs(card.sandStrength(a) - sandStrength(a)), Math.abs(card.surfStrength(a, perPx) - surfStrength(a, perPx)));
+    for (const coastAt of [-1, -0.2, 0.3]) apart = Math.max(apart, Math.abs(card.countyLineStrength(a, coastAt, perPx) - countyLineStrength(a, coastAt, perPx)), Math.abs(card.countyDim(a, coastAt, perPx) - countyDim(a, coastAt, perPx)));
+  }
+  const seaCard = new Function("smoothstep", "vec2", `${asJs(SEA_GLSL.slice(SEA_GLSL.indexOf("float waveFade")))} return waveFade;`)(smoothstep);
+  for (let d = 0; d < 400; d += 7) apart = Math.max(apart, Math.abs(seaCard(d) - waveFade(d)));
+  check("the shader's shore, county and wave sums are the tested ones", apart < 1e-12, `worst ${apart}`);
+
+  // Land colours: plain ramp times hill shade, with no sand or border mixed in anywhere.
+  const { stage, frame } = makeStage();
+  const color = stage.terrainGeo.getAttribute("color");
+  let painted = 0;
+  for (let i = 0; i < color.count; i++) {
+    if (stage.grid.landMask[i] < 0.5) continue;
+    const c = { r: 0, g: 0, b: 0 };
+    elevationColor(stage.grid.elevationsFt[i], c);
+    if (Math.abs(color.getX(i) - srgbToLinear(Math.min(1, c.r * stage.shade[i]))) > 1e-5 || Math.abs(color.getZ(i) - srgbToLinear(Math.min(1, c.b * stage.shade[i]))) > 1e-5) painted++;
+  }
+  check("the land's own colours hold no beach or border paint", painted === 0, `${painted} painted`);
+  const on = stage.countyOn.value;
+  stage.setLayers({ ...LAYERS, shadingMode: "weather_radar" });
+  const inRadar = stage.countyOn.value;
+  stage.setLayers(LAYERS);
+  check("the county line is off in the rain radar view and back after it", on === 1 && inRadar === 0 && stage.countyOn.value === 1);
+
+  // The sea
+  const std = THREE.ShaderLib.standard;
+  const sea = { uniforms: {}, vertexShader: std.vertexShader, fragmentShader: std.fragmentShader };
+  stage.waterMat.onBeforeCompile(sea);
+  check("the second wave size goes into this Three.js version's sea shader", (sea.fragmentShader.match(/secondWaveUv\(v[MN]/g) ?? []).length === 2 && /waveFade\(length\(vViewPosition\)\)/.test(sea.fragmentShader));
+  const odd = { fragmentShader: "void main(){}" };
+  check("a sea shader without the expected places is left alone", !patchSeaShader(odd, THREE.ShaderChunk) && odd.fragmentShader === "void main(){}");
+  const tex = createWaterNormalTexture();
+  const read = (u, v) => tex.image.data[((Math.floor((((v % 1) + 1) % 1) * 256)) * 256 + Math.floor((((u % 1) + 1) % 1) * 256)) * 4] - 128;
+  /** How alike the sea is one whole picture further on: 1 is a perfect repeat. */
+  const repeat = (at) => {
+    let same = 0;
+    let all = 0;
+    for (let u = 0.011; u < 7; u += 0.083) for (let v = 0.017; v < 7; v += 0.091) { const h = at(u, v); same += h * at(u + 1, v); all += h * h; }
+    return same / all;
+  };
+  const was = repeat(read);
+  const now = repeat((u, v) => read(u, v) + read(...secondWaveUv(u, v)));
+  check("the waves no longer repeat from one picture to the next, and are calmer far away", was > 0.99 && now < 0.8 && waveFade(10) === 1 && waveFade(200) < 0.21, `alike ${was.toFixed(2)} before, ${now.toFixed(2)} now`);
+
+  const said = console.error;
+  console.error = () => {};
+  const broken = (text) => stage.renderer.debug.onShaderError({ getProgramInfoLog: () => "", getShaderInfoLog: () => "", getShaderSource: () => text }, {}, {}, {});
+  broken(sea.fragmentShader);
+  broken("contourStrength");
+  console.error = said;
+  frame();
+  const bare = { uniforms: {}, vertexShader: std.vertexShader, fragmentShader: std.fragmentShader };
+  stage.waterMat.onBeforeCompile(bare);
+  const outsideAt = stage.grid.ocMask.findIndex((m, i) => m < 0.5 && stage.grid.landMask[i] > 0.5);
+  const dimmed = { r: 0, g: 0, b: 0 };
+  elevationColor(stage.grid.elevationsFt[outsideAt], dimmed);
+  check(
+    "if those shaders cannot be built, sea and land are still drawn, and the land outside is still dimmed",
+    bare.fragmentShader === std.fragmentShader && stage.waterMat.customProgramCacheKey() === "oc-sea-plain" && Math.abs(color.getY(outsideAt) - srgbToLinear(dimmed.g * stage.shade[outsideAt] * 0.5)) < 1e-5,
+  );
+  let freed = 0;
+  for (const part of [stage.waterMat, stage.terrainGeo, stage.terrainMat]) part.addEventListener("dispose", () => freed++);
+  stage.dispose();
+  stage.dispose();
+  check("the sea and the land with its distances are freed once", freed === 3, `${freed}`);
+}
+
+// ---------------------------------------------------------------------------
+// 13. One Santiago Peak label, and wind that lies along the ground
+// ---------------------------------------------------------------------------
+{
+  const { stage, frame } = makeStage({ weather: "santa_ana_winds" });
+  const peak = stage.landmarkRecords.find((l) => l.landmark.id === "santiago-peak");
+  const station = () => stage.beaconRecords.find((b) => b.station.id === "santiago-peak");
+  const run = () => { for (let i = 0; i < 8; i++) frame(); };
+  const drawn = () => Number(peak.labelSprite.visible) + Number(station().sprite.visible) + Number(stage.selectionSprite?.visible ?? false);
+  // Close up, where there is room on screen for the peak's label and its station's, one above the other.
+  const { x, y, z } = peak.group.position;
+  stage.cameraGoal = null;
+  stage.controls.target.set(x, y + 4, z);
+  stage.camera.position.set(x - 14, y + 8, z + 18);
+  run();
+  const chosen = drawn();
+  stage.setSelected(null);
+  run();
+  const loose = drawn();
+  check("Santiago Peak has one label, selected or not", chosen === 1 && loose === 1 && station().sprite.visible, `${chosen} selected, ${loose} not`);
+  stage.setLayers({ ...LAYERS, showWeatherBeacons: false });
+  run();
+  check("with weather labels off the peak keeps its own", peak.labelSprite.visible);
+  stage.setLayers(LAYERS);
+
+  const pos = stage.windStreaks.lines.geometry.getAttribute("position");
+  let low = Infinity;
+  let high = -Infinity;
+  let longest = 0;
+  for (let i = 0; i < pos.count; i += 12) longest = Math.max(longest, Math.hypot(pos.getX(i + 11) - pos.getX(i), pos.getZ(i + 11) - pos.getZ(i)));
+  for (let i = 0; i < pos.count; i++) {
+    const ground = Math.max(0, elevationFtToWorldY(gridElevationFt(stage.grid, pos.getX(i), pos.getZ(i)), stage.currentExag));
+    low = Math.min(low, pos.getY(i) - ground);
+    if (ground < 1) high = Math.max(high, pos.getY(i) - ground);
+  }
+  check("wind streaks are long and lie close to the low ground", longest > 8 && high < 1.2, `${longest.toFixed(1)} long, ${low.toFixed(2)} to ${high.toFixed(2)} above`);
   stage.dispose();
 }
 

@@ -2,7 +2,6 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import type {
   CameraPresetId,
-  LatLng,
   LocalWeatherSample,
   OcCity,
   OcLandmark,
@@ -16,7 +15,6 @@ import type {
   WeatherStationReading,
 } from "./types";
 import {
-  OC_COASTLINE_POINTS,
   OC_COUNTY_POLYGON,
   OC_BOUNDS,
   OC_FREEWAYS,
@@ -40,19 +38,19 @@ import {
   PILLAR_STOPS,
   depthColor,
   elevationColor,
-  mixInto,
   populationColor,
   radarColor,
   sampleRamp,
   srgbToLinear,
   topoColor,
-  type Rgb,
 } from "./palette.ts";
 import { fitCamera, type Vec3 } from "./framing.ts";
 import type { Rect } from "./stageKit.ts";
 import { gradeRoadFt, gridElevationFt, gridSlopes, hillShade, rayToGround } from "./relief.ts";
 import { roundedLine } from "./lines.ts";
-import { addContourLines } from "./contours.ts";
+import { addLandLines } from "./contours.ts";
+import { patchSeaShader } from "./seaPattern.ts";
+import { shoreDistances } from "./shore.ts";
 import { WindStreaks, createFogSheets } from "./weatherFx.ts";
 import { windToward } from "./wind.ts";
 import { clearOfCards, declutterLabels, type LabelBox } from "./declutter.ts";
@@ -188,8 +186,6 @@ const WATER_LEVEL_Y = -0.05;
 const GRID_RES = 256;
 /** The height scale the baked hill shading is worked out for; it does not change with the height slider. */
 const SHADE_EXAGGERATION = 2.4;
-const BEACH: Rgb = { r: 0.86, g: 0.82, b: 0.68 };
-const BORDER: Rgb = { r: 0.55, g: 0.9, b: 1 };
 const FT_TO_M = 0.3048;
 
 function clamp(v: number, min: number, max: number): number {
@@ -205,6 +201,12 @@ function entityKey(entity: SelectedMapEntity): string | null {
   if (entity.kind === "city") return `city:${entity.id}`;
   if (entity.kind === "zip") return `zip:${entity.zip}`;
   return `landmark:${entity.id}`;
+}
+
+function stationWeatherText(st: WeatherStationReading): string {
+  return st.isRaining
+    ? `${Math.round(st.tempF)}°F · ${st.rainInPerHr.toFixed(2)}"/hr`
+    : `${Math.round(st.tempF)}°F · ${Math.round(st.windMph)} mph ${st.windDirLabel}`;
 }
 
 function formatCompactPop(value: number): string {
@@ -357,7 +359,12 @@ export class OcMapStage {
   private readonly terrainMat: THREE.MeshStandardMaterial;
   /** 1 draws the contour lines, 0 leaves them out: the switch only turns this over. */
   private readonly contoursOn = { value: 1 };
+  /** The same for the county line: on in every view but the rain radar. */
+  private readonly countyOn = { value: 1 };
   private contoursFailed = false;
+  /** The line shader could not be built: the land outside the county is dimmed point by point instead. */
+  private plainLand = false;
+  private seaFailed = false;
   private readonly terrainMesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshStandardMaterial>;
   private readonly skirtGeo: THREE.BufferGeometry;
   private readonly skirtMesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
@@ -367,7 +374,6 @@ export class OcMapStage {
   private readonly waterNormalTex: THREE.DataTexture;
   private readonly cloudSoftTex: THREE.DataTexture;
 
-  private readonly coastGroup = new THREE.Group();
   private readonly freewayGroup = new THREE.Group();
   private readonly riverGroup = new THREE.Group();
   private readonly landmarkGroup = new THREE.Group();
@@ -382,8 +388,6 @@ export class OcMapStage {
 
   private readonly freewayRecords: PolylineRecord[] = [];
   private readonly riverRecords: PolylineRecord[] = [];
-  private readonly coastSamples: Array<{ x: number; z: number; elevFt: number }> = [];
-  private coastTube: THREE.Mesh<THREE.TubeGeometry, THREE.MeshStandardMaterial> | null = null;
   private readonly landmarkRecords: LandmarkRecord[] = [];
   private pillarRecords: PillarRecord[] = [];
   private readonly cityLabelGroup = new THREE.Group();
@@ -512,12 +516,13 @@ export class OcMapStage {
     });
     // The grid's own heights, so stretching the land does not move the lines. The shade dims them like the land under them.
     this.terrainGeo.setAttribute("heightFt", new THREE.BufferAttribute(Float32Array.from(this.grid.elevationsFt), 1));
-    this.terrainGeo.setAttribute(
-      "lineShade",
-      new THREE.BufferAttribute(this.shade.map((k, i) => k * (this.grid.ocMask[i]! > 0.5 ? 1 : 0.5)), 1),
-    );
+    const { coastKm, countyKm } = shoreDistances(this.grid);
+    this.terrainGeo.setAttribute("coastKm", new THREE.BufferAttribute(coastKm, 1));
+    this.terrainGeo.setAttribute("countyKm", new THREE.BufferAttribute(countyKm, 1));
+    this.terrainGeo.setAttribute("lineShade", new THREE.BufferAttribute(this.shade.slice(), 1));
     this.contoursOn.value = this.layers.showContours ? 1 : 0;
-    addContourLines(this.terrainMat, this.contoursOn);
+    this.countyOn.value = this.layers.shadingMode === "weather_radar" ? 0 : 1;
+    addLandLines(this.terrainMat, { contours: this.contoursOn, county: this.countyOn });
     this.guardContourShader();
     this.terrainMesh = new THREE.Mesh(this.terrainGeo, this.terrainMat);
     this.terrainMesh.name = "oc-terrain";
@@ -553,6 +558,10 @@ export class OcMapStage {
       transparent: true,
       vertexColors: true,
     });
+    this.waterMat.onBeforeCompile = (shader) => {
+      patchSeaShader(shader, THREE.ShaderChunk);
+    };
+    this.waterMat.customProgramCacheKey = () => "oc-sea";
     const oceanGeo = this.buildWaterGeometry();
     const oceanMesh = new THREE.Mesh(oceanGeo, this.waterMat);
     oceanMesh.position.y = WATER_LEVEL_Y;
@@ -589,7 +598,6 @@ export class OcMapStage {
     this.scene.add(frameGrid);
 
     // Add feature layer groups
-    this.scene.add(this.coastGroup);
     this.scene.add(this.freewayGroup);
     this.scene.add(this.riverGroup);
     this.scene.add(this.landmarkGroup);
@@ -648,7 +656,6 @@ export class OcMapStage {
     this.rainGroup.add(this.rainLines);
 
     // Build initial geometry & overlays
-    this.initCoastlineSamples();
     this.initPolylineRecords(OC_FREEWAYS, this.freewayRecords, this.freewayGroup, 0.2, 0.105, true);
     this.initPolylineRecords(OC_RIVERS, this.riverRecords, this.riverGroup, 0.14, 0.11, false);
     this.initLandmarks();
@@ -656,7 +663,6 @@ export class OcMapStage {
 
     this.updateTerrainGeometry();
     this.updateTerrainColors();
-    this.rebuildCoastlineGeometry();
     this.rebuildPolylineGeometries(this.freewayRecords);
     this.rebuildPolylineGeometries(this.riverRecords);
     this.repositionLandmarks();
@@ -696,6 +702,7 @@ export class OcMapStage {
 
     if (prev.shadingMode !== layers.shadingMode) this.needsTerrainColorsUpdate = true;
     this.contoursOn.value = layers.showContours ? 1 : 0;
+    this.countyOn.value = layers.shadingMode === "weather_radar" ? 0 : 1;
 
     if (prev.populationMode !== layers.populationMode) {
       this.rebuildPopulationPillars();
@@ -716,11 +723,13 @@ export class OcMapStage {
     ) {
       this.applyVisibilityFlags();
     }
+    if (prev.showWeatherBeacons !== layers.showWeatherBeacons) this.updateSelectionVisuals();
   }
 
   public setWeather(weather: WeatherSnapshot): void {
     this.weather = weather;
     this.rebuildWeatherOverlays();
+    this.updateSelectionVisuals();
     if (this.layers.shadingMode === "weather_radar") {
       this.needsTerrainColorsUpdate = true;
     }
@@ -839,7 +848,6 @@ export class OcMapStage {
     this.clearGroupChildren(this.fogGroup);
     this.clearGroupChildren(this.windGroup);
     this.windStreaks = null;
-    this.clearGroupChildren(this.coastGroup);
     this.clearGroupChildren(this.freewayGroup);
     this.clearGroupChildren(this.riverGroup);
     this.clearGroupChildren(this.landmarkGroup);
@@ -865,7 +873,8 @@ export class OcMapStage {
     const colors = new Float32Array(pos.count * 4).fill(1);
     for (let i = 0; i < pos.count; i++) {
       const depthFt = Math.max(0, -this.groundFtAt(pos.getX(i), pos.getZ(i)));
-      colors[i * 4 + 3] = lerp(0.12, 0.72, Math.sqrt(clamp(depthFt / 300, 0, 1)));
+      // Quite clear at the very edge: the surf lies half in and half out of the water, and must not change colour there.
+      colors[i * 4 + 3] = lerp(0.12, 0.72, Math.sqrt(clamp(depthFt / 300, 0, 1))) * clamp((depthFt - 18) / 25, 0, 1);
     }
     geo.setAttribute("color", new THREE.BufferAttribute(colors, 4));
     return geo;
@@ -879,6 +888,7 @@ export class OcMapStage {
     debug.onShaderError = (gl, program, _vertex, fragment) => {
       console.error("OC Map shader error:", gl.getProgramInfoLog(program), gl.getShaderInfoLog(fragment));
       if (gl.getShaderSource(fragment)?.includes("contourStrength")) this.contoursFailed = true;
+      if (gl.getShaderSource(fragment)?.includes("secondWaveUv")) this.seaFailed = true;
     };
   }
 
@@ -887,6 +897,15 @@ export class OcMapStage {
     this.terrainMat.onBeforeCompile = () => {};
     this.terrainMat.customProgramCacheKey = () => "oc-land-plain";
     this.terrainMat.needsUpdate = true;
+    this.plainLand = true;
+    this.needsTerrainColorsUpdate = true;
+  }
+
+  private dropSeaPattern(): void {
+    this.seaFailed = false;
+    this.waterMat.onBeforeCompile = () => {};
+    this.waterMat.customProgramCacheKey = () => "oc-sea-plain";
+    this.waterMat.needsUpdate = true;
   }
 
   private setupLightingAndBackdrop(): void {
@@ -1054,18 +1073,6 @@ export class OcMapStage {
           continue;
         }
 
-        const inside = ocMask[i]! > 0.5;
-        let border = false;
-        let beach = false;
-        for (let side = 0; side < 4; side++) {
-          const nx = ix + (side === 0 ? -1 : side === 1 ? 1 : 0);
-          const nz = iz + (side === 2 ? -1 : side === 3 ? 1 : 0);
-          if (nx < 0 || nz < 0 || nx >= resX || nz >= resZ) continue;
-          const n = nz * resX + nx;
-          if (landMask[n]! < 0.5) beach = true;
-          else if (ocMask[n]! > 0.5 !== inside) border = true;
-        }
-
         if (mode === "elevation") {
           elevationColor(ft, c);
         } else if (mode === "weather_radar") {
@@ -1077,57 +1084,16 @@ export class OcMapStage {
           topoColor(ft, this.popDensityGrid[i] ?? 0, c);
         }
 
-        const shade = this.shade[i]! * (inside ? 1 : 0.5);
+        const shade = this.shade[i]! * (this.plainLand && ocMask[i]! < 0.5 ? 0.5 : 1);
         c.r = Math.min(1, c.r * shade);
         c.g = Math.min(1, c.g * shade);
         c.b = Math.min(1, c.b * shade);
-        if (beach) mixInto(c, BEACH, inside ? 0.38 : 0.2);
-        if (border && mode !== "weather_radar") mixInto(c, BORDER, ft > 2500 ? 0.3 : 0.6);
         colorAttr.setXYZ(i, srgbToLinear(c.r), srgbToLinear(c.g), srgbToLinear(c.b));
       }
     }
 
     colorAttr.needsUpdate = true;
     this.needsTerrainColorsUpdate = false;
-  }
-
-  private initCoastlineSamples(): void {
-    const pts: readonly LatLng[] = OC_COASTLINE_POINTS;
-    for (const p of pts) {
-      const w = latLngToWorld(p.lat, p.lng);
-      this.coastSamples.push({ x: w.x, z: w.z, elevFt: 0 });
-    }
-  }
-
-  private rebuildCoastlineGeometry(): void {
-    if (this.coastTube) {
-      this.coastGroup.remove(this.coastTube);
-      this.coastTube.geometry.dispose();
-      this.coastTube.material.dispose();
-      this.coastTube = null;
-    }
-    if (this.coastSamples.length < 2) return;
-    const vecs = this.coastSamples.map(
-      (s) => new THREE.Vector3(s.x, WATER_LEVEL_Y + 0.08, s.z),
-    );
-    const curve = new THREE.CatmullRomCurve3(vecs);
-    const geo = new THREE.TubeGeometry(
-      curve,
-      Math.max(48, vecs.length * 4),
-      0.09,
-      5,
-      false,
-    );
-    // Surf: a thin pale line where the water meets the sand.
-    const mat = new THREE.MeshStandardMaterial({
-      color: 0xe8f3f1,
-      emissive: 0xe8f3f1,
-      emissiveIntensity: 0.25,
-      roughness: 0.9,
-      metalness: 0,
-    });
-    this.coastTube = new THREE.Mesh(geo, mat);
-    this.coastGroup.add(this.coastTube);
   }
 
   private initPolylineRecords(
@@ -1586,9 +1552,7 @@ export class OcMapStage {
             ? "#cbd5e1"
             : "#34d399";
 
-      const detail = st.isRaining
-        ? `${Math.round(st.tempF)}°F · ${st.rainInPerHr.toFixed(2)}"/hr`
-        : `${Math.round(st.tempF)}°F · ${Math.round(st.windMph)} mph ${st.windDirLabel}`;
+      const detail = stationWeatherText(st);
       const title =
         st.elevationFt >= 2000
           ? `${st.name} (${st.elevationFt.toLocaleString("en-US")}')`
@@ -1893,7 +1857,8 @@ export class OcMapStage {
       minGroundY = 0.08;
       labelY = 4.4;
       title = lm.name;
-      subtitle = `${lm.elevationFt.toLocaleString("en-US")} ft · ${lm.kind}`;
+      const station = this.layers.showWeatherBeacons ? this.beaconRecords.find((b) => b.station.id === lm.id)?.station : undefined;
+      subtitle = `${lm.elevationFt.toLocaleString("en-US")} ft · ${station ? stationWeatherText(station) : lm.kind}`;
       accent = "#fbbf24";
     }
 
@@ -2126,6 +2091,7 @@ export class OcMapStage {
     }
 
     if (this.contoursFailed) this.dropContourLines();
+    if (this.seaFailed) this.dropSeaPattern();
     if (this.needsTerrainVertsUpdate) {
       this.updateTerrainGeometry();
     }
@@ -2249,10 +2215,19 @@ export class OcMapStage {
     const pills: Array<{ sprite: THREE.Sprite; rank: number; keep?: boolean }> = [];
     if (this.selectionSprite) pills.push({ sprite: this.selectionSprite, rank: 0, keep: true });
     if (this.weatherBeaconGroup.visible) {
-      for (const b of this.beaconRecords) pills.push({ sprite: b.sprite, rank: 1e6 });
+      for (const b of this.beaconRecords) {
+        // The selected peak's own label has its station's weather on it.
+        if (this.selected?.kind === "landmark" && this.selected.id === b.station.id) b.sprite.visible = false;
+        else pills.push({ sprite: b.sprite, rank: 1e6 });
+      }
     }
     if (this.landmarkGroup.visible) {
       for (const l of this.landmarkRecords) {
+        // A weather station on a peak names it too, height and all: one label for the two.
+        if (this.weatherBeaconGroup.visible && this.beaconRecords.some((b) => b.station.id === l.landmark.id)) {
+          l.labelSprite.visible = false;
+          continue;
+        }
         pills.push({ sprite: l.labelSprite, rank: l.landmark.elevationFt + (l.landmark.kind === "peak" ? 1e4 : 0) });
       }
     }

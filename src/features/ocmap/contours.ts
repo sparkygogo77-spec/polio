@@ -1,22 +1,40 @@
-/** Contour lines drawn per screen pixel in the land's own shader, so they stay thin and whole at any zoom. */
+/** Contour lines, sand, surf and the county line, drawn per screen pixel in the land's own shader: whole and even at any zoom. */
 import type * as THREE from "three";
+import type { Rgb } from "./palette.ts";
 import { CONTOUR_GLSL } from "./relief.ts";
+import { SHORE_GLSL } from "./shore.ts";
 
 type LandShader = Pick<THREE.WebGLProgramParametersWithUniforms, "uniforms" | "vertexShader" | "fragmentShader">;
 
+export interface LandLineSwitches {
+  /** 1 draws the contour lines, 0 leaves them out. */
+  contours: { value: number };
+  /** The same for the county line. */
+  county: { value: number };
+}
+
+const BEACH: Rgb = { r: 0.76, g: 0.68, b: 0.5 };
+const BORDER: Rgb = { r: 0.55, g: 0.9, b: 1 };
+const SURF: Rgb = { r: 0.97, g: 1, b: 1 };
+
+const vec3 = (c: Rgb) => `vec3(${c.r.toFixed(4)}, ${c.g.toFixed(4)}, ${c.b.toFixed(4)})`;
+const PASSED = ["heightFt", "lineShade", "coastKm", "countyKm"].map((name) => ({ name, varying: `v${name[0]!.toUpperCase()}${name.slice(1)}` }));
+
 /** Puts the lines into the land's shader. If Three.js ever renames the places they hook into, the shader is left as it was. */
-export function patchLandShader(shader: LandShader, on: { value: number }): boolean {
+export function patchLandShader(shader: LandShader, on: LandLineSwitches): boolean {
   const spots = [shader.vertexShader, shader.fragmentShader].every((s) => s.includes("#include <common>"));
   if (!spots || !shader.vertexShader.includes("#include <begin_vertex>") || !shader.fragmentShader.includes("#include <color_fragment>")) {
     return false;
   }
-  shader.uniforms.contoursOn = on;
+  shader.uniforms.contoursOn = on.contours;
+  shader.uniforms.countyOn = on.county;
+  const varyings = PASSED.map((p) => `varying float ${p.varying};`).join("\n");
   shader.vertexShader = shader.vertexShader
-    .replace("#include <common>", "#include <common>\nattribute float heightFt;\nattribute float lineShade;\nvarying float vHeightFt;\nvarying float vLineShade;")
-    .replace("#include <begin_vertex>", "#include <begin_vertex>\nvHeightFt = heightFt;\nvLineShade = lineShade;");
+    .replace("#include <common>", `#include <common>\n${PASSED.map((p) => `attribute float ${p.name};`).join("\n")}\n${varyings}`)
+    .replace("#include <begin_vertex>", `#include <begin_vertex>\n${PASSED.map((p) => `${p.varying} = ${p.name};`).join("\n")}`);
   // Mixed in screen colours (the 2.2 power), as the land's own colours are.
   shader.fragmentShader = shader.fragmentShader
-    .replace("#include <common>", `#include <common>\nuniform float contoursOn;\nvarying float vHeightFt;\nvarying float vLineShade;\n${CONTOUR_GLSL}`)
+    .replace("#include <common>", `#include <common>\nuniform float contoursOn;\nuniform float countyOn;\n${varyings}\n${CONTOUR_GLSL}${SHORE_GLSL}`)
     .replace(
       "#include <color_fragment>",
       `#include <color_fragment>
@@ -24,16 +42,28 @@ export function patchLandShader(shader: LandShader, on: { value: number }): bool
   float strength = contoursOn * contourStrength(vHeightFt, fwidth(vHeightFt));
   bool strong = mod(floor(vHeightFt / 400.0 + 0.5) * 400.0, 1200.0) < 1.0;
   vec3 ink = min(vec3(1.0), (strong ? vec3(0.97, 0.98, 1.0) : vec3(0.09, 0.13, 0.19)) * vLineShade);
-  vec3 land = pow(max(diffuseColor.rgb, vec3(0.0)), vec3(1.0 / 2.2));
-  if (strength > 0.0) diffuseColor.rgb = pow(mix(land, ink, strength), vec3(2.2));
+  float coastPx = length(vec2(dFdx(vCoastKm), dFdy(vCoastKm)));
+  float countyPx = length(vec2(dFdx(vCountyKm), dFdy(vCountyKm)));
+  float sand = 0.85 * sandStrength(vCoastKm);
+  float dim = countyDim(vCountyKm, vCoastKm, countyPx);
+  float surf = vCountyKm > 0.0 ? surfStrength(vCoastKm, coastPx) : 0.0;
+  float county = countyOn * (vHeightFt > 2500.0 ? 0.3 : 0.6) * countyLineStrength(vCountyKm, vCoastKm, countyPx);
+  if (strength + sand + surf + county > 0.0 || dim < 1.0) {
+    vec3 land = pow(max(diffuseColor.rgb, vec3(0.0)), vec3(1.0 / 2.2));
+    land = mix(land, min(vec3(1.0), ${vec3(BEACH)} * mix(1.0, vLineShade, 0.6)), sand);
+    land = mix(land, ink, strength) * dim;
+    land = mix(land, ${vec3(BORDER)}, county);
+    land = mix(land, ${vec3(SURF)}, surf);
+    diffuseColor.rgb = pow(land, vec3(2.2));
+  }
 }`,
     );
   return true;
 }
 
-export function addContourLines(material: THREE.MeshStandardMaterial, on: { value: number }): void {
+export function addLandLines(material: THREE.MeshStandardMaterial, on: LandLineSwitches): void {
   material.onBeforeCompile = (shader) => {
     patchLandShader(shader, on);
   };
-  material.customProgramCacheKey = () => "oc-land-contours";
+  material.customProgramCacheKey = () => "oc-land-lines";
 }
