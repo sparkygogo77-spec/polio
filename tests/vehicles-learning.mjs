@@ -298,6 +298,51 @@ check("the Model Y's motors add up to the EPA's 390 hp", () => {
   assert.match(front.powerKw.source + rear.powerKw.source, /our guess/);
 });
 
+/* ---------- 8. power chart and 9. brake heat ---------- */
+
+check("every power chart passes through its published points, and power is torque x rpm / 5252 all along", () => {
+  for (const v of D.VEHICLES.filter((x) => x.engine)) {
+    const e = v.engine, pts = M.enginePowerCurve(e), at = (rpm) => pts.find((p) => p.at === rpm);
+    near(at(e.torqueRpm.value).lbft, e.torqueLbFt.value, 1e-9, `${v.id} torque point`);
+    near(at(e.hpRpm.value).hp, e.hp.value, 1e-9, `${v.id} power point`);
+    assert.equal(pts[0].at, e.idleRpm.value); assert.equal(pts.at(-1).at, e.redlineRpm.value);
+    for (let i = 0; i < pts.length; i++) { near(pts[i].hp, (pts[i].lbft * pts[i].at) / 5252, 1e-9, v.id); if (i) assert.ok(pts[i].at > pts[i - 1].at); }
+  }
+  const motors = M.motorPowerCurve(car("model-y"));
+  assert.equal(motors[0].hp, 0);
+  near(motors[0].lbft, 550 / 1.35582, 0.01, "550 N·m at a standstill");
+  near(Math.max(...motors.map((p) => p.hp)), 390, 1, "flat top");
+});
+
+const stopFor = (v, patch = {}) => ({ gearboxId: v.gearboxes[0].id, loadLb: 0, mph: 60, brakeG: 0.6, frontDiscLb: 20, rearDiscLb: 15, stops: 1, ...patch });
+
+check("the energy of a stop is all accounted for, and motors keep some out of the discs", () => {
+  /* 1305 kg from 60 mph (26.82 m/s). */
+  near(must(M.motionEnergyKj(1305 / 0.45359237, 60)), 469.4, 0.1, "Civic-sized car");
+  for (const v of D.VEHICLES) for (const mph of [10, 60, 100]) for (const brakeG of [0.1, 0.6, 0.9]) {
+    const r = must(M.brakeStop(v, stopFor(v, { mph, brakeG }))), none = must(M.brakeStop(v, stopFor(v, { mph, brakeG, motorsHelp: false })));
+    near(r.frontKj + r.rearKj + r.recoveredKj, r.energyKj, 1e-6, `${v.id} ${mph}`);
+    near(r.energyKj, none.energyKj, 1e-9, "same stop");
+    if (v.motors) assert.ok(r.frontKj < none.frontKj && r.rearKj < none.rearKj && r.frontF < none.frontF && r.recoveredKj > 0 && r.frontKj >= -1e-9, v.id);
+    else { assert.equal(r.recoveredKj, 0); assert.deepEqual(r, none); }
+  }
+  /* Gentle stops give the battery time, so it catches a larger share. */
+  const y = car("model-y"), share = (g) => { const r = must(M.brakeStop(y, stopFor(y, { brakeG: g }))); return r.recoveredKj / r.energyKj; };
+  assert.ok(share(0.1) > share(0.6));
+});
+
+check("disc heat follows the hand sum, stacks up stop by stop, and falls with a heavier disc", () => {
+  const v = car("civic"), one = must(M.brakeStop(v, stopFor(v)));
+  /* Two 20 lb discs are 18.144 kg; heat / (18.144 x 460) in C, x 1.8 in F. */
+  near(one.frontF - 70, ((one.frontKj * 1000) / (18.1437 * 460)) * 1.8, 0.01, "front");
+  near(must(M.brakeStop(v, stopFor(v, { stops: 10 }))).frontF - 70, 10 * (one.frontF - 70), 1e-6, "ten stops");
+  near(must(M.brakeStop(v, stopFor(v, { frontDiscLb: 40 }))).frontF - 70, (one.frontF - 70) / 2, 1e-6, "twice the disc");
+  assert.equal(must(M.brakeStop(v, stopFor(v, { mph: 0 }))).frontF, 70);
+  for (const x of BAD) for (const k of ["loadLb", "mph", "brakeG", "frontDiscLb", "rearDiscLb", "stops"]) refused(M.brakeStop(v, stopFor(v, { [k]: x })), k);
+  refused(M.brakeStop(v, stopFor(v, { brakeG: 1.2 })), "past the grip");
+  for (const x of D.VEHICLES) for (const d of Object.values(x.discLb)) assert.equal(d.status, "estimated");
+});
+
 /* ---------- bad input ---------- */
 
 check("zero, negative, NaN and Infinity give an error, never a wild number", () => {
@@ -340,7 +385,7 @@ check("every slider position gives real numbers for every car and gearbox", () =
 
 const ALL = { body: true, frame: true, power: true, driveline: true, suspension: true, brakes: true };
 const stateFor = (id, patch = {}) => ({
-  vehicleId: id, layers: { ...ALL }, solution: must(M.solveDrive(car(id), drive(car(id)))), bumpIn: 0, selectedId: null, ...patch,
+  vehicleId: id, layers: { ...ALL }, solution: must(M.solveDrive(car(id), drive(car(id)))), bumpIn: 0, cornerG: 0, rollDeg: 0, discF: { front: 70, rear: 70 }, selectedId: null, ...patch,
 });
 const rig = Scene.createVehicleRig();
 const kinds = (id) => [...rig.cars[id].parts.values()].map((p) => p.kind);
@@ -416,6 +461,20 @@ check("wheels and shafts turn at the solved speeds", () => {
   const ds = Math.abs(shaft.node.rotation[shaft.axis] - s0), dw = Math.abs(wheel.node.rotation[wheel.axis] - w0);
   near(ds / dw, v.gearboxes[0].axle.value, 1e-6, "driveshaft turns per wheel turn");
   near(dw, (st.solution.wheelRpm * 2 * Math.PI * 0.01) / 60 / Scene.SLOW_MOTION, 1e-9, "wheel speed");
+});
+
+check("brake discs stay grey under 900 F, then glow dull red, then orange, each end on its own", () => {
+  assert.deepEqual(Scene.discGlow(70), [0, 0, 0]); assert.deepEqual(Scene.discGlow(900), [0, 0, 0]); assert.deepEqual(Scene.discGlow(NaN), [0, 0, 0]);
+  const dull = Scene.discGlow(1150), hot = Scene.discGlow(1600);
+  assert.ok(dull[0] > 0.3 && dull[1] < 0.1 && hot[0] > dull[0] && hot[1] > 0.25 && hot[2] < 0.1);
+  rig.apply(stateFor("civic", { discF: { front: 1400, rear: 300 } }), 0);
+  const { front, rear } = rig.cars.civic.discs;
+  assert.ok(front.emissive.r > 0.4 && rear.emissive.r === 0);
+  let used = 0;
+  partGroup("civic", "front-left-brake").traverse((o) => { if (o.material === front) used++; });
+  assert.equal(used, 1);
+  rig.apply(stateFor("civic"), 0);
+  assert.equal(front.emissive.r, 0);
 });
 
 check("arrows flip while energy is recovered and hide when nothing flows", () => {

@@ -8,11 +8,11 @@ import { usePageDrawers } from "@/features/ocmap/pageDrawers";
 import { placeTooltip } from "@/features/ocmap/stageKit";
 import { openFloatPaper } from "@/features/research/float";
 import {
-  accelerationRun, balanceSpeed, bodyRoll, bumpTilt, crawlRatio, emptyWeight, forceCurve, getGearbox, roadLoad, shiftPoints, solveDrive, towing, DRIVER_LB, KW_PER_HP,
+  accelerationRun, balanceSpeed, bodyRoll, brakeStop, bumpTilt, crawlRatio, emptyWeight, enginePowerCurve, forceCurve, getGearbox, motorPowerCurve, roadLoad, shiftPoints, solveDrive, towing, AIR_F, DRIVER_LB, DRY_GRIP, KW_PER_HP,
 } from "./data/engineering";
 import { LineChart } from "./charts";
 import { COMPARE_ROWS, POWER_SPLIT, VEHICLES, getVehicle } from "./data/vehicles";
-import { LAYERS, SLOW_MOTION, SUSPENSION_TRAVEL_IN, VehiclesStage, type ViewId } from "./scene";
+import { LAYERS, LEAN_DRAWN, SLOW_MOTION, SUSPENSION_TRAVEL_IN, VehiclesStage, type ViewId } from "./scene";
 import type { DriveSolution, Fact, LayerId, SceneState, Spec, VehicleData, VehicleId } from "./types";
 
 const REPORT = "/research/us-vehicle-engineering";
@@ -32,6 +32,10 @@ const whole = (n: number) => Math.round(n).toLocaleString("en-US");
 function Est({ of }: { of: Spec | Fact }) {
   if (of.status === "sourced") return null;
   return <span title={of.source} className="ml-1 rounded bg-amber-400/15 px-1 text-[11px] font-normal text-amber-200">est.</span>;
+}
+
+function EstMark() {
+  return <span className="ml-1 rounded bg-amber-400/15 px-1 text-[11px] font-normal text-amber-200">est.</span>;
 }
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
@@ -97,6 +101,36 @@ function ForceChart({ v, other, gearboxId, axleRatio, mph }: { v: VehicleData; o
   );
 }
 
+/** Torque and power, one above the other because they need different scales. */
+function DynoChart({ v, rpm, mph }: { v: VehicleData; rpm: number; mph: number }) {
+  const [cursor, setCursor] = React.useState<number | null>(null);
+  const e = v.engine;
+  const points = React.useMemo(() => (v.engine ? enginePowerCurve(v.engine) : motorPowerCurve(v)), [v]);
+  const shared = {
+    xMin: e ? e.idleRpm.value : 0, xMax: e ? e.redlineRpm.value : 120,
+    xTicks: e ? Array.from({ length: Math.floor(e.redlineRpm.value / 2000) }, (_, i) => (i + 1) * 2000) : [0, 30, 60, 90, 120],
+    xLabel: e ? "Engine speed, rpm" : "Road speed, mph", xUnit: e ? "rpm" : "mph",
+    /* An engine that is off has no place on its own chart. */
+    now: e ? (rpm > 0 ? rpm : undefined) : mph, height: 138, cursor, onCursor: setCursor,
+  };
+  const who = e ? "Engine" : "Motors";
+  return (
+    <div className="space-y-2">
+      <LineChart {...shared} label={`${who} torque, ${v.name}`} yLabel="Torque, lb-ft" yUnit="lb-ft"
+        lines={[{ name: `${who} torque`, color: "#fdba74", points: points.map((p) => [p.at, p.lbft] as const) }]}
+        dots={e ? [{ x: e.torqueRpm.value, y: e.torqueLbFt.value, color: "#fdba74", label: `Published: ${e.torqueLbFt.value} lb-ft at ${e.torqueRpm.value} rpm` }] : []} />
+      <LineChart {...shared} label={`${who} power, ${v.name}`} yLabel="Power, hp" yUnit="hp"
+        lines={[{ name: `${who} power`, color: "#7dd3fc", points: points.map((p) => [p.at, p.hp] as const) }]}
+        dots={e ? [{ x: e.hpRpm.value, y: e.hp.value, color: "#7dd3fc", label: `Published: ${e.hp.value} hp at ${e.hpRpm.value} rpm` }] : []} />
+      <p className="text-[11px] text-slate-400">
+        {e ? <>Dots are published figures (<a href={e.hp.source} target="_blank" rel="noreferrer" className="underline underline-offset-2">source</a>). The line between them is our model<EstMark />. Dotted line: engine speed now.</>
+          : <>The EPA rates both motors at 390 hp together. The torque and the shape of the line are our model<EstMark />. Dotted line: your speed now.</>}
+        {v.kind === "hybrid" && " This is the engine alone. The motors add to it, up to 225 hp in all."}
+      </p>
+    </div>
+  );
+}
+
 /** Starting sliders for a car: a gentle pull at a speed where its layout shows. */
 function startDrive(v: VehicleData) {
   const box = v.gearboxes[0]!;
@@ -105,6 +139,10 @@ function startDrive(v: VehicleData) {
     loadLb: 200, lowRange: false, axleRatio: box.axle.value,
   };
 }
+
+/** Starting sliders for the brake sum: one firm stop from 60 mph. */
+const startBrakes = (v: VehicleData) => ({ mph: 60, brakeG: 0.6, stops: 1, frontDiscLb: v.discLb.front.value, rearDiscLb: v.discLb.rear.value });
+const degrees = (f: number) => `${whole(f)} °F (${whole((f - 32) / 1.8)} °C)`;
 
 const START = VEHICLES[0]!;
 
@@ -120,6 +158,7 @@ export function VehiclesPage(_props: RouteProps) {
   const [comparing, setComparing] = React.useState(false);
   const [drive, setDrive] = React.useState(() => startDrive(START));
   const [layers, setLayers] = React.useState<Record<LayerId, boolean>>({ body: true, frame: true, power: true, driveline: true, suspension: true, brakes: true });
+  const [brakes, setBrakes] = React.useState(() => startBrakes(START));
   const [bumpIn, setBumpIn] = React.useState(0);
   const [cornerG, setCornerG] = React.useState(0.4);
   const [barOn, setBarOn] = React.useState(true);
@@ -144,6 +183,7 @@ export function VehiclesPage(_props: RouteProps) {
     if (id === otherId) setOtherId(vehicleId);
     setVehicleId(id);
     setDrive(startDrive(next));
+    setBrakes(startBrakes(next));
     setGcwr(next.gearboxes[0]!.gcwrLb?.value ?? next.gcwrLb?.value ?? 10000);
     setSelectedId(null);
     setHover(null);
@@ -166,7 +206,12 @@ export function VehiclesPage(_props: RouteProps) {
   }), [v, drive.gearboxId, drive.axleRatio]);
 
   /* The 3D view reads this ref every frame, so moving a slider never rebuilds it. */
-  const sceneState: SceneState = { vehicleId, layers, solution: s, bumpIn, selectedId };
+  const roll = bodyRoll(weight.lb + drive.loadLb, cornerG, v.cgHeightIn.value, v.rollStiffness.value, v.barStiffness.value, barOn);
+  const stop = React.useMemo(() => brakeStop(v, { ...brakes, gearboxId: drive.gearboxId, loadLb: drive.loadLb }), [v, brakes, drive.gearboxId, drive.loadLb]);
+  const sceneState: SceneState = {
+    vehicleId, layers, solution: s, bumpIn, cornerG, rollDeg: roll.ok ? roll.value : 0, selectedId,
+    discF: stop.ok ? { front: stop.value.frontF, rear: stop.value.rearF } : { front: AIR_F, rear: AIR_F },
+  };
   const stateRef = React.useRef(sceneState);
   stateRef.current = sceneState;
 
@@ -228,7 +273,6 @@ export function VehiclesPage(_props: RouteProps) {
   const shifts = v.kind === "stepped" && v.engine ? shiftPoints(v.engine, box.ratios.map((r) => r.value)) : null;
   const shiftAt = shifts?.ok ? shifts.value[drive.gear - 1] : undefined;
   const tilt = bumpTilt(v.rearAxle, bumpIn, v.trackIn.value, SUSPENSION_TRAVEL_IN);
-  const roll = bodyRoll(weight.lb + drive.loadLb, cornerG, v.cgHeightIn.value, v.rollStiffness.value, v.barStiffness.value, barOn);
   const tow = v.gcwrLb ? towing({
     truckLb: weight.lb, frontShare: weight.frontShare, cargoLb: drive.loadLb, trailerLb, tongueShare: tonguePct / 100,
     wheelbaseIn: v.wheelbaseIn.value, hitchBehindAxleIn: HITCH_BEHIND_AXLE_IN, gcwrLb: gcwr,
@@ -315,6 +359,7 @@ export function VehiclesPage(_props: RouteProps) {
               </>
             )}
             <Slider label="Cornering" value={cornerG} shown={`${cornerG.toFixed(2)} g`} min={0} max={0.8} step={0.05} onChange={setCornerG} />
+            <p className="-mt-0.5 mb-1.5 text-[11px] text-slate-400">A left turn. Lean drawn {LEAN_DRAWN}x.</p>
             <button type="button" aria-pressed={barOn} onClick={() => setBarOn((b) => !b)} className={barOn ? BUTTON_ON : BUTTON}>Sway bar {barOn ? "connected" : "unhooked"}</button>
             {roll.ok && <Row label="Body leans" value={`${roll.value.toFixed(1)}°`} est />}
             {v.id !== "wrangler" && !barOn && <p className="text-[11px] text-slate-400">Only the Rubicon can do this with a switch. Here it shows what the bar is for.</p>}
@@ -460,6 +505,32 @@ export function VehiclesPage(_props: RouteProps) {
             <ForceChart v={v} other={other} gearboxId={drive.gearboxId} axleRatio={drive.axleRatio} mph={s.mph} />
             <p className="mt-1 text-[11px] text-slate-400">Full throttle in the best gear, cut to tyre grip (est.). Dotted line: your speed now. Yellow dot: where pull and drag meet. Point at the chart, or use the arrow keys, to read it.</p>
           </Section>
+
+          {!comparing && (
+            <Section title={v.engine ? "Dyno chart: engine power" : "Dyno chart: motor power"}>
+              <DynoChart key={v.id} v={v} rpm={s.engineRpm} mph={s.mph} />
+            </Section>
+          )}
+
+          {!comparing && (
+            <Section title="Brake heat">
+              <Slider label="Stop from" value={brakes.mph} shown={`${brakes.mph} mph`} min={10} max={100} step={5} onChange={(mph) => setBrakes((b) => ({ ...b, mph }))} />
+              <Slider label="How hard" value={brakes.brakeG} shown={`${brakes.brakeG.toFixed(2)} g`} min={0.1} max={DRY_GRIP} step={0.05} onChange={(brakeG) => setBrakes((b) => ({ ...b, brakeG }))} />
+              <Slider label="Stops in a row, no cooling" value={brakes.stops} shown={`${brakes.stops}`} min={1} max={10} step={1} onChange={(stops) => setBrakes((b) => ({ ...b, stops }))} />
+              <Slider label="One front disc weighs (est.)" value={brakes.frontDiscLb} shown={`${brakes.frontDiscLb} lb`} min={8} max={50} step={1} onChange={(frontDiscLb) => setBrakes((b) => ({ ...b, frontDiscLb }))} />
+              <Slider label="One rear disc weighs (est.)" value={brakes.rearDiscLb} shown={`${brakes.rearDiscLb} lb`} min={6} max={50} step={1} onChange={(rearDiscLb) => setBrakes((b) => ({ ...b, rearDiscLb }))} />
+              {stop.ok ? (
+                <>
+                  <Row label="Front discs reach" value={degrees(stop.value.frontF)} est warn={stop.value.frontF >= 900} />
+                  <Row label="Rear discs reach" value={degrees(stop.value.rearF)} est warn={stop.value.rearF >= 900} />
+                  <Row label="Energy of one stop" value={`${whole(stop.value.energyKj)} kJ`} est={v.curbLb.status === "estimated"} />
+                  <Row label="Heat in front / rear discs" value={`${whole(stop.value.frontKj)} / ${whole(stop.value.rearKj)} kJ`} est />
+                  {canRecover && <Row label="Taken back by the motors" value={`${whole(stop.value.recoveredKj)} kJ`} est />}
+                </>
+              ) : <p className="text-xs text-amber-200">{stop.error}</p>}
+              <p className="mt-1 text-[11px] text-slate-400">Starts from {AIR_F} °F. A worst case: no cooling at all, and drag gives no help. The discs in the 3D view start to glow at about 900 °F.</p>
+            </Section>
+          )}
 
           {!comparing && tow && (
             <Section title="Towing sum">

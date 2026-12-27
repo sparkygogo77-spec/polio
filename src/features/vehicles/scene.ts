@@ -17,6 +17,8 @@ const IN = 0.0254;
 /** Real engine speeds would blur into a flicker, so everything turns this many times slower than life. */
 export const SLOW_MOTION = 40;
 export const SUSPENSION_TRAVEL_IN = 8;
+/** Real lean is only a few degrees, so the view draws it this many times larger. */
+export const LEAN_DRAWN = 3;
 const ARROW_GAP = 0.42;
 const ARROW_SPEED = 0.9;
 
@@ -57,6 +59,8 @@ export interface CarRig {
   rear: { axle: THREE.Group | null; left: THREE.Group | null; restY: number };
   /** The box around the whole car: its middle, and half its length, height and width. */
   fit: { center: THREE.Vector3; half: THREE.Vector3 };
+  /** The brake discs have their own colour at each end, so they can glow. */
+  discs: { front: THREE.MeshStandardMaterial; rear: THREE.MeshStandardMaterial };
 }
 
 export interface VehicleRig {
@@ -106,6 +110,19 @@ function taperedBox(l: number, h: number, w: number, front: number, rear: number
   return geo;
 }
 
+const GLOW_STEPS: readonly (readonly [number, number, number, number])[] = [[900, 0, 0, 0], [1150, 0.45, 0.03, 0.01], [1600, 1, 0.32, 0.02]];
+
+/** The light a hot disc gives off, red green blue from 0 to 1: none under 900 F, then dull red, then orange. */
+export function discGlow(tempF: number): [number, number, number] {
+  const first = GLOW_STEPS[0]!, last = GLOW_STEPS[GLOW_STEPS.length - 1]!;
+  if (!(tempF > first[0])) return [0, 0, 0];
+  if (tempF >= last[0]) return [last[1], last[2], last[3]];
+  const i = GLOW_STEPS.findIndex((s) => s[0] > tempF);
+  const a = GLOW_STEPS[i - 1]!, b = GLOW_STEPS[i]!;
+  const k = (tempF - a[0]) / (b[0] - a[0]);
+  return [a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k, a[3] + (b[3] - a[3]) * k];
+}
+
 type V3 = [number, number, number];
 
 /** Collects one car. Every mesh it makes is tagged with the part it belongs to. */
@@ -126,6 +143,7 @@ class CarBuilder {
     this.rig = {
       group, parts: new Map(), layered: [], spinners: [], arrows: [],
       rear: { axle: null, left: null, restY: 0 }, fit: { center: new THREE.Vector3(), half: new THREE.Vector3(1, 1, 1) },
+      discs: { front: mats.brake.clone(), rear: mats.brake.clone() },
     };
   }
 
@@ -537,7 +555,7 @@ function buildCar(v: VehicleData, mats: Record<ColorId, THREE.MeshStandardMateri
       const disc = new THREE.Group();
       disc.position.set(0, 0, z * hub);
       brake.add(disc);
-      b.tube(disc, r * 0.5, 0.025, "z", "brake", [0, 0, 0], 14);
+      b.tube(disc, r * 0.5, 0.025, "z", "brake", [0, 0, 0], 14).material = b.rig.discs[end];
       b.box(brake, [0.08, 0.16, 0.09], "engine", [-inward * r * 0.42, 0.03, z * hub]);
     }
   }
@@ -644,6 +662,14 @@ export function createVehicleRig(): VehicleRig {
     } else if (car.rear.left) {
       car.rear.left.position.y = rise;
     }
+    for (const end of ["front", "rear"] as const) {
+      const [red, green, blue] = discGlow(state.discF[end]);
+      const m = car.discs[end];
+      m.emissive.setRGB(red, green, blue);
+      /* The grey fades as the glow takes over, or the red would wash out to pink. */
+      m.color.set(COLORS.brake).multiplyScalar(1 - 0.75 * red);
+    }
+
     bump.visible = rise > 0;
     bump.scale.y = Math.max(0.001, rise);
     bump.position.set((-v.wheelbaseIn.value * IN) / 2, 0, track / 2);
@@ -690,6 +716,7 @@ export function createVehicleRig(): VehicleRig {
       if (o instanceof THREE.Mesh) o.geometry.dispose();
     });
     grid.dispose();
+    for (const car of Object.values(cars)) { car.discs.front.dispose(); car.discs.rear.dispose(); }
     for (const m of [...Object.values(mats), ...shells, glow, arrowMat]) m.dispose();
     scene.clear();
   };
