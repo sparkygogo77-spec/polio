@@ -33,6 +33,13 @@ export function chatKind(p: Program): ChatKind | null {
   const script = nodeScript(p)?.path.split(/[\\/]/).pop()?.toLowerCase();
   return script === "dispatch-opus.mjs" ? "dispatch-opus" : script === "dispatch-codex.mjs" ? "dispatch-codex" : null;
 }
+/** A chat app's own background program (Codex's app-server, Claude's remote-control): it carries chats and is not one. Its
+ * command word has to be the program's own first one; a prompt that names it does not count. */
+export function isChatHost(p: Program): boolean {
+  const word = chatKind(p) === "codex" ? "app-server" : chatKind(p) === "claude" ? "remote-control" : null;
+  const first = /^(?:"[^"]*"|[^"]*?\.exe|\S+)(?:\s+(?:-c|--config)\s+(?:"[^"]*"|\S+)|\s+-\S+)*\s+([a-z][\w-]*)(?=\s|$)/i.exec(p.cmd?.trim() ?? "")?.[1];
+  return word !== null && first?.toLowerCase() === word;
+}
 export const isChatProgram = (p: Program) => chatKind(p) !== null;
 
 type Identity = { pid: number; name?: string; chat?: string | null; sessionId?: string | null; cmd?: string | null };
@@ -63,7 +70,7 @@ export function readSeats(file?: string) {
  * Never infer idle from low CPU, missing metadata, or a previous occupant of this PID. */
 export function chatSessions(procs: ProgramProcess[], sessions: Session[], seats: ReturnType<typeof readSeats>) {
   const byPid = new Map(sessions.map((s) => [s.pid, s]));
-  const rows: (Session & { kind: ChatKind; coord: boolean })[] = [];
+  const rows: (Session & { kind: ChatKind; coord: boolean; host?: true })[] = [];
   for (const p of procs) {
     const kind = chatKind(p);
     if (!kind) continue;
@@ -71,7 +78,7 @@ export function chatSessions(procs: ProgramProcess[], sessions: Session[], seats
     const valid = s && s.since >= p.startMs && Number.isFinite(s.since);
     const code = kind.startsWith("dispatch-") && p.cmd?.match(/(?:^|\s)--code(?:=|\s+)"?([\w-]{1,48})"?(?:\s|$)/i)?.[1];
     const row = valid ? s : { pid: p.pid, sessionId: null, chat: null, name: code || CHAT_NAMES[kind], status: "running", since: p.startMs };
-    rows.push({ ...row, kind, coord: seats.matches({ ...row, cmd: p.cmd }) || !!(s && seats.matches(s)) });
+    rows.push({ ...row, kind, coord: seats.matches({ ...row, cmd: p.cmd }) || !!(s && seats.matches(s)), ...(isChatHost(p) ? { host: true as const } : {}) });
   }
   return rows;
 }

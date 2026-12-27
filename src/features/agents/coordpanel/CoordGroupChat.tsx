@@ -81,7 +81,8 @@ export function formatStatusLine(text: string) {
   const line = text
     .replace(/"[A-Za-z]:[\\/][^"\n]*"/g, " ")
     .replace(/(?:[A-Za-z]:[\\/]|\b(?:src|helper|tests|handovers|agents|docs|public|scripts)[\\/]|\/(?:Users|home|tmp)\/)[^\s,;]*/g, " ")
-    .replace(/\b(?:commit\s+)?[0-9a-f]{10,40}\b/gi, " ")
+    .replace(/\b(?:(?:in|at|from|on|with)\s+)?commit\s+[0-9a-f]{7,40}\b/gi, " ")
+    .replace(/\b[0-9a-f]{10,40}\b/gi, " ")
     .replace(/\b(?:neon:|lane\s+)?(?!UI\b|API\b|UX\b|CSS\b|HTML\b|ADS\b|FPS\b|GLB\b|MCP\b|C\d{2,3}\b)[A-Z][A-Z0-9_-]{3,}\b/g, " ")
     .replace(/[\x60*]|[([]\s*[\])]/g, "")
     .replace(/\s+/g, " ").replace(/^[\s:·|,;–—-]+|[\s:·|,;–—-]+$/g, "")

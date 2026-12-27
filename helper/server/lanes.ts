@@ -158,7 +158,17 @@ export function withDesktopTitles(feed: unknown, titles: DesktopTitleMap): unkno
 
 export function readLanes(at: LanesFiles, now = Date.now(), opts?: { desktopDirs?: Partial<DesktopTitleDirs> }): LanesRead {
   let feed: unknown = null;
-  try { feed = readKept(at.file, (t) => blankKeys(forBuilder(JSON.parse(t)))); } catch { /* not there, or caught mid-write: the board keeps what it has */ }
+  try {
+    /* The desktop apps' names are found by session ids, which `forBuilder` drops: so on the rows as written, first. Made
+       again only when the file or a name in an app changed. */
+    const titles = readAllDesktopTitles(dirname(at.file), opts?.desktopDirs);
+    const lanes = readKept(at.file, (t): { raw: unknown; stamp: string | null; feed: unknown } => ({ raw: JSON.parse(t), stamp: null, feed: null }));
+    if (lanes.stamp !== titles.stamp) {
+      lanes.feed = blankKeys(forBuilder(withDesktopTitles(lanes.raw, titles)));
+      lanes.stamp = titles.stamp;
+    }
+    feed = lanes.feed;
+  } catch { /* not there, or caught mid-write: the board keeps what it has */ }
   /* 🧪 SANDBOXQ 3: every <lane>-try.json under handovers/open/ joins the feed's checks, so it reaches its chat's cube. */
       if (feed && typeof feed === "object") {
         const f = feed as { checks?: unknown };
@@ -172,7 +182,6 @@ export function readLanes(at: LanesFiles, now = Date.now(), opts?: { desktopDirs
         } catch { /* no neon-prompts.json yet */ }
       }
   if (feed) feed = withLiveNumbers(feed, liveNumbersOf(sessionsDirFor(at.beats), now));
-  if (feed) feed = withDesktopTitles(feed, readAllDesktopTitles(dirname(at.file), opts?.desktopDirs));
   /* ❓ QFIX item 7: J's own answer presses close their rounds and questions in what the Builder reads (`answered.ts`). */
   let tagWords: string[] = [];
   let verdicts: SyncedVerdicts | undefined;

@@ -21,7 +21,7 @@ export type Watcher = "on" | "started" | "off" | "rest";
  * shell), as one row with its whole tree's memory. From the guard's jobs; an older file's test servers become jobs too,
  * so the list draws one kind of row.
  */
-export type JobKind = "server" | "build" | "gradle" | "browser" | "bash";
+export type JobKind = "server" | "build" | "gradle" | "java" | "browser" | "bash";
 export type RunJob = { pid: number; kind: JobKind; port: number | null; mb: number; parts: number; owner: number | null; orphan: boolean; inUse: boolean; ageMin: number; names: string[]; stopsAt: number | null };
 /**
  * 🛡 PCGUARD (J, 8 Dec: "i need an automated system that stops these processes at appropraite times and routes my processes"):
@@ -38,6 +38,16 @@ export type Who = { emoji: string; code: string; name: string; colour: string; /
 export const TITLE = "Running on this PC";
 export const NO_HELPER_WORDS = "Start the Polio Helper to see what runs on this PC";
 export const OLD_HELPER_WORDS = "Update the Polio Helper to see what runs on this PC";
+export const RETRY_WORDS = "The Polio Helper didn't answer. Trying again.";
+export type Can = "checking" | "yes" | "no-helper" | "old-helper" | "retry";
+/** What a read of the list means, by its HTTP status (null: no answer at all). Only a Helper that lacks the path (403, 404) is an old one. */
+export function canAfter(status: number | null, readable: boolean): Can {
+  if (status === 403 || status === 404) return "old-helper";
+  return status !== null && status >= 200 && status < 300 && readable ? "yes" : "retry";
+}
+/** The line shown for it, and whether the last good list stays up under it. */
+export const canWords = (can: Can): string | null => (can === "no-helper" ? NO_HELPER_WORDS : can === "old-helper" ? OLD_HELPER_WORDS : can === "retry" ? RETRY_WORDS : null);
+export const keepsList = (can: Can): boolean => can === "yes" || can === "retry";
 export const NOTHING_WORDS = "No Claude chat program is running";
 export const STOPPED_WORDS = "stopped";
 export const GONE_WORDS = "already gone";
@@ -74,7 +84,7 @@ export function readRunning(raw: unknown): RunningNow | null {
   return { jobs, now: num(r.now) || Date.now(), stale: r.stale === true, live: r.live === true, updated: Number.isFinite(updated) ? updated : null, watcher: w === "on" || w === "started" || w === "rest" ? w : "off", idleLimitMin: num(r.idleLimitMin) || 10, idleWithWorkLimitMin: num(r.idleWithWorkLimitMin) || 60, chats, servers, guard: readGuard(r.guard) };
 }
 
-const KINDS: JobKind[] = ["server", "build", "gradle", "browser", "bash"];
+const KINDS: JobKind[] = ["server", "build", "gradle", "java", "browser", "bash"];
 const serverJob = (s: RunServer): RunJob => ({ pid: s.pid, kind: "server", port: s.port, mb: s.mb, parts: s.parts, owner: s.owner, orphan: s.orphan, inUse: s.inUse, ageMin: s.ageMin, names: [], stopsAt: s.stopsAt });
 function readJobs(raw: Record<string, unknown>[], servers: RunServer[]): RunJob[] {
   const out: RunJob[] = [];
@@ -186,7 +196,7 @@ export function groupRunning(r: Listed): { chats: ChatGroup[]; loose: RunJob[] }
 export const BIG_MB = 1536;
 export const isBig = (j: Pick<RunJob, "mb">) => j.mb >= BIG_MB;
 export const BIG_WORDS = "big";
-const KIND_WORDS: Record<JobKind, string> = { server: "test server", build: "build", gradle: "Minecraft build (Gradle)", browser: "test browser", bash: "shell" };
+const KIND_WORDS: Record<JobKind, string> = { server: "test server", build: "build", gradle: "Minecraft build (Gradle)", java: "Java program", browser: "test browser", bash: "shell" };
 /** "test server · port 3712", "test browser", "shell"; capitalised for a row with no chat above it. */
 export function jobName(j: Pick<RunJob, "kind" | "port">, top = false): string {
   const w = KIND_WORDS[j.kind] + (j.port ? ` · port ${j.port}` : "");

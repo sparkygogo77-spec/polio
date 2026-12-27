@@ -166,16 +166,22 @@ export function benchReader(): BenchSource {
   let prev: BenchRaw | null = null, gpuKept: Record<number, number> | null = null, busy: Promise<BenchNow> | null = null, last: BenchNow | null = null;
   let idle: ReturnType<typeof setTimeout> | null = null;
   const other = process.platform === "win32" ? null : procReader();
-  const close = () => { if (idle) clearTimeout(idle); idle = null; ps?.stdin.end(); ps?.kill(); ps = null; prev = null; gpuKept = null; last = null; other?.close(); };
+  const close = () => { if (idle) clearTimeout(idle); idle = null; const child = ps; ps = null; child?.stdin.end(); child?.kill(); prev = null; gpuKept = null; last = null; busy = null; settle(); other?.close(); };
+  /** Nobody is left waiting for an answer that will not come. */
+  const settle = () => { buf = ""; for (const w of waiting.splice(0)) w(null); };
   const open = () => {
-    ps = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", Buffer.from(PS_LOOP, "utf16le").toString("base64")], { windowsHide: true });
-    ps.stdout.setEncoding("utf8");
-    ps.stdout.on("data", (d: string) => {
+    /* A closed one says goodbye late, when a new one may be open: only the one in use may touch what is shared. */
+    const child = ps = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", Buffer.from(PS_LOOP, "utf16le").toString("base64")], { windowsHide: true });
+    child.stdout.setEncoding("utf8");
+    child.stdout.on("data", (d: string) => {
+      if (ps !== child) return;
       buf += d;
       for (let i = buf.indexOf("\n"); i >= 0; i = buf.indexOf("\n")) { const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1); if (line.startsWith("{")) waiting.shift()?.(line); }
     });
-    ps.on("error", () => { ps = null; for (const w of waiting.splice(0)) w(null); });
-    ps.on("exit", () => { ps = null; for (const w of waiting.splice(0)) w(null); });
+    const over = () => { if (ps === child) { ps = null; settle(); } };
+    child.on("error", over);
+    child.on("exit", over);
+    child.stdin.on("error", () => { /* it went as it was asked: its exit says so */ });
   };
   const raw = async (): Promise<BenchRaw> => {
     if (other) return { at: Date.now(), procs: (await other.read()).procs };
@@ -197,7 +203,10 @@ export function benchReader(): BenchSource {
       if (idle) clearTimeout(idle);
       idle = setTimeout(close, IDLE_CLOSE_MS);
       idle.unref?.();
-      const p = (busy ??= raw().then((now) => { const out = benchFrom(prev, now, cpus().length, totalmem(), freemem(), chats); prev = now; last = out; return out; }).finally(() => { busy = null; }));
+      const p = busy ?? (() => {
+        const mine: Promise<BenchNow> = raw().then((now) => { const out = benchFrom(prev, now, cpus().length, totalmem(), freemem(), chats); prev = now; last = out; return out; }).finally(() => { if (busy === mine) busy = null; });
+        return (busy = mine);
+      })();
       const was = last;
       if (!was) return p;
       let t: ReturnType<typeof setTimeout> | undefined;

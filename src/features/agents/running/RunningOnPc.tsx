@@ -38,7 +38,7 @@ import { HELPER_ORIGIN } from "../context";
 import { pollHelper, READ_WAIT_MS } from "../since";
 import { useLive } from "../feed";
 import {
-  GONE_WORDS, NO_HELPER_WORDS, OLD_HELPER_WORDS, STOPPED_WORDS, TITLE, groupRunning, keyWords, mbWords, nameWords, readRunning, stopsWords,
+  GONE_WORDS, STOPPED_WORDS, canAfter, canWords, keepsList, type Can, TITLE, groupRunning, keyWords, mbWords, nameWords, readRunning, stopsWords,
   type RunJob, BIG_WORDS, JOB_STOP_WORDS, LOOSE_WORDS, barShare, isBig, jobName, jobWords, namesWords,
   totalWords, underWords, watcherWords, worthALook, guardWords, waitingWords, lastStopWords, type RunningNow, type Who,
   idleToStop, freeRamPicks, freeRamWords, RAM_WHY, keptWhy, keptWords, memNow, orderChats, rankOf, staleWords, stateNow, stopAllWords, BACKGROUND_TIP, isWorkingChat, onItsOwnWork,
@@ -52,16 +52,15 @@ const STATE_TINT: Record<string, string> = { busy: "#35c8ff", idle: AMBER, waiti
 const DONE_TINT = "rgba(255,255,255,.55)";
 const BIG = "#ff7b7b";
 
-type Can = "checking" | "yes" | "no-helper" | "old-helper";
 type Said = { words: string; bad: boolean };
 
 /** 📈 USAGEVIEW: the usage page reads the same list. */
-export async function readRunningNow(signal?: AbortSignal): Promise<RunningNow | null> { return read(signal); }
-async function read(signal: AbortSignal = AbortSignal.timeout(READ_WAIT_MS)): Promise<RunningNow | null> {
+export async function readRunningNow(signal?: AbortSignal): Promise<RunningNow | null> { return (await read(signal)).now; }
+async function read(signal: AbortSignal = AbortSignal.timeout(READ_WAIT_MS)): Promise<{ now: RunningNow | null; status: number | null }> {
   try {
     const r = await fetch(`${HELPER_ORIGIN}/lanes/chats`, { cache: "no-store", signal });
-    return r.ok ? readRunning(await r.json().catch(() => null)) : null;
-  } catch { return null; }
+    return { now: r.ok ? readRunning(await r.json().catch(() => null)) : null, status: r.status };
+  } catch { return { now: null, status: null }; }
 }
 /** One stop ask, answer and all inside `STOP_WAIT_MS`: a Helper that hangs, or stalls partway through its answer, throws. */
 async function askStop<T>(body: { pid: number } | { pids: number[] }): Promise<{ ok: boolean; b: T | null }> {
@@ -132,14 +131,15 @@ export function RunningOnPc({ who, priv = false, look = "icon", side = "left", k
     if (helper === "checking") return true;
     if (helper === "off") { setCan("no-helper"); return true; }
     const mine = ++asked.current;
-    const r = await read(signal);
+    const { now: r, status } = await read(signal);
     /* ⚡ GROUNDWORK: an answer that comes after a newer one, or after the list is gone, is dropped. */
     if (mine !== asked.current) return true;
     if (signal?.aborted) return false;
     setTick(Date.now());
-    /* The Helper answers /health but not /lanes/chats: an older Helper refuses the path, so the read fails. */
-    if (!r) { setCan("old-helper"); return false; }
-    setCan("yes"); setNow(r);
+    /* An older Helper refuses the path; any other miss is a slow or busy one, and the last list stays. */
+    setCan(canAfter(status, !!r));
+    if (!r) return false;
+    setNow(r);
     /* A stopped row stays, saying so, until the watch's next write leaves it out. */
     const all = [...r.chats, ...r.servers, ...r.jobs];
     setSaid((s) => Object.fromEntries(Object.entries(s).filter(([p]) => all.some((x) => String(x.pid) === p))));
@@ -168,7 +168,7 @@ export function RunningOnPc({ who, priv = false, look = "icon", side = "left", k
     } finally { for (const p of pids) stopping.delete(p); }
   };
 
-  const known = can === "yes" && now ? now : null;
+  const known = keepsList(can) && now ? now : null;
   const shown = known ? { ...known, chats: known.chats.filter((c) => !gone.has(c.pid)), servers: known.servers.filter((x) => !gone.has(x.pid) && !(x.owner !== null && gone.has(x.owner))), jobs: known.jobs.filter((x) => !gone.has(x.pid) && !(x.owner !== null && gone.has(x.owner))) } : null;
   const grouped = shown ? groupRunning(shown) : null;
   const ordered = grouped ? orderChats(grouped.chats, who, tick) : [];
@@ -176,7 +176,7 @@ export function RunningOnPc({ who, priv = false, look = "icon", side = "left", k
   const free = grouped ? freeRamPicks(grouped, who) : { pids: [] as number[], mb: 0, chats: 0, gradle: 0 };
   const old = known ? staleWords(known) : "";
   const look2 = known ? worthALook(known) : false;
-  const why = can === "no-helper" ? NO_HELPER_WORDS : can === "old-helper" ? OLD_HELPER_WORDS : null;
+  const why = canWords(can);
   const label = known ? `${TITLE}: ${totalWords(known)}` : `${TITLE}${why ? `: ${why}` : ""}`;
   const count = shown ? shown.chats.length + shown.jobs.length : null;
   /** The heaviest row on the list: every memory bar is measured against it. */
