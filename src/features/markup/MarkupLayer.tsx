@@ -33,7 +33,7 @@ import { wordsElement } from "@/features/studio/WordsInPlace";
 import { BoardChip, CHIP, chipColour, chipKind } from "./Chip";
 import { areaHolding, boxOfEdit, doOrder, isPartEdit, lineWords, nextOf, pressEdits, RESHAPES, reshapeWords, rowWords, summaryOf, toggleAfter, without, type AreaEdit, type CreateEdit, type Edit, type EdgeAction, type Reshape, type StrokeEdit } from "./edits";
 import { edgeAt, edgeLines, lookOf, type EdgeFind, type Side } from "./looks";
-import { keepSent } from "./pending";
+import { keepSent, unansweredWords } from "./pending";
 import { clearKept, shownN, loadKept, nextIdOf, overlapOf, refusedRename, sentWords, setEdits as keepEdits, setFocus, setPics, setViewPic, setZoom, sigOf, useKept, withNoteShots, withoutRenames, type Pic, type Pics } from "./kept";
 import { noteShotField } from "./NotePrompt";
 import { PartMenu, type PartAct } from "./PartMenu";
@@ -222,13 +222,13 @@ async function post(body: Record<string, unknown>, went?: (at?: string) => void)
   const timer = setTimeout(() => stop.abort(), 20_000);
   try {
     const r = await fetch(`${HELPER_ORIGIN}/lanes/press`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), cache: "no-store", signal: stop.signal });
-    const j = (await r.json().catch(() => null)) as { ok?: boolean; error?: string; at?: string } | null;
+    /* Our own time limit can also end it halfway through the answer: that is a slow Helper, not a refusal. */
+    const j = (await r.json().catch((e) => { if (stop.signal.aborted) throw e; return null; })) as { ok?: boolean; error?: string; at?: string } | null;
     /* 🌱 GROW: the press's own time, so its edits' ghosts can find their group in marks-status.json. */
     if (r.ok && j?.ok) { went?.(typeof j.at === "string" ? j.at : undefined); return ""; }
     return r.status === 403 ? "Not saved: the Helper on your PC is older than this Builder. It takes mark-ups once it is updated." : `Not saved: ${j?.error ?? `the Helper answered ${r.status}`}.`;
   } catch {
-    if (window.location.origin !== LIVE_BUILDER) return "Not saved: the Helper takes presses from the live Builder only.";
-    return "Not saved: the Helper isn't running, or is older than this Builder. Start it from the dock's Helper tab, then press again.";
+    return unansweredWords(stop.signal.aborted, window.location.origin === LIVE_BUILDER);
   } finally { clearTimeout(timer); }
 }
 

@@ -17,7 +17,7 @@ const src = new URL("../src/", import.meta.url).href;
 /* Only what these three files use of the Builder; the code under test is the real one. */
 const stub = {
   "@vercel/blob/client": "export const upload = async () => { throw new Error('not here'); };",
-  "@/features/builds/store": "const s = globalThis.builds; export const useBuilds = { getState: () => s, setState: (f) => Object.assign(s, f(s)), persist: { rehydrate: async () => {} } };",
+  "@/features/builds/store": "export const useBuilds = { getState: () => globalThis.builds, setState: (f) => Object.assign(globalThis.builds, f(globalThis.builds)), persist: { rehydrate: async () => {} } };",
   "@/features/studio/backup": "export const readBackup = (t) => ({ ok: true, backup: JSON.parse(t) }); export const loadBackup = async (t) => globalThis.load(JSON.parse(t)); export const makeBackup = async (id) => globalThis.backup(id);",
   "@/features/studio/docStore": "export const flushDocs = async () => {}; export const writeDocNow = async () => {};",
   "@/features/studio/pictures": "export const keepAll = async () => {};",

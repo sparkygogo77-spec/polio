@@ -99,19 +99,34 @@ const NEAR = 90_000;
 export const usePending = create<State>(() => ({ ghosts: [], shown: true, status: null, said: "", lit: null }));
 
 let loaded = false;
+/** What another tab wrote is being read: it is shown here, never written straight back (as in `kept.ts`). */
+let hydrating = false;
+/** Shows what the browser holds. Nothing held, or a value that cannot be read, leaves this tab's ghosts as they are. */
+function readKept() {
+  hydrating = true;
+  try {
+    const j = JSON.parse(window.localStorage.getItem(KEY) ?? "null") as Partial<State> | null;
+    if (j) usePending.setState({ ghosts: Array.isArray(j.ghosts) ? j.ghosts.filter((g) => !!g && typeof g === "object") : [], shown: j.shown !== false });
+  } catch { /* nothing kept */ } finally { hydrating = false; }
+}
+/** Reads what this browser kept and listens for the other tabs, once. */
 export function loadPending() {
   if (loaded || typeof window === "undefined") return;
   loaded = true;
-  try {
-    const j = JSON.parse(window.localStorage.getItem(KEY) ?? "null") as Partial<State> | null;
-    if (j) usePending.setState({ ghosts: Array.isArray(j.ghosts) ? j.ghosts : [], shown: j.shown !== false });
-  } catch { /* nothing kept */ }
-  window.addEventListener("storage", (e) => { if (e.key === KEY) { loaded = false; loadPending(); } });
+  readKept();
+  window.addEventListener("storage", (e) => { if (e.key === KEY) readKept(); });
 }
 usePending.subscribe((s, was) => {
-  if (!loaded || typeof window === "undefined" || (s.ghosts === was.ghosts && s.shown === was.shown)) return;
+  if (hydrating || !loaded || typeof window === "undefined" || (s.ghosts === was.ghosts && s.shown === was.shown)) return;
   try { window.localStorage.setItem(KEY, JSON.stringify({ ghosts: s.ghosts, shown: s.shown })); } catch { /* the ghosts stay in this tab */ }
 });
+
+/** A send that got no whole answer, said plainly. `timedOut`: we stopped waiting, so the Helper may have saved it all the same. */
+export function unansweredWords(timedOut: boolean, liveBuilder: boolean): string {
+  if (timedOut) return "The Helper is slow to answer, so this may have been saved: check the chat before sending again. Nothing you marked is cleared.";
+  if (!liveBuilder) return "Not saved: the Helper takes presses from the live Builder only.";
+  return "Not saved: the Helper isn't running, or is older than this Builder. Start it from the dock's Helper tab, then press again.";
+}
 
 /** A send went through: its edits stay on the board as ghosts. */
 export function keepSent(edits: readonly Edit[], at: string | undefined, toPage?: (b: Box) => Box | undefined) {

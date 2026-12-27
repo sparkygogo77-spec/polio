@@ -191,7 +191,13 @@ async function syncPrefs(a: Api, man: Map<string, { etag: string }>): Promise<vo
   if (man.has("data/prefs.json")) {
     /* A read that fails stops the sync: carrying on as if the account had none would save over what it holds. */
     const prefsBlob = await a.get("data/prefs.json");
-    try { if (prefsBlob) theirs = JSON.parse(await prefsBlob.text()) as Prefs; } catch { theirs = null; }
+    if (prefsBlob) {
+      /* So does one that arrives but cannot be read: the file in the account stays as it is. */
+      let read: unknown = null;
+      try { read = JSON.parse(await prefsBlob.text()); } catch { /* said below */ }
+      if (!read || typeof read !== "object" || Array.isArray(read)) throw new AccountError("The settings saved in your account cannot be read, so the sync stopped before changing anything. The file in the account was left as it is, and so was everything in this browser.", 422, "prefs-unreadable");
+      theirs = read as Prefs;
+    }
   }
   let mine: { key: string }[] = [];
   try { const v = JSON.parse(localStorage.getItem(TEXTURES_KEY) ?? "[]"); if (Array.isArray(v)) mine = v; } catch { /* none here */ }

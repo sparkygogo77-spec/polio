@@ -148,7 +148,9 @@ const part = (text, from, to) => { const a = text.indexOf(from); const b = a < 0
     /React\.useEffect\(\(\) => \(\) => dragOff\.current\?\.\(\), \[\]\);/.test(paper)
     && /window\.addEventListener\("pointercancel", up\);/.test(drag) && /window\.removeEventListener\("pointercancel", up\);/.test(drag)
     && /dragOff\.current = up;/.test(drag)
-    && /if \(!el \|\| !\(room instanceof HTMLElement\)\) return;/.test(drag) && !/box\.current!/.test(drag) && !/offsetParent as HTMLElement/.test(drag));
+    /* A paper fixed in the shell has no positioned parent and is dragged against the window; any other is not dragged. */
+    && /if \(!el\) return;\s*const room = el\.offsetParent instanceof HTMLElement \? el\.offsetParent : null;\s*if \(!room && !inShell\) return;/.test(drag)
+    && !/room!/.test(drag) && (drag.match(/\broom\./g) ?? []).length === (drag.match(/\broom \? room\.\w+ : window\./g) ?? []).length && !/box\.current!/.test(drag) && !/offsetParent as HTMLElement/.test(drag));
 }
 
 /* ------------------------------------------------------------------ 8, 9, 10. The board */
