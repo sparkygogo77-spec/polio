@@ -23,6 +23,7 @@ import {
   CAMERA_PRESETS,
   ROADMAP_RESEARCH_REPORT_ID,
   SYSTEM_META,
+  closestAnatomyNames,
   getAnatomyPresetById,
   getConnectedStructures,
   getDefaultLayerDepth,
@@ -35,6 +36,7 @@ import {
   getSystemCounts,
   searchAnatomyStructures,
 } from "../src/features/anatomy/catalog.ts";
+import { EVERYDAY_WORDS, isOneSlip } from "../src/features/anatomy/searchRank.ts";
 import { anatomyKeyAction } from "../src/features/anatomy/keys.ts";
 import { activeFilterCount, drawersForWidth } from "../src/features/anatomy/headerState.ts";
 
@@ -198,6 +200,61 @@ check("Nervous preset includes the brain without other organ meshes", () => {
 check("Exact names precede region and description matches", () => {
   for (const name of ["heart", "brain"]) {
     assert.equal(searchAnatomyStructures({ query: name })[0].id, "organ-" + name);
+  }
+});
+
+const firstFor = (query) => searchAnatomyStructures({ query })[0];
+
+check("Search puts the thing you typed first", () => {
+  for (const word of ["kidney", "femur", "aorta", "lung", "stomach", "vagus", "collarbone", "kneecap", "acl", "tailbone"]) {
+    assert.match(firstFor(word).name, new RegExp(`\\b${word}\\b`, "i"), word);
+  }
+  assert.equal(firstFor("left kidney").id, "organ-kidney-left");
+  assert.equal(firstFor("right kidney").id, "organ-kidney-right");
+  assert.equal(firstFor("kidneys").id, "organ-kidney-left", "a plural finds the part");
+  assert.equal(firstFor("cor").id, "organ-heart", "Latin names count as exact");
+  assert.deepEqual(searchAnatomyStructures({ query: "femur" }).slice(0, 2).map((s) => s.id), ["bone-femur-left", "bone-femur-right"]);
+  assert.deepEqual(searchAnatomyStructures({ query: "###" }), [], "marks alone are not a match for everything");
+});
+
+check("Search matches word starts, never the middle of a word", () => {
+  const text = (s) => [s.id, s.name, s.latinName, s.subsystem, s.whatItDoes, s.pathwaySummary, s.clinicalRelevance, s.clinicalImpact ?? ""].join(" ");
+  const pushingOnly = ALL_ANATOMY_STRUCTURES.filter((s) => s.region !== "lower_limb" && /pushing/i.test(text(s)) && !/\bshin/i.test(text(s)));
+  assert.ok(pushingOnly.length > 0, "the catalog must still hold the trap");
+  const hits = new Set(searchAnatomyStructures({ query: "shin" }));
+  assert.deepEqual(pushingOnly.filter((s) => hits.has(s)).map((s) => s.id), []);
+});
+
+check("Every everyday word points at real parts and puts one first", () => {
+  for (const [word, ids] of Object.entries(EVERYDAY_WORDS)) {
+    for (const id of ids) assert.ok(ANATOMY_BY_ID.has(id), `${word} -> ${id}`);
+    assert.ok(ids.length && ids.includes(firstFor(word).id) || firstFor(word).name.toLowerCase() === word, word);
+  }
+  assert.equal(firstFor("right shin").id, "bone-tibia-right", "a side is respected");
+  assert.equal(firstFor("adam's apple").id, "resp-thyroid-cartilage");
+});
+
+check("A one-letter slip offers the closest names, and only names", () => {
+  assert.equal(searchAnatomyStructures({ query: "hert" }).length, 0);
+  assert.ok(closestAnatomyNames("hert").some((s) => s.id === "organ-heart"));
+  assert.equal(closestAnatomyNames("left kidny")[0].id, "organ-kidney-left");
+  assert.equal(closestAnatomyNames("knecap")[0].id, "bone-patella-left");
+  assert.deepEqual(closestAnatomyNames("zzzz"), []);
+  for (const [a, b, yes] of [["hert", "heart", true], ["haert", "heart", true], ["heart", "heart", false], ["hrt", "heart", false]]) {
+    assert.equal(isOneSlip(a, b), yes, a);
+  }
+});
+
+check("One search over every part stays under 10 ms", () => {
+  const words = ["kidney", "left kidney", "shin", "nerve", "arteries", "a"];
+  for (const query of words) searchAnatomyStructures({ query });
+  for (const query of words) {
+    const times = [1, 2, 3, 4, 5].map(() => {
+      const from = performance.now();
+      searchAnatomyStructures({ query });
+      return performance.now() - from;
+    }).sort((a, b) => a - b);
+    assert.ok(times[2] < 10, `${query}: ${times[2].toFixed(1)} ms`);
   }
 });
 
