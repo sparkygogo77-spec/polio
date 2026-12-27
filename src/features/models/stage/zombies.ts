@@ -32,6 +32,8 @@ import { crawlStroke, zombieLegLoss } from "@/features/creatures/brain";
 const SPAWN_OUT = 20;
 const FLOW_RADIUS = 32;
 const HALF = 0.3;
+/** Roofed blocks you can walk to that make a place beside you a cave: more than a house or an overhang has. */
+const CAVE_CELLS = 256;
 const EYE = 1.62;
 
 /** What J sets with the HUD's sliders (sandbox only; the game reads zombies.json). */
@@ -207,8 +209,9 @@ export class ZombieMode {
     return y;
   }
   /** Rock or a ceiling over you, or over most of what is round you (a cave with a hole in its roof). A tree is neither. */
-  /** Out on a ledge or a step from the mouth of a cave you were in counts as in it: they follow you out. */
-  private underRoof(me: THREE.Vector3, was: boolean): boolean {
+  /** Out on a ledge or a step from the mouth of a cave you were in counts as in it: they follow you out.
+   *  So does starting there (`first`), when a cave's worth of floor under that roof can be walked to from where you stand. */
+  private underRoof(me: THREE.Vector3, was: boolean, first: boolean): boolean {
     const w = this.stage.oneWorld?.();
     if (!w?.solid) return false;
     const over = (x: number, z: number) => {
@@ -217,16 +220,31 @@ export class ZombieMode {
       return /leaves|_log|_wood|stem|mushroom_block/.test(w.blockAt?.(i, top - 0.5, k) ?? "") ? 0 : 1;
     };
     if (over(me.x, me.z)) return true;
-    if (was) for (let a = 0; a < 8; a++) for (const r of [2, 4, 6]) { const t = a / 8 * Math.PI * 2; if (over(me.x + Math.cos(t) * r, me.z + Math.sin(t) * r)) return true; }
+    const beside = () => { for (let a = 0; a < 8; a++) for (const r of [2, 4, 6]) { const t = a / 8 * Math.PI * 2; if (over(me.x + Math.cos(t) * r, me.z + Math.sin(t) * r)) return true; } return false; };
+    if ((was || first) && beside() && (was || this.caveFrom(me, over))) return true;
     let under = 0;
     for (let a = 0; a < 16; a++) { const t = a / 16 * Math.PI * 2; under += over(me.x + Math.cos(t) * 13, me.z + Math.sin(t) * 13); }
     return under >= 8;
   }
-  private lookRound(me: THREE.Vector3) {
+  /** Whether a cave's worth of roofed floor can be walked to from here. */
+  private caveFrom(me: THREE.Vector3, over: (x: number, z: number) => number): boolean {
+    const was = this.roofed;
+    this.roofed = true; // the floors under the roof, not the hill over them
+    const way = this.makeFlow(me);
+    this.roofed = was;
+    let cells = 0;
+    for (let c = 0; c < way.dist.length; c++) {
+      if (way.dist[c]! < 0) continue;
+      cells += over(way.x0 + c % way.size + 0.5, way.z0 + Math.floor(c / way.size) + 0.5);
+      if (cells >= CAVE_CELLS) return true;
+    }
+    return false;
+  }
+  private lookRound(me: THREE.Vector3, first = false) {
     this.floors.clear();
     this.level = me.y;
-    this.roofed = this.underRoof(me, this.roofed);
     this.edited.look(this.stage.oneWorld?.(), this.stage.playKit?.()?.edits);
+    this.roofed = this.underRoof(me, this.roofed, first);
   }
   /** Nothing solid between its chest and yours: no swipe through a wall. */
   private sees(z: Z, me: THREE.Vector3) {
@@ -247,7 +265,7 @@ export class ZombieMode {
     this.spawners = [];
     if (this.madeIn !== this.stage.gen) this.roofed = false;
     this.madeIn = this.stage.gen;
-    this.lookRound(p);
+    this.lookRound(p, true);
     if (this.roofed) { this.placeInside(p); return; }
     for (let i = 0; i < 6; i++) {
       for (let r = SPAWN_OUT; r >= 8; r -= 2) {
