@@ -2,7 +2,7 @@
  * The sums behind /vehicles. Pure functions: each one returns a value or a plain error, never NaN or Infinity.
  * US units on the outside (lb, lb-ft, mph, in) because that is how these cars are sold; watts inside the hybrid sums.
  */
-import type { DriveInput, DrivenWheels, DriveSolution, EngineSpec, Gearbox, RearAxle, Result, VehicleData } from "../types.ts";
+import type { DriveInput, DrivenWheels, DriveSolution, EngineSpec, Gearbox, RearAxle, Result, RoadLoad, VehicleData } from "../types.ts";
 import { POWER_SPLIT } from "./vehicles.ts";
 
 /** Horsepower = lb-ft x rpm / 5252. */
@@ -257,6 +257,18 @@ export function towing(i: TowInput): Result<{ tongueLb: number; frontLb: number;
   return ok({ tongueLb, frontLb, rearLb: onAxles - frontLb, combinedLb, spareLb: i.gcwrLb - combinedLb, withinGcwr: combinedLb <= i.gcwrLb });
 }
 
+/* ---------------------------- 7. Drag ---------------------------- */
+
+/** Air and rolling drag from the EPA's three numbers, and the power it takes. Nothing drags on a parked car. */
+export function roadLoad(load: RoadLoad, mph: number): Result<{ lbf: number; hp: number }> {
+  const err = bad({ A: load.a.value, B: load.b.value, C: load.c.value }, "finite") ?? bad({ "Road speed": mph }, "zero-or-more");
+  if (err) return err;
+  if (mph === 0) return ok({ lbf: 0, hp: 0 });
+  const lbf = load.a.value + load.b.value * mph + load.c.value * mph * mph;
+  if (lbf < 0) return no("These drag numbers do not fit this speed.");
+  return ok({ lbf, hp: (lbf * mph) / 375 });
+}
+
 /* ---------------------------- The whole car at one moment ---------------------------- */
 
 export function getGearbox(v: VehicleData, id: string): Gearbox {
@@ -274,6 +286,16 @@ const HYBRID_TOTAL_KW = 225 * KW_PER_HP;
 /** Below this wheel power, or this speed, the hybrid runs on its battery alone. An estimate. */
 const ENGINE_OFF_KW = 12;
 
+/**
+ * Setting off hard, the CVT's torque converter slips and lets the engine rev up to where it pulls best.
+ * At half throttle or less it stays at idle, so gentle driving reads as before. An estimate: the converter's
+ * own extra torque is left out.
+ */
+function cvtFloorRpm(engine: EngineSpec, throttle: number): number {
+  const idle = engine.idleRpm.value;
+  return idle + (engine.torqueRpm.value - idle) * Math.max(0, throttle * 2 - 1);
+}
+
 /** The slowest engine speed that can make this power. */
 function rpmForPower(engine: EngineSpec, kw: number): number {
   const hp = kw / KW_PER_HP;
@@ -283,6 +305,18 @@ function rpmForPower(engine: EngineSpec, kw: number): number {
     if (t.ok && (t.value * rpm) / HP_RPM >= hp) return rpm;
   }
   return end;
+}
+
+/** The most the motors could slow the car: their own limits, and the grip of the wheels they turn. */
+function motorBraking(v: VehicleData, loads: { frontLb: number; rearLb: number }): { motorForceLbf: number; motorKw: number; gripLbf: number } {
+  const out = { motorForceLbf: 0, motorKw: 0, gripLbf: 0 };
+  for (const [m, lb] of [[v.motors?.front, loads.frontLb], [v.motors?.rear, loads.rearLb]] as const) {
+    if (!m) continue;
+    out.motorForceLbf += ((m.torqueNm.value / NM_PER_LBFT) * m.ratio.value) / (v.tyreDiameterIn.value / 24);
+    out.motorKw += m.powerKw.value;
+    out.gripLbf += lb * DRY_GRIP;
+  }
+  return out;
 }
 
 export function solveDrive(v: VehicleData, i: DriveInput): Result<DriveSolution> {
@@ -298,7 +332,7 @@ export function solveDrive(v: VehicleData, i: DriveInput): Result<DriveSolution>
   const throttle = i.brake > 0 ? 0 : i.throttle;
   const out: DriveSolution = {
     mph: i.mph, engineRpm: 0, engineTorqueLbFt: 0, engineHp: 0, ratio: axle, wheelTorqueLbFt: 0, forceLbf: 0, gripLimitLbf: 0,
-    slipping: false, accelG: 0, frontLb: 0, rearLb: 0, wheelRpm: 0, shaftRpm: 0, sunRpm: 0, carrierRpm: 0, ringRpm: 0, motorRpm: 0,
+    slipping: false, accelG: 0, dragLbf: 0, dragHp: 0, netG: 0, frontLb: 0, rearLb: 0, wheelRpm: 0, shaftRpm: 0, sunRpm: 0, carrierRpm: 0, ringRpm: 0, motorRpm: 0,
     generatorKw: 0, motorKw: 0, batteryKw: 0, wheelKw: 0, regenLbf: 0, frictionLbf: 0, flow: { engine: 0, drive: 0, battery: 0 },
   };
   const pull = gripLimitedPull(v.driven, weight, empty.frontShare, v.cgHeightIn.value, v.wheelbaseIn.value, DRY_GRIP);
@@ -331,7 +365,7 @@ export function solveDrive(v: VehicleData, i: DriveInput): Result<DriveSolution>
     const ratio = cvtRatio([box.ratios[0]!.value, box.ratios[1]!.value], wanted, wheel.value * axle);
     if (!ratio.ok) return ratio;
     /* At walking pace the torque converter slips, so the engine never drops under its idle speed. */
-    out.engineRpm = Math.min(v.engine.redlineRpm.value, Math.max(v.engine.idleRpm.value, wheel.value * axle * ratio.value));
+    out.engineRpm = Math.min(v.engine.redlineRpm.value, Math.max(cvtFloorRpm(v.engine, throttle), wheel.value * axle * ratio.value));
     const torque = engineTorque(v.engine, out.engineRpm);
     if (!torque.ok) return torque;
     out.engineTorqueLbFt = torque.value * throttle;
@@ -378,14 +412,7 @@ export function solveDrive(v: VehicleData, i: DriveInput): Result<DriveSolution>
     if (v.batteryChargeKw && v.motors) {
       const loads = axleLoads(weight, empty.frontShare, out.accelG, v.cgHeightIn.value, v.wheelbaseIn.value);
       if (!loads.ok) return loads;
-      let force = 0, power = 0, held = 0;
-      for (const [m, lb] of [[v.motors.front, loads.value.frontLb], [v.motors.rear, loads.value.rearLb]] as const) {
-        if (!m) continue;
-        force += ((m.torqueNm.value / NM_PER_LBFT) * m.ratio.value) / radiusFt;
-        power += m.powerKw.value;
-        held += lb * DRY_GRIP;
-      }
-      const split = splitBraking({ demandLbf: demand, mph: out.mph, motorForceLbf: force, motorKw: power, batteryKw: v.batteryChargeKw.value, gripLbf: held });
+      const split = splitBraking({ demandLbf: demand, mph: out.mph, ...motorBraking(v, loads.value), batteryKw: v.batteryChargeKw.value });
       if (!split.ok) return split;
       out.regenLbf = split.value.regenLbf;
       out.frictionLbf = split.value.frictionLbf;
@@ -420,35 +447,196 @@ export function solveDrive(v: VehicleData, i: DriveInput): Result<DriveSolution>
 
   const loads = axleLoads(weight, empty.frontShare, out.accelG, v.cgHeightIn.value, v.wheelbaseIn.value);
   if (!loads.ok) return loads;
+  const drag = roadLoad(box.roadLoad, out.mph);
+  if (!drag.ok) return drag;
+  out.dragLbf = drag.value.lbf;
+  out.dragHp = drag.value.hp;
+  out.netG = out.accelG - out.dragLbf / weight;
   out.frontLb = loads.value.frontLb;
   out.rearLb = loads.value.rearLb;
   return ok(out);
 }
 
-/** Most pull at the road for each speed, best gear at every point, for the chart. Stops where the car runs out of gearing. */
+/** Most pull at the road at one speed, in the best gear, cut to tyre grip. Zero where the car has run out of gearing. */
+function mostPull(v: VehicleData, box: Gearbox, axle: number, mph: number, loadLb: number): number {
+  if (v.kind !== "stepped" || !v.engine) {
+    const r = solveDrive(v, { throttle: 1, brake: 0, loadLb, gearboxId: box.id, lowRange: false, axleRatio: axle, rpm: 0, mph, gear: 1 });
+    return r.ok ? r.value.forceLbf : 0;
+  }
+  const wheel = wheelRpmAt(mph, v.tyreDiameterIn.value);
+  if (!wheel.ok) return 0;
+  let best = 0;
+  box.ratios.forEach((r, n) => {
+    const rpm = wheel.value * r.value * axle;
+    /* Setting off, the clutch or converter slips, so first gear can be used from 1,500 rpm up. */
+    const torque = engineTorque(v.engine!, n === 0 ? Math.max(1500, rpm) : rpm);
+    if (torque.ok) best = Math.max(best, (torque.value * r.value * axle * v.efficiency.value) / (v.tyreDiameterIn.value / 24));
+  });
+  const empty = emptyWeight(v, box);
+  const grip = gripLimitedPull(v.driven, empty.lb + loadLb, empty.frontShare, v.cgHeightIn.value, v.wheelbaseIn.value, DRY_GRIP);
+  return grip.ok ? Math.min(best, grip.value) : best;
+}
+
+/** Most pull at the road for each speed, for the chart. Stops where the car runs out of gearing. */
 export function forceCurve(v: VehicleData, gearboxId: string, axleRatio?: number, topMph = 120, step = 2): { mph: number; lbf: number }[] {
   const box = getGearbox(v, gearboxId);
-  const base = { throttle: 1, brake: 0, loadLb: 0, gearboxId: box.id, lowRange: false, axleRatio };
   const points: { mph: number; lbf: number }[] = [];
   for (let mph = step; mph <= topMph; mph += step) {
-    let best = 0;
-    if (v.kind === "stepped" && v.engine) {
-      const wheel = wheelRpmAt(mph, v.tyreDiameterIn.value);
-      if (!wheel.ok) continue;
-      box.ratios.forEach((r, n) => {
-        const rpm = wheel.value * r.value * (axleRatio ?? box.axle.value);
-        /* Setting off, the clutch or converter slips, so first gear can be used from 1,500 rpm up. */
-        const used = n === 0 ? Math.max(1500, rpm) : rpm;
-        const torque = engineTorque(v.engine!, used);
-        if (torque.ok) best = Math.max(best, (torque.value * r.value * (axleRatio ?? box.axle.value) * v.efficiency.value) / (v.tyreDiameterIn.value / 24));
-      });
-      const grip = gripLimitedPull(v.driven, emptyWeight(v, box).lb, emptyWeight(v, box).frontShare, v.cgHeightIn.value, v.wheelbaseIn.value, DRY_GRIP);
-      if (grip.ok) best = Math.min(best, grip.value);
-    } else {
-      const r = solveDrive(v, { ...base, rpm: 0, mph, gear: 1 });
-      if (r.ok) best = r.value.forceLbf;
-    }
-    if (best > 0) points.push({ mph, lbf: best });
+    const lbf = mostPull(v, box, axleRatio ?? box.axle.value, mph, 0);
+    if (lbf > 0) points.push({ mph, lbf });
   }
   return points;
+}
+
+/** The driver in the "0 to 60, worked out" sum. */
+export const DRIVER_LB = 180;
+/** Wheels, shafts and engine have to be spun up too: about 4% extra. An estimate. */
+const SPINNING_PARTS = 1.04;
+const FPS_PER_MPH = 22 / 15;
+const GRAVITY_FPS2 = 32.174;
+
+/** Seconds from standstill to `toMph`, full throttle, drag taken off. No pauses to change gear and no launch tricks. */
+export function accelerationRun(v: VehicleData, gearboxId: string, axleRatio?: number, toMph = 60, withDrag = true): Result<{ seconds: number }> {
+  const err = bad({ "Speed to reach": toMph });
+  if (err) return err;
+  const box = getGearbox(v, gearboxId);
+  const axle = axleRatio ?? box.axle.value;
+  const slugs = ((emptyWeight(v, box).lb + DRIVER_LB) * SPINNING_PARTS) / GRAVITY_FPS2;
+  const steps = Math.ceil(toMph * 2);
+  const dv = toMph / steps;
+  let seconds = 0;
+  for (let i = 0; i < steps; i++) {
+    const mph = (i + 0.5) * dv;
+    const drag = roadLoad(box.roadLoad, mph);
+    if (!drag.ok) return drag;
+    const spare = mostPull(v, box, axle, mph, DRIVER_LB) - (withDrag ? drag.value.lbf : 0);
+    if (spare <= 0) return no(`This car cannot reach ${toMph} mph in this sum.`);
+    seconds += (slugs * dv * FPS_PER_MPH) / spare;
+  }
+  return ok({ seconds });
+}
+
+/** The speed where full pull and drag are equal. Not a top speed: real cars are held lower by a limiter or their tyres. */
+export function balanceSpeed(v: VehicleData, gearboxId: string, axleRatio?: number): Result<{ mph: number; lbf: number }> {
+  const box = getGearbox(v, gearboxId);
+  const axle = axleRatio ?? box.axle.value;
+  const spare = (mph: number) => {
+    const d = roadLoad(box.roadLoad, mph);
+    return mostPull(v, box, axle, mph, 0) - (d.ok ? d.value.lbf : 0);
+  };
+  let low = 1;
+  while (low < 400 && spare(low + 1) > 0) low++;
+  if (mostPull(v, box, axle, low + 1, 0) <= 0) return no(`Drag never catches the pull: the engine runs out of revs in top gear at about ${low} mph.`);
+  let high = low + 1;
+  for (let i = 0; i < 30; i++) {
+    const mid = (low + high) / 2;
+    if (spare(mid) > 0) low = mid; else high = mid;
+  }
+  const drag = roadLoad(box.roadLoad, low);
+  return drag.ok ? ok({ mph: low, lbf: drag.value.lbf }) : drag;
+}
+
+/* ---------------------------- 8. Power chart ---------------------------- */
+
+/** One place on a power chart. `at` is engine rpm, or road mph for an electric car. */
+export interface PowerPoint { at: number; lbft: number; hp: number }
+
+/** Torque and power from idle to redline. The published peaks are always points on the line. */
+export function enginePowerCurve(engine: EngineSpec, step = 50): PowerPoint[] {
+  const idle = engine.idleRpm.value, redline = engine.redlineRpm.value;
+  const speeds = new Set([redline, engine.torqueRpm.value, engine.torqueRpmEnd?.value ?? engine.torqueRpm.value, engine.hpRpm.value]);
+  for (let rpm = idle; rpm < redline; rpm += step) speeds.add(rpm);
+  return [...speeds].sort((a, b) => a - b).flatMap((at) => {
+    const t = engineTorque(engine, at);
+    return t.ok ? [{ at, lbft: t.value, hp: (t.value * at) / HP_RPM }] : [];
+  });
+}
+
+/** Both motors together against road speed, before gearing and losses. */
+export function motorPowerCurve(v: VehicleData, topMph = 120, step = 2): PowerPoint[] {
+  const motors = [v.motors?.front, v.motors?.rear].filter((m) => m !== undefined);
+  const points: PowerPoint[] = [];
+  for (let at = 0; at <= topMph; at += step) {
+    const wheel = wheelRpmAt(at, v.tyreDiameterIn.value);
+    if (!wheel.ok) continue;
+    let lbft = 0, hp = 0;
+    for (const m of motors) {
+      const rpm = wheel.value * m.ratio.value;
+      const t = motorTorque(m.torqueNm.value, m.powerKw.value, rpm);
+      if (!t.ok) continue;
+      lbft += t.value / NM_PER_LBFT;
+      hp += ((t.value / NM_PER_LBFT) * rpm) / HP_RPM;
+    }
+    points.push({ at, lbft, hp });
+  }
+  return points;
+}
+
+/* ---------------------------- 9. Brake heat ---------------------------- */
+
+const KG_PER_LB = 0.45359237;
+/** Heat to warm 1 kg of cast iron by 1 degree C. */
+const IRON_J_PER_KG_C = 460;
+export const AIR_F = 70;
+
+/** Energy of a moving car, kJ. */
+export function motionEnergyKj(weightLb: number, mph: number): Result<number> {
+  return bad({ Weight: weightLb }) ?? bad({ "Road speed": mph }, "zero-or-more") ?? ok((0.5 * weightLb * KG_PER_LB * (mph * MPS_PER_MPH) ** 2) / 1000);
+}
+
+export interface BrakeStopInput {
+  gearboxId: string;
+  loadLb: number;
+  mph: number;
+  /** How hard, in g. */
+  brakeG: number;
+  /** Weight of one disc at each end. */
+  frontDiscLb: number;
+  rearDiscLb: number;
+  /** Stops in a row with no cooling between them. */
+  stops: number;
+  /** False works out the same stop as if the motors did nothing. */
+  motorsHelp?: boolean;
+}
+
+export interface BrakeStop {
+  /** For one stop. */
+  energyKj: number;
+  recoveredKj: number;
+  frontKj: number;
+  rearKj: number;
+  /** After every stop, starting from a 70 F day. */
+  frontF: number;
+  rearF: number;
+}
+
+/** Where the energy of a stop goes. Drag is left out, so the discs get slightly more than they would on the road. */
+export function brakeStop(v: VehicleData, i: BrakeStopInput): Result<BrakeStop> {
+  const err = bad({ "Road speed": i.mph, Load: i.loadLb }, "zero-or-more")
+    ?? bad({ "Braking": i.brakeG, "Front disc weight": i.frontDiscLb, "Rear disc weight": i.rearDiscLb, Stops: i.stops });
+  if (err) return err;
+  if (i.brakeG > DRY_GRIP) return no(`The tyres can only hold ${DRY_GRIP} g.`);
+  const empty = emptyWeight(v, getGearbox(v, i.gearboxId));
+  const weight = empty.lb + i.loadLb;
+  const energy = motionEnergyKj(weight, i.mph);
+  if (!energy.ok) return energy;
+  const loads = axleLoads(weight, empty.frontShare, -i.brakeG, v.cgHeightIn.value, v.wheelbaseIn.value);
+  if (!loads.ok) return loads;
+  let recoveredKj = 0;
+  if (v.batteryChargeKw && v.motors && i.motorsHelp !== false && i.mph > 0) {
+    const most = motorBraking(v, loads.value);
+    const demandLbf = i.brakeG * weight;
+    const n = 200;
+    for (let k = 0; k < n; k++) {
+      const split = splitBraking({ demandLbf, mph: (i.mph * (k + 0.5)) / n, ...most, batteryKw: v.batteryChargeKw.value });
+      if (!split.ok) return split;
+      /* Energy goes with speed squared, so each slice holds (2k + 1) / n^2 of the total. */
+      recoveredKj += energy.value * ((2 * k + 1) / (n * n)) * (split.value.regenLbf / demandLbf);
+    }
+  }
+  const heat = energy.value - recoveredKj;
+  const frontKj = (heat * loads.value.frontLb) / weight, rearKj = heat - frontKj;
+  /* Two discs share each axle's heat. */
+  const hot = (kj: number, discLb: number) => AIR_F + ((i.stops * kj * 1000) / (2 * discLb * KG_PER_LB * IRON_J_PER_KG_C)) * 1.8;
+  return ok({ energyKj: energy.value, recoveredKj, frontKj, rearKj, frontF: hot(frontKj, i.frontDiscLb), rearF: hot(rearKj, i.rearDiscLb) });
 }

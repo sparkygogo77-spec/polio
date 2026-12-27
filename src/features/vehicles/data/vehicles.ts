@@ -1,5 +1,5 @@
 /** Six common US cars. Every number carries the page it was read on, or says it is an estimate. Pure data. */
-import type { Fact, Gearbox, Spec, VehicleData, VehicleId } from "../types.ts";
+import type { Fact, Gearbox, RoadLoad, Spec, VehicleData, VehicleId } from "../types.ts";
 
 export const SOURCES = {
   f150Towing: "https://www.vdm.ford.com/content/dam/brand_ford/en_us/brand/towing/pdf/2024-Ford-F-150-Towing-Guide.pdf",
@@ -15,6 +15,8 @@ export const SOURCES = {
   teslaPack: "https://insideevs.com/news/594613/tesla-model-y-long-range-made-in-texas/",
   mustangSpecs: "https://www.fromtheroad.ford.com/content/dam/fordmediasite/us/en/library/2026/specs/2026_Mustang_Technical_Specs.pdf",
   mustangData: "https://auto-data.net/en/ford-mustang-vii-gt-5.0-v8-446hp-51123",
+  epa2024: "https://www.epa.gov/system/files/documents/2025-05/24-testcar-2025-05.xlsx",
+  epa2025: "https://www.epa.gov/system/files/documents/2026-01/25-testcar-2026-01-21.xlsx",
 } as const;
 
 const EST = "Estimate for teaching: not confirmed on a maker's page.";
@@ -24,8 +26,25 @@ const f = (text: string, source: string): Fact => ({ text, source, status: "sour
 const g = (text: string): Fact => ({ text, source: "General knowledge: not checked against a maker's page.", status: "estimated" });
 const list = (values: readonly number[], source: string): Spec[] => values.map((v) => s(v, ":1", source));
 
+/** The three drag numbers and the test weight, from one row of an EPA test-car file. */
+const epa = (source: string, note: string, a: number, b: number, c: number, testLb: number): RoadLoad => {
+  const at = (value: number, unit: string): Spec => ({ ...s(value, unit, source), note });
+  return { a: at(a, "lbf"), b: at(b, "lbf per mph"), c: at(c, "lbf per mph²"), testLb: at(testLb, "lb") };
+};
+/** The Jeep that was tested is not the Rubicon, so its figures are only an estimate for ours. */
+const epaJeep = (note: string, a: number, b: number, c: number): RoadLoad => {
+  const why = `Estimate: from the EPA row ${note} The Rubicon has a 4.10 axle and bigger tyres, so it likely drags more. File: ${SOURCES.epa2025}`;
+  return { a: e(a, "lbf", why), b: e(b, "lbf per mph", why), c: e(c, "lbf per mph²", why), testLb: e(4500, "lb", why) };
+};
+const disc = (front: number, rear: number) => {
+  const why = "Estimate: the weight of one disc was not found. Change it with the slider.";
+  return { front: e(front, "lb", why), rear: e(rear, "lb", why) };
+};
+
 const TEN_SPEED = [4.696, 2.985, 2.146, 1.769, 1.52, 1.275, 1, 0.854, 0.689, 0.636];
-const tenSpeed = (axle: Spec): Gearbox => ({ id: "auto", name: "10-speed automatic", ratios: list(TEN_SPEED, SOURCES.tenSpeed), axle });
+const tenSpeed = (axle: Spec, roadLoad: RoadLoad): Gearbox => ({ id: "auto", name: "10-speed automatic", ratios: list(TEN_SPEED, SOURCES.tenSpeed), axle, roadLoad });
+
+const MOTOR_SHARE = "Estimate: the EPA rates both motors together at 390 hp (291 kW). The split between front and rear is our guess.";
 
 /** The hybrid gear set the page works with: a 2007 car, because that one was taken apart and counted. */
 export const POWER_SPLIT = {
@@ -51,11 +70,12 @@ export const VEHICLES: readonly VehicleData[] = [
       idleRpm: e(650, "rpm"), redlineRpm: e(6500, "rpm"),
     },
     motors: null, batteryChargeKw: null,
-    gearboxes: [tenSpeed(e(3.73, ":1", "Your own input: the ratio for this exact truck was not confirmed. 3.73 is only a starting value."))],
+    gearboxes: [tenSpeed(e(3.73, ":1", "Your own input: the ratio for this exact truck was not confirmed. 3.73 is only a starting value."),
+      epa(SOURCES.epa2024, "Row F150 PICKUP 4WD, 3.5L, 10-speed, 2024, 3.31 axle.", 25.9, 0.325, 0.03346, 5500))],
     lowRange: null,
     curbLb: e(4950, "lb"), frontShare: e(0.57, "of weight"), wheelbaseIn: e(145, "in"), trackIn: e(67, "in"),
     cgHeightIn: e(28, "in"), tyreDiameterIn: e(32, "in"), efficiency: e(0.85, "of power"),
-    rollStiffness: e(1450, "lb-ft per degree"), barStiffness: e(450, "lb-ft per degree"),
+    rollStiffness: e(1450, "lb-ft per degree"), barStiffness: e(450, "lb-ft per degree"), discLb: disc(26, 22),
     towingLb: s(13500, "lb", SOURCES.f150Towing),
     gcwrLb: e(17000, "lb", "Your own input: the limit for this exact truck was not confirmed. Read it off the real truck's towing guide."),
     compare: {
@@ -84,13 +104,15 @@ export const VEHICLES: readonly VehicleData[] = [
     },
     motors: null, batteryChargeKw: null,
     gearboxes: [
-      { id: "manual", name: "6-speed manual", ratios: list([5.13, 2.63, 1.53, 1, 0.81, 0.72], SOURCES.jeep), axle: s(4.1, ":1", SOURCES.jeep), curbLb: s(4594, "lb", SOURCES.jeep), frontLb: s(2435, "lb", SOURCES.jeep), gcwrLb: s(8500, "lb", SOURCES.jeep) },
-      { id: "auto", name: "8-speed automatic", ratios: list([4.71, 3.13, 2.1, 1.67, 1.28, 1, 0.84, 0.67], SOURCES.jeep), axle: s(4.1, ":1", SOURCES.jeep), curbLb: s(4623, "lb", SOURCES.jeep), frontLb: s(2451, "lb", SOURCES.jeep) },
+      { id: "manual", name: "6-speed manual", ratios: list([5.13, 2.63, 1.53, 1, 0.81, 0.72], SOURCES.jeep), axle: s(4.1, ":1", SOURCES.jeep), curbLb: s(4594, "lb", SOURCES.jeep), frontLb: s(2435, "lb", SOURCES.jeep), gcwrLb: s(8500, "lb", SOURCES.jeep), towingLb: s(3500, "lb", SOURCES.jeep),
+        roadLoad: epaJeep("Wrangler Unlimited 4X4, 3.6L, manual, 2025, 3.45 axle.", 27.42, 0.5418, 0.03192) },
+      { id: "auto", name: "8-speed automatic", ratios: list([4.71, 3.13, 2.1, 1.67, 1.28, 1, 0.84, 0.67], SOURCES.jeep), axle: s(4.1, ":1", SOURCES.jeep), curbLb: s(4623, "lb", SOURCES.jeep), frontLb: s(2451, "lb", SOURCES.jeep),
+        roadLoad: epaJeep("Wrangler Unlimited 4X4, 3.6L, automatic, 2025, 3.45 axle.", 29.47, 0.4751, 0.03152) },
     ],
     lowRange: s(4, ":1", SOURCES.jeep),
     curbLb: s(4623, "lb", SOURCES.jeep), frontShare: s(2451 / 4623, "of weight", SOURCES.jeep), wheelbaseIn: s(118.4, "in", SOURCES.jeep),
     trackIn: s(64.4, "in", SOURCES.jeep), cgHeightIn: e(29, "in"), tyreDiameterIn: s(32.7, "in", SOURCES.jeep), efficiency: e(0.85, "of power"),
-    rollStiffness: e(700, "lb-ft per degree"), barStiffness: e(500, "lb-ft per degree"),
+    rollStiffness: e(700, "lb-ft per degree"), barStiffness: e(500, "lb-ft per degree"), discLb: disc(22, 16),
     towingLb: s(5000, "lb", SOURCES.jeep), gcwrLb: s(10300, "lb", SOURCES.jeep),
     compare: {
       chassis: g("Body bolted on a ladder frame"),
@@ -103,7 +125,7 @@ export const VEHICLES: readonly VehicleData[] = [
       weight: f("53 / 47", SOURCES.jeep),
       path: f("Engine, gearbox, transfer case, two shafts, two solid axles", SOURCES.jeep),
     },
-    notes: ["The front sway bar can be unhooked by a switch so the axle can move further.", "Tyre height is worked out from the listed size, LT285/70R17.", "The manual has lower limits: 8,500 lb combined and 3,500 lb of trailer."],
+    notes: ["The front sway bar can be unhooked by a switch so the axle can move further.", "Tyre height is worked out from the listed size, LT285/70R17."],
   },
   {
     id: "civic", name: "Honda Civic", exact: "2025 Honda Civic sedan LX, 2.0L",
@@ -117,11 +139,12 @@ export const VEHICLES: readonly VehicleData[] = [
       idleRpm: e(700, "rpm"), redlineRpm: s(6700, "rpm", SOURCES.civic),
     },
     motors: null, batteryChargeKw: null,
-    gearboxes: [{ id: "cvt", name: "CVT (belt, no steps)", ratios: list([2.526, 0.408], SOURCES.civic), axle: s(3.941, ":1", SOURCES.civic) }],
+    gearboxes: [{ id: "cvt", name: "CVT (belt, no steps)", ratios: list([2.526, 0.408], SOURCES.civic), axle: s(3.941, ":1", SOURCES.civic),
+      roadLoad: epa(SOURCES.epa2025, "Row CIVIC 4Dr, 2.0L 150 hp, CVT, 2025.", 27.55, -0.1589, 0.01902, 3125) }],
     lowRange: null,
     curbLb: s(2877, "lb", SOURCES.civic), frontShare: s(0.61, "of weight", SOURCES.civic), wheelbaseIn: s(107.7, "in", SOURCES.civic),
     trackIn: s(61.5, "in", SOURCES.civic), cgHeightIn: e(21, "in"), tyreDiameterIn: s(25.3, "in", SOURCES.civic), efficiency: e(0.85, "of power"),
-    rollStiffness: e(520, "lb-ft per degree"), barStiffness: e(330, "lb-ft per degree"), towingLb: null, gcwrLb: null,
+    rollStiffness: e(520, "lb-ft per degree"), barStiffness: e(330, "lb-ft per degree"), discLb: disc(16, 10), towingLb: null, gcwrLb: null,
     compare: {
       chassis: g("One-piece body (unibody)"),
       engineDirection: g("Sideways, in front"),
@@ -148,11 +171,12 @@ export const VEHICLES: readonly VehicleData[] = [
     },
     motors: { front: { name: "Drive motor (MG2)", torqueNm: e(200, "N·m"), powerKw: e(100, "kW"), ratio: s((57 / 23) * 3.542, ":1", SOURCES.ornl) } },
     batteryChargeKw: e(30, "kW", "Estimate: about the 41 hp gap between the 225 hp total and the 184 hp engine."),
-    gearboxes: [{ id: "split", name: "Planetary power split", ratios: [], axle: s(3.542, ":1", SOURCES.ornl) }],
+    gearboxes: [{ id: "split", name: "Planetary power split", ratios: [], axle: s(3.542, ":1", SOURCES.ornl),
+      roadLoad: epa(SOURCES.epa2025, "Row CAMRY HEV FF LE, 2025.", 21.055, 0.18592, 0.016342, 3750) }],
     lowRange: null,
     curbLb: s(3450, "lb", SOURCES.camryPress), frontShare: e(0.6, "of weight"), wheelbaseIn: e(111, "in"), trackIn: e(63, "in"),
     cgHeightIn: e(21.5, "in"), tyreDiameterIn: e(26.5, "in"), efficiency: e(1, "of power", "Losses are left out so the power sums stay easy to check."),
-    rollStiffness: e(580, "lb-ft per degree"), barStiffness: e(360, "lb-ft per degree"), towingLb: null, gcwrLb: null,
+    rollStiffness: e(580, "lb-ft per degree"), barStiffness: e(360, "lb-ft per degree"), discLb: disc(19, 11), towingLb: null, gcwrLb: null,
     compare: {
       chassis: g("One-piece body (unibody)"),
       engineDirection: g("Sideways, in front"),
@@ -173,15 +197,16 @@ export const VEHICLES: readonly VehicleData[] = [
     driven: "all", frontAxle: "independent", rearAxle: "independent", rearSprings: "coil",
     engine: null,
     motors: {
-      front: { name: "Front induction motor", torqueNm: e(220, "N·m"), powerKw: e(130, "kW"), ratio: s(9, ":1", SOURCES.teslaManual) },
-      rear: { name: "Rear permanent-magnet motor", torqueNm: e(330, "N·m"), powerKw: e(190, "kW"), ratio: s(9, ":1", SOURCES.teslaManual) },
+      front: { name: "Front induction motor", torqueNm: e(220, "N·m"), powerKw: e(118, "kW", MOTOR_SHARE), ratio: s(9, ":1", SOURCES.teslaManual) },
+      rear: { name: "Rear permanent-magnet motor", torqueNm: e(330, "N·m"), powerKw: e(173, "kW", MOTOR_SHARE), ratio: s(9, ":1", SOURCES.teslaManual) },
     },
     batteryChargeKw: e(85, "kW"),
-    gearboxes: [{ id: "single", name: "One fixed gear at each end", ratios: [], axle: s(9, ":1", SOURCES.teslaManual) }],
+    gearboxes: [{ id: "single", name: "One fixed gear at each end", ratios: [], axle: s(9, ":1", SOURCES.teslaManual),
+      roadLoad: epa(SOURCES.epa2025, "Row Model Y Long Range AWD, 2025, rated 390 hp.", 37.77, -0.1538, 0.02044, 4750) }],
     lowRange: null,
     curbLb: e(4400, "lb"), frontShare: e(0.48, "of weight"), wheelbaseIn: e(114, "in"), trackIn: e(64, "in"),
     cgHeightIn: e(20, "in"), tyreDiameterIn: e(28, "in"), efficiency: e(0.92, "of power"),
-    rollStiffness: e(900, "lb-ft per degree"), barStiffness: e(520, "lb-ft per degree"), towingLb: null, gcwrLb: null,
+    rollStiffness: e(900, "lb-ft per degree"), barStiffness: e(520, "lb-ft per degree"), discLb: disc(24, 20), towingLb: null, gcwrLb: null,
     compare: {
       chassis: g("One-piece body with a flat battery pack bolted under it"),
       engineDirection: g("No engine"),
@@ -193,7 +218,7 @@ export const VEHICLES: readonly VehicleData[] = [
       weight: e2("48 / 52"),
       path: f("Battery, two motors, two gear sets, four short shafts", SOURCES.teslaManual),
     },
-    notes: ["This car's pack uses 2170 cells and is not structural: it is a flat box under a normal floor.", "Some Texas-built cars had a structural pack with 4680 cells, where the pack is the floor.", "Motor torque and power are estimates. The sources read do not give them."],
+    notes: ["This car's pack uses 2170 cells and is not structural: it is a flat box under a normal floor.", "Some Texas-built cars had a structural pack with 4680 cells, where the pack is the floor.", "The EPA rates the car at 390 hp (291 kW) in all. How that splits between front and rear is our guess, and so is the motor torque."],
   },
   {
     id: "mustang", name: "Ford Mustang GT", exact: "Ford Mustang GT, 5.0L V8 (2024 power, 2026 gearing sheet)",
@@ -208,13 +233,14 @@ export const VEHICLES: readonly VehicleData[] = [
     },
     motors: null, batteryChargeKw: null,
     gearboxes: [
-      { id: "manual", name: "6-speed manual", ratios: list([3.23, 2.1, 1.42, 1, 0.81, 0.62], SOURCES.mustangSpecs), axle: s(3.55, ":1", SOURCES.mustangSpecs) },
-      tenSpeed(s(3.15, ":1", SOURCES.mustangSpecs)),
+      { id: "manual", name: "6-speed manual", ratios: list([3.23, 2.1, 1.42, 1, 0.81, 0.62], SOURCES.mustangSpecs), axle: s(3.55, ":1", SOURCES.mustangSpecs),
+        roadLoad: epa(SOURCES.epa2024, "Row Mustang, 5.0L, manual, 2024, 3.55 axle.", 36.15, 0.2252, 0.01911, 4250) },
+      tenSpeed(s(3.15, ":1", SOURCES.mustangSpecs), epa(SOURCES.epa2024, "Row Mustang, 5.0L, automatic, 2024, 3.15 axle.", 39.09, -0.2024, 0.02314, 4250)),
     ],
     lowRange: null,
     curbLb: s(3821, "lb", SOURCES.mustangData), frontShare: e(0.54, "of weight"), wheelbaseIn: s(107.05, "in", SOURCES.mustangData),
     trackIn: s(63.5, "in", SOURCES.mustangData), cgHeightIn: e(20, "in"), tyreDiameterIn: e(27, "in"), efficiency: e(0.85, "of power"),
-    rollStiffness: e(850, "lb-ft per degree"), barStiffness: e(650, "lb-ft per degree"), towingLb: null, gcwrLb: null,
+    rollStiffness: e(850, "lb-ft per degree"), barStiffness: e(650, "lb-ft per degree"), discLb: disc(28, 18), towingLb: null, gcwrLb: null,
     compare: {
       chassis: g("One-piece body (unibody)"),
       engineDirection: g("Lengthways, in front"),

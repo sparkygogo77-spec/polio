@@ -43,7 +43,8 @@ check("six cars, and every number has a source or says it is estimated", () => {
   const specs = [...D.collectSpecs(D.VEHICLES), ...D.collectSpecs(D.POWER_SPLIT)];
   assert.ok(specs.length > 120, `only ${specs.length} numbers found`);
   for (const { path, spec } of specs) {
-    assert.ok(Number.isFinite(spec.value) && spec.value > 0, path);
+    /* The EPA's B figure is one term of a curve fit and is truly below zero for three cars. The total is checked on its own. */
+    assert.ok(Number.isFinite(spec.value) && (spec.value > 0 || /roadLoad\.b$/.test(path)), path);
     assert.ok(spec.unit.length > 0, path);
     if (spec.status === "sourced") assert.match(spec.source, /^https:\/\//, path);
     else { assert.equal(spec.status, "estimated", path); assert.ok(spec.source.length > 15 && !spec.source.startsWith("http"), path); }
@@ -246,6 +247,55 @@ check("towing: the hitch lightens the front, loads the rear, and the limit check
   near(r.tongueLb, 600, 1e-9, "tongue"); near(r.frontLb, 2800, 1e-9, "front"); near(r.rearLb, 3300, 1e-9, "rear");
   assert.equal(r.combinedLb, 11500); assert.equal(r.withinGcwr, true);
   assert.equal(must(M.towing({ ...i, trailerLb: 6001 })).withinGcwr, false);
+});
+
+/* ---------- 7. drag and speeding up ---------- */
+
+const everyBox = D.VEHICLES.flatMap((v) => v.gearboxes.map((box) => [v, box]));
+
+check("road drag matches the EPA rows at 70 mph, and names the row it came from", () => {
+  for (const [id, boxId, lbf, hp] of [["f150", "auto", 212.6, 39.7], ["civic", "cvt", 109.6, 20.5], ["camry", "split", 114.1, 21.3], ["model-y", "single", 127.2, 23.7], ["mustang", "manual", 145.6, 27.2], ["wrangler", "auto", 217.2, 40.5]]) {
+    const box = car(id).gearboxes.find((b) => b.id === boxId), r = must(M.roadLoad(box.roadLoad, 70));
+    near(r.lbf, lbf, lbf * 0.005, `${id} lbf`); near(r.hp, hp, hp * 0.005, `${id} hp`);
+  }
+  for (const [v, box] of everyBox) for (const spec of Object.values(box.roadLoad)) {
+    if (v.id === "wrangler") { assert.equal(spec.status, "estimated"); assert.match(spec.source, /Wrangler Unlimited 4X4.*Rubicon.*likely drags more/); }
+    else { assert.match(spec.source, /^https:\/\/www\.epa\.gov\//); assert.match(spec.note, /^Row /); }
+  }
+});
+
+check("drag is nothing when parked, above zero at every speed, and always takes some of the pull", () => {
+  for (const [v, box] of everyBox) {
+    assert.deepEqual(must(M.roadLoad(box.roadLoad, 0)), { lbf: 0, hp: 0 });
+    for (let mph = 1; mph <= 150; mph++) assert.ok(must(M.roadLoad(box.roadLoad, mph)).lbf > 0, `${v.id} ${mph}`);
+    const s = must(M.solveDrive(v, drive(v, { gearboxId: box.id, mph: 40 })));
+    assert.ok(s.netG < s.accelG && s.dragLbf > 0, v.id);
+    near(s.netG * (s.frontLb + s.rearLb), s.forceLbf - s.dragLbf, 1e-6, `${v.id} force adds up`);
+    assert.ok(must(M.accelerationRun(v, box.id)).seconds > must(M.accelerationRun(v, box.id, undefined, 60, false)).seconds, `${v.id} drag slows it`);
+    const meet = must(M.balanceSpeed(v, box.id));
+    near(M.forceCurve(v, box.id, undefined, meet.mph, meet.mph).at(-1).lbf, meet.lbf, 0.5, `${v.id} pull equals drag`);
+  }
+  refused(M.roadLoad(car("civic").gearboxes[0].roadLoad, -1), "backwards"); refused(M.roadLoad(car("civic").gearboxes[0].roadLoad, NaN), "NaN");
+  refused(M.accelerationRun(car("civic"), "cvt", undefined, 0), "to standstill"); refused(M.accelerationRun(car("civic"), "cvt", undefined, 190), "faster than it can go");
+});
+
+check("the 0 to 60 sum agrees with a hand sum when the pull never changes", () => {
+  /* The Civic's pull is flat to 28 mph: 133 lb-ft x 2.526 x 3.941 x 0.85 / (25.3 / 24 ft) = 1067.6 lbf. (2877 + 180) x 1.04 / 32.174 = 98.82 slugs; 28 mph = 41.07 ft/s. */
+  near(must(M.accelerationRun(car("civic"), "cvt", undefined, 28, false)).seconds, (98.82 * 41.07) / 1067.6, 0.01, "constant pull");
+});
+
+check("the Civic's pull never rises with speed, and gentle driving still reads as before", () => {
+  const v = car("civic"), pts = M.forceCurve(v, "cvt", undefined, 200);
+  for (let i = 1; i < pts.length; i++) assert.ok(pts[i].lbf <= pts[i - 1].lbf + 1e-6, `rises at ${pts[i].mph} mph: ${pts[i - 1].lbf} to ${pts[i].lbf}`);
+  assert.equal(must(M.solveDrive(v, drive(v, { mph: 0, throttle: 0.3 }))).engineRpm, 700);
+  assert.equal(must(M.solveDrive(v, drive(v, { mph: 0, throttle: 0.5 }))).engineRpm, 700);
+});
+
+check("the Model Y's motors add up to the EPA's 390 hp", () => {
+  const { front, rear } = car("model-y").motors;
+  assert.equal(front.powerKw.value + rear.powerKw.value, 291);
+  near(291 / M.KW_PER_HP, 390, 0.5, "hp");
+  assert.match(front.powerKw.source + rear.powerKw.source, /our guess/);
 });
 
 /* ---------- bad input ---------- */

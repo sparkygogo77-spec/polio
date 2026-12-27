@@ -8,8 +8,9 @@ import { usePageDrawers } from "@/features/ocmap/pageDrawers";
 import { placeTooltip } from "@/features/ocmap/stageKit";
 import { openFloatPaper } from "@/features/research/float";
 import {
-  bodyRoll, bumpTilt, crawlRatio, emptyWeight, forceCurve, getGearbox, shiftPoints, solveDrive, towing, KW_PER_HP,
+  accelerationRun, balanceSpeed, bodyRoll, bumpTilt, crawlRatio, emptyWeight, forceCurve, getGearbox, roadLoad, shiftPoints, solveDrive, towing, DRIVER_LB, KW_PER_HP,
 } from "./data/engineering";
+import { LineChart } from "./charts";
 import { COMPARE_ROWS, POWER_SPLIT, VEHICLES, getVehicle } from "./data/vehicles";
 import { LAYERS, SLOW_MOTION, SUSPENSION_TRAVEL_IN, VehiclesStage, type ViewId } from "./scene";
 import type { DriveSolution, Fact, LayerId, SceneState, Spec, VehicleData, VehicleId } from "./types";
@@ -67,43 +68,32 @@ function Slider({ label, value, shown, min, max, step, onChange }: { label: stri
   );
 }
 
-interface Curve { name: string; color: string; points: { mph: number; lbf: number }[] }
+/** How far the pull chart runs: far enough to see pull and drag meet. */
+const CHART_MPH = 200;
 
-function ForceChart({ curves, mph }: { curves: Curve[]; mph: number }) {
-  const W = 320, H = 178, L = 46, R = 10, T = 10, B = 34;
-  const top = Math.max(1000, ...curves.flatMap((c) => c.points.map((p) => p.lbf)));
-  const stepY = top > 4000 ? 2000 : 1000;
-  const maxY = Math.ceil(top / stepY) * stepY;
-  const x = (v: number) => L + (v / 120) * (W - L - R);
-  const y = (v: number) => H - B - (v / maxY) * (H - T - B);
-  const ticks = Array.from({ length: maxY / stepY + 1 }, (_, i) => i * stepY);
+function ForceChart({ v, other, gearboxId, axleRatio, mph }: { v: VehicleData; other: VehicleData; gearboxId: string; axleRatio: number; mph: number }) {
+  const [cursor, setCursor] = React.useState<number | null>(null);
+  const { lines, meet } = React.useMemo(() => {
+    const pull = (c: VehicleData, box: string, axle?: number) => forceCurve(c, box, axle, CHART_MPH).map((p) => [p.mph, p.lbf] as const);
+    const load = getGearbox(v, gearboxId).roadLoad;
+    const drag = Array.from({ length: CHART_MPH / 4 }, (_, i) => (i + 1) * 4).flatMap((at) => {
+      const d = roadLoad(load, at);
+      return d.ok ? [[at, d.value.lbf] as const] : [];
+    });
+    const balance = balanceSpeed(v, gearboxId, axleRatio);
+    return {
+      lines: [
+        { name: v.name, color: v.color, points: pull(v, gearboxId, axleRatio) },
+        { name: other.name, color: other.color, dash: true, points: pull(other, other.gearboxes[0]!.id) },
+        { name: `Drag on the ${v.name}`, color: "#f8fafc", points: drag },
+      ],
+      meet: balance.ok ? balance.value : null,
+    };
+  }, [v, other, gearboxId, axleRatio]);
   return (
-    <figure>
-      <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label={`Most pull at the wheels against road speed for ${curves.map((c) => c.name).join(" and ")}`}>
-        {ticks.map((t) => (
-          <g key={t}>
-            <line x1={L} x2={W - R} y1={y(t)} y2={y(t)} stroke="rgba(255,255,255,0.08)" />
-            <text x={L - 5} y={y(t) + 4} textAnchor="end" fontSize="11" fill="#94a3b8">{t.toLocaleString("en-US")}</text>
-          </g>
-        ))}
-        {[0, 30, 60, 90, 120].map((t) => <text key={t} x={x(t)} y={H - B + 14} textAnchor="middle" fontSize="11" fill="#94a3b8">{t}</text>)}
-        <text x={(L + W - R) / 2} y={H - 4} textAnchor="middle" fontSize="11" fill="#cbd5e1">Road speed, mph</text>
-        {mph > 0 && mph <= 120 && <line x1={x(mph)} x2={x(mph)} y1={T} y2={H - B} stroke="#e2e8f0" strokeOpacity="0.45" strokeDasharray="3 3" />}
-        {curves.map((c, i) => (
-          <polyline key={c.name} fill="none" stroke={c.color} strokeWidth="2" strokeDasharray={i ? "6 3" : undefined}
-            points={c.points.map((p) => `${x(p.mph).toFixed(1)},${y(p.lbf).toFixed(1)}`).join(" ")} />
-        ))}
-      </svg>
-      <figcaption className="flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-slate-300">
-        {curves.map((c, i) => (
-          <span key={c.name} className="flex items-center gap-1.5">
-            <svg width="18" height="4" aria-hidden="true"><line x1="0" x2="18" y1="2" y2="2" stroke={c.color} strokeWidth="2" strokeDasharray={i ? "6 3" : undefined} /></svg>
-            {c.name}
-          </span>
-        ))}
-        <span className="text-slate-400">Up the side: pull at the road, lbf</span>
-      </figcaption>
-    </figure>
+    <LineChart label={`Most pull at the wheels, and drag, against road speed for ${v.name} and ${other.name}`} lines={lines} xMax={CHART_MPH} xTicks={[0, 50, 100, 150, 200]}
+      dots={meet ? [{ x: meet.mph, y: meet.lbf, color: "#fde047", label: "Where pull and drag meet" }] : []}
+      xLabel="Road speed, mph" xUnit="mph" yLabel="Pull or drag at the road, lbf" yUnit="lbf" now={mph} cursor={cursor} onCursor={setCursor} />
   );
 }
 
@@ -170,10 +160,10 @@ export function VehiclesPage(_props: RouteProps) {
   if (solved.ok) lastGood.current = solved.value;
   const s = lastGood.current!;
 
-  const curves = React.useMemo<Curve[]>(() => [
-    { name: v.name, color: v.color, points: forceCurve(v, drive.gearboxId, drive.axleRatio) },
-    { name: other.name, color: other.color, points: forceCurve(other, other.gearboxes[0]!.id) },
-  ], [v, other, drive.gearboxId, drive.axleRatio]);
+  const run = React.useMemo(() => ({
+    sixty: accelerationRun(v, drive.gearboxId, drive.axleRatio),
+    balance: balanceSpeed(v, drive.gearboxId, drive.axleRatio),
+  }), [v, drive.gearboxId, drive.axleRatio]);
 
   /* The 3D view reads this ref every frame, so moving a slider never rebuilds it. */
   const sceneState: SceneState = { vehicleId, layers, solution: s, bumpIn, selectedId };
@@ -243,6 +233,8 @@ export function VehiclesPage(_props: RouteProps) {
     truckLb: weight.lb, frontShare: weight.frontShare, cargoLb: drive.loadLb, trailerLb, tongueShare: tonguePct / 100,
     wheelbaseIn: v.wheelbaseIn.value, hitchBehindAxleIn: HITCH_BEHIND_AXLE_IN, gcwrLb: gcwr,
   }) : null;
+  const dragEst = box.roadLoad.a.status === "estimated";
+  const towLimit = box.towingLb ?? v.towingLb;
   const canRecover = v.batteryChargeKw !== null;
 
   const specs: { label: string; spec: Spec; shown?: string }[] = [
@@ -257,7 +249,11 @@ export function VehiclesPage(_props: RouteProps) {
     { label: "Wheelbase", spec: v.wheelbaseIn },
     { label: "Tyre height", spec: v.tyreDiameterIn },
     { label: "Height of the balance point", spec: v.cgHeightIn },
-    ...(v.towingLb ? [{ label: "Most it may tow, right setup", spec: v.towingLb }] : []),
+    ...(towLimit ? [{ label: "Most it may tow, right setup", spec: towLimit }] : []),
+    { label: "Drag test: steady part (A)", spec: box.roadLoad.a },
+    { label: "Drag test: grows with speed (B)", spec: box.roadLoad.b },
+    { label: "Drag test: grows with speed squared (C)", spec: box.roadLoad.c },
+    { label: "Drag test: weight used", spec: box.roadLoad.testLb },
   ];
 
   return (
@@ -414,12 +410,19 @@ export function VehiclesPage(_props: RouteProps) {
               <Row label="Pull at the road" value={`${whole(s.forceLbf)} lbf`} est />
               <Row label="Most the tyres can hold" value={`${whole(s.gripLimitLbf)} lbf`} est />
               {s.slipping && <p className="text-[11px] text-amber-200">The wheels would spin: the pull is cut to what the tyres can hold.</p>}
-              <Row label={s.accelG < 0 ? "Slowing" : "Speeding up, before air drag"} value={`${Math.abs(s.accelG).toFixed(2)} g`} est />
+              <Row label={s.netG < 0 ? "Slowing, with drag" : "Speeding up, after drag"} value={`${Math.abs(s.netG).toFixed(2)} g`} est />
+              <Row label="Air and rolling drag" value={`${whole(s.dragLbf)} lbf`} est={dragEst} />
+              <Row label="Power to hold this speed" value={`${s.dragHp.toFixed(1)} hp`} est={dragEst} />
               <Row label="Weight on front / rear" value={`${whole(s.frontLb)} / ${whole(s.rearLb)} lb`} est />
               {shiftAt !== undefined && drive.gear < box.ratios.length && <Row label={`Best change up from gear ${drive.gear}`} value={`${whole(shiftAt)} rpm`} est />}
               {crawl?.ok && v.lowRange && <Row label="Crawl ratio, first gear in low range" value={`${crawl.value.toFixed(1)}:1`} />}
               {lowRatio > 1 && <p className="text-[11px] text-slate-400">Low range is on: four times the pull at a quarter of the speed.</p>}
-              {v.engine && <p className="mt-1 text-[11px] text-slate-400">The engine curve is modelled between published points.</p>}
+              {run.sixty.ok && <Row label="0 to 60, worked out" value={`${run.sixty.value.seconds.toFixed(1)} s`} est />}
+              {run.balance.ok
+                ? <Row label="Where pull and drag meet" value={`${whole(run.balance.value.mph)} mph`} est />
+                : <p className="text-[11px] text-slate-400">{run.balance.error}</p>}
+              <p className="mt-1 text-[11px] text-slate-400">0 to 60 has a {DRIVER_LB} lb driver, no pauses to change gear and no launch tricks. Real cars are held below the meeting speed by a limiter or their tyres.</p>
+              {dragEst && <p className="text-[11px] text-slate-400">Drag was measured on another Wrangler. A Rubicon likely drags more.</p>}
             </Section>
           )}
 
@@ -454,8 +457,8 @@ export function VehiclesPage(_props: RouteProps) {
           )}
 
           <Section title="Most pull at each speed">
-            <ForceChart curves={curves} mph={s.mph} />
-            <p className="mt-1 text-[11px] text-slate-400">Full throttle in the best gear, cut to tyre grip (est.). Dotted line: your speed now.</p>
+            <ForceChart v={v} other={other} gearboxId={drive.gearboxId} axleRatio={drive.axleRatio} mph={s.mph} />
+            <p className="mt-1 text-[11px] text-slate-400">Full throttle in the best gear, cut to tyre grip (est.). Dotted line: your speed now. Yellow dot: where pull and drag meet. Point at the chart, or use the arrow keys, to read it.</p>
           </Section>
 
           {!comparing && tow && (
@@ -481,11 +484,12 @@ export function VehiclesPage(_props: RouteProps) {
                   <span className="min-w-0 text-slate-400">{x.label}</span>
                   <span className="shrink-0 font-medium tabular-nums">
                     {x.spec.status === "sourced"
-                      ? <a href={x.spec.source} target="_blank" rel="noreferrer" title={x.spec.source} className="underline decoration-white/25 underline-offset-2 hover:decoration-sky-300">{x.shown ?? `${whole2(x.spec.value)} ${x.spec.unit}`}</a>
+                      ? <a href={x.spec.source} target="_blank" rel="noreferrer" title={x.spec.note ? `${x.spec.note} ${x.spec.source}` : x.spec.source} className="underline decoration-white/25 underline-offset-2 hover:decoration-sky-300">{x.shown ?? `${whole2(x.spec.value)} ${x.spec.unit}`}</a>
                       : <>{x.shown ?? `${whole2(x.spec.value)} ${x.spec.unit}`}<Est of={x.spec} /></>}
                   </span>
                 </div>
               ))}
+              <p className="mt-1 text-[11px] text-slate-400">Drag in pounds is A + B x mph + C x mph². B can be below zero: it is only a curve fit.</p>
               <ul className="mt-2 list-disc space-y-1 pl-4 text-[11px] text-slate-400">{v.notes.map((n) => <li key={n}>{n}</li>)}</ul>
             </Section>
           )}
@@ -500,7 +504,7 @@ export function VehiclesPage(_props: RouteProps) {
   );
 }
 
-const whole2 = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 3 });
+const whole2 = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: Math.abs(n) < 1 ? 5 : 3 });
 
 /** The published figures that belong to the part you clicked. */
 function PartSpecs({ v, kind, id, gears }: { v: VehicleData; kind: string; id: string; gears: string }) {
