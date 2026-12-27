@@ -174,6 +174,48 @@ const onDisk = (key) => JSON.parse(disk.get(key));
   check("hub: with one tab, the stored config is the live one as before", () => off.length === 0, () => off.join("; "));
 }
 
+/* ------------------------------------------------------------------ 3. where the hand holds a gun */
+{
+  const FILE = "features/models/held/place.ts", REST = "polio.hip.pose.v1";
+  const pose = (t, mode) => t.run((m) => ({ ...m.poseFor(mode) }));
+  /* As PoseControls does: the whole pose this tab shows, with one number moved. */
+  const move = (t, mode, p) => t.run((m) => m.setPose(mode, { ...m.poseFor(mode), ...p }));
+  let a, b;
+  for (const mode of ["rest", "walk", "fly", "ads"]) {
+    const key = mode === "rest" ? REST : `${REST}.${mode}`;
+    [a, b] = await open(FILE);
+    pose(a, mode); pose(b, mode);
+    move(a, mode, { out: 9 }); move(b, mode, { down: 9 });
+    check(`hand ${mode}: out from one tab stays when the other moves it down`, () => onDisk(key).out === 9 && onDisk(key).down === 9, () => disk.get(key));
+    check(`hand ${mode}: the tab that saved holds it there too`, () => pose(b, mode).out === 9 && pose(b, mode).down === 9);
+    check(`hand ${mode}: only its own key is written`, () => disk.size === 1, () => [...disk.keys()].join());
+
+    full = true; move(a, mode, { yaw: 4 }); full = false;
+    check(`hand ${mode}: what a full browser refused stays in its tab`, () => pose(a, mode).yaw === 4);
+    move(b, mode, { roll: 6 }); move(a, mode, { pitch: 5 });
+    check(`hand ${mode}: and goes with the next save, over the other tab's`, () => { const p = onDisk(key); return p.yaw === 4 && p.roll === 6 && p.pitch === 5 && p.out === 9 && p.down === 9; }, () => disk.get(key));
+    move(b, mode, { yaw: 1 }); move(a, mode, { size: 2 });
+    check(`hand ${mode}: once saved it is not put back over a newer change`, () => onDisk(key).yaw === 1, () => disk.get(key));
+
+    disk.set(key, "{"); const was = pose(a, mode); move(a, mode, { size: 3 });
+    check(`hand ${mode}: over a broken stored value this tab's pose is saved`, () => isDeepStrictEqual(onDisk(key), { ...was, size: 3 }), () => disk.get(key));
+
+    move(b, mode, { out: 7 }); b.run((m) => m.setPose(mode));
+    const own = mode === "ads" ? b.m.defaultAds : b.m.defaultHip;
+    check(`hand ${mode}: reset stays a reset`, () => isDeepStrictEqual(pose(b, mode), own) && (mode === "rest" ? isDeepStrictEqual(onDisk(key), own) : !disk.has(key)), () => disk.get(key));
+    move(a, mode, { down: 1 });
+    check(`hand ${mode}: also when the other tab moves one number after it`, () => isDeepStrictEqual(onDisk(key), { ...own, down: 1 }), () => disk.get(key));
+  }
+  [a] = await open(FILE, { [`${REST}.fly`]: { out: 8 } }, ["a"]);
+  check("hand: a stored pose is read", () => pose(a, "fly").out === 8);
+  for (const mode of ["rest", "walk", "fly", "ads"]) pose(a, mode);
+  a.reads = 0;
+  for (let i = 0; i < 60; i++) for (const mode of ["rest", "walk", "fly", "ads"]) pose(a, mode);
+  check("hand: a frame never reads the browser", () => a.reads === 0, () => a.reads);
+  move(a, "rest", { out: 5 });
+  check("hand: walking still follows rest until it has its own", () => pose(a, "walk").out === 5 && a.writes === 1);
+}
+
 /* ---- end ---- */
 console.log(bad ? `\n${bad} FAILED` : "\nall passed");
 process.exit(bad ? 1 : 0);
