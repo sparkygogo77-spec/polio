@@ -22,9 +22,9 @@ export function flyHooks(c: HookCtx) {
     playHand: (id: string) => live.get(id)?.stage.playHand() ?? null,
     playSlot: (id: string, i: number) => live.get(id)?.stage.playKit()?.slot(i) ?? null,
     playAttack: (id: string, down: boolean) => { const st = live.get(id)?.stage; st?.playKit()?.attack(down); st?.rest(false); return !!st; },
-    playUse: (id: string) => { const st = live.get(id)?.stage, f = st?.flyer; return f ? st!.playKit()?.use({ x: f.player.x, feet: f.player.y - 1.62, z: f.player.z }) ?? false : false; },
+    playUse: (id: string) => { const st = live.get(id)?.stage, f = st?.flyer; return f ? st!.playKit()?.use({ x: f.player.x, feet: f.feet, z: f.player.z }) ?? false : false; },
     /* 🔫 GUN1911B (tests/gun1911b-live.mjs): hold or let go of the right button with a gun in hand (aim down the sights), and the gun's keys. */
-    playAim: (id: string, on: boolean) => { const st = live.get(id)?.stage, k = st?.playKit(); if (!k) return false; if (on) { const f = st!.flyer; if (f) k.use({ x: f.player.x, feet: f.player.y - 1.62, z: f.player.z }); } else k.useUp(); st!.rest(false); return true; },
+    playAim: (id: string, on: boolean) => { const st = live.get(id)?.stage, k = st?.playKit(); if (!k) return false; if (on) { const f = st!.flyer; if (f) k.use({ x: f.player.x, feet: f.feet, z: f.player.z }); } else k.useUp(); st!.rest(false); return true; },
     /* 💥 BLAST96 (tests/blast96-live.mjs): fire as another gun's family (its kicks, pellets, energy), and forget all damage and pieces. */
     playGunAs: (id: string, name: string | null) => { const k = live.get(id)?.stage.playKit(); if (!k) return false; k.gun.as = name; return true; },
     playShredReset: (id: string) => { const st = live.get(id)?.stage, k = st?.playKit(); if (!k) return false; k.gun.resetShred(); st!.rest(false); return true; },

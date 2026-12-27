@@ -22,9 +22,13 @@ const ear = () => { const on = {}; return { on, addEventListener: (n, f) => (on[
 Object.defineProperty(globalThis, "localStorage", { configurable: true, writable: true, value: { getItem: () => null, setItem: noop, removeItem: noop } });
 const { Flyer } = await import("../src/features/models/fly.ts");
 const { BlockEdits } = await import("../src/features/play/blocks.ts");
+const { PlayKit } = await import("../src/features/play/kit.ts");
+const { flyHooks } = await import("../src/features/models/float/hooks/fly.ts");
 const { EYE } = await import("../src/features/world/player.ts");
+globalThis.ImageData = class { constructor(w, h) { this.width = w; this.height = h; this.data = new Uint8ClampedArray(w * h * 4); } };
+globalThis.requestAnimationFrame = globalThis.cancelAnimationFrame = noop;
 globalThis.window = ear();
-globalThis.document = { ...ear(), pointerLockElement: null, exitPointerLock: noop, querySelector: () => null, createElement: () => ({ style: {}, getContext: () => new Proxy({}, { get: () => noop }) }) };
+globalThis.document = { ...ear(), pointerLockElement: null, exitPointerLock: noop, querySelector: () => null, createElement: () => ({ style: {}, getContext: () => new Proxy({}, { get: () => () => ({ data: [] }) }) }) };
 
 const flat = { solid: (_x, y) => y < 0, heightAt: () => 0, waterAt: () => null, blockAt: () => "stone" };
 const STONE = { id: "stone", kind: "block", colour: "#888" };
@@ -91,4 +95,35 @@ for (const keys of [[], ["ShiftLeft"]]) test(`${keys.length ? "crouched" : "stan
   g.kit.target = { at: [0, 0, 0], face: [0, 1, 0], kind: "stone" };
   rightPress(g);
   assert.ok(!g.edits.own.has("0,1,0"), "a block went into your legs");
+});
+
+/* ---- 3. what else asks the kit where your feet are */
+/** The real kit on the real Flyer, stepped and drawn as the stage does. */
+function sandbox(world = flat) {
+  const g = play(), kit = new PlayKit(), scene = new THREE.Scene();
+  g.f.kit = kit; scene.add(g.cam);
+  const tick = (seconds, ...keys) => { let busy = false; g.f.held = new Set(keys); for (let i = 0; i < Math.round(seconds * 60); i++) { g.f.step(1 / 60, g.cam, g.aim, world); kit.show(true); busy = kit.frame({ dt: 1 / 60, camera: g.cam, scene, worldRoot: null, world, look: { yaw: g.f.yaw, pitch: g.f.pitch }, eye: g.f.pos, onGround: g.f.onGround, creatures: () => [] }); } return busy; };
+  return { ...g, kit, scene, tick };
+}
+const close = (a, b, what) => assert.ok(Math.abs(a - b) < 1e-3, `${what}: ${a}, not ${b}`);
+for (const keys of [[], ["ShiftLeft"]]) test(`${keys.length ? "crouched" : "standing"}: your shadow, the kill cam, the tablet and a dragged body all have your feet on the ground`, () => {
+  const g = sandbox(); g.tick(1, ...keys);
+  close(g.f.player.eyeLift, keys.length ? 1.27 : EYE, "eye"); close(g.f.feet, 0, "feet");
+  close(g.kit.me.root.position.y, 0, "shadow");
+  const [me, rival] = g.kit.actors;
+  close(me.y, 0, "kill cam feet"); close(me.y + (me.eyeHeight ?? 1.62), g.f.pos.y, "kill cam eye");
+  close(rival.y, 0, "rival feet"); assert.equal(rival.eyeHeight ?? 1.62, 1.62, "the rival stands");
+  g.kit.ctx = { ...g.kit.ctx, world: { ...flat, heightAt: () => NaN } };
+  close(g.kit.tabletMap({ x: 0, y: 0, z: 0 })({ x: 2, y: 0, z: 2 }).y, 0, "tablet map with no ground");
+  /* a floor of blocks half a block over your feet: the body lies on it, not under it */
+  put(g.kit.edits, 0, 0, 0); g.f.pos.y = 0.5 + g.f.player.eyeLift;
+  g.kit.ctx = { ...g.kit.ctx, world: flat, eye: g.f.pos };
+  assert.equal(g.kit.gun.wounds.bodyWorld().heightAt(0.5, 0.5), 1, "ground for a dragged body");
+  g.kit.dispose();
+});
+test("crouched: the test hooks hand the kit your true feet", () => {
+  const g = play(); g.run(0.6, "ShiftLeft");
+  const hooks = flyHooks({ live: new Map([["a", { stage: { flyer: g.f, playKit: () => g.kit, rest: noop } }]]) });
+  hooks.playUse("a"); close(g.kit.body.feet, 1, "playUse");
+  g.kit.body = null; hooks.playAim("a", true); close(g.kit.body.feet, 1, "playAim");
 });
