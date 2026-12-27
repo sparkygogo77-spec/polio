@@ -42,6 +42,7 @@ import {
 import { useModPhysics } from "./modPhysics";
 import {
   PIXELGORE_FIELDS,
+  PIXELGORE_SWITCHES,
   resetPixelGoreSettings,
   updatePhysicsSettings,
   updatePixelGoreSettings,
@@ -102,16 +103,6 @@ const DAY_PRESETS: readonly [string, number][] = [
   ["Dusk", 17.6],
   ["Starfield", 0.5],
 ];
-
-const PIXELGORE_TOGGLES = [
-  "torsoVoxelCarving",
-  "corpseDragging",
-  "corpseDecay",
-  "scavenging",
-  "gutToLoot",
-  "bleedOut",
-  "fireAndWater",
-] as const;
 
 const WEAPON_SHAPE_OPTIONS = WEAPON_SHAPES.map((shape) => ({
   value: shape,
@@ -479,7 +470,7 @@ export function ModHubPanel({ stage, kit, onClose, onOpenLab }: Props) {
                 <h3 className="font-semibold">Gunplay &amp; ADS</h3>
                 <p className="text-small text-fg-muted">Active weapon: {activeGunName}</p>
               </div>
-              <Button size="xs" variant="subtle" onClick={() => openGunSettings("aim")}>
+              <Button size="xs" variant="subtle" disabled={!gun} title={gun ? undefined : "Hold a gun first"} onClick={() => openGunSettings("aim")}>
                 <SlidersHorizontal className="size-3" /> Gun Settings (B)
               </Button>
             </div>
@@ -759,7 +750,7 @@ export function ModHubPanel({ stage, kit, onClose, onOpenLab }: Props) {
               />
             </div>
             <div className="space-y-1 text-small">
-              {PIXELGORE_TOGGLES.map((key) => {
+              {PIXELGORE_SWITCHES.map((key) => {
                 const label = PIXELGORE_FIELDS[key].label;
                 return (
                   <label key={key} className="flex items-center justify-between gap-2">
@@ -825,10 +816,10 @@ export function ModHubPanel({ stage, kit, onClose, onOpenLab }: Props) {
         {hub.activeTab === "combat" && (
           <div className="space-y-2.5" data-mod-hub-section="combat">
             <div className="space-y-1">
-              <span className="text-small text-fg-muted">Skill Ceiling &amp; TTK Profile</span>
+              <span className="text-small text-fg-muted">Skill Ceiling &amp; TTK Profile · S&amp;D preview</span>
               <Segmented
                 size="xs"
-                aria-label="Skill Ceiling Profile"
+                aria-label="Skill Ceiling Profile (S&amp;D preview)"
                 className="w-full [&_button]:flex-1"
                 value={hub.config.combat.skillPreset}
                 onChange={(v) => hub.patchConfig({ combat: { skillPreset: v as SkillPresetId } })}
@@ -837,11 +828,11 @@ export function ModHubPanel({ stage, kit, onClose, onOpenLab }: Props) {
             </div>
             <div>
               <div className="flex justify-between text-small text-fg-muted">
-                <span>Body Bullets to Kill</span>
+                <span>Body Bullets to Kill · S&amp;D preview</span>
                 <b className="text-fg tabular-nums">{hub.config.combat.bulletsToKillBody} shots</b>
               </div>
               <Slider
-                aria-label="Body Bullets to Kill"
+                aria-label="Body Bullets to Kill (S&amp;D preview)"
                 min={2}
                 max={12}
                 step={1}
@@ -856,12 +847,12 @@ export function ModHubPanel({ stage, kit, onClose, onOpenLab }: Props) {
             </p>
             <div className="space-y-1 border-t border-border pt-2">
               <div className="flex justify-between text-small text-fg-muted">
-                <span>Destruction Mode</span>
+                <span>Destruction Mode · S&amp;D preview</span>
                 <b className="text-fg tabular-nums">{Math.round(hub.config.combat.blockDestruction * 100)}% blocks</b>
               </div>
               <Segmented
                 size="xs"
-                aria-label="Destruction Mode"
+                aria-label="Destruction Mode (S&amp;D preview)"
                 className="w-full [&_button]:flex-1"
                 value={hub.config.combat.destructionPreset}
                 onChange={(v) => hub.patchConfig({ combat: { destructionPreset: v as DestructionPreset } })}

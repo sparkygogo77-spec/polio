@@ -77,6 +77,8 @@ export class GunState {
   }
   private lastShot = -1e9;
   private clock = 0;
+  /** Real seconds the last step took: the most a late shot may carry over. */
+  private lastStep = 0;
   w: GunNumbers;
   /** 🎭 SKINFIT: this gun's own clip lengths (seconds), where they are not the 1911's; a bolt is worked before the next shot. */
   len: Partial<Record<string, number>> = {};
@@ -92,9 +94,14 @@ export class GunState {
   /** A trigger pull. Returns what happened. */
   pull(rate = this.w.rpm_max): "shot" | "last" | "dry" | "wait" {
     if (this.busy()) return "wait";
-    if (this.clock - this.lastShot + 1e-9 < Math.max(60 / Math.min(rate, this.w.rpm_max), (this.len.g_fire ?? 0) > 0.8 ? this.len.g_fire! : 0)) return "wait";
+    /* a bolt or a pump is worked before the next shot */
+    const worked = (this.len.g_fire ?? 0) > 0.8 ? this.len.g_fire! : 0;
+    const gap = Math.max(60 / Math.min(rate, this.w.rpm_max), worked), due = this.lastShot + gap, late = this.clock - due;
+    if (late < -1e-9) return "wait";
     if (!this.chambered) { this.start("dry"); return "dry"; }
-    this.lastShot = this.clock;
+    /* A shot that fell due inside the last frame counts from then, so the rate holds at any frame rate. Later than that (or a
+       whole gap late) it counts from now: a pause never banks shots. A bolt always gets its full clip. */
+    this.lastShot = !worked && late <= this.lastStep + 1e-9 && late < gap - 1e-9 ? due : this.clock;
     this.shots++;
     if (this.mag > 0) { this.mag--; this.start("fire"); return "shot"; }
     this.chambered = false;
@@ -134,7 +141,7 @@ export class GunState {
     else if ((this.drySeconds += dt) >= 1.5) this.refill();
   }
 
-  refill() { this.drySeconds = 0; this.lastShot = -1e9; this.chambered = true; this.mag = this.magLimit; this.slideLocked = false; this.reserve = this.w.reserve; this.act = null; this.t = 0; }
+  refill() { this.drySeconds = this.lastStep = 0; this.lastShot = -1e9; this.chambered = true; this.mag = this.magLimit; this.slideLocked = false; this.reserve = this.w.reserve; this.act = null; this.t = 0; }
 
   private start(a: GunAct) { this.act = a; this.t = 0; this.starts++; }
 
@@ -144,6 +151,7 @@ export class GunState {
     if (!Number.isFinite(dt) || dt < 0) dt = 0;
     if (!Number.isFinite(elapsed) || elapsed < 0) elapsed = 0;
     this.clock += elapsed;
+    this.lastStep = elapsed;
     if (!this.act) return [];
     const clip = `g_${this.act}` as keyof typeof CLIP_S;
     const t0 = this.t, t1 = (this.t += dt);

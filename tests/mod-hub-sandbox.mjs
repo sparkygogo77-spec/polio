@@ -685,8 +685,9 @@ test("Placed and broken blocks, the boss's size and gun tuning never leak into t
   assert.equal(stage.size, 1.5);
   assert.equal(sizes.at(-1), 1.5);
   assert.equal(LOOK.sky, "always");
-  for (const g of GUNS) assert.deepEqual(useBallistics.getState().guns[g.url], defaultsFor(g.label), g.label);
-  assert.deepEqual(JSON.parse(disk.get("polio.ballistics.v1." + GUNS[0].url)), stock, "and it is saved so");
+  for (const g of GUNS) assert.deepEqual(useBallistics.getState().load(g.url, g.label), defaultsFor(g.label), g.label);
+  /* 26 Dec 2026: this used to want factory values written over every stock gun. Sandboxes no longer write J's gun settings at all. */
+  assert.equal(disk.has("polio.ballistics.v1." + GUNS[0].url), false, "and nothing was saved over his own");
 
   const plain = liveRig();
   applyPresetToLiveSandbox("coop_boss_arena", { stage: plain.stage });

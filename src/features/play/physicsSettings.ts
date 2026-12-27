@@ -55,13 +55,24 @@ export const usePhysicsSettings = create<PhysicsSettings>(() => readPhysics());
 export const getPhysicsSettings = (): PhysicsSettings => usePhysicsSettings.getState();
 export function updatePhysicsSettings(patch: Partial<PhysicsSettings>): PhysicsSettings {
   const next = validPhysics(patch, getPhysicsSettings());
+  if (own) own = validPhysics(patch, own);
   usePhysicsSettings.setState(next);
-  try { localStorage.setItem(PHYSICS_STORAGE_KEY, JSON.stringify(next)); } catch { /* this session only */ }
+  try { localStorage.setItem(PHYSICS_STORAGE_KEY, JSON.stringify(own ?? next)); } catch { /* this session only */ }
+  return next;
+}
+/** J's own numbers while a sandbox preset lies over them. */
+let own: PhysicsSettings | null = null;
+/** A preset's numbers: live now, never saved as J's own. What he then moves himself is saved, alone. */
+export function overridePhysicsSettings(patch: Partial<PhysicsSettings>): PhysicsSettings {
+  own ??= getPhysicsSettings();
+  const next = validPhysics(patch, own);
+  usePhysicsSettings.setState(next);
   return next;
 }
 export const applyPhysicsPreset = (name: PhysicsPreset) => updatePhysicsSettings(PHYSICS_PRESETS[name]);
 export function resetPhysicsSettings(): PhysicsSettings {
   const next = { ...PHYSICS_DEFAULTS };
+  own = null;
   usePhysicsSettings.setState(next);
   try { localStorage.removeItem(PHYSICS_STORAGE_KEY); } catch { /* this session only */ }
   return next;
@@ -117,6 +128,10 @@ export const PIXELGORE_FIELDS = {
   bleedOut: { label: "Bleed-Out", kind: "toggle" as const, def: true },
   fireAndWater: { label: "Fire & Water", kind: "toggle" as const, def: true },
 } as const;
+
+/** The switches both panels show, in order. `scavenging`, `gutToLoot` and `bleedOut` are left out: their rules are written and
+ *  saved, but nothing in Play runs them yet. */
+export const PIXELGORE_SWITCHES = ["torsoVoxelCarving", "corpseDragging", "corpseDecay", "fireAndWater"] as const;
 
 export type PixelGoreKey = keyof PixelGoreSettings;
 export const PIXELGORE_KEYS = Object.keys(PIXELGORE_FIELDS) as PixelGoreKey[];

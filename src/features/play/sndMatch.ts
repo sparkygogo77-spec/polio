@@ -158,7 +158,9 @@ function finish(m: SndMatch, winner: Team) {
   m.remainingMs = 0;
   m.winner = winner;
   m.hold = m.bomb = null;
-  const recipients = m.players.filter(p => p.team === winner && !p.left);
+  const side = m.players.filter(p => p.team === winner), here = side.filter(p => !p.left);
+  // Every winner gone: they won it all the same, so they are paid.
+  const recipients = here.length ? here : side;
   const total = m.escrow.reduce((sum, s) => sum + s.currency, 0);
   recipients.forEach((p, i) => {
     const currency = Math.floor(total / recipients.length) + Number(i < total % recipients.length);
@@ -272,11 +274,13 @@ export function stepSnd(state: SndMatch, action: SndAction): SndMatch {
       return m;
     }
     if (action.type === "leave" && !m.rules.allowLeave) return state;
+    const decided = teams.find(team => m.score[team] >= m.rules.roundsToWin);
     p.left = true;
     removeFromRound(m, p);
     if (m.rules.leavePenalty === "forfeit" || !m.players.some(q => q.team === p.team && !q.left)) {
-      m.forfeitedBy = p.id;
-      finish(m, other(p.team));
+      // Leaving after the deciding round is no forfeit: that round stands.
+      if (!decided) m.forfeitedBy = p.id;
+      finish(m, decided ?? other(p.team));
     }
     return m;
   }

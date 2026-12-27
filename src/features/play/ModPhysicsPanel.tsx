@@ -14,6 +14,7 @@ import { bindTreePhysics } from "./treePhysics";
 import { usePowerSlam } from "./powerSlam";
 import {
   PIXELGORE_FIELDS,
+  PIXELGORE_SWITCHES,
   resetPixelGoreSettings,
   updatePixelGoreSettings,
   usePixelGoreSettings,
@@ -68,16 +69,6 @@ const pixelGoreShapes: { value: WeaponShape; label: string }[] = WEAPON_SHAPES.m
   label: WEAPON_SHAPE_PROFILES[shape].label,
 }));
 
-const pixelGoreToggles = [
-  "torsoVoxelCarving",
-  "corpseDragging",
-  "corpseDecay",
-  "scavenging",
-  "gutToLoot",
-  "bleedOut",
-  "fireAndWater",
-] as const;
-
 export function PixelGoreControls({ stage }: { stage?: ModelStage | null }) {
   const [dragNote, setDragNote] = React.useState("");
   const wounds = stage?.playKit()?.gun.wounds;
@@ -103,7 +94,7 @@ export function PixelGoreControls({ stage }: { stage?: ModelStage | null }) {
         onChange={v => updatePixelGoreSettings({ weaponShape: v as WeaponShape })}
         options={pixelGoreShapes} />
       <div className="space-y-1">
-        {pixelGoreToggles.map(key => {
+        {PIXELGORE_SWITCHES.map(key => {
           const label = PIXELGORE_FIELDS[key].label;
           return <label key={key} className="flex items-center justify-between gap-2 text-small">
             <span>{label}</span>

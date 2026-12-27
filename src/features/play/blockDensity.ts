@@ -8,10 +8,16 @@ export const BLOCK_DENSITY = Object.freeze({
 });
 export type Material = keyof typeof BLOCK_DENSITY;
 
+/** The ground's other names. */
+const GROUND = new Set(["grass", "grass_block", "podzol", "mycelium", "farmland", "dirt_path", "coarse_dirt", "rooted_dirt", "mud", "clay", "gravel", "snow_block"]);
+
 function materialOf(name: string): Material {
   const id = name.trim().toLowerCase().replace(/^minecraft:/, "");
   if (Object.hasOwn(BLOCK_DENSITY, id)) return id as Material;
   if (id === "reinforced_steel") return "steel";
+  if (GROUND.has(id)) return "dirt";
+  if (id === "snow") return "wool";
+  if (/_(wood|stem|hyphae)$/.test(id)) return "log";
   for (const type of ["planks", "log", "leaves", "wool", "glass", "ore"] as const) {
     if (id.endsWith("_" + type)) return type;
   }

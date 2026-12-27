@@ -103,25 +103,59 @@ function validated(name: string, input: Partial<Ballistics>): LoadedBallistics {
 }
 
 const storageKey = (id: string) => "polio.ballistics.v1." + id;
+/** What the browser holds for a gun, over how it comes. */
+function readSaved(id: string, name: string): LoadedBallistics {
+  try { return validated(name, JSON.parse(localStorage.getItem(storageKey(id)) ?? "{}")); }
+  catch { return defaultsFor(name); /* unavailable or corrupt storage */ }
+}
+
+/** `own`: J's settings. `patch`: what a preset lays over them for this session. */
+type Override = { own: LoadedBallistics; patch: Partial<Ballistics> };
 type Store = {
+  /** What each gun fires with now: J's own settings, with any preset laid over them. */
   guns: Record<string, LoadedBallistics>;
+  overrides: Record<string, Override>;
   load: (id: string, name: string) => LoadedBallistics;
+  /** J's own change: saved, and it wins over a preset at once. The preset's other values are never saved. */
   update: (id: string, name: string, patch: Partial<Ballistics>) => void;
+  /** A preset's values: this session only. */
+  override: (id: string, name: string, patch: Partial<Ballistics>) => void;
+  /** Every gun back to J's own settings. */
+  clearOverrides: () => void;
 };
 export const useBallistics = create<Store>((set, get) => ({
   guns: {},
+  overrides: {},
   load(id, name) {
     const current = get().guns[id];
     if (Object.hasOwn(get().guns, id) && current) return current;
-    let settings = defaultsFor(name);
-    try { settings = validated(name, JSON.parse(localStorage.getItem(storageKey(id)) ?? "{}")); }
-    catch { /* Defaults still work with unavailable or corrupt storage. */ }
+    const settings = readSaved(id, name);
     set(({ guns }) => ({ guns: { ...guns, [id]: settings } }));
     return settings;
   },
   update(id, name, patch) {
-    const settings = validated(name, { ...get().load(id, name), ...patch });
-    set(({ guns }) => ({ guns: { ...guns, [id]: settings } }));
-    try { localStorage.setItem(storageKey(id), JSON.stringify(settings)); } catch { /* session only */ }
+    const over = Object.hasOwn(get().overrides, id) ? get().overrides[id] : undefined;
+    const own = validated(name, { ...(over?.own ?? get().load(id, name)), ...patch });
+    if (over) {
+      const left = Object.fromEntries(Object.entries(over.patch).filter(([key]) => !Object.hasOwn(patch, key))) as Partial<Ballistics>;
+      set(({ guns, overrides }) => ({
+        guns: { ...guns, [id]: validated(name, { ...own, ...left }) },
+        overrides: { ...overrides, [id]: { own, patch: left } },
+      }));
+    } else set(({ guns }) => ({ guns: { ...guns, [id]: own } }));
+    try { localStorage.setItem(storageKey(id), JSON.stringify(own)); } catch { /* session only */ }
+  },
+  override(id, name, patch) {
+    const own = (Object.hasOwn(get().overrides, id) ? get().overrides[id]?.own : undefined) ?? get().load(id, name);
+    set(({ guns, overrides }) => ({
+      guns: { ...guns, [id]: validated(name, { ...own, ...patch }) },
+      overrides: { ...overrides, [id]: { own, patch } },
+    }));
+  },
+  clearOverrides() {
+    set(({ guns, overrides }) => ({
+      guns: { ...guns, ...Object.fromEntries(Object.entries(overrides).map(([id, o]) => [id, o.own])) },
+      overrides: {},
+    }));
   },
 }));
