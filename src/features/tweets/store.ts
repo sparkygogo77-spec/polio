@@ -145,6 +145,16 @@ export function emptyDraft(seed: Partial<Draft> = {}): Draft {
   };
 }
 
+/**
+ * A draft as it comes back after a reload. One caught mid-send may be up on X
+ * already with only the answer lost, so it does not go back on the queue: it
+ * is a failure that says to look first.
+ */
+export function restoreDraft(saved: Partial<Draft>): Draft {
+  const d = { ...emptyDraft(), ...saved };
+  return d.status === "sending" ? { ...d, status: "failed", lastError: "It may have posted: check X first.", nextAttemptAt: null } : d;
+}
+
 /** The name shown for a draft: its title, else its first words. */
 export function draftTitle(d: Draft): string {
   if (d.title.trim()) return d.title.trim();
@@ -261,8 +271,7 @@ export const useTweets = create<TweetsState>()(
         return {
           ...current,
           ...p,
-          // Anything caught mid-send when the page went away is back on the queue.
-          drafts: (p.drafts ?? []).map((d) => ({ ...emptyDraft(), ...d, status: d.status === "sending" ? "scheduled" : d.status })),
+          drafts: (p.drafts ?? []).map(restoreDraft),
           log: Array.isArray(p.log) ? p.log : [],
         };
       },

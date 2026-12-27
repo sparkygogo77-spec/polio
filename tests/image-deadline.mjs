@@ -59,7 +59,7 @@ check("image: both passes answer a cut with `timeout` and the seconds it took",
 /* ------------------------------------------------------------ element (source read) */
 const element = bare("src/app/api/studio/element/route.ts");
 check("element: keeps the one budget rule inside its maxDuration", /const until = began \+ answerBudget\(process\.env, maxDuration\)/.test(element));
-check("element: the page load is cut to what is left", /timeout: Math\.max\(1_000, Math\.min\(READ_BUDGET_MS, until - Date\.now\(\)\)\)/.test(element));
+check("element: the page load is cut to what is left", /const settleBy = Math\.min\(until, Date\.now\(\) \+ READ_BUDGET_MS\);/.test(element) && /page\.goto\(u, \{ waitUntil: "domcontentloaded", timeout: Math\.max\(1_000, settleBy - Date\.now\(\)\) \}\)/.test(element));
 check("element: the faces are fetched against the same budget", /carryFaces\(read, used, gate\.url, \(url\) => fetchFont\(url, until\)\)/.test(element) && !/async function fetchFont/.test(element));
 const fontFile = bare("src/app/api/studio/fontFile.ts");
 check("fontFile: each font wait is the least of eight seconds and what is left", /Math\.min\(FONT_WAIT_MS, until - Date\.now\(\)\)/.test(fontFile) && FONT_WAIT_MS === 8_000);

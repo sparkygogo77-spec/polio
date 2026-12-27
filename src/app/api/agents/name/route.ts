@@ -1,6 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { NextResponse } from "next/server";
 import { keyFor } from "@/app/api/keyFor";
+import { readObject } from "@/app/api/readObject";
 import { CLARIFY, NAME_MODES, readOption, readOptions, type ClarifyAnswers, type NameMode, type NameOption } from "@/features/agents/naming/names";
 import { NAME_RULES, readDowned } from "@/features/agents/naming/downNames";
 
@@ -38,8 +39,8 @@ const ASK: Record<NameMode, string> = {
 interface Body { mode?: unknown; task?: unknown; coordinator?: unknown; showing?: unknown; from?: unknown; answers?: unknown; /** 🔤 PANELFONT: names J thumbed down. */ disliked?: unknown }
 
 export async function POST(request: Request) {
-  let body: Body;
-  try { body = (await request.json()) as Body; } catch { return NextResponse.json({ ok: false, reason: "bad-request", message: "Expected a JSON body." }, { status: 400 }); }
+  const body = await readObject<Body>(request);
+  if (!body) { return NextResponse.json({ ok: false, reason: "bad-request", message: "Expected a JSON body." }, { status: 400 }); }
   const mode = NAME_MODES.find((m) => m === body.mode);
   if (!mode) return NextResponse.json({ ok: false, reason: "bad-request", message: `mode is one of ${NAME_MODES.join(", ")}` }, { status: 400 });
   const got = keyFor(request, "x-anthropic-key");

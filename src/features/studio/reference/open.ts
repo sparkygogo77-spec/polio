@@ -30,7 +30,156 @@ export interface OpenWith {
   until: number;
 }
 
-type Routed = { request: () => { url: () => string; isNavigationRequest: () => boolean; resourceType: () => string; frame: () => unknown }; continue: () => Promise<void>; abort: () => Promise<void> };
+interface Answered { status: () => number; headers: () => Record<string, string>; text: () => Promise<string> }
+export interface Routed {
+  request: () => { url: () => string; method: () => string; headers: () => Record<string, string>; isNavigationRequest: () => boolean; resourceType: () => string; frame: () => unknown };
+  fetch: (o: { url: string; method: string; headers: Record<string, string>; maxRedirects: number; timeout: number; postData?: Buffer }) => Promise<Answered>;
+  fulfill: (o: { response?: Answered; status?: number; contentType?: string; body?: string }) => Promise<void>;
+  continue: () => Promise<void>;
+  abort: (code?: string) => Promise<void>;
+}
+
+/** What a CSS string or address says once its escapes are read. */
+const unescaped = (s: string) => s.replace(/\\(?:([0-9a-f]{1,6})\s?|\r?\n|([\s\S]))/gi, (_, hex: string | undefined, ch: string | undefined) => {
+  const code = hex ? parseInt(hex, 16) : 0;
+  return hex ? (code && code <= 0x10ffff ? String.fromCodePoint(code) : "\ufffd") : (ch ?? "");
+});
+
+/**
+ * A stylesheet's own references made full addresses, against the address it
+ * was really read from: each `url(...)` and quoted `@import`. An address
+ * already full, `data:`, a `#id` and one that is no address stay as they are,
+ * and so do comments and other strings.
+ */
+export function absoluteCss(css: string, from: string): string {
+  const full = (raw: string): string | null => {
+    const ref = unescaped(/^["']/.test(raw) ? raw.slice(1, -1) : raw).trim();
+    if (!ref || ref.startsWith("#") || /^[a-z][a-z0-9+.-]*:/i.test(ref)) return null;
+    try {
+      return `"${new URL(ref, from).href.replace(/["\\]/g, "\\$&")}"`;
+    } catch {
+      return null;
+    }
+  };
+  const words = /\/\*[\s\S]*?\*\/|(@import\s*)("(?:\\[\s\S]|[^"\\\n])*"|'(?:\\[\s\S]|[^'\\\n])*')|url\(\s*("(?:\\[\s\S]|[^"\\\n])*"|'(?:\\[\s\S]|[^'\\\n])*'|(?:\\[\s\S]|[^\\"'()\s])+)\s*\)|"(?:\\[\s\S]|[^"\\\n])*"|'(?:\\[\s\S]|[^'\\\n])*'/gi;
+  return css.replace(words, (all, at: string | undefined, imported: string | undefined, url: string | undefined) => {
+    const to = full(imported ?? url ?? "");
+    if (!to) return all;
+    return imported ? `${at}${to}` : `url(${to})`;
+  });
+}
+
+/** How many redirects one request may follow. */
+export const MAX_HOPS = 5;
+
+/**
+ * EVERY ADDRESS A PAGE LEADS TO IS CHECKED, NOT ONLY THE FIRST.
+ *
+ * The browser hands a request to its route handler once: where the answer
+ * redirects to is followed without asking again, so a public address could
+ * lead to a machine inside the network. So each request is asked for here,
+ * one hop at a time, each `Location` put to the same check before anything is
+ * sent to it, and no more than `MAX_HOPS` of them.
+ *
+ * A page that moved is opened again at the address it moved to rather than
+ * answered in place, or its own links and pictures would resolve against the
+ * address it left: `open` does that for the page, and a frame, or a page that
+ * moves on by itself later, is handed a one-line page that goes there. A
+ * stylesheet that moved is answered in place with its references made full
+ * (`absoluteCss`), for the same reason. A module script that moved is not:
+ * its relative imports are asked for at the address it left, and not followed.
+ *
+ * Shared by the element route and the reference read.
+ */
+export function guardedRoutes({ check, mainFrame, until, skip }: {
+  check: (url: string) => Promise<boolean>;
+  mainFrame: unknown;
+  /** The time the whole read must answer by. */
+  until: number;
+  /** Requests not worth making at all. */
+  skip?: (request: ReturnType<Routed["request"]>) => boolean;
+}) {
+  let refused = false;
+  let opening = false;
+  let movedTo: string | null = null;
+  const isMain = (req: ReturnType<Routed["request"]>) => {
+    try {
+      return req.isNavigationRequest() && req.frame() === mainFrame;
+    } catch {
+      return false; /* A request with no frame is not the page. */
+    }
+  };
+  const handler = async (route: Routed): Promise<void> => {
+    const req = route.request();
+    const stop = () => route.abort().catch(() => undefined);
+    if (skip?.(req)) return stop();
+    let at = req.url();
+    let method = req.method();
+    let headers = { ...req.headers() };
+    let postData: Buffer | undefined;
+    try {
+      for (let hop = 0; ; hop++) {
+        if (!(await check(at))) {
+          if (isMain(req)) refused = true;
+          return await stop();
+        }
+        /* The page's own (data:, blob:): nothing is asked of anyone. */
+        if (!/^https?:/i.test(at)) return hop ? await stop() : await route.continue().catch(() => undefined);
+        const res = await route.fetch({ url: at, method, headers, maxRedirects: 0, timeout: Math.max(1_000, until - Date.now()), ...(postData ? { postData } : {}) });
+        const status = res.status();
+        const to = [301, 302, 303, 307, 308].includes(status) ? res.headers()["location"] : undefined;
+        if (!to) {
+          if (hop && !req.isNavigationRequest() && req.resourceType() === "stylesheet") {
+            const body = absoluteCss(await res.text(), at);
+            return await route.fulfill({ response: res, body }).catch(() => undefined);
+          }
+          if (!hop || !req.isNavigationRequest()) return await route.fulfill({ response: res }).catch(() => undefined);
+          if (isMain(req) && opening) {
+            movedTo = at;
+            /* "aborted" cancels quietly. With no code Chromium loads its own error page, which breaks into the next `goto`. */
+            return await route.abort("aborted").catch(() => undefined);
+          }
+          const href = at.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+          return await route.fulfill({ status: 200, contentType: "text/html; charset=utf-8", body: `<!doctype html><meta http-equiv="refresh" content="0;url=${href}">` }).catch(() => undefined);
+        }
+        if (hop >= MAX_HOPS) return await stop();
+        const next = new URL(to, at);
+        /* What a browser does: a form's answer is read, not sent on, and what signs a request in stays with the site it was for. */
+        if ((status === 303 && method !== "HEAD") || (status < 303 && method === "POST")) {
+          method = "GET";
+          postData = Buffer.alloc(0);
+          headers = Object.fromEntries(Object.entries(headers).filter(([k]) => !/^content-/i.test(k)));
+        }
+        if (next.origin !== new URL(at).origin) headers = Object.fromEntries(Object.entries(headers).filter(([k]) => !/^(authorization|cookie)$/i.test(k)));
+        at = next.toString();
+      }
+    } catch {
+      /* It did not answer, or its Location is no address: the request fails, as it would have. */
+      return stop();
+    }
+  };
+  /** Open `url` with `goto`, going again where it moved to. `refused` when it led somewhere private. */
+  const open = async <A>(url: string, goto: (url: string) => Promise<A>): Promise<{ refused: true } | { refused: false; answer: A }> => {
+    opening = true;
+    try {
+      for (let again = 0; ; again++) {
+        movedTo = null;
+        try {
+          const answer = await goto(url);
+          return refused ? { refused: true } : { refused: false, answer };
+        } catch (err) {
+          if (refused) return { refused: true };
+          if (!movedTo || again >= MAX_HOPS) throw err;
+          url = movedTo;
+        }
+      }
+    } finally {
+      opening = false;
+    }
+  };
+  return { handler, open };
+}
+
 type Sock = { url: () => string; connectToServer: () => unknown; close: () => Promise<void> };
 interface Page {
   mainFrame: () => unknown;
@@ -66,29 +215,16 @@ async function read(url: string, w: OpenWith, browser: { newContext: (o: Record<
   const context = (await browser.newContext({ viewport: { width: WIDTH, height: 900 }, deviceScaleFactor: 0.5, serviceWorkers: "block", acceptDownloads: false })) as Context;
   const page = await context.newPage();
   const mainFrame = page.mainFrame();
-  let refused = false;
-  await context.route("**/*", async (route) => {
-    const req = route.request();
-    if (req.resourceType() === "media") return route.abort().catch(() => undefined);
-    if (await w.check(req.url())) return route.continue().catch(() => undefined);
-    try {
-      if (req.isNavigationRequest() && req.frame() === mainFrame) refused = true;
-    } catch {
-      /* A request with no frame is not the page. */
-    }
-    return route.abort().catch(() => undefined);
-  });
+  const routes = guardedRoutes({ check: w.check, mainFrame, until: w.until, skip: (req) => req.resourceType() === "media" });
+  await context.route("**/*", routes.handler);
   await context.routeWebSocket?.(/.*/, async (ws) => {
     if (await w.check(ws.url())) ws.connectToServer();
     else await ws.close().catch(() => undefined);
   });
   const private_ = fail("private", "that address leads to a private network, and only public pages are read.");
-  const answer = await page.goto(url, { waitUntil: "domcontentloaded", timeout: Math.max(1_000, w.until - Date.now()) }).catch((err: unknown) => {
-    if (refused) return null;
-    throw err;
-  });
-  if (refused || !(await w.check(page.url()))) return private_;
-  const status = answer?.status() ?? 200;
+  const opened = await routes.open(url, (u) => page.goto(u, { waitUntil: "domcontentloaded", timeout: Math.max(1_000, w.until - Date.now()) }));
+  if (opened.refused || !(await w.check(page.url()))) return private_;
+  const status = opened.answer?.status() ?? 200;
   if (status >= 400) return fail("status", status === 401 || status === 403 ? `the page answered ${status}: it is closed to machines or needs a sign-in.` : status === 404 ? "the page answered 404: there is nothing at that address." : `the page answered ${status}.`);
   /* What loads late: until the requests go quiet, up to four seconds. */
   await page.waitForLoadState("networkidle", { timeout: 4000 }).catch(() => undefined);

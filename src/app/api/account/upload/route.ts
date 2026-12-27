@@ -1,19 +1,23 @@
 import { handleUpload, type HandleUploadBody } from "@vercel/blob/client";
-import { dataPath, ITEM_MAX } from "../core";
+import { dataPath, ITEM_MAX, keepBefore } from "../core";
 import { answer, guard, said } from "../guard";
 
 /**
  * A big item (over 4 MB) goes from the browser straight into the Blob store:
  * this route checks the key and hands back a one-off upload pass for that
- * one place, for pictures, videos or JSON only, and nothing else.
+ * one place, for pictures, videos or JSON only, and nothing else. The upload
+ * goes round this server, so the copy it replaces is put by before the pass is
+ * given; when that cannot be done, no pass is.
  */
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 export const POST = said(async (request: Request) => {
   const g = await guard(request, "any");
   if (g instanceof Response) return g;
-  if (g.store?.kind !== "blob") return answer({ ok: false, says: "Big items need the Vercel Blob store." }, 503);
+  const store = g.store;
+  if (store?.kind !== "blob") return answer({ ok: false, says: "Big items need the Vercel Blob store." }, 503);
   const body = (await request.json().catch(() => null)) as HandleUploadBody | null;
   if (!body || body.type !== "blob.generate-client-token") return answer({ ok: false, says: "Not an upload request." }, 400);
   try {
@@ -22,6 +26,7 @@ export const POST = said(async (request: Request) => {
       request,
       onBeforeGenerateToken: async (pathname) => {
         if (!dataPath(pathname)) throw new Error("Not a place saved work is kept.");
+        await keepBefore(store, pathname);
         const json = pathname.endsWith(".json") && !pathname.startsWith("data/pictures/");
         return {
           allowedContentTypes: json ? ["application/json"] : ["image/png", "image/jpeg", "image/gif", "image/webp", "image/avif", "video/mp4", "video/webm"],

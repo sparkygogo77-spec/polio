@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
+import { foreignPost, readObject } from "@/app/api/readObject";
 import carried from "@/data/audit-receipt.json";
 
 /**
@@ -49,8 +50,11 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
-  let body: { action?: string; name?: string; text?: string } = {};
-  try { body = await req.json(); } catch { /* empty */ }
+  /* This starts a program and writes files on J's PC, so only the Builder's own page may ask. */
+  const foreign = foreignPost(req);
+  if (foreign) return NextResponse.json({ ok: false, why: foreign.says }, { status: foreign.status });
+  const body = await readObject<{ action?: string; name?: string; text?: string }>(req);
+  if (!body) return NextResponse.json({ ok: false, why: "Expected a JSON object." }, { status: 400 });
 
   if (body.action === "run") {
     if (onVercel()) return NextResponse.json({ ok: false, why: "The audit reads a build's files, so it runs on the PC that builds Polio, not here." }, { status: 501 });

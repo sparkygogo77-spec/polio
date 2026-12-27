@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { readObject } from "@/app/api/readObject";
 import { findPlaywright, NO_PLAYWRIGHT } from "../headless";
 import { cleanSnippet, frameDoc } from "@/features/studio/snippet";
 
@@ -32,10 +33,8 @@ export async function POST(request: Request) {
   const found = await findPlaywright();
   if (!found.pw) return NextResponse.json({ ok: false, reason: "no-playwright", message: NO_PLAYWRIGHT, tried: found.tried });
 
-  let body: { html?: string; w?: number; h?: number; clip?: string };
-  try {
-    body = (await request.json()) as typeof body;
-  } catch {
+  const body = await readObject<{ html?: string; w?: number; h?: number; clip?: string }>(request);
+  if (!body) {
     return NextResponse.json({ ok: false, reason: "bad-request", message: "Expected a JSON body." }, { status: 400 });
   }
   const raw = typeof body.html === "string" ? body.html : "";

@@ -1,6 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { NextResponse } from "next/server";
 import { keyFor } from "@/app/api/keyFor";
+import { readObject } from "@/app/api/readObject";
 import { answerCeiling } from "../budget";
 import { ANSWER_SCHEMA, SYSTEM, askText, parseJson, readAnswer, type BetterAsk } from "@/features/studio/better/prompt";
 import { readSummary } from "@/features/studio/reference/model";
@@ -43,10 +44,8 @@ const MAX_PICTURES = 4;
 const MAX_PICTURE_BYTES = 4_500_000;
 
 export async function POST(request: Request) {
-  let body: Body;
-  try {
-    body = (await request.json()) as Body;
-  } catch {
+  const body = await readObject<Body>(request);
+  if (!body) {
     return NextResponse.json({ ok: false, reason: "bad-request", message: "Expected a JSON body." }, { status: 400 });
   }
   const got = keyFor(request, "x-anthropic-key");

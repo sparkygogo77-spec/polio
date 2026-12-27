@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { keyFor } from "@/app/api/keyFor";
+import { readObject } from "@/app/api/readObject";
 import { allowed, outputsOf } from "@/features/agents/gen/genCore";
 import { isFal } from "@/features/agents/gen/falModels";
 import { FAL_ID, falLook, falStart, falStop } from "@/features/agents/gen/falQueue";
@@ -69,8 +70,8 @@ async function onFal(key: string, b: Record<string, unknown>, model: string) {
 }
 
 export async function POST(request: Request) {
-  let b: Record<string, unknown>;
-  try { b = (await request.json()) as Record<string, unknown>; } catch { return NextResponse.json({ ok: false, reason: "bad-request" }, { status: 400 }); }
+  const b = await readObject(request);
+  if (!b) return NextResponse.json({ ok: false, reason: "bad-request" }, { status: 400 });
   const named = b.start && typeof b.start === "object" ? (b.start as { model?: unknown }).model : b.model;
   if (typeof named === "string" && isFal(named)) {
     if (!allowed(named)) return NextResponse.json({ ok: false, reason: "model", message: "That model is not on the list a chat may ask for." }, { status: 400 });

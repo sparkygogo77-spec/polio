@@ -1,6 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { NextResponse } from "next/server";
 import { keyFor } from "@/app/api/keyFor";
+import { readObject } from "@/app/api/readObject";
 import { answerCeiling } from "../budget";
 import { DRAFT_MODEL, PLAN_SCHEMA, VERSIONS_SCHEMA, askForPlan, askForVersions, type Sent } from "@/features/studio/idea/ask";
 import type { Idea } from "@/features/studio/idea/plan";
@@ -65,10 +66,8 @@ export async function POST(request: Request) {
     });
   }
 
-  let body: Body;
-  try {
-    body = (await request.json()) as Body;
-  } catch {
+  const body = await readObject<Body>(request);
+  if (!body) {
     return NextResponse.json({ ok: false, reason: "bad-request", message: "Expected a JSON body." }, { status: 400 });
   }
   const idea = ideaOf(body.idea);

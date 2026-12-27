@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { keyFor } from "@/app/api/keyFor";
 import { shapeLines, type UpdatesAnswer } from "@/features/studio/landed";
 import { PASSES } from "@/features/studio/passes.generated";
@@ -57,10 +58,12 @@ function builderRepo(): string | null {
 const kept = new Map<string, { at: number; forever: boolean; rows: { id: string; says: string; when: string; parents: number }[] }>();
 
 async function fromGitHub(repo: string, from: string, token: string | null, pinned: boolean) {
-  const key = `${repo}@${from}`;
+  /* What one key may read another may not, so each key's answer is kept apart, under a one-way hash of it: never the key. */
+  const key = `${repo}@${from}@${token ? createHash("sha256").update(token).digest("hex").slice(0, 16) : "none"}`;
   const hit = kept.get(key);
   if (hit && (hit.forever || Date.now() - hit.at < FOR)) return hit.rows;
   const rows: { id: string; says: string; when: string; parents: number }[] = [];
+  let whole = true;
   for (let page = 1; page <= PAGES; page++) {
     const res = await fetch(`${API}/repos/${repo}/commits?sha=${encodeURIComponent(from)}&per_page=100&page=${page}`, {
       headers: { accept: "application/vnd.github+json", "x-github-api-version": "2022-11-28", ...(token ? { authorization: `Bearer ${token}` } : {}) },
@@ -68,14 +71,14 @@ async function fromGitHub(repo: string, from: string, token: string | null, pinn
       signal: AbortSignal.timeout(8_000),
     });
     if (!res.ok) {
-      if (page > 1) break;
+      if (page > 1) { whole = false; break; }
       throw new Error(`GitHub answered ${res.status}${res.status === 404 ? " (the repository is private or unknown to this key)" : res.status === 403 || res.status === 429 ? " (its limit on questions without a key is used up)" : ""}`);
     }
     const list = (await res.json()) as { sha: string; parents?: unknown[]; commit?: { message?: string; committer?: { date?: string }; author?: { date?: string } } }[];
     for (const c of list) rows.push({ id: c.sha, says: c.commit?.message ?? "", when: c.commit?.committer?.date ?? c.commit?.author?.date ?? "", parents: c.parents?.length ?? 1 });
     if (list.length < 100) break;
   }
-  kept.set(key, { at: Date.now(), forever: pinned, rows });
+  kept.set(key, { at: Date.now(), forever: pinned && whole, rows });
   return rows;
 }
 
@@ -107,7 +110,7 @@ export async function GET(request: Request) {
       const rows = await fromGitHub(repo, from, token, !!commit);
       const shaped = shapeLines(rows);
       const body: UpdatesAnswer = { live, source: "github", changes: shaped.changes, counted: shaped.counted };
-      return NextResponse.json(body, { headers: { "cache-control": picked?.source === "browser" ? "private, max-age=600" : "public, s-maxage=600, stale-while-revalidate=86400" } });
+      return NextResponse.json(body, { headers: { "cache-control": token ? "private, max-age=600" : "public, s-maxage=600, stale-while-revalidate=86400" } });
     } catch (err) {
       note = `GitHub could not be asked for the newest changes (${err instanceof Error ? err.message : "no answer"}).`;
     }
