@@ -64,7 +64,7 @@ export const VEHICLES: readonly VehicleData[] = [
     color: "#60a5fa", kind: "stepped", frame: "ladder", body: "pickup", engineDirection: "lengthways", cylinders: 6,
     driven: "all", frontAxle: "independent", rearAxle: "solid", rearSprings: "leaf",
     engine: {
-      name: "3.5L twin-turbo V6",
+      name: "3.5L twin-turbo V6", litres: s(3.5, "L", SOURCES.f150Specs),
       hp: s(400, "hp", SOURCES.f150Specs), hpRpm: s(6000, "rpm", SOURCES.f150Specs),
       torqueLbFt: s(500, "lb-ft", SOURCES.f150Specs), torqueRpm: s(3100, "rpm", SOURCES.f150Specs),
       idleRpm: e(650, "rpm"), redlineRpm: e(6500, "rpm"),
@@ -97,7 +97,7 @@ export const VEHICLES: readonly VehicleData[] = [
     color: "#a3e635", kind: "stepped", frame: "ladder", body: "boxy", engineDirection: "lengthways", cylinders: 6,
     driven: "all", frontAxle: "solid", rearAxle: "solid", rearSprings: "coil",
     engine: {
-      name: "3.6L V6",
+      name: "3.6L V6", litres: s(3.6, "L", SOURCES.jeep),
       hp: s(285, "hp", SOURCES.jeep), hpRpm: s(6400, "rpm", SOURCES.jeep),
       torqueLbFt: s(260, "lb-ft", SOURCES.jeep), torqueRpm: s(4800, "rpm", SOURCES.jeep),
       idleRpm: e(700, "rpm"), redlineRpm: s(6600, "rpm", SOURCES.jeep),
@@ -133,7 +133,7 @@ export const VEHICLES: readonly VehicleData[] = [
     color: "#f87171", kind: "cvt", frame: "unibody", body: "sedan", engineDirection: "sideways", cylinders: 4,
     driven: "front", frontAxle: "independent", rearAxle: "independent", rearSprings: "coil",
     engine: {
-      name: "2.0L four-cylinder",
+      name: "2.0L four-cylinder", litres: s(2, "L", SOURCES.civic),
       hp: s(150, "hp", SOURCES.civic), hpRpm: s(6400, "rpm", SOURCES.civic),
       torqueLbFt: s(133, "lb-ft", SOURCES.civic), torqueRpm: s(4000, "rpm", SOURCES.civic), torqueRpmEnd: s(5000, "rpm", SOURCES.civic),
       idleRpm: e(700, "rpm"), redlineRpm: s(6700, "rpm", SOURCES.civic),
@@ -164,7 +164,7 @@ export const VEHICLES: readonly VehicleData[] = [
     color: "#2dd4bf", kind: "hybrid", frame: "unibody", body: "sedan", engineDirection: "sideways", cylinders: 4,
     driven: "front", frontAxle: "independent", rearAxle: "independent", rearSprings: "coil",
     engine: {
-      name: "2.5L four-cylinder (A25A-FXS)",
+      name: "2.5L four-cylinder (A25A-FXS)", litres: s(2.5, "L", SOURCES.camryWiki),
       hp: s(184, "hp", SOURCES.camryWiki), hpRpm: s(6000, "rpm", SOURCES.camryWiki),
       torqueLbFt: s(163, "lb-ft", SOURCES.camryWiki), torqueRpm: s(5200, "rpm", SOURCES.camryWiki),
       idleRpm: e(1000, "rpm"), redlineRpm: e(6300, "rpm"),
@@ -226,7 +226,7 @@ export const VEHICLES: readonly VehicleData[] = [
     color: "#fb923c", kind: "stepped", frame: "unibody", body: "coupe", engineDirection: "lengthways", cylinders: 8,
     driven: "rear", frontAxle: "independent", rearAxle: "independent", rearSprings: "coil",
     engine: {
-      name: "5.0L V8",
+      name: "5.0L V8", litres: s(5, "L", SOURCES.mustangSpecs),
       hp: s(480, "hp", SOURCES.mustangSpecs), hpRpm: s(7150, "rpm", SOURCES.mustangSpecs),
       torqueLbFt: s(415, "lb-ft", SOURCES.mustangSpecs), torqueRpm: s(4900, "rpm", SOURCES.mustangSpecs),
       idleRpm: e(700, "rpm"), redlineRpm: e(7500, "rpm"),
