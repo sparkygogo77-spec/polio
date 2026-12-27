@@ -14,6 +14,7 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import { createFieldSample, peakFieldAt, sampleDipoleField } from "./data/fields.ts";
 import { CIRCUIT_PRESETS, getPreset } from "./data/presets.ts";
 import { SPEED_OF_LIGHT, type ComponentKind } from "./data/solver.ts";
+import { applyFrame, frameView, sameRect, stepBack, type Rect } from "../ocmap/stageKit.ts";
 import type { BenchState, CircuitPreset, CircuitPresetId, RingSlot } from "./types.ts";
 
 const RING_X = 3;
@@ -403,8 +404,8 @@ const VIEWS: Record<"bench" | "antenna", { from: [number, number, number]; to: [
   antenna: { from: [7.5, 7.5, 13.5], to: [0, 0, 0] },
 };
 const FLIGHT_SECONDS = 0.55;
-/** The views above are framed for this shape; a narrower window stands further back. */
-const FRAMED_ASPECT = 1.35;
+/** The views above fit this shape; a narrower free space stands further back. */
+const FRAMED_ASPECT = 1.5;
 
 export class CircuitsStage {
   private readonly container: HTMLElement;
@@ -419,6 +420,8 @@ export class CircuitsStage {
   private readonly spot = new THREE.Vector3();
   private readonly flight = { on: false, t: 0, p0: new THREE.Vector3(), p1: new THREE.Vector3(), t0: new THREE.Vector3(), t1: new THREE.Vector3() };
   private view: keyof typeof VIEWS = "bench";
+  /** The part of the canvas no panel covers. */
+  private freeRect: Rect | null = null;
   private down: { x: number; y: number } | null = null;
   private lastW = 0;
   private lastH = 0;
@@ -440,7 +443,7 @@ export class CircuitsStage {
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.1;
     this.controls.minDistance = 3;
-    this.controls.maxDistance = 45;
+    this.controls.maxDistance = 70;
     this.controls.addEventListener("start", this.cancelFlight);
 
     dom.addEventListener("pointerdown", this.handleDown);
@@ -452,7 +455,6 @@ export class CircuitsStage {
     dom.addEventListener("webglcontextrestored", this.handleRestored);
 
     this.rig.apply(first, 0);
-    this.camera.aspect = Math.max(container.clientWidth, 1) / Math.max(container.clientHeight, 1);
     this.showView(first.presetId, true);
     this.resize();
     this.resizeObserver = new ResizeObserver(() => this.resize());
@@ -463,21 +465,49 @@ export class CircuitsStage {
   public showView(presetId: CircuitPresetId, now = false): void {
     if (this.disposed) return;
     this.view = presetId === "dipole" ? "antenna" : "bench";
-    const { from, to } = VIEWS[this.view];
+    this.aimAtView();
     const f = this.flight;
-    f.t1.set(...to);
-    f.p1.set(...from).sub(f.t1).multiplyScalar(Math.max(1, FRAMED_ASPECT / this.camera.aspect)).add(f.t1);
     if (now) {
       f.on = false;
-      this.camera.position.copy(f.p1);
-      this.controls.target.copy(f.t1);
-      this.controls.update();
+      this.landOnView();
       return;
     }
     f.p0.copy(this.camera.position);
     f.t0.copy(this.controls.target);
     f.t = 0;
     f.on = true;
+  }
+
+  /** Tell the view which part of it the panels leave free. Null means all of it. */
+  public setFreeRect(rect: Rect | null): void {
+    if (this.disposed || sameRect(rect, this.freeRect)) return;
+    this.freeRect = rect && { ...rect };
+    this.frame();
+    if (!this.contextLost) this.renderer.render(this.rig.scene, this.camera);
+  }
+
+  /** Fit the camera to the free space. A view the user has not moved also stands as far back as the new shape needs. */
+  private frame(): void {
+    const f = this.flight;
+    const untouched = f.on || (this.camera.position.distanceTo(f.p1) < 1e-3 && this.controls.target.distanceTo(f.t1) < 1e-3);
+    applyFrame(this.camera, frameView({ w: this.lastW, h: this.lastH }, this.freeRect));
+    if (!untouched) return;
+    this.aimAtView();
+    if (!f.on) this.landOnView();
+  }
+
+  /** Where the present view wants the camera, for the present shape. */
+  private aimAtView(): void {
+    const { from, to } = VIEWS[this.view];
+    const f = this.flight;
+    f.t1.set(...to);
+    f.p1.set(...from).sub(f.t1).multiplyScalar(stepBack(FRAMED_ASPECT, this.camera.aspect)).add(f.t1);
+  }
+
+  private landOnView(): void {
+    this.camera.position.copy(this.flight.p1);
+    this.controls.target.copy(this.flight.t1);
+    this.controls.update();
   }
 
   public renderFrame(state: BenchState, dt: number, labels?: ReadonlyMap<string, HTMLElement>, moving = true): void {
@@ -523,8 +553,7 @@ export class CircuitsStage {
     this.lastW = w;
     this.lastH = h;
     this.lastDpr = dpr;
-    this.camera.aspect = w / h;
-    this.camera.updateProjectionMatrix();
+    this.frame();
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(w, h, false);
     if (!this.contextLost) this.renderer.render(this.rig.scene, this.camera);

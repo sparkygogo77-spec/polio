@@ -15,8 +15,8 @@ import type { CircuitPreset, CircuitPresetId, ParamSpec } from "./types";
 
 /** Below this page width only one side panel shows at a time. */
 const NARROW = 900;
-/** Below this one the page opens with both shut, so the bench is what you see first. */
-const TINY = 600;
+/** With less bench than this beside the controls, the page opens with both panels shut. */
+const MIN_BENCH = 260;
 /** React hears about the running circuit this often; the 3D view runs every frame. */
 const READ_EVERY = 0.1;
 const SPEEDS = [0.25, 1, 2] as const;
@@ -103,6 +103,7 @@ function formulaRows(preset: CircuitPreset, p: Record<string, number>): { label:
 export function CircuitsPage(_props: RouteProps) {
   const rootRef = React.useRef<HTMLDivElement | null>(null);
   const hostRef = React.useRef<HTMLDivElement | null>(null);
+  const gapRef = React.useRef<HTMLDivElement | null>(null);
   const stageRef = React.useRef<CircuitsStage | null>(null);
   const labelsRef = React.useRef(new Map<string, HTMLElement>());
 
@@ -132,6 +133,21 @@ export function CircuitsPage(_props: RouteProps) {
     if (labRef.current) setReading(readLab(labRef.current, SCOPE_W, SCOPE_H));
   }, []);
 
+  /* The 3D view frames the bench for the space the header, panels and scope leave free. */
+  const measureFree = React.useCallback(() => {
+    const gap = gapRef.current;
+    if (!gap || !rootRef.current?.clientWidth) return; // a hidden workspace tab measures 0
+    stageRef.current?.setFreeRect({ x: gap.offsetLeft, y: gap.offsetTop, w: gap.offsetWidth, h: gap.offsetHeight });
+  }, []);
+  React.useLayoutEffect(() => {
+    const seen = new ResizeObserver(measureFree);
+    if (gapRef.current) seen.observe(gapRef.current);
+    if (rootRef.current) seen.observe(rootRef.current);
+    return () => seen.disconnect();
+  }, [measureFree]);
+  /* Swapping one panel for the other moves the gap without changing its size, which the observer cannot see. */
+  React.useLayoutEffect(measureFree, [measureFree, open, narrow]);
+
   /* The page can sit in a narrow workspace tab on a wide screen, so its own width decides. */
   React.useLayoutEffect(() => {
     const root = rootRef.current;
@@ -140,7 +156,12 @@ export function CircuitsPage(_props: RouteProps) {
     const measure = () => {
       const w = root.clientWidth;
       if (w === 0 || w === last) return;
-      if (last === 0 && w < NARROW) setOpen({ controls: w >= TINY, readings: false });
+      if (last === 0 && w < NARROW) {
+        /* From the controls to the end of the row: what the bench gets once the readings are shut. */
+        const gap = gapRef.current, row = gap?.parentElement;
+        const bench = gap && row ? row.offsetLeft + row.offsetWidth - gap.offsetLeft : 0;
+        setOpen({ controls: bench >= MIN_BENCH, readings: false });
+      }
       else if (last >= NARROW && w < NARROW) setOpen((o) => ({ controls: o.controls, readings: o.readings && !o.controls }));
       last = w;
       setWidth(w);
@@ -167,6 +188,7 @@ export function CircuitsPage(_props: RouteProps) {
     }
     setStageDown(null);
     stageRef.current = stage;
+    measureFree();
     let raf = 0;
     let last = performance.now();
     let sinceRead = 0;
@@ -192,7 +214,7 @@ export function CircuitsPage(_props: RouteProps) {
       setHover(null);
       stage.dispose();
     };
-  }, [stageKey, refresh]);
+  }, [stageKey, refresh, measureFree]);
 
   const play = (on: boolean) => { runRef.current.playing = on; setPlaying(on); };
   const pickPreset = (id: CircuitPresetId) => {
@@ -395,8 +417,9 @@ export function CircuitsPage(_props: RouteProps) {
           </div>
         </header>
 
-        <div className="flex min-h-0 flex-1 justify-between gap-2.5">
-          {open.controls ? controls : <span />}
+        <div className="flex min-h-0 flex-1 gap-2.5">
+          {open.controls && controls}
+          <div ref={gapRef} data-circuits-free="" className="min-w-0 flex-1" />
           {open.readings && !(narrow && open.controls) && readings}
         </div>
 

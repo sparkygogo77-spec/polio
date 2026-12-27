@@ -1,5 +1,5 @@
 /**
- * Small pieces the Heart, Faults and OC Map stages share. No DOM, React or Three.js import, so Node tests load it directly.
+ * Small pieces the Heart, Circuits, Faults and OC Map stages share. No DOM, React or Three.js import, so Node tests load it directly.
  */
 
 interface SceneNode {
@@ -54,4 +54,60 @@ export function createLatestRequest(): { start: () => LatestTicket; cancel: () =
     },
     cancel,
   };
+}
+
+export interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** The camera shape for a view, and the setViewOffset arguments; no offset means use the whole view. */
+export interface ViewFrame {
+  aspect: number;
+  offset: [fullWidth: number, fullHeight: number, x: number, y: number, width: number, height: number] | null;
+}
+
+/** Less room than this between the panels is not worth framing for. */
+const MIN_FREE_W = 160;
+const MIN_FREE_H = 120;
+
+/**
+ * Frame the 3D view for the space its panels leave free: the camera target lands in the middle of `free`, while the
+ * picture still covers the full view behind the panels. Without a usable free rectangle, the full view.
+ */
+export function frameView(full: { w: number; h: number }, free: Rect | null): ViewFrame {
+  if (free) {
+    // A rectangle measured before a resize can stick out of the new view.
+    const x = Math.max(0, free.x);
+    const y = Math.max(0, free.y);
+    const w = Math.min(full.w, free.x + free.w) - x;
+    const h = Math.min(full.h, free.y + free.h) - y;
+    if (w >= MIN_FREE_W && h >= MIN_FREE_H) return { aspect: w / h, offset: [w, h, -x, -y, full.w, full.h] };
+  }
+  return { aspect: full.w / full.h, offset: null };
+}
+
+export function sameRect(a: Rect | null, b: Rect | null): boolean {
+  return a === b || (!!a && !!b && a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h);
+}
+
+interface FramedCamera {
+  aspect: number;
+  setViewOffset(...args: NonNullable<ViewFrame["offset"]>): void;
+  clearViewOffset(): void;
+  updateProjectionMatrix(): void;
+}
+
+export function applyFrame(camera: FramedCamera, frame: ViewFrame): void {
+  camera.aspect = frame.aspect;
+  if (frame.offset) camera.setViewOffset(...frame.offset);
+  else camera.clearViewOffset();
+  camera.updateProjectionMatrix();
+}
+
+/** How many times further back to stand when the view is narrower than the shape a preset was framed for. */
+export function stepBack(framedAspect: number, aspect: number): number {
+  return Math.max(1, framedAspect / aspect);
 }

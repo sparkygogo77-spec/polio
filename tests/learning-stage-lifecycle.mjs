@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * How the Heart, Faults and OC Map 3D views behave while they live: what can be clicked, resizing, a lost graphics
+ * How the Heart, Circuits, Faults and OC Map 3D views behave while they live: what can be clicked, resizing, a lost graphics
  * context, the Faults clock, camera flights, restarting one view, and the drawers of a narrow floating tab.
  *
  * Run with:
@@ -52,7 +52,7 @@ const FAKES = `
 `;
 const hooks = registerHooks({
   load(url, context, next) {
-    if (!/\/(heart|faults|ocmap)\/scene\.ts$/.test(url)) return next(url, context);
+    if (!/\/(heart|circuits|faults|ocmap)\/scene\.ts$/.test(url)) return next(url, context);
     const source = readFileSync(fileURLToPath(url), "utf8")
       .replace("new THREE.WebGLRenderer(", "new FakeRenderer(")
       .replace("new OrbitControls(", "new FakeControls(");
@@ -60,13 +60,16 @@ const hooks = registerHooks({
   },
 });
 const { HeartStage } = await import("../src/features/heart/scene.ts");
+const { CircuitsStage } = await import("../src/features/circuits/scene.ts");
 const { FaultsStage } = await import("../src/features/faults/scene.ts");
 const { OcMapStage } = await import("../src/features/ocmap/scene.ts");
 hooks.deregister();
 const { sampleCardiacCycle } = await import("../src/features/heart/data/physiology.ts");
 const { getScenarioById } = await import("../src/features/faults/data/faults.ts");
 const { getScenarioWeatherSnapshot } = await import("../src/features/ocmap/data/weather.ts");
-const { createLatestRequest, placeTooltip } = await import("../src/features/ocmap/stageKit.ts");
+const { createLab } = await import("../src/features/circuits/data/lab.ts");
+const { HEART_CAMERA_PRESETS } = await import("../src/features/heart/data/structures.ts");
+const { createLatestRequest, frameView, placeTooltip } = await import("../src/features/ocmap/stageKit.ts");
 const { drawersAtWidth, withDrawer } = await import("../src/features/ocmap/pageDrawers.ts");
 const { createSoftCloudTexture, createWaterAlbedoTexture, createWaterNormalTexture } = await import(
   "../src/features/ocmap/surfaceTextures.ts"
@@ -117,6 +120,12 @@ const MAKERS = {
   Heart: (callbacks = {}) => {
     const container = makeContainer();
     return { container, stage: new HeartStage(container, { onSelect() {}, ...callbacks }), frame: heartFrame };
+  },
+  Circuits: (callbacks = {}) => {
+    const container = makeContainer();
+    const { bench } = createLab("divider");
+    const stage = new CircuitsStage(container, { onSelect() {}, onHover() {}, onContextLost() {}, ...callbacks }, bench);
+    return { container, stage, frame: (s, dt = 0.016) => s.renderFrame(bench, dt) };
   },
   Faults: (callbacks = {}, state = {}) => {
     const container = makeContainer();
@@ -277,6 +286,169 @@ await check("Heart and Faults: starting a drag cancels a camera flight", () => {
     stage.controls.dispatchEvent(new Event("start"));
     for (let i = 0; i < 5; i++) frame(stage);
     assert.ok(stage.camera.position.distanceTo(mid) < 1e-9, `${name}: the flight kept pulling`);
+  }
+});
+
+// ── Framing for the space the panels leave free ────────────────────────────
+/** A Heart or Circuits stage of this size on screen, with the clicks measured the same way. */
+function sized(name, w, h, callbacks) {
+  const made = MAKERS[name](callbacks);
+  const resize = observers.at(-1);
+  const setSize = (width, height) => {
+    Object.assign(made.container, { clientWidth: width, clientHeight: height });
+    made.stage.renderer.domElement.getBoundingClientRect = () => ({ left: 0, top: 0, width, height });
+    resize();
+  };
+  setSize(w, h);
+  made.frame(made.stage);
+  const onScreen = (point) => {
+    const { clientWidth, clientHeight } = made.container;
+    const { camera } = made.stage;
+    camera.updateMatrixWorld();
+    const p = point.clone().project(camera);
+    return { x: ((p.x + 1) / 2) * clientWidth, y: ((1 - p.y) / 2) * clientHeight };
+  };
+  return { ...made, setSize, onScreen };
+}
+const inside = (p, r) => p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
+const FREE_WIDE = { x: 292, y: 62, w: 451, h: 411 };
+const FREE_NARROW = { x: 285, y: 100, w: 320, h: 340 };
+
+await check("Heart and Circuits: the camera target sits in the middle of the free space", () => {
+  for (const name of ["Heart", "Circuits"]) {
+    for (const [w, h, free] of [[1015, 648, FREE_WIDE], [615, 648, FREE_NARROW]]) {
+      const { stage, onScreen } = sized(name, w, h);
+      stage.setFreeRect(free);
+      const at = onScreen(stage.controls.target);
+      assert.ok(Math.abs(at.x - (free.x + free.w / 2)) < 0.5, `${name} ${w}: x ${at.x}`);
+      assert.ok(Math.abs(at.y - (free.y + free.h / 2)) < 0.5, `${name} ${w}: y ${at.y}`);
+    }
+  }
+});
+
+await check("Circuits: all four corners of the bench are inside the free space", () => {
+  for (const [w, h, free] of [[1015, 648, FREE_WIDE], [615, 648, FREE_NARROW], [1600, 900, { x: 290, y: 60, w: 1000, h: 640 }]]) {
+    const { stage, onScreen } = sized("Circuits", w, h);
+    stage.setFreeRect(free);
+    for (const x of [-4.9, 4.9]) for (const z of [-3.1, 3.1]) {
+      const at = onScreen(new THREE.Vector3(x, 0, z));
+      assert.ok(inside(at, free), `${free.w}x${free.h}: corner ${x},${z} is at ${at.x.toFixed(0)},${at.y.toFixed(0)}`);
+    }
+  }
+});
+
+await check("Heart: the whole heart is inside the free space from every preset, through the beat", () => {
+  for (const [w, h, free] of [[1015, 648, FREE_WIDE], [615, 648, FREE_NARROW]]) {
+    const { stage, onScreen } = sized("Heart", w, h);
+    stage.setFreeRect(free);
+    for (const preset of HEART_CAMERA_PRESETS) {
+      stage.setCameraPreset(preset.id);
+      for (let i = 0; i < 12; i++) heartFrame(stage, LAYERS_ON, 0.08);
+      for (const phase of [0.05, 0.2, 0.6]) {
+        stage.renderFrame(sampleCardiacCycle(phase, "normal_sinus"), LAYERS_ON, null, 0.016, "normal_sinus");
+        stage.rig.heartBody.traverseVisible((o) => {
+          const spots = o.isMesh && o.geometry.attributes.position;
+          for (let i = 0; spots && i < spots.count; i += 7) {
+            const at = onScreen(new THREE.Vector3().fromBufferAttribute(spots, i).applyMatrix4(o.matrixWorld));
+            assert.ok(inside(at, free), `${preset.id} ${free.w}x${free.h}: ${o.name || "part"} at ${at.x.toFixed(0)},${at.y.toFixed(0)}`);
+          }
+        });
+      }
+    }
+  }
+});
+
+await check("Circuits: a click on R2 where it is drawn still picks R2", () => {
+  const picked = [];
+  const { stage, onScreen } = sized("Circuits", 1015, 648, { onSelect: (id) => picked.push(id) });
+  stage.setFreeRect(FREE_WIDE);
+  const at = onScreen(new THREE.Vector3(3, 0.5, 0.02));
+  assert.ok(inside(at, FREE_WIDE));
+  click(stage, at.x, at.y);
+  assert.deepEqual(picked, ["R2"]);
+});
+
+await check("Heart and Circuits: a new free space draws once, the same one draws nothing, a resize keeps it", () => {
+  for (const name of ["Heart", "Circuits"]) {
+    const { stage, setSize, onScreen } = sized(name, 1015, 648);
+    const { renderer, camera } = stage;
+    let draws = renderer.draws;
+    stage.setFreeRect(FREE_WIDE);
+    assert.equal(renderer.draws, draws + 1, name);
+    stage.setFreeRect({ ...FREE_WIDE });
+    assert.equal(renderer.draws, draws + 1, `${name}: drew for nothing`);
+
+    setSize(1100, 700);
+    assert.equal(camera.aspect, FREE_WIDE.w / FREE_WIDE.h, `${name}: the resize dropped the free space`);
+    assert.deepEqual([camera.view.enabled, camera.view.width, camera.view.height], [true, 1100, 700]);
+    assert.ok(Math.abs(onScreen(stage.controls.target).x - (FREE_WIDE.x + FREE_WIDE.w / 2)) < 0.5);
+
+    stage.setFreeRect({ x: 0, y: 0, w: 100, h: 400 });
+    assert.deepEqual([camera.view.enabled, camera.aspect], [false, 1100 / 700], `${name}: too small means the full view`);
+    stage.setFreeRect(FREE_WIDE);
+    stage.setFreeRect(null);
+    assert.deepEqual([camera.view.enabled, camera.aspect], [false, 1100 / 700]);
+
+    renderer.domElement.dispatchEvent(new Event("webglcontextlost", { cancelable: true }));
+    draws = renderer.draws;
+    stage.setFreeRect(FREE_WIDE);
+    assert.equal(renderer.draws, draws, `${name}: drew while lost`);
+    stage.dispose();
+    stage.setFreeRect(null);
+    assert.equal(renderer.draws, draws, `${name}: drew after dispose`);
+  }
+});
+
+await check("Heart and Circuits: a new shape steps back only from a view the user has not moved", () => {
+  for (const name of ["Heart", "Circuits"]) {
+    const thin = { x: 300, y: 60, w: 200, h: 420 };
+    const { stage } = sized(name, 1015, 648);
+    const away = () => stage.camera.position.distanceTo(stage.controls.target);
+    stage.setFreeRect(FREE_WIDE);
+    const near = away();
+    // Pressing on a part starts the controls too; without a drag the view has not moved.
+    stage.controls.dispatchEvent(new Event("start"));
+    stage.setFreeRect(thin);
+    assert.ok(away() > near * 1.2, `${name}: did not step back`);
+    stage.setFreeRect(FREE_WIDE);
+    assert.ok(Math.abs(away() - near) < 1e-6, `${name}: did not come back`);
+
+    stage.camera.position.x += 0.5;
+    const mine = stage.camera.position.clone();
+    stage.setFreeRect(thin);
+    assert.ok(stage.camera.position.distanceTo(mine) < 1e-9, `${name}: moved the user's own view`);
+  }
+});
+
+await check("Heart: a drawer opening mid-flight changes where a preset flight ends, and leaves a structure close-up alone", () => {
+  const thin = { x: 300, y: 60, w: 200, h: 420 };
+  const { stage } = sized("Heart", 1015, 648);
+  const settle = () => { for (let i = 0; i < 12; i++) heartFrame(stage, LAYERS_ON, 0.08); };
+  const away = () => stage.camera.position.distanceTo(stage.controls.target);
+  stage.setFreeRect(thin);
+  stage.setCameraPreset("valves_top");
+  settle();
+  const far = away();
+  stage.setFreeRect(FREE_WIDE);
+  stage.setCameraPreset("valves_top");
+  heartFrame(stage);
+  stage.setFreeRect(thin);
+  settle();
+  assert.ok(Math.abs(away() - far) < 1e-6, `${away()} is not ${far}`);
+  stage.focusPosition([0.4, 0.2, 0]);
+  stage.setFreeRect(FREE_WIDE);
+  settle();
+  assert.ok(Math.abs(away() - 4.4) < 1e-6, "the close-up was pulled back");
+});
+
+await check("A free space left over from before a resize is cut to the view; both pages hand theirs over", () => {
+  assert.deepEqual(frameView({ w: 600, h: 500 }, { x: 300, y: 50, w: 500, h: 400 }), { aspect: 300 / 400, offset: [300, 400, -300, -50, 600, 500] });
+  assert.deepEqual(frameView({ w: 600, h: 500 }, null), { aspect: 1.2, offset: null });
+  for (const page of ["heart/HeartPage.tsx", "circuits/CircuitsPage.tsx"]) {
+    const src = read(page);
+    assert.match(src, /setFreeRect\(\{ x: gap\.offsetLeft/, page);
+    assert.match(src, /stageRef\.current = stage;\s+measureFree\(\);/, `${page}: a restarted view must get it too`);
+    assert.match(src, /useLayoutEffect\(measureFree, \[measureFree, (leftOpen, rightOpen|open, narrow)\]\)/, page);
   }
 });
 

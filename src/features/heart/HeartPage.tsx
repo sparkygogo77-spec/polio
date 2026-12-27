@@ -404,6 +404,7 @@ export function HeartPage(_props: RouteProps) {
   const inWorkspace = useInWorkspace();
   const pageRef = React.useRef<HTMLDivElement | null>(null);
   const canvasHostRef = React.useRef<HTMLDivElement | null>(null);
+  const gapRef = React.useRef<HTMLDivElement | null>(null);
   const tooltipRef = React.useRef<HTMLDivElement | null>(null);
   const stageRef = React.useRef<HeartStage | null>(null);
 
@@ -422,6 +423,21 @@ export function HeartPage(_props: RouteProps) {
     left: true,
     right: !inWorkspace,
   });
+
+  // The 3D view frames the heart for the space the header, drawers and chart leave free
+  const measureFree = React.useCallback(() => {
+    const gap = gapRef.current;
+    if (!gap || !pageRef.current?.clientWidth) return; // a hidden workspace tab measures 0
+    stageRef.current?.setFreeRect({ x: gap.offsetLeft, y: gap.offsetTop, w: gap.offsetWidth, h: gap.offsetHeight });
+  }, []);
+  React.useLayoutEffect(() => {
+    const seen = new ResizeObserver(measureFree);
+    if (gapRef.current) seen.observe(gapRef.current);
+    if (pageRef.current) seen.observe(pageRef.current);
+    return () => seen.disconnect();
+  }, [measureFree]);
+  // Swapping one drawer for the other moves the gap without changing its size, which the observer cannot see
+  React.useLayoutEffect(measureFree, [measureFree, leftOpen, rightOpen]);
 
   // Refs synced for the 60fps requestAnimationFrame loop (avoids restarting loop every frame)
   const simRef = React.useRef({
@@ -467,6 +483,7 @@ export function HeartPage(_props: RouteProps) {
       return;
     }
     stageRef.current = stage;
+    measureFree();
     setContextLost(false);
     if (cameraPresetId !== "anterior_cutaway") stage.setCameraPreset(cameraPresetId);
 
@@ -975,7 +992,7 @@ export function HeartPage(_props: RouteProps) {
           )}
 
           {/* Open Center Spacer (Orbit/Zoom happens directly on underlying canvas) */}
-          <div className="min-w-0 flex-1" />
+          <div ref={gapRef} data-heart-free="" className="min-w-0 flex-1" />
 
           {/* Right Structure & Phase Inspector Drawer */}
           {rightOpen && (
