@@ -34,6 +34,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { takeDoc } from "../src/features/studio/docTake.ts";
+import { undecidedCopies, wordsOf } from "../src/features/studio/shelf/library/copyButton.ts";
 import { usesOf, pageFeatures, getWork, inputsOf, withWork } from "../src/features/studio/shelf/library/works.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -144,16 +145,32 @@ check("…and a second feature added to a part keeps the first one's switch", us
 /* ----------------------------------------------------------- nothing else moves */
 const plain = JSON.parse(raw); delete plain.behaviours;
 const tookPlain = takeDoc(prev, plain, { format: () => ({}), look: () => ({}) });
-check("control: without a behaviours section, every part comes in exactly as written", J(tookPlain.nodes) === J(JSON.parse(raw).nodes));
+/* Taking any document in does two things on purpose, with or without behaviours, each held here to its own rule:
+   · a one-line part whose box cannot hold a line at the written leading takes the room it has (docTake.ts#fitLeading, tests/one-line-room.mjs);
+   · a copy button nothing was decided for gets Copy, set to words on the page (copyButton.ts, tests/copy-common-sense.mjs). */
+const fitted = (n) => {
+  const { font, pad, h } = n, room = h - Math.max(0, pad?.top ?? 0) - Math.max(0, pad?.bottom ?? 0);
+  if (!n.from?.selector || !(font?.px > 0) || typeof font.leading !== "number" || !(room > 0) || room >= font.px * font.leading - 0.5) return n;
+  return { ...n, font: { ...font, leading: Math.round((room / font.px) * 1e4) / 1e4 } };
+};
+const written = JSON.parse(raw).nodes, copies = new Set(undecidedCopies(written).map((n) => n.id));
+const said = written.map((n) => wordsOf(n.content).replace(/\s+/g, " ").trim()).filter(Boolean);
+const offPlain = tookPlain.nodes.filter((n, i) => {
+  const o = fitted(written[i]);
+  if (!copies.has(o.id)) return J(n) !== J(o);
+  const { work, ...rest } = n, { work: before, ...own } = o, copied = work?.inputs?.text;
+  return J(rest) !== J(own) || !!before || J(work) !== J({ id: "copy-toast", inputs: copied ? { text: copied } : {} }) || (!!copied && !said.some((w) => w.includes(copied)));
+});
+check("control: without a behaviours section, every part comes in as written, but for a line fitted to its box and Copy on an undecided copy button", tookPlain.nodes.length === written.length && offPlain.length === 0, offPlain.map((n) => n.id).join());
 check("control: the section itself is not kept on the board, only what it attached", !("behaviours" in took));
 /* The one part attaching may add: a layer at a repainted canvas's box carrying Dust (sink's `motion.canvases`, tests/motion-sampled.mjs). */
 const rawIds = new Set(JSON.parse(raw).nodes.map((x) => x.id));
 const added = nodes.filter((n) => !rawIds.has(n.id));
 const particles = (B.motion?.canvases ?? []).filter((c) => c.kind === "particles").length;
 check("control: the only parts added are the Dust layers, one for each repainted canvas", added.length === particles && added.every((n) => usesOf(n.work).some((u) => u.id === "dust-canvas") && n.inert === true), J(added.map((n) => n.id)));
-const moved = nodes.filter((n) => rawIds.has(n.id)).filter((n) => { const o = JSON.parse(raw).nodes.find((x) => x.id === n.id); const { work, motion, art, ...a } = n; const { work: w2, motion: m2, art: a2, ...b } = o; if (lights.includes(n.id) && !("opacity" in a)) delete b.opacity; return J(a) !== J(b); });
+const moved = nodes.filter((n) => rawIds.has(n.id)).filter((n) => { const o = fitted(written.find((x) => x.id === n.id)); const { work, motion, art, ...a } = n; const { work: w2, motion: m2, art: a2, ...b } = o; if (lights.includes(n.id) && !("opacity" in a)) delete b.opacity; return J(a) !== J(b); });
 /* A light's captured opacity is read mid-blink, so attaching drops it (library/captured.ts, "A LOOP'S STOPS ARE THE RULE'S"): dropped is allowed, changed is not. */
-check("control: attaching changes nothing about a part but its features (and a light's handed-over blink and mid-blink opacity)", moved.length === 0, moved.map((n) => n.id).join());
+check("control: attaching changes nothing about a part but its features (and a line fitted to its box, a light's handed-over blink and mid-blink opacity)", moved.length === 0, moved.map((n) => n.id).join());
 
 const failed = results.filter((r) => !r).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);

@@ -110,7 +110,10 @@ check("the Sandrounds bar can be put away and stands aside for another model vie
   assert.match(s, /keysTaken\(\) \|\| aside\.current\) return;/);
   /* its groups wrap instead of overlapping */
   assert.match(s, /flex min-w-0 flex-wrap items-center" style=\{\{ gap: 3, maxWidth: "100%" \}\} role="group" aria-label="Questions"/);
-  assert.match(s, /flex min-w-0 flex-wrap items-center" style=\{\{ gap: 3, maxWidth: "100%", \.\.\.\(handOn/);
+  /* the Options row stays on one line since e124da759, so the grid and the x keep their place in it (visual-qa-polish 6b); its chips scroll */
+  assert.match(s, /data-sandrounds-option-row="" className="flex w-full min-w-0 flex-nowrap items-center"/);
+  assert.match(s, /flex min-w-0 flex-1 flex-nowrap items-center" style=\{\{ gap: 3, \.\.\.\(handOn \? \{ display: "none" \} : null\) \}\} role="group" aria-label="Options"/);
+  assert.match(s, /data-sandrounds-chips=\{items\.length\} className="flex min-w-0 shrink items-center" style=\{\{[^}]*overflowX: "auto"/);
 });
 
 /* ------------------------------------------------------------------ 2. slider */
