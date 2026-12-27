@@ -50,6 +50,8 @@ import {
   sampleElevationFt,
 } from "./data/terrain";
 import {
+  cloudDeckAt,
+  cloudDeckText,
   getRainingStations,
   getScenarioWeatherSnapshot,
   interpolateWeatherAt,
@@ -1263,9 +1265,7 @@ export function OcMapPage(_props: RouteProps) {
                     </span>
                   </div>
                   <div className="text-[9.5px] text-slate-400 truncate">
-                    {santiagoReading.cloudBaseFt <= santiagoReading.elevationFt
-                      ? "In cloud deck"
-                      : `Base ${fmtInt(santiagoReading.cloudBaseFt)} ft`}
+                    {cloudDeckText(santiagoReading, santiagoReading.elevationFt)}
                   </div>
                 </button>
               )}
@@ -1946,7 +1946,8 @@ function WeatherCard({
   elevationFt: number;
   highlightCloudBase?: boolean;
 }) {
-  const inClouds = sample.cloudBaseFt <= elevationFt;
+  const deck = cloudDeckAt(sample, elevationFt);
+  const inClouds = highlightCloudBase && deck === "inside";
   return (
     <div className="rounded-md bg-slate-950/85 border border-sky-500/30 p-2.5 space-y-2">
       <div className="flex items-center justify-between gap-2">
@@ -1966,7 +1967,7 @@ function WeatherCard({
         </span>
       </div>
 
-      {highlightCloudBase && inClouds && (
+      {inClouds && (
         <div className="px-2 py-1 rounded bg-sky-500/20 border border-sky-400/50 text-[10px] font-semibold text-sky-100 uppercase tracking-wide flex items-center gap-1.5">
           <Cloud className="w-3 h-3 shrink-0" />
           <span>
@@ -2010,7 +2011,7 @@ function WeatherCard({
         <span aria-hidden="true" className="text-slate-600">·</span>
         <span className="whitespace-nowrap">Cloud {Math.round(sample.cloudCoverPct)}%</span>
         <span aria-hidden="true" className="text-slate-600">·</span>
-        <span className="whitespace-nowrap">Base {fmtInt(sample.cloudBaseFt)} ft</span>
+        <span className="whitespace-nowrap">{deck === "none" ? "No cloud deck" : `Base ${fmtInt(sample.cloudBaseFt)} ft`}</span>
         <span aria-hidden="true" className="text-slate-600">·</span>
         <span className="inline-flex items-center gap-0.5 whitespace-nowrap">
           <Gauge className="w-2.5 h-2.5 shrink-0" />

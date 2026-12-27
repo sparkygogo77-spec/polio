@@ -33,7 +33,7 @@ import {
 } from "./data/terrain.ts";
 import { OC_CITIES } from "./data/cities.ts";
 import { OC_ZIPS, nearestPlace } from "./data/zips.ts";
-import { interpolateWeatherAt } from "./data/weather.ts";
+import { cloudDeckAt, interpolateWeatherAt } from "./data/weather.ts";
 import {
   BEACH,
   PILLAR_STOPS,
@@ -1678,7 +1678,7 @@ export class OcMapStage {
 
     // 1. Volumetric cloud decks
     for (const st of stations) {
-      if (st.cloudCoverPct < 28 && !st.isRaining) continue;
+      if (cloudDeckAt(st, st.elevationFt) === "none") continue;
       // The marine layer's low deck is the fog sheet, not separate puffs.
       if (marine && st.cloudBaseFt < 2000) continue;
       const w = latLngToWorld(st.lat, st.lng);

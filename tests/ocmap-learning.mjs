@@ -54,6 +54,8 @@ import {
   OC_WEATHER_STATIONS,
   getRainingStations,
   getScenarioWeatherSnapshot,
+  cloudDeckAt,
+  cloudDeckText,
   interpolateWeatherAt,
 } from "../src/features/ocmap/data/weather.ts";
 
@@ -1830,6 +1832,25 @@ for (const [w, h] of [[455, 648], [748, 570], [1050, 648]]) {
 }
 function groundPoints(points) {
   return points.slice(1).flatMap((b, i) => Array.from({ length: 60 }, (_, k) => [points[i].lat + ((b.lat - points[i].lat) * k) / 60, points[i].lng + ((b.lng - points[i].lng) * k) / 60]));
+}
+
+// ---------------------------------------------------------------------------
+// 21. Honest cloud notes
+// ---------------------------------------------------------------------------
+{
+  const sky = (cloudCoverPct, isRaining = false) => ({ cloudCoverPct, cloudBaseFt: 3281, isRaining });
+  check("a clear sky never says inside a cloud deck and names no base", cloudDeckAt(sky(0), 5689) === "none" && cloudDeckText(sky(0), 5689) === "No cloud deck");
+  check("90% cover with that same base puts the peak inside and the coast below", cloudDeckAt(sky(90), 5689) === "inside" && cloudDeckAt(sky(90), 40) === "above" && cloudDeckText(sky(90), 40) === "Base 3,281 ft");
+  check("27% is no deck, 28% is one, and rain always is", cloudDeckAt(sky(27), 5689) === "none" && cloudDeckAt(sky(28), 5689) === "inside" && cloudDeckAt(sky(5, true), 40) === "above");
+  const page = fs.readFileSync(path.join(ROOT, "src/features/ocmap/OcMapPage.tsx"), "utf8");
+  const uses = page.split("\n").filter((l) => /cloudBaseFt/.test(l));
+  check("the page's only two base heights are given with a deck there", uses.length === 2 && uses.some((l) => /deck === "none" \? "No cloud deck"/.test(l)) && /\{inClouds && \([\s\S]{0,400}Summit inside cloud deck \(base/.test(page) && /inClouds = highlightCloudBase && deck === "inside"/.test(page), `${uses.length} lines`);
+  check("the scene draws clouds by the same rule", /cloudDeckAt\(st, st\.elevationFt\) === "none"\) continue/.test(fs.readFileSync(path.join(ROOT, "src/features/ocmap/scene.ts"), "utf8")));
+  const says = scenarioIds.map((id) => {
+    const snap = getScenarioWeatherSnapshot(id);
+    return [id, ...[[33.7106, -117.5342, 5689], [33.6595, -117.9988, 39]].map(([lat, lng, ft]) => cloudDeckText(interpolateWeatherAt(lat, lng, ft, snap), ft))];
+  });
+  check("each weather scene says what it should for the peak and the coast", says.find((s) => s[0] === "pacific_rainstorm")[1] === "In cloud deck" && says.find((s) => s[0] === "marine_layer")[1] === "No cloud deck" && /^Base/.test(says.find((s) => s[0] === "marine_layer")[2]) && says.find((s) => s[0] === "santa_ana_winds").slice(1).every((t) => t === "No cloud deck"), says.map(([id, a, b]) => `${id}: peak "${a}", coast "${b}"`).join("; "));
 }
 
 // ---------------------------------------------------------------------------
