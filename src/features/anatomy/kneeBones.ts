@@ -39,6 +39,21 @@ const SHIN: readonly Ring[] = [
   [0.0882, 0.0712, 0.008, 0.0154, 0.0142], [0.0884, 0.0708, 0.008, 0.0118, 0.0125], [0.0895, 0.0705, 0.008, 0.0098, 0.0105],
 ];
 
+/** The way straight out of the shin bone on the left, level with the point, and how far outside the bone it is. Null above and below it. */
+export function outsideShin(x: number, y: number, z: number): { x: number; z: number; off: number } | null {
+  /* The joint's cushion stands as wide as the bone under it. */
+  const level = Math.min(y, 0.461);
+  const below = SHIN.findIndex((ring) => ring[1] <= level);
+  if (y > 0.476 || below < 1) return null;
+  const [a, b] = [SHIN[below - 1]!, SHIN[below]!];
+  const t = (a[1] - level) / (a[1] - b[1]);
+  const [midX, , midZ, wide, deep] = a.map((n, k) => n + (b[k]! - n) * t) as [number, number, number, number, number];
+  const [dx, dz] = [x - midX, z - midZ];
+  const away = Math.hypot(dx, dz);
+  if (away < 1e-6) return { x: -1, z: 0, off: -wide };
+  return { x: dx / away, z: dz / away, off: away - away / Math.hypot(dx / wide, dz / deep) };
+}
+
 /** Draws the inner side of the shin bone's lower end down into a knob beside the ankle bone. */
 function innerKnob(geo: THREE.BufferGeometry, round: number): THREE.BufferGeometry {
   const pos = geo.attributes.position as THREE.BufferAttribute;
@@ -91,11 +106,10 @@ const DRAW_UP = { from: 0.66, to: 0.548 } as const;
 /** The inner and outer muscle narrow from here down to a point this far to the side of the tendon's middle. */
 const NARROW = { from: 0.65, aside: 0.0145, x: 0.098, z: 0.0445, most: 0.93 } as const;
 
-/** Ends the front thigh muscles in one flat tendon, which is part of the middle one. `place` puts the shape in the body. */
-export function endInKneeTendon(id: string, geo: THREE.BufferGeometry, place: THREE.Matrix4): THREE.BufferGeometry {
+/** Ends the front thigh muscles in one flat tendon, which is part of the middle one. The shape is in body coordinates. */
+export function endInKneeTendon(id: string, geo: THREE.BufferGeometry): THREE.BufferGeometry {
   const side = THIGH.exec(id);
   if (!side) return geo;
-  geo.applyMatrix4(place);
   const pos = geo.attributes.position as THREE.BufferAttribute;
   let low = Infinity;
   for (let i = 0; i < pos.count; i++) low = Math.min(low, pos.getY(i));
@@ -114,6 +128,5 @@ export function endInKneeTendon(id: string, geo: THREE.BufferGeometry, place: TH
     }
   }
   geo.computeVertexNormals();
-  const whole = side[1] === "rectus-femoris" ? join([geo, join([loft(ABOVE, 12)], side[2] === "right" ? -1 : 1)]) : geo;
-  return whole.applyMatrix4(place.clone().invert());
+  return side[1] === "rectus-femoris" ? join([geo, join([loft(ABOVE, 12)], side[2] === "right" ? -1 : 1)]) : geo;
 }

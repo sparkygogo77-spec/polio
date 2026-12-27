@@ -36,6 +36,10 @@ function thighbone(): Field {
   return (x, y, z) => (y > 0.7 ? top : knee)(x, y, z);
 }
 
+let solidBone: Field | null = null;
+/** How far a point on the left is outside the thighbone, in metres. Negative inside. */
+export const outsideThighbone: Field = (x, y, z) => (solidBone ??= thighbone())(x, y, z);
+
 /** The band from the front of the hip bone's wing down over the joint to the front of the thighbone. */
 const BAND: readonly Ring[] = [
   [0.1035, 0.947, 0.0425, 0.0045, 0.0016], [0.1035, 0.941, 0.0415, 0.0075, 0.0021], [0.1045, 0.928, 0.038, 0.0085, 0.0021],

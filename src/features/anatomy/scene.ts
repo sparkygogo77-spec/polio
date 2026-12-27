@@ -40,7 +40,8 @@ import { buildPelvisBone } from "./pelvisBones.ts";
 import { BOWEL_RINGS, bowelRadius, buildBowelApron, tuckBehindApron } from "./bowelApron.ts";
 import { buildBreastbone } from "./breastbone.ts";
 import { buildHipPart } from "./hipBones.ts";
-import { buildKneePart, endInKneeTendon } from "./kneeBones.ts";
+import { buildKneePart } from "./kneeBones.ts";
+import { fitThighMuscle } from "./thighEnds.ts";
 import { buildSkinPatch } from "./skinSheets.ts";
 import { HAND_THICKNESS, liesInHand } from "./limbSize.ts";
 import { buildHandFootBone, footPieces, handPieces, joinPieces } from "./handFootBones.ts";
@@ -2994,7 +2995,7 @@ export class AnatomyStage {
           );
         }
         group.updateMatrix();
-        const organGeo = endInKneeTendon(structure.id, buildOrganShapeGeometry(organ), group.matrix);
+        const organGeo = fitThighMuscle(structure.id, buildOrganShapeGeometry(organ), group.matrix);
         const mesh = new THREE.Mesh(organGeo, mainMaterial);
         mesh.renderOrder =
           structure.system === "integumentary"
@@ -3009,6 +3010,7 @@ export class AnatomyStage {
         hitObjects.push(mesh);
       } else if (curve) {
         const built = buildCurveStructureGeometry(structure, curve, curveLength);
+        built.geometry = fitThighMuscle(structure.id, built.geometry);
         endBesideAnkle(structure.id, built.geometry);
         tuckBehindApron(structure.id, built.geometry);
         let localOffset: THREE.Vector3 | null = null;

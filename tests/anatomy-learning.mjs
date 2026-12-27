@@ -2114,6 +2114,100 @@ check("Side of the chest: from straight outside no rib comes before a muscle; th
     view.dispose();
   }
 });
+/* Each thigh muscle, the bones its upper and lower end sit on, and how many ends it has below. The front three end in the knee tendon instead. */
+const THIGH_ENDS = {
+  "rectus-femoris": [["ilium"], []], "vastus-lateralis": [["femur"], []], "vastus-medialis": [["femur"], []],
+  hamstrings: [["ischium"], ["fibula", "tibia"]], sartorius: [["ilium"], ["tibia"]], gracilis: [["pubis"], ["tibia"]],
+  "adductor-longus": [["pubis"], ["femur"]], "adductor-magnus": [["ischium"], ["femur"]],
+};
+check("Thigh: every muscle's ends sit on their bones, and none runs through a bone or the skin", () => {
+  const view = mount();
+  try {
+    for (const side of ["left", "right"]) {
+      const bone = Object.fromEntries(["ilium", "ischium", "pubis", "femur", "tibia", "fibula"].map((n) => [n, asPart(view, `bone-${n}-${side}`)]));
+      for (const [name, [above, below]] of Object.entries(THIGH_ENDS)) {
+        const id = `musc-${name}-${side}`;
+        const muscle = asPart(view, id);
+        sound(view, id);
+        if (side === "left") mirrored(view, id);
+        const ys = muscle.points.map((p) => p.y);
+        const [low, high] = [Math.min(...ys), Math.max(...ys)];
+        const upper = muscle.points.filter((p) => p.y > high - 0.006);
+        /* The two hamstring tendons end at different heights. */
+        const lower = muscle.points.filter((p) => p.y < low + (below.length > 1 ? 0.016 : 0.006));
+        for (const [end, bones, word] of [[upper, above, "upper"], [lower, below, "lower"]]) for (const n of bones) {
+          const gap = Math.min(...end.map((p) => toSurface(p, bone[n])));
+          assert.ok(gap <= 0.0015, `${id}: ${word} end is ${mm(gap)} mm from the ${n}`);
+        }
+        for (const p of upper) assert.ok(Math.hypot(...["x", "z"].map((k) => p[k] - upper[0][k])) <= 0.016, `${id} is cut off broad at the top`);
+        for (const p of muscle.points) {
+          assert.ok((outsideSkin(p) ?? -1) <= -0.001, `${id} is ${mm(outsideSkin(p))} mm from the skin`);
+          for (const [n, most] of [["femur", 0.0005], ["tibia", 0.001], ["fibula", 0.001], ["ilium", 0.004], ["ischium", 0.004], ["pubis", 0.004]]) {
+            if (holds(bone[n], p)) assert.ok(toSurface(p, bone[n]) <= most, `${id} is ${mm(toSurface(p, bone[n]))} mm inside the ${n} at ${p.toArray().map(mm)}`);
+          }
+        }
+      }
+    }
+  } finally {
+    view.dispose();
+  }
+});
+check("Side of the chest and waist: no rib or organ shows between the muscle sheets, and their seam is one clean line", () => {
+  const view = mount();
+  try {
+    view.scene.updateMatrixWorld(true);
+    const near = (m) => { const box = new THREE.Box3().setFromObject(m); return box.max.y > 1.05 && box.min.y < 1.29; };
+    /* All but the skin, and the arm, which hangs in front of the chest from here. */
+    const parts = view.visuals.filter((v) => v.group.visible && v.structure.system !== "integumentary" && !/upper_limb/.test(v.structure.region));
+    const owner = new Map(parts.flatMap((v) => v.mainMeshes.filter(near).map((m) => [m, v.structure])));
+    const meshes = [...owner.keys()];
+    const ray = new THREE.Raycaster();
+    const shown = new Map();
+    let all = 0;
+    for (const s of [1, -1]) for (const degrees of [75, 90, 105]) {
+      const a = degrees * Math.PI / 180;
+      const from = new THREE.Vector3(s * Math.sin(a), 0, Math.cos(a));
+      const across = new THREE.Vector3(s * Math.cos(a), 0, -Math.sin(a));
+      for (let k = -0.06; k <= 0.06; k += 0.005) {
+        let flank = false;
+        for (let y = 1.28; y >= 1.06; y -= 0.005) {
+          ray.set(from.clone().addScaledVector(across, k).setY(y + 0.0003), from.clone().negate());
+          const first = owner.get(ray.intersectObjects(meshes, false)[0]?.object);
+          all++;
+          if (first?.system !== "muscular") shown.set(first?.id ?? "nothing", (shown.get(first?.id ?? "nothing") ?? 0) + 1);
+          if (first?.id.startsWith("musc-external-oblique")) flank = true;
+          else assert.ok(!flank || !first?.id.startsWith("musc-serratus"), `the rib muscle comes out through the side belly muscle at height ${mm(y)}, ${degrees} degrees`);
+        }
+      }
+    }
+    console.log(`       ${all} points; not muscle: ${[...shown].map(([id, n]) => `${id} ${n}`).join(", ") || "none"}`);
+    assert.equal(shown.size, 0, [...shown.keys()].join(", "));
+  } finally {
+    view.dispose();
+  }
+});
+check("Thigh and chest side: every shape and material is freed exactly once, and no frame is left waiting", () => {
+  const waiting = frames.size;
+  const view = mount();
+  const freed = new Map();
+  try {
+    assert.equal(frames.size, waiting + 1);
+    const names = [...Object.keys(THIGH_ENDS), "tensor-fasciae-latae", "serratus-anterior", "external-oblique"];
+    for (const side of ["left", "right"]) for (const n of names) view.visualById.get(`musc-${n}-${side}`).group.traverse((o) => {
+      for (const resource of [o.geometry, o.material].flat()) {
+        if (!resource || freed.has(resource)) continue;
+        freed.set(resource, 0);
+        resource.addEventListener("dispose", () => freed.set(resource, freed.get(resource) + 1));
+      }
+    });
+  } finally {
+    view.dispose();
+    view.dispose();
+  }
+  assert.ok(freed.size >= 44, `${freed.size} shapes and materials`);
+  assert.ok([...freed.values()].every((n) => n === 1), `freed ${[...new Set(freed.values())].join(" and ")} times`);
+  assert.equal(frames.size, waiting);
+});
 /* Every fixed point's distance from the skin outline, to a thousandth of a millimetre, recorded on 25d014cbb. */
 const OUTLINE = "9925be639449";
 const TRUNK_SKIN = ["cranial-scalp", "facial-epidermis", "cervical-platysma", "thorax-anterior", "abdominal-wall", "dorsal-thoracolumbar", "pelvic-gluteal"].map((n) => `skin-${n}`);
