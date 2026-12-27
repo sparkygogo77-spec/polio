@@ -483,7 +483,7 @@ for (const [w, h] of [[455, 648], [748, 570], [1050, 648]]) {
     const pos = stage.rainPositions;
     stage.rainDrops.forEach((d, n) => {
       const ground = elevationFtToWorldY(stage.groundFtAt(d.landX, d.landZ), stage.currentExag);
-      if (pos[n * 6 + 4] < Math.min(d.bottomY, Math.max(-0.05, ground)) - 1e-4) under++;
+      if (pos[n * 6 + 4] < Math.max(-0.05, ground) - 1e-3) under++;
     });
   }
   check("no rain drop ends below the ground under it", under === 0 && stage.rainDrops.length > 2000, `${stage.rainDrops.length} drops`);
