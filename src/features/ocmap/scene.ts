@@ -52,7 +52,8 @@ import { roundedLine } from "./lines.ts";
 import { addLandLines } from "./contours.ts";
 import { patchSeaShader } from "./seaPattern.ts";
 import { shoreDistances } from "./shore.ts";
-import { HARBOR_GROUND_FT, harborAt, harborShapes, placeById } from "./harbors.ts";
+import { dryFoot, spotsAlong, standsBetween, towerWidth } from "./towers.ts";
+import { HARBOR_GROUND_FT, OC_HARBORS, harborAt, harborShapes, placeById } from "./harbors.ts";
 import { WindStreaks, createFogSheets } from "./weatherFx.ts";
 import { windToward } from "./wind.ts";
 import { clearOfCards, declutterLabels, placeRovingLabels, type LabelBox } from "./declutter.ts";
@@ -97,8 +98,15 @@ interface PillarRecord {
   groundFt: number;
   population: number;
   densityPerSqMi: number;
+  /** Where it is drawn: the place itself, or the nearest dry ground when its foot would stand in water. */
   worldX: number;
   worldZ: number;
+  /** Its radius at the foot, at full width. */
+  radius: number;
+  /** Its own see-through share, times `fade`: 1 normally, FADED while it stands before the chosen place. */
+  opacity: number;
+  fade: number;
+  covers: boolean;
   baseColor: THREE.Color;
   mesh: THREE.Mesh<THREE.CylinderGeometry, THREE.MeshStandardMaterial>;
   capMesh: THREE.Mesh<THREE.CylinderGeometry, THREE.MeshStandardMaterial>;
@@ -198,6 +206,14 @@ const CORNER_SHIFT_KM = 0.13;
 /** A rounded river may stand this far above its bed; past that the corner stays sharp. */
 const BANK_CLIMB_FT = 15;
 const RAIN_SPREAD = 8.5;
+/** What is left of a tower that stands before the chosen place, and how fast it gets there. */
+const FADED = 0.25;
+const FADE_PER_SEC = 7;
+/** A tower fades once it comes this close to the line of sight, and comes back once it is further off than the second. */
+const COVER_NEAR = 0.15;
+const COVER_CLEAR = 0.6;
+/** The longer side of a world unit on the ground. */
+const KM_PER_UNIT = 0.5546;
 const SKIRT_BOTTOM_Y = -2.4;
 const WATER_LEVEL_Y = -0.05;
 /** Harbor water lies this far above its flat ground: too little to see, enough for the two not to flicker. */
@@ -434,6 +450,14 @@ export class OcMapStage {
   private selectionSprite: THREE.Sprite | null = null;
   /** Enough to put the selection ring and label back on the ground at another height exaggeration. */
   private selectionAnchor: { elevationFt: number; minGroundY: number; labelY: number } | null = null;
+
+  /** The spots of the chosen place that towers must not hide: one, or all along a harbor. */
+  private focusSpots: Array<{ x: number; z: number }> = [];
+  /** Flown to without being picked (a weather station's button): it comes first until the next pick or preset. */
+  private flownTo: THREE.Vector3 | null = null;
+  /** How far the camera stands off in the full-county view. */
+  private fullCountyAway = 1;
+  private towerScale = 1;
 
   private readonly popDensityGrid: Float32Array;
 
@@ -713,6 +737,7 @@ export class OcMapStage {
     this.renderer.domElement.addEventListener("webglcontextrestored", this.handleContextRestored, false);
 
     // Paint initial frame synchronously so the canvas is never pitch-black before first rAF
+    this.updateTowers(1);
     this.declutterPills();
     this.renderer.render(this.scene, this.camera);
 
@@ -767,11 +792,13 @@ export class OcMapStage {
 
   public setSelected(selected: SelectedMapEntity): void {
     this.selected = selected;
+    this.flownTo = null;
     this.updateSelectionVisuals();
   }
 
   public focusCamera(preset: CameraPresetId): void {
     this.heldPreset = preset;
+    this.flownTo = null;
     this.cameraGoal = this.computePresetGoal(preset);
   }
 
@@ -805,6 +832,9 @@ export class OcMapStage {
     const e = elevFt ?? sampleElevationFt(lat, lng);
     const targetY = Math.max(0.25, elevationFtToWorldY(e, this.targetExag)) + 0.6;
     const target = new THREE.Vector3(w.x, targetY, w.z);
+    const ring = this.selectionRing;
+    const picked = ring.visible && Math.hypot(ring.position.x - w.x, ring.position.z - w.z) < 1;
+    this.flownTo = picked ? null : new THREE.Vector3(w.x, targetY - 0.5, w.z);
     // Flattering coastal-facing 3/4 view angle
     const offset = new THREE.Vector3(-19, 18, 22);
     const pos = target.clone().add(offset);
@@ -840,6 +870,7 @@ export class OcMapStage {
     this.callbacks.onViewWidth?.(width);
     // Cards pinned to the right or bottom moved with the edge.
     this.measureCards();
+    this.computePresetGoal("full_county"); // the full-county distance is another in another shape of view
     if (this.heldPreset) {
       const goal = this.computePresetGoal(this.heldPreset);
       // Mid-flight, only the destination changes.
@@ -1359,7 +1390,11 @@ export class OcMapStage {
   private placeCityLabels(): void {
     for (const l of this.cityLabels) {
       const tower = this.pillarRecords.find((p) => p.entity.kind === "city" && p.entity.id === l.city.id);
-      l.sprite.position.y = elevationFtToWorldY(l.groundFt, this.currentExag) + (tower ? tower.currentHeight + 0.3 : 0.5);
+      if (tower) l.sprite.position.set(tower.worldX, elevationFtToWorldY(tower.groundFt, this.currentExag) + tower.currentHeight + 0.3, tower.worldZ);
+      else {
+        const w = latLngToWorld(l.city.lat, l.city.lng);
+        l.sprite.position.set(w.x, elevationFtToWorldY(l.groundFt, this.currentExag) + 0.5, w.z);
+      }
     }
   }
 
@@ -1419,7 +1454,8 @@ export class OcMapStage {
     for (const item of items) {
       const lat = item.data.lat;
       const lng = item.data.lng;
-      const w = latLngToWorld(lat, lng);
+      const foot = dryFoot(lat, lng, baseRadius * KM_PER_UNIT);
+      const w = latLngToWorld(foot.lat, foot.lng);
       const entity: NonNullable<SelectedMapEntity> =
         item.kind === "city"
           ? { kind: "city", id: item.data.id }
@@ -1448,6 +1484,7 @@ export class OcMapStage {
         emissiveIntensity: 0.85,
         roughness: 0.2,
         metalness: 0.4,
+        transparent: true, // solid until its tower fades
       });
       const capMesh = new THREE.Mesh(capGeo, capMat);
       capMesh.userData = { entity };
@@ -1466,6 +1503,10 @@ export class OcMapStage {
         densityPerSqMi: item.data.densityPerSqMi,
         worldX: w.x,
         worldZ: w.z,
+        radius: baseRadius,
+        opacity: 1,
+        fade: 1,
+        covers: false,
         baseColor: new THREE.Color(0x38bdf8),
         mesh,
         capMesh,
@@ -1501,9 +1542,10 @@ export class OcMapStage {
       }
 
       const groundY = Math.max(0.02, elevationFtToWorldY(p.groundFt, exag));
-      p.mesh.scale.set(1, p.currentHeight, 1);
+      p.mesh.scale.set(this.towerScale, p.currentHeight, this.towerScale);
       p.mesh.position.set(p.worldX, groundY + p.currentHeight * 0.5, p.worldZ);
       p.capMesh.position.set(p.worldX, groundY + p.currentHeight + 0.05, p.worldZ);
+      p.capMesh.scale.set(this.towerScale, 1, this.towerScale);
       this.applyPillarStyle(p);
     }
   }
@@ -1515,7 +1557,7 @@ export class OcMapStage {
       p.mesh.material.color.setHex(0xffffff);
       p.mesh.material.emissive.setHex(0x38bdf8);
       p.mesh.material.emissiveIntensity = 1.15;
-      p.mesh.material.opacity = 1;
+      p.opacity = 1;
       p.capMesh.material.color.setHex(0xfef08a);
       p.capMesh.material.emissive.setHex(0xfacc15);
       p.capMesh.material.emissiveIntensity = 1.4;
@@ -1523,7 +1565,7 @@ export class OcMapStage {
       p.mesh.material.color.copy(p.baseColor).lerp(new THREE.Color(0xffffff), 0.35);
       p.mesh.material.emissive.copy(p.baseColor);
       p.mesh.material.emissiveIntensity = 0.95;
-      p.mesh.material.opacity = 0.98;
+      p.opacity = 0.98;
       p.capMesh.material.color.setHex(0xffffff);
       p.capMesh.material.emissive.copy(p.baseColor);
       p.capMesh.material.emissiveIntensity = 1.15;
@@ -1531,10 +1573,42 @@ export class OcMapStage {
       p.mesh.material.color.copy(p.baseColor);
       p.mesh.material.emissive.copy(p.baseColor);
       p.mesh.material.emissiveIntensity = 0.42;
-      p.mesh.material.opacity = 0.88;
+      p.opacity = 0.88;
       p.capMesh.material.color.copy(p.baseColor).lerp(new THREE.Color(0xffffff), 0.42);
       p.capMesh.material.emissive.copy(p.baseColor);
       p.capMesh.material.emissiveIntensity = 0.85;
+    }
+    this.applyPillarFade(p);
+  }
+
+  private applyPillarFade(p: PillarRecord): void {
+    p.mesh.material.opacity = p.opacity * p.fade;
+    p.capMesh.material.opacity = p.fade;
+    // Drawn after the harbor water and leaving no mark in depth, so what is behind a faded tower shows through it.
+    const solid = p.fade > 0.98;
+    for (const part of [p.mesh, p.capMesh]) {
+      part.material.depthWrite = solid;
+      part.renderOrder = solid ? 0 : 2;
+    }
+  }
+
+  /** Towers get slimmer as the camera comes closer, and the ones before the chosen place fade. Their heights are the numbers: never touched. */
+  private updateTowers(dt: number): void {
+    const eye = this.camera.position;
+    this.towerScale = towerWidth(eye.distanceTo(this.controls.target), this.controls.minDistance, this.fullCountyAway);
+    const chosen = entityKey(this.selected);
+    const y = this.selectionRing.position.y;
+    const spots = this.flownTo ? [this.flownTo] : this.focusSpots.map((s) => ({ x: s.x, y, z: s.z }));
+    for (const p of this.pillarRecords) {
+      p.mesh.scale.x = p.mesh.scale.z = p.capMesh.scale.x = p.capMesh.scale.z = this.towerScale;
+      const spare = p.covers ? COVER_CLEAR : COVER_NEAR;
+      const bottom = p.mesh.position.y - p.currentHeight / 2 - spare;
+      const tower = { x: p.worldX, z: p.worldZ, radius: p.radius * this.towerScale + spare, bottom, top: bottom + p.currentHeight + 0.12 + spare * 2 };
+      p.covers = p.key !== chosen && spots.some((s) => standsBetween(eye, s, tower));
+      const goal = p.covers ? FADED : 1;
+      if (p.fade === goal) continue;
+      p.fade = Math.abs(goal - p.fade) < 0.01 ? goal : lerp(p.fade, goal, clamp(dt * FADE_PER_SEC, 0, 1));
+      this.applyPillarFade(p);
     }
   }
 
@@ -1882,6 +1956,7 @@ export class OcMapStage {
   private updateSelectionVisuals(): void {
     this.clearSelectionSprite();
     this.selectionAnchor = null;
+    this.focusSpots = [];
     for (const p of this.pillarRecords) {
       this.applyPillarStyle(p);
     }
@@ -1910,10 +1985,10 @@ export class OcMapStage {
         return;
       }
       const w = latLngToWorld(city.lat, city.lng);
-      x = w.x;
-      z = w.z;
-      elevationFt = this.groundFtAt(x, z);
       const pillar = this.pillarRecords.find((p) => p.key === `city:${city.id}`);
+      x = pillar?.worldX ?? w.x;
+      z = pillar?.worldZ ?? w.z;
+      elevationFt = this.groundFtAt(x, z);
       labelY = (pillar ? pillar.targetHeight : 0.8) + LABEL_GAP;
       title = city.name;
       subtitle =
@@ -1929,10 +2004,10 @@ export class OcMapStage {
         return;
       }
       const w = latLngToWorld(zip.lat, zip.lng);
-      x = w.x;
-      z = w.z;
-      elevationFt = this.groundFtAt(x, z);
       const pillar = this.pillarRecords.find((p) => p.key === `zip:${zip.zip}`);
+      x = pillar?.worldX ?? w.x;
+      z = pillar?.worldZ ?? w.z;
+      elevationFt = this.groundFtAt(x, z);
       labelY = (pillar ? pillar.targetHeight : 0.8) + LABEL_GAP;
       title = `ZIP ${zip.zip} · ${zip.city}`;
       subtitle =
@@ -1958,6 +2033,9 @@ export class OcMapStage {
       subtitle = `${lm.elevationFt.toLocaleString("en-US")} ft · ${station ? stationWeatherText(station) : lm.kind}`;
       accent = "#fbbf24";
     }
+
+    const harbor = sel.kind === "landmark" ? OC_HARBORS.find((h) => h.id === sel.id) : undefined;
+    this.focusSpots = harbor ? spotsAlong(harbor.line, 0.3) : [{ x, z }];
 
     this.selectionRing.position.set(x, 0, z);
     this.selectionRing.material.color.set(accent);
@@ -2044,10 +2122,12 @@ export class OcMapStage {
     }
     const view = { w: this.lastRenderW, h: this.lastRenderH };
     const fit = fitCamera(points, from, this.camera.fov, view, this.callbacks.freeRect?.() ?? null);
-    return {
+    const goal = {
       position: new THREE.Vector3(fit.position.x, fit.position.y, fit.position.z),
       target: new THREE.Vector3(fit.target.x, fit.target.y, fit.target.z),
     };
+    if (preset === "full_county") this.fullCountyAway = goal.position.distanceTo(goal.target);
+    return goal;
   }
 
   private readonly handleControlStart = (): void => {
@@ -2231,7 +2311,7 @@ export class OcMapStage {
       if (Math.abs(diff) > 0.01) {
         p.currentHeight = lerp(p.currentHeight, p.targetHeight, clamp(dt * 7.5, 0, 1));
         const groundY = Math.max(0.02, elevationFtToWorldY(p.groundFt, exag));
-        p.mesh.scale.set(1, p.currentHeight, 1);
+        p.mesh.scale.set(this.towerScale, p.currentHeight, this.towerScale);
         p.mesh.position.set(p.worldX, groundY + p.currentHeight * 0.5, p.worldZ);
         p.capMesh.position.set(p.worldX, groundY + p.currentHeight + 0.05, p.worldZ);
         anyPillarMoved = true;
@@ -2313,6 +2393,7 @@ export class OcMapStage {
     this.controls.update();
     // A tall narrow view stands further back; the haze must not swallow the land from there.
     const away = this.camera.position.distanceTo(this.controls.target);
+    this.updateTowers(dt);
     this.haze.density = Math.min(0.0028, 0.3 / away);
     if (this.labelFrame++ % 4 === 0) this.declutterPills();
     if (!this.contextLost) this.renderer.render(this.scene, this.camera);

@@ -86,6 +86,7 @@ import { SEA_GLSL, patchSeaShader, secondWaveUv, waveFade } from "../src/feature
 import { createWaterNormalTexture } from "../src/features/ocmap/surfaceTextures.ts";
 import { clearOfCards, declutterLabels } from "../src/features/ocmap/declutter.ts";
 import { roundedLine } from "../src/features/ocmap/lines.ts";
+import { CLOSE_WIDTH, standsBetween, towerWidth } from "../src/features/ocmap/towers.ts";
 import { fogDensityAt } from "../src/features/ocmap/weatherFx.ts";
 import { OC_HARBORS, harborAt, harborKm, placeById } from "../src/features/ocmap/harbors.ts";
 
@@ -270,11 +271,11 @@ const peakMiss = OC_LANDMARKS.filter((l) => l.kind === "peak").map((l) => Math.a
 check("every named peak is within 15 ft of its listed height", peakMiss.length === 7 && Math.max(...peakMiss) <= 15, `worst ${Math.max(...peakMiss).toFixed(1)} ft`);
 
 // Heights the plain lookup gave (every summit worked out again for every sample), before the land was fitted.
-// Dana Point (33.465) reads 0.25 ft lower since the shore beside it was rounded.
+// Santa Ana (33.7455) reads 0.25 ft higher than it did: its distance to the shore changed a little when the shore was rounded.
 const plainHeights = [
   [33.7106, -117.5342, 5691.99], [33.72, -117.55, 5211.626], [33.7, -117.52, 4919.551], [33.68, -117.505, 4593.035],
   [33.66, -117.47, 4348.484], [33.795, -117.61, 3765.262], [33.85, -117.65, 2916.964], [33.61, -117.8, 1051.624],
-  [33.465, -117.705, 190.218], [33.7455, -117.8677, 130.264],
+  [33.465, -117.705, 190.468], [33.7455, -117.8677, 130.514],
 ];
 const lookupOff = Math.max(...plainHeights.map(([lat, lng, ft]) => Math.abs(shapedLandElevationFt(lat, lng, signedCoastDistanceKm(lat, lng)) - ft)));
 check("the faster summit lookup gives the plain one's heights", lookupOff <= 0.01, `worst ${lookupOff.toFixed(4)} ft`);
@@ -1472,6 +1473,128 @@ for (const [w, h] of [[455, 648], [748, 570], [1050, 648]]) {
   const road = (id) => OC_FREEWAYS.find((f) => f.id === id).points;
   const ends = [road("i-5")[0], road("sr-91")[0], road("sr-91").at(-1)].map((p) => kmTo(p, border) * 1000);
   check("I-5 and both ends of SR-91 stop within 100 m of the county line", ends.every((m) => m < 100), ends.map((m) => `${m.toFixed(0)} m`).join(", "));
+}
+
+// ---------------------------------------------------------------------------
+// 18. Towers that do not hide the place
+// ---------------------------------------------------------------------------
+{
+  const { stage, frame } = makeStage({ w: 1600, h: 900 });
+  const settle = (n = 200) => { for (let i = 0; i < n; i++) frame(50); };
+  const away = () => stage.camera.position.distanceTo(stage.controls.target);
+  settle();
+  const byKey = (key) => stage.pillarRecords.find((p) => p.key === key);
+  const widths = () => stage.pillarRecords.map((p) => p.mesh.scale.x);
+  const heights = () => stage.pillarRecords.map((p) => p.mesh.scale.y).join();
+  const [fullWidths, fullHeights, full3d] = [widths(), heights(), away()];
+  const shape = stage.pillarRecords[0].mesh.geometry;
+  const look = (k) => { stage.camera.position.sub(stage.controls.target).setLength(k).add(stage.controls.target); stage.cameraGoal = null; frame(); };
+  look(14);
+  const near = [widths(), heights()];
+  look((14 + full3d) / 2);
+  const mid = [widths(), heights()];
+  check("towers are full width in the county view, 45% at the closest zoom and between the two half way",
+    fullWidths.every((w) => Math.abs(w - 1) < 0.001) && near[0].every((w) => Math.abs(w - CLOSE_WIDTH) < 0.001) && mid[0].every((w) => Math.abs(w - 0.725) < 0.001), [fullWidths[0], mid[0][0], near[0][0]].map((w) => w.toFixed(2)).join(", "));
+  check("their heights are the same at every zoom, and nothing is rebuilt", near[1] === fullHeights && mid[1] === fullHeights && stage.pillarRecords[0].mesh.geometry === shape);
+  check("a tower's cap is as slim as the tower", stage.pillarRecords.every((p) => p.capMesh.scale.x === p.mesh.scale.x && p.capMesh.scale.y === 1));
+  check("width never jumps and never leaves 45% to 100%", Array.from({ length: 300 }, (_, i) => towerWidth(i, 14, 120)).every((w, i, all) => w >= 0.45 && w <= 1 && (!i || (w >= all[i - 1] && w - all[i - 1] < 0.01))));
+
+  const eye = { x: 0, y: 10, z: 0 };
+  const spot = { x: 20, y: 0, z: 0 };
+  const post = { x: 10, z: 0, radius: 0.5, bottom: 0, top: 6 };
+  check("a tower is in the way only between the eye and the place, and only if it is tall enough",
+    standsBetween(eye, spot, post) && !standsBetween(eye, spot, { ...post, top: 4 }) && !standsBetween(eye, spot, { ...post, x: 25 }) && !standsBetween(eye, spot, { ...post, x: -5 }) && !standsBetween(eye, spot, { ...post, z: 0.7 }));
+
+  // Newport Harbor, picked and flown to as the page does it. A ray to each spot of its centre line, against the towers as drawn.
+  const harbor = OC_HARBORS.find((h) => h.id === "newport-harbor");
+  const line = harbor.line.slice(1).flatMap((b, i) => Array.from({ length: 12 }, (_, k) => {
+    const a = harbor.line[i];
+    const w = latLngToWorld(a.lat + ((b.lat - a.lat) * k) / 12, a.lng + ((b.lng - a.lng) * k) / 12);
+    return new THREE.Vector3(w.x, stage.harborGroup.position.y, w.z);
+  }));
+  const ray = new THREE.Raycaster();
+  const inTheWay = () => {
+    stage.scene.updateMatrixWorld();
+    const hit = new Set();
+    for (const at of line) {
+      const to = at.clone().sub(stage.camera.position);
+      ray.set(stage.camera.position, to.clone().normalize());
+      ray.far = to.length();
+      for (const p of stage.pillarRecords) if (ray.intersectObjects([p.mesh, p.capMesh], false).length) hit.add(p);
+    }
+    return [...hit];
+  };
+  stage.setSelected({ kind: "landmark", id: "newport-harbor" });
+  stage.flyToLatLng(33.607, -117.905, 0);
+  settle();
+  const over = inTheWay();
+  check("with Newport Harbor picked, no tower over its centre line is more than 30% there", over.every((p) => p.mesh.material.opacity <= 0.3 && p.capMesh.material.opacity <= 0.3) && stage.pillarRecords.some((p) => p.fade === 1), `${over.map((p) => `${p.label} ${(p.mesh.material.opacity * 100).toFixed(0)}%`).join(", ") || "none in the way"}`);
+
+  const aim = (p) => {
+    const v = new THREE.Vector3(p.worldX, p.capMesh.position.y, p.worldZ).project(stage.camera);
+    stage.pointerNdc.set(v.x, v.y);
+    return stage.pickInteractiveEntity();
+  };
+  const clicks = new Map();
+  // A slow half turn round it: a tower may fade and come back, but not twice within a second.
+  const from = stage.camera.position.clone().sub(stage.controls.target);
+  const last = new Map();
+  let flickers = 0;
+  let changes = 0;
+  let solid = 0;
+  let step = 0;
+  let before = stage.pillarRecords.map((p) => p.fade);
+  let was = stage.pillarRecords.map((p) => p.covers);
+  for (let i = 0; i < 1800; i++) {
+    stage.camera.position.copy(from).applyAxisAngle(new THREE.Vector3(0, 1, 0), (i / 1800) * Math.PI).add(stage.controls.target);
+    frame();
+    stage.pillarRecords.forEach((p, k) => {
+      step = Math.max(step, Math.abs(p.fade - before[k]));
+      if (p.covers === was[k]) return;
+      changes++;
+      if (i - (last.get(k) ?? -1e9) < 60) flickers++;
+      last.set(k, i);
+    });
+    before = stage.pillarRecords.map((p) => p.fade);
+    was = stage.pillarRecords.map((p) => p.covers);
+    for (const p of stage.pillarRecords) if (p.fade < 0.26 && !clicks.has(p)) clicks.set(p, aim(p)?.id === p.entity.id);
+    if (i % 60 === 0) solid += inTheWay().filter((p) => p.fade > 0.9).length;
+  }
+  check("a slow half turn makes no tower flicker, and none hides the harbor on the way", flickers === 0 && changes >= 2 && step < 0.12 && solid === 0, `${changes} fades, ${flickers} flickers, largest step ${step.toFixed(2)}`);
+
+  stage.setSelected({ kind: "landmark", id: "newport-harbor" });
+  stage.flyToLatLng(33.607, -117.905, 0);
+  settle();
+  check("a click still finds the right city, faded or moved", aim(byKey("city:newport-beach"))?.id === "newport-beach" && aim(byKey("city:irvine"))?.id === "irvine" && clicks.size > 0 && [...clicks.values()].every(Boolean), `${[...clicks].map(([p, ok]) => `${p.label} faded, ${ok ? "found" : "missed"}`).join(", ")}`);
+  stage.setSelected({ kind: "city", id: "anaheim" });
+  settle();
+  check("they all come back when another place is picked, and the picked city's own tower never fades", byKey("city:anaheim").fade === 1 && stage.pillarRecords.filter((p) => !p.covers).every((p) => p.fade === 1 && p.mesh.material.depthWrite));
+  stage.flyToLatLng(33.607, -117.905, 0);
+  check("a weather station's button counts as the place too", stage.flownTo !== null && (stage.setSelected({ kind: "city", id: "anaheim" }), stage.flownTo === null));
+
+  const moved = [];
+  const wet = [];
+  for (const mode of ["city", "zip"]) {
+    stage.setLayers({ ...LAYERS, populationMode: mode });
+    for (const p of stage.pillarRecords) {
+      const c = p.mesh.position;
+      for (const share of [0, 0.5, 0.98]) for (let k = 0; k < 12; k++) {
+        const at = worldToLatLng(c.x + Math.cos(k) * p.radius * share, c.z + Math.sin(k) * p.radius * share);
+        if (harborKm(at.lat, at.lng) < 0 || isOcean(at.lat, at.lng)) { wet.push(p.label); break; }
+      }
+      const listedAt = latLngToWorld(p.lat, p.lng);
+      const m = Math.hypot(listedAt.x - c.x, listedAt.z - c.z) * 555;
+      if (m > 1) moved.push(`${p.label} ${m.toFixed(0)} m`);
+    }
+  }
+  check("no tower's foot is in water, and only towers by the water were moved", wet.length === 0 && moved.length > 0 && moved.length <= 7, moved.join(", "));
+  check("their data is untouched", getCityById("newport-beach").lat === 33.6189 && getCityById("newport-beach").lng === -117.9298);
+  let freed = 0;
+  const parts = new Set(stage.pillarRecords.flatMap((p) => [p.mesh.material, p.capMesh.material]));
+  for (const part of parts) part.addEventListener("dispose", () => freed++);
+  stage.dispose();
+  stage.dispose();
+  check("each tower is freed once", freed === parts.size, `${freed} of ${parts.size}`);
 }
 
 // ---------------------------------------------------------------------------

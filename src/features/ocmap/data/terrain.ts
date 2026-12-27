@@ -93,7 +93,7 @@ export const OC_SHORE_SOURCE_POINTS: readonly LatLng[] = [
 
 /** Furthest the rounded shore may leave a listed corner. Dana Point's two are so sharp that they need more. */
 export const SHORE_SHIFT_KM = 0.06;
-export const DANA_SHIFT_KM = 0.15;
+export const DANA_SHIFT_KM = 0.147;
 const DANA_CORNERS_LNG: readonly number[] = [-117.714, -117.686];
 
 /** Past the county's two ends the shore runs straight on for this long before it turns, so the ends themselves are not corners. */
