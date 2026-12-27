@@ -287,7 +287,7 @@ const PAINT = "#b91c1c";
 const TRIM = "#14171c";
 const CHROME = "#d5dbe3";
 const BODY: BodyShape = {
-  axleZ: 1.38, wheelR: 0.327, archR: 0.37, nose: 2.18, tail: -2.42, tuck: 0.055, lean: 0.46,
+  axleZ: 1.38, wheelR: 0.327, archR: 0.405, nose: 2.18, tail: -2.42, tuck: 0.055, lean: 0.46,
   half: [[-2.42, 0.76], [-2.2, 0.84], [-1.38, 0.9], [-0.8, 0.875], [0.8, 0.875], [1.38, 0.895], [1.8, 0.865], [2.05, 0.78], [2.18, 0.67]],
   sill: [[-2.42, 0.38], [-1.78, 0.25], [-1, 0.18], [1.8, 0.18], [2.18, 0.2]],
   crease: [[-2.42, 0.78], [-1.38, 0.8], [0, 0.765], [1.38, 0.745], [1.85, 0.65], [2.18, 0.58]],
@@ -339,7 +339,7 @@ for (const [side, name] of SIDES) {
   box(`window-trim-${name}`, "bodyShell", TRIM, [side * 0.822, 0.955, -0.15], [0.02, 0.018, 1.6], { ...SHELL, rotation: [0.03, 0, 0] });
   box(`mirror-${name}`, "bodyShell", PAINT, [side * 0.94, 1.02, 0.55], [0.18, 0.11, 0.12], SHELL);
   box(`mirror-arm-${name}`, "bodyShell", TRIM, [side * 0.85, 0.95, 0.55], [0.12, 0.03, 0.05], SHELL);
-  box(`sill-${name}`, "bodyShell", PAINT, [side * 0.862, 0.18, 0], [0.08, 0.05, 1.98], SHELL);
+  box(`sill-${name}`, "bodyShell", PAINT, [side * 0.862, 0.18, 0], [0.08, 0.05, 1.94], SHELL);
   box(`tail-light-${name}`, "bodyShell", "#ef4444", [side * 0.57, 0.83, -2.43], [0.36, 0.12, 0.04], SHELL);
   box(`tail-light-wrap-${name}`, "bodyShell", "#ef4444", [side * 0.775, 0.83, -2.37], [0.05, 0.12, 0.15], { ...SHELL, rotation: [0, side * 0.35, 0] });
   for (let i = 0; i < 2; i++) box(`tail-light-strip-${name}-${i}`, "bodyShell", "#ffd0c8", [side * 0.57, 0.81 + i * 0.045, -2.453], [0.32, 0.012, 0.01], SHELL);
@@ -358,7 +358,8 @@ cyl("steering-wheel", "chassis", "#0f1217", [0.37, 0.88, 0.22], [0.34, 0.03, 0.3
 box("firewall", "chassis", "#2a2f37", [0, 0.56, 0.9], [1.26, 0.64, 0.03]);
 box("rear-bench", "chassis", "#c8b08a", [0, 0.48, -1.0], [1.12, 0.18, 0.44], { roughness: 0.9 });
 box("front-crossmember", "chassis", "#59616d", [0, 0.21, 1.38], [1.0, 0.06, 0.16], { metalness: 0.5 });
-box("rear-subframe", "chassis", "#59616d", [0, 0.27, -1.62], [0.9, 0.07, 0.1], { metalness: 0.5 });
+// Arches over the differential, so the view from underneath stays clear.
+box("rear-subframe", "chassis", "#59616d", [0, 0.5, -1.6], [0.9, 0.07, 0.1], { metalness: 0.5 });
 box("gearbox", "chassis", "#8b95a3", [0, 0.33, 0.68], [0.26, 0.26, 0.44], { metalness: 0.6, label: "Gearbox" });
 pipe("drive-shaft", "chassis", "#9ca3af", 0.07, [[0, 0.3, 0.46], [0, 0.29, -0.5], [0, 0.32, -1.24]], { metalness: 0.7, label: "Drive shaft to the rear wheels" });
 for (const [side, name] of SIDES) {
@@ -586,7 +587,7 @@ export const BMW_335I_PACK: ModdableItemPack = {
     { id: "front-wheel", label: "Front wheel", position: [2.4, 0.65, 1.95], target: [0.8, 0.34, 1.38] },
     { id: "nose", label: "Nose", position: [0.75, 0.65, 4], target: [0, 0.44, 1.95] },
     { id: "rear", label: "Back end", position: [2.1, 1.4, -4.7], target: [0, 0.68, -2.05] },
-    { id: "underside", label: "Underneath", position: [0.06, 0.07, -3.15], target: [0, 0.31, -1.38] },
+    { id: "underside", label: "Underneath", position: [0.36, 0.12, -1.8], target: [0, 0.327, -1.38] },
   ],
   rig: {
     lengthM: 4.61, widthM: 1.78, heightM: 1.38, wheelbaseM: 2.76, trackM: 1.53, wheelRadiusM: 0.327, bodyColor: PAINT, accentColor: CHROME,

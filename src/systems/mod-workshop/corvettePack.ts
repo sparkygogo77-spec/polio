@@ -286,7 +286,7 @@ const SUSPENSION_KNOBS: readonly TuningKnobSpec[] = [
 const PAINT = "#f2b705";
 const TRIM = "#15181e";
 const BODY: BodyShape = {
-  axleZ: 1.355, wheelR: 0.34, archR: 0.385, nose: 2.27, tail: -2.2, tuck: 0.07, lean: 0.62,
+  axleZ: 1.355, wheelR: 0.34, archR: 0.42, nose: 2.27, tail: -2.2, tuck: 0.07, lean: 0.62,
   half: [[-2.2, 0.82], [-2, 0.9], [-1.355, 0.96], [-0.75, 0.925], [0.3, 0.905], [0.95, 0.93], [1.355, 0.945], [1.85, 0.9], [2.12, 0.79], [2.27, 0.64]],
   sill: [[-2.2, 0.4], [-1.76, 0.26], [-1, 0.15], [1.8, 0.15], [2.27, 0.17]],
   crease: [[-2.2, 0.72], [-1.355, 0.76], [-0.5, 0.68], [0.8, 0.64], [1.355, 0.73], [1.9, 0.6], [2.27, 0.46]],
@@ -322,7 +322,7 @@ for (const [side, name] of SIDES) {
   box(`door-handle-${name}`, "bodyShell", TRIM, [side * 0.9, 0.76, -0.45], [0.02, 0.035, 0.15], SHELL);
   box(`mirror-${name}`, "bodyShell", PAINT, [side * 0.96, 0.95, 0.42], [0.18, 0.1, 0.12], SHELL);
   box(`mirror-arm-${name}`, "bodyShell", TRIM, [side * 0.87, 0.89, 0.42], [0.12, 0.03, 0.05], SHELL);
-  box(`sill-${name}`, "bodyShell", TRIM, [side * 0.88, 0.14, 0], [0.08, 0.05, 1.9], SHELL);
+  box(`sill-${name}`, "bodyShell", TRIM, [side * 0.88, 0.14, 0], [0.08, 0.05, 1.86], SHELL);
   for (let i = 0; i < 2; i++) {
     box(`tail-light-${name}-${i}`, "bodyShell", "#e11d2e", [side * (0.4 + i * 0.22), 0.775, -2.215], [0.17, 0.085, 0.03], SHELL);
     box(`tail-light-core-${name}-${i}`, "bodyShell", "#ff7a7a", [side * (0.4 + i * 0.22), 0.775, -2.233], [0.1, 0.03, 0.01], SHELL);
@@ -445,7 +445,7 @@ for (const [side, name] of SIDES) {
     }
   }
 }
-for (const [variant, color, label] of [["open", "#6b7280", "Open differential"], ["helical-lsd", "#2563eb", "Geared limited-slip differential"], ["clutch-2way-lsd", "#dc2626", "Clutch limited-slip differential"]] as const) {
+for (const [variant, color, label] of [["open", "#6b7280", "Open differential"], ["helical-lsd", "#2563eb", "Factory geared limited-slip differential"], ["clutch-2way-lsd", "#dc2626", "Clutch limited-slip differential"]] as const) {
   const look: Look = { slotId: "differential", onlyVariants: [variant], label, metalness: 0.6, roughness: 0.4 };
   ball(`diff-${variant}`, "chassis", color, [0, 0.34, -1.355], [0.32, 0.29, 0.28], look);
   for (let i = 0; i < (variant === "open" ? 2 : 5); i++) box(`diff-fin-${variant}-${i}`, "chassis", "#cbd5e1", [0, 0.27 + i * 0.035, -1.49], [0.2, 0.01, 0.06], look);
@@ -508,12 +508,12 @@ const SLOTS: readonly ModSlot[] = [
     ],
   },
   {
-    id: "differential", group: "Drivetrain", label: "Rear differential", cameraPresetId: "underside", defaultOptionId: "open",
+    id: "differential", group: "Drivetrain", label: "Rear differential", cameraPresetId: "underside", defaultOptionId: "helical-lsd",
     plainWhatItDoes: "Splits the engine's push between the two rear wheels.",
     options: [
-      option("differential", "open", "Open differential", "Open", { whatYouFeel: "Smooth and quiet around town.", theCatch: "Push goes to whichever wheel slips first. One tyre smokes while the other does very little.", lb: 0, usd: 0 }),
-      option("differential", "helical-lsd", "Geared limited-slip", "Geared", { whatYouFeel: "Gears inside send more push to the tyre that still has grip. You just go forward more and spin less.", theCatch: "If one wheel lifts right off the ground, it cannot help much.", lb: 6, usd: 1300 }),
-      option("differential", "clutch-2way-lsd", "Clutch limited-slip", "Clutch", { whatYouFeel: "Both rear tyres push almost as one, so launches are strong and slides are easy to hold.", theCatch: "It resists tight turns at parking speed and can chatter. The clutches wear out in time.", lb: 11, usd: 1900 }),
+      option("differential", "open", "Budget open differential", "Open", { whatYouFeel: "A cheap, slightly lighter swap that stays smooth and quiet around town.", theCatch: "A step down from factory: push goes to whichever wheel slips first, so one tyre smokes while the other does very little.", lb: -6, usd: 300 }),
+      option("differential", "helical-lsd", "Factory geared limited-slip", "Geared", { whatYouFeel: "Gears inside send more push to the tyre that still has grip. You just go forward more and spin less.", theCatch: "If one wheel lifts right off the ground, it cannot help much.", lb: 0, usd: 0 }),
+      option("differential", "clutch-2way-lsd", "Clutch limited-slip", "Clutch", { whatYouFeel: "Both rear tyres push almost as one, so launches are strong and slides are easy to hold.", theCatch: "It resists tight turns at parking speed and can chatter. The clutches wear out in time.", lb: 5, usd: 1900 }),
     ],
   },
   {
@@ -549,12 +549,12 @@ export const CORVETTE_PACK: ModdableItemPack = {
     kind: "car", drivetrain: "RWD",
     curbWeightLb: reference(3298, "lb"), frontWeightPct: estimated(50, "%", "Close to an even split; varies with equipment."), wheelbaseIn: reference(106.7, "in"), cgHeightIn: estimated(17.5, "in"),
     baseHp: reference(455, "hp"), baseHpRpm: 6000, baseTorqueLbFt: reference(460, "lb-ft"), baseTorqueRpm: 4600, redlineRpm: 6600, idleRpm: 650,
-    stockInduction: "na", stockBrakes: "stock-iron", stockTires: "summer-hp", stockDiff: "open", stockSuspension: "stock", stockCooling: "stock", stockExhaust: "stock", stockAero: "stock",
+    stockInduction: "na", stockBrakes: "stock-iron", stockTires: "summer-hp", stockDiff: "helical-lsd", stockSuspension: "stock", stockCooling: "stock", stockExhaust: "stock", stockAero: "stock",
     cornerUnsprungLb: 95, dragCdA: 0.62, gearRatios: [2.97, 2.07, 1.43, 1, 0.71, 0.57], finalDrive: 3.42,
   },
   slots: SLOTS,
   presets: [
-    { id: "factory", name: "Factory", tagline: "Exactly how it left the showroom.", selections: { induction: "na", brakes: "stock-iron", tires: "summer-hp", suspension: "stock", differential: "open", cooling: "stock", exhaust: "stock", aero: "stock" }, tuning: { boostTarget: 0, rideHeightIn: -1.2, stiffness: 5, camberDeg: -0.7 } },
+    { id: "factory", name: "Factory", tagline: "Exactly how it left the showroom.", selections: { induction: "na", brakes: "stock-iron", tires: "summer-hp", suspension: "stock", differential: "helical-lsd", cooling: "stock", exhaust: "stock", aero: "stock" }, tuning: { boostTarget: 0, rideHeightIn: -1.2, stiffness: 5, camberDeg: -0.7 } },
     { id: "street-blower", name: "Street Blower", tagline: "Instant push you can use every day.", selections: { induction: "supercharger", brakes: "slotted-big-brake", tires: "summer-hp", suspension: "sport-springs", differential: "helical-lsd", cooling: "big-fmic-radiator", exhaust: "high-flow-exhaust", aero: "stock" }, tuning: { boostTarget: -1, rideHeightIn: -1.2, stiffness: 5, camberDeg: -1 } },
     { id: "track-day", name: "Track Day", tagline: "Skip the boost; fix the corners and the brakes.", selections: { induction: "na", brakes: "carbon-ceramic", tires: "semi-slick", suspension: "coilovers", differential: "helical-lsd", cooling: "big-fmic-radiator", exhaust: "high-flow-exhaust", aero: "track-aero" }, tuning: { boostTarget: 0, rideHeightIn: -1.4, stiffness: 6, camberDeg: -2.4 } },
     { id: "twin-turbo-monster", name: "Twin-Turbo Monster", tagline: "Huge, wide power with the tyres to match.", selections: { induction: "twin-turbo", brakes: "slotted-big-brake", tires: "semi-slick", suspension: "coilovers", differential: "clutch-2way-lsd", cooling: "big-fmic-radiator", exhaust: "high-flow-exhaust", aero: "stock" }, tuning: { boostTarget: 2, rideHeightIn: -1, stiffness: 4, camberDeg: -1 } },
