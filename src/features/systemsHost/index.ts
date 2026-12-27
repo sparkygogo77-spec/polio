@@ -1,20 +1,15 @@
-import { Blocks, SlidersVertical } from "lucide-react";
+import { Blocks } from "lucide-react";
 import dynamic from "next/dynamic";
 import { defineFeature, type RouteProps } from "@/core/types";
 
 /**
  * Single thin host feature inside core Builder.
  *
- * Notice: ZERO imports of any simulator, Three.js scene, Web Audio graph, or shader!
- * Everything in `src/systems/*` stays strictly separated and lazy-loaded only on demand.
+ * Notice: ZERO references to any specific system folder (`equalizer`, `aero-sim`, etc.)!
+ * All system metadata, lazy loaders, and route aliases live strictly inside `src/systems/registry.ts`.
  */
 const SystemsHostPage = dynamic<RouteProps>(
   () => import("@/systems/SystemsHostPage").then((m) => m.SystemsHostPage),
-  { ssr: false },
-);
-
-const EqualizerDirectPage = dynamic<RouteProps>(
-  () => import("@/systems/equalizer/EqualizerPage").then((m) => m.EqualizerPage),
   { ssr: false },
 );
 
@@ -22,9 +17,9 @@ export const systemsHost = defineFeature({
   id: "systemsHost",
   name: "Systems & Simulators",
   description:
-    "Thin host shelf & displayer for optional isolated systems (Equalizer, Nano Banana 3, Phone Teardown, Car Service, VFX Studio, Demolition & Aero Simulators).",
+    "Thin host shelf & displayer for optional isolated information systems and simulators.",
   icon: Blocks,
-  tags: ["systems", "simulators", "equalizer", "nano banana", "phone", "bmw", "vfx", "demolition", "aero"],
+  tags: ["systems", "simulators", "modules", "host"],
   routes: [
     {
       path: "/systems",
@@ -40,8 +35,8 @@ export const systemsHost = defineFeature({
     },
     {
       path: "/equalizer",
-      component: EqualizerDirectPage,
-      title: "Equalizer",
+      component: SystemsHostPage,
+      title: "Systems Displayer",
       fullBleed: true,
     },
   ],
@@ -63,16 +58,6 @@ export const systemsHost = defineFeature({
       icon: Blocks,
       keywords: ["systems", "simulators", "equalizer", "nano banana", "s24", "iphone", "bmw", "m340i", "vfx", "demolition", "aero"],
       run: (c) => c.navigate("/systems"),
-    },
-    {
-      id: "systemsHost.equalizer",
-      label: "Open Floating Sony 10-Band Equalizer",
-      group: "Audio",
-      icon: SlidersVertical,
-      keywords: ["equalizer", "eq", "sony", "bass", "audio", "music"],
-      run: () => {
-        void import("@/systems/equalizer/store").then((m) => m.openEqualizer());
-      },
     },
   ],
 });

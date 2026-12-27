@@ -26,7 +26,8 @@ export interface VfxParticle {
   age: number;
   life: number;
   size: number;
-  heat: number; // 0..1
+  heat0: number; // initial spawn heat (0.75..1.0) preserved over life
+  heat: number;  // 0..1
 }
 
 export interface VfxShockwave {
@@ -55,7 +56,7 @@ export const VFX_PASSES: readonly VfxPassLesson[] = [
     shortLabel: "1. Base Mask",
     whatYouSee: "Pure monochrome radial signed-distance shapes (cores, spark dots, shockwave rings) before any color or glow.",
     whyEnginesDoThis: "Every real-time VFX effect starts with cheap, mathematically crisp grayscale masks (0.0 to 1.0) so artists control shape separately from color.",
-    glslSnippet: `float d = length(uv - center);\nfloat coreMask = smoothstep(radius, 0.0, d);\nfloat ringMask = exp(-pow((d - waveR) * 28.0, 2.0));`,
+    glslSnippet: `float d = length(uv - center);\nfloat coreMask = 1.0 - smoothstep(0.0, radius, d);\nfloat ringMask = exp(-pow((d - waveR) * 28.0, 2.0));`,
   },
   {
     id: "emission",
@@ -159,6 +160,7 @@ export function spawnBurst(
   for (let i = 0; i < count; i++) {
     const angle = nextRand(seed) * Math.PI * 2;
     const speed = (60 + nextRand(seed) * 210) * speedScale;
+    const h0 = 0.75 + nextRand(seed) * 0.25;
     out.push({
       x: cx,
       y: cy,
@@ -167,7 +169,8 @@ export function spawnBurst(
       age: 0,
       life: 0.55 + nextRand(seed) * 0.95,
       size: 2 + nextRand(seed) * 4.5,
-      heat: 0.75 + nextRand(seed) * 0.25,
+      heat0: h0,
+      heat: h0,
     });
   }
   return out;
@@ -206,7 +209,8 @@ export function stepVfxWorld(
       age,
       life: p.life,
       size: p.size,
-      heat: Math.max(0, 1 - age / p.life),
+      heat0: p.heat0 ?? 1,
+      heat: Math.max(0, (p.heat0 ?? 1) * (1 - age / p.life)),
     });
   }
 

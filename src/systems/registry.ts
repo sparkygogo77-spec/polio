@@ -22,7 +22,9 @@ export const SYSTEMS_CATALOG: readonly SystemManifest[] = [
     runtimeTech: ["Web Audio API", "Dual FFT", "Biquad Filter Bank"],
     defaultEnabled: true,
     supportsFloat: true,
+    routeAlias: "/equalizer",
     load: () => import("./equalizer/SystemView").then((m) => ({ default: m.EqualizerSystemView })),
+    loadFloat: () => import("./equalizer/FloatView").then((m) => ({ default: m.EqualizerFloatView })),
   },
   {
     id: "nano-banana",

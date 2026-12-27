@@ -66,7 +66,10 @@ export interface VehicleProcedure {
   id: string;
   vehicleId: string;
   chassisCode: string;
+  system: "engine" | "transmission";
   engineOrTransCode: string;
+  specVerifiedAgainstOemDoc: boolean;
+  verificationNote: string;
   title: string;
   shortTitle: string;
   difficulty: "DIY Intermediate" | "DIY Advanced";
@@ -97,8 +100,14 @@ export function validateVehicleProcedure(vehicle: VehicleIdentity, proc: Vehicle
     return ["Malformed vehicle or procedure"];
   }
   const engine = vehicle.engineCode?.split(" (")[0];
-  if (!proc.engineOrTransCode || ![engine, vehicle.engineCode, vehicle.transmissionCode].includes(proc.engineOrTransCode)) {
-    errors.push("POWERTRAIN_MISMATCH: procedure does not match engine or transmission");
+  const expectedSystemCode =
+    proc.system === "engine"
+      ? [engine, vehicle.engineCode]
+      : proc.system === "transmission"
+        ? [vehicle.transmissionCode]
+        : [];
+  if (!proc.engineOrTransCode || !expectedSystemCode.includes(proc.engineOrTransCode)) {
+    errors.push(`POWERTRAIN_MISMATCH: ${proc.system} procedure "${proc.id}" code "${proc.engineOrTransCode}" does not match vehicle`);
   }
   if (proc.vehicleId !== vehicle.vehicleId) {
     errors.push(`CROSS_VEHICLE_MISMATCH: procedure "${proc.id}" targets ${proc.vehicleId}, not ${vehicle.vehicleId}`);

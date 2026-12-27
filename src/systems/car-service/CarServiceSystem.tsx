@@ -36,6 +36,24 @@ export function CarServiceSystem(_props: SystemMountProps) {
   const zfEval = evaluateZfFillTemp(zfTempC);
   const stepKey = `${procedure.id}:${step.stepNumber}`;
 
+  if (validationErrors.length > 0) {
+    return (
+      <div data-car-service-blocked="" className="mx-auto flex max-w-2xl flex-col gap-3 p-6 text-xs text-rose-200">
+        <div className="rounded-xl border border-rose-500/60 bg-rose-500/15 p-4">
+          <div className="font-bold text-rose-100">Procedure Blocked — Vehicle-Specific Validation Failed</div>
+          <p className="mt-1 text-rose-200/90">
+            This guide refused to render because one or more steps failed strict chassis/powertrain binding checks:
+          </p>
+          <ul className="mt-2 list-disc space-y-1 pl-4 font-mono text-[11px]">
+            {validationErrors.map((e) => (
+              <li key={e}>{e}</li>
+            ))}
+          </ul>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div data-car-service={pack.vehicle.vehicleId} className="mx-auto flex max-w-7xl flex-col gap-4 p-4">
       {/* Strict Vehicle-Locked Banner */}
@@ -48,9 +66,18 @@ export function CarServiceSystem(_props: SystemMountProps) {
             </span>
             <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-300">
               <ShieldCheck className="size-3.5" />
-              Chassis-Locked Schema · {validationErrors.length === 0 ? "Verified 0 Generic Steps" : `${validationErrors.length} Errors`}
+              Chassis-Locked Schema · {pack.vehicle.drivetrain}
             </span>
+            {!procedure.specVerifiedAgainstOemDoc && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/50 bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-amber-200">
+                <AlertTriangle className="size-3.5" />
+                Unverified Draft — Confirm vs BMW ISTA
+              </span>
+            )}
           </div>
+          {!procedure.specVerifiedAgainstOemDoc && (
+            <p className="text-[11px] text-amber-200/90">{procedure.verificationNote}</p>
+          )}
           <p className="text-xs text-slate-300">
             <strong>Engine:</strong> {pack.vehicle.engineCode} ({pack.vehicle.engineSummary}) ·{" "}
             <strong>Trans:</strong> {pack.vehicle.transmissionCode} ·{" "}

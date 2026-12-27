@@ -392,7 +392,7 @@ export function AeroSimSystem(_props: SystemMountProps) {
             />
           </label>
 
-          {spec.category === "automotive" && (
+          {spec.id === "ground-diffuser" && (
             <label className="space-y-1">
               <div className="flex justify-between">
                 <span className="text-slate-300">Ride Height / Ground Clearance</span>

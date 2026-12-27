@@ -19,9 +19,12 @@ export interface SystemManifest {
   runtimeTech: string[];
   defaultEnabled: boolean;
   supportsFloat?: boolean;
+  routeAlias?: string;
   safetyNote?: string;
   /** Lazy dynamic loader: module code is never downloaded until this system is opened. */
   load: () => Promise<{ default: ComponentType<SystemMountProps> }>;
+  /** Optional lazy floating overlay loader invoked only when user floats the system over Builder. */
+  loadFloat?: () => Promise<{ default: ComponentType<SystemMountProps> }>;
 }
 
 export const SYSTEM_CATEGORIES: { id: SystemCategory | "all"; label: string }[] = [

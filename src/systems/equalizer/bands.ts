@@ -101,7 +101,7 @@ export function totalCurveDb(
   for (let i = 0; i < N; i++) {
     const isCut = cut === i;
     const g = isCut ? -30 : on ? (gains[i] ?? 0) : 0;
-    const q = isCut ? 3 : Math.SQRT2;
+    const q = isCut ? 8 : Math.SQRT2;
     sum += peakingResponseDb(freqHz, BANDS[i]!.hz, g, q, sampleRate);
   }
   return sum;

@@ -90,7 +90,8 @@ async function sums() {
   const bypassed = totalCurveDb(1000, CUSTOM_1, { on: false });
   check("bypassed sliders produce 0.00 dB transfer curve", Math.abs(bypassed) < 0.001, `${bypassed.toFixed(4)} dB`);
   const notched = totalCurveDb(1000, FLAT, { on: true, cut: 5 });
-  check("cut notch at 1k drops by ~30 dB", notched < -28 && notched > -32, `${notched.toFixed(2)} dB`);
+  const neighbor = totalCurveDb(2000, FLAT, { on: true, cut: 5 });
+  check("cut notch at 1k drops by ~30 dB with <1.5 dB bleed to 2k (Q=8)", notched < -28 && notched > -32 && Math.abs(neighbor) < 1.5, `${notched.toFixed(2)} dB @ 1k, ${neighbor.toFixed(2)} dB @ 2k`);
   check("preset bank includes Custom 1, Flat, and 4 studio presets", PRESETS.length >= 6 && PRESETS.every((p) => p.gains.length === 10));
   const summary = formatSonySummary(CUSTOM_1);
   check("Sony export format lists all 10 bands cleanly", summary.includes("31:+6") && summary.includes("1k:+2") && summary.includes("16k:+1"), summary);

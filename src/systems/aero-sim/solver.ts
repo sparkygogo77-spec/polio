@@ -198,12 +198,13 @@ export function solveAero(inputs: AeroInputs): AeroOutputs {
   const liftSlope = (2 * Math.PI) / (1 + 2 / AR);
   let clMag = liftSlope * alphaEffRad;
 
-  // Ground-effect Venturi suction boost for automotive profiles close to asphalt
+  // Ground-effect Venturi suction boost applies strictly to the underbody ground-diffuser (not a raised rear wing!)
   let groundEffectGain = 1.0;
-  if (spec.category === "automotive") {
+  if (spec.id === "ground-diffuser") {
     const hMm = Math.max(25, Number.isFinite(inputs.groundClearanceMm) ? inputs.groundClearanceMm : DEFAULT_AERO_INPUTS.groundClearanceMm);
-    // Venturi accelerates underbody air smoothly as ride height drops toward ~50 mm; chokes only if slammed < 42 mm
-    const choke = hMm < 42 ? 0.82 : 1.0;
+    // Smooth Venturi choke blend across 35..50 mm (zero discontinuous jump at 41->42 mm!)
+    const chokeBlend = Math.max(0, Math.min(1, (hMm - 35) / 15));
+    const choke = 0.80 + 0.20 * chokeBlend;
     const venturi = Math.min(0.75, 42 / Math.max(48, hMm));
     groundEffectGain = (1 + venturi) * choke;
     clMag *= groundEffectGain;
@@ -243,25 +244,29 @@ export function solveAero(inputs: AeroInputs): AeroOutputs {
   const dragN = q * area * cd;
   const ldRatio = Math.abs(cl) / Math.max(0.001, cd);
 
-  // Chordwise Cp pressure distribution (20 stations)
+  // Chordwise Cp pressure distribution (20 stations) normalized so integrated (Cp_lower - Cp_upper) matches CL!
   const cpUpper: number[] = [];
   const cpLower: number[] = [];
-  for (let i = 0; i < 20; i++) {
-    const xc = (i + 0.5) / 20;
-    const peakEnvelope = Math.exp(-3.2 * xc) * Math.sin(Math.PI * Math.pow(xc, 0.7));
-    const suction = -Math.abs(cl) * (1.55 - 0.45 * stallSeverity) * peakEnvelope - 0.25 * (1 - xc);
-    const pressure = Math.abs(cl) * 0.58 * peakEnvelope + (xc < 0.12 ? 0.65 : -0.08);
-    if (cl === 0) {
-      const neutral = Number(((pressure + suction) / 2).toFixed(2));
-      cpUpper.push(neutral);
-      cpLower.push(neutral);
-    } else if (cl > 0) {
-      cpUpper.push(Number(suction.toFixed(2)));
-      cpLower.push(Number(pressure.toFixed(2)));
-    } else {
-      cpUpper.push(Number(pressure.toFixed(2)));
-      cpLower.push(Number(suction.toFixed(2)));
-    }
+  const stations = 20;
+  const shapes: number[] = [];
+  let shapeSum = 0;
+  for (let i = 0; i < stations; i++) {
+    const xc = (i + 0.5) / stations;
+    const env = Math.exp(-2.8 * xc) * Math.sin(Math.PI * Math.pow(xc, 0.72));
+    shapes.push(env);
+    shapeSum += env;
+  }
+  const avgShape = shapeSum / stations;
+  for (let i = 0; i < stations; i++) {
+    const xc = (i + 0.5) / stations;
+    const baseThick = (xc < 0.12 ? 0.45 : -0.14 * (1 - xc));
+    const deltaCp = (cl * shapes[i]!) / Math.max(1e-6, avgShape);
+    // Symmetric thin-airfoil linear superposition: Cp_lower - Cp_upper === deltaCp exactly,
+    // and reversing AoA cleanly mirrors cpUpper <-> cpLower!
+    const upperVal = baseThick - 0.5 * deltaCp;
+    const lowerVal = baseThick + 0.5 * deltaCp;
+    cpUpper.push(Number(upperVal.toFixed(3)));
+    cpLower.push(Number(lowerVal.toFixed(3)));
   }
 
   return {

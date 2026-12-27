@@ -31,7 +31,9 @@ export function sanitizeExternalUrl(raw: string): string {
   if (!trimmed) return "";
   try {
     const u = new URL(trimmed);
-    if (u.protocol === "http:" || u.protocol === "https:") return u.toString();
+    const host = u.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+    const isLoopback = host === "127.0.0.1" || host === "localhost" || host === "::1";
+    if ((u.protocol === "http:" || u.protocol === "https:") && isLoopback) return u.toString();
   } catch {
     return "";
   }

@@ -67,4 +67,19 @@ test("bad profile, angle, ride height, speed and contour steps stay finite", () 
   assert.ok(generateNacaContour(AERO_PROFILES["naca-0012"],0).upper.flat().every(Number.isFinite));
 });
 
+test("pressure integrates cleanly to match CL, GT3 wing ignores ride-height Venturi, and diffuser choke blends smoothly", () => {
+  const pos = solveAero({ ...DEFAULT_AERO_INPUTS, profileId: "naca-2412", aoaDeg: 6 });
+  const integralCl = pos.cpLower.reduce((s, v, i) => s + (v - pos.cpUpper[i]), 0) / pos.cpLower.length;
+  assert.ok(Math.abs(integralCl - pos.cl) < 0.05, `Integrated Cp area (${integralCl.toFixed(3)}) must match CL (${pos.cl})`);
+
+  const wingLow = solveAero({ ...DEFAULT_AERO_INPUTS, profileId: "gt3-rear-wing", groundClearanceMm: 60 });
+  const wingHigh = solveAero({ ...DEFAULT_AERO_INPUTS, profileId: "gt3-rear-wing", groundClearanceMm: 260 });
+  assert.equal(wingLow.groundEffectGain, 1);
+  assert.equal(wingLow.cl, wingHigh.cl);
+
+  const d41 = solveAero({ ...DEFAULT_AERO_INPUTS, profileId: "ground-diffuser", groundClearanceMm: 41 });
+  const d42 = solveAero({ ...DEFAULT_AERO_INPUTS, profileId: "ground-diffuser", groundClearanceMm: 42 });
+  assert.ok(Math.abs(d42.cl - d41.cl) < 0.05, `Diffuser choke must blend smoothly (41mm=${d41.cl} vs 42mm=${d42.cl})`);
+});
+
 console.log(`All ${passed} checks passed.`);

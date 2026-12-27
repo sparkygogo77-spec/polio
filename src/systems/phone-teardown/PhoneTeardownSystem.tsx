@@ -104,10 +104,10 @@ export function PhoneTeardownSystem(_props: SystemMountProps) {
             </div>
             <div className="pointer-events-none absolute bottom-3 left-3 flex flex-wrap gap-1.5 text-[10px]">
               <span className="rounded bg-slate-950/85 px-2 py-1 font-mono text-sky-300">
-                Peak Thermal: {totalThermalWatts(phone)} W budget
+                Active Peak Sum: {totalThermalWatts(phone)} W (est.)
               </span>
               <span className="rounded bg-slate-950/85 px-2 py-1 font-mono text-emerald-300">
-                Repairability: {phone.repairabilityScore}/10
+                Repairability: {phone.repairabilityScore}/10 (est.)
               </span>
               <span className="rounded bg-slate-950/85 px-2 py-1 font-mono text-amber-300">
                 {phone.batteryMah} mAh ({phone.batteryWh} Wh)

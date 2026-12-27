@@ -28,9 +28,10 @@ import { sanitizeExternalUrl, useSystemsHost } from "./store";
  *   - Unloading or leaving immediately unmounts the module so WebGL/Audio memory drops back to zero.
  *   - Optionally supports mounting an external micro-app URL inside a sandboxed host iframe.
  */
-export function SystemsHostPage({ params }: RouteProps) {
+export function SystemsHostPage({ path, params }: RouteProps) {
   const router = useRouter();
-  const activeId = params.id;
+  const aliasManifest = SYSTEMS_CATALOG.find((s) => s.routeAlias === path);
+  const activeId = params.id ?? aliasManifest?.id;
   const hydrated = useSystemsHost(s => s.hydrated);
   const hydrate = useSystemsHost((s) => s.hydrate);
   const enabledIds = useSystemsHost((s) => s.enabledIds);
@@ -50,6 +51,34 @@ export function SystemsHostPage({ params }: RouteProps) {
   const activeManifest = getSystemById(activeId);
   if (activeManifest && !hydrated) return null;
   if (activeId && activeManifest) {
+    const isEnabled = enabledIds.includes(activeManifest.id);
+    if (!isEnabled) {
+      return (
+        <div data-system-disabled={activeManifest.id} className="flex min-h-[60vh] flex-col items-center justify-center gap-3 p-8 text-center text-slate-200">
+          <h2 className="text-lg font-bold text-white">{activeManifest.name} is unloaded</h2>
+          <p className="max-w-md text-xs text-slate-400">
+            This optional system is turned off on your shelf, so its code and WebGL/Audio engines were not loaded.
+          </p>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => router.push("/systems")}
+              className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-800"
+            >
+              Back to Shelf
+            </button>
+            <button
+              type="button"
+              onClick={() => setEnabled(activeManifest.id, true)}
+              className="rounded-lg px-3.5 py-1.5 text-xs font-bold text-slate-950"
+              style={{ background: activeManifest.accent }}
+            >
+              Enable &amp; Load Module
+            </button>
+          </div>
+        </div>
+      );
+    }
     return (
       <IsolatedSystemDisplayer
         key={activeManifest.id}
@@ -65,11 +94,6 @@ export function SystemsHostPage({ params }: RouteProps) {
   }
 
   const enabledSet = new Set(enabledIds);
-  const totalCatalogKb = SYSTEMS_CATALOG.reduce((sum, s) => sum + s.estBundleKb, 0);
-  const activeFootprintKb = SYSTEMS_CATALOG.filter((s) => enabledSet.has(s.id)).reduce(
-    (sum, s) => sum + s.estBundleKb,
-    0,
-  );
   const visible = SYSTEMS_CATALOG.filter((s) => category === "all" || s.category === category);
 
   return (
@@ -98,10 +122,10 @@ export function SystemsHostPage({ params }: RouteProps) {
             <div className="rounded-xl border border-slate-800 bg-slate-950/70 px-3.5 py-2.5">
               <div className="flex items-center gap-1.5 text-slate-400">
                 <HardDrive className="size-3.5 text-emerald-400" />
-                Core Builder Overhead
+                Core Builder Host
               </div>
-              <div className="mt-1 font-mono text-base font-bold text-emerald-300">~6 KB</div>
-              <div className="text-[11px] text-slate-500">Metadata only · 0 heavy imports</div>
+              <div className="mt-1 font-mono text-base font-bold text-emerald-300">Lazy Only</div>
+              <div className="text-[11px] text-slate-500">Metadata shelf · 0 eager system imports</div>
             </div>
             <div className="rounded-xl border border-slate-800 bg-slate-950/70 px-3.5 py-2.5">
               <div className="flex items-center gap-1.5 text-slate-400">
@@ -112,7 +136,7 @@ export function SystemsHostPage({ params }: RouteProps) {
                 {enabledIds.length} / {SYSTEMS_CATALOG.length}
               </div>
               <div className="text-[11px] text-slate-500">
-                {activeFootprintKb} KB on-demand / {totalCatalogKb} KB catalog
+                Downloaded on open · unmounted on exit
               </div>
             </div>
           </div>
@@ -173,7 +197,7 @@ export function SystemsHostPage({ params }: RouteProps) {
                           {sys.category}
                         </span>
                         <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-slate-300">
-                          ~{sys.estBundleKb} KB lazy
+                          lazy chunk
                         </span>
                       </div>
                       <h2 className="text-base font-bold text-white">{sys.name}</h2>
@@ -224,7 +248,7 @@ export function SystemsHostPage({ params }: RouteProps) {
                   {editingRemote && (
                     <div className="space-y-1.5 rounded-lg border border-slate-700 bg-slate-950 p-2.5">
                       <label className="block text-[11px] font-medium text-slate-300">
-                        Optional external micro-app URL (leave blank to use local lazy bundle)
+                        Optional local micro-app URL (loopback `127.0.0.1` / `localhost` only; leave blank for local lazy bundle)
                       </label>
                       <div className="flex gap-1.5">
                         <input
@@ -344,7 +368,7 @@ function IsolatedSystemDisplayer({
         <div className="flex shrink-0 items-center gap-2">
           <span className="hidden font-mono text-[11px] text-slate-400 md:inline">
             <Cpu className="mr-1 inline size-3" />
-            ~{manifest.estBundleKb} KB · unloads on exit
+            Isolated chunk · unloads on exit
           </span>
           <button
             type="button"
@@ -363,7 +387,7 @@ function IsolatedSystemDisplayer({
           <iframe
             title={manifest.name}
             src={remoteUrl}
-            sandbox="allow-scripts allow-forms allow-downloads"
+            sandbox="allow-scripts"
             className="h-full min-h-[calc(100dvh-96px)] w-full border-0 bg-black"
           />
         ) : loadError ? (

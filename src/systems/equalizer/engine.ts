@@ -104,7 +104,7 @@ export function apply() {
   /* Cut is a narrower dip than a slider, so the bands beside it keep their sound. */
   g.eq.forEach((f, i) => {
     glide(f.gain, cut === i ? -30 : on ? gains[i]! : 0);
-    glide(f.Q, cut === i ? 3 : Math.SQRT2);
+    glide(f.Q, cut === i ? 8 : Math.SQRT2);
   });
   if (solo !== null) {
     const [lo, hi] = edges(solo);

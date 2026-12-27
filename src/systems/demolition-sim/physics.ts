@@ -108,7 +108,7 @@ export function createBuildingWorld(
       grounded: false,
     });
 
-    // Lower floors have thicker columns designed for ~2.1x safety factor under normal gravity
+    // Lower floors have thicker columns designed for ~1.65x safety factor under normal gravity
     const floorsAbove = FLOORS - f;
     const baseDesignLoadPerColKn = ((floorsAbove * SLAB_MASS_TONS * 9.81) / (COLS_X * COLS_Z));
     const capacityKn = baseDesignLoadPerColKn * 1.65;
@@ -198,18 +198,21 @@ export function recomputeStructuralLoads(world: DemoWorld): void {
 
     const avgX = alive.reduce((s, c) => s + c.x, 0) / alive.length;
     const avgZ = alive.reduce((s, c) => s + c.z, 0) / alive.length;
-    const eccentricity = Math.hypot(avgX, avgZ);
+    const sumDx2 = alive.reduce((s, c) => s + (c.x - avgX) ** 2, 0);
+    const sumDz2 = alive.reduce((s, c) => s + (c.z - avgZ) ** 2, 0);
     const basePerCol = totalWeightKn / alive.length;
 
+    // Exact static beam-bending equilibrium: axial load + overturning moment M = W * (0 - avg)
+    // distributes compression linearly across surviving columns while conserving total vertical weight!
     for (const c of floorCols) {
       if (!c.intact) {
         c.loadKn = 0;
         c.stressRatio = 0;
         continue;
       }
-      // Eccentric load amplification: columns closer to the missing side take extra bending shear
-      const edgeLeverage = 1 + eccentricity * 0.19 + (Math.sign(c.x) === -Math.sign(avgX) ? 0.14 : 0);
-      c.loadKn = basePerCol * edgeLeverage;
+      const bendX = sumDx2 > 1e-4 ? (totalWeightKn * (0 - avgX) * (c.x - avgX)) / sumDx2 : 0;
+      const bendZ = sumDz2 > 1e-4 ? (totalWeightKn * (0 - avgZ) * (c.z - avgZ)) / sumDz2 : 0;
+      c.loadKn = Math.max(0, basePerCol + bendX + bendZ);
       c.stressRatio = c.loadKn / Math.max(1, c.capacityKn * world.concreteStrength);
       if (c.stressRatio > peak) peak = c.stressRatio;
     }
@@ -218,15 +221,16 @@ export function recomputeStructuralLoads(world: DemoWorld): void {
 }
 
 function spawnColumnDebris(world: DemoWorld, col: ColumnNode, blastBoost: number) {
+  const pullIn = world.preset === "center-implosion" ? -Math.sign(col.x) * 1.6 : 0;
   for (let k = 0; k < 4; k++) {
     const ang = (k / 4) * Math.PI * 2 + col.floor * 0.7;
     world.debris.push({
       x: col.x,
       y: col.y + col.height * 0.5,
       z: col.z,
-      vx: Math.cos(ang) * (1.8 + blastBoost * 3.5),
-      vy: 1.2 + blastBoost * 2.4,
-      vz: Math.sin(ang) * (1.8 + blastBoost * 3.5),
+      vx: Math.cos(ang) * (1.2 + blastBoost * 2.2) + pullIn,
+      vy: 1.0 + blastBoost * 1.8,
+      vz: Math.sin(ang) * (1.1 + blastBoost * 1.8),
       size: 0.35 + (k % 2) * 0.2,
       age: 0,
     });
@@ -253,7 +257,7 @@ export function stepDemolition(world: DemoWorld, dtRaw: number): void {
 
   // 2. Recompute load-path redistribution & buckle overloaded columns (DCR >= 1.0)
   recomputeStructuralLoads(world);
-  // Compute floor overturning impulse BEFORE overload deletes all hinge columns on the exact same tick!
+  // Single authoritative overturning-torque pass (measured about support hinge via parallel-axis inertia I = w^2/12 + lever^2)
   for (let f = 0; f < FLOORS; f++) {
     const slab = world.slabs[f]!;
     const alive = world.columns.filter((c) => c.floor === f && c.intact);
@@ -261,13 +265,12 @@ export function stepDemolition(world: DemoWorld, dtRaw: number): void {
       const supportCentroidX = alive.reduce((s, c) => s + c.x, 0) / alive.length;
       const leverArm = slab.x - supportCentroidX;
       if (Math.abs(leverArm) > 0.65) {
-        const inertia = (slab.width * slab.width) / 12;
-        const alphaZ = -(world.gravity * leverArm) / inertia;
-        // Propagate real overturning torque through this floor and every intact story riding above it
+        const inertiaAboutHinge = (slab.width * slab.width) / 12 + leverArm * leverArm;
+        const alphaZ = -(world.gravity * leverArm) / inertiaAboutHinge;
         for (let up = f; up < FLOORS; up++) {
           const upper = world.slabs[up]!;
           const heightAboveHinge = Math.max(FLOOR_HEIGHT, upper.y - f * FLOOR_HEIGHT);
-          upper.omegaZ += alphaZ * dt * 1.45;
+          upper.omegaZ += alphaZ * dt * 1.4;
           upper.vx += -alphaZ * heightAboveHinge * dt * 0.45;
         }
       }
@@ -293,22 +296,14 @@ export function stepDemolition(world: DemoWorld, dtRaw: number): void {
     const minRestY = lowerSlab ? lowerSlab.y + lowerSlab.thickness + 0.22 : slab.thickness * 0.5;
 
     if (supportCols.length === 0) {
-      // Unsupported: accelerate downward under gravity!
       slab.vy -= world.gravity * dt;
     } else {
-      // Partial asymmetric support generates real overturning torque!
+      // Supported floor still drops proportionally if tilting hard over an asymmetric hinge
       const supportCentroidX = supportCols.reduce((s, c) => s + c.x, 0) / supportCols.length;
-      const leverArm = slab.x - supportCentroidX; // + if center of mass overhangs East (+X) of support
+      const leverArm = slab.x - supportCentroidX;
       if (Math.abs(leverArm) > 0.65) {
-        // Gravity moment tau = m * g * leverArm -> angular acceleration alpha = tau / I
-        const inertia = (slab.width * slab.width) / 12;
-        const alphaZ = -(world.gravity * leverArm) / inertia;
-        slab.omegaZ += alphaZ * dt * 1.4;
-        slab.vx += Math.sign(leverArm) * Math.abs(slab.omegaZ) * 1.4 * dt;
-        // Tilt lowers the overhanging side and transfers kinetic drop
         slab.vy -= world.gravity * Math.min(0.85, Math.abs(Math.sin(slab.rotZ)) * 1.35) * dt;
       } else {
-        // Supported cleanly from underneath unless upper slab drops onto it
         const targetY = (lowerSlab ? lowerSlab.y : 0) + FLOOR_HEIGHT;
         if (slab.y > targetY + 0.05) {
           slab.vy -= world.gravity * dt;
@@ -345,13 +340,13 @@ export function stepDemolition(world: DemoWorld, dtRaw: number): void {
       }
     }
 
-    // Ground / lower-slab impact resolution + real dynamic deceleration shockwave crushing upper columns!
+    // Ground / lower-slab impact resolution using RELATIVE velocity so slabs never bounce upward off falling slabs!
     if (slab.y <= minRestY) {
       slab.y = minRestY;
-      const impactSpeed = Math.abs(slab.vy);
-      if (impactSpeed > 1.8 && f + 1 < FLOORS) {
-        // Sudden arrest of falling floors generates dynamic deceleration force F = m * (dv / dt_crush)
-        const dynamicAmplifier = 1 + (impactSpeed * impactSpeed) / (world.gravity * 0.45);
+      const lowerVy = lowerSlab ? lowerSlab.vy : 0;
+      const relClosingSpeed = Math.max(0, lowerVy - slab.vy);
+      if (relClosingSpeed > 1.8 && f + 1 < FLOORS) {
+        const dynamicAmplifier = 1 + (relClosingSpeed * relClosingSpeed) / (world.gravity * 0.45);
         for (const c of world.columns) {
           if (c.floor === f + 1 && c.intact && c.stressRatio * dynamicAmplifier >= 1.0) {
             c.intact = false;
@@ -360,11 +355,11 @@ export function stepDemolition(world: DemoWorld, dtRaw: number): void {
           }
         }
       }
-      if (impactSpeed > 1.2) {
-        slab.vy = -slab.vy * 0.12; // concrete crushes inelastically (low restitution)
+      if (relClosingSpeed > 1.2) {
+        slab.vy = lowerVy + relClosingSpeed * 0.12; // inelastic concrete crush relative to surface below
       } else {
-        slab.vy = 0;
-        slab.grounded = true;
+        slab.vy = Math.min(0, lowerVy);
+        if (!lowerSlab || lowerSlab.grounded) slab.grounded = true;
       }
       slab.vx *= Math.exp(-dt * 4.5);
       slab.vz *= Math.exp(-dt * 4.5);
@@ -391,9 +386,20 @@ export function stepDemolition(world: DemoWorld, dtRaw: number): void {
     }
   }
 
-  // 5. Measure footprint containment (% of slabs & debris within ±10 m blast footprint)
-  const safeHalfWidth = ((COLS_X - 1) * BAY_X) / 2 + 4.0;
-  const insideSlabs = world.slabs.filter((s) => Math.abs(s.x) <= safeHalfWidth).length;
-  world.footprintContainmentPct = Math.round((insideSlabs / world.slabs.length) * 100);
+  // 5. Mass-weighted footprint containment (% of total slab + debris mass inside safe X and Z blast perimeter)
+  const safeHalfX = ((COLS_X - 1) * BAY_X) / 2 + 4.0;
+  const safeHalfZ = ((COLS_Z - 1) * BAY_Z) / 2 + 4.0;
+  let insideMass = 0;
+  let totalMass = 0;
+  for (const s of world.slabs) {
+    totalMass += s.massTons;
+    if (Math.abs(s.x) <= safeHalfX && Math.abs(s.z) <= safeHalfZ) insideMass += s.massTons;
+  }
+  for (const d of world.debris) {
+    const m = 0.4; // metric tons per concrete spall chunk
+    totalMass += m;
+    if (Math.abs(d.x) <= safeHalfX && Math.abs(d.z) <= safeHalfZ) insideMass += m;
+  }
+  world.footprintContainmentPct = Math.round((insideMass / Math.max(1, totalMass)) * 100);
   world.kineticEnergyMj = Number(totalKeMj.toFixed(2));
 }

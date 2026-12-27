@@ -23,8 +23,6 @@ import {
   SlidersVertical,
   X,
 } from "lucide-react";
-import { LAYERS } from "@/core/layers";
-import { AVOID, freeSpot, panelBoxes } from "@/features/testbox/place";
 import {
   BANDS,
   clock,
@@ -83,9 +81,19 @@ const HINT = {
   watch: "Meters only: this sound plays outside the Builder, so the sliders can’t change it here.",
 } as const;
 
-export function EqualizerBox({ embedded = false }: { embedded?: boolean }) {
+const EQ_Z_PANEL = 51;
+const EQ_Z_FULLSCREEN = 2147483646;
+
+function computeFreeSpot(view: { w: number; h: number }, want = { w: 820, h: 720 }, top = 56): Rect {
+  const m = 8;
+  const w = Math.max(320, Math.min(want.w, view.w - 2 * m));
+  const h = Math.max(260, Math.min(want.h, view.h - top - m));
+  return { x: Math.max(m, view.w - w - m), y: top, w, h };
+}
+
+export function EqualizerBox({ embedded = false, onCloseFloat }: { embedded?: boolean; onCloseFloat?: () => void }) {
   const full = useEq((s) => s.full), rect = useEq((s) => s.rect), kind = useEq((s) => s.kind);
-  const box = useRef<HTMLDivElement>(null), tried = useRef(false), [over, setOver] = useState(false);
+  const box = useRef<HTMLDivElement>(null), [over, setOver] = useState(false);
 
   useEffect(() => {
     if (embedded) hydrateEq();
@@ -101,10 +109,7 @@ export function EqualizerBox({ embedded = false }: { embedded?: boolean }) {
       window.addEventListener("resize", resize);
       return () => window.removeEventListener("resize", resize);
     }
-    const spot = freeSpot(v, panelBoxes([...AVOID, "[data-home-layer]"], box.current), { w: 820, h: 900 });
-    const roomy = spot && spot.w >= 440 && spot.h >= 400 ? spot : null;
-    if (!roomy && !tried.current) { tried.current = true; useEq.setState({ full: true }); return; }
-    setRect(roomy ?? { x: Math.max(8, v.w - 828), y: 56, w: Math.min(820, v.w - 16), h: Math.min(720, v.h - 64) });
+    setRect(computeFreeSpot(v));
   }, [embedded, full, rect]);
 
   /* Keyboard shortcuts while active (ignores typing inside inputs). */
@@ -154,18 +159,18 @@ export function EqualizerBox({ embedded = false }: { embedded?: boolean }) {
         embedded
           ? undefined
           : full
-            ? { position: "fixed", inset: 0, zIndex: LAYERS.fullscreen }
+            ? { position: "fixed", inset: 0, zIndex: EQ_Z_FULLSCREEN }
             : {
                 position: "fixed",
                 left: (rect ?? { x: 8, y: 56, w: 820, h: 720 }).x,
                 top: (rect ?? { x: 8, y: 56, w: 820, h: 720 }).y,
                 width: (rect ?? { x: 8, y: 56, w: 820, h: 720 }).w,
                 height: (rect ?? { x: 8, y: 56, w: 820, h: 720 }).h,
-                zIndex: LAYERS.panel + 1,
+                zIndex: EQ_Z_PANEL,
               }
       }
     >
-      {!embedded && <Head full={full} rect={rect ?? { x: 8, y: 56, w: 820, h: 720 }} />}
+      {!embedded && <Head full={full} rect={rect ?? { x: 8, y: 56, w: 820, h: 720 }} onCloseFloat={onCloseFloat} />}
       <div className={embedded ? "flex flex-col gap-2.5" : "min-h-0 flex-1 overflow-auto"}>
         <div className={embedded ? "flex flex-col gap-2.5" : "mx-auto flex min-h-full max-w-5xl flex-col gap-2 p-3"}>
           <Sources embedded={embedded} />
@@ -182,7 +187,7 @@ export function EqualizerBox({ embedded = false }: { embedded?: boolean }) {
   return embedded ? body : createPortal(body, document.body);
 }
 
-function Head({ full, rect }: { full: boolean; rect: Rect }) {
+function Head({ full, rect, onCloseFloat }: { full: boolean; rect: Rect; onCloseFloat?: () => void }) {
   const drag = useRef<{ x: number; y: number; r: Rect } | null>(null), name = useEq((s) => s.name);
   return (
     <div
@@ -211,7 +216,7 @@ function Head({ full, rect }: { full: boolean; rect: Rect }) {
       <button type="button" data-equalizer-full="" aria-label={full ? "Leave full screen" : "Full screen"} title={full ? "Back to the box" : "Full screen"} className="grid size-7 place-items-center rounded-md hover:bg-accent" onClick={() => useEq.setState({ full: !full })}>
         {full ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
       </button>
-      <button type="button" data-equalizer-close="" aria-label="Close the equalizer" title="Close" className="grid size-7 place-items-center rounded-md hover:bg-accent" onClick={closeEqualizer}>
+      <button type="button" data-equalizer-close="" aria-label="Close the equalizer" title="Close" className="grid size-7 place-items-center rounded-md hover:bg-accent" onClick={() => { closeEqualizer(); onCloseFloat?.(); }}>
         <X className="size-3.5" />
       </button>
     </div>

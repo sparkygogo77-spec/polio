@@ -68,13 +68,13 @@ export const PHONES: Record<PhoneId, PhoneSpec> = {
     dimensionsMm: [75.9, 158.5, 7.7],
     massG: 196,
     batteryMah: 4900,
-    batteryWh: 18.88,
+    batteryWh: 18.45,
     fastChargeW: 45,
     wirelessChargeW: 15,
     ingressRating: "IP68 (1.5 m / 30 min)",
     screwStandard: "Unified Phillips #00 (18 fasteners)",
     entrySide: "Rear Gorilla Glass Victus 2 (heated adhesive)",
-    repairabilityScore: 8.2,
+    repairabilityScore: 8.2, // Neon estimate (not an official iFixit score)
     summary:
       "Classic rear-entry flagship built around a rigid Armor Aluminum 2 midframe, a 1.6x enlarged copper vapor chamber, modular USB-C sub-board, and a pull-pouch 4,900 mAh battery.",
     layers: [
@@ -219,12 +219,12 @@ export const PHONES: Record<PhoneId, PhoneSpec> = {
       {
         id: "s24-battery",
         order: 5,
-        name: "4,900 mAh (18.88 Wh) Li-Ion Pull-Pouch Battery",
+        name: "4,900 mAh Typ / 4,755 mAh Rated (18.45 Wh) Li-Ion Pull-Pouch Battery",
         shortName: "4900 mAh Battery",
         category: "power",
-        dimsMm: [60.5, 76.0, 4.6],
+        dimsMm: [60.5, 76.0, 2.8],
         offsetMm: [-3.5, -18.0],
-        restZMm: -0.3,
+        restZMm: -0.9,
         explodeOffsetMm: -12,
         color: "#1f2937",
         accentColor: "#facc15",
@@ -432,8 +432,8 @@ export const PHONES: Record<PhoneId, PhoneSpec> = {
         name: "Ultra-Compact Stacked Logic Board (Apple A19 · 3 nm)",
         shortName: "A19 Logic Board",
         category: "silicon",
-        dimsMm: [30.0, 56.0, 1.8],
-        offsetMm: [17.5, 34.0],
+        dimsMm: [28.0, 52.0, 1.8],
+        offsetMm: [-17.5, 36.0],
         restZMm: 0.1,
         explodeOffsetMm: 11,
         color: "#0f172a",
@@ -459,8 +459,8 @@ export const PHONES: Record<PhoneId, PhoneSpec> = {
         name: "Dual 48 MP Fusion Vertical Camera Cluster + TrueDepth",
         shortName: "Dual 48 MP Fusion",
         category: "optics",
-        dimsMm: [24.0, 38.0, 4.9],
-        offsetMm: [-18.5, 45.0],
+        dimsMm: [24.0, 38.0, 3.6],
+        offsetMm: [18.5, 45.0],
         restZMm: -0.2,
         explodeOffsetMm: 0,
         color: "#1e1b4b",
@@ -486,9 +486,9 @@ export const PHONES: Record<PhoneId, PhoneSpec> = {
         name: "3,692 mAh (14.3 Wh) Electrically-Releasable Battery",
         shortName: "E-Release Battery",
         category: "power",
-        dimsMm: [55.0, 74.0, 4.7],
-        offsetMm: [-5.5, -14.0],
-        restZMm: -0.3,
+        dimsMm: [54.0, 62.0, 2.8],
+        offsetMm: [2.0, -24.0],
+        restZMm: -0.9,
         explodeOffsetMm: -12,
         color: "#18181b",
         accentColor: "#facc15",
@@ -500,12 +500,12 @@ export const PHONES: Record<PhoneId, PhoneSpec> = {
         connector: "Protected press FPC under Y000 cowling",
         repairDifficulty: "Easy",
         specs: [
-          "Electrically-releasable adhesive: apply 9–12 V DC across silver tab & chassis ground for ~60–90 s and cell pops free cleanly!",
+          "Ionic electrically-releasable adhesive debonds cleanly under low-voltage DC without prying or solvent soaking",
           "No stretch-release tabs snapping halfway underneath the cell",
           "High-cycle lithium chemistry rated for 1,000 cycles to 80% capacity",
         ],
-        failureModes: ["Using metal pry bar instead of 9 V battery release risks puncturing cell"],
-        teardownTip: "Clip a standard 9 V battery (+) to the silver adhesive tab and (-) to a frame ground screw — zero heat, zero alcohol!",
+        failureModes: ["Using metal pry bar instead of approved electrical debond risks puncturing cell"],
+        teardownTip: "Consult Apple's official Self Service Repair Manual for exact debonding voltage, terminal polarity, and dwell time before detaching the cell.",
       },
       {
         id: "ip17-taptic",
@@ -597,8 +597,15 @@ export function layerExplodedZ(layer: HardwareLayer, explode01: number): number 
   return layer.restZMm + layer.explodeOffsetMm * e;
 }
 
+/** Active heat-generating components sum (excludes passive spreaders, chassis, and glass). */
 export function totalThermalWatts(phone: PhoneSpec): number {
-  return Number(phone.layers.reduce((sum, l) => sum + l.thermalW, 0).toFixed(1));
+  const passive = new Set(["thermal", "chassis", "shell"]);
+  return Number(
+    phone.layers
+      .filter((l) => !passive.has(l.category))
+      .reduce((sum, l) => sum + l.thermalW, 0)
+      .toFixed(1),
+  );
 }
 
 export function findLayer(phone: PhoneSpec, layerId: string): HardwareLayer | undefined {

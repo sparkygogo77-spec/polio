@@ -22,16 +22,21 @@ test("undetonated 6-story building stands safely below 1.0 DCR across all 48 col
   assert.ok(w.peakStressRatio > 0.45 && w.peakStressRatio < 0.85, `Expected safe DCR ~0.6, got ${w.peakStressRatio}`);
 });
 
-test("blasting asymmetric columns increases eccentric stress on surviving columns", () => {
+test("blasting asymmetric columns conserves vertical equilibrium weight while spiking inner column stress", () => {
   const w = createBuildingWorld("directional-topple", 1.0);
-  const initialStress = w.columns.find((c) => c.floor === 0 && c.colX === 0 && c.colZ === 0).stressRatio;
-  // Knock out East columns on floor 0
+  const initialStress = w.columns.find((c) => c.floor === 0 && c.colX === 1 && c.colZ === 0).stressRatio;
+  // Knock out East-most columns (colX=3) on floor 0
   for (const c of w.columns) {
-    if (c.floor === 0 && c.colX >= 2) c.intact = false;
+    if (c.floor === 0 && c.colX === 3) c.intact = false;
   }
   recomputeStructuralLoads(w);
-  const newStress = w.columns.find((c) => c.floor === 0 && c.colX === 0 && c.colZ === 0).stressRatio;
-  assert.ok(newStress > initialStress * 1.9, `Expected surviving column stress to surge (${initialStress.toFixed(2)} -> ${newStress.toFixed(2)})`);
+  const f0Alive = w.columns.filter((c) => c.floor === 0 && c.intact);
+  const sumKn = f0Alive.reduce((s, c) => s + c.loadKn, 0);
+  const expectedKn = 6 * 140 * w.gravity;
+  assert.ok(Math.abs(sumKn - expectedKn) / expectedKn < 0.05, `Column loads must sum to building weight (${sumKn.toFixed(0)} vs ${expectedKn.toFixed(0)} kN)`);
+  const innerStress = w.columns.find((c) => c.floor === 0 && c.colX === 2 && c.colZ === 0).stressRatio;
+  const farHinge = w.columns.find((c) => c.floor === 0 && c.colX === 0 && c.colZ === 0).stressRatio;
+  assert.ok(innerStress > initialStress * 1.3 && farHinge < 1.0, `Inner column spikes (${innerStress.toFixed(2)}) while West hinge survives (${farHinge.toFixed(2)})`);
 });
 
 test("center-first implosion triggers progressive collapse with high footprint containment", () => {

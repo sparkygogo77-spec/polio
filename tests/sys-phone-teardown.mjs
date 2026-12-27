@@ -44,13 +44,28 @@ test("Z-axis explosion monotonically separates front glass (+) from back glass (
   assert.equal(layerExplodedZ(front, 5), front.restZMm + front.explodeOffsetMm);
 });
 
-test("thermal budget, layer lookup, and S24+ vs iPhone 17 comparison return real architectural data", () => {
-  assert.ok(totalThermalWatts(PHONES["galaxy-s24-plus"]) > 20);
-  assert.ok(totalThermalWatts(PHONES["iphone-17"]) > 18);
-  assert.equal(findLayer(PHONES["galaxy-s24-plus"], "s24-vapor")?.category, "thermal");
+test("active thermal excludes passive plates, and battery never overlaps logic board or vapor chamber in 3D", () => {
+  const s24 = PHONES["galaxy-s24-plus"];
+  const ip17 = PHONES["iphone-17"];
+  // Active sum excludes passive vapor chamber / graphene plate
+  assert.ok(totalThermalWatts(s24) > 15 && totalThermalWatts(s24) < 25, `S24+ active watts should exclude vapor chamber, got ${totalThermalWatts(s24)}`);
+  assert.ok(totalThermalWatts(ip17) > 14 && totalThermalWatts(ip17) < 22, `iPhone 17 active watts should exclude passive plate, got ${totalThermalWatts(ip17)}`);
+
+  const boxesOverlap3d = (a, b) => {
+    const ax0 = a.offsetMm[0] - a.dimsMm[0] / 2, ax1 = a.offsetMm[0] + a.dimsMm[0] / 2;
+    const ay0 = a.offsetMm[1] - a.dimsMm[1] / 2, ay1 = a.offsetMm[1] + a.dimsMm[1] / 2;
+    const az0 = a.restZMm - a.dimsMm[2] / 2, az1 = a.restZMm + a.dimsMm[2] / 2;
+    const bx0 = b.offsetMm[0] - b.dimsMm[0] / 2, bx1 = b.offsetMm[0] + b.dimsMm[0] / 2;
+    const by0 = b.offsetMm[1] - b.dimsMm[1] / 2, by1 = b.offsetMm[1] + b.dimsMm[1] / 2;
+    const bz0 = b.restZMm - b.dimsMm[2] / 2, bz1 = b.restZMm + b.dimsMm[2] / 2;
+    return ax0 < bx1 && ax1 > bx0 && ay0 < by1 && ay1 > by0 && az0 < bz1 && az1 > bz0;
+  };
+  assert.equal(boxesOverlap3d(findLayer(s24, "s24-battery"), findLayer(s24, "s24-vapor")), false);
+  assert.equal(boxesOverlap3d(findLayer(ip17, "ip17-battery"), findLayer(ip17, "ip17-logic")), false);
+  // Rear cameras sit on same +X front-view side for both phones
+  assert.ok(findLayer(s24, "s24-cameras").offsetMm[0] > 0 && findLayer(ip17, "ip17-cameras").offsetMm[0] > 0);
   const diffs = comparePhones();
   assert.ok(diffs.length >= 6);
-  assert.ok(diffs.some((d) => /vapor chamber/i.test(d.s24Plus) && /graphene/i.test(d.iphone17)));
 });
 
 test("thermal transparency is independent of previous mode and slow orbit is not a tap", () => {
