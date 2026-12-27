@@ -45,6 +45,7 @@ import {
   OC_ZIPS,
   OC_ZIP_TOTAL_POPULATION,
   getZipByCode,
+  nearPlaceText,
 } from "../src/features/ocmap/data/zips.ts";
 import {
   getRainingStations,
@@ -63,6 +64,7 @@ import {
 } from "../src/features/ocmap/palette.ts";
 import { CONTOUR_GLSL, ROAD_MAX_FILL_FT, contourStrength, gradeRoadFt, gridElevationFt } from "../src/features/ocmap/relief.ts";
 import { patchLandShader } from "../src/features/ocmap/contours.ts";
+import { clearOfCards, declutterLabels } from "../src/features/ocmap/declutter.ts";
 import { fogDensityAt } from "../src/features/ocmap/weatherFx.ts";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -704,6 +706,95 @@ for (const [w, h] of [[455, 648], [748, 570], [1050, 648]]) {
   stage.dispose();
   stage.dispose();
   check("the land and its line heights are freed once", freed === 2, `${freed}`);
+}
+
+// ---------------------------------------------------------------------------
+// 10. Place names keep clear of the cards; city and ZIP agree
+// ---------------------------------------------------------------------------
+{
+  const label = (x, y, more) => ({ x, y, w: 100, h: 30, rank: 1, distance: 1, shown: false, ...more });
+  const card = { x: 600, y: 12, w: 380, h: 120 };
+  const show = (l, cards = [card]) => declutterLabels([l], 1000, 16, 600, cards)[0];
+  check("a name under a card, or cut by the top or bottom edge, waits", !show(label(700, 60)) && !show(label(580, 60)) && !show(label(300, 10)) && !show(label(300, 592)) && show(label(300, 60)) && show(label(700, 200)));
+  const near = label(700, card.y + card.h + 15 + 5);
+  check("a name close to a card stays if it was drawn and waits if it was not: no blinking", show({ ...near, shown: true }) && !show(near));
+  let shown = true;
+  let changes = 0;
+  for (let i = 0; i < 40; i++) {
+    const next = show({ ...near, shown }, [{ ...card, h: card.h + (i % 2 ? 4 : 0) }]);
+    if (next !== shown) changes++;
+    shown = next;
+  }
+  check("a card that keeps changing size does not make a name blink", changes <= 1, `${changes} changes in 40`);
+
+  const view = { w: 1000, h: 600 };
+  const overlaps = (l, c) => Math.abs(l.x - c.x - c.w / 2) < (l.w + c.w) / 2 && Math.abs(l.y - c.y - c.h / 2) < (l.h + c.h) / 2;
+  let bad = 0;
+  for (let x = 0; x <= 1000; x += 20) {
+    for (let y = -15; y <= 585; y += 15) {
+      const l = label(x, y);
+      const { dx, dy } = clearOfCards(l, view, [card]);
+      const at = { ...l, x: x + dx, y: y + dy };
+      if (overlaps(at, card) || at.y < 15 || at.y > 585) bad++;
+    }
+  }
+  const still = clearOfCards(label(300, 300), view, [card]);
+  check("the selected name is moved just clear of the card, wherever it is, and not at all when it is clear", bad === 0 && still.dx === 0 && still.dy === 0, `${bad} still covered`);
+
+  const { stage, container, frame } = makeStage({ w: 1050, h: 648 });
+  frame();
+  const place = () => {
+    const s = stage.selectionSprite;
+    const { w, h } = s.userData.px;
+    const v = new THREE.Vector3().setFromMatrixPosition(s.matrixWorld).project(stage.camera);
+    return { x: ((v.x + 1) / 2) * 1050 + (0.5 - s.center.x) * w, y: ((1 - v.y) / 2) * 648 + s.center.y * h - h / 2, w, h };
+  };
+  const free = place();
+  let size = { left: free.x - 150, top: free.y - 60, width: 300, height: 120 };
+  let measured = 0;
+  const onStageResize = onResize;
+  stage.setCards([{ getBoundingClientRect: () => (measured++, size) }]);
+  const onCardResize = onResize;
+  onResize = onStageResize;
+  const once = measured;
+  for (let i = 0; i < 12; i++) frame();
+  const toRect = (r) => ({ x: r.left, y: r.top, w: r.width, h: r.height });
+  const others = [...stage.landmarkRecords.map((l) => l.labelSprite), ...stage.beaconRecords.map((b) => b.sprite), ...stage.cityLabels.map((l) => l.sprite)];
+  const coveredNames = () => others.filter((s) => {
+    if (!s.visible) return false;
+    const { w, h } = s.userData.px;
+    const v = new THREE.Vector3().setFromMatrixPosition(s.matrixWorld).project(stage.camera);
+    return overlaps({ x: ((v.x + 1) / 2) * 1050, y: ((1 - v.y) / 2) * 648 - h / 2, w, h }, toRect(size));
+  }).length;
+  check("on the map: the selected name is drawn clear of the card and no other name is under it", stage.selectionSprite.visible && !overlaps(place(), toRect(size)) && overlaps(free, toRect(size)) && coveredNames() === 0);
+  check("the cards are measured when they change, not every frame", once === 1 && measured === 1, `${measured} in 12 frames`);
+  size = { ...size, left: 0, width: 40, height: 40, top: 0 };
+  onCardResize();
+  for (let i = 0; i < 8; i++) frame();
+  check("when the card goes away the selected name goes back to its place", measured === 2 && stage.selectionSprite.center.x === 0.5 && stage.selectionSprite.center.y === 0);
+
+  // The hover line itself, over a grid of county spots.
+  let probed = null;
+  stage.callbacks.onProbe = (p) => (probed = p);
+  let spots = 0;
+  let apart = 0;
+  for (let px = 25; px < 1050; px += 50) {
+    for (let py = 150; py < 648; py += 50) {
+      stage.lastProbeMs = -1e9;
+      probed = null;
+      stage.handlePointerMove({ clientX: px, clientY: py });
+      if (!probed?.isInsideOc) continue;
+      spots++;
+      if (getZipByCode(probed.nearestZip).city !== probed.nearestCityName) apart++;
+    }
+  }
+  check("the hover line's city is always the shown ZIP's own city", spots > 40 && apart === 0, `${apart} of ${spots} spots disagree`);
+  check("the hover line says it is a guess", nearPlaceText({ nearestCityName: "Irvine", nearestZip: "92620" }) === "Near Irvine · ZIP 92620");
+  let off = 0;
+  stage.cardObserver.disconnect = () => off++;
+  stage.dispose();
+  stage.dispose();
+  check("the card watcher is let go once", off === 1 && stage.cardObserver === null);
 }
 
 // ---------------------------------------------------------------------------

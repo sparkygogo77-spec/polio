@@ -57,7 +57,7 @@ import {
 import {
   OC_ZIPS,
   OC_ZIP_SOURCES,
-  findNearestZip,
+  nearPlaceText,
   getZipByCode,
   getZipPopulationRank,
   getZipsForCity,
@@ -385,6 +385,12 @@ export function OcMapPage(_props: RouteProps) {
     stageRef.current?.refit();
   }, [weather, weatherFolds]);
 
+  // Place names keep clear of the cards; the stage measures them, and again whenever one changes size
+  React.useEffect(() => {
+    const over = stageContainerRef.current?.parentElement?.querySelectorAll<HTMLElement>("[data-oc-over-map]");
+    stageRef.current?.setCards(over ? [...over] : []);
+  }, [stageEpoch, leftOpen, rightOpen, narrow]);
+
   React.useEffect(() => {
     stageRef.current?.setSelected(selected);
   }, [selected]);
@@ -699,13 +705,6 @@ export function OcMapPage(_props: RouteProps) {
       );
     }
   };
-
-  const probeFallbackCity = probe
-    ? probe.nearestCityName || findNearestCity(probe.lat, probe.lng).name
-    : "";
-  const probeFallbackZip = probe
-    ? probe.nearestZip || findNearestZip(probe.lat, probe.lng).zip
-    : "";
 
   return (
     <div
@@ -1126,6 +1125,7 @@ export function OcMapPage(_props: RouteProps) {
         {!leftOpen && (
           <button
             type="button"
+            data-oc-over-map=""
             onClick={() => setLeftOpen(true)}
             className="absolute left-3 top-3 z-20 flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-slate-950/88 backdrop-blur-md border border-slate-700/80 text-xs text-slate-100 hover:border-cyan-400/60 shadow-lg"
           >
@@ -1137,6 +1137,7 @@ export function OcMapPage(_props: RouteProps) {
         {!rightOpen && (
           <button
             type="button"
+            data-oc-over-map=""
             onClick={() => setRightOpen(true)}
             className="absolute right-3 top-3 z-20 flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-slate-950/88 backdrop-blur-md border border-slate-700/80 text-xs text-slate-100 hover:border-cyan-400/60 shadow-lg"
           >
@@ -1148,6 +1149,7 @@ export function OcMapPage(_props: RouteProps) {
         {/* TOP-RIGHT FLOATING "ACTIVE RAIN & HIGH-ELEVATION WEATHER" CHIPS */}
         <div
           ref={weatherCardsRef}
+          data-oc-over-map=""
           className={`absolute ${
             narrow ? "top-12 left-3 right-3" : rightOpen ? "top-3 right-3" : "top-3 right-28"
           } z-10 flex flex-col items-end gap-2 max-w-[380px] pointer-events-none`}
@@ -1333,7 +1335,7 @@ export function OcMapPage(_props: RouteProps) {
         )}
 
         {/* BOTTOM LIVE TELEMETRY STRIP */}
-        <div ref={bottomStripRef} className="absolute bottom-3 left-3 right-3 z-10 pointer-events-none flex flex-wrap items-end justify-between gap-2">
+        <div ref={bottomStripRef} data-oc-over-map="" className="absolute bottom-3 left-3 right-3 z-10 pointer-events-none flex flex-wrap items-end justify-between gap-2">
           <div className="rounded-lg bg-slate-950/85 backdrop-blur-md border border-slate-800/90 px-3 py-1.5 shadow-xl text-[11px] flex flex-wrap items-center gap-x-3 gap-y-1 max-w-[78%]">
             {probe ? (
               <>
@@ -1365,7 +1367,7 @@ export function OcMapPage(_props: RouteProps) {
                 </span>
                 <span className="text-slate-600">|</span>
                 <span className="text-emerald-200 truncate">
-                  {probeFallbackCity} · ZIP {probeFallbackZip}
+                  {nearPlaceText(probe)}
                 </span>
               </>
             ) : (

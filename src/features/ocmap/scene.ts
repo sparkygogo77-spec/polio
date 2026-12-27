@@ -33,8 +33,8 @@ import {
   sampleElevationFt,
   worldToLatLng,
 } from "./data/terrain.ts";
-import { OC_CITIES, findNearestCity } from "./data/cities.ts";
-import { OC_ZIPS, findNearestZip } from "./data/zips.ts";
+import { OC_CITIES } from "./data/cities.ts";
+import { OC_ZIPS, nearestPlace } from "./data/zips.ts";
 import { interpolateWeatherAt } from "./data/weather.ts";
 import {
   PILLAR_STOPS,
@@ -54,7 +54,7 @@ import { gradeRoadFt, gridElevationFt, gridSlopes, hillShade } from "./relief.ts
 import { addContourLines } from "./contours.ts";
 import { WindStreaks, createFogSheets } from "./weatherFx.ts";
 import { windToward } from "./wind.ts";
-import { declutterLabels, type LabelBox } from "./declutter.ts";
+import { clearOfCards, declutterLabels, type LabelBox } from "./declutter.ts";
 import {
   createSoftCloudTexture,
   createWaterAlbedoTexture,
@@ -336,6 +336,10 @@ export class OcMapStage {
   private readonly camera: THREE.PerspectiveCamera;
   private readonly controls: OrbitControls;
   private readonly resizeObserver: ResizeObserver;
+  /** The page's cards lying over the map, and where they are in the view: measured when one changes size, not every frame. */
+  private cards: readonly HTMLElement[] = [];
+  private cardRects: Rect[] = [];
+  private cardObserver: ResizeObserver | null = null;
   private readonly raycaster = new THREE.Raycaster();
   private readonly pointerNdc = new THREE.Vector2();
 
@@ -732,6 +736,25 @@ export class OcMapStage {
     if (this.heldPreset) this.cameraGoal = this.computePresetGoal(this.heldPreset);
   }
 
+  /** The cards lying over the map: place names keep clear of them. Call again when a card comes, goes or moves. */
+  public setCards(cards: readonly HTMLElement[]): void {
+    if (this.disposed) return;
+    this.cards = cards;
+    this.cardObserver ??= new ResizeObserver(() => this.measureCards());
+    this.cardObserver.disconnect();
+    for (const card of cards) this.cardObserver.observe(card);
+    this.measureCards();
+  }
+
+  private measureCards(): void {
+    if (this.disposed) return;
+    const view = this.renderer.domElement.getBoundingClientRect();
+    this.cardRects = this.cards
+      .map((card) => card.getBoundingClientRect())
+      .filter((r) => r.width > 0 && r.height > 0)
+      .map((r) => ({ x: r.left - view.left, y: r.top - view.top, w: r.width, h: r.height }));
+  }
+
   public flyToLatLng(lat: number, lng: number, elevFt?: number): void {
     this.heldPreset = null;
     const w = latLngToWorld(lat, lng);
@@ -771,6 +794,8 @@ export class OcMapStage {
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(width, height, false);
     this.callbacks.onViewWidth?.(width);
+    // Cards pinned to the right or bottom moved with the edge.
+    this.measureCards();
     if (this.heldPreset) {
       const goal = this.computePresetGoal(this.heldPreset);
       // Mid-flight, only the destination changes.
@@ -787,6 +812,9 @@ export class OcMapStage {
     cancelAnimationFrame(this.rafId);
 
     this.resizeObserver.disconnect();
+    this.cardObserver?.disconnect();
+    this.cardObserver = null;
+    this.cards = [];
     this.controls.removeEventListener("start", this.handleControlStart);
     this.controls.dispose();
 
@@ -2069,8 +2097,6 @@ export class OcMapStage {
       Math.max(0, elevFt),
       this.weather,
     );
-    const nearestCity = findNearestCity(ll.lat, ll.lng);
-    const nearestZip = findNearestZip(ll.lat, ll.lng);
 
     this.callbacks.onProbe?.({
       lat: ll.lat,
@@ -2081,8 +2107,7 @@ export class OcMapStage {
       isInsideOc: insideOc,
       microclimateZone,
       weather: weatherSample,
-      nearestCityName: nearestCity.name,
-      nearestZip: nearestZip.zip,
+      ...nearestPlace(ll.lat, ll.lng),
     });
   };
 
@@ -2259,19 +2284,24 @@ export class OcMapStage {
       const distance = -at.z;
       if (distance <= this.camera.near) continue;
       const k = focal / distance;
+      const box = { x: viewW / 2 + at.x * k, y: viewH / 2 - at.y * k - h / 2, w, h };
+      if (p.keep) {
+        const { dx, dy } = clearOfCards(box, { w: viewW, h: viewH }, this.cardRects);
+        // The point of the sprite that stands on the place: moving it one way moves the label the other.
+        p.sprite.center.set(0.5 - dx / w, dy / h);
+        box.x += dx;
+        box.y += dy;
+      }
       live.push(p);
       boxes.push({
-        x: viewW / 2 + at.x * k,
-        y: viewH / 2 - at.y * k - h / 2,
-        w,
-        h,
+        ...box,
         rank: p.rank,
         distance,
         shown: p.sprite.visible,
         keep: p.keep,
       });
     }
-    const show = declutterLabels(boxes, viewW);
+    const show = declutterLabels(boxes, viewW, 16, viewH, this.cardRects);
     live.forEach((p, i) => {
       p.sprite.visible = show[i]!;
     });
