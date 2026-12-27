@@ -205,5 +205,57 @@ const press = (f) => { try { return f(); } catch { return undefined; } };
   check("2 a place first seen in both tabs is one place", () => b.run((m) => m.placeSeed("hill")) === seed && onDisk(SEEDS).hill === seed, () => disk.get(SEEDS));
   catchUp();
 }
+/* ------------------------------------------------------------------ 3. the sandbox's buttons and choices */
+{
+  const KEY = "polio.sandbox.ui.v1";
+  const [a, b] = await two("features/hub/sandui/sandStore.ts");
+  const S = (t) => t.m.useSandUi.getState();
+  const place = (t, label) => t.run(() => S(t).place({ to: label, label, icon: "x", colour: "#fff", x: 0.2, y: 0.2 }));
+  const labels = (s) => s.buttons.map((x) => x.label).sort().join();
+  const win = (id) => ({ id, owner: "builder", w: 500, h: 400, x: 5, y: 6 });
+  a.run(() => S(a).load()); b.run(() => S(b).load());
+  b.run(() => S(b).open("mine", null));
+  const one = place(a, "One"), w = b.writes;
+  check("3 a button placed in the other tab shows here, unwritten", () => labels(S(b)) === "Doom,One" && b.writes === w, () => labels(S(b)));
+  const two2 = place(b, "Two");
+  check("3 buttons from both tabs are kept", () => labels(onDisk(KEY)) === "Doom,One,Two" && labels(S(a)) === "Doom,One,Two", () => labels(onDisk(KEY)));
+  a.run(() => { S(a).pin(win("p1"), true); S(a).keepLayout("l1", "rows"); S(a).rateWindow(win("r1"), 7); S(a).show("h1", false); S(a).makeOwn("o1"); });
+  b.run(() => { S(b).pin(win("p2"), true); S(b).keepLayout("l2", "cards"); S(b).rateWindow(win("r2"), 8); S(b).show("h2", false); S(b).makeOwn("o2"); });
+  check("3 pins, layouts, ratings, hidden and own from both tabs are kept", () => { const d = onDisk(KEY); return [d.pins, d.layouts, d.ratings].every((r) => Object.keys(r).length === 2) && d.hidden.join() === "h1,h2" && d.own.join() === "o1,o2"; }, () => disk.get(KEY));
+  a.run(() => { S(a).pin(win("p2"), false); S(a).keepLayout("l2", null); S(a).show("h2", true); S(a).giveBack("o2"); S(a).unplace(two2.id); S(a).setNewIn(false); });
+  b.run(() => S(b).editButton(one.id, { colour: "#123" }));
+  check("3 what one tab took off stays off", () => { const d = onDisk(KEY); return Object.keys(d.pins).length === 1 && Object.keys(d.layouts).join() === "l1" && d.hidden.join() === "h1" && d.own.join() === "o1" && labels(d) === "Doom,One" && d.newIn === false && S(a).buttons.find((x) => x.id === one.id).colour === "#123"; }, () => disk.get(KEY));
+
+  a.run(() => { S(a).open("theirs", null, { x: 1, y: 2, w: 300, h: 300 }); });
+  check("3 a window opened in the other tab does not open here, and this tab's stays", () => S(b).windows.map((x) => x.id).join() === "mine" && S(a).windows.map((x) => x.id).join() === "theirs", () => js(S(b).windows));
+  b.run(() => S(b).move("mine", { x: 200 }));
+  const mid = S(b).windows;
+  a.run(() => { S(a).move("theirs", { x: 9 }); S(a).editButton(one.id, { label: "One!" }); S(a).close("theirs"); });
+  check("3 a window being dragged here is not touched by the other tab's save", () => S(b).windows === mid && mid[0].x === 200 && S(b).buttons.some((x) => x.label === "One!"));
+  const same = S(b).buttons.find((x) => x.id === "builtin-doom");
+  a.run(() => S(a).editButton(one.id, { label: "One" }));
+  check("3 a button that did not change is not drawn again", () => S(b).buttons.find((x) => x.id === "builtin-doom") === same);
+
+  late = true;
+  a.run(() => S(a).moveButton(one.id, 0.9, 0.9)); b.run(() => S(b).move("mine", { x: 210 }));
+  check("3 a drag here does not undo a button the other tab just moved", () => onDisk(KEY).buttons.find((x) => x.id === one.id).x === 0.9, () => disk.get(KEY));
+  catchUp();
+  a.run(() => S(a).unplace("builtin-doom"));
+  b.run(() => S(b).move("mine", { x: 220 }));
+  check("3 Doom taken off in one tab stays off", () => onDisk(KEY).dismissedBuiltins.join() === "builtin-doom" && labels(onDisk(KEY)) === "One" && labels(S(b)) === "One", () => disk.get(KEY));
+
+  full = "b"; place(b, "Held"); full = false;
+  place(a, "Three");
+  check("3 a button a full browser refused stays in this tab", () => labels(S(b)) === "Held,One,Three", () => labels(S(b)));
+  b.run(() => S(b).setNewIn(true));
+  check("3 and is saved once there is room", () => labels(onDisk(KEY)) === "Held,One,Three" && onDisk(KEY).newIn === true, () => labels(onDisk(KEY)));
+  const was = js(S(b)), n = b.writes;
+  for (const text of [null, "{", "[]"]) { if (text === null) disk.delete(KEY); else disk.set(KEY, text); tell(b, KEY, null); }
+  check("3 a removed or broken text changes nothing here", () => js(S(b)) === was && b.writes === n);
+
+  const [c] = await two("features/hub/sandui/sandStore.ts?new", { [KEY]: { buttons: [], windows: [win("kept")], ratings: { x: 5 } } });
+  c.run(() => S(c).keepLayout("l", "rows"));
+  check("3 a choice made before the first read keeps what was saved", () => onDisk(KEY).ratings.x === 5 && onDisk(KEY).windows[0].id === "kept" && onDisk(KEY).layouts.l === "rows", () => disk.get(KEY));
+}
 console.log(bad ? `\n${bad} failed` : "\nall ok");
 process.exit(bad ? 1 : 0);

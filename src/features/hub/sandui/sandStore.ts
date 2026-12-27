@@ -16,6 +16,7 @@
  */
 import type { MagneticEdge } from "./holdRules";
 import { create } from "zustand";
+import { hearOtherTabs, isPlain, parsed, rebase } from "@/core/otherTabs";
 
 export type Owner = "builder" | "sandbox";
 export type Win = { id: string; owner: Owner; x: number; y: number; w: number; h: number; z: number };
@@ -108,8 +109,35 @@ export function opening(s: Saved, id: string, owner: Owner, box: { w: number; h:
   return { ...size, x, y };
 }
 
-function read(): Saved { try { return readSaved(localStorage.getItem(KEY)); } catch { return { ...EMPTY }; } }
-export function writeSaved(s: Saved) { try { localStorage.setItem(KEY, JSON.stringify(saved(s))); } catch { /* this visit only */ } }
+/** What the browser holds now; undefined when there is none, or it cannot be read. */
+function held(): Saved | undefined {
+  try { const raw = localStorage.getItem(KEY); return isPlain(parsed(raw)) ? readSaved(raw) : undefined; } catch { return undefined; }
+}
+/** False when the browser is too full: it stays for this visit. */
+export function writeSaved(s: Saved): boolean { try { localStorage.setItem(KEY, JSON.stringify(saved(s))); return true; } catch { return false; } }
+
+const byId = (list: readonly Placed[]) => Object.fromEntries(list.map((b) => [b.id, b]));
+const asSet = (list: readonly string[]) => Object.fromEntries(list.map((k) => [k, true]));
+/**
+ * What this tab changed since `base` (the last copy it shared with the browser), over what another tab saved: by button, by
+ * window key, by name. The windows are left out: what is open, and where, is each tab's own.
+ */
+export function joinSaved(base: Saved, mine: Saved, theirs: Saved): Omit<Saved, "windows"> {
+  const names = (k: "hidden" | "own" | "dismissedBuiltins") => {
+    const next = Object.keys(rebase(asSet(base[k]), asSet(mine[k]), asSet(theirs[k])));
+    return next.join("\n") === mine[k].join("\n") ? mine[k] : next;
+  };
+  const dismissedBuiltins = names("dismissedBuiltins");
+  let buttons = Object.values(rebase(byId(base.buttons), byId(mine.buttons), byId(theirs.buttons))).filter((b) => !dismissedBuiltins.includes(b.id));
+  if (buttons.filter(isDoom).length > 1) buttons = restoreDoom(buttons, dismissedBuiltins);
+  return {
+    dismissedBuiltins, buttons, hidden: names("hidden"), own: names("own"),
+    ratings: rebase(base.ratings, mine.ratings, theirs.ratings),
+    pins: rebase(base.pins, mine.pins, theirs.pins),
+    layouts: rebase(base.layouts, mine.layouts, theirs.layouts),
+    newIn: mine.newIn === base.newIn ? theirs.newIn : mine.newIn,
+  };
+}
 
 type Store = Saved & {
   loaded: boolean;
@@ -143,10 +171,27 @@ type Store = Saved & {
 const saved = (s: Saved): Saved => ({ dismissedBuiltins: s.dismissedBuiltins, ratings: s.ratings, pins: s.pins, layouts: s.layouts, hidden: s.hidden, windows: s.windows, own: s.own, buttons: s.buttons, newIn: s.newIn });
 
 export const useSandUi = create<Store>((set, get) => {
-  const put = (p: Partial<Saved>) => { set(p); writeSaved(get()); };
+  /** The last copy this tab shared with the browser. */
+  let base: Saved = EMPTY;
+  const put = (p: Partial<Saved>) => {
+    const theirs = held() ?? base, mine = { ...saved(get()), ...p };
+    /* Not read yet: the windows kept from the last visit are not this tab's to drop. */
+    const windows = p.windows || get().loaded ? mine.windows : theirs.windows;
+    const next = { ...joinSaved(base, mine, theirs), windows };
+    base = theirs;
+    set(next);
+    if (writeSaved(next)) base = next;
+  };
+  hearOtherTabs(KEY, () => {
+    const theirs = get().loaded ? held() : undefined;
+    if (!theirs) return;
+    const next = joinSaved(base, saved(get()), theirs);
+    base = theirs;
+    set(next);
+  });
   return {
     ...EMPTY, loaded: false, launcher: false, placing: false,
-    load: () => { if (!get().loaded) set({ ...read(), loaded: true }); },
+    load: () => { if (!get().loaded) { base = held() ?? { ...EMPTY }; set({ ...base, loaded: true }); } },
     open: (id, owner, at) => {
       get().load();
       const s = get();
