@@ -46,7 +46,7 @@ import {
 } from "./palette.ts";
 import { fitCamera, type Vec3 } from "./framing.ts";
 import type { Rect } from "./stageKit.ts";
-import { gradeRoadFt, gridElevationFt, gridSlopes, hillShade, rayToGround } from "./relief.ts";
+import { easeRoadFt, gradeRoadFt, gridElevationFt, gridSlopes, hillShade, rayToGround } from "./relief.ts";
 import { roundedLine } from "./lines.ts";
 import { addLandLines } from "./contours.ts";
 import { patchSeaShader } from "./seaPattern.ts";
@@ -1144,7 +1144,8 @@ export class OcMapStage {
           const q = samples[i]!;
           alongKm.push(alongKm[i - 1]! + Math.hypot(q.x - p.x, q.z - p.z) * kmPerUnit);
         }
-        const road = gradeRoadFt(samples.map((s) => s.elevFt), alongKm);
+        const ground = samples.map((s) => s.elevFt);
+        const road = feature.easeKm ? easeRoadFt(ground, alongKm, feature.easeKm) : gradeRoadFt(ground, alongKm);
         samples.forEach((s, i) => (s.elevFt = road[i]!));
       }
 

@@ -1246,6 +1246,66 @@ for (const [w, h] of [[455, 648], [748, 570], [1050, 648]]) {
 }
 
 // ---------------------------------------------------------------------------
+// 15. Where roads meet, and how high they run
+// ---------------------------------------------------------------------------
+{
+  const KM = ((OC_BOUNDS.maxLat - OC_BOUNDS.minLat) * 110.916) / 114;
+  const { stage, frame } = makeStage();
+  const drawnLine = (id) => stage.freewayRecords.find((r) => r.feature.id === id)?.samples ?? [];
+  const metres = (p, line) => Math.min(...line.slice(1).map((b, i) => {
+    const a = line[i];
+    const u = Math.min(1, Math.max(0, ((p.x - a.x) * (b.x - a.x) + (p.z - a.z) * (b.z - a.z)) / ((b.x - a.x) ** 2 + (b.z - a.z) ** 2 || 1)));
+    return Math.hypot(p.x - a.x - (b.x - a.x) * u, p.z - a.z - (b.z - a.z) * u);
+  })) * KM * 1000;
+  // Every end that is a junction. The others leave the county or stop where the freeway does.
+  const joins = [
+    ["i-405", -1, "i-5"], ["sr-55", 0, "sr-91"], ["sr-22", 0, "i-405"], ["sr-22", -1, "sr-55"], ["sr-57", -1, "sr-22"], ["sr-73", 0, "i-405"], ["sr-73", -1, "i-5"],
+    ["sr-241", 0, "sr-91"], ["sr-133", 0, "pch-sr1"], ["sr-133", -1, "sr-241"], ["sr-261", 0, "i-5"], ["sr-261", -1, "sr-241"], ["pch-sr1", -1, "i-5"],
+  ].map(([id, end, to]) => ({ id, to, off: drawnLine(id).length ? metres(drawnLine(id).at(end), drawnLine(to)) : Infinity }));
+  check("every road that ends at another road ends within 50 m of it, as drawn", joins.every((j) => j.off <= 50), `worst ${Math.max(...joins.map((j) => j.off)).toFixed(0)} m; ${joins.filter((j) => j.off > 50).map((j) => `${j.id} to ${j.to} ${j.off.toFixed(0)} m`).join(", ")}`);
+  const meets = ["i-405", "i-5"].map((id) => Math.min(...drawnLine("sr-133").map((p) => metres(p, drawnLine(id)))));
+  check("SR-133 crosses the 405 and the I-5 on its way", drawnLine("sr-133").length > 0 && Math.max(...meets) < 150);
+
+  const turns = (ft) => {
+    let last = 0;
+    let n = 0;
+    for (let i = 1; i < ft.length; i++) {
+      const way = Math.sign(Math.round((ft[i] - ft[i - 1]) * 100));
+      if (way && last && way !== last) n++;
+      if (way) last = way;
+    }
+    return n;
+  };
+  const kmBetween = (line) => { const at = [0]; for (let i = 1; i < line.length; i++) at.push(at[i - 1] + Math.hypot(line[i].x - line[i - 1].x, line[i].z - line[i - 1].z) * KM); return at; };
+  const pch = drawnLine("pch-sr1");
+  const ground = pch.map((s) => gridElevationFt(stage.grid, s.x, s.z));
+  const old = gradeRoadFt(ground, kmBetween(pch));
+  const laguna = pch.map((s, i) => [worldToLatLng(s.x, s.z).lat, i]).filter(([lat]) => lat > 33.5 && lat < 33.575).map(([, i]) => i);
+  const [was, is] = [turns(laguna.map((i) => old[i])), turns(laguna.map((i) => pch[i].elevFt))];
+  check("PCH ripples at most half as often along Laguna Beach", was > 4 && is <= was / 2, `height turns ${was} times before, ${is} now`);
+  check("easing PCH never puts it under the ground", pch.every((s, i) => s.elevFt >= ground[i] - 1e-6), `lifted ${Math.max(...pch.map((s, i) => s.elevFt - ground[i])).toFixed(0)} ft at most`);
+
+  for (const exag of [1, 2.8, 6]) {
+    stage.setLayers({ ...LAYERS, verticalExaggeration: exag });
+    for (let i = 0; i < 200; i++) frame(50);
+    let low = Infinity;
+    let where = "";
+    for (const rec of stage.freewayRecords) {
+      const p = rec.tube.geometry.getAttribute("position");
+      for (let i = 0; i < p.count; i += 7) {
+        const mid = new THREE.Vector3();
+        for (let k = 0; k < 6; k++) mid.add(new THREE.Vector3().fromBufferAttribute(p, i + k));
+        mid.divideScalar(6);
+        const above = mid.y - elevationFtToWorldY(gridElevationFt(stage.grid, mid.x, mid.z), exag);
+        if (above < low) [low, where] = [above, rec.feature.label];
+      }
+    }
+    check(`no freeway is under the drawn ground at ${exag}x height`, stage.currentExag === exag && low > 0, `closest ${low.toFixed(3)} units (${where})`);
+  }
+  stage.dispose();
+}
+
+// ---------------------------------------------------------------------------
 // Summary
 // ---------------------------------------------------------------------------
 const passed = results.filter(Boolean).length;

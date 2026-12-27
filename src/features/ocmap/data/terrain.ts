@@ -1163,7 +1163,7 @@ export const OC_FREEWAYS: OcPolylineFeature[] = [
     label: "SR-22",
     color: "#fdba74",
     points: [
-      { lat: 33.776, lng: -118.082 },
+      { lat: 33.7718, lng: -118.082 }, // on the 405
       { lat: 33.772, lng: -118.034 },
       { lat: 33.773, lng: -117.982 },
       { lat: 33.775, lng: -117.920 },
@@ -1183,6 +1183,7 @@ export const OC_FREEWAYS: OcPolylineFeature[] = [
       { lat: 33.876, lng: -117.888 },
       { lat: 33.840, lng: -117.880 },
       { lat: 33.798, lng: -117.878 },
+      { lat: 33.778, lng: -117.880 }, // the I-5 / SR-22 junction
     ],
   },
   {
@@ -1192,13 +1193,13 @@ export const OC_FREEWAYS: OcPolylineFeature[] = [
     label: "SR-73",
     color: "#eab308",
     points: [
-      { lat: 33.680, lng: -117.890 },
+      { lat: 33.682, lng: -117.890 }, // on the 405
       { lat: 33.658, lng: -117.868 },
       { lat: 33.635, lng: -117.832 },
       { lat: 33.606, lng: -117.785 },
       { lat: 33.575, lng: -117.734 },
       { lat: 33.542, lng: -117.690 },
-      { lat: 33.509, lng: -117.668 },
+      { lat: 33.509, lng: -117.6657 }, // on the I-5
     ],
   },
   {
@@ -1208,7 +1209,7 @@ export const OC_FREEWAYS: OcPolylineFeature[] = [
     label: "SR-241",
     color: "#facc15",
     points: [
-      { lat: 33.860, lng: -117.728 },
+      { lat: 33.8665, lng: -117.728 }, // on the 91
       { lat: 33.822, lng: -117.738 },
       { lat: 33.776, lng: -117.744 },
       { lat: 33.732, lng: -117.724 },
@@ -1219,11 +1220,39 @@ export const OC_FREEWAYS: OcPolylineFeature[] = [
     ],
   },
   {
+    id: "sr-133",
+    name: "State Route 133",
+    kind: "freeway",
+    label: "SR-133",
+    color: "#fdba74",
+    points: [
+      { lat: 33.544, lng: -117.784 }, // on PCH, Laguna Beach
+      { lat: 33.577, lng: -117.763 },
+      { lat: 33.612, lng: -117.757 },
+      { lat: 33.6513, lng: -117.752 }, // the 405
+      { lat: 33.674, lng: -117.7362 }, // the I-5
+      { lat: 33.720, lng: -117.7126 }, // on SR-241
+    ],
+  },
+  {
+    id: "sr-261",
+    name: "State Route 261",
+    kind: "freeway",
+    label: "SR-261",
+    color: "#fcd34d",
+    points: [
+      { lat: 33.716, lng: -117.7908 }, // on the I-5
+      { lat: 33.745, lng: -117.765 },
+      { lat: 33.772, lng: -117.7422 }, // on SR-241
+    ],
+  },
+  {
     id: "pch-sr1",
     name: "Pacific Coast Highway (SR-1)",
     kind: "freeway",
     label: "PCH",
     color: "#fde68a",
+    easeKm: 0.4,
     points: [
       { lat: 33.743, lng: -118.106 },
       { lat: 33.720, lng: -118.069 },
@@ -1234,9 +1263,11 @@ export const OC_FREEWAYS: OcPolylineFeature[] = [
       { lat: 33.600, lng: -117.874 },
       { lat: 33.575, lng: -117.837 },
       { lat: 33.544, lng: -117.784 },
-      { lat: 33.512, lng: -117.750 },
+      { lat: 33.530, lng: -117.766 }, // a little inland of the bluff's face
+      { lat: 33.512, lng: -117.749 },
       { lat: 33.481, lng: -117.721 },
       { lat: 33.465, lng: -117.684 },
+      { lat: 33.462, lng: -117.6664 }, // on the I-5
     ],
   },
 ];
