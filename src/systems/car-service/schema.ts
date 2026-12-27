@@ -10,7 +10,7 @@
  * Zero Three.js / React imports so Node tests verify every constraint directly.
  */
 
-export type BayZone = "top-bay" | "cowl-rear" | "underbody-front" | "underbody-trans" | "cabin-idrive";
+export type BayZone = "top-bay" | "cowl-rear" | "underbody-front" | "underbody-trans" | "cabin-idrive" | "cabin-controls";
 
 export interface VehicleIdentity {
   vehicleId: string;
@@ -23,7 +23,17 @@ export interface VehicleIdentity {
   engineSummary: string;
   transmissionCode: string;
   drivetrain: string;
+  /** ENGINE oil dipstick. A transmission dipstick is described by the transmission procedure instead. */
   dipstickPresent: boolean;
+  /** Plain words for how this car's engine oil level is read. */
+  oilLevelMethod: string;
+  firingOrder: readonly number[];
+  /** Where cylinder 1 is and how the rest are counted on this engine. */
+  cylinderLayout: string;
+  /** The factory document that settles any draft number for this car. */
+  oemDocName: string;
+  /** Words that belong to this car only. Finding one in another car's pack means a spec leaked across. */
+  signatureTokens: readonly string[];
 }
 
 export interface TorqueSpec {
@@ -62,6 +72,14 @@ export interface FluidOrPartItem {
   notes: string;
 }
 
+export type FluidTempSim = "zf-8hp51-fill" | "ford-10r80-hot-check";
+
+/** The only transmission each temperature trainer may be used with. */
+export const TEMP_SIM_TRANSMISSION: Record<FluidTempSim, string> = {
+  "zf-8hp51-fill": "ZF 8HP51",
+  "ford-10r80-hot-check": "Ford 10R80",
+};
+
 export interface VehicleProcedure {
   id: string;
   vehicleId: string;
@@ -76,7 +94,8 @@ export interface VehicleProcedure {
   estMinutes: number;
   intervalMiles: string;
   summary: string;
-  hasZfTempSimulator?: boolean;
+  /** Fluid-temperature trainer. Each one is locked to a single transmission code by the validator. */
+  fluidTempSim?: FluidTempSim;
   partsAndFluids: FluidOrPartItem[];
   steps: ProcedureStep[];
 }
@@ -115,6 +134,9 @@ export function validateVehicleProcedure(vehicle: VehicleIdentity, proc: Vehicle
   if (proc.chassisCode !== vehicle.chassisCode) {
     errors.push(`CHASSIS_MISMATCH: procedure "${proc.id}" targets chassis ${proc.chassisCode}, not ${vehicle.chassisCode}`);
   }
+  if (proc.fluidTempSim && (proc.system !== "transmission" || TEMP_SIM_TRANSMISSION[proc.fluidTempSim] !== vehicle.transmissionCode)) {
+    errors.push(`TEMP_SIM_MISMATCH: procedure "${proc.id}" uses ${proc.fluidTempSim}, which is not for ${vehicle.transmissionCode}`);
+  }
   if (!proc.steps.length) errors.push(`${proc.id}: zero steps`);
   if (!proc.partsAndFluids.length) errors.push(`${proc.id}: missing parts/fluid OEM spec list`);
 
@@ -145,6 +167,82 @@ export function validateVehicleProcedure(vehicle: VehicleIdentity, proc: Vehicle
     }
   });
   return errors;
+}
+
+function collectStrings(value: unknown, out: string[]): string[] {
+  if (typeof value === "string") out.push(value);
+  else if (Array.isArray(value)) value.forEach((v) => collectStrings(v, out));
+  else if (value && typeof value === "object") Object.values(value).forEach((v) => collectStrings(v, out));
+  return out;
+}
+
+/** True when `token` appears in `text` as its own word ("ZF" matches "ZF 8HP51" but not "XZFQ"). */
+function hasToken(text: string, token: string): boolean {
+  const escaped = token.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(^|[^a-z0-9])${escaped}`, "i").test(text);
+}
+
+/**
+ * Checks one pack against every other loaded car: any other car's signature word, vehicle id or
+ * procedure id found anywhere in this pack is a leak. Empty array === fully isolated.
+ */
+export function findCrossVehicleLeaks(pack: VehicleServicePack, allPacks: readonly VehicleServicePack[]): string[] {
+  const { signatureTokens: _own, ...identity } = pack.vehicle;
+  const texts = collectStrings([identity, pack.procedures], []);
+  const ownIds = new Set(pack.procedures.map((p) => p.id));
+  const errors: string[] = [];
+  for (const other of allPacks) {
+    if (other === pack) continue;
+    if (other.vehicle.vehicleId === pack.vehicle.vehicleId) errors.push(`DUPLICATE_VEHICLE: ${pack.vehicle.vehicleId}`);
+    for (const p of other.procedures) if (ownIds.has(p.id)) errors.push(`DUPLICATE_PROCEDURE: ${p.id}`);
+    for (const token of [...other.vehicle.signatureTokens, other.vehicle.vehicleId]) {
+      const hit = texts.find((t) => hasToken(t, token));
+      if (hit) errors.push(`SPEC_LEAK: "${token}" (${other.vehicle.model}) found in ${pack.vehicle.model}: "${hit.slice(0, 80)}"`);
+    }
+  }
+  return errors;
+}
+
+export interface FordHotCheckAssessment {
+  tempC: number;
+  tempF: number;
+  status: "too-cold" | "optimal-check" | "too-hot";
+  headline: string;
+  action: string;
+}
+
+/**
+ * Ford 10R80 hot level check window: 96-101 C (206-215 F), engine idling in Park.
+ * No mL error is estimated: we have no source for one.
+ */
+export function evaluateFord10R80CheckTemp(tempC: number): FordHotCheckAssessment {
+  const c = Math.max(10, Math.min(130, Number.isFinite(tempC) ? tempC : 25));
+  const f = Math.round((c * 9) / 5 + 32);
+  if (c < 96) {
+    return {
+      tempC: c,
+      tempF: f,
+      status: "too-cold",
+      headline: "Not hot enough yet: keep it warming",
+      action: "Fluid is still short of its full hot volume, so the stick reads low. Topping up now would overfill it. Wait for 96°C (206°F).",
+    };
+  }
+  if (c <= 101) {
+    return {
+      tempC: c,
+      tempF: f,
+      status: "optimal-check",
+      headline: "Ready: 96–101°C (206–215°F), read the stick now",
+      action: "Leave the engine idling in Park with the car level. Wipe, re-seat, pull and read. Aim for the middle of the \"B\" band and add 0.25 L at a time.",
+    };
+  }
+  return {
+    tempC: c,
+    tempF: f,
+    status: "too-hot",
+    headline: "Too hot: let it cool before reading",
+    action: "Fluid has swollen past the check window, so the stick reads high and could hide a low level. Let it cool to 101°C (215°F) or below.",
+  };
 }
 
 export interface ZfTempAssessment {
