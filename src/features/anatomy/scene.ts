@@ -2374,6 +2374,8 @@ export function buildCurveStructureGeometry(
         );
       }
     }
+    /* The hook behind the elbow lies just under the skin. */
+    if (id.startsWith("bone-ulna-")) for (const part of parts) tuckUnderSkin(part, undefined, 0.002);
     return {
       geometry: mergeBufferGeometries(parts),
       pickRadius: Math.max(0.013, rBone * 1.75),

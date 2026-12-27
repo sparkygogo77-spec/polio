@@ -1566,6 +1566,20 @@ check("Hip: a low outer corner, a visible head, and thin rings round the hip and
   }
   view.dispose();
 });
+check("Elbow: both forearm bones meet the upper-arm bone, and the ulna hooks up behind it", () => {
+  const view = mount();
+  const get = (id) => view.visualById.get(id);
+  view.scene.updateMatrixWorld(true);
+  for (const side of ["left", "right"]) {
+    const arm = get(`bone-humerus-${side}`);
+    const gaps = ["radius", "ulna"].map((n) => apart(get(`bone-${n}-${side}`), arm));
+    assert.ok(Math.max(...gaps) <= 0.002, `${side}: ${gaps.map((g) => (g * 1000).toFixed(1))} mm`);
+    const hook = bodyPoints(get(`bone-ulna-${side}`)).filter((p) => p.y > 1.118);
+    assert.ok(hook.length > 20 && hook.every((p) => p.z < -0.0145), `${side}: the hook is behind the joint`);
+    for (const n of ["radius", "ulna"]) for (const p of bodyPoints(get(`bone-${n}-${side}`))) assert.ok((outsideSkin(p) ?? -1) <= 0, `${n} is over the skin`);
+  }
+  view.dispose();
+});
 /* A code for each skull bone's points to the hundredth of a millimetre, recorded on 1048d97f before its curves were kept. */
 const SKULL_SHAPES = {
   "bone-frontal": "25eca3979735", "bone-parietal-left": "00f4c3f193c9", "bone-parietal-right": "7bc5d0147b8e",
