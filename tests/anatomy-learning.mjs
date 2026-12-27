@@ -42,7 +42,7 @@ import { EVERYDAY_WORDS, isOneSlip } from "../src/features/anatomy/searchRank.ts
 import { drawerShift, fitBoxDistance, freeWidth } from "../src/features/anatomy/cameraFit.ts";
 import { outsideSkin } from "../src/features/anatomy/bodyOutline.ts";
 import { BELLY_CREASES, read } from "../src/features/anatomy/trunkMuscles.ts";
-import { FEMUR_HEAD } from "../src/features/anatomy/pelvisBones.ts";
+import { FEMUR_HEAD, HIP_SOCKET } from "../src/features/anatomy/pelvisBones.ts";
 import { ARM_HEAD } from "../src/features/anatomy/shoulderBones.ts";
 import { SEAMS, buildSkullBone } from "../src/features/anatomy/skullBones.ts";
 import { growFoot, growHand } from "../src/features/anatomy/limbSize.ts";
@@ -1570,14 +1570,14 @@ check("Hip: a low outer corner, a visible head, and thin rings round the hip and
   const view = mount();
   const get = (id) => view.visualById.get(id);
   view.scene.updateMatrixWorld(true);
-  const [hx, hy, hz] = FEMUR_HEAD.at;
-  const corner = bodyPoints(get("bone-femur-left")).filter((p) => p.x > hx + FEMUR_HEAD.radius + 0.006 && p.y > 0.8);
+  const [hx, hy, hz] = HIP_SOCKET.at;
+  const corner = bodyPoints(get("bone-femur-left")).filter((p) => p.x > hx + HIP_SOCKET.radius + 0.006 && p.y > 0.8);
   const top = Math.max(...corner.map((p) => p.y));
-  assert.ok(top <= hy + FEMUR_HEAD.radius, `outer corner at ${top}`);
+  assert.ok(top <= hy + HIP_SOCKET.radius, `outer corner at ${top}`);
   const wide = Math.max(...corner.map((p) => p.x)) - 0.112;
   assert.ok(wide < 0.036, `outer corner reaches ${(wide * 1000).toFixed(0)} mm out, was 45`);
   const ray = new THREE.Raycaster();
-  for (const [ring, bone, at, radius] of [["cart-hip-acetabular-labrum", "bone-femur", [hx, hy, hz], FEMUR_HEAD.radius], ["cart-shoulder-glenoid-labrum", "bone-humerus", ARM_HEAD.at, ARM_HEAD.radius]]) {
+  for (const [ring, bone, at, radius] of [["cart-hip-acetabular-labrum", "bone-femur", [hx, hy, hz], HIP_SOCKET.radius], ["cart-shoulder-glenoid-labrum", "bone-humerus", ARM_HEAD.at, ARM_HEAD.radius]]) {
     for (const [side, s] of [["left", 1], ["right", -1]]) {
       const v = get(`${ring}-${side}`);
       const middle = new THREE.Vector3(at[0] * s, at[1], at[2]);
@@ -1784,6 +1784,162 @@ check("Focus on the arm or leg frames all of the longer hand and foot, in a tall
       }
     }
   }
+  view.dispose();
+});
+const SHINS = { left: ["8574dad4f7a9", "a19f30d684df"], right: ["9cf5bc94c549", "7d4f47c10b03"] };
+/** Counts how many triangles share each edge: two everywhere on a closed shape. */
+const closed = ({ index, attributes: { position } }) => {
+  const key = (i) => [position.getX(i), position.getY(i), position.getZ(i)].map((n) => n.toFixed(6)).join();
+  const edges = new Map();
+  for (let i = 0; i < index.count; i += 3) for (let k = 0; k < 3; k++) {
+    const edge = [key(index.getX(i + k)), key(index.getX(i + ((k + 1) % 3)))].sort().join("|");
+    edges.set(edge, (edges.get(edge) ?? 0) + 1);
+  }
+  return [...edges.values()].every((n) => n === 2);
+};
+const asPart = (view, id) => { const v = view.visualById.get(id); return { points: bodyPoints(v), group: v.group, mainMeshes: v.mainMeshes }; };
+const deepest = (a, b) => Math.max(0, ...[[a, b], [b, a]].flatMap(([one, two]) => one.points.filter((p) => holds(two, p)).map((p) => toSurface(p, two))));
+const sound = (view, id) => {
+  const v = view.visualById.get(id);
+  const { geometry } = v.mainMeshes[0];
+  for (const key of ["position", "normal"]) assert.ok(geometry.attributes[key].array.every(Number.isFinite), id);
+  const index = geometry.index ?? new THREE.BufferAttribute(Uint32Array.from({ length: geometry.attributes.position.count }, (_, i) => i), 1);
+  assert.ok(volumeOf({ index, attributes: geometry.attributes }) > 0, `${id} is inside out`);
+  assert.ok(v.hitObjects.length > 0, `${id} cannot be picked`);
+};
+check("Heel: a short deep block on the floor, 7 to 8 cm long and 4 to 5 cm tall, narrower in front, in one closed piece", () => {
+  const view = mount();
+  view.scene.updateMatrixWorld(true);
+  for (const side of ["left", "right"]) {
+    const heel = bodyPoints(view.visualById.get(`bone-calcaneus-${side}`));
+    const [long, back] = [spread(heel, "z"), Math.min(...heel.map((p) => p.z))];
+    const tall = spread(heel.filter((p) => p.z < back + 0.035), "y");
+    assert.ok(long >= 0.07 && long <= 0.08, `${mm(long)} mm long`);
+    assert.ok(tall >= 0.04 && tall <= 0.05, `${mm(tall)} mm tall`);
+    /* Both measured before the new heel: the lowest bone of the foot, and its back end. */
+    assert.ok(Math.abs(Math.min(...heel.map((p) => p.y)) - 0.01548) < 0.001, "it stands on the floor");
+    assert.ok(Math.abs(back + 0.0718) < 0.001, `back end at ${mm(back)}`);
+    const front = heel.filter((p) => p.z > back + long - 0.012);
+    assert.ok(spread(front, "y") < tall * 0.75 && spread(front, "x") < spread(heel, "x") * 0.85, "narrower in front");
+    assert.ok(closed(view.visualById.get(`bone-calcaneus-${side}`).mainMeshes[0].geometry), "the heel has a hole");
+    sound(view, `bone-calcaneus-${side}`);
+    if (side === "left") console.log(`       ${mm(long)} mm long, ${mm(tall)} mm tall`);
+  }
+  view.dispose();
+});
+check("Ankle: heel, ankle bone, both shin bones and midfoot meet; the outer knob is lower; nothing above 12 cm moved", () => {
+  const view = mount();
+  view.scene.updateMatrixWorld(true);
+  for (const side of ["left", "right"]) {
+    const [heel, ankle, shin, outer, mid] = ["calcaneus", "talus", "tibia", "fibula", "tarsals-midfoot"].map((n) => asPart(view, `bone-${n}-${side}`));
+    for (const [name, a, b, most] of [["heel and ankle bone", heel, ankle, 0.002], ["ankle and shin bone", ankle, shin, 0.002], ["ankle and outer bone", ankle, outer, 0.002], ["ankle bone and midfoot", ankle, mid, 0.002], ["heel and midfoot", heel, mid, 0.003]]) {
+      assert.ok(gapOf(a, b) <= most, `${side} ${name}: ${mm(gapOf(a, b))} mm apart`);
+      assert.ok(deepest(a, b) <= 0.0015, `${side} ${name}: ${mm(deepest(a, b))} mm inside`);
+    }
+    const low = (part) => Math.min(...part.points.map((p) => p.y));
+    const dome = Math.max(...ankle.points.map((p) => p.y));
+    assert.ok(low(shin) < dome - 0.006 && low(outer) < low(shin) - 0.003, "each shin bone reaches down its own side, the outer one lower");
+    /* The arch: on the inner side the midfoot is well off the floor. */
+    assert.ok(low(mid) > low(heel) + 0.012, "no arch");
+    assert.ok(closed(view.visualById.get(`bone-talus-${side}`).mainMeshes[0].geometry), "the ankle bone has a hole");
+    /* Points above 12 cm, as they were on a05ca357. */
+    const code = (part) => createHash("sha256").update(part.points.filter((p) => p.y > 0.1201).map((p) => p.toArray().map((n) => (n + 0).toFixed(5)).join()).join()).digest("hex").slice(0, 12);
+    assert.deepEqual([code(shin), code(outer)], SHINS[side]);
+    for (const n of ["talus", "tibia", "fibula"]) sound(view, `bone-${n}-${side}`);
+  }
+  for (const n of ["calcaneus", "talus", "tibia"]) mirrored(view, `bone-${n}-left`);
+  view.dispose();
+});
+check("Thighbone: one closed piece, a head of 4.5 to 5.1 cm inside the socket, hip muscles and front band meet it", () => {
+  const view = mount();
+  view.scene.updateMatrixWorld(true);
+  const socket = new THREE.Vector3(...HIP_SOCKET.at);
+  for (const side of ["left", "right"]) {
+    const v = view.visualById.get(`bone-femur-${side}`);
+    const { geometry } = v.mainMeshes[0];
+    assert.equal(looseBones(v).length, 1, "one joined shape");
+    assert.ok(closed(geometry), "the thighbone has a hole");
+    const s = side === "left" ? 1 : -1;
+    /* The head measured from the shape: across, front to back, over the part inside the socket. */
+    const head = bodyPoints(v).filter((p) => p.y > 0.9 && p.x * s < 0.095);
+    const across = spread(head, "z");
+    assert.ok(across >= 0.045 && across <= 0.051, `head ${mm(across)} mm across`);
+    for (const p of head) assert.ok(Math.hypot(p.x * s - socket.x, p.y - socket.y, p.z - socket.z) <= HIP_SOCKET.radius + 0.0012, "the head leaves the socket");
+    const thigh = asPart(view, `bone-femur-${side}`);
+    for (const [n, most] of [["gluteus-medius", 0.002], ["gluteus-minimus", 0.002], ["gluteus-maximus", 0.002], ["iliopsoas", 0.002]]) {
+      const gap = gapOf(asPart(view, `musc-${n}-${side}`), thigh);
+      assert.ok(gap <= most, `${n}: ${mm(gap)} mm from the thighbone`);
+    }
+    const band = asPart(view, `lig-hip-iliofemoral-${side}`);
+    const [top, low] = [Math.max(...band.points.map((p) => p.y)), Math.min(...band.points.map((p) => p.y))];
+    const end = (from, bone) => Math.min(...band.points.filter((p) => Math.abs(p.y - from) < 0.012).map((p) => toSurface(p, view.visualById.get(bone))));
+    assert.ok(end(top, `bone-ilium-${side}`) <= 0.003 && end(low, `bone-femur-${side}`) <= 0.003, "the band is loose");
+    const middle = band.points.filter((p) => Math.abs(p.y - 0.896) < 0.002);
+    assert.ok(spread(middle, "x") > 4 * spread(middle, "z"), "the band is flat");
+    assert.ok(deepest(band, asPart(view, `bone-femur-${side}`)) <= 0.003, "the band runs through the bone");
+    sound(view, `bone-femur-${side}`);
+    sound(view, `lig-hip-iliofemoral-${side}`);
+  }
+  mirrored(view, "bone-femur-left");
+  mirrored(view, "lig-hip-iliofemoral-left");
+  view.dispose();
+});
+check("Breastbone: a flat plate 3.4 to 4.2 cm wide that ribs 2 to 7 and the chest muscles meet, and a tip joined to its end", () => {
+  const view = mount();
+  view.scene.updateMatrixWorld(true);
+  const [plate, tip] = ["body", "xiphoid"].map((n) => asPart(view, `bone-sternum-${n}`));
+  const [top, low] = [Math.max(...plate.points.map((p) => p.y)), Math.min(...plate.points.map((p) => p.y))];
+  /* The slice at one height: where every edge of the shape crosses it. */
+  const slice = (y) => {
+    const { geometry, matrixWorld } = view.visualById.get("bone-sternum-body").mainMeshes[0];
+    const at = (i) => new THREE.Vector3().fromBufferAttribute(geometry.attributes.position, geometry.index.getX(i)).applyMatrix4(matrixWorld);
+    const cut = [];
+    for (let i = 0; i < geometry.index.count; i += 3) for (let k = 0; k < 3; k++) {
+      const [a, b] = [at(i + k), at(i + ((k + 1) % 3))];
+      if (a.y < y !== b.y < y) cut.push(a.lerp(b, (y - a.y) / (b.y - a.y)));
+    }
+    return cut;
+  };
+  /* At mid height, and still a plate two thirds of the way down. */
+  for (const share of [0.5, 0.33]) {
+    const middle = slice(low + (top - low) * share);
+    assert.ok(spread(middle, "x") >= 0.034 && spread(middle, "x") <= 0.042, `${mm(spread(middle, "x"))} mm wide`);
+    assert.ok(spread(middle, "z") < 0.015, "flat");
+  }
+  for (const side of ["left", "right"]) {
+    const bars = pieces(view.visualById.get(`bone-costal-cartilage-true-${side}`)).sort((a, b) => b.middle.y - a.middle.y);
+    bars.slice(1).forEach((bar, i) => assert.ok(gapOf(bar, plate) <= 0.003, `${side} rib ${i + 2}: ${mm(gapOf(bar, plate))} mm`));
+    assert.ok(gapOf(asPart(view, `musc-pec-major-${side}`), plate) <= 0.005, `${side} chest muscle`);
+  }
+  assert.ok(gapOf(tip, plate) <= 0.001 || deepest(tip, plate) > 0, "the tip is loose");
+  assert.ok(spread(tip.points, "y") <= 0.036 && Math.max(...tip.points.map((p) => p.z)) <= Math.max(...plate.points.map((p) => p.z)), "a short tip that does not stand out");
+  assert.ok(plate.points.concat(tip.points).every((p) => (outsideSkin(p) ?? -1) <= 0));
+  for (const n of ["body", "xiphoid"]) { sound(view, `bone-sternum-${n}`); assert.ok(closed(view.visualById.get(`bone-sternum-${n}`).mainMeshes[0].geometry)); }
+  view.dispose();
+});
+check("Apron: from straight in front no bowel comes before it, and the belly muscles come before the apron", () => {
+  const view = mount();
+  view.scene.updateMatrixWorld(true);
+  const apron = view.visualById.get("dig-greater-omentum").mainMeshes;
+  const bowel = view.visuals.filter((v) => /^dig-(colon|jejunum|ileum|duodenum|cecum|rectum)/.test(v.structure.id)).flatMap((v) => v.mainMeshes);
+  const belly = muscles(view).flatMap((v) => v.mainMeshes);
+  const ray = new THREE.Raycaster();
+  const front = (x, y, meshes) => { ray.set(new THREE.Vector3(x, y, 1), new THREE.Vector3(0, 0, -1)); return ray.intersectObjects(meshes, false)[0]?.point.z; };
+  let [seen, torn, bare] = [0, 0, 0];
+  for (let y = 0.93; y <= 1.13; y += 0.005) for (let x = -0.11; x <= 0.1101; x += 0.005) {
+    const at = x + 0.0003;
+    const own = front(at, y, apron);
+    if (own === undefined || [[8, 0], [-8, 0], [0, 8], [0, -8], [5.7, 5.7], [-5.7, 5.7], [5.7, -5.7], [-5.7, -5.7]].some(([a, b]) => front(at + a / 1000, y + b / 1000, apron) === undefined)) continue;
+    seen++;
+    if ((front(at, y, bowel) ?? -1) > own) torn++;
+    /* The thin white line between the two belly straps has no muscle to look for. */
+    if (Math.abs(at) > 0.002 && !(front(at, y, belly) > own)) bare++;
+  }
+  console.log(`       ${seen} points, bowel first at ${torn}, apron before the muscle at ${bare}`);
+  assert.ok(seen > 300);
+  assert.deepEqual([torn, bare], [0, 0]);
+  sound(view, "dig-greater-omentum");
+  view.dispose();
   view.dispose();
 });
 /* A code for each skull bone's points to the hundredth of a millimetre, recorded on 1048d97f before its curves were kept. */

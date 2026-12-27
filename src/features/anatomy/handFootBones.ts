@@ -2,7 +2,8 @@
 import * as THREE from "three";
 import { join } from "./boneSheets.ts";
 import { getStructureById } from "./catalog.ts";
-import { growFoot, growHand } from "./limbSize.ts";
+import { ankleBone } from "./ankleBones.ts";
+import { growFoot, growHand, shrinkFoot } from "./limbSize.ts";
 
 type Part = "carpals" | "scaphoid" | "metacarpals" | "hand-phalanges" | "calcaneus" | "talus" | "tarsals-midfoot" | "metatarsals" | "foot-phalanges";
 export interface BonePiece {
@@ -76,20 +77,28 @@ export function handPieces(sx: number, sy: number, sz: number, s: 1 | -1, sweep:
   return out;
 }
 
+/** The middle of the left foot in the data. */
+const FOOT_MIDDLE: V3 = [0.102, 0.038, 0.044];
+
 /** Heel, ankle, the arch of the midfoot, 5 metatarsals and 14 toe bones, round the foot's own middle. */
 export function footPieces(sx: number, sy: number, sz: number, s: 1 | -1, sweep: Sweep): BonePiece[] {
-  const turned = (geo: THREE.BufferGeometry, size: V3, turn: V3, at: V3): THREE.BufferGeometry => geo.applyMatrix4(
-    new THREE.Matrix4().compose(new THREE.Vector3(...at), new THREE.Quaternion().setFromEuler(new THREE.Euler(...turn)), new THREE.Vector3(...size))
-  );
-  const out: BonePiece[] = [
-    { part: "calcaneus", geo: turned(new THREE.CapsuleGeometry(Math.max(0.006, sx * 0.34), sz * 0.54, 6, 12), [0.88, 1.0, 1.08], [Math.PI * 0.5 - 0.14, s * 0.06, 0], [s * sx * 0.08, -sy * 0.22, -sz * 0.60]) },
-    { part: "talus", geo: turned(new THREE.SphereGeometry(Math.max(0.006, sx * 0.36), 12, 10), [0.92, 0.78, 1.18], [0.12, 0, 0], [0, sy * 0.42, -sz * 0.42]) },
-  ];
+  const out: BonePiece[] = (["calcaneus", "talus"] as const).map((part) => {
+    /* Drawn at adult size in the body, so taken back to this foot's own middle and size first. */
+    const geo = ankleBone(part);
+    const pos = geo.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < pos.count; i++) {
+      const [x, y, z] = shrinkFoot([pos.getX(i), pos.getY(i), pos.getZ(i)]);
+      pos.setXYZ(i, x - FOOT_MIDDLE[0], y - FOOT_MIDDLE[1], z - FOOT_MIDDLE[2]);
+    }
+    return { part, geo: join([geo], s) };
+  });
+  /* The midfoot from the big toe's side out: middle and half length along the foot. The outer one reaches back to the heel bone. */
+  const middles: readonly (readonly [number, number])[] = [[-0.045, 0.118], [-0.045, 0.12], [-0.136, 0.15], [-0.225, 0.225]];
   const tarsalR = Math.max(0.0045, sx * 0.22);
-  for (let i = 0; i < 4; i++) {
+  middles.forEach(([mid, half], i) => {
     const u = i / 3;
-    out.push({ part: "tarsals-midfoot", geo: ball(tarsalR, [-s * sx * 0.42 + s * sx * 0.88 * u, sy * (0.24 - Math.abs(u - 0.35) * 0.32), -sz * (0.04 + u * 0.10)], [0.95, 0.88, 1.12]) });
-  }
+    out.push({ part: "tarsals-midfoot", geo: ball(tarsalR, [-s * sx * 0.42 + s * sx * 0.88 * u, sy * (0.24 - Math.abs(u - 0.35) * 0.32), sz * mid], [0.95, 0.88, (sz * half) / tarsalR]) });
+  });
   /* Each toe: [x, metatarsal, first bone, end bone, isBigToe]. The four small toes split the end length into a middle and an end bone. */
   const toes: readonly [number, number, number, number, boolean][] = [
     [-s * 0.44, 0.52, 0.22, 0.18, true],  // Hallux (1st, medial)

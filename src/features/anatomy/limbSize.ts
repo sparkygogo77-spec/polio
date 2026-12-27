@@ -36,6 +36,12 @@ export function growFoot([x, y, z]: Readonly<Point>): Point {
   return [Math.sign(x) * (0.1 + (Math.abs(x) - 0.1) * (1 + 0.2 * share)), y, 0.01 + (z - 0.01) * (1 + 0.5 * share)];
 }
 
+/** The point that growFoot takes to this one. */
+export function shrinkFoot([x, y, z]: Readonly<Point>): Point {
+  const share = ease(y, 0.1, 0.06);
+  return [Math.sign(x) * (0.1 + (Math.abs(x) - 0.1) / (1 + 0.2 * share)), y, 0.01 + (z - 0.01) / (1 + 0.5 * share)];
+}
+
 const growPoint = (p: Readonly<Point>): Point => growFoot(growHand(p));
 
 /** The shin bones end at the ankle and keep their size. */

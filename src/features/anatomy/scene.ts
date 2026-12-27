@@ -35,7 +35,11 @@ import type {
 import { outwardFrom, pressUnderSkin, segmentProfile, tuckUnderSkin } from "./bodyOutline.ts";
 import { drawerShift, fitBoxDistance, freeWidth, type DrawerCover } from "./cameraFit.ts";
 import { buildSideSheet, buildTrunkSheet, pressUnderTrunk, tuckUnderTrunk } from "./trunkMuscles.ts";
+import { endBesideAnkle } from "./ankleBones.ts";
 import { buildPelvisBone } from "./pelvisBones.ts";
+import { BOWEL_RINGS, bowelRadius, buildBowelApron } from "./bowelApron.ts";
+import { buildBreastbone } from "./breastbone.ts";
+import { buildHipPart } from "./hipBones.ts";
 import { buildKneePart, endInKneeTendon } from "./kneeBones.ts";
 import { buildSkinPatch } from "./skinSheets.ts";
 import { HAND_THICKNESS, liesInHand } from "./limbSize.ts";
@@ -2482,7 +2486,6 @@ function buildSweptPart(
   /* 3. Smooth flattened contoured surface ribbon plates for skin, deep fascia & pleural sheets. */
   if (kind === "shell" || sys === "integumentary") {
     const isPleura = sys === "pulmonary";
-    const isApron = id === "dig-greater-omentum";
     /* Skin, fibre sheet and nails of the hand and foot lie flat on it, no wider than it is. */
     const flat = FLAT_SKIN[id.replace(/-(left|right)$/, "")];
     const rShell = isPleura
@@ -2493,10 +2496,9 @@ function buildSweptPart(
         tubularSegments: clamp(Math.round(curveLength * 64), 16, 36),
         radialSegments: 16,
         radiusFn: (u) => rShell * (0.34 + 0.76 * Math.pow(Math.sin(u * Math.PI), 0.52)),
-        /* The apron of fat lies flat behind the belly muscle; the rest keep the turn of their own line. */
-        aspectU: flat ? 0.16 : isApron ? 0.28 : isPleura ? 1.68 : 1.88,
-        aspectV: flat ? flat[1] : isApron ? 1.88 : isPleura ? 0.42 : 0.28,
-        outward: flat ? () => new THREE.Vector3(...flat[0]) : isApron ? outwardFrom(curve.getPointAt(0.5)) : undefined,
+        aspectU: flat ? 0.16 : isPleura ? 1.68 : 1.88,
+        aspectV: flat ? flat[1] : isPleura ? 0.42 : 0.28,
+        outward: flat ? () => new THREE.Vector3(...flat[0]) : undefined,
         fluteAmp: 0.04,
         fluteFreq: 4,
         capScale: 0.28,
@@ -2586,7 +2588,7 @@ function buildSweptPart(
     id === "resp-larynx";
 
   const radius = isBowel
-    ? clamp(structure.radiusMm * 0.00088, 0.006, 0.0165)
+    ? bowelRadius(structure.radiusMm)
     : isAirway
       ? clamp(structure.radiusMm * 0.00072, 0.0042, 0.011)
       : clamp(structure.radiusMm * 0.00056, 0.0021, 0.0112);
@@ -2595,7 +2597,7 @@ function buildSweptPart(
     tubularSegments: clamp(Math.round(curveLength * 105), 16, 84),
     radialSegments: radius > 0.005 ? 10 : 8,
     radiusFn: (u) => radius * (isBowel ? 1.0 : 1.06 - u * 0.14),
-    ringAmp: isBowel ? 0.14 : isAirway ? 0.10 : 0,
+    ringAmp: isBowel ? BOWEL_RINGS : isAirway ? 0.10 : 0,
     ringFreq: isBowel ? Math.max(6, Math.round(curveLength * 28)) : 14,
   });
 
@@ -2974,8 +2976,8 @@ export class AnatomyStage {
         curveLength = Math.max(0.01, curve.getLength());
       }
 
-      const fitted = buildSkullBone(structure.id) ?? buildPelvisBone(structure.id) ?? buildShoulderPart(structure.id) ??
-        buildRibBars(structure.id) ?? buildHandFootBone(structure.id, buildProfiledSweepGeometry) ??
+      const fitted = buildSkullBone(structure.id) ?? buildPelvisBone(structure.id) ?? buildHipPart(structure.id) ?? buildShoulderPart(structure.id) ??
+        buildRibBars(structure.id) ?? buildBreastbone(structure.id) ?? buildBowelApron(structure.id) ?? buildHandFootBone(structure.id, buildProfiledSweepGeometry) ??
         buildKneePart(structure.id) ?? buildSkinPatch(structure.id);
       if (fitted) {
         /* Built in body coordinates, so it meets its neighbours. */
@@ -3012,6 +3014,7 @@ export class AnatomyStage {
         hitObjects.push(mesh);
       } else if (curve) {
         const built = buildCurveStructureGeometry(structure, curve, curveLength);
+        endBesideAnkle(structure.id, built.geometry);
         let localOffset: THREE.Vector3 | null = null;
         if (isBreathingLung) {
           built.geometry.computeBoundingBox();

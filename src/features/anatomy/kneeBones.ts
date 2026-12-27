@@ -35,8 +35,24 @@ const SHIN: readonly Ring[] = [
   [0.0985, 0.4565, 0.003, 0.0235, 0.0215], [0.0958, 0.45, 0.0065, 0.0182, 0.0185], [0.0955, 0.437, 0.0085, 0.0162, 0.0175],
   [0.0953, 0.428, 0.0078, 0.015, 0.0165], [0.095, 0.41, 0.006, 0.0135, 0.0138], [0.0945, 0.37, 0.0065, 0.0118, 0.012],
   [0.093, 0.305, 0.008, 0.0106, 0.0106], [0.091, 0.215, 0.008, 0.0102, 0.01], [0.09, 0.14, 0.008, 0.0112, 0.0106],
-  [0.089, 0.105, 0.008, 0.0136, 0.0128], [0.0885, 0.085, 0.008, 0.0156, 0.0148], [0.088, 0.075, 0.008, 0.0156, 0.0148], [0.088, 0.0705, 0.008, 0.0125, 0.012],
+  [0.089, 0.105, 0.008, 0.0136, 0.0128], [0.0885, 0.085, 0.008, 0.0156, 0.0148], [0.088, 0.075, 0.008, 0.0156, 0.0148],
+  [0.0882, 0.0712, 0.008, 0.0154, 0.0142], [0.0884, 0.0708, 0.008, 0.0118, 0.0125], [0.0895, 0.0705, 0.008, 0.0098, 0.0105],
 ];
+
+/** Draws the inner side of the shin bone's lower end down into a knob beside the ankle bone. */
+function innerKnob(geo: THREE.BufferGeometry, round: number): THREE.BufferGeometry {
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  [0.006, 0.0125, 0.0125].forEach((down, i) => {
+    const ring = SHIN.length - 4 + i;
+    for (let k = 0; k < round; k++) {
+      const inward = Math.min(1, Math.max(0, (-Math.cos((k / round) * Math.PI * 2) - 0.35) / 0.5));
+      const at = ring * round + k;
+      pos.setY(at, pos.getY(at) - down * inward * inward * (3 - 2 * inward));
+    }
+  });
+  geo.computeVertexNormals();
+  return geo;
+}
 
 /** From the kneecap's point to the raised spot on the front of the shin bone. */
 const BELOW: readonly Ring[] = [
@@ -64,7 +80,7 @@ export function buildKneePart(id: string): THREE.BufferGeometry | null {
   const pad = PADS[part];
   if (pad) return join([rod(edge(...pad), 16, 8, () => [0.0034, 0.0032])], side);
   if (part === "bone-patella") return join([kneecap()], side);
-  if (part === "bone-tibia") return join([loft(SHIN, 16)], side);
+  if (part === "bone-tibia") return join([innerKnob(loft(SHIN, 16), 16)], side);
   if (part === "tendon-patellar") return join([loft(BELOW, 12)], side);
   return null;
 }
