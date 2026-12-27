@@ -130,7 +130,7 @@ export const OC_COUNTY_POLYGON: LatLng[] = [
   { lat: 33.902, lng: -118.012 }, // Fullerton / Buena Park
   // LA County NW border along Coyote Creek / San Gabriel River
   { lat: 33.874, lng: -118.034 }, // Buena Park / La Palma
-  { lat: 33.848, lng: -118.046 }, // La Palma / Cerritos
+  { lat: 33.848, lng: -118.047 }, // La Palma / Cerritos
   { lat: 33.816, lng: -118.055 }, // Cypress
   { lat: 33.798, lng: -118.081 }, // Los Alamitos
   { lat: 33.777, lng: -118.096 }, // Rossmoor / Seal Beach
