@@ -2084,6 +2084,191 @@ check("Solid: a click on the chest picks the chest, not a rib it hides", () => {
   assert.equal(view.pickStructure(300, 360)?.structure.id, "musc-pec-major-left");
   view.dispose();
 });
+check("Side of the chest: from straight outside no rib comes before a muscle; the thigh muscles end narrow at the tendon", () => {
+  const view = mount();
+  try {
+    view.scene.updateMatrixWorld(true);
+    const near = (m) => { const box = new THREE.Box3().setFromObject(m); return box.max.y > 1.13 && box.min.y < 1.29 && box.max.z > -0.04 && box.min.z < 0.09; };
+    const owner = new Map(view.visuals.filter((v) => v.structure.system === "muscular" || v.structure.system === "skeletal").flatMap((v) => v.mainMeshes.filter(near).map((m) => [m, v.structure])));
+    /* The arm hangs in front of the chest from here. */
+    const meshes = [...owner.keys()].filter((m) => !/upper_limb/.test(owner.get(m).region));
+    const ray = new THREE.Raycaster();
+    let [ribs, all] = [0, 0];
+    for (const s of [1, -1]) for (let y = 1.14; y <= 1.28; y += 0.004) for (let z = -0.03; z <= 0.08; z += 0.004) {
+      ray.set(new THREE.Vector3(s, y + 0.0003, z), new THREE.Vector3(-s, 0, 0));
+      const first = owner.get(ray.intersectObjects(meshes, false)[0]?.object);
+      all++;
+      if (first?.system === "skeletal") ribs++;
+    }
+    console.log(`       rib first at ${ribs} of ${all} points`);
+    assert.equal(ribs, 0);
+    for (const side of ["left", "right"]) for (const n of ["lateralis", "medialis"]) {
+      const muscle = bodyPoints(view.visualById.get(`musc-vastus-${n}-${side}`));
+      const low = Math.min(...muscle.map((p) => p.y));
+      const end = muscle.filter((p) => p.y < low + 0.002);
+      assert.ok(end.length > 3 && spread(end, "x") <= 0.01 && spread(end, "z") <= 0.01, `vastus ${n} ends ${mm(spread(end, "x"))} by ${mm(spread(end, "z"))} mm wide`);
+      const tendon = view.visualById.get(`musc-rectus-femoris-${side}`);
+      for (const p of end) assert.ok(toSurface(p, tendon) <= 0.002 || holds(asPart(view, `musc-rectus-femoris-${side}`), p), `vastus ${n} ends ${mm(toSurface(p, tendon))} mm from the tendon`);
+    }
+  } finally {
+    view.dispose();
+  }
+});
+/* Every fixed point's distance from the skin outline, to a thousandth of a millimetre, recorded on 25d014cbb. */
+const OUTLINE = "9925be639449";
+const TRUNK_SKIN = ["cranial-scalp", "facial-epidermis", "cervical-platysma", "thorax-anterior", "abdominal-wall", "dorsal-thoracolumbar", "pelvic-gluteal"].map((n) => `skin-${n}`);
+const LIMB_SKIN = ["shoulder", "upper-limb", "forearm", "thigh", "lower-limb", "leg-shin-calf"].map((n) => `skin-${n}`);
+check("Skin: the body outline that the muscles are fitted under has not moved", () => {
+  let seed = 7;
+  const next = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const off = Array.from({ length: 500 }, () => outsideSkin(new THREE.Vector3(next() * 0.7 - 0.35, next() * 1.75, next() * 0.36 - 0.18))?.toFixed(6) ?? "none");
+  assert.equal(createHash("sha256").update(off.join()).digest("hex").slice(0, 12), OUTLINE);
+});
+check("Skin alone covers the body: 97% from the front and from the back", () => {
+  const view = mount();
+  try {
+    view.setVisibleSystems(only("integumentary"));
+    view.scene.updateMatrixWorld(true);
+    const meshes = view.visuals.filter((v) => v.group.visible).flatMap((v) => v.mainMeshes);
+    const ray = new THREE.Raycaster();
+    const p = new THREE.Vector3();
+    /* From straight in front or behind: where the outline starts, or null beside the body. */
+    const outline = (x, y, face) => {
+      for (let z = 0.16; z > -0.16; z -= 0.004) if ((outsideSkin(p.set(x, y, z * face)) ?? 1) <= 0) return z * face;
+      return null;
+    };
+    const shares = [1, -1].map((face) => {
+      let [covered, all] = [0, 0];
+      for (let y = 0.112; y < 1.745; y += 0.012) for (let x = -0.33; x <= 0.331; x += 0.012) {
+        if (y < 0.88 && Math.abs(x) > 0.26) continue;
+        const at = outline(x, y, face);
+        if (at === null || [[0.008, 0], [-0.008, 0], [0, 0.008], [0, -0.008]].some(([a, b]) => outline(x + a, y + b, face) === null)) continue;
+        all++;
+        ray.set(new THREE.Vector3(x + 0.0003, y, face), new THREE.Vector3(0, 0, -face));
+        const hit = ray.intersectObjects(meshes, false)[0];
+        /* The skin on this side, not the far side seen through a hole. */
+        if (hit && (hit.point.z - at) * face > -0.012) covered++;
+      }
+      return (100 * covered) / all;
+    });
+    console.log(`       front ${shares[0].toFixed(1)}%, back ${shares[1].toFixed(1)}%`);
+    assert.ok(Math.min(...shares) >= 97);
+  } finally {
+    view.dispose();
+  }
+});
+check("Skin: every sheet and sleeve lies on the outline, is closed, faces out and matches the other side", () => {
+  const view = mount();
+  try {
+    for (const id of [...TRUNK_SKIN, ...LIMB_SKIN.flatMap((n) => [`${n}-left`, `${n}-right`])]) {
+      const points = bodyPoints(view.visualById.get(id));
+      for (const p of points) {
+        const off = outsideSkin(p);
+        assert.ok(off !== null && off >= -0.001 && off <= 0.003, `${id} is ${mm(off)} mm off the skin at ${p.toArray().map(mm)}`);
+      }
+      sound(view, id);
+      const { index } = view.visualById.get(id).mainMeshes[0].geometry;
+      const edges = new Map();
+      for (let i = 0; i < index.count; i += 3) for (let k = 0; k < 3; k++) {
+        const edge = [index.getX(i + k), index.getX(i + ((k + 1) % 3))].sort((a, b) => a - b).join();
+        edges.set(edge, (edges.get(edge) ?? 0) + 1);
+      }
+      assert.ok([...edges.values()].every((n) => n === 2), `${id} has a hole`);
+      if (id.endsWith("-left")) mirrored(view, id);
+      else if (TRUNK_SKIN.includes(id)) for (const p of points) assert.ok(points.some((q) => Math.hypot(p.x + q.x, p.y - q.y, p.z - q.z) < 0.0005), `${id}: the sides differ`);
+    }
+  } finally {
+    view.dispose();
+  }
+});
+check("Skin: neighbours meet within 4 mm", () => {
+  const view = mount();
+  try {
+    const get = (id) => view.visualById.get(`skin-${id}`);
+    const meets = (a, picked, others) => {
+      const edge = picked(bodyPoints(get(a)));
+      assert.ok(edge.length > 4, `${a}: no edge to test`);
+      for (const p of edge) {
+        const gap = Math.min(...others.map((b) => toSurface(p, get(b))));
+        assert.ok(gap <= 0.004, `${a} is ${mm(gap)} mm from ${others.join(" and ")} at ${p.toArray().map(mm)}`);
+      }
+    };
+    const low = (points) => { const y = Math.min(...points.map((p) => p.y)); return points.filter((p) => p.y < y + 0.0025); };
+    meets("cranial-scalp", (ps) => ps.filter((p) => p.z > 0.01 && p.y < 1.687), ["facial-epidermis"]);
+    meets("facial-epidermis", (ps) => ps.filter((p) => p.z < -0.004), ["cranial-scalp", "dorsal-thoracolumbar"]);
+    meets("facial-epidermis", low, ["cervical-platysma"]);
+    meets("cranial-scalp", low, ["dorsal-thoracolumbar"]);
+    meets("cervical-platysma", low, ["thorax-anterior"]);
+    meets("cervical-platysma", (ps) => ps.filter((p) => p.z < 0), ["dorsal-thoracolumbar"]);
+    meets("thorax-anterior", low, ["abdominal-wall"]);
+    meets("dorsal-thoracolumbar", low, ["pelvic-gluteal"]);
+    meets("abdominal-wall", (ps) => ps.filter((p) => p.z < 0 && p.y > 0.9), ["pelvic-gluteal", "dorsal-thoracolumbar"]);
+    /* Right down the sides, head to seat, the front and the back sheet share one edge. */
+    const rims = (names) => names.flatMap((n) => {
+      const { position } = get(n).mainMeshes[0].geometry.attributes;
+      const across = n === "facial-epidermis" ? 25 : 21;
+      return Array.from({ length: position.count / 2 / across }, (_, j) => new THREE.Vector3().fromBufferAttribute(position, j * across));
+    });
+    const behind = ["dorsal-thoracolumbar", "pelvic-gluteal"];
+    for (const p of rims(["thorax-anterior", "abdominal-wall"])) if (p.y > 0.9 && (p.y < 1.28 || p.y > 1.45)) {
+      const gap = Math.min(...behind.map((n) => toSurface(p, get(n))));
+      assert.ok(gap <= 0.004, `front and back are ${mm(gap)} mm apart at the side, at ${p.toArray().map(mm)}`);
+    }
+    /* The first row of a sleeve is its top edge, where the limb leaves the trunk. */
+    const top = (columns) => (points) => points.slice(0, columns + 1);
+    meets("upper-limb-left", top(22), ["thorax-anterior", "dorsal-thoracolumbar", "shoulder-left"]);
+    meets("lower-limb-left", top(18), ["abdominal-wall", "pelvic-gluteal"]);
+    meets("thigh-left", top(18), ["abdominal-wall", "pelvic-gluteal"]);
+    meets("shoulder-left", low, ["upper-limb-left"]);
+    meets("shoulder-left", (ps) => ps, ["upper-limb-left", "thorax-anterior", "dorsal-thoracolumbar"]);
+  } finally {
+    view.dispose();
+  }
+});
+check("Face: flat muscles on the bone that meet at the mouth, a jaw muscle from arch to corner, a neck sheet from jaw to collarbone", () => {
+  const view = mount();
+  try {
+    view.scene.updateMatrixWorld(true);
+    const get = (id) => view.visualById.get(id);
+    const bones = SKULL.map((id) => asPart(view, id));
+    const ray = new THREE.Raycaster();
+    for (const side of ["left", "right"]) {
+      const s = side === "left" ? 1 : -1;
+      const ids = ["orbicularis-oculi", "zygomaticus-major", "buccinator", "masseter", "platysma"].map((n) => `musc-${n}-${side}`).concat("musc-orbicularis-oris");
+      for (const id of ids) {
+        sound(view, id);
+        assert.ok(closed(get(id).mainMeshes[0].geometry), `${id} has a hole`);
+        if (side === "left" && id.endsWith("-left")) mirrored(view, id);
+        for (const p of bodyPoints(get(id))) {
+          assert.ok((outsideSkin(p) ?? -1) <= 0, `${id} is over the skin`);
+          for (const [i, bone] of bones.entries()) if (holds(bone, p)) assert.ok(toSurface(p, bone) <= 0.002, `${id} is ${mm(toSurface(p, bone))} mm inside ${SKULL[i]} at ${p.toArray().map(mm)}`);
+        }
+      }
+      const [eye, strap, cheek, jaw, neck, mouth] = ids.map((id) => asPart(view, id));
+      /* Straight through the ring: no thicker than 5 mm anywhere, and wider towards the temple. */
+      const through = (x, y) => { ray.set(new THREE.Vector3(x, y, 1), new THREE.Vector3(0, 0, -1)); return ray.intersectObjects(eye.mainMeshes, false).map((h) => h.distance); };
+      const across = { in: 0, out: 0 };
+      for (let d = 0.008; d < 0.034; d += 0.0005) for (const [way, dx] of [["out", d], ["in", -d]]) {
+        const hits = through(s * (EYE_RING.x + dx), EYE_RING.y);
+        if (hits.length) across[way]++;
+        if (hits.length > 1) assert.ok((hits.at(-1) - hits[0]) * 0.6 <= 0.005, "the eye muscle is a hoop");
+      }
+      assert.ok(across.out > across.in * 1.2 && across.in >= 8, `eye muscle ${across.in} and ${across.out} half millimetres wide`);
+      for (const p of eye.points) assert.ok(toSurface(p, eye) < 1e-6 && Math.min(...eye.points.filter((q) => Math.abs(q.z - p.z) < 0.02).map((q) => (q === p ? 1 : q.distanceTo(p)))) <= 0.005);
+      assert.ok(gapOf(strap, mouth) <= 0.002 && gapOf(cheek, mouth) <= 0.002 && gapOf(strap, cheek) <= 0.002, `strap, cheek and mouth: ${[gapOf(strap, mouth), gapOf(cheek, mouth), gapOf(strap, cheek)].map(mm)} mm`);
+      assert.ok(gapOf(strap, bones[SKULL.indexOf(`bone-zygomatic-${side}`)]) <= 0.003, "the strap starts at the cheekbone");
+      const mandible = bones[SKULL.indexOf("bone-mandible")];
+      assert.ok(gapOf(jaw, mandible) <= 0.002 && Math.min(...["zygomatic", "temporal"].map((n) => gapOf(jaw, bones[SKULL.indexOf(`bone-${n}-${side}`)]))) <= 0.003, "the jaw muscle runs from arch to jaw");
+      assert.ok(spread(jaw.points, "z") > 0.03 && spread(jaw.points, "y") > 0.045, "a block, not a cord");
+      assert.ok(gapOf(neck, mandible) <= 0.003, `neck sheet is ${mm(gapOf(neck, mandible))} mm from the jaw`);
+      const width = (y) => spread(neck.points.filter((p) => Math.abs(p.y - y) < 0.006), "x");
+      assert.ok(width(1.43) > width(1.52) * 1.4 && Math.min(...neck.points.map((p) => p.y)) < 1.408, "wider at the collarbone, and past it");
+      assert.ok(Math.min(...neck.points.filter((p) => p.y > 1.53).map((p) => Math.abs(p.x))) < 0.006, "the two sides nearly meet under the chin");
+    }
+  } finally {
+    view.dispose();
+  }
+});
 check("A drawer over the view: the body is centred beside it, picking still hits, closing clears it", () => {
   assert.equal(drawerShift(700, { left: 0, right: 0 }), 0);
   assert.equal(drawerShift(700, { left: 288, right: 0 }), -144);

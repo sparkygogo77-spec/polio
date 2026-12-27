@@ -88,6 +88,8 @@ export function buildKneePart(id: string): THREE.BufferGeometry | null {
 const THIGH = /^musc-(rectus-femoris|vastus-lateralis|vastus-medialis)-(left|right)$/;
 /** Where the lower part of these muscles starts to draw up, and where they end: inside the shared tendon. */
 const DRAW_UP = { from: 0.66, to: 0.548 } as const;
+/** The inner and outer muscle narrow from here down to a point this far to the side of the tendon's middle. */
+const NARROW = { from: 0.65, aside: 0.0145, x: 0.098, z: 0.0445, most: 0.93 } as const;
 
 /** Ends the front thigh muscles in one flat tendon, which is part of the middle one. `place` puts the shape in the body. */
 export function endInKneeTendon(id: string, geo: THREE.BufferGeometry, place: THREE.Matrix4): THREE.BufferGeometry {
@@ -101,6 +103,15 @@ export function endInKneeTendon(id: string, geo: THREE.BufferGeometry, place: TH
   for (let i = 0; i < pos.count; i++) {
     const y = pos.getY(i);
     if (y < DRAW_UP.from) pos.setY(i, DRAW_UP.from - (DRAW_UP.from - y) * squeeze);
+  }
+  if (side[1] !== "rectus-femoris") {
+    const x = (NARROW.x + (side[1] === "vastus-lateralis" ? 1 : -1) * NARROW.aside) * (side[2] === "right" ? -1 : 1);
+    for (let i = 0; i < pos.count; i++) {
+      const t = Math.min(1, Math.max(0, (NARROW.from - pos.getY(i)) / (NARROW.from - DRAW_UP.to)));
+      const pull = NARROW.most * t * t * (3 - 2 * t);
+      pos.setX(i, pos.getX(i) + (x - pos.getX(i)) * pull);
+      pos.setZ(i, pos.getZ(i) + (NARROW.z - pos.getZ(i)) * pull);
+    }
   }
   geo.computeVertexNormals();
   const whole = side[1] === "rectus-femoris" ? join([geo, join([loft(ABOVE, 12)], side[2] === "right" ? -1 : 1)]) : geo;
