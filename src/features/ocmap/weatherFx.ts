@@ -63,15 +63,21 @@ const PASSES = [
   { lat: 33.56, lng: -117.5, share: 0.15, wide: 7 },
 ];
 const STREAKS = 240;
-const STEPS = 28;
-const STREAK_LENGTH = 3.4;
-const LIFT = 0.9;
+const STEPS = 96;
+const STREAK_LENGTH = 9;
+/** Straight pieces in one streak: enough to lie along the ground over a hill. */
+const STREAK_PARTS = 6;
+const LIFT = 0.22;
+/** Each streak snakes a little from side to side: a straight one coming at you looks like falling rain. */
+const SWAY = 0.5;
+const SWAY_LENGTH = 13;
+const swayAt = (streak: number, d: number) => Math.sin((d / SWAY_LENGTH) * Math.PI * 2 + streak) * SWAY;
 
 export class WindStreaks {
   readonly lines: THREE.LineSegments<THREE.BufferGeometry, THREE.LineBasicMaterial>;
   /** Per streak: start x and z, path length, speed, phase. */
   private readonly paths: Float32Array;
-  /** Ground height in feet at STEPS even places along each streak's path. */
+  /** Ground height in feet at STEPS even places along each streak's path; below zero on the sea. */
   private readonly groundFt: Float32Array;
   readonly dx: number;
   readonly dz: number;
@@ -108,13 +114,14 @@ export class WindStreaks {
       this.paths.set([x, z, length, (mph / 22) * (9 + rng() * 6), rng() * length], i * 5);
       for (let s = 0; s < STEPS; s++) {
         const d = (s / (STEPS - 1)) * length;
-        this.groundFt[i * STEPS + s] = Math.max(0, gridElevationFt(grid, x + this.dx * d, z + this.dz * d));
+        const side = swayAt(i, d);
+        this.groundFt[i * STEPS + s] = gridElevationFt(grid, x + this.dx * d - this.dz * side, z + this.dz * d + this.dx * side);
       }
     }
 
     const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array(STREAKS * 6), 3));
-    geometry.setAttribute("color", new THREE.BufferAttribute(new Float32Array(STREAKS * 8).fill(1), 4));
+    geometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array(STREAKS * STREAK_PARTS * 6), 3));
+    geometry.setAttribute("color", new THREE.BufferAttribute(new Float32Array(STREAKS * STREAK_PARTS * 8).fill(1), 4));
     this.lines = new THREE.LineSegments(
       geometry,
       new THREE.LineBasicMaterial({ color: 0xffdfae, vertexColors: true, transparent: true, depthWrite: false }),
@@ -131,14 +138,18 @@ export class WindStreaks {
       const length = this.paths[i * 5 + 2]!;
       const head = (this.paths[i * 5 + 4]! + elapsedSec * this.paths[i * 5 + 3]!) % length;
       const fade = smooth(0, 8, head) * (1 - smooth(length - 8, length, head));
-      for (let end = 0; end < 2; end++) {
-        const d = Math.max(0, head - (1 - end) * STREAK_LENGTH);
+      for (let v = 0; v < STREAK_PARTS * 2; v++) {
+        // How far along the streak: 0 at its tail, 1 at its head.
+        const along = ((v + 1) >> 1) / STREAK_PARTS;
+        const d = Math.max(0, head - (1 - along) * STREAK_LENGTH);
         const s = Math.min(STEPS - 1.001, (d / length) * (STEPS - 1));
         const at = i * STEPS + Math.floor(s);
         const ft = this.groundFt[at]! + (this.groundFt[at + 1]! - this.groundFt[at]!) * (s % 1);
-        const y = elevationFtToWorldY(ft, exaggeration) + LIFT + (i % 7) * 0.22;
-        pos.setXYZ(i * 2 + end, x + this.dx * d, y, z + this.dz * d);
-        col.setW(i * 2 + end, end * fade * 0.6);
+        const y = elevationFtToWorldY(Math.max(0, ft), exaggeration) + LIFT + (i % 7) * 0.03;
+        const n = i * STREAK_PARTS * 2 + v;
+        const side = swayAt(i, d);
+        pos.setXYZ(n, x + this.dx * d - this.dz * side, y, z + this.dz * d + this.dx * side);
+        col.setW(n, along * fade * (ft < 0 ? 0.22 : 0.6));
       }
     }
     pos.needsUpdate = true;
