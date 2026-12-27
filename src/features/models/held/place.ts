@@ -6,6 +6,7 @@ import * as THREE from "three";
 import type { GunFit, V3 } from "./fit";
 import { oneHanded, reloadShakeOffset } from "./handling";
 import { idleBreathPose } from "./aimRules";
+import { isPlain, parsed } from "@/core/otherTabs";
 
 const D = THREE.MathUtils.degToRad, v3 = (a: V3) => new THREE.Vector3(...a);
 /** Reach the magazine before release and hold through insertion, in clip seconds. */
@@ -47,7 +48,33 @@ export function cleanHip(raw:Partial<HipPose>):HipPose {
 export type PoseMode = "rest" | "walk" | "fly" | "ads";
 export const defaultAds: HipPose = { out: 0, down: 0, reach: 0, pitch: 0, yaw: 0, roll: 0, size: 0 };
 const modes: Partial<Record<PoseMode, HipPose>> = {};
-function modeKey(mode: PoseMode) { return storageKey + "." + mode; }
+function modeKey(mode: PoseMode) { return mode === "rest" ? storageKey : storageKey + "." + mode; }
+/** The modes read from the browser: the hand asks for its pose every frame, so each is read once. */
+const known = new Set<PoseMode>();
+/** What a full browser refused: it stays in this tab and goes with that mode's next save. */
+const unsaved: Partial<Record<PoseMode, Partial<HipPose>>> = {};
+/** What the browser holds for a mode now. null: nothing; undefined: not readable. */
+function storedPose(mode: PoseMode): HipPose | null | undefined {
+  try {
+    const raw = localStorage.getItem(modeKey(mode)), kept = parsed(raw);
+    return raw === null ? null : isPlain(kept) ? cleanFor(mode, kept as Partial<HipPose>) : undefined;
+  } catch { return undefined; }
+}
+/**
+ * A whole pose is handed over, but only the numbers that differ from `had` (this tab's pose until now) are J's change:
+ * they go over what the browser holds, so the other tab's stay. `had` null: all of them are.
+ */
+function keepPose(mode: PoseMode, pose: HipPose, had: HipPose | null) {
+  const next = cleanFor(mode, pose), stored = had && storedPose(mode);
+  /* Nothing stored for a mode of its own: never set, or put back to follow in the other tab. */
+  const base = stored ?? (stored === null && mode === "ads" ? defaultAds : stored === null && mode !== "rest" ? hipPose : had) ?? next;
+  const changes: Partial<HipPose> = had ? { ...unsaved[mode] } : next;
+  if (had) for (const key of Object.keys(next) as (keyof HipPose)[]) if (next[key] !== had[key]) changes[key] = next[key];
+  const all = { ...base, ...changes };
+  if (mode === "rest") hipPose = all; else { modes[mode] = all; known.add(mode); }
+  try { localStorage.setItem(modeKey(mode), JSON.stringify(all)); delete unsaved[mode]; return true; }
+  catch { unsaved[mode] = stored ? changes : all; return false; }
+}
 function cleanFor(mode: PoseMode, raw: Partial<HipPose>): HipPose {
   const base = mode === "ads" ? defaultAds : defaultHip;
   const next = { ...base };
@@ -60,19 +87,14 @@ function cleanFor(mode: PoseMode, raw: Partial<HipPose>): HipPose {
 }
 export function poseFor(mode: PoseMode) {
   if (mode === "rest") return hipPose;
-  if (!modes[mode]) {
-    try { const raw = localStorage.getItem(modeKey(mode)); if (raw) modes[mode] = cleanFor(mode, JSON.parse(raw)); } catch { /* session only */ }
-  }
+  if (!known.has(mode)) { known.add(mode); modes[mode] = storedPose(mode) ?? undefined; }
   return modes[mode] ?? (mode === "ads" ? defaultAds : hipPose);
 }
 export function setPose(mode: PoseMode, value?: HipPose) {
-  if (mode === "rest") return saveHip(value ?? defaultHip);
-  if (value) modes[mode] = cleanFor(mode, value); else delete modes[mode];
-  try {
-    if (value) localStorage.setItem(modeKey(mode), JSON.stringify(modes[mode]));
-    else localStorage.removeItem(modeKey(mode));
-    return true;
-  } catch { return false; }
+  if (value) return keepPose(mode, value, poseFor(mode));
+  if (mode === "rest") return keepPose(mode, defaultHip, null);
+  delete modes[mode]; delete unsaved[mode]; known.add(mode);
+  try { localStorage.removeItem(modeKey(mode)); return true; } catch { return false; }
 }
 const positions = new WeakMap<THREE.Object3D, HipPose>();
 function smoothPose(holder: THREE.Object3D, mode: PoseMode, dt: number) {
@@ -85,8 +107,7 @@ function smoothPose(holder: THREE.Object3D, mode: PoseMode, dt: number) {
 export let hipPose={...defaultHip};
 try { if(typeof localStorage!=="undefined") hipPose=cleanHip(JSON.parse(localStorage.getItem(storageKey)??"{}")); } catch {}
 export function saveHip(pose:HipPose){
-  hipPose=cleanHip(pose);
-  try{localStorage.setItem(storageKey,JSON.stringify(hipPose));return true}catch{return false}
+  return keepPose("rest", pose, hipPose);
 }
 const HIP = { short: v3([0.25, -0.33, -0.66]), long: v3([0.25, -0.3, -0.6]) }, ADS = { short: v3([0, 0, -0.8]), long: v3([0, 0, -0.52]) };
 /** The arms in the hand view are drawn this much of the skin arm's size (the game's first-person arm is slim beside the

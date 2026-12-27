@@ -1,5 +1,6 @@
 import type { Object3D } from "three";
 import type { Rung } from "../select/SelectTool";
+import { isPlain, parsed } from "@/core/otherTabs";
 
 // The general picker skips groups with less than 8% volume growth. A
 // fragmented gun can add several pieces without growing its bounds at all.
@@ -42,4 +43,27 @@ export function readCamos(raw: string | null): CamoState {
     const strings = (a: unknown) => Array.isArray(a) ? a.filter(v => typeof v === "string") : [];
     return { scrapped: strings(data.scrapped).filter(v => v !== "Original"), pending: strings(data.pending) };
   } catch { return emptyCamos; }
+}
+
+/**
+ * One gun's scrapped and asked-for camos, kept in this browser. Opening only reads; a press changes that one camo in what is
+ * stored now, so a panel left open in another tab puts nothing back. What a full browser refused goes with the next press.
+ */
+export function keptCamos(key: string) {
+  type Press = [action: Parameters<typeof camoAction>[1], value: string];
+  const stored = (): CamoState | undefined => {
+    try { const raw = localStorage.getItem(key); return isPlain(parsed(raw)) ? readCamos(raw) : undefined; } catch { return undefined; }
+  };
+  let now = stored() ?? emptyCamos, unsaved: Press[] = [];
+  return {
+    now: () => now,
+    press(...press: Press) {
+      const kept = stored(), presses = [...unsaved, press];
+      const next = presses.reduce((state, p) => camoAction(state, ...p), kept ?? now);
+      now = next;
+      /* Nothing readable there and nothing changed: nothing of J's to save. */
+      if (next === kept || (!kept && next === emptyCamos)) { unsaved = []; return; }
+      try { localStorage.setItem(key, JSON.stringify(next)); unsaved = []; } catch { unsaved = presses; }
+    },
+  };
 }
