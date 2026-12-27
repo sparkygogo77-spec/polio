@@ -785,7 +785,8 @@ test("ModHubPanel is wired cleanly into unified Builder chrome without standalon
   assert.match(labsSrc, /data-mod-hub-lab/);
 
   /* The hotbar looks through the panel, or it jumps up the screen. */
-  assert.match(playBarSrc, /closest\("[^"]*\[data-mod-hub-panel\]/);
+  assert.match(playBarSrc, /LOOK_THROUGH = "[^"]*\[data-mod-hub-panel\]/);
+  assert.match(playBarSrc, /hotbarLift\([^;]*LOOK_THROUGH/);
   assert.match(playBarSrc, /applyPendingPlay\(/);
   /* Play and its chevron stay one split button; the hub comes after them. */
   const at = (k) => viewBarSrc.indexOf(k);

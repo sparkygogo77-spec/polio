@@ -1144,7 +1144,7 @@ export class GunPlay {
             canBurstHead: shot.canBurst, canBreakTusk: shot.canBreakTusk,
           };
           /* how much of the body lies along the round, before it is hit */
-          const body = (this.bodies ?? new ShotBodies()).box(hit.creature.root), deep = pathThrough(body, hit.point, dir);
+          const deep = hit.mesh ? pathThrough((this.bodies ?? new ShotBodies()).box(hit.creature.root), hit.point, dir) : 0;
           const w = hit.mesh ? this.strike(hit.creature, hit.mesh, dir, round, "canBurstHead" in base) : null;
           /* Split the whole shot across pellets without rounding each share up. Tusk hits deal 0 HP damage but anger the mob. */
           const total = w?.zone === "tusk" ? 0 : retained * damageAt(dist, { ...this.state.w, damage: shot.damage, damage_min: Math.round(shot.damage * .625) }) * (w?.stopped ? w.through ?? 0 : w?.zone === "head" ? this.state.w.headshot_x : 1);
