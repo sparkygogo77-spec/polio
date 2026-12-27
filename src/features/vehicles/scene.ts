@@ -12,6 +12,7 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import { POWER_SPLIT, VEHICLES } from "./data/vehicles.ts";
 import { bumpTilt } from "./data/engineering.ts";
 import { carSteer } from "./data/steering.ts";
+import { BELT, EPI, autoShapes, beltRadii, beltShape, coneShape, coneShift, gearShape, joined, layBelt, manualLayout, manualShapes, openCase, rodShape } from "./gearboxModels.ts";
 import { applyFrame, frameView, isShownInScene } from "../ocmap/stageKit.ts";
 import type { End, LayerId, SceneGrip, SceneState, SecondCar, VehicleData, VehicleId, WheelId } from "./types.ts";
 
@@ -54,7 +55,7 @@ export interface PartInfo {
 }
 
 type SpinKey = "engineRpm" | "shaftRpm" | "wheelRpm" | "sunRpm" | "carrierRpm" | "ringRpm" | "motorRpm";
-interface Spinner { node: THREE.Object3D; axis: "x" | "y" | "z"; key: SpinKey; sign: number; end?: End; side?: "left" | "right" }
+interface Spinner { node: THREE.Object3D; axis: "x" | "y" | "z"; key: SpinKey; sign: number; /** A gear that answers to two shafts at once: this much of another speed on top. */ plus?: { key: SpinKey; sign: number }; end?: End; side?: "left" | "right" }
 /** A spring or link between a wheel (`a`, stays put) and the body (`b`, leans). Its resting place is kept so 0 g is exact. */
 interface Tie { node: THREE.Object3D; along: "x" | "y"; a: THREE.Vector3; b: THREE.Vector3; at: THREE.Vector3; turn: THREE.Quaternion; /** Where the wheel end is now: a bump carries it up. */ foot: THREE.Vector3 }
 /** A rod between two points, each fixed to its own moving piece. Its mesh lies along x and is `length` long at rest. */
@@ -71,6 +72,13 @@ interface SteerRig {
   /** The Jeep: the short arm under the steering box. */
   arm: THREE.Group | null;
   rods: Rod[];
+}
+/** The belt box: both pulleys, the four cone halves and the belt between them. */
+interface BeltRig {
+  first: { x: number; y: number }; second: { x: number; y: number };
+  apart: number; range: readonly [number, number]; axle: number;
+  cones: { node: THREE.Object3D; side: 1 | -1; on: "first" | "second" }[];
+  belt: THREE.BufferGeometry; drive: Spinner; ratio: number; gone: number; laid: number | null;
 }
 interface ArrowRun { mesh: THREE.InstancedMesh; curve: THREE.CurvePath<THREE.Vector3>; length: number; flow: "engine" | "drive" | "battery"; phase: number }
 
@@ -94,6 +102,9 @@ export interface CarRig {
   sill: Point;
   ties: Tie[];
   steer: SteerRig;
+  /** The works of each stepped gearbox this car is sold with. Only the chosen one is on show. */
+  works: { gearboxId: string; node: THREE.Group }[];
+  belt: BeltRig | null;
   /** The side view the shell was cut from, metres. */
   outline: { lower: Point[]; cabin: Point[] };
   /** The brake discs have their own colour at each end, so they can glow. */
@@ -264,7 +275,7 @@ class CarBuilder {
     }
     group.add(sprung);
     this.rig = {
-      group, sprung, pivotY: 0, sill: [0, 0], ties: [], steer: { left: new THREE.Group(), right: new THREE.Group(), halves: [], rack: null, arm: null, rods: [] }, outline: { lower: [], cabin: [] }, parts: new Map(), layered: [], spinners: [], arrows: [],
+      group, sprung, pivotY: 0, sill: [0, 0], ties: [], steer: { left: new THREE.Group(), right: new THREE.Group(), halves: [], rack: null, arm: null, rods: [] }, works: [], belt: null, outline: { lower: [], cabin: [] }, parts: new Map(), layered: [], spinners: [], arrows: [],
       rear: { axle: null, left: null, restY: 0 }, fit: { center: new THREE.Vector3(), half: new THREE.Vector3(1, 1, 1) }, shellZ: { min: Infinity, max: -Infinity },
       discs: { front: mats.brake.clone(), rear: mats.brake.clone() }, radiator: { paint: mats.steel.clone(), heatKw: null },
     };
@@ -588,6 +599,47 @@ function buildShell(b: CarBuilder, body: THREE.Group, v: VehicleData, cut: Shell
   if (v.kind !== "electric") b.mesh(body, new THREE.BoxGeometry(0.03, pickup ? 0.34 : 0.14, pickup ? 1.15 : 1.0), paint.trim, [nose + 0.005, pickup ? 0.98 : 0.5, 0]).userData.grille = true;
 }
 
+/** The works of a stepped gearbox, round the middle of its case. */
+function buildWorks(b: CarBuilder, kind: "auto" | "manual", gearboxId: string, ratios: readonly number[], at: V3): void {
+  const node = kind === "auto"
+    ? b.part("auto-gears", "gearbox", "driveline", "Torque converter and planetary gear sets", `The drum lets the engine turn while the car stands. Behind it, sun, planet and ring gears share the drive. ${EPI.sets} sets is general knowledge (est.), and gear sizes are drawn by eye.`)
+    : b.part("manual-gears", "gearbox", "driveline", "Two shafts and their gear pairs", "All the pairs turn together. The lever locks one upper gear to its shaft, and that pair then carries the drive. Gear sizes follow the car's ratios.");
+  node.position.set(...at);
+  b.rig.works.push({ gearboxId, node });
+  const spin = (to: THREE.Object3D, geo: THREE.BufferGeometry, color: ColorId, place: V3, key: SpinKey, sign: number, plus?: Spinner["plus"]) => {
+    const g = new THREE.Group();
+    g.position.set(...place);
+    to.add(g);
+    b.mesh(g, geo, color, [0, 0, 0]);
+    b.rig.spinners.push({ node: g, axis: "x", key, sign, plus });
+    return g;
+  };
+  if (kind === "auto") {
+    const s = autoShapes(), onRing = EPI.sun / EPI.ring, onPlanet = EPI.sun / EPI.planet;
+    spin(node, s.sun, "sun", [0, 0, 0], "engineRpm", 1);
+    const carrier = spin(node, s.carrier, "shaft", [0, 0, 0], "shaftRpm", 1);
+    /* Planets ride on the carrier, so theirs is the speed on top of its own. The ring then has only one speed that fits. */
+    for (let n = 0; n < EPI.planets; n++) spin(carrier, s.planet, "planet", s.planetAt(n), "engineRpm", -onPlanet, { key: "shaftRpm", sign: onPlanet });
+    spin(node, s.ring, "ring", [0, 0, 0], "engineRpm", -onRing, { key: "shaftRpm", sign: 1 + onRing });
+    return;
+  }
+  const m = manualLayout(ratios), s = manualShapes(m);
+  spin(node, s.input, "sun", [0, m.upperY, 0], "engineRpm", 1);
+  spin(node, s.lay, "ring", [0, m.lowerY, 0], "engineRpm", -m.input / m.lay);
+  spin(node, s.output, "shaft", [0, m.upperY, 0], "shaftRpm", 1);
+  m.pairs.forEach((p, n) => spin(node, s.uppers[n]!, "planet", [p.x, m.upperY, 0], "engineRpm", ((m.input / m.lay) * p.lower) / p.upper));
+}
+
+/** Slide the cones and lay the belt for a ratio. Outside the belt's band it stays at the nearer end. */
+function poseBelt(rig: BeltRig, wanted: number): void {
+  const ratio = Math.min(rig.range[0], Math.max(rig.range[1], wanted)), at = beltRadii(ratio, rig.apart, rig.range[0]);
+  rig.ratio = ratio;
+  /* The first pulley is behind the converter, so it turns at the belt's speed even while the engine runs ahead of it. */
+  rig.drive.sign = -ratio;
+  for (const c of rig.cones) c.node.position.z = c.side * coneShift(at[c.on]);
+  layBelt(rig.belt, { ...rig.first, r: at.first }, { ...rig.second, r: at.second }, rig.gone);
+}
+
 function buildCar(v: VehicleData, mats: Record<ColorId, THREE.MeshStandardMaterial>, paint: ShellPaint, arrowGeo: THREE.BufferGeometry, arrowMat: THREE.Material, shapes: Map<string, THREE.BufferGeometry>): CarRig {
   const b = new CarBuilder(mats, shapes);
   const half = (v.wheelbaseIn.value * IN) / 2;
@@ -774,8 +826,9 @@ function buildCar(v: VehicleData, mats: Record<ColorId, THREE.MeshStandardMateri
   if (lengthways) {
     const gx = engineAt[0] - 0.62, gy = engineAt[1] - 0.12;
     const box = b.part("gearbox", "gearbox", "driveline", v.gearboxes.length > 1 ? gearboxName : v.gearboxes[0]!.name, "Swaps engine speed for pull. Low gears multiply torque; high gears let the engine turn slowly.");
-    b.mesh(box, taperedBox(0.62, 0.3, 0.32, 0, 0.08, 0.04), "gear", [gx, gy, 0]);
-    b.box(box, [0.3, 0.2, 0.22], "gear", [gx - 0.42, gy - 0.02, 0]);
+    /* The case is cut open on the car's left. The narrow tail stays shut. */
+    b.mesh(box, joined([openCase([0.62, 0.3, 0.32], [0, 0, 0], ["+z"], 0.012, { rear: 0.08, side: 0.04 }), new THREE.BoxGeometry(0.265, 0.2, 0.22).translate(-0.4375, -0.02, 0)]), "gear", [gx, gy, 0]).userData.case = true;
+    for (const g of v.gearboxes) buildWorks(b, g.id === "manual" ? "manual" : "auto", g.id, g.ratios.map((x) => x.value), [gx, gy, 0]);
     const four = v.driven === "all";
     const outX = four ? gx - 0.85 : gx - 0.58;
     if (four) {
@@ -794,17 +847,29 @@ function buildCar(v: VehicleData, mats: Record<ColorId, THREE.MeshStandardMateri
   } else if (v.kind === "cvt") {
     const c = b.part("gearbox", "cvt", "driveline", v.gearboxes[0]!.name, "A steel belt runs between two pulleys that open and close, so the ratio slides instead of stepping.");
     const z = -0.3;
-    b.box(c, [0.5, 0.36, 0.12], "gear", [half + 0.08, r + 0.12, z + 0.16]);
-    for (const [x, y, rad, key] of [[half + 0.2, r + 0.2, 0.12, "engineRpm"], [half - 0.06, r + 0.08, 0.1, "shaftRpm"]] as const) {
+    /* The case is cut open on the side that faces the pulleys. */
+    b.mesh(c, openCase([0.5, 0.36, 0.12], [0, 0, 0], ["-z"]), "gear", [half + 0.08, r + 0.12, z + 0.16]).userData.case = true;
+    /* The second pulley stands just clear of the half shaft below it. */
+    const first = { x: half + 0.2, y: r + 0.2 }, second = { x: half - 0.06, y: r + 0.135 };
+    const pulleys = b.part("belt-gears", "gearbox", "driveline", "Cone pulleys and steel belt", "Each pulley is two cones. Squeezed together they push the belt outward; opened, they let it sink. One grows as the other shrinks, so the ratio slides.");
+    const cones: BeltRig["cones"] = [];
+    const turning = ([["second", second, BELT.cones[1]], ["first", first, BELT.cones[0]]] as const).map(([on, at, rad]) => {
       const p = new THREE.Group();
-      p.position.set(x, y, z);
-      c.add(p);
-      for (const dz of [-0.045, 0.045]) b.tube(p, rad, 0.03, "z", "steel", [0, 0, dz], 12);
-      b.box(p, [rad * 1.7, 0.025, 0.14], "mark", [0, 0, 0]);
-      b.rig.spinners.push({ node: p, axis: "z", key, sign: -1 });
-    }
-    b.bar(c, [half + 0.2, r + 0.31, z], [half - 0.06, r + 0.17, z], 0.03, "sun");
-    b.bar(c, [half + 0.2, r + 0.09, z], [half - 0.06, r - 0.01, z], 0.03, "sun");
+      p.position.set(at.x, at.y, z);
+      pulleys.add(p);
+      for (const side of [1, -1] as const) {
+        const node = b.mesh(p, side > 0 ? joined([coneShape(rad, side), rodShape(0.016, 0.1, "z", [0, 0, 0.05], 8)]) : coneShape(rad, side), "steel", [0, 0, 0]);
+        cones.push({ node, side, on });
+      }
+      const spinner: Spinner = { node: p, axis: "z", key: "shaftRpm", sign: -1 };
+      b.rig.spinners.push(spinner);
+      return spinner;
+    });
+    const belt = b.mesh(pulleys, beltShape(), "sun", [0, 0, z]);
+    belt.frustumCulled = false;
+    const box = v.gearboxes[0]!;
+    b.rig.belt = { first, second, apart: Math.hypot(first.x - second.x, first.y - second.y), range: [box.ratios[0]!.value, box.ratios[1]!.value], axle: box.axle.value, cones, belt: belt.geometry, drive: turning[1]!, ratio: 1, gone: 0, laid: null };
+    poseBelt(b.rig.belt, box.ratios[0]!.value);
     b.arrows([engineAt, [half + 0.1, r + 0.12, z], [half, axleY, 0]], "engine", arrowGeo, arrowMat);
   } else if (v.kind === "hybrid") {
     const z = -0.16;
@@ -850,6 +915,7 @@ function buildCar(v: VehicleData, mats: Record<ColorId, THREE.MeshStandardMateri
     b.arrows([[-half + 0.45, floor + 0.2, -0.1], [0, floor + 0.12, -0.3], [half - 0.3, r + 0.1, -0.45], [at[0], at[1], z - 0.28]], "battery", arrowGeo, arrowMat);
     b.arrows([at, [half, axleY, 0]], "drive", arrowGeo, arrowMat);
   } else if (v.motors) {
+    const label = (end: End) => (end === "front" ? "Front" : "Rear");
     for (const [x, end] of ends) {
       const m = v.motors[end];
       if (!m) continue;
@@ -863,7 +929,21 @@ function buildCar(v: VehicleData, mats: Record<ColorId, THREE.MeshStandardMateri
       b.box(face, [rad * 1.6, 0.035, 0.03], "mark", [0, 0, 0]);
       b.rig.spinners.push({ node: face, axis: "z", key: "motorRpm", sign: -1, end });
       const red = b.part(`${end}-reduction`, "gearbox", "driveline", `${end === "front" ? "Front" : "Rear"} single gear, 9:1`, "One fixed gear set. The motor turns nine times for each turn of the wheels.");
-      b.box(red, [0.42, 0.26, 0.12], "gear", [x + dir * 0.11, r + 0.03, -0.12]);
+      b.mesh(red, openCase([0.42, 0.26, 0.12], [0, 0, 0], ["-z", "+y"], 0.008), "gear", [x + dir * 0.11, r + 0.03, -0.12]).userData.case = true;
+      /* Two steps down, each from a small gear to a large one three times its size: 3 x 3 = 9. */
+      const step = Math.sqrt(m.ratio.value), motorAt = new THREE.Vector2(dir * 0.24, 0.06), big = 0.087, small = big / step;
+      const middle = motorAt.clone().setLength(big + small), pinion = (motorAt.length() - big - small) / (1 + step);
+      const works = b.part(`${end}-gears`, "gearbox", "driveline", `${label(end)} motor gears, small to large`, "A small gear on the motor turns a large one, and a second pair slows it again. Two steps of 3 to 1 make 9 to 1. The split between the steps is our guess (est.).");
+      const wheel = (at: THREE.Vector2, geo: THREE.BufferGeometry, color: ColorId, sign: number) => {
+        const node = new THREE.Group();
+        node.position.set(x + at.x, r + at.y, -0.12);
+        works.add(node);
+        b.mesh(node, geo, color, [0, 0, 0]);
+        b.rig.spinners.push({ node, axis: "z", key: "motorRpm", sign, end });
+      };
+      wheel(motorAt, joined([gearShape(pinion, 0.034, "z", [0, 0, 0.03]), rodShape(0.012, 0.05, "z", [0, 0, 0.035], 8)]), "sun", -1);
+      wheel(middle, joined([gearShape(pinion * step, 0.03, "z", [0, 0, 0.03]), gearShape(small, 0.034, "z", [0, 0, -0.03]), rodShape(0.012, 0.09, "z", [0, 0, 0], 8)]), "planet", 1 / step);
+      wheel(new THREE.Vector2(), gearShape(big, 0.03, "z", [0, 0, -0.03]), "ring", -1 / m.ratio.value);
       b.arrows([[0, floor + 0.05, 0.3], [x + dir * 0.24, r + 0.06, 0.12]], "battery", arrowGeo, arrowMat);
       b.arrows([[x + dir * 0.24, r + 0.2, -0.12], [x, axleY, -0.2]], "drive", arrowGeo, arrowMat);
     }
@@ -930,12 +1010,9 @@ function buildCar(v: VehicleData, mats: Record<ColorId, THREE.MeshStandardMateri
       const inner = SWAY_IN[v.id], out = hub * 0.85, y = r + 0.02, part = (hub - out) / (hub - 0.3);
       /* Under the half shaft, on to the rear leg of the lower arm; the Jeep's meet its axle. */
       const [footX, footY] = kind === "solid" ? [x, r - 0.04] : [x - 0.2 * part, r - 0.12 + 0.02 * part], near = footX + Math.sign(bx - x) * 0.05;
-      b.tube(bar, 0.022, inner * 2, "z", "bar", [bx, y, 0], 8);
-      const pieces: THREE.BufferGeometry[] = [];
+      const pieces: THREE.BufferGeometry[] = [rodShape(0.022, inner * 2, "z", [bx, y, 0], 8)];
       for (const z of [1, -1]) for (const [from, to] of [[[bx, y, z * inner], [near, footY + 0.01, z * inner]], [[near, footY + 0.01, z * inner], [footX, footY, z * out]]] as [V3, V3][]) pieces.push(barShape(from, to, 0.022));
-      const arms = mergeGeometries(pieces);
-      for (const g of pieces) g.dispose();
-      b.mesh(bar, arms, "bar", [0, 0, 0]);
+      b.mesh(bar, joined(pieces), "bar", [0, 0, 0]);
     }
     for (const [z, sideName] of [[1, "left"], [-1, "right"]] as const) {
       /* A front corner turns about the middle of its tyre, so its own zero is there. */
@@ -1297,7 +1374,18 @@ export function createVehicleRig(): VehicleRig {
     const v = data[own.vehicleId];
     for (const node of car.layered) node.visible = state.layers[node.userData.layer as LayerId];
     for (const s of car.spinners) {
-      s.node.rotation[s.axis] = (s.node.rotation[s.axis] + (s.sign * turnRate(s, own.solution[s.key], grip) * Math.PI * 2 * dt) / 60 / SLOW_MOTION) % (Math.PI * 2);
+      const rpm = s.sign * turnRate(s, own.solution[s.key], grip) + (s.plus ? s.plus.sign * turnRate({ ...s, key: s.plus.key }, own.solution[s.plus.key], grip) : 0);
+      s.node.rotation[s.axis] = (s.node.rotation[s.axis] + (rpm * Math.PI * 2 * dt) / 60 / SLOW_MOTION) % (Math.PI * 2);
+    }
+    const gearboxId = v.gearboxes.some((g) => g.id === own.gearboxId) ? own.gearboxId : v.gearboxes[0]!.id;
+    for (const w of car.works) w.node.visible &&= w.gearboxId === gearboxId;
+    if (car.belt) {
+      const { belt } = car, ratio = own.solution.ratio / belt.axle, run = (own.solution.shaftRpm + (grip?.add.shaftRpm ?? 0)) * Math.PI * 2 * dt / 60 / SLOW_MOTION;
+      if (run || ratio !== belt.laid) {
+        belt.gone = (belt.gone - run * beltRadii(belt.ratio, belt.apart, belt.range[0]).second) % 10;
+        belt.laid = ratio;
+        poseBelt(belt, ratio);
+      }
     }
 
     const track = v.trackIn.value * IN;
