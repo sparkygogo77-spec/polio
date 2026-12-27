@@ -147,8 +147,8 @@ export const ORGAN_STRUCTURES: AnatomyStructure[] = [
     ],
     organShape: {
       kind: "brain",
-      center: [0.0, 1.645, -0.008],
-      scale: [0.076, 0.072, 0.092],
+      center: [0.0, 1.660, -0.009],
+      scale: [0.0604, 0.0601, 0.0731],
     },
   },
   {

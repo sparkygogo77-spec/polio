@@ -47,7 +47,7 @@ interface Slab {
   side: 1 | -1;
   thick: number;
   /** How far under the trunk's surface the outer face sits. */
-  under: number | ((y: number) => number);
+  under: number | ((y: number, u: number) => number);
   /** Where a point of the sheet is: the angle round the trunk from the middle line, and the height. */
   at: (u: number, v: number) => { angle: number; y: number };
   /** Relief of the outer face, 1 = full thickness. */
@@ -82,7 +82,7 @@ function buildSlab(s: Slab): THREE.BufferGeometry {
       const deep = read(s.front ? FRONT : BACK, y);
       const edge = Math.pow(1 - Math.pow(Math.abs(2 * u - 1), 6), 0.5) * Math.pow(1 - Math.pow(Math.abs(2 * v - 1), 6), 0.5);
       const swell = 0.25 + 0.75 * edge;
-      const under = typeof s.under === "number" ? s.under : s.under(y);
+      const under = typeof s.under === "number" ? s.under : s.under(y, u);
       const outer = under + s.thick * (1 - swell * s.relief(u, v, y)) * 0.5;
       const inner = under + s.thick * (0.5 + 0.5 * swell);
       for (const [k, down] of [[0, outer], [1, inner]] as const) {
@@ -204,6 +204,40 @@ export function buildTrunkSheet(sheet: TrunkSheet, side: 1 | -1): THREE.BufferGe
   }
 }
 
+/** Share of the way back from the belly straps, then the upper and lower edge of the side belly muscle. */
+const OBLIQUE_EDGES: Knots = [[0, 1.272, 0.9], [0.3, 1.262, 0.925], [0.6, 1.232, 0.962], [0.85, 1.196, 0.992], [1, 1.17, 1.004]];
+/** Share of the way back from under the chest muscle, then the upper and lower edge of the muscle over the side ribs. */
+const SERRATUS_EDGES: Knots = [[0, 1.34, 1.2], [0.4, 1.356, 1.19], [0.75, 1.35, 1.185], [1, 1.335, 1.2]];
+
+/** The two flat muscles at the side of the trunk. They run in under the chest, the belly straps and the back. */
+export function buildSideSheet(sheet: "serratus" | "oblique", side: 1 | -1): THREE.BufferGeometry {
+  if (sheet === "serratus") {
+    return buildSlab({
+      nu: 18, nv: 18, front: true, side, thick: 0.006,
+      /* Behind the chest muscle at the top, just under the skin below it. */
+      under: (y) => 0.002 + 0.0065 * Math.min(1, Math.max(0, (y - 1.29) / 0.03)),
+      at: (u, v) => {
+        const top = read(SERRATUS_EDGES, u, 1);
+        return { angle: (24 + 80 * u) * DEG, y: top + (read(SERRATUS_EDGES, u, 2) - top) * v };
+      },
+      /* A finger to each rib, slanting down to the front. */
+      relief: (u, v) => 0.86 + 0.14 * Math.cos((v + (1 - u) * -0.3) * 5 * Math.PI * 2),
+    });
+  }
+  return buildSlab({
+    nu: 20, nv: 24, front: true, side, thick: 0.007,
+    /* Fuller over the lower ribs, the liver and the stomach, where the skin leaves room. */
+    under: (y, u) => 0.001 - 0.0065 * Math.exp(-Math.pow((y - 1.165) / 0.06, 2)) * Math.min(1, u / 0.12),
+    at: (u, v) => {
+      const top = read(OBLIQUE_EDGES, u, 1);
+      const y = top + (read(OBLIQUE_EDGES, u, 2) - top) * v;
+      const from = angleOf(Math.max(0.012, read(BELLY_EDGE, y) - 0.008), y);
+      return { angle: from + (100 * DEG - from) * u, y };
+    },
+    relief: (u, v) => ridges(v + u * 0.45, 8),
+  });
+}
+
 /** Moves one point to at least `down` under the trunk's surface. Fades out towards the arm. True if it had to move. */
 export function pressUnderTrunk(p: THREE.Vector3, down: number): boolean {
   const hold = Math.min(1, Math.max(0, (0.18 - Math.abs(p.x)) / 0.04));
@@ -215,16 +249,19 @@ export function pressUnderTrunk(p: THREE.Vector3, down: number): boolean {
   return true;
 }
 
-/** Presses a deeper trunk muscle in until it lies `down` metres under the trunk's surface. */
-export function tuckUnderTrunk(geo: THREE.BufferGeometry, down: number, place?: THREE.Matrix4): THREE.BufferGeometry {
+/** Presses a deeper trunk muscle in until it lies `down` metres under the trunk's surface, moving no point more than `most`. */
+export function tuckUnderTrunk(geo: THREE.BufferGeometry, down: number, place?: THREE.Matrix4, most = Infinity): THREE.BufferGeometry {
   const pos = geo.attributes.position;
   if (!pos || down <= 0) return geo;
   const back = place?.clone().invert();
   const p = new THREE.Vector3();
+  const was = new THREE.Vector3();
   for (let i = 0; i < pos.count; i++) {
     p.fromBufferAttribute(pos as THREE.BufferAttribute, i);
     if (place) p.applyMatrix4(place);
+    was.copy(p);
     if (!pressUnderTrunk(p, down)) continue;
+    p.sub(was).clampLength(0, most).add(was);
     if (back) p.applyMatrix4(back);
     pos.setXYZ(i, p.x, p.y, p.z);
   }

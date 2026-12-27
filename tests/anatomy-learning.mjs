@@ -41,7 +41,10 @@ import {
 import { EVERYDAY_WORDS, isOneSlip } from "../src/features/anatomy/searchRank.ts";
 import { drawerShift, fitBoxDistance, freeWidth } from "../src/features/anatomy/cameraFit.ts";
 import { outsideSkin } from "../src/features/anatomy/bodyOutline.ts";
-import { BELLY_CREASES } from "../src/features/anatomy/trunkMuscles.ts";
+import { BELLY_CREASES, read } from "../src/features/anatomy/trunkMuscles.ts";
+import { FEMUR_HEAD } from "../src/features/anatomy/pelvisBones.ts";
+import { SEAMS } from "../src/features/anatomy/skullBones.ts";
+import { EYE_RING, HEAD_FRONT, HEAD_WIDTH } from "../src/features/anatomy/wrapMuscles.ts";
 import { anatomyKeyAction } from "../src/features/anatomy/keys.ts";
 import { activeFilterCount, bringRowIntoView, drawerCover, drawersForWidth, movedRow, revealPart } from "../src/features/anatomy/headerState.ts";
 
@@ -935,7 +938,7 @@ const bodyPoints = (v) => {
 const triangles = (geo) => (geo.index ?? geo.attributes.position).count / 3;
 const muscles = (view) => view.visuals.filter((v) => v.structure.system === "muscular");
 
-check("Brain: a 1 to 3 mm cleft, neither half over the middle, the same size as before", () => {
+check("Brain: a 1 to 3 mm cleft, neither half over the middle, the size that fits the skull", () => {
   const { organShape } = ALL_ANATOMY_STRUCTURES.find((s) => s.organShape?.kind === "brain");
   const geo = buildOrganShapeGeometry(organShape);
   const pos = geo.attributes.position;
@@ -960,8 +963,8 @@ check("Brain: a 1 to 3 mm cleft, neither half over the middle, the same size as 
   }
   geo.computeBoundingBox();
   const size = geo.boundingBox.getSize(new THREE.Vector3()).toArray();
-  /* Measured on commit 9ee5c3a7f. */
-  [0.152998, 0.138876, 0.183896].forEach((was, k) => assert.ok(Math.abs(size[k] / was - 1) < 0.03, `size ${k}: ${size[k]} was ${was}`));
+  /* Measured on commit 9ee5c3a7f, then made 0.795, 0.835 and 0.795 of that so the brain fits inside the skull. */
+  [0.152998 * 0.795, 0.138876 * 0.835, 0.183896 * 0.795].forEach((was, k) => assert.ok(Math.abs(size[k] / was - 1) < 0.03, `size ${k}: ${size[k]} was ${was}`));
   console.log(`       gap ${gap.toFixed(2)} mm`);
 });
 check("Chest narrows to the arm; the belly has a middle line and three creases", () => {
@@ -1134,36 +1137,39 @@ check("Solid stays solid beside a picked part; X-Ray, wireframe, Solo and injuri
   view.dispose();
   view.dispose();
 });
-/* Every part's look boiled down to one short code, so any change at all shows. */
-const looks = (view, parts = view.visuals) => createHash("sha256").update(parts.map((v) => v.group.visible ? [
+/** The simple second rib cage and spine. They have their own check, as the Skeleton system now stands in for them. */
+const DOUBLES = ["organ-ribcage", "organ-spine"];
+/* Every other part's look boiled down to one short code, so any change at all shows. */
+const looks = (view, parts = view.visuals) => createHash("sha256").update(parts.filter((v) => !DOUBLES.includes(v.structure.id)).map((v) => v.group.visible ? [
   v.structure.id, v.targetOpacity.toFixed(4), v.targetEmissive.toFixed(4), v.targetHaloOpacity.toFixed(4),
   v.mainMaterial.depthWrite, v.xrayMaterial.depthWrite, v.mainMeshes.map((m) => m.renderOrder).join("+"),
 ].join(" ") : v.structure.id + " hidden").join("\n")).digest("hex").slice(0, 12);
-/* Recorded on commit a268b074e, before Solid view was made solid. */
+/* First recorded on commit a268b074e, before Solid view was made solid. Recorded again without the doubles on e407d424d,
+   where the codes with them in were still the same. */
 const OLD_LOOKS = {
-  "xray null": "adc3d2c9aaf4",
-  "xray art-aorta-arch": "a5a8b9a60f7a",
-  "xray skin-thorax-anterior": "ba9808143d4a",
-  "xray peeled": "8176197fdc8f",
-  "peel null": "ceba80d134e7",
-  "peel art-aorta-arch": "26f69fb3d53f",
-  "peel skin-thorax-anterior": "ab948316b013",
-  "peel peeled": "979d232eb756",
-  "ct_slice null": "4ac81e6f5fc7",
-  "ct_slice art-aorta-arch": "26f69fb3d53f",
-  "ct_slice skin-thorax-anterior": "ab948316b013",
-  "ct_slice peeled": "08dd7894ea2f",
-  "wireframe null": "ae4ac9b75ec5",
-  "wireframe art-aorta-arch": "26f69fb3d53f",
-  "wireframe skin-thorax-anterior": "ab948316b013",
-  "wireframe peeled": "bf33f5158bc5",
+  "xray null": "6195eb3f1a32",
+  "xray art-aorta-arch": "f14941d43ea4",
+  "xray skin-thorax-anterior": "9a172c07d429",
+  "xray peeled": "f9aed3cf1a69",
+  "peel null": "68785d7e1b5e",
+  "peel art-aorta-arch": "0885ee3cac93",
+  "peel skin-thorax-anterior": "0d9386cc45c8",
+  "peel peeled": "a569fd7a4ea7",
+  "ct_slice null": "bbf4eb91ed85",
+  "ct_slice art-aorta-arch": "0885ee3cac93",
+  "ct_slice skin-thorax-anterior": "0d9386cc45c8",
+  "ct_slice peeled": "c4a8832cdc5e",
+  "wireframe null": "3716e27251f1",
+  "wireframe art-aorta-arch": "0885ee3cac93",
+  "wireframe skin-thorax-anterior": "0d9386cc45c8",
+  "wireframe peeled": "910f3a4a2f4f",
   "solid, muscles fading": "c6cd465e8383",
   "solid, hovered chest": "0.84 0.5 0.36 false",
-  "solid injury": "3f3c5f90e624",
-  "solo muscular null": "06c3bd013a8a",
-  "solo muscular musc-pec-major-left": "05254fbd9d2d",
-  "solo organ null": "7187c0b672ae",
-  "solo organ dig-spleen": "88d51e9ac8c2",
+  "solid injury": "be50c92edde8",
+  "solo muscular null": "ad9a01259e0f",
+  "solo muscular musc-pec-major-left": "bdd41ee3fe78",
+  "solo organ null": "27399d4e8869",
+  "solo organ dig-spleen": "446a27578c97",
 };
 check("X-Ray, Peel, CT, Wire, Solo, injury, hover and peel depth look exactly as they did", () => {
   const view = mount();
@@ -1199,6 +1205,194 @@ check("X-Ray, Peel, CT, Wire, Solo, injury, hover and peel depth look exactly as
     }
   }
   assert.deepEqual(now, OLD_LOOKS);
+  view.dispose();
+});
+check("One rib cage and one spine: the simple doubles show only without the Skeleton, or when picked", () => {
+  const view = mount();
+  const all = Object.fromEntries(ALL_SYSTEMS.map((s) => [s, true]));
+  const shown = () => DOUBLES.filter((id) => view.visualById.get(id).group.visible);
+  const canPick = () => {
+    view.pickStructure(300, 360);
+    return DOUBLES.filter((id) => view.visualById.get(id).hitObjects.some((o) => view.pickTargets.includes(o)));
+  };
+  for (const mode of ["solid", "xray", "peel", "ct_slice", "wireframe"]) {
+    view.setViewMode(mode);
+    view.setVisibleSystems(all);
+    view.setSelected(null);
+    assert.deepEqual([shown(), canPick()], [[], []], `${mode}: drawn or picked twice`);
+    for (const id of DOUBLES) {
+      view.setSelected(id);
+      assert.deepEqual([shown(), canPick()], [[id], [id]], `${mode}: ${id} picked from search`);
+    }
+    view.setSelected(null);
+    for (const systems of [{ ...all, skeletal: false }, only("organ")]) {
+      view.setVisibleSystems(systems);
+      assert.deepEqual([shown(), canPick()], [DOUBLES, DOUBLES], `${mode}: Skeleton off`);
+    }
+  }
+  for (const id of DOUBLES) assert.ok(searchAnatomyStructures(getStructureById(id).name).some((s) => s.id === id), `${id} is in search`);
+  view.dispose();
+});
+/** How far a point is from a part's surface. */
+const toSurface = (p, v) => {
+  const tri = new THREE.Triangle();
+  const at = new THREE.Vector3();
+  let near = Infinity;
+  v.group.updateMatrixWorld(true);
+  for (const mesh of v.mainMeshes) {
+    const { index, attributes: { position } } = mesh.geometry;
+    for (let i = 0; i < (index ?? position).count; i += 3) {
+      [tri.a, tri.b, tri.c].forEach((c, k) => c.fromBufferAttribute(position, index ? index.getX(i + k) : i + k).applyMatrix4(mesh.matrixWorld));
+      near = Math.min(near, tri.closestPointToPoint(p, at).distanceTo(p));
+    }
+  }
+  return near;
+};
+const apart = (a, b) => Math.min(...bodyPoints(a).map((p) => toSurface(p, b)));
+const volumeOf = ({ index, attributes: { position } }) => {
+  const [a, b, c] = [0, 1, 2].map(() => new THREE.Vector3());
+  let sum = 0;
+  for (let i = 0; i < index.count; i += 3) {
+    [a, b, c].forEach((p, k) => p.fromBufferAttribute(position, index.getX(i + k)));
+    sum += a.dot(b.cross(c)) / 6;
+  }
+  return sum;
+};
+const mirrored = (view, id) => {
+  const own = bodyPoints(view.visualById.get(id));
+  const other = bodyPoints(view.visualById.get(id.replace(/-left$/, "-right")));
+  for (const p of own) {
+    const near = Math.min(...other.map((q) => Math.hypot(p.x + q.x, p.y - q.y, p.z - q.z)));
+    assert.ok(near < 0.0005, `${id}: ${(near * 1000).toFixed(2)} mm from its mirror image`);
+  }
+};
+const SKULL = ["frontal", "parietal-left", "parietal-right", "temporal-left", "temporal-right", "occipital", "sphenoid", "zygomatic-left", "zygomatic-right", "maxilla", "maxilla-left", "maxilla-right", "mandible"].map((n) => `bone-${n}`);
+const PELVIS = ["ilium-left", "ilium-right", "ischium-left", "ischium-right", "pubis-left", "pubis-right", "pubis-symphysis", "sacrum"].map((n) => `bone-${n}`).filter((id) => ANATOMY_BY_ID.has?.(id) ?? ANATOMY_BY_ID[id]);
+
+check("Skull: bones meet at their seams, lie under the face muscles, and the sockets, nose and jaw are real", () => {
+  const view = mount();
+  const get = (id) => view.visualById.get(id);
+  const parts = SKULL.map(get).filter(Boolean);
+  let widest = 0;
+  for (const [a, b, seam] of SEAMS) {
+    for (let t = 0.05; t < 1; t += 0.1) {
+      const gap = toSurface(seam(t), get(a)) + toSurface(seam(t), get(b));
+      widest = Math.max(widest, gap);
+      assert.ok(gap <= 0.003, `${a} and ${b}: ${(gap * 1000).toFixed(1)} mm apart`);
+    }
+  }
+  for (const [a, b] of [["zygomatic-left", "temporal-left"], ["zygomatic-left", "frontal"], ["zygomatic-left", "maxilla-left"], ["maxilla", "maxilla-left"], ["maxilla-left", "frontal"]]) {
+    assert.ok(apart(get(`bone-${a}`), get(`bone-${b}`)) <= 0.003, `${a} and ${b}`);
+  }
+  for (const v of parts) {
+    assert.ok(volumeOf(v.mainMeshes[0].geometry) > 0, `${v.structure.id} is inside out`);
+    for (const p of bodyPoints(v)) {
+      assert.ok((outsideSkin(p) ?? -1) <= 0, `${v.structure.id} is over the skin`);
+      if (p.y < 1.585 || p.y > 1.725 || p.z < 0) continue;
+      const out = Math.hypot(p.x / read(HEAD_WIDTH, p.y), p.z / read(HEAD_FRONT, p.y));
+      assert.ok(out <= 1, `${v.structure.id} is outside the muscles at ${p.toArray().map((n) => n.toFixed(3))}`);
+    }
+  }
+  view.scene.updateMatrixWorld(true);
+  const ray = new THREE.Raycaster();
+  const deep = (x, y) => {
+    ray.set(new THREE.Vector3(x, y, 1), new THREE.Vector3(0, 0, -1));
+    return ray.intersectObjects(parts.flatMap((v) => v.mainMeshes), false)[0]?.distance ?? Infinity;
+  };
+  for (const s of [1, -1]) assert.ok(deep(s * EYE_RING.x, EYE_RING.y) - deep(s * EYE_RING.x, 1.65) >= 0.015, "an eye socket is not open");
+  assert.ok(deep(0, 1.606) - deep(0, 1.65) >= 0.015, "the nose is not open");
+  for (const [s, side] of [[1, "left"], [-1, "right"]]) {
+    const top = bodyPoints(get("bone-mandible")).filter((p) => p.x * s > 0.04 && p.z < 0.01).reduce((a, b) => (b.y > a.y ? b : a));
+    assert.ok(toSurface(top, get(`bone-temporal-${side}`)) <= 0.008, `${side} jaw hinge`);
+  }
+  for (const id of SKULL) if (id.endsWith("-left")) mirrored(view, id);
+  /* From the middle of the head, the bone lies beyond every point of the brain, and no socket wall cuts the eyeball. */
+  const from = new THREE.Vector3(0, 1.665, -0.005);
+  const dome = SKULL.slice(0, 6).flatMap((id) => get(id).mainMeshes);
+  for (const p of bodyPoints(get("organ-brain")).filter((q) => q.y > 1.655)) {
+    const reach = p.distanceTo(from);
+    ray.set(from, p.clone().sub(from).normalize());
+    const bone = ray.intersectObjects(dome, false).find((h) => h.distance > 0.02)?.distance;
+    assert.ok(bone === undefined || bone > reach - 0.0005, `brain through the skull by ${((reach - bone) * 1000).toFixed(1)} mm`);
+  }
+  const walls = parts.flatMap((v) => v.mainMeshes);
+  for (const side of ["left", "right"]) {
+    const eye = get(`cns-eye-sclera-choroid-${side}`);
+    const middle = new THREE.Vector3(...eye.structure.organShape.center);
+    for (const p of bodyPoints(eye)) {
+      /* The nerve's stalk runs out through the back. */
+      if (p.z < 0.053) continue;
+      ray.set(middle, p.clone().sub(middle).normalize());
+      const wall = ray.intersectObjects(walls, false)[0]?.distance ?? Infinity;
+      assert.ok(wall >= p.distanceTo(middle) - 0.0005, `${side} eyeball cut by its socket at ${p.toArray().map((n) => n.toFixed(3))}`);
+    }
+  }
+  console.log(`       widest seam ${(widest * 1000).toFixed(1)} mm`);
+  view.dispose();
+});
+check("Pelvis: the wings touch the sacrum, the ring is closed, and each thighbone's head sits in its socket", () => {
+  const view = mount();
+  const get = (id) => view.visualById.get(id);
+  for (const side of ["left", "right"]) {
+    const wing = get(`bone-ilium-${side}`);
+    assert.ok(apart(wing, get("bone-sacrum")) <= 0.003, `${side} wing and sacrum`);
+    const bar = get(`bone-pubis-${side}`) ?? get("bone-pubis-symphysis");
+    for (const [a, b] of [[bar, wing], [bar, get("bone-pubis-symphysis")], [get(`bone-ischium-${side}`), wing], [get(`bone-ischium-${side}`), bar]]) {
+      assert.ok(a === b || apart(a, b) <= 0.003, `${a.structure.id} and ${b.structure.id}`);
+    }
+    /* The head's middle is as far from the socket all round as the head is wide. */
+    const s = side === "left" ? 1 : -1;
+    const head = new THREE.Vector3(FEMUR_HEAD.at[0] * s, FEMUR_HEAD.at[1], FEMUR_HEAD.at[2]);
+    const near = toSurface(head, wing);
+    assert.ok(near >= FEMUR_HEAD.radius - 0.001 && near <= FEMUR_HEAD.radius + 0.003, `${side} socket ${near}`);
+    const ball = bodyPoints(get(`bone-femur-${side}`)).filter((p) => Math.abs(p.distanceTo(head) - FEMUR_HEAD.radius) < 1e-4);
+    assert.ok(ball.length > 60, "the thighbone's head is where the socket expects it");
+    const points = bodyPoints(wing);
+    const size = new THREE.Box3().setFromPoints(points).getSize(new THREE.Vector3());
+    assert.ok(size.x > 0.06 && size.z > 0.09, "a broad wing");
+  }
+  for (const id of PELVIS) {
+    if (!get(id)) continue;
+    assert.ok(volumeOf(get(id).mainMeshes[0].geometry) > 0, `${id} is inside out`);
+    for (const p of bodyPoints(get(id))) assert.ok((outsideSkin(p) ?? -1) <= 0, `${id} is over the skin`);
+    if (id.endsWith("-left")) mirrored(view, id);
+  }
+  view.dispose();
+});
+check("Trunk from the front: muscle or breastbone comes first at 97% of points, and no organ moved more than 12 mm", () => {
+  const view = mount();
+  view.setViewMode("solid");
+  view.setSelected(null);
+  view.scene.updateMatrixWorld(true);
+  const shown = view.visuals.filter((v) => v.group.visible && v.structure.system !== "integumentary");
+  const owner = new Map(shown.flatMap((v) => v.mainMeshes.map((m) => [m, v.structure])));
+  const meshes = [...owner.keys()].filter((m) => {
+    const box = new THREE.Box3().setFromObject(m);
+    return box.max.y > 1.02 && box.min.y < 1.34 && box.min.x < 0.14 && box.max.x > -0.14;
+  });
+  const ray = new THREE.Raycaster();
+  let [good, all] = [0, 0];
+  for (let y = 1.02; y <= 1.341; y += 0.008) {
+    for (let x = -0.14; x <= 0.141; x += 0.007) {
+      ray.set(new THREE.Vector3(x + 0.0004, y, 1), new THREE.Vector3(0, 0, -1));
+      const first = owner.get(ray.intersectObjects(meshes, false)[0]?.object);
+      all++;
+      if (first?.system === "muscular" || first?.id.startsWith("bone-sternum")) good++;
+    }
+  }
+  const share = (100 * good) / all;
+  console.log(`       ${share.toFixed(1)}% of ${all} points, was 68.7%`);
+  assert.ok(share >= 97, `${share.toFixed(1)}%`);
+  const { organShape } = getStructureById("organ-liver");
+  const raw = buildOrganShapeGeometry(organShape).attributes.position;
+  const now = view.visualById.get("organ-liver").mainMeshes[0].geometry.attributes.position;
+  const [p, q] = [new THREE.Vector3(), new THREE.Vector3()];
+  for (let i = 0; i < raw.count; i++) assert.ok(p.fromBufferAttribute(raw, i).distanceTo(q.fromBufferAttribute(now, i)) <= 0.01201);
+  /* The same sum on commit e407d424d without the two doubles. */
+  const total = shown.concat(view.visuals.filter((v) => v.structure.system === "integumentary")).reduce((sum, v) => sum + v.mainMeshes.reduce((n, m) => n + triangles(m.geometry), 0), 0);
+  console.log(`       ${total} triangles in all visible parts, was 559276`);
+  assert.ok(total <= 559276 * 1.05);
+  view.dispose();
   view.dispose();
 });
 check("Solid: muscles hide what is behind them, and only thin over the picked part", () => {

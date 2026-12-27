@@ -34,7 +34,9 @@ import type {
 } from "./types.ts";
 import { outwardFrom, pressUnderSkin, segmentProfile, tuckUnderSkin } from "./bodyOutline.ts";
 import { drawerShift, fitBoxDistance, freeWidth, type DrawerCover } from "./cameraFit.ts";
-import { buildTrunkSheet, pressUnderTrunk, tuckUnderTrunk } from "./trunkMuscles.ts";
+import { buildSideSheet, buildTrunkSheet, pressUnderTrunk, tuckUnderTrunk } from "./trunkMuscles.ts";
+import { buildPelvisBone } from "./pelvisBones.ts";
+import { buildSkullBone } from "./skullBones.ts";
 import { buildEyeRing, buildHeadSheet, buildShoulderCap } from "./wrapMuscles.ts";
 import {
   SliceIndicatorRig,
@@ -168,6 +170,13 @@ const SOLID_THIN_MUSCLE = 0.18;
 const COVER_MARGIN = 0.03;
 /** Drawn after every solid part, and before the halos. */
 const AFTER_SOLID_ORDER = 4.5;
+/** How far under the trunk's surface organs keep, behind the chest and belly muscles, and the most any point is moved for it. */
+const ORGAN_UNDER = 0.0115;
+/** Lungs keep deeper, as they swell with each breath. */
+const LUNG_UNDER = 0.0145;
+const ORGAN_MOST = 0.012;
+/** Simple stand-ins for the ribs and the spine, for when the Skeleton is off. */
+const BONE_DOUBLES: ReadonlySet<string> = new Set(["organ-ribcage", "organ-spine"]);
 /** Thin sheets wrapped round other organs: see-through even in Solid view. */
 const VEIL_ORGANS: ReadonlySet<string> = new Set([
   "heart-fibrous-pericardium", "dig-mesentery", "dig-greater-omentum",
@@ -2274,10 +2283,8 @@ const BROAD_MUSCLES: Record<string, readonly [number, number]> = {
   "musc-gluteus-medius": [0.6, 1.5],
   "musc-gluteus-minimus": [0.6, 1.3],
   "musc-transversus-abdominis": [0.22, 3.4],
-  "musc-external-oblique": [0.32, 2.5],
   "musc-internal-oblique": [0.3, 2.3],
   "musc-intercostals": [0.28, 3.2],
-  "musc-serratus-anterior": [0.35, 2.0],
   "musc-subscapularis": [0.5, 1.6],
   "musc-infraspinatus": [0.5, 1.7],
   "musc-rhomboids": [0.35, 1.3],
@@ -2291,8 +2298,6 @@ const BROAD_MUSCLES: Record<string, readonly [number, number]> = {
 const UNDER_TRUNK: Record<string, number> = {
   "musc-pec-minor": 0.019,
   "musc-intercostals": 0.02,
-  "musc-serratus-anterior": 0.01,
-  "musc-external-oblique": 0.003,
   "musc-internal-oblique": 0.008,
   "musc-transversus-abdominis": 0.015,
   "musc-erector-spinae": 0.017,
@@ -2504,7 +2509,11 @@ export function buildCurveStructureGeometry(
         ? buildHeadSheet("frontalis", faceSide)
         : id.startsWith("musc-temporalis-")
           ? buildHeadSheet("temporalis", faceSide)
-          : null;
+          : id.startsWith("musc-serratus-anterior-")
+            ? buildSideSheet("serratus", faceSide)
+            : id.startsWith("musc-external-oblique-")
+              ? buildSideSheet("oblique", faceSide)
+              : null;
     if (wrapped) {
       return { geometry: ensureFiniteAttributes(tuckUnderSkin(wrapped, undefined, 0.0003)), pickRadius: 0.006, wantsHalo: false };
     }
@@ -2562,6 +2571,7 @@ export function buildCurveStructureGeometry(
   /* 3. Smooth flattened contoured surface ribbon plates for skin, deep fascia & pleural sheets. */
   if (kind === "shell" || sys === "integumentary") {
     const isPleura = sys === "pulmonary";
+    const isApron = id === "dig-greater-omentum";
     const rShell = isPleura
       ? clamp(structure.radiusMm * 0.0016, 0.009, 0.022)
       : clamp(structure.radiusMm * 0.00225, 0.017, 0.052);
@@ -2570,8 +2580,10 @@ export function buildCurveStructureGeometry(
         tubularSegments: clamp(Math.round(curveLength * 64), 16, 36),
         radialSegments: 16,
         radiusFn: (u) => rShell * (0.34 + 0.76 * Math.pow(Math.sin(u * Math.PI), 0.52)),
-        aspectU: isPleura ? 1.68 : 1.88,
-        aspectV: isPleura ? 0.42 : 0.28,
+        /* The apron of fat lies flat behind the belly muscle; the rest keep the turn of their own line. */
+        aspectU: isApron ? 0.28 : isPleura ? 1.68 : 1.88,
+        aspectV: isApron ? 1.88 : isPleura ? 0.42 : 0.28,
+        outward: isApron ? outwardFrom(curve.getPointAt(0.5)) : undefined,
         fluteAmp: 0.04,
         fluteFreq: 4,
         capScale: 0.28,
@@ -3049,7 +3061,15 @@ export class AnatomyStage {
         curveLength = Math.max(0.01, curve.getLength());
       }
 
-      if (structure.organShape) {
+      const fitted = buildSkullBone(structure.id) ?? buildPelvisBone(structure.id);
+      if (fitted) {
+        /* Built in body coordinates, so it meets its neighbours. */
+        const mesh = new THREE.Mesh(ensureFiniteAttributes(fitted), mainMaterial);
+        mesh.renderOrder = structure.organShape ? 3 : 4;
+        group.add(mesh);
+        mainMeshes.push(mesh);
+        hitObjects.push(mesh);
+      } else if (structure.organShape) {
         const organ = structure.organShape;
         group.position.set(organ.center[0], organ.center[1], organ.center[2]);
         basePosition.copy(group.position);
@@ -3171,6 +3191,14 @@ export class AnatomyStage {
         group.add(nodeMesh);
         mainMeshes.push(nodeMesh);
         hitObjects.push(nodeMesh);
+      }
+
+      if (!isBoneLandmark && (structure.system === "organ" || structure.system === "pulmonary")) {
+        group.updateMatrix();
+        for (const mesh of mainMeshes) {
+          mesh.updateMatrix();
+          tuckUnderTrunk(mesh.geometry, isBreathingLung ? LUNG_UNDER : ORGAN_UNDER, group.matrix.clone().multiply(mesh.matrix), ORGAN_MOST);
+        }
       }
 
       const effectiveLayerDepth = resolveLayerDepth(structure);
@@ -3531,7 +3559,10 @@ export class AnatomyStage {
       v.peelAlpha = this.computePeelAlpha(v.effectiveLayerDepth);
       v.isPeeledOut = v.peelAlpha <= 0.03;
 
-      const visible = sysVisible && !v.isPeeledOut;
+      const partId = v.structure.id;
+      const doubled =
+        BONE_DOUBLES.has(partId) && this.visibleSystems.skeletal !== false && partId !== this.selectedId && partId !== this.injuryTargetId;
+      const visible = sysVisible && !v.isPeeledOut && !doubled;
       v.group.visible = visible;
       if (!visible) continue;
 
