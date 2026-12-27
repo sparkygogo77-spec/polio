@@ -12,6 +12,7 @@ import { LEARNING_ROADMAP_REPORT } from "./reports/learningModelsRoadmap.ts";
 import { SOCAL_FAULTS_REPORT } from "./reports/socalEarthquakeFaults.ts";
 import { HEART_HEMODYNAMICS_REPORT } from "./reports/humanHeartHemodynamics.ts";
 import { ELECTRONIC_CIRCUITS_REPORT } from "./reports/electronicCircuitsRf.ts";
+import { US_VEHICLE_REPORT } from "./reports/usVehicleEngineering.ts";
 
 export {
   ANATOMY_REPORT,
@@ -20,6 +21,7 @@ export {
   SOCAL_FAULTS_REPORT,
   HEART_HEMODYNAMICS_REPORT,
   ELECTRONIC_CIRCUITS_REPORT,
+  US_VEHICLE_REPORT,
 };
 
 export const LEARNING_REPORTS: readonly unknown[] = [
@@ -29,6 +31,7 @@ export const LEARNING_REPORTS: readonly unknown[] = [
   SOCAL_FAULTS_REPORT,
   HEART_HEMODYNAMICS_REPORT,
   ELECTRONIC_CIRCUITS_REPORT,
+  US_VEHICLE_REPORT,
 ];
 
 export const LEARNING_REPORT_IDS = [
@@ -38,6 +41,7 @@ export const LEARNING_REPORT_IDS = [
   "socal-earthquake-faults",
   "human-heart-hemodynamics",
   "electronic-circuits-rf",
+  "us-vehicle-engineering",
 ] as const;
 
 /** The bundled learning reports as Library list rows, skipping any id already seen on disk. */

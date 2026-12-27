@@ -315,6 +315,18 @@ check("6b. Faults, Heart and Circuits blueprints are linked to live modules and 
   return "3 live, 9 next";
 });
 
+// 6c. The vehicles page is live, but was never a blueprint
+check("6c. /vehicles is a live 3D module with its own card picture and no blueprint", () => {
+  const mods = catalog.LIVE_LEARNING_MODULES.filter((m) => m.route === "/vehicles");
+  assert.equal(mods.length, 1);
+  assert.equal(mods[0].id, "us-vehicles-3d");
+  assert.equal(mods[0].reportId, "us-vehicle-engineering");
+  assert.equal(mods[0].status, "LIVE 3D");
+  assert.ok(!catalog.FUTURE_LEARNING_CONCEPTS.some((c) => c.liveModuleId === "us-vehicles-3d"));
+  assert.match(fs.readFileSync(PAGE_PATH, "utf8"), /key\.includes\("vehicles"\)/);
+  return "us-vehicles-3d";
+});
+
 // 7. Both standalone GLB files exist on disk
 check("7a. Anatomy GLB exists on disk", () => {
   assert.ok(fs.existsSync(ANATOMY_GLB), `Missing GLB: ${ANATOMY_GLB}`);

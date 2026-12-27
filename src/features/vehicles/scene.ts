@@ -1,0 +1,944 @@
+/**
+ * The 3D cutaways for /vehicles: six cars built from the same boxes and low-sided cylinders.
+ *
+ * `createVehicleRig()` builds and animates everything with no browser, so Node tests run it.
+ * `VehiclesStage` adds the renderer, camera and picking.
+ *
+ * One unit is one metre. The front of the car is +x, its left side is +z, and the road is y = 0.
+ */
+import * as THREE from "three";
+import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { POWER_SPLIT, VEHICLES } from "./data/vehicles.ts";
+import { bumpTilt } from "./data/engineering.ts";
+import { applyFrame, frameView, isShownInScene } from "../ocmap/stageKit.ts";
+import type { LayerId, SceneState, VehicleData, VehicleId } from "./types.ts";
+
+const IN = 0.0254;
+/** Real engine speeds would blur into a flicker, so everything turns this many times slower than life. */
+export const SLOW_MOTION = 40;
+export const SUSPENSION_TRAVEL_IN = 8;
+const ARROW_GAP = 0.42;
+const ARROW_SPEED = 0.9;
+
+export const LAYERS: readonly { id: LayerId; label: string }[] = [
+  { id: "body", label: "Body shell" },
+  { id: "frame", label: "Frame" },
+  { id: "power", label: "Power" },
+  { id: "driveline", label: "Driveline" },
+  { id: "suspension", label: "Suspension" },
+  { id: "brakes", label: "Brakes and battery" },
+];
+
+export type PartKind =
+  | "body" | "ladder-frame" | "unibody" | "engine" | "turbo" | "exhaust" | "fuel-tank" | "motor" | "gearbox" | "cvt"
+  | "planetary" | "transfer-case" | "shaft" | "differential" | "half-shaft" | "solid-axle" | "leaf-spring" | "coil"
+  | "strut" | "link" | "sway-bar" | "brake" | "battery-pack" | "battery-floor" | "heat-pump" | "wheel";
+
+export interface PartInfo {
+  id: string;
+  kind: PartKind;
+  layer: LayerId;
+  name: string;
+  job: string;
+}
+
+type SpinKey = "engineRpm" | "shaftRpm" | "wheelRpm" | "sunRpm" | "carrierRpm" | "ringRpm" | "motorRpm";
+interface Spinner { node: THREE.Object3D; axis: "x" | "y" | "z"; key: SpinKey; sign: number }
+interface ArrowRun { mesh: THREE.InstancedMesh; curve: THREE.CurvePath<THREE.Vector3>; length: number; flow: "engine" | "drive" | "battery"; phase: number }
+
+export interface CarRig {
+  group: THREE.Group;
+  parts: Map<string, PartInfo>;
+  /** One group per part, wherever it hangs, for the layer switches. */
+  layered: THREE.Group[];
+  spinners: Spinner[];
+  arrows: ArrowRun[];
+  /** Rear wheels, moved by the bump. `axle` is null when each side moves on its own. */
+  rear: { axle: THREE.Group | null; left: THREE.Group | null; restY: number };
+  /** The box around the whole car: its middle, and half its length, height and width. */
+  fit: { center: THREE.Vector3; half: THREE.Vector3 };
+}
+
+export interface VehicleRig {
+  scene: THREE.Scene;
+  cars: Record<VehicleId, CarRig>;
+  apply: (state: SceneState, dt: number) => void;
+  pick: (ray: THREE.Raycaster) => string | null;
+  dispose: () => void;
+}
+
+/**
+ * How far from the middle of a box to stand, looking along `dir`, so all eight corners fit both the height and the
+ * width of the view. `half` is half the box's size and `margin` leaves a little space round it.
+ */
+export function fitDistance(half: THREE.Vector3, dir: readonly [number, number, number], fovDeg: number, aspect: number, margin = 1.08): number {
+  const back = new THREE.Vector3(...dir).normalize();
+  const side = new THREE.Vector3(0, 1, 0).cross(back).normalize();
+  const up = new THREE.Vector3().crossVectors(back, side);
+  const tall = Math.tan((fovDeg * Math.PI) / 360) / margin;
+  const wide = tall * aspect;
+  const corner = new THREE.Vector3();
+  let distance = 0;
+  for (let i = 0; i < 8; i++) {
+    corner.set(i & 1 ? half.x : -half.x, i & 2 ? half.y : -half.y, i & 4 ? half.z : -half.z);
+    distance = Math.max(distance, Math.max(Math.abs(corner.dot(side)) / wide, Math.abs(corner.dot(up)) / tall) + corner.dot(back));
+  }
+  return distance;
+}
+
+const COLORS = {
+  steel: "#8494ab", dark: "#334155", engine: "#f97316", head: "#fdba74", exhaust: "#a8a29e", turbo: "#fbbf24", fuel: "#78716c",
+  gear: "#22d3ee", shaft: "#67e8f9", axle: "#0ea5e9", spring: "#facc15", link: "#a3e635", bar: "#e879f9", brake: "#cbd5e1",
+  battery: "#22c55e", motor: "#a78bfa", sun: "#fde047", ring: "#38bdf8", planet: "#fb7185", tyre: "#1f2937", rim: "#94a3b8", pump: "#2dd4bf", mark: "#f8fafc",
+} as const;
+type ColorId = keyof typeof COLORS;
+
+/** A box whose top is smaller than its bottom: hoods, cabins and screens without any curved panels. */
+function taperedBox(l: number, h: number, w: number, front: number, rear: number, side: number): THREE.BoxGeometry {
+  const geo = new THREE.BoxGeometry(l, h, w);
+  const p = geo.getAttribute("position");
+  for (let i = 0; i < p.count; i++) {
+    if (p.getY(i) <= 0) continue;
+    p.setX(i, p.getX(i) > 0 ? p.getX(i) - front : p.getX(i) + rear);
+    p.setZ(i, p.getZ(i) - Math.sign(p.getZ(i)) * side);
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
+type V3 = [number, number, number];
+
+/** Collects one car. Every mesh it makes is tagged with the part it belongs to. */
+class CarBuilder {
+  readonly rig: CarRig;
+  private readonly layers = {} as Record<LayerId, THREE.Group>;
+  private readonly mats: Record<ColorId, THREE.MeshStandardMaterial>;
+
+  constructor(mats: Record<ColorId, THREE.MeshStandardMaterial>) {
+    this.mats = mats;
+    const group = new THREE.Group();
+    for (const { id } of LAYERS) {
+      const g = new THREE.Group();
+      g.name = id;
+      this.layers[id] = g;
+      group.add(g);
+    }
+    this.rig = {
+      group, parts: new Map(), layered: [], spinners: [], arrows: [],
+      rear: { axle: null, left: null, restY: 0 }, fit: { center: new THREE.Vector3(), half: new THREE.Vector3(1, 1, 1) },
+    };
+  }
+
+  part(id: string, kind: PartKind, layer: LayerId, name: string, job: string, parent?: THREE.Object3D): THREE.Group {
+    const g = new THREE.Group();
+    g.userData = { partId: id, layer };
+    this.rig.layered.push(g);
+    this.rig.parts.set(id, { id, kind, layer, name, job });
+    (parent ?? this.layers[layer]).add(g);
+    return g;
+  }
+
+  mesh(to: THREE.Object3D, geo: THREE.BufferGeometry, mat: THREE.Material | ColorId, at: V3): THREE.Mesh {
+    const m = new THREE.Mesh(geo, typeof mat === "string" ? this.mats[mat] : mat);
+    m.position.set(...at);
+    to.add(m);
+    return m;
+  }
+
+  box(to: THREE.Object3D, size: V3, color: ColorId, at: V3): THREE.Mesh {
+    return this.mesh(to, new THREE.BoxGeometry(...size), color, at);
+  }
+
+  /** A low-sided cylinder lying along one axis. */
+  tube(to: THREE.Object3D, radius: number, length: number, axis: "x" | "y" | "z", color: ColorId, at: V3, sides = 10): THREE.Mesh {
+    const geo = new THREE.CylinderGeometry(radius, radius, length, sides);
+    if (axis === "x") geo.rotateZ(Math.PI / 2);
+    if (axis === "z") geo.rotateX(Math.PI / 2);
+    return this.mesh(to, geo, color, at);
+  }
+
+  /** A box bar between two points. */
+  bar(to: THREE.Object3D, a: V3, b: V3, thick: number, color: ColorId): THREE.Mesh {
+    const from = new THREE.Vector3(...a), end = new THREE.Vector3(...b);
+    const m = this.mesh(to, new THREE.BoxGeometry(from.distanceTo(end), thick, thick), color, [0, 0, 0]);
+    m.position.copy(from).lerp(end, 0.5);
+    m.quaternion.setFromUnitVectors(new THREE.Vector3(1, 0, 0), end.sub(from).normalize());
+    return m;
+  }
+
+  /** A turning rod. The pale strip along it is what lets you see it turn. */
+  shaft(to: THREE.Object3D, a: V3, b: V3, radius: number, key: SpinKey, sign = 1, color: ColorId = "shaft"): void {
+    const from = new THREE.Vector3(...a), end = new THREE.Vector3(...b);
+    const length = from.distanceTo(end);
+    const holder = new THREE.Group();
+    holder.position.copy(from).lerp(end, 0.5);
+    holder.quaternion.setFromUnitVectors(new THREE.Vector3(1, 0, 0), end.sub(from).normalize());
+    const spin = new THREE.Group();
+    holder.add(spin);
+    this.tube(spin, radius, length, "x", color, [0, 0, 0], 8);
+    this.box(spin, [length * 0.94, radius * 0.5, radius * 0.5], "mark", [0, radius, 0]);
+    to.add(holder);
+    this.rig.spinners.push({ node: spin, axis: "x", key, sign });
+  }
+
+  coil(to: THREE.Object3D, at: V3, height: number, radius = 0.06): void {
+    const turns = 5;
+    for (let i = 0; i < turns; i++) this.tube(to, radius, height / turns / 2.2, "y", "spring", [at[0], at[1] + ((i + 0.5) / turns - 0.5) * height, at[2]], 8);
+    this.tube(to, radius * 0.35, height * 1.15, "y", "steel", at, 6);
+  }
+
+  arrows(points: V3[], flow: ArrowRun["flow"], geo: THREE.BufferGeometry, mat: THREE.Material): void {
+    const curve = new THREE.CurvePath<THREE.Vector3>();
+    for (let i = 0; i + 1 < points.length; i++) curve.add(new THREE.LineCurve3(new THREE.Vector3(...points[i]!), new THREE.Vector3(...points[i + 1]!)));
+    const length = curve.getLength();
+    const mesh = new THREE.InstancedMesh(geo, mat, Math.max(2, Math.round(length / ARROW_GAP)));
+    mesh.frustumCulled = false;
+    mesh.renderOrder = 5;
+    this.rig.group.add(mesh);
+    this.rig.arrows.push({ mesh, curve, length, flow, phase: 0 });
+  }
+}
+
+function buildCar(v: VehicleData, mats: Record<ColorId, THREE.MeshStandardMaterial>, shell: THREE.Material, arrowGeo: THREE.BufferGeometry, arrowMat: THREE.Material): CarRig {
+  const b = new CarBuilder(mats);
+  const half = (v.wheelbaseIn.value * IN) / 2;
+  const r = (v.tyreDiameterIn.value * IN) / 2;
+  const side = (v.trackIn.value * IN) / 2;
+  const ladder = v.frame === "ladder";
+  const floor = ladder ? r + 0.2 : r - 0.06;
+  const tyreW = ladder ? 0.27 : 0.22;
+  const hub = side - tyreW / 2 - 0.05;
+  const nose = half + (v.body === "boxy" ? 0.55 : 0.85);
+  const tail = -half - (v.body === "pickup" ? 1.15 : v.body === "boxy" ? 0.6 : 0.95);
+  const width = side * 2 + 0.12;
+
+  /* ---- body shell ---- */
+  const body = b.part("body", "body", "body", "Body shell", v.frame === "ladder"
+    ? "Holds the people and keeps the weather out. The frame below takes the big loads."
+    : "Pressed steel panels welded into one box. The body itself is the frame.");
+  const beltY = floor + (ladder ? 0.62 : 0.5);
+  const roofY = v.body === "pickup" || v.body === "boxy" ? beltY + 0.62 : v.body === "crossover" ? beltY + 0.58 : v.body === "coupe" ? beltY + 0.42 : beltY + 0.48;
+  const lower = (from: number, to: number, top: number, front = 0.06, back = 0.03) =>
+    b.mesh(body, taperedBox(to - from, top - floor, width, front, back, 0.04), shell, [(from + to) / 2, (top + floor) / 2, 0]);
+  const cabin = (from: number, to: number, front: number, back: number) =>
+    b.mesh(body, taperedBox(to - from, roofY - beltY, width - 0.12, front, back, v.body === "boxy" ? 0.05 : 0.14), shell, [(from + to) / 2, (roofY + beltY) / 2, 0]);
+  if (v.body === "pickup") {
+    lower(half - 0.62, nose, beltY - 0.02);
+    lower(-half + 0.72, half - 0.64, beltY);
+    cabin(-half + 0.74, half - 0.6, 0.5, 0.12);
+    /* An open bed: floor, two sides and a tailgate. */
+    const bedFront = -half + 0.68, bedLen = bedFront - tail, bedMid = (bedFront + tail) / 2, bedH = beltY - floor - 0.04;
+    b.mesh(body, new THREE.BoxGeometry(bedLen, 0.06, width), shell, [bedMid, floor + 0.12, 0]);
+    for (const z of [1, -1]) b.mesh(body, new THREE.BoxGeometry(bedLen, bedH, 0.08), shell, [bedMid, floor + bedH / 2, z * (width / 2 - 0.04)]);
+    b.mesh(body, new THREE.BoxGeometry(0.07, bedH, width - 0.16), shell, [tail + 0.035, floor + bedH / 2, 0]);
+  } else if (v.body === "boxy") {
+    lower(half - 0.7, nose, beltY - 0.04, 0.02);
+    lower(tail, half - 0.72, beltY, 0, 0);
+    cabin(tail + 0.02, half - 0.72, 0.22, 0.03);
+  } else {
+    lower(tail, nose, beltY, 0.16, 0.1);
+    if (v.body === "sedan") cabin(-half - 0.42, half - 0.38, 0.72, 0.6);
+    else if (v.body === "crossover") cabin(tail + 0.12, half - 0.1, 0.95, 0.62);
+    else cabin(-half - 0.5, half - 0.82, 0.66, 0.95);
+  }
+
+  /* ---- frame ---- */
+  if (ladder) {
+    const f = b.part("frame", "ladder-frame", "frame", "Ladder frame", "Two long steel rails with rungs between them. It carries the engine, the axles and whatever is being towed.");
+    const y = r + 0.1;
+    for (const z of [0.42, -0.42]) b.box(f, [nose - tail - 0.1, 0.14, 0.09], "steel", [(nose + tail) / 2, y, z]);
+    for (let i = 0; i < 6; i++) b.box(f, [0.09, 0.09, 0.78], "steel", [tail + 0.15 + ((nose - tail - 0.35) * i) / 5, y, 0]);
+  } else {
+    const f = b.part("frame", "unibody", "frame", "One-piece body structure", "Floor, sills, rails and strut towers welded together, so there is no separate frame to carry around.");
+    /* The electric car's floor is left out, because the battery under it is the part to see. */
+    if (v.kind !== "electric") b.box(f, [half * 2 - r * 2 - 0.1, 0.03, side * 2 - 0.2], "dark", [0, floor + 0.02, 0]);
+    for (const z of [1, -1]) {
+      b.box(f, [half * 2 - r * 2 - 0.1, 0.12, 0.1], "steel", [0, floor + 0.05, z * (side - 0.05)]);
+      b.box(f, [0.9, 0.1, 0.07], "steel", [half + 0.12, floor + 0.2, z * 0.46]);
+      b.box(f, [0.8, 0.1, 0.07], "steel", [-half - 0.2, floor + 0.2, z * 0.46]);
+      b.box(f, [0.2, 0.08, 0.2], "steel", [half - 0.06, floor + 0.55, z * (hub - 0.16)]);
+    }
+    b.box(f, [0.08, 0.1, 1], "steel", [nose - 0.12, floor + 0.2, 0]);
+    b.box(f, [0.08, 0.1, 1], "steel", [tail + 0.12, floor + 0.2, 0]);
+  }
+
+  /* ---- power ---- */
+  const lengthways = v.engineDirection === "lengthways";
+  const engineAt: V3 = lengthways ? [half - (v.body === "coupe" ? 0.02 : 0.05), r + (ladder ? 0.34 : 0.22), 0] : [half + 0.16, r + 0.18, 0.24];
+  if (v.engine) {
+    const eng = b.part("engine", "engine", "power", v.engine.name, lengthways
+      ? "Burns fuel to turn the crankshaft. It points along the car, in line with the shaft to the back."
+      : "Burns fuel to turn the crankshaft. It sits across the car, in line with the front axle, to save room.");
+    eng.userData.direction = v.engineDirection;
+    eng.position.set(...engineAt);
+    if (!lengthways) eng.rotation.y = Math.PI / 2;
+    const banks = v.cylinders === 4 ? 1 : 2;
+    const perBank = v.cylinders / banks;
+    const len = perBank * 0.15 + 0.1;
+    b.box(eng, [len, 0.26, banks === 2 ? 0.36 : 0.24], "engine", [0, -0.05, 0]);
+    b.box(eng, [len * 0.9, 0.1, 0.22], "dark", [0, -0.22, 0]);
+    for (let k = 0; k < banks; k++) {
+      const bank = new THREE.Group();
+      bank.rotation.x = banks === 2 ? (k ? -0.6 : 0.6) : 0;
+      eng.add(bank);
+      b.box(bank, [len, 0.2, 0.17], "engine", [0, 0.17, 0]);
+      b.box(bank, [len * 0.96, 0.07, 0.19], "head", [0, 0.3, 0]);
+      for (let c = 0; c < perBank; c++) b.tube(bank, 0.035, 0.05, "y", "dark", [(c - (perBank - 1) / 2) * 0.15, 0.36, 0], 8);
+    }
+    const pulley = new THREE.Group();
+    pulley.position.set(len / 2 + 0.04, -0.08, 0);
+    eng.add(pulley);
+    b.tube(pulley, 0.09, 0.05, "x", "steel", [0, 0, 0], 10);
+    b.box(pulley, [0.06, 0.15, 0.03], "mark", [0, 0, 0]);
+    b.rig.spinners.push({ node: pulley, axis: "x", key: "engineRpm", sign: 1 });
+    if (v.id === "f150") {
+      const t = b.part("turbos", "turbo", "power", "Twin turbochargers", "Exhaust gas spins them, and they push extra air into the engine for strong pull at low engine speed.");
+      for (const z of [1, -1]) {
+        b.tube(t, 0.09, 0.09, "x", "turbo", [engineAt[0] - 0.05, engineAt[1] - 0.06, z * 0.32], 10);
+        b.tube(t, 0.07, 0.08, "x", "exhaust", [engineAt[0] - 0.15, engineAt[1] - 0.06, z * 0.32], 10);
+      }
+    }
+    const ex = b.part("exhaust", "exhaust", "power", "Exhaust and muffler", "Carries burnt gas to the back of the car, cleans it and quiets it.");
+    const ey = ladder ? r - 0.08 : floor - 0.06;
+    const pipes = v.cylinders === 8 ? [0.34, -0.34] : [-0.3];
+    for (const z of pipes) {
+      b.bar(ex, [engineAt[0] - 0.2, engineAt[1] - 0.2, z * 0.8], [half - 0.85, ey, z], 0.06, "exhaust");
+      b.bar(ex, [half - 0.85, ey, z], [-half + 0.55, ey, z], 0.06, "exhaust");
+      b.box(ex, [0.36, 0.1, 0.17], "exhaust", [half - 1.15, ey, z]);
+      /* Up and over the rear axle, then down to the tail. */
+      b.bar(ex, [-half + 0.55, ey, z], [-half + 0.05, ey + 0.2, z * 1.25], 0.06, "exhaust");
+      b.bar(ex, [-half + 0.05, ey + 0.2, z * 1.25], [-half - 0.45, ey + 0.08, z * 1.25], 0.06, "exhaust");
+      b.box(ex, [0.4, 0.14, 0.24], "exhaust", [-half - 0.55, ey + 0.08, z * 1.25]);
+      b.bar(ex, [-half - 0.75, ey + 0.08, z * 1.25], [tail - 0.02, ey + 0.08, z * 1.25], 0.05, "exhaust");
+    }
+    const tank = b.part("fuel-tank", "fuel-tank", "power", "Fuel tank", "Stores the gasoline.");
+    b.box(tank, [0.55, 0.18, ladder ? 0.3 : 0.7], "fuel", ladder ? [-0.35, r + 0.05, 0.66] : [-half + 0.62, floor + 0.14, v.driven === "rear" ? 0.02 : 0.18]);
+  }
+
+  /* ---- driveline ---- */
+  const axleY = r;
+  const ends: [number, "front" | "rear"][] = [[half, "front"], [-half, "rear"]];
+  /* A solid axle and everything on it hangs from one group, so a bump on one wheel tilts all of it. */
+  const carriers = {} as Record<"front" | "rear", THREE.Group>;
+  for (const [x, end] of ends) {
+    const g = new THREE.Group();
+    g.position.set(x, axleY, 0);
+    b.rig.group.add(g);
+    carriers[end] = g;
+  }
+  const solidRear = v.rearAxle === "solid";
+  b.rig.rear.restY = axleY;
+  if (solidRear) b.rig.rear.axle = carriers.rear;
+
+  for (const [, end] of ends) {
+    const kind = end === "front" ? v.frontAxle : v.rearAxle;
+    const driven = v.driven === "all" || v.driven === end;
+    const label = end === "front" ? "Front" : "Rear";
+    if (kind === "solid") {
+      const ax = b.part(`${end}-solid-axle`, "solid-axle", "suspension", `${label} solid axle`, "One rigid beam joins both wheels. Tough and simple, but a bump on one side tilts the other.", carriers[end]);
+      b.tube(ax, 0.055, hub * 2, "z", "axle", [0, 0, 0], 8);
+      const d = b.part(`${end}-diff`, "differential", "driveline", v.id === "wrangler" ? `${label} differential with locker` : `${label} differential`,
+        v.id === "wrangler" ? "Turns the drive toward the wheels. The locker makes both wheels turn together when one has no grip." : "Turns the drive toward the wheels and lets the outside wheel go faster in a corner.", carriers[end]);
+      const off = end === "front" ? 0.18 : 0;
+      b.tube(d, 0.16, 0.2, "z", "axle", [0, 0, off], 10);
+      b.box(d, [0.16, 0.1, 0.1], "axle", [end === "front" ? -0.18 : 0.18, 0, off]);
+      if (v.id === "wrangler") b.tube(d, 0.1, 0.1, "z", "mark", [0, 0, off + 0.14], 10);
+    } else if (driven) {
+      const electric = v.kind === "electric";
+      if (!electric && v.engineDirection === "lengthways") {
+        const d = b.part(`${end}-diff`, "differential", "driveline", end === "rear" && v.id === "mustang" ? "Limited-slip rear differential" : `${label} differential`,
+          "Turns the drive toward the wheels. It is fixed to the car, so only the light shafts move with the wheels.", carriers[end]);
+        b.tube(d, 0.15, 0.2, "z", "axle", [0, 0, 0], 10);
+        b.box(d, [0.16, 0.1, 0.1], "axle", [end === "front" ? -0.18 : 0.18, 0, 0]);
+      }
+      const hs = b.part(`${end}-half-shafts`, "half-shaft", "driveline", `${label} half shafts`, "Short jointed shafts that keep driving while each wheel moves up and down.", carriers[end]);
+      for (const z of [1, -1]) {
+        b.shaft(hs, [0, 0, z * 0.13], [0, 0, z * hub], 0.03, "wheelRpm", z);
+        b.tube(hs, 0.055, 0.08, "z", "dark", [0, 0, z * (hub - 0.05)], 8);
+      }
+    }
+  }
+
+  const gearboxName = v.gearboxes.map((g) => g.name).join(" or ");
+  if (lengthways) {
+    const gx = engineAt[0] - 0.62, gy = engineAt[1] - 0.12;
+    const box = b.part("gearbox", "gearbox", "driveline", v.gearboxes.length > 1 ? gearboxName : v.gearboxes[0]!.name, "Swaps engine speed for pull. Low gears multiply torque; high gears let the engine turn slowly.");
+    b.mesh(box, taperedBox(0.62, 0.3, 0.32, 0, 0.08, 0.04), "gear", [gx, gy, 0]);
+    b.box(box, [0.3, 0.2, 0.22], "gear", [gx - 0.42, gy - 0.02, 0]);
+    const four = v.driven === "all";
+    const outX = four ? gx - 0.85 : gx - 0.58;
+    if (four) {
+      const t = b.part("transfer-case", "transfer-case", "driveline", v.lowRange ? "Rock-Trac transfer case" : "Transfer case",
+        v.lowRange ? "Sends drive to both axles. Its 4:1 low range makes every gear four times stronger and four times slower." : "Splits the drive between the back axle and a second shaft to the front.");
+      b.box(t, [0.24, 0.26, 0.5], "gear", [gx - 0.7, gy - 0.05, 0.1]);
+      const front = b.part("front-shaft", "shaft", "driveline", "Front driveshaft", "Runs forward from the transfer case beside the engine to the front axle.");
+      const off = v.frontAxle === "solid" ? 0.18 : 0;
+      b.shaft(front, [gx - 0.56, gy - 0.12, 0.28], [half - 0.27, axleY, off], 0.035, "shaftRpm");
+    }
+    const shaft = b.part("rear-shaft", "shaft", "driveline", "Rear driveshaft", "Carries the drive from the gearbox to the back axle.");
+    b.shaft(shaft, [outX, gy - 0.05, 0], [-half + 0.27, axleY, 0], 0.045, "shaftRpm");
+    b.arrows([engineAt, [outX, gy, 0]], "engine", arrowGeo, arrowMat);
+    b.arrows([[outX, gy, 0], [-half, axleY, 0]], "drive", arrowGeo, arrowMat);
+    if (four) b.arrows([[outX + 0.2, gy - 0.1, 0.28], [half, axleY, v.frontAxle === "solid" ? 0.18 : 0]], "drive", arrowGeo, arrowMat);
+  } else if (v.kind === "cvt") {
+    const c = b.part("gearbox", "cvt", "driveline", v.gearboxes[0]!.name, "A steel belt runs between two pulleys that open and close, so the ratio slides instead of stepping.");
+    const z = -0.3;
+    b.box(c, [0.5, 0.36, 0.12], "gear", [half + 0.08, r + 0.12, z + 0.16]);
+    for (const [x, y, rad, key] of [[half + 0.2, r + 0.2, 0.12, "engineRpm"], [half - 0.06, r + 0.08, 0.1, "shaftRpm"]] as const) {
+      const p = new THREE.Group();
+      p.position.set(x, y, z);
+      c.add(p);
+      for (const dz of [-0.045, 0.045]) b.tube(p, rad, 0.03, "z", "steel", [0, 0, dz], 12);
+      b.box(p, [rad * 1.7, 0.025, 0.14], "mark", [0, 0, 0]);
+      b.rig.spinners.push({ node: p, axis: "z", key, sign: -1 });
+    }
+    b.bar(c, [half + 0.2, r + 0.31, z], [half - 0.06, r + 0.17, z], 0.03, "sun");
+    b.bar(c, [half + 0.2, r + 0.09, z], [half - 0.06, r - 0.01, z], 0.03, "sun");
+    b.arrows([engineAt, [half + 0.1, r + 0.12, z], [half, axleY, 0]], "engine", arrowGeo, arrowMat);
+  } else if (v.kind === "hybrid") {
+    const z = -0.16;
+    const at: V3 = [half + 0.16, r + 0.18, z];
+    const p = b.part("planetary", "planetary", "driveline", "Planetary power split", "Sun, planets and ring. The engine turns the planets, the generator holds the sun, and the ring drives the wheels.");
+    p.position.set(...at);
+    const scale = 0.17 / POWER_SPLIT.ringTeeth.value;
+    const sunR = POWER_SPLIT.sunTeeth.value * scale, planetR = POWER_SPLIT.planetTeeth.value * scale;
+    const spin = (key: SpinKey) => {
+      const g = new THREE.Group();
+      p.add(g);
+      b.rig.spinners.push({ node: g, axis: "z", key, sign: -1 });
+      return g;
+    };
+    const sun = spin("sunRpm");
+    b.tube(sun, sunR, 0.07, "z", "sun", [0, 0, 0], 10);
+    b.box(sun, [sunR * 1.6, 0.012, 0.08], "dark", [0, 0, 0]);
+    const carrier = spin("carrierRpm");
+    for (let i = 0; i < 4; i++) {
+      const a = (i * Math.PI) / 2;
+      b.tube(carrier, planetR, 0.06, "z", "planet", [Math.cos(a) * (sunR + planetR), Math.sin(a) * (sunR + planetR), 0], 10);
+    }
+    const ring = spin("ringRpm");
+    /* The ring gear is a hoop of boxes, so the gears inside it stay in view. */
+    for (let i = 0; i < 16; i++) {
+      const a = (i * Math.PI) / 8;
+      const m = b.box(ring, [0.03, 0.078, 0.08], i % 4 ? "ring" : "mark", [Math.cos(a) * 0.187, Math.sin(a) * 0.187, 0]);
+      m.rotation.z = a;
+    }
+    for (const [id, name, job, mz, rad, key] of [
+      ["generator", "Generator (MG1)", "Turns spare engine power into electricity, and sets the engine's speed by how fast it lets the sun gear turn.", z - 0.15, 0.13, "sunRpm"],
+      ["drive-motor", "Drive motor (MG2)", "Adds its pull to the ring gear. When you slow down it runs backwards as a generator.", z - 0.32, 0.16, "motorRpm"],
+    ] as const) {
+      const m = b.part(id, "motor", "driveline", name, job);
+      b.tube(m, rad, 0.12, "z", "motor", [at[0], at[1], mz], 12);
+      const face = new THREE.Group();
+      face.position.set(at[0], at[1], mz - 0.07);
+      m.add(face);
+      b.box(face, [rad * 1.6, 0.03, 0.03], "mark", [0, 0, 0]);
+      b.rig.spinners.push({ node: face, axis: "z", key, sign: -1 });
+    }
+    b.arrows([engineAt, at], "engine", arrowGeo, arrowMat);
+    b.arrows([[-half + 0.45, floor + 0.2, -0.1], [0, floor + 0.12, -0.3], [half - 0.3, r + 0.1, -0.45], [at[0], at[1], z - 0.32]], "battery", arrowGeo, arrowMat);
+    b.arrows([at, [half, axleY, 0]], "drive", arrowGeo, arrowMat);
+  } else if (v.motors) {
+    for (const [x, end] of ends) {
+      const m = v.motors[end];
+      if (!m) continue;
+      const dir = end === "front" ? 1 : -1;
+      const g = b.part(`${end}-motor`, "motor", "driveline", m.name, "Pulls at once from a standstill, and runs backwards as a generator when you slow down.");
+      const rad = end === "rear" ? 0.16 : 0.13;
+      b.tube(g, rad, 0.34, "z", "motor", [x + dir * 0.24, r + 0.06, 0.12], 12);
+      const face = new THREE.Group();
+      face.position.set(x + dir * 0.24, r + 0.06, 0.3);
+      g.add(face);
+      b.box(face, [rad * 1.6, 0.035, 0.03], "mark", [0, 0, 0]);
+      b.rig.spinners.push({ node: face, axis: "z", key: "motorRpm", sign: -1 });
+      const red = b.part(`${end}-reduction`, "gearbox", "driveline", `${end === "front" ? "Front" : "Rear"} single gear, 9:1`, "One fixed gear set. The motor turns nine times for each turn of the wheels.");
+      b.box(red, [0.42, 0.26, 0.12], "gear", [x + dir * 0.11, r + 0.03, -0.12]);
+      b.arrows([[0, floor + 0.05, 0.3], [x + dir * 0.24, r + 0.06, 0.12]], "battery", arrowGeo, arrowMat);
+      b.arrows([[x + dir * 0.24, r + 0.2, -0.12], [x, axleY, -0.2]], "drive", arrowGeo, arrowMat);
+    }
+  }
+  /* From the middle of each driven axle out to its wheels. */
+  for (const [x, end] of ends) {
+    if (v.driven !== "all" && v.driven !== end) continue;
+    for (const z of [1, -1]) b.arrows([[x, axleY + 0.06, z * 0.1], [x, axleY + 0.06, z * (side + 0.1)]], "drive", arrowGeo, arrowMat);
+  }
+
+  /* ---- suspension, wheels and brakes ---- */
+  for (const [x, end] of ends) {
+    const kind = end === "front" ? v.frontAxle : v.rearAxle;
+    const label = end === "front" ? "Front" : "Rear";
+    const inward = end === "front" ? -1 : 1;
+    const leaf = end === "rear" && v.rearSprings === "leaf";
+    const strut = end === "front" && (v.id === "civic" || v.id === "camry" || v.id === "mustang");
+    const springs = b.part(`${end}-springs`, leaf ? "leaf-spring" : strut ? "strut" : "coil", "suspension",
+      leaf ? "Rear leaf springs" : strut ? "Front struts" : `${label} coil springs and dampers`,
+      leaf ? "Stacked steel strips. They hold up heavy loads and also keep the axle in its place, so no links are needed."
+        : strut ? "Spring, damper and upper steering pivot in one leg, which leaves room for a sideways engine."
+          : "The coil holds the car up. The damper beside it stops the bouncing.");
+    if (leaf) {
+      for (const z of [0.5, -0.5]) {
+        /* Three stacked strips, each shorter than the last, with ends that curve up to the frame. */
+        for (let i = 0; i < 4; i++) b.box(springs, [0.95 - i * 0.2, 0.022, 0.07], "spring", [x, r - 0.07 - i * 0.026, z]);
+        b.bar(springs, [x + 0.46, r - 0.07, z], [x + 0.72, r + 0.06, z], 0.03, "spring");
+        b.bar(springs, [x - 0.46, r - 0.07, z], [x - 0.72, r + 0.06, z], 0.03, "spring");
+        b.bar(springs, [x + 0.1, r + 0.02, z * 0.8], [x + 0.28, r + 0.42, z * 0.7], 0.05, "steel");
+      }
+    } else {
+      const z0 = kind === "solid" ? 0.5 : hub - 0.16;
+      const h = strut ? 0.5 : 0.34;
+      for (const z of [z0, -z0]) b.coil(springs, [x + (kind === "solid" ? 0 : inward * 0.04), r + h / 2 + (strut ? 0.02 : 0.06), z], h, strut ? 0.075 : 0.065);
+    }
+    if (!leaf) {
+      const links = b.part(`${end}-links`, "link", "suspension", kind === "solid" ? `${label} links and track bar` : `${label} control arms`,
+        kind === "solid" ? "Links stop the axle sliding forward or back. The track bar stops it sliding sideways." : "They let this wheel move up and down without moving the one across from it.");
+      for (const z of [1, -1]) {
+        if (kind === "solid") {
+          b.bar(links, [x, r - 0.06, z * 0.46], [x + inward * 0.85, r + 0.06, z * 0.4], 0.05, "link");
+          b.bar(links, [x, r + 0.12, z * 0.25], [x + inward * 0.6, r + 0.16, z * 0.36], 0.04, "link");
+        } else {
+          b.bar(links, [x, r - 0.12, z * hub], [x + 0.2, r - 0.1, z * 0.3], 0.04, "link");
+          b.bar(links, [x, r - 0.12, z * hub], [x - 0.2, r - 0.1, z * 0.3], 0.04, "link");
+          if (!strut) b.bar(links, [x, r + 0.17, z * (hub - 0.02)], [x + 0.12, r + 0.19, z * 0.38], 0.035, "link");
+          if (end === "rear") b.bar(links, [x, r - 0.02, z * hub], [x + 0.55, r - 0.02, z * (hub - 0.12)], 0.035, "link");
+        }
+      }
+      if (kind === "solid") b.bar(links, [x + inward * -0.14, r + 0.02, hub - 0.1], [x + inward * -0.14, r + 0.16, -0.42], 0.04, "link");
+    }
+    if (end === "front") {
+      const bar = b.part("sway-bar", "sway-bar", "suspension", v.id === "wrangler" ? "Front sway bar with electric disconnect" : "Front sway bar",
+        v.id === "wrangler" ? "Twists to hold the body level in corners. A switch unhooks it so the axle can follow rough ground." : "A bar that twists when one side rises, to hold the body level in corners.");
+      const bx = x + (strut || kind !== "solid" ? -0.32 : 0.34);
+      b.tube(bar, 0.022, hub * 1.7, "z", "bar", [bx, r + 0.02, 0], 8);
+      for (const z of [1, -1]) b.bar(bar, [bx, r + 0.02, z * hub * 0.85], [x, r - 0.04, z * hub * 0.85], 0.03, "bar");
+    }
+    for (const [z, sideName] of [[1, "left"], [-1, "right"]] as const) {
+      const corner = new THREE.Group();
+      carriers[end].add(corner);
+      if (end === "rear" && z === 1 && !solidRear) b.rig.rear.left = corner;
+      const spin = new THREE.Group();
+      spin.position.set(0, 0, z * side);
+      corner.add(spin);
+      b.rig.spinners.push({ node: spin, axis: "z", key: "wheelRpm", sign: -1 });
+      const w = b.part(`${end}-${sideName}-wheel`, "wheel", "suspension", `${label} ${sideName} wheel`, "The only thing touching the road. Every pull, turn and stop goes through a patch about the size of a hand.", spin);
+      /* An open tyre ring, so the brake behind the spokes can be seen. */
+      const n = 14;
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2;
+        const m = b.box(w, [0.13, (2 * Math.PI * r) / n + 0.012, tyreW], "tyre", [Math.cos(a) * (r - 0.065), Math.sin(a) * (r - 0.065), 0]);
+        m.rotation.z = a;
+      }
+      for (let i = 0; i < 5; i++) {
+        const a = (i / 5) * Math.PI * 2;
+        const m = b.box(w, [r - 0.1, 0.05, 0.03], "rim", [Math.cos(a) * (r - 0.1) / 2, Math.sin(a) * (r - 0.1) / 2, z * (tyreW / 2 - 0.05)]);
+        m.rotation.z = a;
+      }
+      b.tube(w, 0.06, 0.06, "z", "rim", [0, 0, z * (tyreW / 2 - 0.05)], 8);
+      const brake = b.part(`${end}-${sideName}-brake`, "brake", "brakes", `${label} ${sideName} brake`, "Pads squeeze a spinning disc and turn motion into heat.", corner);
+      const disc = new THREE.Group();
+      disc.position.set(0, 0, z * hub);
+      brake.add(disc);
+      b.tube(disc, r * 0.5, 0.025, "z", "brake", [0, 0, 0], 14);
+      b.box(brake, [0.08, 0.16, 0.09], "engine", [-inward * r * 0.42, 0.03, z * hub]);
+    }
+  }
+
+  /* ---- battery ---- */
+  if (v.kind === "electric") {
+    const pack = b.part("battery-floor", "battery-floor", "brakes", "Floor battery pack", "Stores all the energy. On this car it is a flat box bolted under a normal floor, not a part of the body's strength. The floor is left out here so you can see it.");
+    const len = half * 2 - r * 2 - 0.18, w = side * 2 - 0.42;
+    b.box(pack, [len, 0.05, w], "dark", [0, floor - 0.1, 0]);
+    for (let i = 0; i < 4; i++) for (let k = 0; k < 6; k++) b.box(pack, [len / 6 - 0.03, 0.07, w / 4 - 0.03], "battery", [-len / 2 + (len * (k + 0.5)) / 6, floor - 0.045, -w / 2 + (w * (i + 0.5)) / 4]);
+    const pump = b.part("heat-pump", "heat-pump", "brakes", "Heat pump and Octovalve", "Moves heat between the battery, motors and cabin. One eight-port valve decides where it goes.");
+    b.box(pump, [0.24, 0.2, 0.3], "pump", [half + 0.52, floor + 0.34, 0.22]);
+    for (let i = 0; i < 8; i++) b.tube(pump, 0.018, 0.08, "x", "mark", [half + 0.67, floor + 0.29 + (i >> 2) * 0.09, 0.12 + (i % 4) * 0.066], 6);
+  } else if (v.kind === "hybrid") {
+    const pack = b.part("battery-pack", "battery-pack", "brakes", "Hybrid battery", "A small store that catches braking energy and gives it back when you speed up. Its place under the back seat is a sketch.");
+    b.box(pack, [0.42, 0.16, 0.8], "battery", [-half + 0.6, floor + 0.32, -0.05]);
+  }
+
+
+  const bounds = new THREE.Box3().setFromObject(b.rig.group);
+  bounds.getCenter(b.rig.fit.center);
+  bounds.getSize(b.rig.fit.half).multiplyScalar(0.5);
+  return b.rig;
+}
+
+export function createVehicleRig(): VehicleRig {
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color("#07101f");
+  scene.add(new THREE.HemisphereLight("#dbeafe", "#1e293b", 1.7));
+  const key = new THREE.DirectionalLight("#ffffff", 2.1);
+  key.position.set(4, 7, 5);
+  const fill = new THREE.DirectionalLight("#93c5fd", 0.8);
+  fill.position.set(-5, 3, -4);
+  scene.add(key, fill);
+  const grid = new THREE.GridHelper(14, 28, "#1e3a5f", "#13243d");
+  scene.add(grid);
+
+  const mats = {} as Record<ColorId, THREE.MeshStandardMaterial>;
+  for (const [id, color] of Object.entries(COLORS)) mats[id as ColorId] = new THREE.MeshStandardMaterial({ color, roughness: 0.62, metalness: 0.15, flatShading: true });
+  const glow = new THREE.MeshStandardMaterial({ color: "#ffffff", emissive: "#38bdf8", emissiveIntensity: 0.7, roughness: 0.5, flatShading: true });
+  const arrowMat = new THREE.MeshBasicMaterial({ color: "#fef08a", depthTest: false, transparent: true, opacity: 0.92 });
+  const arrowGeo = new THREE.ConeGeometry(0.045, 0.13, 6);
+  arrowGeo.rotateZ(-Math.PI / 2);
+  const shells: THREE.Material[] = [];
+
+  const cars = {} as Record<VehicleId, CarRig>;
+  const data = Object.fromEntries(VEHICLES.map((v) => [v.id, v])) as Record<VehicleId, VehicleData>;
+  const bump = new THREE.Group();
+  const bumpMesh = new THREE.Mesh(new THREE.BoxGeometry(0.5, 1, 0.4), mats.fuel);
+  bumpMesh.position.y = 0.5;
+  bump.add(bumpMesh);
+  scene.add(bump);
+  for (const v of VEHICLES) {
+    const shell = new THREE.MeshStandardMaterial({ color: v.color, transparent: true, opacity: 0.17, depthWrite: false, side: THREE.DoubleSide, roughness: 0.4, flatShading: true });
+    shells.push(shell);
+    const car = buildCar(v, mats, shell, arrowGeo, arrowMat);
+    car.group.visible = false;
+    scene.add(car.group);
+    cars[v.id] = car;
+  }
+
+  /* Reused every frame, so nothing new is made while it runs. */
+  const at = new THREE.Vector3(), way = new THREE.Vector3(), forward = new THREE.Vector3(1, 0, 0), size = new THREE.Vector3(1, 1, 1);
+  const turn = new THREE.Quaternion(), matrix = new THREE.Matrix4();
+  const hits: THREE.Intersection[] = [];
+  let lit: string | null = null;
+  let current: VehicleId | null = null;
+  const plain = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>();
+
+  const light = (id: string | null) => {
+    if (id === lit) return;
+    plain.forEach((m, mesh) => { mesh.material = m; });
+    plain.clear();
+    lit = id;
+    const partId = id?.split("/")[1];
+    if (!current || !partId || partId === "body") return;
+    cars[current].group.traverse((o) => {
+      if (o instanceof THREE.Mesh && !(o instanceof THREE.InstancedMesh) && partOf(o) === partId) {
+        plain.set(o, o.material);
+        o.material = glow;
+      }
+    });
+  };
+
+  const apply = (state: SceneState, dt: number) => {
+    const car = cars[state.vehicleId];
+    const v = data[state.vehicleId];
+    if (current !== state.vehicleId) {
+      for (const id of Object.keys(cars) as VehicleId[]) cars[id].group.visible = id === state.vehicleId;
+      current = state.vehicleId;
+    }
+    for (const node of car.layered) node.visible = state.layers[node.userData.layer as LayerId];
+    for (const s of car.spinners) {
+      s.node.rotation[s.axis] = (s.node.rotation[s.axis] + (s.sign * state.solution[s.key] * Math.PI * 2 * dt) / 60 / SLOW_MOTION) % (Math.PI * 2);
+    }
+
+    const track = v.trackIn.value * IN;
+    const tilt = bumpTilt(v.rearAxle, state.bumpIn, v.trackIn.value, SUSPENSION_TRAVEL_IN);
+    const rise = tilt.ok ? tilt.value.usedIn * IN : 0;
+    if (car.rear.axle) {
+      /* The right wheel stays on the road, so the middle of the axle rises half as far as the left. */
+      car.rear.axle.position.y = car.rear.restY + rise / 2;
+      car.rear.axle.rotation.x = -Math.asin(Math.min(1, rise / track));
+    } else if (car.rear.left) {
+      car.rear.left.position.y = rise;
+    }
+    bump.visible = rise > 0;
+    bump.scale.y = Math.max(0.001, rise);
+    bump.position.set((-v.wheelbaseIn.value * IN) / 2, 0, track / 2);
+
+    for (const run of car.arrows) {
+      const dir = state.solution.flow[run.flow];
+      run.mesh.visible = dir !== 0;
+      if (!dir) continue;
+      const n = run.mesh.count;
+      run.phase = (((run.phase + (dir * ARROW_SPEED * dt) / run.length) % 1) + 1) % 1;
+      for (let i = 0; i < n; i++) {
+        const u = (i / n + run.phase) % 1;
+        pointOn(run, u, at, way);
+        turn.setFromUnitVectors(forward, way.multiplyScalar(dir));
+        run.mesh.setMatrixAt(i, matrix.compose(at, turn, size));
+      }
+      run.mesh.instanceMatrix.needsUpdate = true;
+    }
+    light(state.selectedId ? `${state.vehicleId}/${state.selectedId}` : null);
+  };
+
+  const pick = (ray: THREE.Raycaster): string | null => {
+    if (!current) return null;
+    hits.length = 0;
+    ray.intersectObject(cars[current].group, true, hits);
+    let shellHit: string | null = null;
+    for (const h of hits) {
+      if (h.object instanceof THREE.InstancedMesh || !isShownInScene(h.object)) continue;
+      const id = partOf(h.object);
+      /* The see-through shell only counts when nothing is behind it. */
+      if (id === "body") shellHit = id;
+      else if (id) return id;
+    }
+    return shellHit;
+  };
+
+  let disposed = false;
+  const dispose = () => {
+    if (disposed) return;
+    disposed = true;
+    light(null);
+    scene.traverse((o) => {
+      if (o instanceof THREE.InstancedMesh) o.dispose();
+      if (o instanceof THREE.Mesh) o.geometry.dispose();
+    });
+    grid.dispose();
+    for (const m of [...Object.values(mats), ...shells, glow, arrowMat]) m.dispose();
+    scene.clear();
+  };
+
+  return { scene, cars, apply, pick, dispose };
+}
+
+/** A point and direction on a run of straight pieces, written into the vectors given. */
+function pointOn(run: ArrowRun, u: number, at: THREE.Vector3, way: THREE.Vector3): void {
+  let left = u * run.length;
+  const pieces = run.curve.curves as THREE.LineCurve3[];
+  for (let i = 0; i < pieces.length; i++) {
+    const p = pieces[i]!;
+    const len = p.v1.distanceTo(p.v2);
+    if (left <= len || i === pieces.length - 1) {
+      at.lerpVectors(p.v1, p.v2, len > 0 ? Math.min(1, left / len) : 0);
+      way.subVectors(p.v2, p.v1).normalize();
+      return;
+    }
+    left -= len;
+  }
+}
+
+/** The nearest named part this mesh belongs to. */
+export function partOf(node: THREE.Object3D | null): string | null {
+  for (let o = node; o; o = o.parent) if (typeof o.userData.partId === "string") return o.userData.partId;
+  return null;
+}
+
+/* ------------------------------------------------------------------ */
+/* Browser stage                                                       */
+/* ------------------------------------------------------------------ */
+
+export interface StageCallbacks {
+  onSelect: (id: string | null) => void;
+  onHover: (hover: { id: string; x: number; y: number } | null) => void;
+  onContextLost: (lost: boolean) => void;
+}
+
+export type ViewId = "three-quarter" | "side" | "top" | "front";
+export const VIEWS: Record<ViewId, [number, number, number]> = {
+  "three-quarter": [1.1, 0.75, 1.35],
+  side: [0, 0.18, 1],
+  top: [0, 1, 0.12],
+  front: [1, 0.25, 0.12],
+};
+const FLIGHT_SECONDS = 0.55;
+export const FOV = 38;
+
+export class VehiclesStage {
+  private readonly container: HTMLElement;
+  private readonly callbacks: StageCallbacks;
+  private readonly renderer: THREE.WebGLRenderer;
+  private readonly camera: THREE.PerspectiveCamera;
+  private readonly controls: OrbitControls;
+  private readonly rig: VehicleRig;
+  private readonly resizeObserver: ResizeObserver;
+  private readonly raycaster = new THREE.Raycaster();
+  private readonly pointer = new THREE.Vector2();
+  private readonly flight = { on: false, t: 0, p0: new THREE.Vector3(), p1: new THREE.Vector3(), t0: new THREE.Vector3(), t1: new THREE.Vector3() };
+  private view: ViewId = "three-quarter";
+  private vehicleId: VehicleId;
+  private down: { x: number; y: number } | null = null;
+  private lastW = 0;
+  private lastH = 0;
+  private lastDpr = 0;
+  private contextLost = false;
+  private disposed = false;
+
+  constructor(container: HTMLElement, callbacks: StageCallbacks, first: SceneState) {
+    this.container = container;
+    this.callbacks = callbacks;
+    this.vehicleId = first.vehicleId;
+    /* The renderer first: if the browser has no 3D to give, nothing else has been made yet. */
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+    const dom = this.renderer.domElement;
+    dom.style.cssText = "display:block;width:100%;height:100%;touch-action:none";
+    container.appendChild(dom);
+    this.rig = createVehicleRig();
+    this.camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 120);
+    this.controls = new OrbitControls(this.camera, dom);
+    this.controls.enableDamping = true;
+    this.controls.dampingFactor = 0.1;
+    this.controls.minDistance = 1.5;
+    this.controls.maxDistance = 40;
+    this.controls.maxPolarAngle = Math.PI * 0.62;
+    this.controls.addEventListener("start", this.cancelFlight);
+
+    dom.addEventListener("pointerdown", this.handleDown);
+    dom.addEventListener("pointermove", this.handleMove);
+    dom.addEventListener("pointerup", this.handleUp);
+    dom.addEventListener("pointerleave", this.handleLeave);
+    dom.addEventListener("pointercancel", this.handleLeave);
+    dom.addEventListener("webglcontextlost", this.handleLost);
+    dom.addEventListener("webglcontextrestored", this.handleRestored);
+
+    this.rig.apply(first, 0);
+    this.showView("three-quarter", true);
+    this.resize();
+    this.resizeObserver = new ResizeObserver(() => this.resize());
+    this.resizeObserver.observe(container);
+  }
+
+  /** Fly to a view of the car on show. A drag or a wheel turn takes over at once. */
+  public showView(view: ViewId, now = false): void {
+    if (this.disposed) return;
+    this.view = view;
+    this.aimAtView();
+    const f = this.flight;
+    if (now) {
+      f.on = false;
+      this.landOnView();
+      return;
+    }
+    f.p0.copy(this.camera.position);
+    f.t0.copy(this.controls.target);
+    f.t = 0;
+    f.on = true;
+  }
+
+  /** Fit the camera to the view. A camera the user has not moved also stands as far back as the new shape needs. */
+  private frame(): void {
+    const f = this.flight;
+    const untouched = f.on || (this.camera.position.distanceTo(f.p1) < 1e-3 && this.controls.target.distanceTo(f.t1) < 1e-3);
+    applyFrame(this.camera, frameView({ w: this.lastW, h: this.lastH }, null));
+    if (!untouched) return;
+    this.aimAtView();
+    if (!f.on) this.landOnView();
+  }
+
+  /** Where the present view wants the camera, for the present shape. */
+  private aimAtView(): void {
+    const f = this.flight;
+    const { center, half } = this.rig.cars[this.vehicleId].fit;
+    f.t1.copy(center);
+    f.p1.set(...VIEWS[this.view]).normalize().multiplyScalar(fitDistance(half, VIEWS[this.view], FOV, this.camera.aspect)).add(center);
+  }
+
+  private landOnView(): void {
+    this.camera.position.copy(this.flight.p1);
+    this.controls.target.copy(this.flight.t1);
+    this.controls.update();
+  }
+
+  public partInfo(vehicleId: VehicleId, id: string): PartInfo | null {
+    return this.rig.cars[vehicleId].parts.get(id) ?? null;
+  }
+
+  public renderFrame(state: SceneState, dt: number, moving = true): void {
+    if (this.disposed || this.contextLost) return;
+    if (state.vehicleId !== this.vehicleId) {
+      this.vehicleId = state.vehicleId;
+      this.showView(this.view);
+    }
+    const f = this.flight;
+    if (f.on) {
+      f.t = Math.min(1, f.t + Math.min(dt, 0.08) / FLIGHT_SECONDS);
+      const k = f.t * f.t * (3 - 2 * f.t);
+      this.camera.position.lerpVectors(f.p0, f.p1, k);
+      this.controls.target.lerpVectors(f.t0, f.t1, k);
+      if (f.t >= 1) f.on = false;
+    }
+    this.controls.update();
+    this.rig.apply(state, moving ? dt : 0);
+    this.renderer.render(this.rig.scene, this.camera);
+  }
+
+  /**
+   * setSize clears the canvas, and this runs after the frame's own draw but before the
+   * browser paints. So: do nothing when nothing changed, and draw again at once when it did.
+   */
+  private resize(): void {
+    if (this.disposed) return;
+    const w = Math.max(this.container.clientWidth, 1);
+    const h = Math.max(this.container.clientHeight, 1);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    if (w === this.lastW && h === this.lastH && dpr === this.lastDpr) return;
+    this.lastW = w;
+    this.lastH = h;
+    this.lastDpr = dpr;
+    this.frame();
+    this.renderer.setPixelRatio(dpr);
+    this.renderer.setSize(w, h, false);
+    if (!this.contextLost) this.renderer.render(this.rig.scene, this.camera);
+  }
+
+  private pickAt(e: PointerEvent): { id: string | null; x: number; y: number } {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    const x = e.clientX - rect.left, y = e.clientY - rect.top;
+    if (rect.width <= 0 || rect.height <= 0) return { id: null, x, y };
+    this.pointer.set((x / rect.width) * 2 - 1, 1 - (y / rect.height) * 2);
+    this.raycaster.setFromCamera(this.pointer, this.camera);
+    return { id: this.rig.pick(this.raycaster), x, y };
+  }
+
+  private readonly cancelFlight = (): void => { this.flight.on = false; };
+
+  private readonly handleDown = (e: PointerEvent): void => {
+    this.down = { x: e.clientX, y: e.clientY };
+    this.callbacks.onHover(null);
+  };
+
+  private readonly handleUp = (e: PointerEvent): void => {
+    const d = this.down;
+    this.down = null;
+    if (!d || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 6) return;
+    this.callbacks.onSelect(this.pickAt(e).id);
+  };
+
+  private readonly handleMove = (e: PointerEvent): void => {
+    if (this.down) return;
+    const { id, x, y } = this.pickAt(e);
+    this.callbacks.onHover(id ? { id, x, y } : null);
+  };
+
+  private readonly handleLeave = (): void => {
+    this.down = null;
+    this.callbacks.onHover(null);
+  };
+
+  private readonly handleLost = (e: Event): void => {
+    e.preventDefault();
+    this.contextLost = true;
+    this.callbacks.onContextLost(true);
+  };
+
+  private readonly handleRestored = (): void => {
+    this.contextLost = false;
+    this.callbacks.onContextLost(false);
+    if (!this.disposed) this.renderer.render(this.rig.scene, this.camera);
+  };
+
+  public dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.resizeObserver.disconnect();
+    this.controls.removeEventListener("start", this.cancelFlight);
+    this.controls.dispose();
+    const dom = this.renderer.domElement;
+    dom.removeEventListener("pointerdown", this.handleDown);
+    dom.removeEventListener("pointermove", this.handleMove);
+    dom.removeEventListener("pointerup", this.handleUp);
+    dom.removeEventListener("pointerleave", this.handleLeave);
+    dom.removeEventListener("pointercancel", this.handleLeave);
+    dom.removeEventListener("webglcontextlost", this.handleLost);
+    dom.removeEventListener("webglcontextrestored", this.handleRestored);
+    this.rig.dispose();
+    this.renderer.dispose();
+    this.renderer.forceContextLoss();
+    dom.remove();
+  }
+}
