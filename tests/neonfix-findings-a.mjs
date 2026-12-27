@@ -6,7 +6,7 @@
  *
  *   1. builds/store.ts        New site runs on one line others wait for; the callers that navigate await it
  *   2. builds/thumbs.tsx      one IndexedDB connection, forgotten when it fails or closes
- *   3. QuestionInChat.tsx     the picks stay when the answer was not taken
+ *   3. QuestionInChat.tsx     (through SendRound) the picks stay when the answer was not taken
  *   4. RenameLabel.tsx        Escape (or Enter's own save) stops the blur that follows from saving
  *   5. files/data.ts          a model's picture: the request stops with its tile, no blob URL is left, 202 is bounded
  *   6. files/data.ts          the model list gives up on a silent Helper, and a forced read starts over
@@ -19,7 +19,8 @@
  * Covers: src/features/builds/store.ts, src/features/builds/thumbs.tsx, src/features/builds/StartRow.tsx,
  * src/features/builds/index.ts, src/features/agents/coordpanel/QuestionInChat.tsx,
  * src/features/agents/coordpanel/RenameLabel.tsx, src/features/agents/coordpanel/files/data.ts,
- * src/features/agents/coordpanel/files/folders.ts, src/features/agents/graphs/GraphsPage.tsx
+ * src/features/agents/coordpanel/files/folders.ts, src/features/agents/graphs/GraphsPage.tsx,
+ * src/core/lib/fitStage.ts, src/features/verdict/roundSend.ts
  */
 import { readFileSync } from "node:fs";
 
@@ -52,8 +53,24 @@ const part = (text, from, to) => { const a = text.indexOf(from); if (a < 0) retu
 
 /* 3 */
 {
-  const send = part(src("features/agents/coordpanel/QuestionInChat.tsx"), "const sendPicks = async () => {", "const choose = async () => {");
-  check("3. the picks are cleared only when the answer was taken", /if \(!r\) clearPicks\(\);/.test(send) && !/^\s*clearPicks\(\);/m.test(send), send);
+  /* 🎚 RATESEND: the card's picks are drafts now and SendRound sends them, so this sends some and looks at what is left. */
+  const card = src("features/agents/coordpanel/QuestionInChat.tsx");
+  check("3. the card sends through SendRound, with its own answer road, and clears nothing itself",
+    /<SendRound \{\.\.\.sendOf\(s, onChoose\)\} \/>/.test(card) && !/clearPicks|clearDrafts/.test(card));
+  await import("./lib/ts-resolve.mjs");
+  const live = globalThis.fetch;
+  globalThis.fetch = async () => new Response('{"ok":true}', { headers: { "content-type": "application/json" } });
+  try {
+    const { sendRound } = await import("../src/features/verdict/roundSend.ts"), { setDraft, useDrafts } = await import("../src/features/verdict/drafts.ts");
+    const { rowsOf } = await import("../src/features/verdict/draftRules.ts");
+    const left = () => rowsOf(useDrafts.getState().all, "nf3").map((r) => r.option).sort().join();
+    let asked = "";
+    setDraft("nf3", "a", { pick: true }); setDraft("nf3", "b", { pick: true });
+    const no = await sendRound({ id: "nf3", onPicks: async (p) => { asked = Object.values(p).flat().sort().join(); return "Not saved: the Helper isn't running on this PC."; } });
+    check("3. the picks stay when the answer was not taken", asked === "a,b" && /^Not/.test(no) && left() === "a,b", JSON.stringify([asked, no, left()]));
+    const yes = await sendRound({ id: "nf3", onPicks: async () => "" });
+    check("3. …and are cleared once it was", !/^Not/.test(yes) && left() === "", JSON.stringify([yes, left()]));
+  } finally { globalThis.fetch = live; }
 }
 
 /* 4 */
@@ -112,20 +129,23 @@ const part = (text, from, to) => { const a = text.indexOf(from); if (a < 0) retu
   const colourFor = part(live, "export function colourFor(", "\n}\n");
   check("8. (not a bug) the colour lit on a pane only ever comes from colourFor: a #rrggbb of the chat's, a named one, or the swarm's",
     /const colour = colourFor\(chat\.id, chat\.colour\);/.test(strip) && (strip.match(/lightPane\(/g) ?? []).length === 4
-    && /lightPane\(chat\.id, colour\)/.test(strip) && (strip.match(/lightPane\(null, ""\)/g) ?? []).length === 2
+    && /lightPane\(chat\.id, colour\)/.test(strip) && (strip.match(/lightPane\(null, "", chat\.id\)/g) ?? []).length === 2
     && /if \(\/\^#\[0-9a-f\]\{6\}\$\/\.test\(o\)\) return o;\s*if \(NAMED\[o\]\) return NAMED\[o\];\s*return SWARM\[/.test(colourFor), colourFor);
 }
 
 /* 9 */
 {
-  const stage = part(src("features/agents/graphs/GraphsPage.tsx"), "function GraphsStage(", "export function GraphsPage(");
-  const fit = part(stage, "const fit = () => {", "\n    };");
+  /* ⚡ GROUNDWORK moved the fitting to fitStage, which the skill tree shares; the page starts it and lets it go. */
+  const page = part(src("features/agents/graphs/GraphsPage.tsx"), "function GraphsStage(", "export function GraphsPage(");
+  const stage = part(src("core/lib/fitStage.ts"), "export function fitStage(", "\n}\n");
+  const fit = part(stage, "const fit = () => {", "\n  };");
   check("9. the Usage stage is fitted when its room changes, at most once a frame, never on every frame",
-    !!fit && !/requestAnimationFrame/.test(fit) && /const soon = \(\) => \{ if \(!raf\) raf = requestAnimationFrame\(fit\); \};/.test(stage)
+    /const unfit = fitStage\(box, 120\);/.test(page) && !/requestAnimationFrame/.test(page) && !!fit && !/requestAnimationFrame/.test(fit) && /const soon = \(\) => \{ if \(!raf\) raf = requestAnimationFrame\(fit\); \};/.test(stage)
     && /new ResizeObserver\(soon\)/.test(stage) && /addEventListener\("resize", soon\)/.test(stage) && /sizes\.observe\(pane\)/.test(stage), fit.slice(0, 300));
   check("9. …the same fit as before, and everything it listens to is let go when the page closes",
-    /Math\.max\(120, Math\.round\(r\.height - below\)\)/.test(fit) && /getPropertyValue\("--console-h"\)/.test(fit)
-    && /sizes\.disconnect\(\); changes\.disconnect\(\); window\.removeEventListener\("resize", soon\);/.test(stage));
+    /Math\.max\(least, Math\.round\(r\.height - below\)\)/.test(fit) && /getPropertyValue\("--console-h"\)/.test(fit)
+    && /sizes\.disconnect\(\); changes\.disconnect\(\); window\.removeEventListener\("resize", soon\); window\.removeEventListener\("transitionend", soon\);/.test(stage)
+    && /return \(\) => \{[^\n]* unfit\(\);/.test(page));
 }
 
 const failed = results.filter((r) => !r).length;
