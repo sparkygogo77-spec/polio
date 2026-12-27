@@ -2,6 +2,7 @@
 import * as THREE from "three";
 import { join } from "./boneSheets.ts";
 import { getStructureById } from "./catalog.ts";
+import { growFoot, growHand } from "./limbSize.ts";
 
 type Part = "carpals" | "scaphoid" | "metacarpals" | "hand-phalanges" | "calcaneus" | "talus" | "tarsals-midfoot" | "metatarsals" | "foot-phalanges";
 export interface BonePiece {
@@ -14,23 +15,35 @@ type V3 = readonly [number, number, number];
 
 const ball = (r: number, at: V3, size: V3): THREE.BufferGeometry => new THREE.SphereGeometry(r, 8, 7).scale(...size).translate(...at);
 
+/** A small block with rounded corners. `half` is half its size. */
+function block(at: V3, half: V3): THREE.BufferGeometry {
+  const geo = new THREE.SphereGeometry(1, 8, 8);
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) {
+    const p = [pos.getX(i), pos.getY(i), pos.getZ(i)] as const;
+    const out = Math.pow(p.reduce((sum, n) => sum + Math.pow(Math.abs(n), 5), 0), -0.2);
+    pos.setXYZ(i, p[0] * out, p[1] * out, p[2] * out);
+  }
+  geo.scale(...half).translate(...at);
+  geo.computeVertexNormals();
+  return geo;
+}
+
 /** A small shaft from a to b, wider at both ends. */
 function shaft(sweep: Sweep, a: THREE.Vector3, b: THREE.Vector3, radiusFn: (u: number) => number): THREE.BufferGeometry {
   const mid = a.clone().add(b).multiplyScalar(0.5);
   return sweep(new THREE.CatmullRomCurve3([a, mid, b]), { tubularSegments: 6, radialSegments: 7, radiusFn });
 }
 
-/** Eight wrist bones in two curved rows, 5 metacarpals and 14 finger bones, round the hand's own middle. */
+/** Eight wrist bones packed in two rows, 5 metacarpals and 14 finger bones, round the hand's own middle. */
 export function handPieces(sx: number, sy: number, sz: number, s: 1 | -1, sweep: Sweep): BonePiece[] {
   const out: BonePiece[] = [];
-  const carpalR = Math.max(0.0032, Math.min(sx, sy) * 0.14);
   for (let i = 0; i < 4; i++) {
-    const u = i / 3;
-    const xOff = (u - 0.5) * sx * 1.12;
-    const arcZ = -Math.pow(u - 0.5, 2) * sz * 0.95;
+    const u = i / 3 - 0.5;
+    const arcZ = -u * u * sz * 0.5;
     /* The scaphoid is the one in the first row on the thumb's side. */
-    out.push({ part: i === (s === 1 ? 0 : 3) ? "scaphoid" : "carpals", geo: ball(carpalR, [xOff, sy * 0.68, arcZ], [1.05, 0.85, 0.82]) });
-    out.push({ part: "carpals", geo: ball(carpalR * 0.95, [xOff * 1.06, sy * 0.52, arcZ + sz * 0.08], [1.0, 0.88, 0.84]) });
+    out.push({ part: i === (s === 1 ? 0 : 3) ? "scaphoid" : "carpals", geo: block([(u * 1.01 - s * 0.35) * sx, sy * 0.74, arcZ], [sx * 0.162, sy * 0.079, sz * 0.36]) });
+    out.push({ part: "carpals", geo: block([(u * 0.96 + s * 0.04) * sx, sy * 0.573, arcZ], [sx * 0.155, sy * 0.0795, sz * 0.33]) });
   }
   /* Five digits: [xBase, xTipSpread, metaLen, proxLen, midLen, distLen, zCurl, isThumb] */
   const digits: readonly [number, number, number, number, number, number, number, boolean][] = [
@@ -125,5 +138,10 @@ export function buildHandFootBone(id: string, sweep: Sweep): THREE.BufferGeometr
   const pieces = (whole === "hand" ? handPieces : footPieces)(...shape.scale, sideName === "right" ? -1 : 1, sweep);
   const own = pieces.filter((p) => part === whole || p.part === part);
   for (const p of pieces) if (!own.includes(p)) p.geo.dispose();
-  return joinPieces(own).translate(...shape.center);
+  const geo = joinPieces(own).translate(...shape.center);
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  const grow = whole === "hand" ? growHand : growFoot;
+  for (let i = 0; i < pos.count; i++) pos.setXYZ(i, ...grow([pos.getX(i), pos.getY(i), pos.getZ(i)]));
+  geo.computeVertexNormals();
+  return geo;
 }

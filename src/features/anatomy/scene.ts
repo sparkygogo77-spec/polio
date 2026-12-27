@@ -36,6 +36,9 @@ import { outwardFrom, pressUnderSkin, segmentProfile, tuckUnderSkin } from "./bo
 import { drawerShift, fitBoxDistance, freeWidth, type DrawerCover } from "./cameraFit.ts";
 import { buildSideSheet, buildTrunkSheet, pressUnderTrunk, tuckUnderTrunk } from "./trunkMuscles.ts";
 import { buildPelvisBone } from "./pelvisBones.ts";
+import { buildKneePart, endInKneeTendon } from "./kneeBones.ts";
+import { buildSkinPatch } from "./skinSheets.ts";
+import { HAND_THICKNESS, liesInHand } from "./limbSize.ts";
 import { buildHandFootBone, footPieces, handPieces, joinPieces } from "./handFootBones.ts";
 import { buildRibBars } from "./ribBars.ts";
 import { buildShoulderPart } from "./shoulderBones.ts";
@@ -647,7 +650,7 @@ function createBodySegmentMesh(
   } else {
     const geo = new THREE.CapsuleGeometry(
       rTop * 0.68,
-      Math.max(0.02, length * 0.56),
+      Math.max(0.02, length * 0.96),
       10,
       18
     );
@@ -2177,6 +2180,15 @@ const BROAD_MUSCLES: Record<string, readonly [number, number]> = {
   "musc-orbicularis-oris": [0.18, 0.56],
 };
 
+/** Which way each skin sheet of the hand and foot faces, and its width in times its radius. */
+const FLAT_SKIN: Record<string, readonly [readonly [number, number, number], number]> = {
+  "skin-palmar": [[0, 0, 1], 0.8],
+  "skin-aponeurosis-palmar": [[0, 0, 1], 0.9],
+  "skin-nail-matrix-hand": [[0, 0, 1], 0.85],
+  "skin-aponeurosis-plantar": [[0, 1, 0], 1.0],
+  "skin-nail-matrix-foot": [[0, 1, 0], 1.25],
+};
+
 /** Trunk muscles that lie behind the chest, belly and back sheets, and how far under the surface. */
 const UNDER_TRUNK: Record<string, number> = {
   "musc-pec-minor": 0.019,
@@ -2228,6 +2240,22 @@ function muscleForm(structure: AnatomyStructure, length: number): MuscleForm {
  * translucent cutaneous/pleural shells, lymph node chains, lobular organs, GI/airway/vascular/neural tubes).
  */
 export function buildCurveStructureGeometry(
+  structure: AnatomyStructure,
+  curve: THREE.CatmullRomCurve3,
+  curveLength: number
+): { geometry: THREE.BufferGeometry; pickRadius: number; wantsHalo: boolean } {
+  if (!liesInHand(structure)) return buildSweptPart(structure, curve, curveLength);
+  /* Built on a smaller copy of its line and then enlarged: the same line, but thicker. */
+  const middle = curve.getPointAt(0.5);
+  const small = new THREE.CatmullRomCurve3(
+    curve.points.map((p) => p.clone().sub(middle).divideScalar(HAND_THICKNESS).add(middle)), false, "centripetal", 0.45
+  );
+  const built = buildSweptPart(structure, small, curveLength);
+  built.geometry.translate(-middle.x, -middle.y, -middle.z).scale(HAND_THICKNESS, HAND_THICKNESS, HAND_THICKNESS).translate(middle.x, middle.y, middle.z);
+  return { ...built, pickRadius: built.pickRadius * HAND_THICKNESS };
+}
+
+function buildSweptPart(
   structure: AnatomyStructure,
   curve: THREE.CatmullRomCurve3,
   curveLength: number
@@ -2455,6 +2483,8 @@ export function buildCurveStructureGeometry(
   if (kind === "shell" || sys === "integumentary") {
     const isPleura = sys === "pulmonary";
     const isApron = id === "dig-greater-omentum";
+    /* Skin, fibre sheet and nails of the hand and foot lie flat on it, no wider than it is. */
+    const flat = FLAT_SKIN[id.replace(/-(left|right)$/, "")];
     const rShell = isPleura
       ? clamp(structure.radiusMm * 0.0016, 0.009, 0.022)
       : clamp(structure.radiusMm * 0.00225, 0.017, 0.052);
@@ -2464,9 +2494,9 @@ export function buildCurveStructureGeometry(
         radialSegments: 16,
         radiusFn: (u) => rShell * (0.34 + 0.76 * Math.pow(Math.sin(u * Math.PI), 0.52)),
         /* The apron of fat lies flat behind the belly muscle; the rest keep the turn of their own line. */
-        aspectU: isApron ? 0.28 : isPleura ? 1.68 : 1.88,
-        aspectV: isApron ? 1.88 : isPleura ? 0.42 : 0.28,
-        outward: isApron ? outwardFrom(curve.getPointAt(0.5)) : undefined,
+        aspectU: flat ? 0.16 : isApron ? 0.28 : isPleura ? 1.68 : 1.88,
+        aspectV: flat ? flat[1] : isApron ? 1.88 : isPleura ? 0.42 : 0.28,
+        outward: flat ? () => new THREE.Vector3(...flat[0]) : isApron ? outwardFrom(curve.getPointAt(0.5)) : undefined,
         fluteAmp: 0.04,
         fluteFreq: 4,
         capScale: 0.28,
@@ -2945,12 +2975,13 @@ export class AnatomyStage {
       }
 
       const fitted = buildSkullBone(structure.id) ?? buildPelvisBone(structure.id) ?? buildShoulderPart(structure.id) ??
-        buildRibBars(structure.id) ?? buildHandFootBone(structure.id, buildProfiledSweepGeometry);
+        buildRibBars(structure.id) ?? buildHandFootBone(structure.id, buildProfiledSweepGeometry) ??
+        buildKneePart(structure.id) ?? buildSkinPatch(structure.id);
       if (fitted) {
         /* Built in body coordinates, so it meets its neighbours. */
         const mesh = new THREE.Mesh(ensureFiniteAttributes(fitted), mainMaterial);
         /* A picked whole hand or foot lies exactly on its own bones, so it is drawn after them. */
-        mesh.renderOrder = isWholeHandOrFoot(structure.id) ? AFTER_SOLID_ORDER : structure.organShape || structure.system === "muscular" ? 3 : 4;
+        mesh.renderOrder = isWholeHandOrFoot(structure.id) ? AFTER_SOLID_ORDER : structure.system === "integumentary" ? 2 : structure.organShape || structure.system === "muscular" ? 3 : 4;
         group.add(mesh);
         mainMeshes.push(mesh);
         hitObjects.push(mesh);
@@ -2965,7 +2996,8 @@ export class AnatomyStage {
             organ.rotation[2]
           );
         }
-        const organGeo = buildOrganShapeGeometry(organ);
+        group.updateMatrix();
+        const organGeo = endInKneeTendon(structure.id, buildOrganShapeGeometry(organ), group.matrix);
         const mesh = new THREE.Mesh(organGeo, mainMaterial);
         mesh.renderOrder =
           structure.system === "integumentary"
@@ -3011,7 +3043,7 @@ export class AnatomyStage {
             structure.radiusMm * 0.00125,
             0.0052,
             0.022
-          );
+          ) * (liesInHand(structure) ? HAND_THICKNESS : 1);
           const haloGeo = new THREE.TubeGeometry(
             curve,
             clamp(Math.round(curveLength * 72), 14, 60),

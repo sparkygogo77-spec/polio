@@ -139,3 +139,29 @@ export function bothSides(half: (u: number, v: number) => THREE.Vector3): (u: nu
     return p;
   };
 }
+
+/** One slice of a loft: its middle, half its width (x), and half its size the other way. */
+export type Ring = readonly [number, number, number, number, number];
+
+/** A closed solid through flat oval slices. They lie level and run down the body, or with "z" stand up and run forwards. */
+export function loft(rings: readonly Ring[], round: number, along: "y" | "z" = "y"): THREE.BufferGeometry {
+  const verts: number[] = [];
+  const index: number[] = [];
+  rings.forEach(([x, y, z, wide, deep], i) => {
+    for (let k = 0; k < round; k++) {
+      const a = (k / round) * Math.PI * 2;
+      const other = Math.sin(a) * deep;
+      verts.push(x + Math.cos(a) * wide, y + (along === "z" ? other : 0), z + (along === "z" ? 0 : other));
+      if (i === rings.length - 1) continue;
+      const [q, n] = [i * round + k, i * round + ((k + 1) % round)];
+      index.push(q, n, n + round, q, n + round, q + round);
+    }
+  });
+  const end = rings.length * round;
+  verts.push(...rings[0]!.slice(0, 3), ...rings[rings.length - 1]!.slice(0, 3));
+  for (let k = 0; k < round; k++) {
+    const n = (k + 1) % round;
+    index.push(end, n, k, end + 1, end - round + k, end - round + n);
+  }
+  return solid(new Float32Array(verts), index);
+}
