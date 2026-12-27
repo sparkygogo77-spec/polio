@@ -6,8 +6,9 @@
  * code diffs, status indicator boxes, and real per-(model × effort) token & relative $ costs
  * into ONE collapsible, stacked view.
  *
+ * - "Now" stands above the list and never scrolls: what waits on J, then what runs.
  * - Coordinators are the groups. Each holds its active waves, its loose messages, and one
- *   folded "Completed waves (N)" row.
+ *   folded "Completed (N)" row for the waves and lanes that are finished.
  * - Swarms, waves, threads, and coordinator turns automatically stack & collapse together
  *   with combined status boxes, token/cost rollups, diff counts, and model×effort pills.
  * - Expanding a stack (or clicking "Expand all") reveals every individual pane/message
@@ -23,6 +24,7 @@ import {
   diffLines,
   isOriginRef,
   mentionsJ,
+  plainTitle,
   splitMentions,
   type ChatMessage,
   type ChatProfile,
@@ -43,6 +45,8 @@ import {
   buildUnifiedStacks,
   filterCoordinatorGroup,
   groupStacksByCoordinator,
+  stackIsActive,
+  stackWaitsOnJ,
   type CoordinatorGroup,
   type ItemStatus,
   type SenderLook,
@@ -139,6 +143,9 @@ export function OriginChips({ origins, onOpenRef, findIdea }: { origins: readonl
     </div>
   );
 }
+
+/** "Thread · OPUS_B18_X": the lane's words after the kind. */
+const plainStackTitle = (title: string) => (title.startsWith("Thread · ") ? "Thread · " + plainTitle(title.slice(9)) : plainTitle(title));
 
 function StatusBox({ status, count }: { status: ItemStatus; count?: number }) {
   const s = STATUS_STYLE[status];
@@ -370,11 +377,11 @@ function UnifiedItemCard({
     >
       <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 5, fontSize: 10.5, minWidth: 0 }}>
         <b title={item.speaker} style={{ color: col, maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-          {withSingleEmoji(MODEL_INFO[item.modelKey].icon, item.speaker)}
+          {plainTitle(withSingleEmoji(MODEL_INFO[item.modelKey].icon, item.speaker))}
         </b>
         {item.coordinator && item.coordinator !== "Group" && item.coordinator !== item.speaker && (
           <span style={{ padding: "0 5px", borderRadius: 5, background: "rgba(255,255,255,.08)", color: "#cbd5e1", fontSize: 9.5, fontWeight: 700 }}>
-            {item.coordinator}
+            {plainTitle(item.coordinator)}
           </span>
         )}
         {item.mentionsJ && <AtJBadge />}
@@ -585,8 +592,8 @@ function StackCard({
       >
         {/* Row 1: Stack title + live status indicator boxes */}
         <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
-          <span style={{ fontWeight: 800, fontSize: 11.5 }}>
-            {expanded ? "▾" : "▸"} {STACK_ICON[stack.kind]} {stack.title}
+          <span title={stack.title} style={{ fontWeight: 800, fontSize: 11.5, minWidth: 0, overflowWrap: "anywhere" }}>
+            {expanded ? "▾" : "▸"} {STACK_ICON[stack.kind]} {plainStackTitle(stack.title)}
           </span>
           <span style={{ padding: "0 6px", borderRadius: 6, background: "rgba(255,255,255,.08)", color: "#cbd5e1", fontSize: 10, fontWeight: 700 }}>
             {countWords(stack.counts.total, "item")}
@@ -600,7 +607,7 @@ function StackCard({
         {/* Folded, a stack says what happened, not only how much: its newest message for J, else its newest. */}
         {!expanded && (
           <span data-stack-headline="" style={{ display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical", overflow: "hidden", fontSize: 11.5, lineHeight: 1.4, overflowWrap: "anywhere" }}>
-            <b style={{ color: bubbleColorFor(stack.headline.modelKey, colors) }}>{stack.headline.speaker}: </b>
+            <b style={{ color: bubbleColorFor(stack.headline.modelKey, colors) }}>{plainTitle(stack.headline.speaker)}: </b>
             <MentionText text={stack.headline.summary} />
           </span>
         )}
@@ -647,7 +654,7 @@ function StackCard({
       {/* A folded stack still offers its newest report, so J reads it without opening the stack first. */}
       {!expanded && newestReport ? (
         <div data-stack-report="" style={{ padding: "0 10px 8px" }}>
-          <FullReportDrawer key={newestReport.id} text={newestReport.fullReport} meta={[newestReport.speaker, newestReport.reportMeta].filter(Boolean).join(" · ")} />
+          <FullReportDrawer key={newestReport.id} text={newestReport.fullReport} meta={[plainTitle(newestReport.speaker), newestReport.reportMeta].filter(Boolean).join(" · ")} />
         </div>
       ) : null}
 
@@ -685,7 +692,45 @@ function TokenCost({ of }: { of: UnifiedStack }) {
   );
 }
 
-/** One coordinator: finished waves folded into one row on top, then what is going on, the newest last. */
+/** One line of "Now": where it is, and which rows have to open to show it. */
+type NowRow = { id: string; forJ: boolean; item: UnifiedItem; opens: string[] };
+const NOW_SHOWN = 4;
+/** What waits on J first, then every lane that works, the newest first in each. */
+function nowRowsOf(groups: readonly CoordinatorGroup[]): NowRow[] {
+  const forJ: NowRow[] = [], runs: NowRow[] = [];
+  for (const g of groups) for (const s of [...g.active, ...g.completed, ...g.loose]) {
+    const opens = [g.rollup.id, ...(g.completed.includes(s) && g.completedRollup ? [g.completedRollup.id] : []), s.id];
+    const asks = s.items.filter((it) => it.waitsOnJ);
+    for (const item of asks) forJ.push({ id: item.id, forJ: true, item, opens });
+    const works = stackIsActive(s, g.newestMs) ? s.items.findLast((it) => it.source === "pane" && it.status === "running") ?? s.items.findLast((it) => !it.waitsOnJ && stackIsActive({ items: [it] }, g.newestMs)) : undefined;
+    if (works) runs.push({ id: works.id, forJ: false, item: works, opens });
+  }
+  const newest = (a: NowRow, b: NowRow) => b.item.atMs - a.item.atMs;
+  return [...forJ.sort(newest), ...runs.sort(newest)];
+}
+function NowStrip({ rows, colors, onGo }: { rows: readonly NowRow[]; colors: ColorMap; onGo: (r: NowRow) => void }) {
+  const [all, setAll] = React.useState(false);
+  if (!rows.length) return null;
+  const shown = all ? rows : rows.slice(0, NOW_SHOWN), more = rows.length - NOW_SHOWN;
+  return (
+    <div data-now-strip={rows.length} role="group" aria-label="Needs you and running now" style={{ flexShrink: 0, minWidth: 0, maxHeight: 190, overflowX: "hidden", overflowY: "auto", display: "flex", flexDirection: "column", gap: 3 }}>
+      {shown.map((r) => {
+        const s = STATUS_STYLE[r.item.status === "blocked" || r.item.status === "review" ? r.item.status : "running"], tint = r.forJ ? AT_J_GOLD : s.dot;
+        return (
+          <button key={r.id} type="button" data-now-row={r.id} data-now-kind={r.forJ ? "for-j" : "running"} onClick={() => onGo(r)} title={`${r.item.speaker}: ${r.item.summary}`}
+            style={{ flex: "none", display: "flex", alignItems: "center", gap: 6, width: "100%", minWidth: 0, padding: "3px 8px", borderRadius: 8, border: `1px solid ${tint}66`, background: tint + "14", color: "#eef2ff", fontSize: 11, textAlign: "left", cursor: "pointer" }}>
+            <b style={{ flex: "none", color: tint, fontSize: 10 }}>{r.forJ ? "Needs you" : `● ${s.label}`}</b>
+            <b style={{ flex: "0 1 auto", maxWidth: "40%", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: bubbleColorFor(r.item.modelKey, colors) }}>{plainTitle(r.item.speaker)}</b>
+            <span style={{ flex: "1 1 0%", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.item.summary}</span>
+          </button>
+        );
+      })}
+      {more > 0 && <button type="button" data-now-more="" aria-expanded={all} onClick={() => setAll(!all)} style={{ flex: "none", alignSelf: "flex-start", padding: "0 8px", border: 0, background: "none", color: "#bae6fd", fontSize: 10, fontWeight: 700, cursor: "pointer" }}>{all ? "Show fewer ▴" : `${more} more ▾`}</button>}
+    </div>
+  );
+}
+
+/** One coordinator: what works or waits on J, then the loose messages, the newest last, then everything finished in one row. */
 function CoordinatorCard({ group, open, isOpen, onToggle, showAll, card }: {
   group: CoordinatorGroup;
   open: boolean;
@@ -699,16 +744,19 @@ function CoordinatorCard({ group, open, isOpen, onToggle, showAll, card }: {
   const { rollup, active, completed, completedRollup, loose } = group;
   const working = active.length > 0;
   const newestLoose = new Set(showAll ? loose : loose.slice(-limit));
-  const looseShown = loose.filter((s) => newestLoose.has(s) || s.items.some((it) => it.source === "pane" && it.status === "running"));
+  const first = (s: UnifiedStack) => stackWaitsOnJ(s) || stackIsActive(s, group.newestMs);
+  const looseShown = loose.filter((s) => newestLoose.has(s) || first(s) || s.items.some((it) => it.source === "pane" && it.status === "running"));
   const hidden = loose.length - looseShown.length;
-  const current = [...active, ...looseShown].sort((a, b) => a.latestMs - b.latestMs);
+  const byTime = (a: UnifiedStack, b: UnifiedStack) => a.latestMs - b.latestMs;
+  const onTop = [...active, ...looseShown.filter(first)].sort((a, b) => Number(stackWaitsOnJ(b)) - Number(stackWaitsOnJ(a)) || byTime(a, b));
+  const rest = looseShown.filter((s) => !first(s)).sort(byTime);
   const doneOpen = !!completedRollup && isOpen(completedRollup.id, false);
   const report = completedRollup?.items.findLast((it) => it.fullReport);
 
   return (
     <section data-coord-group={group.key} data-coord-open={open ? "1" : "0"} style={{ flexShrink: 0, borderRadius: 14, background: "rgba(8,13,26,.72)", border: `1px solid ${working ? "rgba(52,227,162,.45)" : "rgba(148,163,184,.28)"}` }}>
       <button type="button" data-coord-head="" aria-expanded={open} onClick={() => onToggle(rollup.id, !open)} style={{ ...HEAD_BUTTON, padding: "8px 10px" }}>
-        <b data-coord-name="" title={group.label} style={{ fontSize: 12.5, maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}><span aria-hidden>{open ? "▾" : "▸"}</span>{group.icon ? ` ${group.icon}` : ""} {group.label}</b>
+        <b data-coord-name="" title={group.label} style={{ fontSize: 12.5, maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}><span aria-hidden>{open ? "▾" : "▸"}</span>{group.icon ? ` ${group.icon}` : ""} {plainTitle(group.label)}</b>
         <span style={{ color: "#94a3b8", fontSize: 10, fontWeight: 700 }}>
           {working ? `${countWords(active.length, "active wave")} ` : ""}· {countWords(rollup.counts.total, "item")}
         </span>
@@ -722,27 +770,28 @@ function CoordinatorCard({ group, open, isOpen, onToggle, showAll, card }: {
       </button>
       {open && (
         <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: "0 7px 7px" }}>
-          {completedRollup && (
-            <div data-completed-waves={group.key} data-completed-open={doneOpen ? "1" : "0"} style={{ borderRadius: 10, border: "1px solid rgba(148,163,184,.22)", background: "rgba(148,163,184,.07)" }}>
-              <button type="button" data-completed-toggle="" title="Finished, or quiet for over 2 hours" aria-expanded={doneOpen} onClick={() => onToggle(completedRollup.id, !doneOpen)} style={{ ...HEAD_BUTTON, padding: "6px 9px" }}>
-                <b style={{ fontSize: 11, color: "#cbd5e1" }}><span aria-hidden>{doneOpen ? "▾" : "▸"}</span> ✓ {completedRollup.title}</b>
-                {completedRollup.mentionsJCount > 0 && <AtJBadge count={completedRollup.mentionsJCount} />}
-                <TokenCost of={completedRollup} />
-              </button>
-              {!doneOpen && report ? (
-                <div data-stack-report="" style={{ padding: "0 9px 7px" }}>
-                  <FullReportDrawer key={report.id} text={report.fullReport} meta={[report.speaker, report.reportMeta].filter(Boolean).join(" · ")} />
-                </div>
-              ) : null}
-              {doneOpen && <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: "0 6px 6px" }}>{completed.map(card)}</div>}
-            </div>
-          )}
+          {onTop.map(card)}
           {hidden > 0 && (
             <button type="button" data-earlier-loose="" onClick={() => setLimit((n) => n + 15)} style={{ alignSelf: "center", padding: "2px 9px", borderRadius: 999, border: "1px solid rgba(125,211,252,.3)", background: "transparent", color: "#bae6fd", fontSize: 10, fontWeight: 700, cursor: "pointer" }}>
               ↑ Show earlier messages ({hidden} more)
             </button>
           )}
-          {current.map(card)}
+          {rest.map(card)}
+          {completedRollup && (
+            <div data-completed-waves={group.key} data-completed-open={doneOpen ? "1" : "0"} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", minWidth: 0, borderRadius: 10, border: "1px solid rgba(148,163,184,.22)", background: "rgba(148,163,184,.07)" }}>
+              <button type="button" data-completed-toggle="" title="Finished, or quiet for over 2 hours" aria-expanded={doneOpen} onClick={() => onToggle(completedRollup.id, !doneOpen)} style={{ ...HEAD_BUTTON, width: "auto", flex: "1 1 auto", padding: "5px 9px" }}>
+                <b style={{ fontSize: 11, color: "#cbd5e1" }}><span aria-hidden>{doneOpen ? "▾" : "▸"}</span> ✓ {completedRollup.title}</b>
+                {completedRollup.mentionsJCount > 0 && <AtJBadge count={completedRollup.mentionsJCount} />}
+                <TokenCost of={completedRollup} />
+              </button>
+              {!doneOpen && report ? (
+                <div data-stack-report="" style={{ minWidth: 0, maxWidth: "100%", padding: "0 9px 5px" }}>
+                  <FullReportDrawer key={report.id} text={report.fullReport} meta={[plainTitle(report.speaker), report.reportMeta].filter(Boolean).join(" · ")} />
+                </div>
+              ) : null}
+              {doneOpen && <div style={{ flex: "1 0 100%", minWidth: 0, boxSizing: "border-box", display: "flex", flexDirection: "column", gap: 6, padding: "0 6px 6px" }}>{completed.map(card)}</div>}
+            </div>
+          )}
         </div>
       )}
     </section>
@@ -825,6 +874,19 @@ export function UnifiedGroupDeck({
     if (list.current && pinned.current) list.current.scrollTop = list.current.scrollHeight;
   }, [newest]);
 
+  /* "Now" follows the coordinator and model pills; a search or @J already shows only what it found. */
+  const nowRows = React.useMemo(() => (narrowed ? [] : nowRowsOf(visibleGroups)), [narrowed, visibleGroups]);
+  const [goTo, setGoTo] = React.useState<{ id: string } | null>(null);
+  const go = (r: NowRow) => {
+    pinned.current = false;
+    setGroupLimit((n) => Math.max(n, visibleGroups.length));
+    setExpandedMap((m) => ({ ...m, ...Object.fromEntries(r.opens.map((id) => [id, true])) }));
+    setGoTo({ id: r.id });
+  };
+  React.useEffect(() => {
+    if (goTo) [...(list.current?.querySelectorAll<HTMLElement>("[data-unified-item]") ?? [])].find((e) => e.dataset.unifiedItem === goTo.id)?.scrollIntoView?.({ block: "center" });
+  }, [goTo]);
+
   const toggleAll = () => {
     setAllOpen(!allOpen);
     setExpandedMap({});
@@ -901,7 +963,7 @@ export function UnifiedGroupDeck({
               cursor: "pointer",
             }}
           >
-            {c.label}
+            {plainTitle(c.label)}
           </button>
         ))}
         </div>
@@ -926,6 +988,8 @@ export function UnifiedGroupDeck({
           }}
         />
       </div>
+
+      <NowStrip rows={nowRows} colors={colors} onGo={go} />
 
       {/* Coordinators, the newest last */}
       <div ref={list} data-stack-list="" onScroll={(e) => { pinned.current = atBottom(e.currentTarget, FEED_BOTTOM_PAD); }} style={{ display: "flex", flexDirection: "column", gap: 7, overflowY: "auto", minHeight: 0, flex: "1 1 0%", paddingBottom: 76 }}>

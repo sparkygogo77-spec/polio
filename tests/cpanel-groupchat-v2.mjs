@@ -1,4 +1,4 @@
-// Covers: src/features/agents/coordpanel/groupChatModel.ts, src/features/agents/coordpanel/CoordGroupChat.tsx, src/features/agents/taskline/GroupChat.tsx, src/features/agents/cpages/AllInOneCoordPanel.tsx
+// Covers: src/features/agents/coordpanel/groupChatModel.ts, src/features/agents/coordpanel/swarmStackModel.ts, src/features/agents/coordpanel/UnifiedGroupDeck.tsx, src/features/agents/running/running.ts, src/features/agents/running/RunningOnPc.tsx, src/features/agents/coordpanel/CoordGroupChat.tsx, src/features/agents/taskline/GroupChat.tsx, src/features/agents/cpages/AllInOneCoordPanel.tsx
 // node --import ./tests/lib/ts-resolve.mjs tests/cpanel-groupchat-v2.mjs   (also runs plain: it registers the resolver itself)
 // 💬 CPANELCHAT v2 (J, 21 Dec 2026): model bubble colours J can swap, effort badge, prompt/return details, Opus first-class,
 // shipped-work thumbnail → open + 2.2 s edge trace, Code/Doc tabs, reply threads, and the feed scrolling to its last question.
@@ -295,5 +295,159 @@ ok("taskline GroupChat shares the model colours and the effort badge", () => {
   assert.match(task, /<Effort text=/);
   assert.match(task, /MODEL_INFO\.opus\.name/);
 });
+
+console.log("clean C-Panel: plain cards, finished work folded, narrow panels");
+const R = await import("../src/features/agents/running/running.ts");
+const S = await import("../src/features/agents/coordpanel/swarmStackModel.ts");
+const NOISE = /\bOPUS_|\b[A-Za-z]:[\\/]|\b(?=[a-f]*\d)(?=\d*[a-f])[0-9a-f]{7,40}\b/;
+ok("a card shows no commit, Windows path or OPUS_ code, and the drawer keeps them all", () => {
+  for (const [raw, card] of [
+    ["OPUS_B18_CPANEL_CLEAN: The cards are clean and committed as 6ce2806e0.", "The cards are clean and committed."],
+    ["Both parts of `OPUS_M17_KINO_PROFILER` are done in commit 1234567.", "Both parts of kino profiler are done."],
+    ["The one lane here, the block car (OPUS_M15_MC_BLOCKCAR), needs a fix.", "The one lane here, the block car, needs a fix."],
+    ["Saved C:\\Program Files\\Git\\bin\\bash.exe and C:\\Users\\Josh\\Downloads\\New folder\\work-a\\notes.md today.", "Saved bash.exe and notes.md today."],
+    ["Done and committed on opus-swarm/w17-mc-opus-m17-ground-lands-pmj6.", "Done and committed on its own branch."],
+  ]) {
+    assert.equal(g.plainSummary(raw), card);
+    assert.ok(!NOISE.test(g.plainSummary(raw)));
+    assert.equal(g.fullReportOf({ fromId: "opus", text: raw }), raw, "what the card leaves out is one press away");
+  }
+  assert.equal(g.fullReportOf({ fromId: "opus", text: "Done. See https://example.com" }), "", "nothing left out, no drawer");
+  assert.equal(g.plainSummary("Verdict: FIX."), "Review asks for a fix.");
+  assert.equal(g.plainSummary("Hit a problem: Ignoring 1 permissions.allow entry from .claude/settings.json: this workspace has not been trusted."), "Sent only a setup warning, no report.");
+  const m = { id: "1", at: at(0), fromId: "opus", task: "OPUS_B18_CPANEL_CLEAN", text: "Done." };
+  assert.match(g.detailLine(g.promptDetail(m)), /· C-Panel clean/);
+  assert.match(g.reportMeta(m), /OPUS_B18_CPANEL_CLEAN/, "the report's own line keeps the code");
+  for (const t of ["OPUS_".repeat(4000), "C:\\a ".repeat(4000), "C:\\" + "a ".repeat(9000), "(OPUS_A".repeat(3000)]) { const t0 = Date.now(); g.plainSummary(t); assert.ok(Date.now() - t0 < 500, "slow on " + t.slice(0, 8)); }
+});
+ok("programs and senders get readable names; a real title is never touched", () => {
+  for (const [raw, name] of [
+    ["🎛️ OPUS_B18_HARNESS_CONTROL · Opus Med · Harness Contro…", "🎛️ Opus Med · Harness Control"],
+    ["✨ OPUS_B18_CPANEL_CLEAN · Opus Med · Clean C-Panel Cards", "✨ Opus Med · Clean C-Panel Cards"],
+    ["⚙️ OPUS_COORD_MODSYS_REV15_B2 · Opus Med Review W15#2 ·…", "⚙️ Opus Med Review W15#2 · Mod Systems Review"],
+    ["🔧 OPUS_M15_MC_BLOCKCAR_FIX · Opus Refine · OPUS_M15_MC_…", "🔧 Opus Refine · MC Blockcar Fix"],
+    ["OPUS_B18_HELPER_STREAM", "Helper Stream"],
+    ["node agents/neon/opus-swarm.mjs --pool 3", "Opus swarm"],
+    ["C:\\Users\\Josh\\Downloads\\New folder\\agents\\astra-review.ps1", "Astra review"],
+    ["Fix tests/board.mjs timing", "Fix tests/board.mjs timing"], ["Codex / Astra", "Codex / Astra"], ["Neon · Next.js", "Neon · Next.js"], ["⚡ Neon Atlas (C215)", "⚡ Neon Atlas (C215)"],
+  ]) assert.equal(R.plainTitle(raw), name);
+  assert.equal(R.nameWords({ name: "x" }, { emoji: "🎛️", code: "OPUS_B18_HARNESS_CONTROL", name: "", colour: "#fff" }, false), "🎛️ Harness Control");
+  assert.deepEqual([42_000, 725_000, 3_840_000, 183_600_000].map((ms) => R.elapsedWords(0, ms)), ["42s", "12m 05s", "1h 04m", "2d 3h"]);
+});
+const lane = (id, min, task, text, more = {}) => ({ id, at: at(min), fromId: "opus", model: "Opus 5.6", effort: "medium", task, title: "Opus Low Refine · " + task, text, ...more });
+const swarm = [
+  lane("d1", 1, "OPUS_B1_TOP_BAR", "The top bar is done, commit 6ce2806e0."), lane("d2", 15, "OPUS_B2_API_GUARDS", "The guards are merged."), lane("d3", 30, "OPUS_B3_NOTES", "Notes are finished."),
+  lane("r1", 45, "OPUS_B4_LIVE_VIEW", "Working on C:\\Users\\Josh\\a.ts now", { stats: { status: "running" } }),
+  { id: "q1", at: at(46), fromId: "neon", text: "@J pick A or B for the menu." },
+  lane("d4", 57, "OPUS_B5_SOUND", "Sound is done."), { id: "n1", at: at(58), fromId: "neon", text: "All lanes reported." },
+];
+ok("finished lanes fold into Completed (N); a running lane and a question to J never do", () => {
+  const groups = S.groupStacksByCoordinator(S.buildUnifiedStacks(swarm, []));
+  const idsOf = (list) => list.flatMap((s) => s.items.map((i) => i.id.slice(4))).sort();
+  assert.deepEqual(idsOf(groups.flatMap((x) => x.completed)), ["d1", "d2", "d3", "d4"]);
+  assert.deepEqual(idsOf(groups.flatMap((x) => [...x.active, ...x.loose])), ["n1", "q1", "r1"]);
+  for (const x of groups) if (x.completedRollup) assert.equal(x.completedRollup.title, `Completed (${x.completed.length})`);
+  assert.deepEqual([...g.waitingOnJ(swarm)], ["q1"]);
+  assert.deepEqual([...g.waitingOnJ([...swarm, { id: "a1", at: at(59), fromId: "j", to: "neon", replyTo: "q1", text: "A" }])], [], "answered is not waiting");
+  assert.deepEqual([...g.waitingOnJ([{ id: "a0", at: at(2), fromId: "j", to: "neon", text: "hi" }, ...swarm])], ["q1"], "an older word is no answer");
+});
+
+/* Both panels, drawn, then measured in a real browser at the widths J uses. */
+const React = await import("react"), jsx = await import("react/jsx-runtime");
+const { JSDOM } = await import("jsdom");
+const { createRequire } = await import("node:module");
+const ts = createRequire(import.meta.url)("typescript");
+const dom = new JSDOM("<main></main>", { url: "http://localhost/" });
+Object.assign(globalThis, { window: dom.window, document: dom.window.document, getComputedStyle: dom.window.getComputedStyle, IS_REACT_ACT_ENVIRONMENT: true });
+const { createRoot } = await import("react-dom/client");
+const load = (path, mods) => {
+  const { outputText } = ts.transpileModule(src(path), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX } });
+  const out = {}; new Function("exports", "require", outputText)(out, (k) => { assert.ok(k in mods, "no stand-in for " + k); return mods[k]; }); return out;
+};
+const base = { react: React, "react/jsx-runtime": jsx };
+const drawerMod = load("src/features/agents/coordpanel/FullReportDrawer.tsx", base);
+const deck = load("src/features/agents/coordpanel/UnifiedGroupDeck.tsx", { ...base, "./groupChatModel": g, "./swarmStackModel": S, "./FullReportDrawer": drawerMod, "./files/DocOver": { openDoc() {} },
+  "./tokenCostModel": await import("../src/features/agents/coordpanel/tokenCostModel.ts"), "../desktopTitle": await import("../src/features/agents/desktopTitle.ts") });
+const $ = (s) => document.querySelector(s), $$ = (s) => [...document.querySelectorAll(s)];
+const act = (fn) => React.act(async () => fn());
+const okA = async (name, fn) => { await fn(); passed++; console.log("  ✓ " + name); };
+const pages = {};
+
+const deckRoot = createRoot($("main"));
+await act(() => deckRoot.render(React.createElement(deck.UnifiedGroupDeck, { messages: swarm, panes: [], profiles: [], colors: {}, usageSessions: [{ id: "o", model: "Opus 5.6", effort: "medium", tokens: 9e5 }] })));
+await okA("deck: what needs J, then what runs, stand above the list; finished cards wait in one bar", async () => {
+  assert.deepEqual($$("[data-now-row]").map((e) => [e.dataset.nowRow, e.dataset.nowKind]), [["msg:q1", "for-j"], ["msg:r1", "running"]]);
+  assert.ok(!$("[data-stack-list]").contains($("[data-now-strip]")), "outside the part that scrolls");
+  assert.ok($("[data-now-strip]").compareDocumentPosition($("[data-stack-list]")) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING);
+  for (const bar of $$("[data-completed-waves]")) { assert.equal(bar.dataset.completedOpen, "0"); assert.match(bar.textContent, /✓ Completed \(\d+\)/); assert.equal(bar.nextElementSibling, null, "under what still runs"); }
+  assert.ok($$("[data-completed-waves]").length > 0 && !$("[data-unified-item='msg:d2']"));
+  assert.ok(!NOISE.test($("[data-unified-group-deck]").textContent), $("[data-unified-group-deck]").textContent);
+  pages.deck = $("[data-unified-group-deck]").outerHTML;
+  await act(() => $("[data-completed-toggle]").click());
+  assert.equal($("[data-completed-waves]").dataset.completedOpen, "1");
+});
+await okA("deck: pressing a running row opens its card, and a path left off a card is in its report", async () => {
+  await act(() => $("[data-now-row='msg:r1']").click());
+  const card = $("[data-unified-item='msg:r1']");
+  assert.ok(card && !NOISE.test(card.textContent));
+  await act(() => card.querySelector("[data-report-toggle]").click());
+  assert.match(card.querySelector("[data-report-body]").textContent, /C:\\Users\\Josh\\a\.ts/);
+  assert.match(card.querySelector("[data-report-meta]").textContent, /OPUS_B4_LIVE_VIEW/);
+});
+await act(() => deckRoot.unmount());
+
+const started = Date.now() - 725_000;
+const chatRow = (pid, name, more = {}) => ({ pid, chat: null, name, status: "busy", idleMin: 0, mb: 170, running: [], startedAt: new Date(started).toISOString(), stopsAt: null, ...more });
+const answer = { now: Date.now(), live: true, watcher: "on", servers: [], apps: [{ id: "cx", app: "antigravity", title: "OPUS_B18_REMOTE_LAPTOP" }],
+  chats: [chatRow(1, "🎛️ OPUS_B18_HARNESS_CONTROL · Opus Med · Harness Contro…"), chatRow(2, "node agents/neon/opus-swarm.mjs --pool 3"), chatRow(3, "A very long chat title that goes on well past the edge of a narrow panel and then some more", { status: "idle", idleMin: 9 })],
+  jobs: [{ pid: 9, kind: "server", port: 3917, mb: 2098, parts: 8, owner: 1, ageMin: 1419, inUse: true, names: ["powershell.exe", "cmd.exe", "node.exe", "node.exe"] }] };
+globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => answer });
+const strip = load("src/features/agents/running/RunningOnPc.tsx", { ...base, "react-dom": await import("react-dom"), "lucide-react": { Cpu: () => null, X: () => null }, "../context": { HELPER_ORIGIN: "" },
+  "../since": { READ_WAIT_MS: 1000, pollHelper: (read) => { void read(); return () => {}; } }, "../feed": { useLive: (pick) => pick({ helper: { state: "on" } }) }, "./running": R });
+const stripRoot = createRoot($("main"));
+await act(() => stripRoot.render(React.createElement(strip.RunningOnPc, { who: () => null })));
+await act(() => $("[data-running-key]").click());
+await okA("Running on this PC: readable names and a clock that counts", async () => {
+  assert.deepEqual($$("[data-running-row=chat] > span [data-running-name]").slice(0, 2).map((e) => e.textContent).sort(), ["Opus swarm", "🎛️ Opus Med · Harness Control"].sort());
+  assert.equal($("[data-running-row=app] [data-running-name]").textContent, "Remote Laptop");
+  assert.ok(!NOISE.test($("[data-running-list]").textContent));
+  const clocks = () => $$("[data-running-elapsed]").map((e) => e.textContent);
+  assert.equal(clocks().length, 2, "an idle chat has no clock");
+  const before = clocks()[0]; assert.match(before, /^12m \d\ds$/);
+  await act(() => new Promise((r) => setTimeout(r, 1100)));
+  assert.notEqual(clocks()[0], before);
+  pages.strip = $("[data-running-list]").outerHTML;
+});
+await act(() => stripRoot.unmount());
+
+const { compile } = await import("@tailwindcss/node");
+const css = (await compile('@import "tailwindcss";', { base: new URL("..", import.meta.url).pathname.replace(/^\/(?=[A-Z]:)/i, "").replaceAll("%20", " "), onDependency() {} })).build([...new Set([...pages.strip.matchAll(/class="([^"]*)"/g)].flatMap((m) => m[1].replaceAll("&amp;", "&").split(/\s+/)))]);
+const { chromium } = await import("playwright-core");
+const browser = await chromium.launch({ args: ["--no-sandbox"] });
+try {
+  const page = await browser.newPage({ viewport: { width: 420, height: 800 } });
+  for (const [name, width, html] of [["deck", 420, pages.deck], ["deck", 320, pages.deck], ["Running on this PC", 420, pages.strip], ["Running on this PC", 360, pages.strip]]) {
+    await okA(`${name} at ${width}px: nothing sticks out, is cut by its box or squeezed to a sliver`, async () => {
+      await page.setViewportSize({ width, height: 800 });
+      const isStrip = html === pages.strip;
+      await page.setContent(`<style>${css}\nbody{margin:0;color:#fff;background:#0b1020;font-family:sans-serif}${isStrip ? "[data-running-list]{left:8px!important;top:8px!important;width:calc(100vw - 16px)!important}" : "body>div{height:780px;padding:0 8px}"}</style>${isStrip ? html : `<div style="display:flex;flex-direction:column">${html}</div>`}`);
+      const bad = await page.evaluate(() => {
+        const out = [], sideways = (e) => { for (let p = e.parentElement; p; p = p.parentElement) if (p.matches("[data-coord-strip],[data-cost-pills]")) return true; return false; };
+        if (document.documentElement.scrollWidth > innerWidth) out.push("the page scrolls sideways");
+        for (const e of document.querySelectorAll("button,b,span,li,section")) {
+          const r = e.getBoundingClientRect();
+          if (!r.width || sideways(e)) continue;
+          if (r.right > innerWidth + 1 || r.left < -1) out.push("out of view: " + e.textContent.slice(0, 40));
+        }
+        for (const e of document.querySelectorAll("[data-running-name],[data-now-row] > span,[data-coord-name]")) if (e.getBoundingClientRect().width < 40 && e.scrollWidth > e.clientWidth) out.push("squeezed: " + e.textContent);
+        for (const e of document.querySelectorAll("[data-running-list] ul,[data-stack-list],[data-now-strip]")) if (e.scrollWidth > e.clientWidth + 1) out.push("a list is wider than its box");
+        for (const e of document.querySelectorAll("[data-now-row],[data-completed-toggle]")) if (e.getBoundingClientRect().height > 34) out.push("more than one line: " + e.textContent.slice(0, 40));
+        return out;
+      });
+      if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${isStrip ? "strip" : "deck"}-${width}.png` });
+      assert.deepEqual(bad, []);
+    });
+  }
+} finally { await browser.close(); dom.window.close(); }
 
 console.log(`\ncpanel-groupchat-v2: ${passed} passed`);

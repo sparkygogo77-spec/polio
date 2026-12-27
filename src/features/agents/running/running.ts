@@ -10,7 +10,9 @@ import { isRealDesktopTitle, secondaryCodeBadge } from "../desktopTitle.ts";
 /** 🛑 RUNSTOP: `since` = when its last step began or ended (ms; null from an older Helper), `coord` = a coordinator's program. */
 export type RunChat = { pid: number; chat: string | null; name: string; status: string; idleMin: number; mb: number; running: string[]; stopsAt: number | null; since?: number | null; coord?: boolean;
   /** 📊 USAGELINES: what an idle chat still has going ("shell", "test server", "helper"); from the Helper, else read off its jobs. */
-  background?: string[] };
+  background?: string[];
+  /** When its program started (ms), for the running time; absent from an older Helper. */
+  startedAt?: number | null };
 /**
  * 🧹 SWEEP3 (J, 27 Nov: "Yes, group them"): one test server is one row: its starter, the server and its build workers,
  * `mb` all of them. `owner` = the chat program's pid when the watch knows whose it is; `stopsAt` = when the watch stops it.
@@ -67,8 +69,8 @@ export function readRunning(raw: unknown): RunningNow | null {
   for (const x of r.chats as Record<string, unknown>[]) {
     const p = pid(x?.pid);
     if (p === null) continue;
-    const stops = Date.parse(text(x.stopsAt)), since = Date.parse(text(x.since));
-    chats.push({ pid: p, chat: text(x.chat) || null, name: text(x.name) || "(unnamed)", status: text(x.status) || "unknown", idleMin: Math.floor(num(x.idleMin)), mb: num(x.mb), running: Array.isArray(x.running) ? x.running.filter((n): n is string => typeof n === "string" && !!n) : [], stopsAt: Number.isFinite(stops) ? stops : null, since: Number.isFinite(since) ? since : null, coord: x.coord === true || isCoordName(text(x.name)), ...(Array.isArray(x.background) ? { background: x.background.filter((n): n is string => typeof n === "string" && !!n).slice(0, 8) } : {}) });
+    const stops = Date.parse(text(x.stopsAt)), since = Date.parse(text(x.since)), started = Date.parse(text(x.startedAt));
+    chats.push({ pid: p, chat: text(x.chat) || null, name: text(x.name) || "(unnamed)", status: text(x.status) || "unknown", idleMin: Math.floor(num(x.idleMin)), mb: num(x.mb), running: Array.isArray(x.running) ? x.running.filter((n): n is string => typeof n === "string" && !!n) : [], stopsAt: Number.isFinite(stops) ? stops : null, since: Number.isFinite(since) ? since : null, ...(Number.isFinite(started) ? { startedAt: started } : {}), coord: x.coord === true || isCoordName(text(x.name)), ...(Array.isArray(x.background) ? { background: x.background.filter((n): n is string => typeof n === "string" && !!n).slice(0, 8) } : {}) });
   }
   const servers: RunServer[] = [];
   for (const x of r.servers as Record<string, unknown>[]) {
@@ -119,6 +121,67 @@ function readGuard(raw: unknown): GuardNow | null {
     waiting: rows(q.waiting).map((x) => ({ kind: text(x.kind), what: text(x.what).slice(0, 80), waitedMin: Math.floor(num(x.waitedMin)) })),
     stopped: rows(g.stopped).map((x) => ({ at: Date.parse(text(x.at)) || 0, why: text(x.why).slice(0, 160) })).filter((x) => x.why),
   };
+}
+
+/* ------------------------------------------------------------------------------------------------------------------
+ * Plain names (J, 27 Dec 2026: "I want a better harness mainly"): the swarm calls its programs
+ * "OPUS_B18_HARNESS_CONTROL · Opus Med · Harness Contro…". J reads "Opus Med · Harness Control"; the code stays in the
+ * tooltip and in the full report. The group chat's cards use the same words.
+ * ------------------------------------------------------------------------------------------------------------------ */
+const SPELT: Record<string, string> = { CPANEL: "C-Panel", MODSYS: "mod systems" };
+const SHOUTED = /^(?:MC|PC|UI|UX|HUD|AI|API|FPS|OC|US|NPC|GLB|ADS|GPU|CPU)$/;
+/** "OPUS_B18_HARNESS_CONTROL" → "harness control"; "OPUS_COORD_MODSYS_REV15_B2" → "mod systems review". Any other text stays. */
+export function laneWords(code: string): string {
+  if (!/^OPUS_[A-Z0-9_]+…?$/.test(code)) return code;
+  let parts = code.replace("…", "").split("_").filter(Boolean).slice(1), job = "";
+  if (parts[0] === "COORD") {
+    job = parts.some((p) => /^REV\d+$/.test(p)) ? "review" : parts.some((p) => /^W\d+$/.test(p)) ? "plan" : "";
+    parts = parts.slice(1).filter((p) => !/^(?:REV|W|B)\d+$/.test(p));
+  } else if (parts.length > 1 && /^(?:[A-Z]\d{1,2}|WAVE\d+)$/.test(parts[0]!)) parts = parts.slice(1);
+  const words = parts.map((p) => SPELT[p] ?? (SHOUTED.test(p) || /\d/.test(p) ? p : p.toLowerCase()));
+  return [...words, job].filter(Boolean).join(" ") || "lane";
+}
+/** A sentence without lane codes: one in brackets or in front of the sentence goes, any other reads as words. */
+export function plainCodes(s: string): string {
+  return s.replace(/\s*\(\s*\x60?OPUS_[A-Z0-9_]+…?\x60?\s*\)/g, "")
+    .replace(/^([^\p{L}\p{N}]*?)[\x60*]*OPUS_[A-Z0-9_]+[\x60*]*\s*(?::|·|—|–|-)[\s*]+(?=[^\n]{20})/u, "$1")
+    .replace(/\x60?\b(OPUS_[A-Z0-9_]+)\b\x60?/g, (_, code: string) => laneWords(code));
+}
+const capitals = (s: string) => s.replace(/(^|\s)(\p{Ll})/gu, (_, gap: string, c: string) => gap + c.toUpperCase());
+/** "Opus Med", "Opus Refine", "Opus Med Review W15#2": who does it, not what it is. */
+const ROLE = /^(?:Opus|Fable|Sonnet|Haiku|Helium|Neon|Astra)(?:\s+\d[\d.]*)?(?:\s+(?:Low|Med|Medium|High|xHigh|Max))?(?:\s+(?:Refine|Fix|Review|Plan|Build|Polish)(?:\s+W\d+(?:#\d+)?)?)?$/i;
+/** A command line or a script's path, whole: "node agents/neon/opus-swarm.mjs --pool 3", "C:\\…\\astra-review.ps1". */
+const SCRIPT = /^(?:["']?(?:\S*[\\/])?(?:node|python3?|powershell|pwsh|bash|sh|cmd|npx|tsx)(?:\.exe)?["']?\s[^\n]*?|["']?(?:[A-Za-z]:|\.{0,2})?[\\/][^\n]*?|["']?[\w.-]+[\\/]\S*?|["']?)([\w.-]+)\.(?:mjs|cjs|js|tsx?|ps1|sh|py|bat|cmd)["']?(?:\s+-[^\n]*|\s+\/[^\n]*)?$/i;
+/** A program's or a sender's name as J reads it. A name with no code and no script in it comes back as it is. */
+export function plainTitle(raw: string): string {
+  if (!/OPUS_[A-Z0-9]/.test(raw)) {
+    const script = SCRIPT.exec(raw.trim())?.[1];
+    if (!script) return raw;
+    const words = script.replace(/[-_.]+/g, " ").trim();
+    return words[0]!.toUpperCase() + words.slice(1);
+  }
+  let icon = "", code = "";
+  const said: string[] = [];
+  for (const part of raw.trim().replace(/\s*·\s*…$/, "").split(/\s+·\s+/)) {
+    const m = /^([^\p{L}\p{N}]*)(OPUS_[A-Z0-9_]+)(…?)$/u.exec(part);
+    if (!m) { said.push(plainCodes(part)); continue; }
+    icon ||= m[1]!.trim();
+    /* The program list cuts a name short: the whole code beats a cut one. */
+    if (!code || (code.endsWith("…") && !m[3])) code = m[2]! + m[3]!;
+  }
+  if (code && !said.some((p) => !ROLE.test(p.replace(/^[^\p{L}\p{N}]+/u, "")) && !p.endsWith("…"))) {
+    const kept = said.filter((p) => !p.endsWith("…"));
+    said.splice(0, said.length, ...kept, capitals(laneWords(code)));
+  }
+  return (icon ? icon + " " : "") + said.join(" · ");
+}
+/** How long something has run, by the second: "42s", "12m 05s", "1h 04m", "2d 3h". */
+export function elapsedWords(since: number, now: number): string {
+  const s = Math.max(0, Math.floor((now - since) / 1000)), two = (n: number) => String(n).padStart(2, "0");
+  if (s < 60) return `${s}s`;
+  if (s < 3600) return `${Math.floor(s / 60)}m ${two(s % 60)}s`;
+  if (s < 86_400) return `${Math.floor(s / 3600)}h ${two(Math.floor(s / 60) % 60)}m`;
+  return `${Math.floor(s / 86_400)}d ${Math.floor(s / 3600) % 24}h`;
 }
 
 /** "339 MB", "1.8 GB". */
@@ -254,30 +317,30 @@ export function guardWords(g: GuardNow): string {
 /** "Waiting for a turn: build (WORKX) 2 min, server 0 min"; nothing when nobody waits. */
 export function waitingWords(g: GuardNow): string {
   if (!g.waiting.length) return "";
-  return `Waiting for a turn: ${g.waiting.map((w) => `${w.what || w.kind} ${span(w.waitedMin)}`).join(", ")}`;
+  return `Waiting for a turn: ${g.waiting.map((w) => `${plainTitle(w.what || w.kind)} ${span(w.waitedMin)}`).join(", ")}`;
 }
 /** "Last stopped 3 min ago: test server on port 3652: its chat is gone"; nothing when it stopped nothing yet. */
 export function lastStopWords(g: GuardNow, now: number): string {
   const s = g.stopped[0];
   if (!s) return "";
   const min = Math.max(0, Math.floor((now - s.at) / 60_000));
-  return `Last stopped ${min ? `${span(min)} ago` : "just now"}: ${s.why}`;
+  return `Last stopped ${min ? `${span(min)} ago` : "just now"}: ${plainCodes(s.why)}`;
 }
 
 /** A row's name: the one J typed, else its desktop title, else its badge ("🧹 SWEEP"), else the program's own name; private, a badge or "a chat". */
 export function nameWords(c: Pick<RunChat, "name">, who: Who | null, priv: boolean): string {
-  const badge = who ? [who.emoji, who.code].filter(Boolean).join(" ") : "";
+  const badge = who ? plainTitle([who.emoji, who.code].filter(Boolean).join(" ")) : "";
   if (priv) return badge || "a chat";
   if (who?.namedAt) return badge || who.name || c.name;
-  if (isRealDesktopTitle(who?.desktopTitle)) return who.desktopTitle.trim();
-  return badge || who?.name || c.name;
+  if (isRealDesktopTitle(who?.desktopTitle)) return plainTitle(who.desktopTitle.trim());
+  return badge || plainTitle(who?.name || c.name);
 }
 export const APPS_WORDS = "Working in other apps";
 /** A working app chat's row: its title and its app; private, "a chat". */
 export const appWords = (a: RunApp, priv: boolean) => ({ name: priv ? "a chat" : a.title, app: a.app === "codex" ? "Codex" : "Antigravity", state: "working now" });
 /** The lane code beside a row that shows a title; "" when the name says it already, and on a private screen. */
 export function badgeWords(name: string, who: Who | null, priv: boolean): string {
-  return priv || !who ? "" : secondaryCodeBadge(name, who.code);
+  return priv || !who || /^OPUS_/.test(who.code) ? "" : secondaryCodeBadge(name, who.code);
 }
 
 /** 🖥 CPANEL6: one chat's program memory in MB (all its programs), or null when the Helper lists none for it. */

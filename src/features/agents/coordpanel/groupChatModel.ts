@@ -10,6 +10,8 @@
  */
 
 /* J's message box: its rules stand with the questions' own. */
+import { laneWords, plainCodes, plainTitle } from "../running/running";
+export { laneWords, plainTitle };
 export { answerIn, boxRows, emptyBox, fillBox, fillsLine, replyBox, sentBox, typeBox, typedWords, unfillBox, type AnswerBox } from "../askRow";
 
 /* ------------------------------------------------------------ messages as the Helper sends them */
@@ -90,8 +92,14 @@ const MODEL_ASIDE = new RegExp(`\\s*\\((?=[^()]{0,48}\\))[^()]*\\b${MODEL_NAMES}
 const LABEL = /^[\s*]*(?:verdict|summary|result|status|tl;?dr)\s*:[\s*]*/i;
 const TRUST_WARNING = /Ignoring \d+ permissions\.allow entr[^]*?(?:hasTrustDialogAccepted: true\.?|$)/gi;
 const COMMIT = String.raw`(?=[a-f]*\d)(?=\d*[a-f])[0-9a-f]{7,40}`;
+/** A number called a commit is one, even when it happens to hold no letter. */
+const NAMED_COMMIT = /(?:\s+(?:@|at|as|to|on|in|from))*\s+commit\s+\x60?(?=[a-f]*\d)[0-9a-f]{7,40}\b\x60?/gi;
+/** A swarm branch's name says nothing to J; that it stands on its own branch does. */
+const SWARM_BRANCH = /\x60?\bopus-swarm\/[\w./-]*[\w-]\x60?/g;
+/** What a card leaves out of a text: lane codes, swarm branches, Windows paths, commit numbers. */
+const LEFT_OUT = new RegExp(String.raw`\bOPUS_[A-Z0-9]|\b[A-Za-z]:[\\/]\S|\b${COMMIT}\b|\b[Cc]ommit \x60?\d{7}|\bopus-swarm\/\w`);
 const HASHES = new RegExp(String.raw`(?:\s+(?:@|commit|at|as|to|on|in|from))*\s*\x60?\b(?:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|${COMMIT}(?:\.\.${COMMIT})?)\b\x60?`, "g");
-const PATHS = /https?:\/\/\S+|(["'\x60])[A-Za-z]:[\\/][^"'\x60\n]*\1|(?<![\w/])(?:[A-Za-z]:[\\/](?:[^\s,;"'\x60)]|(?<=[\\/]New) (?=folder\b))*|\/(?:Users|home|tmp)\/[^\s,;"'\x60)]*|(?:src|helper|tests|handovers|agents|docs|public|scripts|work-[\w-]+)[\\/][^\s,;"'\x60)]*|[\w.-]+(?:[\\/][\w.-]+)*[\\/][\w.-]+\.(?:tsx?|jsx|mjs|cjs|css|py|java|json|html|md|txt|log|glb|png|jar))/g;
+const PATHS = /https?:\/\/\S+|(["'\x60])[A-Za-z]:[\\/][^"'\x60\n]*\1|(?<![\w/])(?:[A-Za-z]:[\\/](?:[^\s,;"'\x60)]|(?<=[\\/]New) (?=folder\b)| (?=[\w-]+\\)(?<=[\\/][\w -]+))*|\/(?:Users|home|tmp)\/[^\s,;"'\x60)]*|(?:src|helper|tests|handovers|agents|docs|public|scripts|work-[\w-]+)[\\/][^\s,;"'\x60)]*|[\w.-]+(?:[\\/][\w.-]+)*[\\/][\w.-]+\.(?:tsx?|jsx|mjs|cjs|css|py|java|json|html|md|txt|log|glb|png|jar))/g;
 const baseName = (p: string) => {
   if (/^https?:/.test(p)) return p;
   const end = /[.:!?]*$/.exec(p)![0], bare = p.slice(0, p.length - end.length).replace(/["'\x60]/g, "").replace(/[\\/]+$/, "");
@@ -120,8 +128,8 @@ function plainLines(text: string): string[] {
   const isHeading = (l: string) => /^#{1,6}\s/.test(l) && !LABEL.test(l.replace(/^#+\s*/, ""));
   const prose = lines.filter((l) => !isHeading(l));
   return (prose.length ? prose : lines).map((l) => l.replace(/^(?:#{1,6}|>|[-*+•]|\d{1,2}[.)])\s+/, "").replace(/^\[[ x]\]\s*/i, "").replace(LABEL, ""))
-    .map((l) => l.replace(/!?\[([^\]\n]*)\]\([^)\n]*\)/g, "$1").replace(PATHS, baseName).replace(/(\.[a-z]{2,4}):\d+(?::\d+)?\b/g, "$1")
-      .replace(HASHES, "").replace(MODEL_ASIDE, "").replace(/\s*\(~?\d+(?:\.\d+)?% ctx[^()]*\)/gi, "")
+    .map((l) => l.replace(/!?\[([^\]\n]*)\]\([^)\n]*\)/g, "$1").replace(SWARM_BRANCH, "its own branch").replace(PATHS, baseName).replace(/(\.[a-z]{2,4}):\d+(?::\d+)?\b/g, "$1")
+      .replace(NAMED_COMMIT, "").replace(HASHES, "").replace(/\s@(?=[,.)]|\s+(?:incl|with|and)\b)/g, "").replace(MODEL_ASIDE, "").replace(/\s*\(~?\d+(?:\.\d+)?% ctx[^()]*\)/gi, "")
       /* A lane code reads as words: C126_W1_NM_REPAIR is "C126 nm repair". One in code marks is a setting's name and stays. */
       .replace(/(?<![\w\x60])[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+(?![\w\x60])/g, (c) => c.split("_").filter((w) => !/^W\d+[A-Z]?$/.test(w)).map((w) => (/^C\d+$/.test(w) ? w : w.toLowerCase())).join(" "))
       .replace(/\x60|\*+|(?<!\w)__|__(?!\w)/g, "").replace(/\(\s*[+&,.;\s]*\)/g, "").replace(/\(\s*(?:[,;+]\s*)?/g, "(").replace(/\s+([,;:!?)]|\.(?=\s|$))/g, "$1").replace(/\s+/g, " ").trim())
@@ -132,7 +140,7 @@ const sentencesOf = (line: string) => line.split(/(?<=[.!?])\s+(?=[\p{Lu}\p{N}@"
 /** What a card says: a sentence or two of plain words. Empty words, or a run that ended with none, say so. */
 export function plainSummary(text: string, max = 180): string {
   let s = (text ?? "").replace(/^\s*\[(?:Thread [^\]\n]*|return|done|result|status)\]\s*/i, "").replace(/^[\s⚡]+/u, "");
-  s = dropRollCall(s).replace(SYNC_LEAD, "$1");
+  s = plainCodes(dropRollCall(s).replace(SYNC_LEAD, "$1"));
   let topic = "";
   for (let i = 0; i < 3; i++) {
     const head = ECHO.exec(s) ?? ECHO_DOT.exec(s);
@@ -141,13 +149,17 @@ export function plainSummary(text: string, max = 180): string {
     s = s.slice(head[0].length);
   }
   const warned = s.length;
-  s = s.replace(TRUST_WARNING, "").trim();
+  const trimmed = s.replace(TRUST_WARNING, "").trim();
+  s = trimmed.length < warned && /^Hit a problem:?$/i.test(trimmed) ? "" : trimmed;
   const about = topic ? clipWords(plainLines(topic).join(" "), 90) + ": " : "";
   const exit = /^Exit (null|-?\d+)\.?$/i.exec(s);
   if (exit) {
     const ended = exit[1] === "0" ? "finished without a report." : exit[1]!.toLowerCase() === "null" ? "stopped before it sent a report." : `stopped with an error (exit ${exit[1]}).`;
     return about ? about + ended : ended[0]!.toUpperCase() + ended.slice(1);
   }
+  /* A review's one word, said in full. */
+  const verdict = /^[\s*#]*(?:[Vv]erdict\s*:)?[\s*]*(PASS|FIX|FAIL)(?:ED)?[\s*.]*$/.exec(s)?.[1];
+  if (verdict) return about + (verdict === "PASS" ? "Review passed." : verdict === "FIX" ? "Review asks for a fix." : "Review failed.");
   if (!s) return about ? about + (warned ? "sent only a setup warning, no report." : "no report yet.") : warned ? "Sent only a setup warning, no report." : "Status updated";
 
   const all = plainLines(s.slice(0, 6000)).flatMap(sentencesOf);
@@ -178,6 +190,17 @@ export const hasJMention = (text: string | null | undefined): boolean => !!text 
 export function mentionsJ(m: Pick<ChatMessage, "fromId" | "to" | "text" | "summary">): boolean {
   if (/^(j|you)$/i.test(m.fromId)) return false;
   return /^@?j$/i.test(m.to ?? "") || hasJMention(m.text) || hasJMention(m.summary);
+}
+/** The messages that still wait on J: they ask him, and he has said nothing since to that message, its thread or its sender. */
+export function waitingOnJ(messages: readonly ChatMessage[]): Set<string> {
+  const roots = threadRoots(messages), out = new Set<string>();
+  const said = messages.filter((m) => /^(?:j|you)$/i.test(m.fromId)).map((m) => ({ at: Date.parse(m.at) || 0, root: roots.get(m.id), to: m.to }));
+  for (const m of messages) {
+    if (!mentionsJ(m)) continue;
+    const at = Date.parse(m.at) || 0;
+    if (!said.some((j) => j.at >= at && (j.root === roots.get(m.id) || j.to === m.fromId))) out.add(m.id);
+  }
+  return out;
 }
 /** The text in pieces, each @J on its own, so a card can draw it as a pill. */
 export function splitMentions(text: string): { text: string; mention: boolean }[] {
@@ -408,7 +431,7 @@ export function promptDetail(m: ChatMessage, byId: Map<string, ChatProfile> = ne
 export function detailLine(d: PromptDetail) {
   const verb = d.direction === "prompt" ? `${d.fromLabel} ⇢ prompted ${d.toLabel}` : d.direction === "return" ? `${d.fromLabel} ⇠ returned to ${d.toLabel}`
     : d.direction === "note" ? `${d.fromLabel} → ${d.toLabel}` : `${d.fromLabel} · status${d.toLabel !== "Group" ? " → " + d.toLabel : ""}`;
-  return [verb, d.task, d.tokens != null ? fmtTokens(d.tokens) + " tok" : "", d.added || d.removed ? `+${d.added} −${d.removed}` : "", d.files ? d.files + (d.files === 1 ? " file" : " files") : ""]
+  return [verb, laneWords(d.task), d.tokens != null ? fmtTokens(d.tokens) + " tok" : "", d.added || d.removed ? `+${d.added} −${d.removed}` : "", d.files ? d.files + (d.files === 1 ? " file" : " files") : ""]
     .filter(Boolean).join(" · ");
 }
 function firstSentence(text: string) {
@@ -451,7 +474,7 @@ export function previewTargetOf(m: ChatMessage): { panel: Panel; selector: strin
 export function previewExplain(m: ChatMessage, byId: Map<string, ChatProfile> = new Map()) {
   const d = promptDetail(m, byId), t = previewTargetOf(m);
   return {
-    title: d.task || t.label, where: t.icon + " " + t.label, who: d.fromLabel,
+    title: laneWords(d.task) || t.label, where: t.icon + " " + t.label, who: d.fromLabel,
     what: plainSummary(m.summary || m.text), counts: detailLine(d),
     files: codeEntriesOf(m).map((c) => c.file).slice(0, 6),
   };
@@ -557,13 +580,13 @@ export function replyGoesTo(replyTo: Pick<ChatMessage, "fromId" | "to"> | null |
 
 /* ------------------------------------------------------------ full reports */
 /** What "Expand full report" opens: the report the message carries, else an agent's own text when the bubble's one line
- * leaves some of it out (three lines or more, or longer than a card's line holds). Empty when there is nothing more to read. */
+ * leaves some of it out (three lines or more, longer than a card's line holds, or a path, commit or lane code taken out). Empty when there is nothing more to read. */
 export function fullReportOf(m: Pick<ChatMessage, "fromId" | "text" | "fullReport">): string {
   const report = m.fullReport?.trim();
   if (report) return report;
   if (m.fromId === "j") return "";
   const text = (m.text ?? "").trim();
-  return text.length > 180 || (text.length > 160 && text.split("\n").filter((l) => l.trim()).length >= 3) ? text : "";
+  return text.length > 180 || (text.length > 160 && text.split("\n").filter((l) => l.trim()).length >= 3) || LEFT_OUT.test(text) ? text : "";
 }
 /** The report's own line: "Opus 5.6 · High effort · C123_REPORTS · 42k tok". */
 export function reportMeta(m: ChatMessage, profile?: ChatProfile | null): string {
