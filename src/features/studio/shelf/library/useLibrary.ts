@@ -15,6 +15,7 @@
  */
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
+import { followOtherTabs, neverSaved } from "@/core/otherTabs";
 import { setAccepted, type Work, type WorkPicture } from "./works";
 import { acceptedWork, type Offer } from "./roundTrip";
 
@@ -70,3 +71,10 @@ export const useLibrary = create<LibraryState>()(
 /* The works module always sees the library as it stands. */
 setAccepted(useLibrary.getState().accepted);
 useLibrary.subscribe((s, was) => { if (s.accepted !== was.accepted) setAccepted(s.accepted); });
+
+/* A feature accepted or forgotten in another tab; the offers under review here stay. */
+followOtherTabs(useLibrary, (saved, now, was) => {
+  if (!Array.isArray(saved.accepted) || !saved.accepted.every((w) => typeof w?.manifest?.id === "string")) return null;
+  const theirs = saved.accepted as Work[];
+  return { ...now, accepted: [...theirs, ...neverSaved(now.accepted, theirs, was && (was.accepted ?? []), (w) => w.manifest?.id)] };
+});

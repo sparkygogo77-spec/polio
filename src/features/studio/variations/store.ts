@@ -10,6 +10,7 @@
  */
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
+import { followOtherTabs, isPlain, joinById, wasUnder } from "@/core/otherTabs";
 import type { Layer, Variation } from "./model";
 
 interface VariationsState {
@@ -39,6 +40,14 @@ export const useVariations = create<VariationsState>()(
     })), partialize: (s) => ({ byId: s.byId, locks: s.locks }) as VariationsState, skipHydration: true },
   ),
 );
+
+/* Another tab's variations and locks are taken in, so the next change here does not save over them. */
+followOtherTabs(useVariations, (saved, now, was) =>
+  !isPlain(saved.byId) || !isPlain(saved.locks) ? null : {
+    ...now,
+    byId: joinById(saved.byId as Record<string, Variation>, now.byId, wasUnder(was, "byId")),
+    locks: joinById(saved.locks as Record<string, Layer[]>, now.locks, wasUnder(was, "locks")),
+  });
 
 /** The variations of one site, newest first. */
 export function variationsOf(byId: Record<string, Variation>, of: string): { id: string; v: Variation }[] {

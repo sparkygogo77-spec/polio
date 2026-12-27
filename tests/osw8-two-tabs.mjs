@@ -7,8 +7,12 @@
  *   node --import ./tests/lib/ts-resolve.mjs tests/osw8-two-tabs.mjs
  *
  * Covers: src/core/otherTabs.ts, src/core/settings/store.ts, src/features/sound/store.ts,
- * src/features/pasteup/store.ts, src/features/folio/edits.ts
+ * src/features/pasteup/store.ts, src/features/folio/edits.ts, src/features/tweets/store.ts,
+ * src/features/tweets/index.ts, src/features/studio/concepts/store.ts, src/features/studio/variations/store.ts,
+ * src/features/studio/system/store.ts, src/features/studio/shelf/library/useLibrary.ts
  */
+import { registerHooks } from "node:module";
+
 let bad = 0;
 const check = (name, ok, extra = "") => { if (ok !== true) bad++; console.log(`${ok === true ? "  ok  " : " FAIL "} ${name}${ok === true ? "" : ` (${extra})`}`); };
 const js = (v) => JSON.stringify(v);
@@ -16,9 +20,10 @@ const js = (v) => JSON.stringify(v);
 /* One browser store, and tabs on it. Nothing here reaches a network. */
 globalThis.fetch = async (url) => { throw new Error(`no network in this test: ${url}`); };
 const disk = new Map();
-let tabs = [], full = false;
+let tabs = [], full = false, late = false;
 const tell = (tab, key, was) => tab.run(() => { for (const fn of [...tab.heard]) fn({ key, oldValue: was, newValue: disk.get(key) ?? null }); });
-const changed = (from, key, was) => { if (was !== (disk.get(key) ?? null)) for (const t of tabs) if (t !== from) tell(t, key, was); };
+/* `late`: the other tabs have not been told yet. */
+const changed = (from, key, was) => { if (!late && was !== (disk.get(key) ?? null)) for (const t of tabs) if (t !== from) tell(t, key, was); };
 function newTab(name) {
   const tab = { name, heard: [], writes: 0 };
   const put = (k, v) => { const was = disk.get(k) ?? null; if (v === null) disk.delete(k); else disk.set(k, String(v)); changed(tab, k, was); };
@@ -40,7 +45,7 @@ function newTab(name) {
 Object.defineProperty(globalThis, "localStorage", { configurable: true, get: () => globalThis.window?.localStorage });
 /** Two tabs with their own copy of a module. */
 async function two(path) {
-  disk.clear(); tabs = []; full = false;
+  disk.clear(); tabs = []; full = false; late = false;
   const out = [];
   for (const name of ["a", "b"]) {
     const tab = newTab(name);
@@ -244,6 +249,170 @@ const kept = (key) => JSON.parse(disk.get(key)).state;
   check("4 a paper hears its own key, its reset too, and stops when it closes", heard === 2 && b.heard.length === 0, String(heard));
 }
 
-/*NEXT*/
+/* ------------------------------------------------------------------ 5. posts to X */
+{
+  /* The queue is the real one; X is a counter, and the Builder's actions are nothing. Each tab's queue has that tab's store. */
+  const sent = globalThis.sentToX = [];
+  let answer = null, status = null;
+  globalThis.askX = async (d) => { sent.push(`${d.id}:${d.posts[0].text}`); if (answer) await answer; return { ok: true, ids: ["1"] }; };
+  globalThis.askStatus = async () => { if (status) await status; return { configured: true, missing: [] }; };
+  const SET = { "tweets.sendWindowMin": 180, "tweets.threadNumbering": "none", "tweets.retryAttempts": 5, "tweets.retryBackoffSec": 45 };
+  globalThis.tweetCtx = { getSetting: (id) => SET[id], publish() {}, play() {}, openPanel() {}, copy: async () => {} };
+  const stub = {
+    "./send": "export const sendDraft = (d) => globalThis.askX(d); export const apiStatus = () => globalThis.askStatus();",
+    "./afterPublish": "export const startClipAfterPublish = () => {};",
+    "@/core/actions": "export const getActions = () => globalThis.tweetCtx;",
+  };
+  registerHooks({ resolve: (s, c, next) => {
+    const tab = /features\/tweets\/index\.ts\?tab=(\w+)/.exec(c.parentURL ?? "")?.[1];
+    if (tab && s === "./store") return { url: new URL(`../src/features/tweets/store.ts?tab=${tab}`, import.meta.url).href, shortCircuit: true };
+    return tab && stub[s] ? { url: `data:text/javascript,${encodeURIComponent(stub[s])}`, shortCircuit: true } : next(s, c);
+  } });
+  const [a, b] = await two("features/tweets/index.ts");
+  for (const t of [a, b]) { t.q = t.m; t.m = await import(new URL(`../src/features/tweets/store.ts?tab=${t.name}`, import.meta.url).href); t.run((m) => void m.useTweets.persist.rehydrate()); }
+  const S = (t) => t.m.useTweets.getState();
+  const of = (t, id) => S(t).drafts.find((d) => d.id === id);
+  const saved = () => kept("builder.tweets");
+  const write = (t, text, more = {}) => t.run(() => S(t).newDraft({ posts: [{ text, media: [] }], ...more }));
+  /* The page's window while a queue runs. */
+  globalThis.window = a.window;
+
+  const one = write(a, "hello"), w = b.writes;
+  check("5 a draft written in the other tab shows here, unwritten", !!of(b, one) && b.writes === w && S(b).focusedId === null, js(S(b).drafts));
+  b.run(() => S(b).note({ draftId: null, level: "info", title: "a line" }));
+  check("5 and stays when this tab adds a log line", saved().drafts.some((d) => d.id === one) && saved().log.length === 2 && S(a).focusedId === one, js(saved()));
+  a.run(() => S(a).markSending(one));
+  check("5 one the other tab is sending reads as sending here, not failed", of(b, one)?.status === "sending" && of(b, one)?.lastError === null, of(b, one)?.status);
+  b.run(() => S(b).note({ draftId: null, level: "info", title: "again" }));
+  check("5 and is not saved as failed by this tab's change", saved().drafts[0].status === "sending" && of(a, one)?.status === "sending", saved().drafts[0].status);
+  save(a, "builder.tweets", js({ state: { ...saved(), drafts: [{ ...saved().drafts[0], status: "failed", posts: [{ text: "other", media: [] }] }] }, version: 0 }));
+  check("5 a draft this tab is sending is left alone", of(a, one)?.status === "sending" && of(a, one)?.posts[0]?.text === "hello", js(of(a, one)));
+  save(a, "builder.tweets", js({ state: { ...saved(), drafts: [] }, version: 0 }));
+  check("5 also when the other tab deleted it", of(a, one)?.status === "sending");
+  a.run(() => S(a).markSent(one, ["9"]));
+  check("5 how it ended reaches the other tab", of(b, one)?.status === "sent" && of(b, one)?.sentIds?.join() === "9", js(of(b, one)));
+  b.run(() => S(b).updatePost(one, 0, { text: "edited there" }));
+  check("5 once sent, the other tab's change is taken again", of(a, one)?.posts[0]?.text === "edited there");
+  b.run(() => S(b).removeDraft(one));
+  check("5 one deleted in the other tab goes here, and is open here no more", !of(a, one) && S(a).focusedId === null);
+  const back = a.run((m) => m.restoreDraft({ id: "x", status: "sending" }));
+  check("5 after a crash a draft caught mid-send still reads as failed", back.status === "failed" && /check X/.test(back.lastError));
+  write(b, "stays");
+  const was = js(S(b).drafts), w2 = b.writes, text0 = disk.get("builder.tweets");
+  for (const text of [null, "{", '{"state":{"drafts":3},"version":0}']) save(b, "builder.tweets", text);
+  check("5 a removed or broken list changes nothing", js(S(b).drafts) === was && b.writes === w2);
+  save(b, "builder.tweets", text0);
+
+  /* The queue, in two tabs at once. */
+  const due = () => ({ status: "scheduled", scheduledAt: Date.now() - 1000 });
+  let holder = null;
+  const locks = { request: async (name, o, f) => { if (holder) return f(null); holder = name; try { return await f({ name }); } finally { holder = null; } } };
+  const lockable = (v) => Object.defineProperty(globalThis.navigator, "locks", { configurable: true, value: v });
+  lockable(locks);
+  const id2 = write(a, "due once", due());
+  let go; answer = new Promise((ok) => { go = ok; });
+  late = true;
+  const both = [a.q.tick(false), b.q.tick(false)];
+  await new Promise((ok) => setTimeout(ok, 20));
+  go(); await Promise.all(both);
+  check("5 a due post goes out once with two tabs open", sent.join() === `${id2}:due once`, sent.join());
+  answer = null;
+  await b.q.tick(false);
+  check("5 nor again from a tab that has not heard it went", sent.length === 1 && of(b, id2)?.status === "sent", `${sent.join()}, ${of(b, id2)?.status}`);
+
+  late = false; sent.length = 0;
+  const id2b = write(a, "waits for the lock", due());
+  holder = "another tab";
+  await b.q.tick(true);
+  check("5 while another tab holds the lock this one sends nothing", !sent.length && of(b, id2b)?.status === "scheduled", sent.join());
+  holder = null;
+  await b.q.tick(true);
+  check("5 and sends when it is free", sent.join() === `${id2b}:waits for the lock`, sent.join());
+
+  lockable(undefined);
+  late = false; sent.length = 0;
+  const id3 = write(a, "no locks", due());
+  late = true;
+  await a.q.tick(false); await b.q.tick(false);
+  check("5 a browser without locks looks in storage first, so one after the other sends once", sent.join() === `${id3}:no locks`, sent.join());
+
+  late = false; sent.length = 0;
+  const id4 = write(a, "old words", due());
+  late = true;
+  b.run(() => S(b).updatePost(id4, 0, { text: "new words" }));
+  await a.q.tick(false);
+  check("5 what goes out is the draft as saved last", sent.join() === `${id4}:new words`, sent.join());
+
+  late = false; sent.length = 0;
+  const id5 = write(a, "taken off", due());
+  late = true;
+  status = new Promise((ok) => { go = ok; });
+  const t5 = a.q.tick(false);
+  await new Promise((ok) => setTimeout(ok, 20));
+  b.run(() => S(b).unschedule(id5));
+  go(); await t5; status = null;
+  check("5 taken off the queue in the other tab while the keys are asked for: it does not go", !sent.length && of(a, id5)?.status === "draft", `${sent.join()}, ${of(a, id5)?.status}`);
+  late = false;
+  await a.q.sendOne(one, true, globalThis.tweetCtx);
+  check("5 a deleted draft is not sent", !sent.length);
+  delete globalThis.navigator.locks;
+  globalThis.window = undefined;
+}
+
+/* ------------------------------------------------------------------ 6. concepts, variations, systems, the shelf */
+{
+  const [a, b] = await two("features/studio/concepts/store.ts");
+  const S = (t) => t.m.useConcepts.getState();
+  for (const t of [a, b]) t.run((m) => void m.useConcepts.persist.rehydrate());
+  const group = (id, ids) => ({ id, made: 1, ids, takes: [], mix: null });
+  b.run(() => { S(b).put("b1", { group: "gb" }); S(b).putGroup(group("gb", ["b1"])); });
+  a.run(() => { S(a).put("a1", { group: "ga" }); S(a).putGroup(group("ga", ["a1"])); });
+  check("6 a concept made in the other tab shows here; the group open here stays open", !!S(b).byId.a1 && !!S(b).groups.ga && S(b).lastGroup === "gb", js(S(b)));
+  b.run(() => S(b).setTakes("gb", [], "m"));
+  const k = kept("builder.concepts");
+  check("6 and stays after a change here", !!k.byId.a1 && !!k.byId.b1 && !!k.groups.ga && k.groups.gb.mix === "m", js(k));
+  a.run(() => S(a).drop("b1"));
+  check("6 one dropped in the other tab goes here", !S(b).byId.b1 && S(b).groups.gb.ids.length === 0);
+  full = "b"; b.run(() => S(b).put("b2", { group: "gb" })); full = false;
+  a.run(() => S(a).put("a2", { group: "ga" }));
+  check("6 one a full browser refused stays in this tab", !!S(b).byId.b2 && !!S(b).byId.a2, js(S(b).byId));
+  const was = js(S(b).byId);
+  for (const text of [null, "{", '{"state":{"byId":[]},"version":0}']) save(b, "builder.concepts", text);
+  check("6 a removed or broken list changes no concept", js(S(b).byId) === was);
+}
+{
+  const [a, b] = await two("features/studio/variations/store.ts");
+  const S = (t) => t.m.useVariations.getState();
+  for (const t of [a, b]) t.run((m) => void m.useVariations.persist.rehydrate());
+  a.run(() => { S(a).put("v1", { of: "s", made: 1 }); S(a).setLocks("s", ["colour"]); });
+  b.run(() => S(b).put("v2", { of: "s", made: 2 }));
+  const k = kept("builder.variations");
+  check("6 variations and locks from both tabs are kept", Object.keys(k.byId).join() === "v1,v2" && js(k.locks) === '{"s":["colour"]}' && !!S(a).byId.v2, js(k));
+}
+{
+  const [a, b] = await two("features/studio/system/store.ts");
+  const S = (t) => t.m.useSystems.getState();
+  const sys = (id, editedAt, name, rev = 1) => ({ kind: "polio-system", id, name, rev, editedAt, tokens: {}, components: [] });
+  a.run(() => S(a).put(sys("sys-one", 10, "One")));
+  b.run(() => S(b).put(sys("sys-two", 10, "Two")));
+  check("6 systems from both tabs are kept", Object.keys(kept("builder.systems").byId).join() === "sys-one,sys-two" && !!S(b).byId["sys-one"], disk.get("builder.systems"));
+  a.run(() => S(a).put(sys("sys-two", 20, "Two, newer")));
+  const newer = S(b).byId["sys-two"].name, w = b.writes;
+  save(b, "builder.systems", js({ state: { byId: { "sys-two": sys("sys-two", 5, "Two, older") } }, version: 0 }));
+  check("6 the newer copy of each stands, and none is taken out", newer === "Two, newer" && S(b).byId["sys-two"].name === newer && !!S(b).byId["sys-one"] && b.writes === w, js(S(b).byId));
+}
+{
+  const [a, b] = await two("features/studio/shelf/library/useLibrary.ts");
+  const S = (t) => t.m.useLibrary.getState();
+  const work = (id) => ({ manifest: { id, name: id }, script: "", readme: "", from: "", picture: null });
+  const accept = (t, id) => t.run((m) => m.useLibrary.setState((s) => ({ accepted: [...s.accepted, work(id)] })));
+  b.run(() => S(b).setOffers("me/repo", [{ id: "o1" }], null));
+  accept(a, "one"); accept(b, "two");
+  check("6 features accepted in both tabs are kept, the offers under review too", kept("builder.library").accepted.map((x) => x.manifest.id).join() === "one,two" && S(b).offers.length === 1, disk.get("builder.library"));
+  a.run(() => S(a).forget("two"));
+  check("6 one forgotten in the other tab goes here", S(b).accepted.map((x) => x.manifest.id).join() === "one");
+}
+
+
 console.log(bad ? `\n${bad} failed` : "\nall ok");
 process.exit(bad ? 1 : 0);
