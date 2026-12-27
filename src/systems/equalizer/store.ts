@@ -49,6 +49,12 @@ export const useEq = create<State>(() => ({
   looping: false,
 }));
 
+export function fitRect(rect: Rect, width: number, height: number): Rect {
+  const w = Math.min(width, Math.max(420, rect.w));
+  const h = Math.min(height, Math.max(320, rect.h));
+  return { w, h, x: Math.max(0, Math.min(width - w, rect.x)), y: Math.max(0, Math.min(height - h, rect.y)) };
+}
+
 export const loadSavedEq = (): Partial<State> => {
   try {
     const s = JSON.parse(localStorage.getItem(KEY) ?? "{}") as Partial<State>;
@@ -87,7 +93,10 @@ export const openEqualizer = () => {
   }
 };
 
-export const setRect = (rect: Rect) => { useEq.setState({ rect }); keep(); };
+export const setRect = (rect: Rect) => {
+  useEq.setState({ rect: fitRect(rect, window.innerWidth, window.innerHeight) });
+  keep();
+};
 export const setGains = (gains: number[]) => { useEq.setState({ gains: gains.map(clampGain), on: true }); keep(); };
 export const setGain = (i: number, v: number) => setGains(useEq.getState().gains.map((g, k) => (k === i ? v : g)));
 export const setDelay = (delay: number) => { useEq.setState({ delay }); keep(); };

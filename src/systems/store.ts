@@ -27,7 +27,7 @@ function persist(enabledIds: string[], remoteUrls: Record<string, string>) {
 }
 
 export function sanitizeExternalUrl(raw: string): string {
-  const trimmed = raw.trim();
+  const trimmed = typeof raw === "string" ? raw.trim() : "";
   if (!trimmed) return "";
   try {
     const u = new URL(trimmed);
@@ -50,7 +50,7 @@ export const useSystemsHost = create<SystemsHostState>((set, get) => ({
         const parsed = JSON.parse(raw) as { enabledIds?: unknown; remoteUrls?: unknown };
         const validIds = new Set(SYSTEMS_CATALOG.map((s) => s.id));
         const enabledIds = Array.isArray(parsed.enabledIds)
-          ? parsed.enabledIds.filter((x): x is string => typeof x === "string" && validIds.has(x))
+          ? [...new Set(parsed.enabledIds.filter((x): x is string => typeof x === "string" && validIds.has(x)))]
           : [...DEFAULT_ENABLED];
         const remoteUrls: Record<string, string> = {};
         if (parsed.remoteUrls && typeof parsed.remoteUrls === "object") {

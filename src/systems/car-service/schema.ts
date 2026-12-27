@@ -93,6 +93,13 @@ export function nmToFtLb(nm: number): number {
  */
 export function validateVehicleProcedure(vehicle: VehicleIdentity, proc: VehicleProcedure): string[] {
   const errors: string[] = [];
+  if (!vehicle || !proc || !Array.isArray(proc.steps) || !Array.isArray(proc.partsAndFluids)) {
+    return ["Malformed vehicle or procedure"];
+  }
+  const engine = vehicle.engineCode?.split(" (")[0];
+  if (!proc.engineOrTransCode || ![engine, vehicle.engineCode, vehicle.transmissionCode].includes(proc.engineOrTransCode)) {
+    errors.push("POWERTRAIN_MISMATCH: procedure does not match engine or transmission");
+  }
   if (proc.vehicleId !== vehicle.vehicleId) {
     errors.push(`CROSS_VEHICLE_MISMATCH: procedure "${proc.id}" targets ${proc.vehicleId}, not ${vehicle.vehicleId}`);
   }
@@ -103,21 +110,25 @@ export function validateVehicleProcedure(vehicle: VehicleIdentity, proc: Vehicle
   if (!proc.partsAndFluids.length) errors.push(`${proc.id}: missing parts/fluid OEM spec list`);
 
   proc.steps.forEach((step, idx) => {
+    if (!step) {
+      errors.push(`${proc.id}: missing step ${idx + 1}`);
+      return;
+    }
     if (step.stepNumber !== idx + 1) {
       errors.push(`${proc.id} step ${step.stepNumber}: non-sequential numbering (expected ${idx + 1})`);
     }
-    if (!step.highlightPartId.trim()) {
+    if (typeof step.highlightPartId !== "string" || !step.highlightPartId.trim()) {
       errors.push(`${proc.id} step ${step.stepNumber}: missing 3D bay highlightPartId`);
     }
-    if (!step.tools.length) {
+    if (!Array.isArray(step.tools) || !step.tools.length || step.tools.some(t => typeof t !== "string" || !t.trim())) {
       errors.push(`${proc.id} step ${step.stepNumber}: missing specific tool/socket list`);
     }
-    if (!step.whyCarSpecific || step.whyCarSpecific.trim().length < 20) {
+    if (typeof step.whyCarSpecific !== "string" || step.whyCarSpecific.trim().length < 20) {
       errors.push(`${proc.id} step ${step.stepNumber}: missing vehicle-specific rationale`);
     }
     if (step.torque) {
       const expectedFtLb = nmToFtLb(step.torque.nm);
-      if (Math.abs(step.torque.ftLb - expectedFtLb) > 0.7) {
+      if (!Number.isFinite(step.torque.nm) || step.torque.nm <= 0 || !Number.isFinite(step.torque.ftLb) || step.torque.ftLb <= 0 || Math.abs(step.torque.ftLb - expectedFtLb) > 0.7) {
         errors.push(
           `${proc.id} step ${step.stepNumber}: torque mismatch (${step.torque.nm} Nm should be ~${expectedFtLb} ft-lb, got ${step.torque.ftLb})`,
         );

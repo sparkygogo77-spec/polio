@@ -28,15 +28,15 @@ export const SYSTEMS_CATALOG: readonly SystemManifest[] = [
     id: "nano-banana",
     name: "Nano Banana 3 Studio (Local Gate)",
     shortName: "Nano Banana 3",
-    tagline: "Drive Nano Banana 3 through J's Gemini plan with mandatory local confirmation.",
+    tagline: "Drive Nano Banana 3 through J's Gemini plan with local confirmation by default.",
     description:
-      "Connects locally to Polio Helper (127.0.0.1:47821) for J's Gemini subscription. Locks direct execution to localhost and enforces explicit owner confirmation before any public or local prompt is sent.",
+      "Connects locally to Polio Helper (127.0.0.1:47821) for J's Gemini subscription. Locks direct execution to localhost and asks for confirmation by default.",
     category: "ai-studio",
     accent: "#facc15",
     estBundleKb: 38,
     runtimeTech: ["Local Polio Helper", "Owner Gate", "Approval Queue"],
     defaultEnabled: true,
-    safetyNote: "Localhost-only direct send; public visitors enter J's confirmation queue.",
+    safetyNote: "Only localhost can send. Visitor drafts stay in their browser.",
     load: () => import("./nano-banana/NanoBananaSystem").then((m) => ({ default: m.NanoBananaSystem })),
   },
   {

@@ -82,6 +82,7 @@ export function createBuildingWorld(
   preset: DemoPresetId = "center-implosion",
   concreteStrength = 1.0,
 ): DemoWorld {
+  if (!Number.isFinite(concreteStrength) || concreteStrength <= 0) concreteStrength = 1;
   const columns: ColumnNode[] = [];
   const slabs: SlabBody[] = [];
 
@@ -110,7 +111,7 @@ export function createBuildingWorld(
     // Lower floors have thicker columns designed for ~2.1x safety factor under normal gravity
     const floorsAbove = FLOORS - f;
     const baseDesignLoadPerColKn = ((floorsAbove * SLAB_MASS_TONS * 9.81) / (COLS_X * COLS_Z));
-    const capacityKn = baseDesignLoadPerColKn * 1.65 * concreteStrength;
+    const capacityKn = baseDesignLoadPerColKn * 1.65;
 
     for (let cx = 0; cx < COLS_X; cx++) {
       for (let cz = 0; cz < COLS_Z; cz++) {
@@ -235,6 +236,7 @@ function spawnColumnDebris(world: DemoWorld, col: ColumnNode, blastBoost: number
 
 /** Advances the structural demolition simulation by fixed dt seconds. */
 export function stepDemolition(world: DemoWorld, dtRaw: number): void {
+  if (!Number.isFinite(dtRaw)) return;
   const dt = Math.max(0, Math.min(0.033, dtRaw));
   if (!world.detonated || dt <= 0) return;
 

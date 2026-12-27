@@ -53,4 +53,18 @@ test("NACA contour generator and 2D streamline velocity field stay finite and no
   assert.ok(Number.isFinite(u) && Number.isFinite(v) && u > 0);
 });
 
+test("pressure follows lift reversal and remains symmetric at zero", () => {
+  const run = aoaDeg => solveAero({...DEFAULT_AERO_INPUTS, profileId:"naca-0012", aoaDeg});
+  assert.deepEqual(run(-8).cpUpper, run(8).cpLower);
+  assert.deepEqual(run(0).cpUpper, run(0).cpLower);
+});
+test("bad profile, angle, ride height, speed and contour steps stay finite", () => {
+  for (const profileId of ["ground-diffuser", "constructor", null]) {
+    const input = {profileId, aoaDeg:Infinity, speedMs:NaN, groundClearanceMm:NaN};
+    const out = solveAero(input);
+    assert.ok([out.cl, out.cd, ...out.cpUpper, ...tunnelVelocityAt(0,0,input,out,0)].every(Number.isFinite));
+  }
+  assert.ok(generateNacaContour(AERO_PROFILES["naca-0012"],0).upper.flat().every(Number.isFinite));
+});
+
 console.log(`All ${passed} checks passed.`);

@@ -132,6 +132,7 @@ export const DEFAULT_AERO_INPUTS: AeroInputs = {
 
 /** Exact NACA 4-digit closed-trailing-edge contour points normalized to x in [0, 1]. */
 export function generateNacaContour(spec: AeroProfileSpec, steps = 36): { upper: [number, number][]; lower: [number, number][] } {
+  steps = Number.isFinite(steps) && steps >= 1 ? Math.floor(steps) : 36;
   const upper: [number, number][] = [];
   const lower: [number, number][] = [];
   const { m, p, t, inverted } = spec;
@@ -175,7 +176,9 @@ export function generateNacaContour(spec: AeroProfileSpec, steps = 36): { upper:
 
 /** Real thin-airfoil + finite-wing + stall + Venturi ground-effect aerodynamic solver. */
 export function solveAero(inputs: AeroInputs): AeroOutputs {
-  const spec = AERO_PROFILES[inputs.profileId];
+  inputs ??= DEFAULT_AERO_INPUTS;
+  const spec = Object.hasOwn(AERO_PROFILES, inputs.profileId)
+    ? AERO_PROFILES[inputs.profileId] : AERO_PROFILES[DEFAULT_AERO_INPUTS.profileId];
   const V = Math.max(1, Number.isFinite(inputs.speedMs) ? inputs.speedMs : 30);
   const rho = Math.max(0.2, Number.isFinite(inputs.airDensityKgM3) ? inputs.airDensityKgM3 : 1.225);
   const AR = Math.max(1.5, Math.min(20, Number.isFinite(inputs.aspectRatio) ? inputs.aspectRatio : 6));
@@ -187,7 +190,7 @@ export function solveAero(inputs: AeroInputs): AeroOutputs {
   const q = 0.5 * rho * V * V;
 
   // For inverted automotive wings, positive pitch AoA increases downforce magnitude!
-  const effectiveAlphaDeg = inputs.aoaDeg;
+  const effectiveAlphaDeg = Number.isFinite(inputs.aoaDeg) ? inputs.aoaDeg : DEFAULT_AERO_INPUTS.aoaDeg;
   const zeroLiftDeg = spec.m * 105; // ~ -2.1° for NACA 2412 (positive camber shifts CL0 up)
   const alphaEffRad = ((effectiveAlphaDeg + zeroLiftDeg) * Math.PI) / 180;
 
@@ -198,7 +201,7 @@ export function solveAero(inputs: AeroInputs): AeroOutputs {
   // Ground-effect Venturi suction boost for automotive profiles close to asphalt
   let groundEffectGain = 1.0;
   if (spec.category === "automotive") {
-    const hMm = Math.max(25, inputs.groundClearanceMm);
+    const hMm = Math.max(25, Number.isFinite(inputs.groundClearanceMm) ? inputs.groundClearanceMm : DEFAULT_AERO_INPUTS.groundClearanceMm);
     // Venturi accelerates underbody air smoothly as ride height drops toward ~50 mm; chokes only if slammed < 42 mm
     const choke = hMm < 42 ? 0.82 : 1.0;
     const venturi = Math.min(0.75, 42 / Math.max(48, hMm));
@@ -243,13 +246,16 @@ export function solveAero(inputs: AeroInputs): AeroOutputs {
   // Chordwise Cp pressure distribution (20 stations)
   const cpUpper: number[] = [];
   const cpLower: number[] = [];
-  const liftDir = spec.inverted ? -1 : 1;
   for (let i = 0; i < 20; i++) {
     const xc = (i + 0.5) / 20;
     const peakEnvelope = Math.exp(-3.2 * xc) * Math.sin(Math.PI * Math.pow(xc, 0.7));
     const suction = -Math.abs(cl) * (1.55 - 0.45 * stallSeverity) * peakEnvelope - 0.25 * (1 - xc);
     const pressure = Math.abs(cl) * 0.58 * peakEnvelope + (xc < 0.12 ? 0.65 : -0.08);
-    if (liftDir > 0) {
+    if (cl === 0) {
+      const neutral = Number(((pressure + suction) / 2).toFixed(2));
+      cpUpper.push(neutral);
+      cpLower.push(neutral);
+    } else if (cl > 0) {
       cpUpper.push(Number(suction.toFixed(2)));
       cpLower.push(Number(pressure.toFixed(2)));
     } else {
@@ -306,6 +312,6 @@ export function tunnelVelocityAt(
   }
 
   // Clamp extreme speeds right at surface singularity
-  const speedScale = Math.max(0.4, Math.min(2.6, inputs.speedMs / 35));
+  const speedScale = Math.max(0.4, Math.min(2.6, (Number.isFinite(inputs?.speedMs) ? inputs.speedMs : 30) / 35));
   return [Math.max(0.25, Math.min(2.4, u)) * speedScale, Math.max(-1.4, Math.min(1.4, v)) * speedScale];
 }

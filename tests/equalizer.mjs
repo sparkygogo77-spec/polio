@@ -29,6 +29,30 @@ import { overlaps, panelBoxes, SANDBOX_PANELS } from "./lib/no-overlap.mjs";
 const arg = process.argv[2] ?? "sums", { check, done } = checker();
 
 async function sums() {
+  const engine = await import("../src/systems/equalizer/engine.ts");
+  const { useEq, fitRect } = await import("../src/systems/equalizer/store.ts");
+  const rect = fitRect({x:800,y:700,w:820,h:720}, 720, 480);
+  check("saved EQ stays reachable after resizing", rect.x === 0 && rect.y === 0 && rect.w === 720 && rect.h === 480);
+  const channel = new Float32Array(50);
+  check("invalid sample rate cannot enter FFT", await songMap(channel, channel, -1) === null);
+  check("short cancelled map stops immediately", await songMap(channel, channel, 44100, () => true) === null);
+  const original = Object.getOwnPropertyDescriptor(navigator, "mediaDevices");
+  try {
+    for (const [method, action] of [["getUserMedia", engine.listenToRoom], ["getDisplayMedia", engine.shareTab]]) {
+      let stopped = 0;
+      const track = { stop: () => stopped++ };
+      Object.defineProperty(navigator, "mediaDevices", {configurable:true, value:{
+        [method]: async () => ({getTracks: () => [track], getAudioTracks: () => [track], getVideoTracks: () => []})
+      }});
+      const pending = action();
+      engine.closeEqualizer();
+      await pending;
+      check(method + " releases late permission after close", stopped === 1 && useEq.getState().said === "");
+    }
+  } finally {
+    if (original) Object.defineProperty(navigator, "mediaDevices", original);
+    else delete navigator.mediaDevices;
+  }
   for (const rate of [44100, 48000]) {
     for (let b = 0; b < 10; b++) {
       const s = Float32Array.from({ length: rate }, (_, i) => 0.3 * Math.sin((2 * Math.PI * BANDS[b].hz * i) / rate));

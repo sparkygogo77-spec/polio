@@ -5,6 +5,7 @@
  */
 import assert from "node:assert/strict";
 import {
+  limitEffects,
   acesToneMap,
   DEFAULT_VFX_PARAMS,
   spawnBurst,
@@ -54,6 +55,20 @@ test("deterministic burst spawning and simulation step advance particles and sho
   }
   assert.equal(cur.particles.length, 0);
   assert.equal(cur.waves.length, 0);
+});
+
+test("paused bursts stay bounded, invalid clock and particle counts cannot break the renderer", () => {
+  const seed = {v:42};
+  const particles = spawnBurst(0,0,550,seed);
+  const waves = Array.from({length:50}, (_,i) => ({radius:i,maxRadius:200}));
+  limitEffects(particles,waves);
+  assert.equal(particles.length,520);
+  assert.equal(waves.length,32);
+  assert.equal(waves[0].radius,18);
+  assert.deepEqual(spawnBurst(0,0,Infinity,seed),[]);
+  assert.deepEqual(stepVfxWorld(particles,waves,NaN,DEFAULT_VFX_PARAMS,0),{particles,waves});
+  const result = stepVfxWorld(particles,waves,0.01,{timeScale:null,turbulence:NaN},Infinity);
+  assert.ok(result.particles.every(p => Number.isFinite(p.x)));
 });
 
 console.log(`All ${passed} checks passed.`);

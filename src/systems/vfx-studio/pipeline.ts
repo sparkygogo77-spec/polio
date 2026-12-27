@@ -142,6 +142,11 @@ export function nextRand(seed: { v: number }): number {
   return seed.v / 4294967296;
 }
 
+export function limitEffects(particles: VfxParticle[], waves: VfxShockwave[]) {
+  if (particles.length > 520) particles.splice(0, particles.length - 520);
+  if (waves.length > 32) waves.splice(0, waves.length - 32);
+}
+
 export function spawnBurst(
   cx: number,
   cy: number,
@@ -150,6 +155,7 @@ export function spawnBurst(
   speedScale = 1,
 ): VfxParticle[] {
   const out: VfxParticle[] = [];
+  if (![cx, cy, count, speedScale].every(Number.isFinite)) return out;
   for (let i = 0; i < count; i++) {
     const angle = nextRand(seed) * Math.PI * 2;
     const speed = (60 + nextRand(seed) * 210) * speedScale;
@@ -175,7 +181,12 @@ export function stepVfxWorld(
   params: VfxParams,
   timeSec: number,
 ): { particles: VfxParticle[]; waves: VfxShockwave[] } {
-  const dt = Math.max(0, Math.min(0.05, dtRaw)) * Math.max(0.05, Math.min(2.5, params.timeScale));
+  if (!Number.isFinite(dtRaw) || dtRaw <= 0 || params?.timeScale === 0) return { particles, waves };
+  params ??= DEFAULT_VFX_PARAMS;
+  if (!Number.isFinite(timeSec)) timeSec = 0;
+  const turbulence = Number.isFinite(params.turbulence) ? params.turbulence : DEFAULT_VFX_PARAMS.turbulence;
+  const scale = Number.isFinite(params.timeScale) ? params.timeScale : 1;
+  const dt = Math.min(0.05, dtRaw) * Math.max(0.05, Math.min(2.5, scale));
   const drag = Math.exp(-dt * 1.4);
   const buoyant = params.preset === "ember-haze" ? -120 : 0;
 
@@ -183,8 +194,8 @@ export function stepVfxWorld(
   for (const p of particles) {
     const age = p.age + dt;
     if (age >= p.life) continue;
-    const curlX = Math.sin(p.y * 0.025 + timeSec * 3.1) * 90 * params.turbulence;
-    const curlY = Math.cos(p.x * 0.025 - timeSec * 2.7) * 90 * params.turbulence + buoyant;
+    const curlX = Math.sin(p.y * 0.025 + timeSec * 3.1) * 90 * turbulence;
+    const curlY = Math.cos(p.x * 0.025 - timeSec * 2.7) * 90 * turbulence + buoyant;
     const vx = (p.vx + curlX * dt) * drag;
     const vy = (p.vy + curlY * dt) * drag;
     nextParticles.push({

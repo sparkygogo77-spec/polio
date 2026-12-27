@@ -16,6 +16,9 @@ import {
 } from "lucide-react";
 import type { SystemMountProps } from "../types";
 import {
+  isLocalHostOrigin,
+  readVisitorQueue,
+  nanoInputError,
   composeNanoPrompt,
   createPendingRequest,
   evaluateNanoGate,
@@ -46,6 +49,9 @@ type HeldItem = {
   prompt: string;
   rev: string;
   road: string;
+  attached: { name: string }[];
+  fresh: boolean;
+  chatUrl?: string;
   stop?: string;
   lastError?: string;
 };
@@ -64,12 +70,15 @@ type HelperStatus = {
 
 const picUrl = (p: string) => `${HELPER_ORIGIN}/ext/nano/pic?p=${encodeURIComponent(p)}`;
 
-async function callHelper(
+async function requestHelper(
+  lifetime: AbortSignal,
   path: string,
   body?: unknown,
   waitMs = 20_000,
 ): Promise<Record<string, unknown> & { ok?: boolean; error?: string }> {
+  if (lifetime.aborted || !isLocalHostOrigin(window.location.hostname)) return { ok: false, error: "Local Helper only" };
   const stop = new AbortController();
+  const signal = AbortSignal.any([lifetime, stop.signal]);
   const timer = window.setTimeout(() => stop.abort(), waitMs);
   try {
     const r = await fetch(
@@ -80,9 +89,9 @@ async function callHelper(
             headers: { "content-type": "application/json" },
             body: JSON.stringify(body),
             cache: "no-store",
-            signal: stop.signal,
+            signal,
           }
-        : { cache: "no-store", signal: stop.signal },
+        : { cache: "no-store", signal },
     );
     const j = await r.json().catch(() => null);
     if (!j) return { ok: false, error: `Polio Helper answered HTTP ${r.status}` };
@@ -107,7 +116,15 @@ const readImageFile = (f: File) =>
   });
 
 export function NanoBananaSystem(_props: SystemMountProps) {
-  const [hostname, setHostname] = React.useState("127.0.0.1");
+  const lifetime = React.useRef<AbortController | null>(null);
+  React.useEffect(() => {
+    const controller = new AbortController();
+    lifetime.current = controller;
+    return () => controller.abort();
+  }, []);
+  const callHelper = React.useCallback((path: string, body?: unknown, waitMs?: number) =>
+    requestHelper(lifetime.current!.signal, path, body, waitMs), []);
+  const hostname = typeof window === "undefined" ? "" : window.location.hostname;
   const [requireConfirm, setRequireConfirm] = React.useState(true);
   const [allowPublicQueue, setAllowPublicQueue] = React.useState(false);
 
@@ -124,7 +141,6 @@ export function NanoBananaSystem(_props: SystemMountProps) {
   const fileRef = React.useRef<HTMLInputElement>(null);
 
   React.useEffect(() => {
-    if (typeof window !== "undefined") setHostname(window.location.hostname || "127.0.0.1");
     try {
       const saved = JSON.parse(localStorage.getItem(POLICY_KEY) ?? "{}") as {
         requireConfirm?: boolean;
@@ -133,10 +149,28 @@ export function NanoBananaSystem(_props: SystemMountProps) {
       };
       if (typeof saved.requireConfirm === "boolean") setRequireConfirm(saved.requireConfirm);
       if (typeof saved.allowPublicQueue === "boolean") setAllowPublicQueue(saved.allowPublicQueue);
-      if (Array.isArray(saved.visitorQueue)) setVisitorQueue(saved.visitorQueue);
+      setVisitorQueue(readVisitorQueue(saved.visitorQueue));
     } catch {
       /* ignore */
     }
+  }, []);
+
+  React.useEffect(() => {
+    const sync = (event: StorageEvent) => {
+      if (event.key !== POLICY_KEY && event.key !== null) return;
+      try {
+        const saved = JSON.parse(event.newValue ?? "{}");
+        setRequireConfirm(saved?.requireConfirm !== false);
+        setAllowPublicQueue(saved?.allowPublicQueue === true);
+        setVisitorQueue(readVisitorQueue(saved?.visitorQueue));
+      } catch {
+        setRequireConfirm(true);
+        setAllowPublicQueue(false);
+        setVisitorQueue([]);
+      }
+    };
+    window.addEventListener("storage", sync);
+    return () => window.removeEventListener("storage", sync);
   }, []);
 
   const savePolicy = React.useCallback(
@@ -155,36 +189,48 @@ export function NanoBananaSystem(_props: SystemMountProps) {
 
   const gate = evaluateNanoGate({ hostname, requireOwnerConfirm: requireConfirm, allowPublicQueue });
 
+  const syncId = React.useRef(0);
   const refresh = React.useCallback(async () => {
     if (!gate.isLocal) return;
+    const id = ++syncId.current;
     const j = await callHelper("");
-    if (j.ok) setStatus(j as unknown as HelperStatus);
+    if (id !== syncId.current || lifetime.current?.signal.aborted) return;
+    if (j.ok && Array.isArray(j.runs) && Array.isArray(j.waiting)) setStatus(j as unknown as HelperStatus);
     else setStatus(null);
-  }, [gate.isLocal]);
+  }, [gate.isLocal, callHelper]);
 
   React.useEffect(() => {
     if (!gate.isLocal) return;
-    void refresh();
-    const id = window.setInterval(() => void refresh(), 3000);
-    return () => window.clearInterval(id);
+    let active = true;
+    let id: number | undefined;
+    const poll = async () => {
+      await refresh();
+      if (active) id = window.setTimeout(poll, 3000);
+    };
+    void poll();
+    return () => {
+      active = false;
+      window.clearTimeout(id);
+    };
   }, [gate.isLocal, refresh]);
 
   const addFiles = async (files: FileList | File[] | null) => {
     if (!files) return;
-    const loaded = (await Promise.all([...files].map(readImageFile))).filter((p): p is Pic => !!p);
+    const loaded = (await Promise.all([...files].slice(0, 10 - pics.length).map(readImageFile))).filter((p): p is Pic => !!p);
     setPics((prev) => [...prev, ...loaded].slice(0, 10));
   };
 
   const finalPrompt = composeNanoPrompt(mode, prompt, pics.length);
-  const canSubmit = finalPrompt.trim().length > 0 || pics.length > 0;
+  const inputError = nanoInputError(finalPrompt, pics);
+  const canSubmit = !inputError;
+  React.useEffect(() => setConfirmOpen(false), [mode, prompt, pics, freshChat, chatUrl, requireConfirm]);
 
-  const dispatchToGemini = async (customPrompt?: string, customPics?: Pic[]) => {
+  const dispatchToGemini = async () => {
+    if (busy || !canSubmit) return;
     if (!gate.isLocal) {
       setSaid("Blocked: direct dispatch to J's Gemini plan is strictly local-only.");
       return;
     }
-    const usePrompt = customPrompt ?? finalPrompt;
-    const usePics = customPics ?? pics;
     setBusy(true);
     setConfirmOpen(false);
     setSaid("Sending to Nano Banana 3 through your local Polio Helper…");
@@ -192,10 +238,10 @@ export function NanoBananaSystem(_props: SystemMountProps) {
       const j = await callHelper(
         "/make",
         {
-          prompt: usePrompt,
+          prompt: finalPrompt,
           fresh: freshChat && !chatUrl,
           ...(chatUrl ? { chatUrl } : {}),
-          pictures: usePics.map((p) => (p.path ? { path: p.path } : { mime: p.mime, data: p.data })),
+          pictures: pics.map((p) => (p.path ? { path: p.path } : { mime: p.mime, data: p.data })),
         },
         120_000,
       );
@@ -204,10 +250,8 @@ export function NanoBananaSystem(_props: SystemMountProps) {
         return;
       }
       setSaid("Confirmed & sent on your Gemini subscription. Watch live progress below.");
-      if (!customPrompt) {
-        setPrompt("");
-        setPics([]);
-      }
+      setPrompt((current) => current === prompt ? "" : current);
+      setPics((current) => current.filter(p => !pics.includes(p)));
       void refresh();
     } finally {
       setBusy(false);
@@ -221,12 +265,13 @@ export function NanoBananaSystem(_props: SystemMountProps) {
       return;
     }
     if (gate.action === "queue-for-owner") {
+      if (pics.length) return setSaid("Browser drafts support text only. Remove the images first.");
       const req = createPendingRequest({ mode, prompt: finalPrompt, imageCount: pics.length });
       const next = [req, ...visitorQueue].slice(0, 20);
       setVisitorQueue(next);
       savePolicy({ visitorQueue: next });
       setPrompt("");
-      setSaid("Request queued! Nothing was sent — J must personally confirm it locally before Gemini runs.");
+      setSaid("Draft held in this browser only. Copy the text to share it with the owner.");
       return;
     }
     if (gate.requiresConfirmationModal) {
@@ -245,7 +290,7 @@ export function NanoBananaSystem(_props: SystemMountProps) {
   };
 
   const runs = [...(status?.now ? [status.now] : []), ...(status?.waiting ?? []), ...(status?.runs ?? [])];
-  const held = status?.held ?? [];
+  const held = Array.isArray(status?.held) ? status.held.filter(h => h?.road === "nano" && Array.isArray(h.attached)) : [];
 
   return (
     <div
@@ -328,6 +373,7 @@ export function NanoBananaSystem(_props: SystemMountProps) {
             <input
               type="checkbox"
               data-nano-confirm-toggle=""
+              disabled={!gate.isLocal}
               checked={requireConfirm}
               onChange={(e) => {
                 setRequireConfirm(e.target.checked);
@@ -350,7 +396,7 @@ export function NanoBananaSystem(_props: SystemMountProps) {
               }}
               className="accent-emerald-400"
             />
-            <span>Hard-lock to local PC only (zero public requests)</span>
+            <span>Disable browser-only prompt drafts</span>
           </label>
           <span className="ml-auto font-mono text-[11px] text-slate-400">
             Helper:{" "}
@@ -382,7 +428,7 @@ export function NanoBananaSystem(_props: SystemMountProps) {
         <section className="space-y-2 rounded-xl border border-amber-400/50 bg-amber-500/5 p-3.5">
           <div className="flex items-center gap-2 text-xs font-bold text-amber-200">
             <ShieldAlert className="size-4" />
-            Waiting for J&apos;s Explicit Confirmation ({held.length + visitorQueue.filter((v) => v.status === "pending-owner-confirm").length})
+            Pending prompts in this browser ({held.length + visitorQueue.filter((v) => v.status === "pending-owner-confirm").length})
           </div>
           {held.map((h) => (
             <div key={h.id} className="flex flex-col gap-2 rounded-lg border border-slate-800 bg-slate-950/90 p-3 text-xs">
@@ -390,7 +436,9 @@ export function NanoBananaSystem(_props: SystemMountProps) {
                 <span className="font-semibold text-white">{h.title}</span>
                 <span className="font-mono text-[10px] text-slate-400">from {h.from}</span>
               </div>
-              <p className="line-clamp-3 whitespace-pre-wrap font-mono text-[11px] text-slate-300">{h.prompt}</p>
+              <p className="max-h-48 overflow-auto whitespace-pre-wrap font-mono text-[11px] text-slate-300">{h.prompt}</p>
+              <p>{h.chatUrl || (h.fresh ? "New chat" : "Current chat")} · {h.attached.length} attachments · {h.attached.map(f => f.name).join(", ")}</p>
+              {h.stop && <p>{h.stop}</p>}
               <div className="flex items-center justify-end gap-2">
                 <button
                   type="button"
@@ -422,33 +470,33 @@ export function NanoBananaSystem(_props: SystemMountProps) {
                   <span className="font-mono text-[10px] text-slate-400">{req.imageCount} images</span>
                 </div>
                 <p className="font-mono text-[11px] text-slate-300">{req.prompt}</p>
-                {gate.isLocal && (
-                  <div className="flex justify-end gap-2">
+                <div className="flex justify-end gap-2">
                     <button
                       type="button"
                       onClick={() => {
-                        const next = visitorQueue.map((x) => (x.id === req.id ? { ...x, status: "rejected" as const } : x));
+                        const next = visitorQueue.filter((x) => x.id !== req.id);
                         setVisitorQueue(next);
                         savePolicy({ visitorQueue: next });
                       }}
                       className="rounded-md border border-slate-700 px-2.5 py-1 text-slate-300 hover:bg-slate-800"
                     >
-                      Decline
+                      Delete draft
                     </button>
                     <button
                       type="button"
+                      disabled={busy || !!prompt || pics.length > 0}
                       onClick={() => {
-                        const next = visitorQueue.map((x) => (x.id === req.id ? { ...x, status: "approved" as const } : x));
-                        setVisitorQueue(next);
-                        savePolicy({ visitorQueue: next });
-                        void dispatchToGemini(req.prompt, []);
+                        setPrompt(req.prompt);
+                        setMode("words");
+                        setChatUrl("");
+                        setFreshChat(true);
+                        setConfirmOpen(false);
                       }}
                       className="rounded-md bg-amber-400 px-3 py-1 font-bold text-slate-950 hover:bg-amber-300"
                     >
-                      Approve &amp; Run on My Plan
+                      Load text for review
                     </button>
-                  </div>
-                )}
+                </div>
               </div>
             ))}
         </section>
@@ -484,6 +532,7 @@ export function NanoBananaSystem(_props: SystemMountProps) {
             className="w-full rounded-xl border border-slate-700 bg-slate-950 p-3 font-mono text-xs text-white placeholder:text-slate-500 focus:border-amber-400 focus:outline-none"
           />
 
+          {inputError && (prompt || pics.length > 0) && <p className="text-xs text-amber-300">{inputError}</p>}
           {/* Reference Image Tray */}
           {pics.length > 0 && (
             <div className="flex flex-wrap gap-2">
@@ -548,7 +597,7 @@ export function NanoBananaSystem(_props: SystemMountProps) {
               {gate.action === "blocked-public"
                 ? "Locked (Local Only)"
                 : gate.action === "queue-for-owner"
-                  ? "Request J's Confirmation"
+                  ? "Save browser draft"
                   : gate.requiresConfirmationModal
                     ? "Review & Confirm Send"
                     : "Send to Nano Banana 3"}
@@ -564,7 +613,7 @@ export function NanoBananaSystem(_props: SystemMountProps) {
               <div className="flex items-center justify-between font-bold text-amber-300">
                 <span>Confirm Run on J&apos;s Gemini Subscription</span>
                 <span className="font-mono text-[10px] text-slate-400">
-                  {freshChat && !chatUrl ? "New Chat" : "Continue Existing Chat"} · {pics.length} pic(s)
+                  {mode} · {chatUrl || (freshChat ? "New Chat" : "Current Gemini chat")} · {pics.length} pic(s)
                 </span>
               </div>
               <pre className="max-h-36 overflow-auto whitespace-pre-wrap rounded-lg border border-slate-800 bg-slate-900 p-2.5 font-mono text-[11px] text-slate-200">
@@ -581,7 +630,7 @@ export function NanoBananaSystem(_props: SystemMountProps) {
                 <button
                   type="button"
                   data-nano-confirm-yes=""
-                  disabled={busy}
+                  disabled={busy || !canSubmit}
                   onClick={() => void dispatchToGemini()}
                   className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-400 px-3.5 py-1.5 font-bold text-slate-950 hover:bg-emerald-300"
                 >
@@ -638,13 +687,13 @@ export function NanoBananaSystem(_props: SystemMountProps) {
                             type="button"
                             onClick={() => {
                               setPics((prev) => [...prev, { key: `${p}-${Date.now()}`, mime: "image/png", path: p, src: picUrl(p) }].slice(0, 10));
-                              setFreshChat(false);
-                              if (r.chatUrl) setChatUrl(r.chatUrl);
-                              setSaid("Loaded image into your prompt tray on the same Gemini chat for follow-up editing.");
+                              setFreshChat(!r.chatUrl);
+                              setChatUrl(r.chatUrl ?? "");
+                              setSaid(r.chatUrl ? "Loaded image for follow-up in the same chat." : "Original chat unavailable. Loaded image for a new chat.");
                             }}
                             className="w-full rounded bg-slate-800 py-1 text-[10px] font-semibold text-amber-200 hover:bg-slate-700"
                           >
-                            Edit This in Same Chat
+                            {r.chatUrl ? "Edit This in Same Chat" : "Edit in New Chat"}
                           </button>
                         </div>
                       ))}

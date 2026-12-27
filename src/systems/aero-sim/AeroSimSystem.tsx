@@ -162,7 +162,7 @@ export function AeroSimSystem(_props: SystemMountProps) {
             ctx.lineWidth = 3;
             ctx.beginPath();
             ctx.moveTo(sx, sy);
-            ctx.lineTo(sx, sy + side * len * (cp < 0 ? -1 : 1));
+            ctx.lineTo(sx - side * len * Math.sin(rad), sy + side * len * Math.cos(rad));
             ctx.stroke();
           }
         };

@@ -246,7 +246,11 @@ export function PhoneTeardownCanvas({
     let lastX = 0;
     let lastY = 0;
 
+    let startX = 0, startY = 0;
     const onDown = (e: PointerEvent) => {
+      if (e.button !== 0 || !e.isPrimary) return;
+      startX = e.clientX;
+      startY = e.clientY;
       dragging = true;
       moved = false;
       lastX = e.clientX;
@@ -254,17 +258,17 @@ export function PhoneTeardownCanvas({
       renderer.domElement.setPointerCapture(e.pointerId);
     };
     const onMove = (e: PointerEvent) => {
-      if (!dragging) return;
+      if (!dragging || !e.isPrimary) return;
       const dx = e.clientX - lastX;
       const dy = e.clientY - lastY;
-      if (Math.abs(dx) + Math.abs(dy) > 3) moved = true;
+      if (Math.hypot(e.clientX - startX, e.clientY - startY) > 3) moved = true;
       lastX = e.clientX;
       lastY = e.clientY;
       stateRef.current.targetYaw -= dx * 0.008;
       stateRef.current.targetPitch = Math.max(-1.1, Math.min(1.1, stateRef.current.targetPitch + dy * 0.008));
     };
     const onUp = (e: PointerEvent) => {
-      if (!dragging) return;
+      if (!dragging || !e.isPrimary) return;
       dragging = false;
       if (!moved) {
         const rect = renderer.domElement.getBoundingClientRect();
@@ -282,6 +286,9 @@ export function PhoneTeardownCanvas({
       stateRef.current.targetDist = Math.max(6.5, Math.min(22, stateRef.current.targetDist + e.deltaY * 0.01));
     };
 
+    const cancelDrag = () => { dragging = false; };
+    renderer.domElement.style.touchAction = "none";
+    renderer.domElement.addEventListener("lostpointercapture", cancelDrag);
     renderer.domElement.addEventListener("pointerdown", onDown);
     renderer.domElement.addEventListener("pointermove", onMove);
     renderer.domElement.addEventListener("pointerup", onUp);
@@ -330,13 +337,16 @@ export function PhoneTeardownCanvas({
           entry.mainMat.emissive.set(isRail ? "#eab308" : "#000000");
           entry.mainMat.emissiveIntensity = isRail ? (isSelected ? 0.6 : 0.35) : 0;
           entry.mainMat.opacity = isRail || isSelected ? 0.98 : 0.35;
-          entry.mainMat.transparent = !isRail && !isSelected;
         } else {
           entry.mainMat.color.copy(baseColorCache.get(entry.layer.id)!);
           entry.mainMat.emissive.copy(accentColorCache.get(entry.layer.id)!);
           entry.mainMat.emissiveIntensity = isSelected ? 0.32 : 0.02;
-          entry.mainMat.transparent = entry.layer.category === "shell";
           entry.mainMat.opacity = entry.layer.category === "shell" ? (isSelected ? 0.95 : 0.82) : 1;
+        }
+        const transparent = entry.mainMat.opacity < 1;
+        if (entry.mainMat.transparent !== transparent) {
+          entry.mainMat.transparent = transparent;
+          entry.mainMat.needsUpdate = true;
         }
         entry.outlineMat.opacity = isSelected ? 1 : 0.32;
       }
@@ -348,6 +358,7 @@ export function PhoneTeardownCanvas({
     return () => {
       cancelAnimationFrame(rafId);
       ro.disconnect();
+      renderer.domElement.removeEventListener("lostpointercapture", cancelDrag);
       renderer.domElement.removeEventListener("pointerdown", onDown);
       renderer.domElement.removeEventListener("pointermove", onMove);
       renderer.domElement.removeEventListener("pointerup", onUp);

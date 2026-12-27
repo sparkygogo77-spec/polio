@@ -17,7 +17,7 @@ import {
 import type { RouteProps } from "@/core/types";
 import { getSystemById, SYSTEMS_CATALOG } from "./registry";
 import { SYSTEM_CATEGORIES, type SystemCategory, type SystemManifest, type SystemMountProps } from "./types";
-import { useSystemsHost } from "./store";
+import { sanitizeExternalUrl, useSystemsHost } from "./store";
 
 /**
  * Thin Builder Systems Host & Displayer (`/systems` and `/systems/:id`).
@@ -31,6 +31,7 @@ import { useSystemsHost } from "./store";
 export function SystemsHostPage({ params }: RouteProps) {
   const router = useRouter();
   const activeId = params.id;
+  const hydrated = useSystemsHost(s => s.hydrated);
   const hydrate = useSystemsHost((s) => s.hydrate);
   const enabledIds = useSystemsHost((s) => s.enabledIds);
   const remoteUrls = useSystemsHost((s) => s.remoteUrls);
@@ -47,9 +48,11 @@ export function SystemsHostPage({ params }: RouteProps) {
   }, [hydrate]);
 
   const activeManifest = getSystemById(activeId);
+  if (activeManifest && !hydrated) return null;
   if (activeId && activeManifest) {
     return (
       <IsolatedSystemDisplayer
+        key={activeManifest.id}
         manifest={activeManifest}
         remoteUrl={remoteUrls[activeManifest.id] || ""}
         onBack={() => router.push("/systems")}
@@ -233,6 +236,7 @@ export function SystemsHostPage({ params }: RouteProps) {
                         />
                         <button
                           type="button"
+                          disabled={!!urlDraft.trim() && !sanitizeExternalUrl(urlDraft)}
                           onClick={() => {
                             setRemoteUrl(sys.id, urlDraft);
                             setShowRemoteConfig(null);
@@ -359,7 +363,7 @@ function IsolatedSystemDisplayer({
           <iframe
             title={manifest.name}
             src={remoteUrl}
-            sandbox="allow-scripts allow-same-origin allow-forms allow-downloads"
+            sandbox="allow-scripts allow-forms allow-downloads"
             className="h-full min-h-[calc(100dvh-96px)] w-full border-0 bg-black"
           />
         ) : loadError ? (

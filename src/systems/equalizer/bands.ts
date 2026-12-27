@@ -180,6 +180,7 @@ export async function songMap(
   rate: number,
   stop: () => boolean = () => false,
 ): Promise<Float32Array[] | null> {
+  if (!Number.isFinite(rate) || rate <= 0 || stop()) return null;
   const cols = Math.max(1, Math.min(1200, Math.floor(left.length / rate / 0.1)));
   const hop = left.length / cols, out: Float32Array[] = [];
   const re = new Float64Array(SIZE), im = new Float64Array(SIZE);

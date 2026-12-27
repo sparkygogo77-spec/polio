@@ -53,10 +53,11 @@ import {
   read,
   seek,
   shareTab,
-  stopAll,
+  releaseAudio,
   togglePlay,
 } from "./engine";
 import {
+  fitRect,
   hydrateEq,
   openEqualizer,
   recallSlot,
@@ -93,7 +94,13 @@ export function EqualizerBox({ embedded = false }: { embedded?: boolean }) {
   useEffect(() => {
     if (embedded || full) return;
     const v = { w: window.innerWidth, h: window.innerHeight };
-    if (rect && rect.x + 80 <= v.w && rect.y + 40 <= v.h && rect.x + rect.w >= 80 && rect.y >= 0) return;
+    if (rect) {
+      const fit = fitRect(rect, v.w, v.h);
+      if (fit.x !== rect.x || fit.y !== rect.y || fit.w !== rect.w || fit.h !== rect.h) setRect(fit);
+      const resize = () => setRect(rect);
+      window.addEventListener("resize", resize);
+      return () => window.removeEventListener("resize", resize);
+    }
     const spot = freeSpot(v, panelBoxes([...AVOID, "[data-home-layer]"], box.current), { w: 820, h: 900 });
     const roomy = spot && spot.w >= 440 && spot.h >= 400 ? spot : null;
     if (!roomy && !tried.current) { tried.current = true; useEq.setState({ full: true }); return; }
@@ -103,6 +110,8 @@ export function EqualizerBox({ embedded = false }: { embedded?: boolean }) {
   /* Keyboard shortcuts while active (ignores typing inside inputs). */
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.repeat || e.ctrlKey || e.metaKey || e.altKey ||
+          (e.target instanceof HTMLElement && (e.target.isContentEditable || e.target.closest("button, [role=dialog]")))) return;
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
       const st = useEq.getState();
@@ -124,7 +133,9 @@ export function EqualizerBox({ embedded = false }: { embedded?: boolean }) {
   }, []);
 
   /* Unmounting releases audio & mic cleanly. */
-  useEffect(() => () => stopAll(), []);
+  useEffect(() => () => {
+    if (!embedded || !useEq.getState().open) releaseAudio();
+  }, [embedded]);
 
   const body = (
     <div
@@ -192,7 +203,7 @@ function Head({ full, rect }: { full: boolean; rect: Rect }) {
           });
         }
       }}
-      onPointerUp={() => { drag.current = null; }}
+      onLostPointerCapture={() => { drag.current = null; }}
     >
       <SlidersVertical aria-hidden className="size-4 text-violet-300" />
       <span className="font-semibold">Sony 10-Band Equalizer</span>
@@ -506,6 +517,8 @@ function SongMap() {
 function Foot() {
   const { kind, playing, duration, on, looping, caught, gains, delay, slots } = useEq();
   const time = useRef<HTMLSpanElement>(null);
+  const copyTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(copyTimer.current), []);
   const [copied, setCopied] = useState(false);
   const plays = kind === "file" || kind === "beat";
   const same = (a: number[]) => a.every((v, i) => v === gains[i]);
@@ -521,7 +534,8 @@ function Foot() {
     const summary = formatSonySummary(gains);
     void navigator.clipboard?.writeText(summary).catch(() => {});
     setCopied(true);
-    window.setTimeout(() => setCopied(false), 1600);
+    window.clearTimeout(copyTimer.current);
+    copyTimer.current = window.setTimeout(() => setCopied(false), 1600);
   };
 
   return (
@@ -656,7 +670,7 @@ function Corner({ rect }: { rect: Rect }) {
           });
         }
       }}
-      onPointerUp={() => { drag.current = null; }}
+      onLostPointerCapture={() => { drag.current = null; }}
     />
   );
 }

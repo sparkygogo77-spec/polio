@@ -29,7 +29,7 @@ type Graph = {
 let g: Graph | null = null;
 let source: AudioNode | null = null, audio: HTMLAudioElement | null = null, stream: MediaStream | null = null, url = "";
 /** Goes up with every new song, so a slow job for the last one is dropped. */
-let turn = 0;
+let turn = 0, captureRequest = 0;
 let loop: [number, number] | null = null;
 
 /** The song's map: columns, and the seconds they cover (a live source keeps its last minute). */
@@ -123,9 +123,10 @@ const say = (said: string) => useEq.setState({ said });
 /** Lets go of the song, the shared tab and the microphone. */
 export function stopAll() {
   turn++;
+  captureRequest++;
   loop = null;
   source?.disconnect(); source = null;
-  if (audio) { audio.onerror = null; audio.pause(); audio.removeAttribute("src"); audio.load(); audio = null; }
+  if (audio) { audio.onloadedmetadata = audio.onplay = audio.onpause = audio.onerror = null; audio.pause(); audio.removeAttribute("src"); audio.load(); audio = null; }
   stream?.getTracks().forEach((t) => { t.onended = null; t.stop(); }); stream = null;
   if (url) URL.revokeObjectURL(url);
   url = "";
@@ -133,7 +134,8 @@ export function stopAll() {
   map.cols = []; map.live = false; map.version++;
   useEq.setState({ kind: "none", name: "", playing: false, duration: 0, said: "", mapping: false, caught: [], looping: false, solo: null, cut: null });
 }
-export function closeEqualizer() { stopAll(); void g?.ctx.close(); g = null; useEq.setState({ open: false, full: false }); }
+export function releaseAudio() { stopAll(); void g?.ctx.close(); g = null; }
+export function closeEqualizer() { releaseAudio(); useEq.setState({ open: false, full: false }); }
 
 function plug(node: AudioNode, heard: boolean) {
   const x = graph();
@@ -150,7 +152,7 @@ async function playBlob(blob: Blob, name: string, kind: Kind) {
   const a = new Audio(url);
   audio = a;
   a.loop = kind === "beat";
-  a.onloadedmetadata = () => useEq.setState({ duration: a.duration });
+  a.onloadedmetadata = () => useEq.setState({ duration: Number.isFinite(a.duration) ? a.duration : 0 });
   a.onplay = () => useEq.setState({ playing: true });
   a.onpause = () => { if (mine === turn) useEq.setState({ playing: false }); };
   a.onerror = () => { if (mine !== turn) return; stopAll(); say(`“${name}” won’t play in this browser. Try an MP3, M4A, WAV or FLAC.`); };
@@ -174,11 +176,26 @@ export const playPractice = () => playBlob(new Blob([wav(practiceBeat(), PRACTIC
 export const canShare = () => typeof navigator !== "undefined" && !!navigator.mediaDevices?.getDisplayMedia;
 const RAW = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
 
+function discardLateCapture(s: MediaStream, request: number) {
+  if (request === captureRequest) return false;
+  s.getTracks().forEach(t => t.stop());
+  return true;
+}
+
 function listen(s: MediaStream, kind: Kind, name: string) {
   stopAll();
+  stream = s;
+  try {
+    connectCapture(s, kind, name);
+  } catch {
+    stopAll();
+    say("This browser could not start audio capture.");
+  }
+}
+
+function connectCapture(s: MediaStream, kind: Kind, name: string) {
   const x = graph();
   void x.ctx.resume();
-  stream = s;
   plug(x.ctx.createMediaStreamSource(new MediaStream(s.getAudioTracks())), kind === "tab");
   s.getTracks().forEach((t) => { t.onended = () => { stopAll(); say("Sharing stopped."); }; });
   map.live = true; map.version++;
@@ -187,22 +204,28 @@ function listen(s: MediaStream, kind: Kind, name: string) {
 
 /** Music from a browser tab (Spotify, YouTube): the tab goes quiet and its sound comes out through the sliders instead. */
 export async function shareTab() {
+  const request = ++captureRequest;
   try {
     const s = await navigator.mediaDevices.getDisplayMedia({
       video: { frameRate: 1 }, audio: { ...RAW, suppressLocalAudioPlayback: true }, systemAudio: "include",
     } as DisplayMediaStreamOptions);
+    if (discardLateCapture(s, request)) return;
     const a = s.getAudioTracks()[0];
     if (!a) { s.getTracks().forEach((t) => t.stop()); say("That share had no sound. Share again and turn on “Also share tab audio”."); return; }
     const quiet = (a.getSettings() as { suppressLocalAudioPlayback?: boolean }).suppressLocalAudioPlayback === true;
     const isTab = (s.getVideoTracks()[0]?.getSettings() as { displaySurface?: string } | undefined)?.displaySurface === "browser";
     listen(s, quiet && isTab ? "tab" : "watch", isTab ? "Shared tab" : "Your PC’s sound");
-  } catch (e) { say((e as Error).name === "NotAllowedError" ? "Nothing was shared." : "This browser can’t share sound. Open a song file instead."); }
+  } catch (e) { if (request === captureRequest) say((e as Error).name === "NotAllowedError" ? "Nothing was shared." : "This browser can’t share sound. Open a song file instead."); }
 }
 
 /** A speaker in the room, through the microphone. It cannot hear earbuds. */
 export async function listenToRoom() {
-  try { listen(await navigator.mediaDevices.getUserMedia({ audio: RAW }), "watch", "Microphone"); }
-  catch { say("The microphone is blocked. Allow it in the address bar, or open a song file."); }
+  const request = ++captureRequest;
+  try {
+    const s = await navigator.mediaDevices.getUserMedia({ audio: RAW });
+    if (!discardLateCapture(s, request)) listen(s, "watch", "Microphone");
+  }
+  catch { if (request === captureRequest) say("The microphone is blocked. Allow it in the address bar, or open a song file."); }
 }
 
 export const now = () => audio?.currentTime ?? 0;

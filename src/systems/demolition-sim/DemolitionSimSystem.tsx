@@ -5,6 +5,7 @@ import { Bomb, Flame, Gauge, RotateCcw, ShieldAlert } from "lucide-react";
 import type { SystemMountProps } from "../types";
 import {
   createBuildingWorld,
+  recomputeStructuralLoads,
   stepDemolition,
   type DemoPresetId,
   type DemoWorld,
@@ -148,17 +149,22 @@ export function DemolitionSimSystem(_props: SystemMountProps) {
     const raycaster = new THREE.Raycaster();
     const ptr = new THREE.Vector2();
 
-    const onDown = (e: PointerEvent) => { dragging = true; moved = false; lx = e.clientX; ly = e.clientY; renderer.domElement.setPointerCapture(e.pointerId); };
+    let startX = 0, startY = 0;
+    const onDown = (e: PointerEvent) => {
+      if (e.button !== 0 || !e.isPrimary) return;
+      startX = e.clientX;
+      startY = e.clientY;
+      dragging = true; moved = false; lx = e.clientX; ly = e.clientY; renderer.domElement.setPointerCapture(e.pointerId); };
     const onMove = (e: PointerEvent) => {
-      if (!dragging) return;
+      if (!dragging || !e.isPrimary) return;
       const dx = e.clientX - lx, dy = e.clientY - ly;
-      if (Math.abs(dx) + Math.abs(dy) > 3) moved = true;
+      if (Math.hypot(e.clientX - startX, e.clientY - startY) > 3) moved = true;
       yaw -= dx * 0.008;
       pitch = Math.max(0.06, Math.min(1.15, pitch + dy * 0.008));
       lx = e.clientX; ly = e.clientY;
     };
     const onUp = (e: PointerEvent) => {
-      if (!dragging) return;
+      if (!dragging || !e.isPrimary) return;
       dragging = false;
       // Click a column before detonation to arm/disarm a custom charge!
       if (!moved && !worldRef.current.detonated) {
@@ -166,7 +172,7 @@ export function DemolitionSimSystem(_props: SystemMountProps) {
         ptr.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
         ptr.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
         raycaster.setFromCamera(ptr, camera);
-        const hits = raycaster.intersectObjects(colMeshes, false);
+        const hits = raycaster.intersectObjects([...colMeshes, ...slabMeshes], false);
         const idx = hits[0]?.object?.userData?.colIndex as number | undefined;
         if (typeof idx === "number" && worldRef.current.columns[idx]) {
           const col = worldRef.current.columns[idx]!;
@@ -176,6 +182,9 @@ export function DemolitionSimSystem(_props: SystemMountProps) {
     };
     const onWheel = (e: WheelEvent) => { e.preventDefault(); dist = Math.max(16, Math.min(62, dist + e.deltaY * 0.02)); };
 
+    const cancelDrag = () => { dragging = false; };
+    renderer.domElement.style.touchAction = "none";
+    renderer.domElement.addEventListener("lostpointercapture", cancelDrag);
     renderer.domElement.addEventListener("pointerdown", onDown);
     renderer.domElement.addEventListener("pointermove", onMove);
     renderer.domElement.addEventListener("pointerup", onUp);
@@ -199,7 +208,8 @@ export function DemolitionSimSystem(_props: SystemMountProps) {
       lastMs = nowMs;
 
       const w = worldRef.current;
-      stepDemolition(w, dt);
+      const steps = Math.ceil(dt / 0.033);
+      for (let i = 0; i < steps; i++) stepDemolition(w, dt / steps);
 
       camera.position.set(
         Math.sin(yaw) * Math.cos(pitch) * dist,
@@ -266,6 +276,7 @@ export function DemolitionSimSystem(_props: SystemMountProps) {
     return () => {
       cancelAnimationFrame(rafId);
       ro.disconnect();
+      renderer.domElement.removeEventListener("lostpointercapture", cancelDrag);
       renderer.domElement.removeEventListener("pointerdown", onDown);
       renderer.domElement.removeEventListener("pointermove", onMove);
       renderer.domElement.removeEventListener("pointerup", onUp);
@@ -412,6 +423,7 @@ export function DemolitionSimSystem(_props: SystemMountProps) {
                 const v = Number(e.target.value);
                 setConcreteStrength(v);
                 worldRef.current.concreteStrength = v;
+                recomputeStructuralLoads(worldRef.current);
               }}
               className="w-full accent-orange-400"
             />

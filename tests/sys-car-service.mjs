@@ -3,6 +3,7 @@
  * 🔧 VEHICLE-SPECIFIC SERVICE PROCEDURES (2023 BMW M340i G20) — unit checks
  * Run: node --import ./tests/lib/ts-resolve.mjs tests/sys-car-service.mjs
  */
+import {readFileSync} from "node:fs";
 import assert from "node:assert/strict";
 import { BMW_M340I_2023_PACK } from "../src/systems/car-service/bmwM340i2023.ts";
 import { evaluateZfFillTemp, nmToFtLb, validateVehicleProcedure } from "../src/systems/car-service/schema.ts";
@@ -65,4 +66,20 @@ test("ZF 8HP51 live fluid-temperature window accurately flags cold / 30-40°C op
   assert.ok(evaluateZfFillTemp(56).estimatedLevelErrorMl < -300);
 });
 
+test("wrong powertrain, missing steps, blank tools and invalid torque cannot pass validation", () => {
+  const {vehicle, procedures:[proc]} = BMW_M340I_2023_PACK;
+  for (const patch of [{engineOrTransCode:"B58"}, {steps:null}, {steps:[null]},
+    ...[NaN, null, 0, Infinity].map(nm => ({steps:[{...proc.steps[0], torque:{nm,ftLb:0}}]})),
+    {steps:[{...proc.steps[0], tools:[" "]}]}])
+    assert.ok(validateVehicleProcedure(vehicle, {...proc,...patch}).length);
+});
+
+test("all steps have bay meshes and covered fasteners have a clear camera view", () => {
+  const src = readFileSync("src/systems/car-service/CarBay3DCanvas.tsx","utf8");
+  for (const proc of BMW_M340I_2023_PACK.procedures)
+    for (const step of proc.steps) assert.ok(src.includes('registerPart("' + step.highlightPartId + '"'));
+  assert.match(src, /"underbody-trans": \{ pos: \[-/);
+  assert.match(src, /m.visible = !\(id === "undertray-hatch" && activeId === "oil-drain-plug"\)/);
+  assert.match(src, /activeId === "spark-plug-wells".*"ignition-coils"/);
+});
 console.log(`All ${passed} checks passed.`);

@@ -31,7 +31,7 @@ const ZONE_CAMERA: Record<BayZone, { pos: [number, number, number]; look: [numbe
   "top-bay": { pos: [5.4, 4.8, 3.6], look: [0, 0.8, 0.2] },
   "cowl-rear": { pos: [4.2, 4.3, -4.6], look: [0, 1.1, -1.6] },
   "underbody-front": { pos: [4.8, -4.2, 3.2], look: [0, -0.9, 0.7] },
-  "underbody-trans": { pos: [5.2, -3.9, -4.8], look: [0, -1.0, -3.2] },
+  "underbody-trans": { pos: [-5.2, -3.9, -4.8], look: [0, -1.0, -3.2] },
   "cabin-idrive": { pos: [2.6, 3.4, -7.2], look: [0, 1.2, -5.2] },
 };
 
@@ -179,6 +179,9 @@ export function CarBay3DCanvas({ bayZone, highlightPartId, stepLabel }: CarBay3D
       lx = e.clientX; ly = e.clientY;
     };
     const onUp = () => { dragging = false; };
+    const cancelDrag = () => { dragging = false; };
+    renderer.domElement.style.touchAction = "none";
+    renderer.domElement.addEventListener("lostpointercapture", cancelDrag);
     renderer.domElement.addEventListener("pointerdown", onDown);
     renderer.domElement.addEventListener("pointermove", onMove);
     renderer.domElement.addEventListener("pointerup", onUp);
@@ -219,6 +222,9 @@ export function CarBay3DCanvas({ bayZone, highlightPartId, stepLabel }: CarBay3D
       parts.forEach((entry, id) => {
         const isHit = id === activeId;
         entry.meshes.forEach((m, idx) => {
+          // Expose the selected fastener after removing its cover in the walkthrough.
+          m.visible = !(id === "undertray-hatch" && activeId === "oil-drain-plug")
+            && !(activeId === "spark-plug-wells" && ["ignition-coils", "cowl-brace", "b58-valve-cover"].includes(id));
           const mat = m.material as THREE.MeshStandardMaterial;
           if (isHit) {
             mat.emissive.copy(highlightTint);
@@ -250,6 +256,7 @@ export function CarBay3DCanvas({ bayZone, highlightPartId, stepLabel }: CarBay3D
     return () => {
       cancelAnimationFrame(rafId);
       ro.disconnect();
+      renderer.domElement.removeEventListener("lostpointercapture", cancelDrag);
       renderer.domElement.removeEventListener("pointerdown", onDown);
       renderer.domElement.removeEventListener("pointermove", onMove);
       renderer.domElement.removeEventListener("pointerup", onUp);

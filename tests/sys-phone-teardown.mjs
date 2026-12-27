@@ -3,6 +3,7 @@
  * 📱 DISSECTED PHONE 3D TEARDOWN (Galaxy S24+ & iPhone 17) — unit checks
  * Run: node --import ./tests/lib/ts-resolve.mjs tests/sys-phone-teardown.mjs
  */
+import {readFileSync} from "node:fs";
 import assert from "node:assert/strict";
 import { comparePhones, findLayer, layerExplodedZ, PHONES, totalThermalWatts } from "../src/systems/phone-teardown/specs.ts";
 
@@ -50,6 +51,12 @@ test("thermal budget, layer lookup, and S24+ vs iPhone 17 comparison return real
   const diffs = comparePhones();
   assert.ok(diffs.length >= 6);
   assert.ok(diffs.some((d) => /vapor chamber/i.test(d.s24Plus) && /graphene/i.test(d.iphone17)));
+});
+
+test("thermal transparency is independent of previous mode and slow orbit is not a tap", () => {
+  const src = readFileSync("src/systems/phone-teardown/PhoneTeardownCanvas.tsx","utf8");
+  assert.match(src,/const transparent = entry.mainMat.opacity < 1;[\s\S]*mainMat.needsUpdate = true/);
+  assert.match(src,/Math.hypot\(e.clientX - startX, e.clientY - startY\)/);
 });
 
 console.log(`All ${passed} checks passed.`);

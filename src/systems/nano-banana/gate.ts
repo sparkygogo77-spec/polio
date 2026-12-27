@@ -44,8 +44,8 @@ export const NANO_MODES: readonly { id: NanoMode; label: string; hint: string }[
 ];
 
 export function isLocalHostOrigin(hostname: string): boolean {
-  const h = String(hostname || "").trim().toLowerCase().replace(/^\[|\]$/g, "");
-  return h === "localhost" || h === "127.0.0.1" || h === "::1";
+  const h = typeof hostname === "string" ? hostname.trim().toLowerCase() : "";
+  return h === "localhost" || h === "127.0.0.1" || h === "::1" || h === "[::1]";
 }
 
 export function evaluateNanoGate(policy: GatePolicy): GateDecision {
@@ -57,7 +57,7 @@ export function evaluateNanoGate(policy: GatePolicy): GateDecision {
         canDirectSend: false,
         requiresConfirmationModal: true,
         action: "queue-for-owner",
-        reason: "Public site cannot trigger J's Gemini plan directly. Requests wait in J's local confirmation queue.",
+        reason: "Public site cannot trigger J's Gemini plan directly. Drafts stay in this browser until shared with the owner.",
       };
     }
     return {
@@ -69,7 +69,7 @@ export function evaluateNanoGate(policy: GatePolicy): GateDecision {
     };
   }
 
-  if (policy.requireOwnerConfirm) {
+  if (policy.requireOwnerConfirm !== false) {
     return {
       isLocal: true,
       canDirectSend: true,
@@ -86,6 +86,13 @@ export function evaluateNanoGate(policy: GatePolicy): GateDecision {
     action: "direct-send",
     reason: "Running locally on J's PC with owner 1-click send unlocked.",
   };
+}
+
+export function nanoInputError(prompt: string, pics: { data?: string }[]): string {
+  if (!prompt.trim()) return "Enter a prompt before sending.";
+  if (prompt.length > 30_000) return "Shorten the final prompt to 30,000 characters.";
+  if (pics.reduce((n, p) => n + (p.data?.length ?? 0), 0) > (79 << 20)) return "Remove some images to fit the Helper upload limit.";
+  return "";
 }
 
 export function composeNanoPrompt(mode: NanoMode, userPrompt: string, imageCount: number): string {
@@ -116,6 +123,14 @@ export function composeNanoPrompt(mode: NanoMode, userPrompt: string, imageCount
   ]
     .filter(Boolean)
     .join("\n");
+}
+
+export function readVisitorQueue(value: unknown): PendingVisitorRequest[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((r) => r && typeof r.id === "string" && typeof r.prompt === "string"
+    && typeof r.requesterLabel === "string" && NANO_MODES.some(m => m.id === r.mode)
+    && Number.isInteger(r.imageCount) && r.imageCount >= 0 && r.imageCount <= 10
+    && r.status === "pending-owner-confirm").slice(0, 20);
 }
 
 export function createPendingRequest(input: {

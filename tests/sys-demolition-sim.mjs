@@ -57,4 +57,17 @@ test("directional East topple imparts real positive-X lateral drift and negative
   assert.ok(top.x > 0.25 || top.rotZ < -0.05, `Expected Eastward topple motion/tilt (x=${top.x.toFixed(2)}, rotZ=${top.rotZ.toFixed(2)})`);
 });
 
+test("reset matches live strength, worlds stay independent and invalid time cannot poison motion", () => {
+  const live = createBuildingWorld(), reset = createBuildingWorld("center-implosion", 1.5);
+  live.concreteStrength = 1.5;
+  recomputeStructuralLoads(live);
+  assert.equal(live.peakStressRatio, reset.peakStressRatio);
+  live.detonated = true;
+  for (const dt of [NaN, Infinity, null, -1]) stepDemolition(live, dt);
+  assert.equal(live.elapsedMs, 0);
+  stepDemolition(live, 0.02);
+  assert.ok(reset.columns.every(c => c.intact));
+  assert.ok(Number.isFinite(createBuildingWorld("center-implosion",NaN).peakStressRatio));
+});
+
 console.log(`All ${passed} checks passed.`);

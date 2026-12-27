@@ -6,6 +6,7 @@ import {
   acesToneMap,
   DEFAULT_VFX_PARAMS,
   nextRand,
+  limitEffects,
   spawnBurst,
   stepVfxWorld,
   VFX_PASSES,
@@ -51,6 +52,7 @@ export function VfxStudioSystem(_props: SystemMountProps) {
     const cy = ny * h;
     simRef.current.particles.push(...spawnBurst(cx, cy, 55, simRef.current.seed, 1.15));
     simRef.current.waves.push({ x: cx, y: cy, radius: 10, maxRadius: Math.min(w, h) * 0.62, strength: 1 });
+    limitEffects(simRef.current.particles, simRef.current.waves);
   }, []);
 
   React.useEffect(() => {
@@ -64,7 +66,7 @@ export function VfxStudioSystem(_props: SystemMountProps) {
     let countTick = 0;
 
     // Seed initial blast so the studio comes alive immediately
-    triggerBlast(0.5, 0.5);
+    if (!simRef.current.particles.length) triggerBlast(0.5, 0.5);
 
     const draw = (nowMs: number) => {
       rafId = requestAnimationFrame(draw);
@@ -87,7 +89,7 @@ export function VfxStudioSystem(_props: SystemMountProps) {
         if (toSpawn > 0) {
           s.particles.push(...spawnBurst(cx + (nextRand(s.seed) - 0.5) * 28, cy + (nextRand(s.seed) - 0.5) * 28, toSpawn, s.seed, p.preset === "ember-haze" ? 0.5 : 0.75));
         }
-        if (s.particles.length > 520) s.particles.splice(0, s.particles.length - 520);
+        limitEffects(s.particles, s.waves);
         const stepped = stepVfxWorld(s.particles, s.waves, dt, p, s.time);
         s.particles = stepped.particles;
         s.waves = stepped.waves;

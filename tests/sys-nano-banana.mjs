@@ -3,8 +3,11 @@
  * 🍌 NANO BANANA 3 LOCAL & OWNER CONFIRMATION GATE — unit checks
  * Run: node --import ./tests/lib/ts-resolve.mjs tests/sys-nano-banana.mjs
  */
+import {readFileSync} from "node:fs";
 import assert from "node:assert/strict";
 import {
+  readVisitorQueue,
+  nanoInputError,
   composeNanoPrompt,
   createPendingRequest,
   evaluateNanoGate,
@@ -60,4 +63,33 @@ test("composeNanoPrompt formats modes cleanly and createPendingRequest clamps im
   assert.equal(req.imageCount, 10);
 });
 
+test("unknown origins and incomplete policies fail closed, corrupt queue entries are ignored", () => {
+  for (const hostname of ["", null, "[localhost]", "::1]", ["localhost"]])
+    assert.equal(evaluateNanoGate({ hostname }).canDirectSend, false);
+  assert.equal(evaluateNanoGate({hostname:"localhost"}).requiresConfirmationModal, true);
+  const req = createPendingRequest({mode:"words", prompt:"draft", imageCount:0});
+  assert.deepEqual(readVisitorQueue([null, {}, {...req, prompt:{}}, req]), [req]);
+});
+
+test("reject empty, truncated or oversized sends before approval", () => {
+  assert.ok(nanoInputError("", [{data:"abc"}]));
+  assert.ok(nanoInputError("a".repeat(30001), []));
+  assert.ok(nanoInputError("test", [{data:{length:80 << 20}}]));
+  assert.equal(nanoInputError("a".repeat(30000), []), "");
+});
+test("public mount never assumes local, held items and receipt match the Helper contract", () => {
+  const src = readFileSync("src/systems/nano-banana/NanoBananaSystem.tsx","utf8");
+  assert.doesNotMatch(src,/useState\("127\.0\.0\.1"\)|hostname \|\| "127\.0\.0\.1"/);
+  assert.match(src,/!isLocalHostOrigin\(window.location.hostname\)[\s\S]*await fetch/);
+  assert.match(src,/h\?\.road === "nano"/);
+  assert.doesNotMatch(src,/line-clamp-3[^>]*>\{h.prompt\}/);
+  assert.match(src,/setConfirmOpen\(false\), \[mode, prompt, pics, freshChat, chatUrl, requireConfirm\]/);
+  assert.match(src,/await refresh\(\);\s*if \(active\) id = window.setTimeout/);
+  assert.match(src,/removeEventListener\("storage", sync\)/);
+  assert.match(src,/controller.abort\(\)/);
+  assert.match(src,/Save browser draft/);
+  assert.match(src,/visitorQueue.filter\(\(x\) => x.id !== req.id\)/);
+  assert.match(src,/disabled=\{busy \|\| !!prompt \|\| pics.length > 0\}/);
+  assert.match(src,/setChatUrl\(r.chatUrl \?\? ""\)/);
+});
 console.log(`All ${passed} checks passed.`);
