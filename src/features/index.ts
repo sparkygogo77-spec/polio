@@ -43,5 +43,6 @@ import { faults } from "./faults";
 import { heart } from "./heart";
 import { circuits } from "./circuits";
 import { vehicles } from "./vehicles";
+import { systemsHost } from "./systemsHost";
 
-export const modules: FeatureModule[] = [builds, studio, showcase, tweets, keys, account, tour, whatsnew, agents, markup, drawpad, pasteup, audit, models, bench, choices, research, learning, anatomy, ocmap, faults, heart, circuits, vehicles, liveRenders, studioLive, genfeed, sound, fplab, mobmaker, sizechart, helix, folio, loadout, testbox, usage, samples, skins];
+export const modules: FeatureModule[] = [builds, studio, showcase, tweets, keys, account, tour, whatsnew, agents, markup, drawpad, pasteup, audit, models, bench, choices, research, learning, systemsHost, anatomy, ocmap, faults, heart, circuits, vehicles, liveRenders, studioLive, genfeed, sound, fplab, mobmaker, sizechart, helix, folio, loadout, testbox, usage, samples, skins];
