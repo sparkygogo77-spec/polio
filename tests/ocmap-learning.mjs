@@ -48,11 +48,13 @@ import {
   nearPlaceText,
 } from "../src/features/ocmap/data/zips.ts";
 import {
+  OC_WEATHER_STATIONS,
   getRainingStations,
   getScenarioWeatherSnapshot,
   interpolateWeatherAt,
 } from "../src/features/ocmap/data/weather.ts";
 
+import { parseOpenMeteoStation, rainRateInPerHr } from "../src/features/ocmap/data/liveWeather.ts";
 import { windToward } from "../src/features/ocmap/wind.ts";
 import {
   ELEVATION_STOPS,
@@ -378,6 +380,40 @@ check(
   maxGust > 35 && maxRain === 0,
   `maxGust=${maxGust.toFixed(1)} mph, maxRain=${maxRain.toFixed(2)} in/hr`,
 );
+
+// ---------------------------------------------------------------------------
+// 5b. Live rain: Open-Meteo gives the amount of the last quarter of an hour, the map shows inches per hour
+// ---------------------------------------------------------------------------
+{
+  const [first] = OC_WEATHER_STATIONS;
+  const live = (current, probability = 0) =>
+    parseOpenMeteoStation(first, { current: { temperature_2m: 60, ...current }, hourly: { precipitation_probability: [probability] } });
+  const rate = (precipitation, interval) => live({ precipitation, interval }).rainInPerHr;
+  check("0.05 inch in 900 seconds reads 0.20 inches an hour; 0.05 in 3600 seconds reads 0.05", rate(0.05, 900) === 0.2 && rate(0.05, 3600) === 0.05, `${rate(0.05, 900)}, ${rate(0.05, 3600)}`);
+  const odd = [undefined, null, 0, -900, "900", "soon", NaN, Infinity].map((s) => rate(0.05, s));
+  check("a missing, zero, negative or text interval counts as 900 seconds", odd.every((r) => r === 0.2), odd.join(", "));
+  const amounts = [undefined, null, -0.4, "0.2", NaN, Infinity].map((a) => rainRateInPerHr(a, 900));
+  check("a missing, negative or text amount is no rain, never NaN", amounts.every((r) => r === 0), amounts.join(", "));
+  const wet = (precipitation, probability) => live({ precipitation, interval: 900 }, probability).isRaining;
+  check("raining is judged on the hourly figure: 0.004 inch in 15 minutes counts, 0.002 only when rain is likely", wet(0.004) && !wet(0.002) && wet(0.002, 70) && !wet(0, 100));
+
+  // Temperatures, feels-like, wind, gusts and direction the route gave for this sample before the parsing moved.
+  const before =
+    "Seal Beach Coast 50 48 3 6 N|Huntington Beach Pier 51.5 49.4 4.3 8.1 NE|Newport Beach / Back Bay 52.9 50.7 5.6 10.2 NE|Laguna Beach Cove 54.4 52.1 6.9 12.3 E|San Clemente Bluffs 55.9 53.5 8.2 14.4 SE|Anaheim Basin 57.4 54.9 9.5 16.5 SE|Santa Ana / SNA 58.8 56.2 10.8 18.6 S|Irvine Great Park 60.3 57.6 12.1 20.7 SW|Fullerton / Brea Hills 61.8 59 13.4 22.8 W|Yorba Linda / Santa Ana Canyon 63.2 60.3 14.7 24.9 W|Mission Viejo / RSM Foothills 64.7 61.7 16 27 NW|Santiago Peak · Saddleback High 66.2 63.1 17.3 29.1 N";
+  const now = OC_WEATHER_STATIONS.map((s, i) => parseOpenMeteoStation(s, {
+    elevation: s.elevationFt / 3.28084 - i * 20,
+    current: {
+      time: "2026-12-27T09:15", interval: 900, temperature_2m: 50 + i * 1.7, relative_humidity_2m: 40 + i * 4, apparent_temperature: 48 + i * 1.6,
+      precipitation: 0.05, rain: 0.04, weather_code: 61, cloud_cover: i * 8, wind_speed_10m: 3 + i * 1.3, wind_direction_10m: i * 31, wind_gusts_10m: 6 + i * 2.1,
+    },
+    hourly: { time: ["2026-12-27T08:00", "2026-12-27T09:00"], precipitation_probability: [5, 70] },
+  }));
+  check(
+    "a full 12-station answer gives the same names, temperatures and wind as before",
+    now.map((r) => `${r.name} ${r.tempF} ${r.feelsLikeF} ${r.windMph} ${r.windGustMph} ${r.windDirLabel}`).join("|") === before && now.every((r) => r.rainInPerHr === 0.2 && r.rainProbPct === 70),
+  );
+  check("no answer for a station is no reading", parseOpenMeteoStation(first, {}) === null && live({ temperature_2m: "60" }) === null);
+}
 
 // ---------------------------------------------------------------------------
 // 6. Feature export & lazy-loading contract (`tests/route-split.mjs` hygiene)
