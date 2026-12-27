@@ -1039,26 +1039,6 @@ export function AnatomyPage(_props: RouteProps) {
         }}
       />
 
-
-
-      {/* WebGL Context Lost Recovery Banner */}
-      {contextLost && (
-        <div className="absolute left-1/2 top-20 z-40 flex -translate-x-1/2 items-center gap-3 rounded-xl border border-amber-400/40 bg-amber-950/92 px-4 py-2.5 text-xs text-amber-100 shadow-2xl backdrop-blur-md">
-          <Activity className="h-4 w-4 shrink-0 text-amber-300" />
-          <span>
-            The graphics driver paused the 3D view. Wait a moment, or restart it; your
-            selection and settings stay.
-          </span>
-          <button
-            type="button"
-            onClick={handleRestartStage}
-            className="rounded-md border border-amber-300/40 bg-amber-500/20 px-2.5 py-1 font-medium text-amber-100 transition hover:bg-amber-500/35"
-          >
-            Restart 3D view
-          </button>
-        </div>
-      )}
-
       {/* Pointer Hover Callout Tooltip */}
       {hoverInfo && (
         <div
@@ -2325,6 +2305,24 @@ export function AnatomyPage(_props: RouteProps) {
               className="pointer-events-auto min-h-0 w-full flex-1 cursor-grab active:cursor-grabbing"
               data-anatomy-canvas=""
             />
+
+            {/* WebGL Context Lost Recovery Banner: at the view's left edge, clear of a research tab docked right */}
+            {contextLost && (
+              <div className="pointer-events-auto absolute left-2 top-2 z-30 flex w-[min(270px,calc(100%-16px))] flex-wrap items-center gap-2 rounded-xl border border-amber-400/40 bg-amber-950/92 px-4 py-2.5 text-xs text-amber-100 shadow-2xl backdrop-blur-md">
+                <Activity className="h-4 w-4 shrink-0 text-amber-300" />
+                <span className="min-w-0 flex-1">
+                  The graphics driver paused the 3D view. Wait a moment, or restart it; your
+                  selection and settings stay.
+                </span>
+                <button
+                  type="button"
+                  onClick={handleRestartStage}
+                  className="rounded-md border border-amber-300/40 bg-amber-500/20 px-2.5 py-1 font-medium text-amber-100 transition hover:bg-amber-500/35"
+                >
+                  Restart 3D view
+                </button>
+              </div>
+            )}
 
             {/* Interactive Study & Self-Quiz Floating Prompt Overlay */}
             {quizMode && (
