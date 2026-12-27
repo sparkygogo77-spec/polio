@@ -130,7 +130,8 @@ function rhomboid(side: 1 | -1): THREE.BufferGeometry {
 /** The sheet over the side ribs, and its back part, which runs on between the ribs and the blade. */
 function serratus(side: 1 | -1): THREE.BufferGeometry {
   const back = sheet(18, 14, 0.003, [0, 1.3, 0], (u, v) => {
-    const y = 1.37 - 0.17 * v;
+    /* Its hem rises towards the front, so it never comes out through the side belly muscle. */
+    const y = 1.37 - (0.17 - 0.026 * Math.min(1, Math.max(0, (u - 0.5) / 0.3))) * v;
     const round = THREE.MathUtils.degToRad(26 + 76 * u);
     const out = 0.0076 - 0.0005 * (1 + Math.cos((v - 0.3 * u) * 6 * Math.PI * 2));
     return new THREE.Vector3((read(CAGE, y, 1) + out) * Math.sin(round), y, read(CAGE, y, 3) - (read(CAGE, y, 2) + out) * Math.cos(round));

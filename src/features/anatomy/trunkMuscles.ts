@@ -209,13 +209,20 @@ const OBLIQUE_EDGES: Knots = [[0, 1.272, 0.9], [0.3, 1.262, 0.925], [0.6, 1.24, 
 /** Share of the way back from under the chest muscle, then the upper and lower edge of the muscle over the side ribs. */
 const SERRATUS_EDGES: Knots = [[0, 1.34, 1.2], [0.4, 1.356, 1.19], [0.75, 1.35, 1.182], [1, 1.335, 1.182]];
 
+/** Height, then how far round the side belly muscle runs, in degrees from the front: in under the broad back muscle. */
+const OBLIQUE_BACK: Knots = [[0.9, 106], [1.0, 118], [1.05, 136], [1.09, 129], [1.13, 119], [1.17, 106], [1.24, 106]];
+/** How deep it goes there, to clear the back muscle's inner face. */
+const UNDER_LAT = 0.0145;
+/** 0 to 1 over the length of a step. */
+const ramp = (t: number): number => Math.min(1, Math.max(0, t));
+
 /** The two flat muscles at the side of the trunk. They run in under the chest, the belly straps and the back. */
 export function buildSideSheet(sheet: "serratus" | "oblique", side: 1 | -1): THREE.BufferGeometry {
   if (sheet === "serratus") {
     return buildSlab({
       nu: 18, nv: 18, front: true, side, thick: 0.006,
-      /* Behind the chest muscle at the top, just under the skin below it, and fuller over the seventh rib. */
-      under: (y) => 0.002 - 0.0052 * Math.exp(-Math.pow((y - 1.237) / 0.017, 2)) + 0.0065 * Math.min(1, Math.max(0, (y - 1.29) / 0.03)),
+      /* Behind the chest muscle at the top, just under the skin below it, fuller over the seventh rib, and its hem behind the side belly muscle. */
+      under: (y) => 0.002 - 0.0052 * Math.exp(-Math.pow((y - 1.237) / 0.017, 2)) + 0.0065 * ramp((y - 1.29) / 0.03) + 0.005 * ramp((1.221 - y) / 0.01),
       at: (u, v) => {
         const top = read(SERRATUS_EDGES, u, 1);
         return { angle: (24 + 80 * u) * DEG, y: top + (read(SERRATUS_EDGES, u, 2) - top) * v };
@@ -224,15 +231,19 @@ export function buildSideSheet(sheet: "serratus" | "oblique", side: 1 | -1): THR
       relief: (u, v) => 0.86 + 0.14 * Math.cos((v + (1 - u) * -0.3) * 5 * Math.PI * 2),
     });
   }
+  const angleAt = (u: number, y: number): number => {
+    const from = angleOf(Math.max(0.012, read(BELLY_EDGE, y) - 0.008), y);
+    return from + (read(OBLIQUE_BACK, y) * DEG - from) * u;
+  };
   return buildSlab({
-    nu: 20, nv: 24, front: true, side, thick: 0.007,
+    nu: 22, nv: 20, front: true, side, thick: 0.007,
     /* Fuller over the lower ribs, the liver and the stomach, where the skin leaves room. */
-    under: (y, u) => 0.001 - 0.0065 * Math.exp(-Math.pow((y - 1.165) / 0.06, 2)) * Math.min(1, u / 0.12),
+    under: (y, u) => 0.001 - 0.0065 * Math.exp(-Math.pow((y - 1.165) / 0.06, 2)) * Math.min(1, u / 0.12) +
+      UNDER_LAT * ramp((1.19 - y) / 0.03) * ramp((angleAt(u, y) / DEG - (180 - read(LAT_EDGES, y, 2)) + 3) / 6),
     at: (u, v) => {
       const top = read(OBLIQUE_EDGES, u, 1);
       const y = top + (read(OBLIQUE_EDGES, u, 2) - top) * v;
-      const from = angleOf(Math.max(0.012, read(BELLY_EDGE, y) - 0.008), y);
-      return { angle: from + (106 * DEG - from) * u, y };
+      return { angle: angleAt(u, y), y };
     },
     relief: (u, v) => ridges(v + u * 0.45, 8),
   });
