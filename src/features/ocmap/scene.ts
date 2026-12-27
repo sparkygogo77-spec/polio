@@ -51,6 +51,7 @@ import {
 import { fitCamera, type Vec3 } from "./framing.ts";
 import type { Rect } from "./stageKit.ts";
 import { gradeRoadFt, gridElevationFt, gridSlopes, hillShade } from "./relief.ts";
+import { addContourLines } from "./contours.ts";
 import { WindStreaks, createFogSheets } from "./weatherFx.ts";
 import { windToward } from "./wind.ts";
 import { declutterLabels, type LabelBox } from "./declutter.ts";
@@ -182,8 +183,6 @@ const GRID_RES = 256;
 /** The height scale the baked hill shading is worked out for; it does not change with the height slider. */
 const SHADE_EXAGGERATION = 2.4;
 const BEACH: Rgb = { r: 0.86, g: 0.82, b: 0.68 };
-const CONTOUR_MAJOR: Rgb = { r: 0.97, g: 0.98, b: 1 };
-const CONTOUR_MINOR: Rgb = { r: 0.09, g: 0.13, b: 0.19 };
 const BORDER: Rgb = { r: 0.55, g: 0.9, b: 1 };
 const FT_TO_M = 0.3048;
 
@@ -346,6 +345,9 @@ export class OcMapStage {
   private readonly shade: Float32Array;
   private readonly terrainGeo: THREE.PlaneGeometry;
   private readonly terrainMat: THREE.MeshStandardMaterial;
+  /** 1 draws the contour lines, 0 leaves them out: the switch only turns this over. */
+  private readonly contoursOn = { value: 1 };
+  private contoursFailed = false;
   private readonly terrainMesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshStandardMaterial>;
   private readonly skirtGeo: THREE.BufferGeometry;
   private readonly skirtMesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
@@ -498,6 +500,15 @@ export class OcMapStage {
       metalness: 0.08,
       flatShading: false,
     });
+    // The grid's own heights, so stretching the land does not move the lines. The shade dims them like the land under them.
+    this.terrainGeo.setAttribute("heightFt", new THREE.BufferAttribute(Float32Array.from(this.grid.elevationsFt), 1));
+    this.terrainGeo.setAttribute(
+      "lineShade",
+      new THREE.BufferAttribute(this.shade.map((k, i) => k * (this.grid.ocMask[i]! > 0.5 ? 1 : 0.5)), 1),
+    );
+    this.contoursOn.value = this.layers.showContours ? 1 : 0;
+    addContourLines(this.terrainMat, this.contoursOn);
+    this.guardContourShader();
     this.terrainMesh = new THREE.Mesh(this.terrainGeo, this.terrainMat);
     this.terrainMesh.name = "oc-terrain";
     this.scene.add(this.terrainMesh);
@@ -673,12 +684,8 @@ export class OcMapStage {
 
     this.targetExag = clamp(layers.verticalExaggeration, 0.5, 6.0);
 
-    if (
-      prev.shadingMode !== layers.shadingMode ||
-      prev.showContours !== layers.showContours
-    ) {
-      this.needsTerrainColorsUpdate = true;
-    }
+    if (prev.shadingMode !== layers.shadingMode) this.needsTerrainColorsUpdate = true;
+    this.contoursOn.value = layers.showContours ? 1 : 0;
 
     if (prev.populationMode !== layers.populationMode) {
       this.rebuildPopulationPillars();
@@ -830,6 +837,24 @@ export class OcMapStage {
     return geo;
   }
 
+  /** A graphics card that cannot build the line shader would draw no land at all: note it, and draw the next frame without lines. */
+  private guardContourShader(): void {
+    // The tests' stand-in renderer has no `debug`.
+    const debug = this.renderer.debug as THREE.WebGLRenderer["debug"] | undefined;
+    if (!debug) return;
+    debug.onShaderError = (gl, program, _vertex, fragment) => {
+      console.error("OC Map shader error:", gl.getProgramInfoLog(program), gl.getShaderInfoLog(fragment));
+      if (gl.getShaderSource(fragment)?.includes("contourStrength")) this.contoursFailed = true;
+    };
+  }
+
+  private dropContourLines(): void {
+    this.contoursFailed = false;
+    this.terrainMat.onBeforeCompile = () => {};
+    this.terrainMat.customProgramCacheKey = () => "oc-land-plain";
+    this.terrainMat.needsUpdate = true;
+  }
+
   private setupLightingAndBackdrop(): void {
     const hemi = new THREE.HemisphereLight(0x9ec5fe, 0x2a3244, 1.7);
     this.scene.add(hemi);
@@ -977,9 +1002,7 @@ export class OcMapStage {
     const colorAttr = this.terrainGeo.getAttribute("color");
     const posAttr = this.terrainGeo.getAttribute("position");
     const mode = this.layers.shadingMode;
-    const showContours = this.layers.showContours;
     const { resX, resZ, elevationsFt, landMask, ocMask } = this.grid;
-    const cell = this.grid.worldWidth / (resX - 1);
     const c = this.tmpColor;
 
     const stationCache = this.weather.stations.map((st) => {
@@ -1018,16 +1041,6 @@ export class OcMapStage {
           populationColor(ft, this.popDensityGrid[i] ?? 0, c);
         } else {
           topoColor(ft, this.popDensityGrid[i] ?? 0, c);
-        }
-
-        // Contours every 400 ft, stronger every 1,200 ft: as wide as one cell climbs, and fainter where they would run together.
-        if (showContours && ft > 100) {
-          const climb = Math.hypot(this.slopes[i * 2]!, this.slopes[i * 2 + 1]!) * cell;
-          const line = Math.round(ft / 400) * 400;
-          const width = Math.min(130, Math.max(5, climb * 0.85));
-          const k = line > 0 ? Math.max(0, 1 - Math.abs(ft - line) / width) * Math.min(1, 110 / Math.max(1, climb)) : 0;
-          if (line % 1200 === 0) mixInto(c, CONTOUR_MAJOR, k * 0.4);
-          else mixInto(c, CONTOUR_MINOR, k * 0.32);
         }
 
         const shade = this.shade[i]! * (inside ? 1 : 0.5);
@@ -2092,6 +2105,7 @@ export class OcMapStage {
       this.needsOverlaysReposition = true;
     }
 
+    if (this.contoursFailed) this.dropContourLines();
     if (this.needsTerrainVertsUpdate) {
       this.updateTerrainGeometry();
     }

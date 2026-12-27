@@ -67,3 +67,30 @@ export function hillShade(slopes: Float32Array, unitsPerFt: number): Float32Arra
   }
   return out;
 }
+
+/**
+ * How strongly a contour line shows (0 to 0.4) at a height, where one screen pixel covers `ftPerPx` feet of climb.
+ * Lines stand every 400 ft, stronger every 1,200 ft, about 1.2 px wide, and fade out when they would come within 5 px of each other.
+ * CONTOUR_GLSL is this same sum for the graphics card: change both together.
+ */
+export function contourStrength(ft: number, ftPerPx: number): number {
+  const line = Math.floor(ft / 400 + 0.5) * 400;
+  if (ft < 100 || line < 400) return 0;
+  const major = line % 1200 < 1;
+  const px = Math.max(ftPerPx, 0.0001);
+  const ink = Math.min(1, Math.max(0, 1.1 - Math.abs(ft - line) / px));
+  const room = Math.min(1, Math.max(0, ((major ? 1200 : 400) / px - 5) / 5));
+  return ink * room * (major ? 0.4 : 0.32);
+}
+
+export const CONTOUR_GLSL = `
+float contourStrength(float ft, float ftPerPx) {
+  float line = floor(ft / 400.0 + 0.5) * 400.0;
+  if (ft < 100.0 || line < 400.0) return 0.0;
+  bool major = mod(line, 1200.0) < 1.0;
+  float px = max(ftPerPx, 0.0001);
+  float ink = min(1.0, max(0.0, 1.1 - abs(ft - line) / px));
+  float room = min(1.0, max(0.0, ((major ? 1200.0 : 400.0) / px - 5.0) / 5.0));
+  return ink * room * (major ? 0.4 : 0.32);
+}
+`;

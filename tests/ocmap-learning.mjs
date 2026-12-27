@@ -61,7 +61,8 @@ import {
   linearToSrgb,
   srgbToLinear,
 } from "../src/features/ocmap/palette.ts";
-import { ROAD_MAX_FILL_FT, gradeRoadFt, gridElevationFt } from "../src/features/ocmap/relief.ts";
+import { CONTOUR_GLSL, ROAD_MAX_FILL_FT, contourStrength, gradeRoadFt, gridElevationFt } from "../src/features/ocmap/relief.ts";
+import { patchLandShader } from "../src/features/ocmap/contours.ts";
 import { fogDensityAt } from "../src/features/ocmap/weatherFx.ts";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -426,7 +427,10 @@ check(
 // ---------------------------------------------------------------------------
 const FAKES = `
   class FakeRenderer {
-    domElement = Object.assign(new EventTarget(), { style: {} });
+    debug = {};
+    domElement = Object.assign(new EventTarget(), {
+      style: {}, getBoundingClientRect() { return { left: 0, top: 0, width: this.parentElement.clientWidth, height: this.parentElement.clientHeight }; },
+    });
     setPixelRatio() {} setSize() {} dispose() {} forceContextLoss() {}
     render(scene, camera) { scene.updateMatrixWorld(); camera.updateMatrixWorld(); }
   }
@@ -628,6 +632,78 @@ for (const [w, h] of [[455, 648], [748, 570], [1050, 648]]) {
   const once = freed;
   stage.dispose();
   check("everything new is freed once, and a second dispose is harmless", once >= 2 + 9 * 3 && freed === once, `${once} freed`);
+}
+
+// ---------------------------------------------------------------------------
+// 9. Contour lines, drawn per pixel
+// ---------------------------------------------------------------------------
+{
+  const at = contourStrength;
+  check("a contour line is full on 400 and 1,200 ft, stronger at 1,200, and gone halfway between", at(400, 4) === 0.32 && at(800, 4) === 0.32 && at(1200, 4) === 0.4 && at(3600, 4) === 0.4 && at(600, 4) === 0 && at(1000, 4) === 0);
+  check("no line under 100 ft or on the sea", [-800, -400, -1, 0, 5, 99].every((ft) => at(ft, 0.5) === 0 && at(ft, 200) === 0));
+  // Pixels inked across one line, however fast the ground climbs.
+  const widths = [0.5, 3, 12].map((perPx) => {
+    let px = 0;
+    for (let d = -5; d <= 5; d += 0.01) px += (at(800 + d * perPx, perPx) / 0.32) * 0.01;
+    return px;
+  });
+  check("a line is about 1.2 px wide at any zoom", widths.every((w) => w > 1 && w < 1.4), widths.map((w) => w.toFixed(2)).join(", "));
+  check("lines fade where they crowd: whole at 10 px apart, gone at 5", at(800, 40) === 0.32 && at(800, 60) > 0 && at(800, 60) < 0.32 && at(800, 80) === 0 && at(1200, 240) === 0);
+
+  // The graphics card's own text, read as JavaScript, against the function.
+  const asJs = CONTOUR_GLSL.replace(/float contourStrength\(float ft, float ftPerPx\)/, "")
+    .replace(/\b(float|bool) (?=\w+ =)/g, "const ").replace(/\b(floor|max|min|abs)\(/g, "Math.$1(");
+  const card = new Function("ft", "ftPerPx", "mod", asJs);
+  let apart = 0;
+  for (let ft = -500; ft < 5700; ft += 3.7) for (const perPx of [0, 0.3, 5, 45, 70, 200]) apart = Math.max(apart, Math.abs(card(ft, perPx, (a, b) => a - b * Math.floor(a / b)) - at(ft, perPx)));
+  check("the shader's line sum is the tested one", apart < 1e-12, `worst ${apart}`);
+
+  const { stage, frame } = makeStage();
+  frame();
+  const color = stage.terrainGeo.getAttribute("color");
+  const lined = color.array.slice();
+  const version = color.version;
+  stage.setLayers({ ...LAYERS, showContours: false });
+  const off = stage.contoursOn.value;
+  frame();
+  check("the contour switch flips one number and recolours nothing", off === 0 && color.version === version && !stage.needsTerrainColorsUpdate);
+  const { stage: plain } = makeStage({ layers: { showContours: false } });
+  check("the land's colours are the same with contours on and off", plain.contoursOn.value === 0 && plain.terrainGeo.getAttribute("color").array.every((v, i) => v === lined[i]));
+
+  const height = stage.terrainGeo.getAttribute("heightFt");
+  const same = () => height?.count === stage.grid.elevationsFt.length && height.array.every((v, i) => v === Math.fround(stage.grid.elevationsFt[i]));
+  const before = same();
+  stage.setLayers({ ...LAYERS, verticalExaggeration: 6 });
+  for (let i = 0; i < 200; i++) frame(50);
+  check("the lines' heights are the grid's, and stretching the land leaves them alone", before && same() && stage.currentExag === 6);
+
+  const std = THREE.ShaderLib.standard;
+  const shader = { uniforms: {}, vertexShader: std.vertexShader, fragmentShader: std.fragmentShader };
+  stage.terrainMat.onBeforeCompile(shader);
+  check("the lines go into this Three.js version's land shader", shader.uniforms.contoursOn === stage.contoursOn && /vHeightFt = heightFt/.test(shader.vertexShader) && /fwidth\(vHeightFt\)/.test(shader.fragmentShader));
+  const odd = { uniforms: {}, vertexShader: "void main(){}", fragmentShader: "void main(){}" };
+  check("a shader without the expected places is left alone", !patchLandShader(odd, { value: 1 }) && odd.vertexShader === "void main(){}" && odd.fragmentShader === "void main(){}");
+
+  const said = console.error;
+  console.error = () => {};
+  const broken = (text) => stage.renderer.debug.onShaderError({ getProgramInfoLog: () => "", getShaderInfoLog: () => "", getShaderSource: () => text }, {}, {}, {});
+  const asked = stage.terrainMat.version;
+  broken("some other material");
+  frame();
+  const calm = stage.terrainMat.version === asked;
+  broken(shader.fragmentShader);
+  console.error = said;
+  frame();
+  const bare = { uniforms: {}, vertexShader: std.vertexShader, fragmentShader: std.fragmentShader };
+  stage.terrainMat.onBeforeCompile(bare);
+  check("if the line shader cannot be built, the next frame draws the land without it", calm && stage.terrainMat.version === asked + 1 && bare.fragmentShader === std.fragmentShader && stage.terrainMat.customProgramCacheKey() !== plain.terrainMat.customProgramCacheKey());
+
+  let freed = 0;
+  stage.terrainGeo.addEventListener("dispose", () => freed++);
+  stage.terrainMat.addEventListener("dispose", () => freed++);
+  stage.dispose();
+  stage.dispose();
+  check("the land and its line heights are freed once", freed === 2, `${freed}`);
 }
 
 // ---------------------------------------------------------------------------
