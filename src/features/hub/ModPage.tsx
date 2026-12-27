@@ -20,7 +20,7 @@ import { markModel, PromptTab, useMarks } from "./PromptTab";
 import { CARD_STYLES, LAMP, LOOK_DEFAULT, LOOK_KEY, readLook, ROUND, SIZE, type CardLook } from "./cardLook";
 import { notScrapped } from "./simStudio";
 import { create } from "zustand";
-import { DONE_KEY, openMod, useMod } from "./modStore";
+import { openMod, toggleDone, toggleHidden, useHiddenSets, useMod } from "./modStore";
 import { modelUrl, previewUrl, usePreview } from "@/features/agents/coordpanel/files/data";
 import { HelperConnect, useHelperProjects } from "./HelperConnect";
 import { colourOf } from "@/features/agents/coordpanel/files/folders";
@@ -65,11 +65,6 @@ const FeedView = React.lazy(() => import("@/features/feed/FeedView").then((m) =>
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.16)";
 const SANS = "Inter, system-ui, sans-serif";
 export { openMod, useMod };
-const toggleDone = (id: string) => useMod.setState((s) => {
-  const done = s.done.includes(id) ? s.done.filter((x) => x !== id) : [...s.done, id];
-  try { localStorage.setItem(DONE_KEY, JSON.stringify(done)); } catch { /* this visit */ }
-  return { done };
-});
 
 /* 🏮 LANTERNWALL part 3: the Models cards' look (style, roundness, card size), kept in this browser (`cardLook.ts`). */
 export const useLook = create<CardLook>()(() => {
@@ -320,16 +315,6 @@ function ModelCard({ mod, modName, m, tint, done, look, swap, files, things, onK
       ) : null}
     </div>
   );
-}
-
-/* 🗃 ANIMGROUP (J, 2 Dec): sets J hid by hand, kept in this browser (localStorage "polio.animgroup.hidden"); never deletes a file. */
-const HIDDEN_KEY = "polio.animgroup.hidden";
-const useHiddenSets = create<{ ids: string[] }>(() => ({ ids: (() => { try { return JSON.parse(localStorage.getItem(HIDDEN_KEY) ?? "[]") as string[]; } catch { return []; } })() }));
-function toggleHidden(id: string) {
-  const ids = useHiddenSets.getState().ids;
-  const next = ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id];
-  useHiddenSets.setState({ ids: next });
-  try { localStorage.setItem(HIDDEN_KEY, JSON.stringify(next)); } catch { /* this visit */ }
 }
 
 /** 🗃 ANIMGROUP: one animal's card. Closed: its picture, name and counts. Open: its sets newest first, older rounds tucked away. */
