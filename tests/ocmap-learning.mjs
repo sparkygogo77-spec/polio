@@ -22,11 +22,17 @@ import * as THREE from "three";
 import {
   OC_BOUNDS,
   OC_COUNTY_POLYGON,
+  OC_FREEWAYS,
+  OC_LANDMARKS,
+  OC_RIVERS,
   buildTerrainGrid,
   elevationFtToWorldY,
+  isInsideOrangeCounty,
   isOcean,
   latLngToWorld,
   sampleElevationFt,
+  shapedLandElevationFt,
+  signedCoastDistanceKm,
   worldToLatLng,
 } from "../src/features/ocmap/data/terrain.ts";
 import {
@@ -55,6 +61,7 @@ import {
   linearToSrgb,
   srgbToLinear,
 } from "../src/features/ocmap/palette.ts";
+import { ROAD_MAX_FILL_FT, gradeRoadFt, gridElevationFt } from "../src/features/ocmap/relief.ts";
 import { fogDensityAt } from "../src/features/ocmap/weatherFx.ts";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -215,6 +222,81 @@ check(
     hasOcLand,
   `cells=${grid.elevationsFt.length}, max=${Math.round(grid.maxElevationFt)} ft, ocean=${hasOcean}, ocLand=${hasOcLand}`,
 );
+
+// The ground against the page's own numbers
+const listed = [
+  ...OC_CITIES.map((c) => ({ name: c.name, lat: c.lat, lng: c.lng, ft: c.elevationFt })),
+  ...OC_ZIPS.map((z) => ({ name: z.zip, lat: z.lat, lng: z.lng, ft: z.elevationFt })),
+];
+const misses = listed
+  .map((p) => ({ name: p.name, off: Math.abs(sampleElevationFt(p.lat, p.lng) - p.ft) }))
+  .sort((a, b) => a.off - b.off);
+const typical = (misses[misses.length / 2 - 1].off + misses[misses.length / 2].off) / 2;
+const near60 = misses.filter((m) => m.off <= 60).length;
+const over100 = misses.filter((m) => m.off > 100);
+check("the ground misses the listed city and ZIP heights by 12 ft or less, typically", typical <= 12, `${typical.toFixed(1)} ft over ${misses.length} places`);
+check("at least 90% of cities and ZIPs are within 60 ft of their listed height", near60 >= misses.length * 0.9, `${near60} of ${misses.length}`);
+check("at most 6 cities and ZIPs are over 100 ft out", over100.length <= 6, over100.map((m) => `${m.name} ${Math.round(m.off)}`).join(", "));
+for (const name of ["Coto de Caza", "Aliso Viejo", "Rancho Santa Margarita"]) {
+  const { off } = misses.find((m) => m.name === name);
+  check(`${name} is within 90 ft of its listed height`, off <= 90, `${Math.round(off)} ft out`);
+}
+const peakMiss = OC_LANDMARKS.filter((l) => l.kind === "peak").map((l) => Math.abs(sampleElevationFt(l.lat, l.lng) - l.elevationFt));
+check("every named peak is within 15 ft of its listed height", peakMiss.length === 7 && Math.max(...peakMiss) <= 15, `worst ${Math.max(...peakMiss).toFixed(1)} ft`);
+
+// Heights the plain lookup gave (every summit worked out again for every sample), before the land was fitted.
+const plainHeights = [
+  [33.7106, -117.5342, 5691.99], [33.72, -117.55, 5211.626], [33.7, -117.52, 4919.551], [33.68, -117.505, 4593.035],
+  [33.66, -117.47, 4348.484], [33.795, -117.61, 3765.262], [33.85, -117.65, 2916.964], [33.61, -117.8, 1051.624],
+  [33.465, -117.705, 190.468], [33.7455, -117.8677, 130.264],
+];
+const lookupOff = Math.max(...plainHeights.map(([lat, lng, ft]) => Math.abs(shapedLandElevationFt(lat, lng, signedCoastDistanceKm(lat, lng)) - ft)));
+check("the faster summit lookup gives the plain one's heights", lookupOff <= 0.01, `worst ${lookupOff.toFixed(4)} ft`);
+
+const gridTimes = [];
+let full = null;
+for (let i = 0; i < 4; i++) {
+  const t0 = performance.now();
+  full = buildTerrainGrid(256, 256);
+  gridTimes.push(performance.now() - t0);
+}
+check("a 256x256 height grid is quick to build", Math.min(...gridTimes) < 600, `${gridTimes.map((t) => t.toFixed(0)).join(", ")} ms`);
+
+let lowestLand = Infinity;
+let highestSea = -Infinity;
+full.elevationsFt.forEach((ft, i) => {
+  if (full.landMask[i]) lowestLand = Math.min(lowestLand, ft);
+  else highestSea = Math.max(highestSea, ft);
+});
+check("no land dips under 2 ft and the sea stays below zero", lowestLand >= 2 && highestSea < 0, `land from ${lowestLand.toFixed(1)}, sea up to ${highestSea.toFixed(1)} ft`);
+
+/** The drawn ground every 100 m along a line. */
+function groundAlong(points) {
+  const spots = [];
+  points.slice(1).forEach((b, i) => {
+    const a = points[i];
+    const n = Math.ceil(Math.hypot((b.lng - a.lng) * 92.42, (b.lat - a.lat) * 110.916) / 0.1);
+    for (let s = i ? 1 : 0; s <= n; s++) spots.push(latLngToWorld(a.lat + ((b.lat - a.lat) * s) / n, a.lng + ((b.lng - a.lng) * s) / n));
+  });
+  return spots.map((w) => gridElevationFt(full, w.x, w.z));
+}
+for (const river of OC_RIVERS) {
+  let low = Infinity;
+  let climb = 0;
+  for (const ft of groundAlong(river.points)) {
+    low = Math.min(low, ft);
+    climb = Math.max(climb, ft - low);
+  }
+  check(`${river.name} runs downhill: no climb over 15 ft`, climb <= 15, `${climb.toFixed(1)} ft`);
+}
+
+const outsideCounty = listed.filter((p) => !isInsideOrangeCounty(p.lat, p.lng)).map((p) => p.name);
+check("La Palma and every other listed city and ZIP is inside the county", outsideCounty.length === 0, outsideCounty.join(", "));
+const neighbours = [["Long Beach", 33.7701, -118.1937], ["Cerritos", 33.8583, -118.0648], ["Whittier", 33.9792, -118.0328]];
+check("Long Beach, Cerritos and Whittier are outside it", neighbours.every(([, lat, lng]) => !isInsideOrangeCounty(lat, lng)));
+
+const dip = gradeRoadFt([500, 480, 200, 480, 500], [0, 0.25, 0.5, 0.75, 1]);
+check("a road fills a dip by the most it is allowed, and never goes under the ground", dip[2] === 200 + ROAD_MAX_FILL_FT && dip[0] === 500 && dip[1] === 480, dip.map(Math.round).join(", "));
 
 const roundTripPoints = [
   { lat: 33.7106, lng: -117.5342 },
@@ -444,6 +526,28 @@ for (const [w, h] of [[455, 648], [748, 570], [1050, 648]]) {
       Math.abs(pos.getY(i) - elevationFtToWorldY(g.elevationsFt[i], 2.8)) > 1e-4;
   });
   check("the height grid and the drawn mesh count their points in the same order", wrong.length === 0, `${g.resX} a side`);
+
+  // Every road and river tube against the ground drawn under its middle.
+  const ftPerUnit = 1 / elevationFtToWorldY(1, 2.8);
+  for (const [what, records, most] of [["road", stage.freewayRecords, 120], ["river", stage.riverRecords, 60]]) {
+    const worst = { buried: Infinity, floating: -Infinity, low: "", high: "" };
+    for (const rec of records) {
+      const p = rec.tube.geometry.getAttribute("position");
+      for (let i = 0; i < p.count; i += 7) {
+        const mid = new THREE.Vector3();
+        for (let k = 0; k < 6; k++) mid.add(new THREE.Vector3().fromBufferAttribute(p, i + k));
+        mid.divideScalar(6);
+        const ground = Math.max(-0.05, elevationFtToWorldY(gridElevationFt(g, mid.x, mid.z), 2.8));
+        const above = (mid.y - ground) * ftPerUnit;
+        if (above < worst.buried) Object.assign(worst, { buried: above, low: rec.feature.name });
+        if (above > worst.floating) Object.assign(worst, { floating: above, high: rec.feature.name });
+      }
+    }
+    check(`no ${what} is buried in the drawn ground or floating off it`, worst.buried > 0 && worst.floating < most, `middle of the line ${worst.buried.toFixed(0)} ft (${worst.low}) to ${worst.floating.toFixed(0)} ft (${worst.high}) above`);
+  }
+  const buriedPins = stage.landmarkRecords.filter((l) => l.group.position.y < elevationFtToWorldY(gridElevationFt(g, l.worldX, l.worldZ), 2.8) - 0.12);
+  const floatingPins = stage.landmarkRecords.filter((l) => l.group.position.y > Math.max(0, elevationFtToWorldY(gridElevationFt(g, l.worldX, l.worldZ), 2.8)) + 0.9);
+  check("no place pin is buried or floating", buriedPins.length + floatingPins.length === 0, [...buriedPins, ...floatingPins].map((l) => l.landmark.name).join(", "));
 
   frame();
   stage.setLayers({ ...LAYERS, verticalExaggeration: 4 });
