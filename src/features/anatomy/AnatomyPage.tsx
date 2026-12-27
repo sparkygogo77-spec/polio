@@ -11,7 +11,7 @@ import {
 import * as floatMod from "@/features/research/float";
 import { anatomyProfileId } from "@/features/research/anatomyProfiles";
 import { AnatomyStage } from "./scene";
-import { SINGLE_DRAWER_WIDTH, activeFilterCount, drawersForWidth } from "./headerState";
+import { SINGLE_DRAWER_WIDTH, activeFilterCount, drawersForWidth, movedRow, revealPart } from "./headerState";
 import { anatomyKeyAction } from "./keys";
 import { paperSectionFor } from "./paperSections";
 import {
@@ -23,6 +23,7 @@ import {
   CAMERA_PRESETS,
   ROADMAP_RESEARCH_REPORT_ID,
   SYSTEM_META,
+  closestAnatomyNames,
   getConnectedStructures,
   getInjuryCascade,
   getLayerStructures,
@@ -315,6 +316,9 @@ export function AnatomyPage(_props: RouteProps) {
   const stageContainerRef = React.useRef<HTMLDivElement | null>(null);
   const stageRef = React.useRef<AnatomyStage | null>(null);
   const searchRef = React.useRef<HTMLInputElement | null>(null);
+  const drawerScrollRef = React.useRef<HTMLDivElement | null>(null);
+  const resultsScrollRef = React.useRef<HTMLDivElement | null>(null);
+  const resultsId = React.useId();
 
   const [compactHost, setCompactHost] = React.useState(false);
   const [singleDrawer, setSingleDrawer] = React.useState(false);
@@ -369,6 +373,8 @@ export function AnatomyPage(_props: RouteProps) {
 
   /* Search, filtering & selection */
   const [searchQuery, setSearchQuery] = React.useState("");
+  /* The search result the arrow keys are on. */
+  const [activeRow, setActiveRow] = React.useState(0);
   const [regionFilter, setRegionFilter] = React.useState<RegionFilter>("all");
   const [subsystemFilter, setSubsystemFilter] = React.useState<string>("all");
   const [filterByVisibleSystems, setFilterByVisibleSystems] = React.useState(true);
@@ -476,14 +482,22 @@ export function AnatomyPage(_props: RouteProps) {
   const hasSearchQuery = searchQuery.trim().length > 0;
   const searchOverridesRegion = hasSearchQuery && regionFilter !== "all";
 
-  const filteredStructures = React.useMemo(() => {
+  /* A search looks through every part, hidden ones too: picking one brings it back into view. */
+  const search = React.useMemo(() => {
+    if (!hasSearchQuery) return null;
+    const found = searchAnatomyStructures({ query: searchQuery });
+    return found.length
+      ? { items: found, closest: false }
+      : { items: closestAnatomyNames(searchQuery), closest: true };
+  }, [searchQuery, hasSearchQuery]);
+
+  const listedStructures = React.useMemo(() => {
     if (filterByVisibleSystems && activeSystemsList.length === 0) {
       return [];
     }
     const base = searchAnatomyStructures({
-      query: searchQuery,
       systems: filterByVisibleSystems ? activeSystemsList : undefined,
-      region: hasSearchQuery ? "all" : regionFilter,
+      region: regionFilter,
       peelDepth: filterByVisibleSystems ? layerPeelDepth : undefined,
     });
     if (soloSystem && subsystemFilter !== "all") {
@@ -491,8 +505,6 @@ export function AnatomyPage(_props: RouteProps) {
     }
     return base;
   }, [
-    searchQuery,
-    hasSearchQuery,
     filterByVisibleSystems,
     activeSystemsList,
     regionFilter,
@@ -500,6 +512,15 @@ export function AnatomyPage(_props: RouteProps) {
     soloSystem,
     subsystemFilter,
   ]);
+
+  const filteredStructures = search?.items ?? listedStructures;
+
+  /* A new search starts at its first result, with the results in sight. */
+  React.useEffect(() => {
+    setActiveRow(0);
+    if (resultsScrollRef.current) resultsScrollRef.current.scrollTop = 0;
+    if (searchQuery.trim() && drawerScrollRef.current) drawerScrollRef.current.scrollTop = 0;
+  }, [searchQuery]);
 
   const selectedItem = React.useMemo(
     () => (selectedId ? getStructureById(selectedId) ?? null : null),
@@ -829,7 +850,7 @@ export function AnatomyPage(_props: RouteProps) {
     if (flyCamera) {
       const targetCam = getSystemSoloCamera(system);
       setActiveCameraPreset(targetCam);
-      stageRef.current?.goToPreset(targetCam);
+      stageRef.current?.focusSystem(system, targetCam);
     }
   };
 
@@ -929,13 +950,14 @@ export function AnatomyPage(_props: RouteProps) {
   const handleSelectStructure = (id: string, focus = true) => {
     const item = getStructureById(id);
     if (!item) return;
-    setVisibleSystems((prev) =>
-      prev[item.system] ? prev : { ...prev, [item.system]: true }
+    const shown = revealPart(
+      { system: item.system, depth: getStructureLayerDepth(item) },
+      { systems: visibleSystems, peel: layerPeelDepth }
     );
-    const itemDepth = getStructureLayerDepth(item);
-    if (!visibleSystems[item.system] || layerPeelDepth > itemDepth) setActivePresetId(null);
-    if (layerPeelDepth > itemDepth && itemDepth < 5) {
-      setLayerPeelDepth(itemDepth);
+    if (shown.changed) {
+      setActivePresetId(null);
+      setVisibleSystems(shown.systems);
+      setLayerPeelDepth(shown.peel);
     }
     setSelectedId(id);
     setShowAllSecondary(false);
@@ -946,6 +968,25 @@ export function AnatomyPage(_props: RouteProps) {
     if (focus) {
       stageRef.current?.focusStructure(id);
     }
+  };
+
+  const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.nativeEvent.isComposing) return;
+    if (e.key === "Escape") {
+      if (!searchQuery) return;
+      setSearchQuery("");
+    } else if (e.key === "Enter") {
+      const item = hasSearchQuery ? filteredStructures[activeRow] : undefined;
+      if (!item) return;
+      handleSelectStructure(item.id, true);
+    } else {
+      const row = hasSearchQuery ? movedRow(e.key, activeRow, filteredStructures.length) : null;
+      if (row === null || filteredStructures.length === 0) return;
+      setActiveRow(row);
+      resultsScrollRef.current?.querySelector(`[data-index="${row}"]`)?.scrollIntoView({ block: "nearest" });
+    }
+    e.preventDefault();
+    e.stopPropagation();
   };
 
   const handleCameraPresetClick = (presetId: CameraPresetId) => {
@@ -1037,6 +1078,141 @@ export function AnatomyPage(_props: RouteProps) {
       : injuryCascade.secondaryConnections.slice(0, 8)
     : [];
 
+  /* One list, shown in one of two places: under the search box while searching, else at the end of the drawer. */
+  const structureList = (
+    <section className="rounded-xl border border-white/10 bg-white/[0.03]" data-anatomy-structures="">
+      <button
+        type="button"
+        onClick={() => setListExpanded((v) => !v)}
+        className="flex w-full items-center justify-between px-2.5 py-2 text-[11px] font-semibold uppercase tracking-wider text-slate-200 transition hover:text-white"
+      >
+        <span>
+          {!search ? "Structures & Pathways" : search.closest && search.items.length ? "Closest names" : "Results"}
+        </span>
+        <span className="flex items-center gap-1.5">
+          {searchOverridesRegion && (
+            <span className="text-[9.5px] font-medium normal-case text-sky-300/90">
+              (All regions)
+            </span>
+          )}
+          <span className="rounded bg-white/10 px-1.5 py-0.5 text-[9.5px] font-medium tabular-nums text-slate-300">
+            {filteredStructures.length}
+          </span>
+          {listExpanded ? (
+            <ChevronUp className="h-3.5 w-3.5 text-slate-400" />
+          ) : (
+            <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
+          )}
+        </span>
+      </button>
+
+      {(listExpanded || hasSearchQuery) && (
+        <div className="space-y-2 border-t border-white/8 p-2">
+          {!hasSearchQuery && (
+            <div className="flex items-center gap-1.5">
+              <MapPin className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+              <select
+                value={regionFilter}
+                onChange={(e) =>
+                  setRegionFilter(e.target.value as RegionFilter)
+                }
+                aria-label="Filter by body region"
+                className="min-w-0 flex-1 rounded-lg border border-white/10 bg-[#0d1526] px-2 py-1 text-[11px] text-slate-200 focus:border-sky-400/50 focus:outline-none"
+              >
+                <option value="all">All Regions</option>
+                {REGION_OPTIONS.map((r) => (
+                  <option key={r.value} value={r.value}>
+                    {r.label}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={() => setFilterByVisibleSystems((v) => !v)}
+                className={`shrink-0 rounded-lg border px-2 py-1 text-[10px] font-medium transition ${
+                  filterByVisibleSystems
+                    ? "border-sky-400/35 bg-sky-500/18 text-sky-200"
+                    : "border-white/10 bg-white/5 text-slate-400"
+                }`}
+                title={`Toggle between showing only active systems or all ${ALL_ANATOMY_STRUCTURES.length} structures`}
+              >
+                {filterByVisibleSystems ? "Active" : "All"}
+              </button>
+            </div>
+          )}
+
+          <div
+            id={resultsId}
+            role="listbox"
+            aria-label="Structures"
+            className="max-h-[260px] space-y-1 overflow-y-auto pr-0.5"
+            onWheel={(e) => e.stopPropagation()}
+          >
+            {filteredStructures.length === 0 ? (
+              <div className="rounded-lg border border-white/8 bg-black/25 px-3 py-4 text-center text-[11px] text-slate-400">
+                {hasSearchQuery ? "No part by that name." : "No matching structures for current filters."}
+              </div>
+            ) : (
+              <VirtualList
+                items={filteredStructures}
+                getKey={item => item.id}
+                estimateSize={48}
+                className="h-[260px]"
+                scrollRef={resultsScrollRef}
+                renderItem={(item, index) => {
+                const isSelected = selectedId === item.id;
+                const isActive = hasSearchQuery && index === activeRow;
+                const isHidden =
+                  !visibleSystems[item.system] || getStructureLayerDepth(item) < layerPeelDepth;
+                const isInjured = effectiveInjuryId === item.id;
+                const color = getSystemColor(item.system);
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    id={`${resultsId}-${index}`}
+                    role="option"
+                    aria-selected={hasSearchQuery ? isActive : isSelected}
+                    onClick={() => handleSelectStructure(item.id, true)}
+                    className={`flex w-full items-start gap-2 rounded-lg border px-2 py-1.5 text-left transition ${
+                      isInjured
+                        ? "border-rose-400/55 bg-rose-500/20 text-white"
+                        : isSelected
+                        ? "border-sky-400/50 bg-sky-500/18 text-white shadow-[0_0_14px_rgba(56,189,248,0.16)]"
+                        : "border-transparent bg-white/[0.03] text-slate-200 hover:border-white/10 hover:bg-white/[0.08]"
+                    } ${isActive ? "ring-1 ring-sky-300/80" : ""}`}
+                  >
+                    <span
+                      className="mt-1.5 h-2 w-2 shrink-0 rounded-full"
+                      style={{ backgroundColor: color }}
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-[11.5px] font-medium">
+                        {item.name}
+                      </div>
+                      <div className="truncate text-[10px] italic text-slate-400">
+                        {item.latinName}
+                      </div>
+                    </div>
+                    {isHidden && (
+                      <span className="mt-0.5 shrink-0 text-slate-400" title="Hidden now. Picking it shows it.">
+                        <EyeOff className="h-3 w-3" />
+                      </span>
+                    )}
+                    <span className="mt-0.5 shrink-0 rounded bg-white/6 px-1 py-0.5 text-[9px] uppercase tracking-wide text-slate-400">
+                      L{getStructureLayerDepth(item)}
+                    </span>
+                  </button>
+                );
+              }}
+              />
+            )}
+          </div>
+        </div>
+      )}
+    </section>
+  );
+
   return (
     <div
       ref={rootRef}
@@ -1086,7 +1262,7 @@ export function AnatomyPage(_props: RouteProps) {
         {/* 1. Top Floating Diagnostic Studio Bar */}
         <header
           data-anatomy-header=""
-          className="pointer-events-auto max-h-[40%] shrink-0 overflow-auto rounded-2xl border border-white/10 bg-[#0a101d]/88 px-3 py-2 shadow-[0_12px_40px_rgba(0,0,0,0.48)] backdrop-blur-md"
+          className={`pointer-events-auto ${filtersOpen ? "max-h-[70%]" : "max-h-[40%]"} shrink-0 overflow-auto rounded-2xl border border-white/10 bg-[#0a101d]/88 px-3 py-2 shadow-[0_12px_40px_rgba(0,0,0,0.48)] backdrop-blur-md`}
           onWheel={(e) => e.stopPropagation()}
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1161,6 +1337,12 @@ export function AnatomyPage(_props: RouteProps) {
               >
                 <SlidersHorizontal className="h-3.5 w-3.5 text-sky-300" />
                 <span>Filters</span>
+                {soloSystem && (
+                  <span className="flex items-center gap-1 text-amber-100" data-anatomy-solo-name="">
+                    <span className="h-2 w-2 rounded-full" style={{ backgroundColor: getSystemColor(soloSystem) }} />
+                    {SYSTEM_META[soloSystem]?.shortLabel ?? soloSystem} only
+                  </span>
+                )}
                 {filterCount > 0 && (
                   <span className="rounded bg-sky-500/35 px-1.5 text-[10px] tabular-nums" data-anatomy-filter-count="">
                     {filterCount}
@@ -1537,6 +1719,14 @@ export function AnatomyPage(_props: RouteProps) {
                     title="Search structures (press / to jump here)"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
+                    onKeyDown={handleSearchKeyDown}
+                    role="combobox"
+                    aria-autocomplete="list"
+                    aria-expanded={hasSearchQuery}
+                    aria-controls={resultsId}
+                    aria-activedescendant={
+                      hasSearchQuery && filteredStructures[activeRow] ? `${resultsId}-${activeRow}` : undefined
+                    }
                     placeholder={`Search ${ALL_ANATOMY_STRUCTURES.length} structures, Latin, system, region...`}
                     className="w-full rounded-xl border border-white/10 bg-black/40 py-1.5 pl-8 pr-8 text-xs text-slate-100 placeholder:text-slate-500 focus:border-sky-400/50 focus:outline-none focus:ring-1 focus:ring-sky-400/30"
                   />
@@ -1567,9 +1757,12 @@ export function AnatomyPage(_props: RouteProps) {
 
               {/* Scrollable Inspector Sections */}
               <div
+                ref={drawerScrollRef}
                 className="flex-1 space-y-2.5 overflow-y-auto p-2.5 pb-8"
                 onWheel={(e) => e.stopPropagation()}
               >
+                {hasSearchQuery && structureList}
+
                 {/* Section A: Layer Peel Depth & Quick Clinical Presets */}
                 <section
                   className="rounded-xl border border-white/10 bg-white/[0.03]"
@@ -2222,119 +2415,8 @@ export function AnatomyPage(_props: RouteProps) {
                   </div>
                 </div>
 
-                {/* Section F: Searchable Pathways & Structures List */}
-                <section className="rounded-xl border border-white/10 bg-white/[0.03]">
-                  <button
-                    type="button"
-                    onClick={() => setListExpanded((v) => !v)}
-                    className="flex w-full items-center justify-between px-2.5 py-2 text-[11px] font-semibold uppercase tracking-wider text-slate-200 transition hover:text-white"
-                  >
-                    <span>Structures &amp; Pathways</span>
-                    <span className="flex items-center gap-1.5">
-                      {searchOverridesRegion && (
-                        <span className="text-[9.5px] font-medium normal-case text-sky-300/90">
-                          (All regions)
-                        </span>
-                      )}
-                      <span className="rounded bg-white/10 px-1.5 py-0.5 text-[9.5px] font-medium tabular-nums text-slate-300">
-                        {filteredStructures.length}
-                      </span>
-                      {listExpanded ? (
-                        <ChevronUp className="h-3.5 w-3.5 text-slate-400" />
-                      ) : (
-                        <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
-                      )}
-                    </span>
-                  </button>
-
-                  {listExpanded && (
-                    <div className="space-y-2 border-t border-white/8 p-2">
-                      <div className="flex items-center gap-1.5">
-                        <MapPin className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-                        <select
-                          value={regionFilter}
-                          onChange={(e) =>
-                            setRegionFilter(e.target.value as RegionFilter)
-                          }
-                          aria-label="Filter by body region"
-                          className="min-w-0 flex-1 rounded-lg border border-white/10 bg-[#0d1526] px-2 py-1 text-[11px] text-slate-200 focus:border-sky-400/50 focus:outline-none"
-                        >
-                          <option value="all">All Regions</option>
-                          {REGION_OPTIONS.map((r) => (
-                            <option key={r.value} value={r.value}>
-                              {r.label}
-                            </option>
-                          ))}
-                        </select>
-                        <button
-                          type="button"
-                          onClick={() => setFilterByVisibleSystems((v) => !v)}
-                          className={`shrink-0 rounded-lg border px-2 py-1 text-[10px] font-medium transition ${
-                            filterByVisibleSystems
-                              ? "border-sky-400/35 bg-sky-500/18 text-sky-200"
-                              : "border-white/10 bg-white/5 text-slate-400"
-                          }`}
-                          title={`Toggle between showing only active systems or all ${ALL_ANATOMY_STRUCTURES.length} structures`}
-                        >
-                          {filterByVisibleSystems ? "Active" : "All"}
-                        </button>
-                      </div>
-
-                      <div
-                        className="max-h-[260px] space-y-1 overflow-y-auto pr-0.5"
-                        onWheel={(e) => e.stopPropagation()}
-                      >
-                        {filteredStructures.length === 0 ? (
-                          <div className="rounded-lg border border-white/8 bg-black/25 px-3 py-4 text-center text-[11px] text-slate-400">
-                            No matching structures for current filters.
-                          </div>
-                        ) : (
-                          <VirtualList
-                            items={filteredStructures}
-                            getKey={item => item.id}
-                            estimateSize={48}
-                            className="h-[260px]"
-                            renderItem={(item) => {
-                            const isSelected = selectedId === item.id;
-                            const isInjured = effectiveInjuryId === item.id;
-                            const color = getSystemColor(item.system);
-                            return (
-                              <button
-                                key={item.id}
-                                type="button"
-                                onClick={() => handleSelectStructure(item.id, true)}
-                                className={`flex w-full items-start gap-2 rounded-lg border px-2 py-1.5 text-left transition ${
-                                  isInjured
-                                    ? "border-rose-400/55 bg-rose-500/20 text-white"
-                                    : isSelected
-                                    ? "border-sky-400/50 bg-sky-500/18 text-white shadow-[0_0_14px_rgba(56,189,248,0.16)]"
-                                    : "border-transparent bg-white/[0.03] text-slate-200 hover:border-white/10 hover:bg-white/[0.08]"
-                                }`}
-                              >
-                                <span
-                                  className="mt-1.5 h-2 w-2 shrink-0 rounded-full"
-                                  style={{ backgroundColor: color }}
-                                />
-                                <div className="min-w-0 flex-1">
-                                  <div className="truncate text-[11.5px] font-medium">
-                                    {item.name}
-                                  </div>
-                                  <div className="truncate text-[10px] italic text-slate-400">
-                                    {item.latinName}
-                                  </div>
-                                </div>
-                                <span className="mt-0.5 shrink-0 rounded bg-white/6 px-1 py-0.5 text-[9px] uppercase tracking-wide text-slate-400">
-                                  L{getStructureLayerDepth(item)}
-                                </span>
-                              </button>
-                            );
-                          }}
-                          />
-                        )}
-                      </div>
-                    </div>
-                  )}
-                </section>
+                {/* Section F: every structure; a search moves this list up under the search box */}
+                {!hasSearchQuery && structureList}
               </div>
             </aside>
           )}

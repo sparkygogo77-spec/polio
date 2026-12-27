@@ -1,3 +1,5 @@
+import type { AnatomyLayerDepth } from "./types.ts";
+
 /** Below this width the page has room for one side drawer at a time. */
 export const SINGLE_DRAWER_WIDTH = 940;
 
@@ -26,4 +28,24 @@ export function activeFilterCount(f: {
   return (
     Number(f.visibleSystems < f.totalSystems) + Number(f.subsystem !== "all") + Number(f.region !== "all")
   );
+}
+
+/** What must be switched on, and how far peeled layers must come back, for a part to be seen. */
+export function revealPart<S extends string>(
+  part: { system: S; depth: AnatomyLayerDepth },
+  shown: { systems: Record<S, boolean>; peel: AnatomyLayerDepth },
+): { systems: Record<S, boolean>; peel: AnatomyLayerDepth; changed: boolean } {
+  const systemOff = !shown.systems[part.system];
+  const peeledAway = part.depth < shown.peel;
+  return {
+    systems: systemOff ? { ...shown.systems, [part.system]: true } : shown.systems,
+    peel: peeledAway ? part.depth : shown.peel,
+    changed: systemOff || peeledAway,
+  };
+}
+
+/** The highlighted search row after a key: arrows stop at both ends. Null when the key does not move it. */
+export function movedRow(key: string, row: number, count: number): number | null {
+  if (key !== "ArrowDown" && key !== "ArrowUp") return null;
+  return Math.max(0, Math.min(count - 1, row + (key === "ArrowDown" ? 1 : -1)));
 }
