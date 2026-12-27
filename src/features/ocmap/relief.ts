@@ -1,0 +1,52 @@
+/** Reading the finished height grid: ground height anywhere, slopes for the normals, and the baked hill shading. No Three.js. */
+import type { TerrainGrid } from "./types";
+
+/** Height in feet of the DRAWN ground at a world point: the same two triangles per cell PlaneGeometry makes. */
+export function gridElevationFt(grid: TerrainGrid, x: number, z: number): number {
+  const { resX, resZ, elevationsFt: e } = grid;
+  const u = Math.min(resX - 1, Math.max(0, (x / grid.worldWidth + 0.5) * (resX - 1)));
+  const v = Math.min(resZ - 1, Math.max(0, (z / grid.worldDepth + 0.5) * (resZ - 1)));
+  const ix = Math.min(resX - 2, Math.floor(u));
+  const iz = Math.min(resZ - 2, Math.floor(v));
+  const fx = u - ix;
+  const fz = v - iz;
+  const at = iz * resX + ix;
+  const a = e[at]!;
+  const d = e[at + 1]!;
+  const b = e[at + resX]!;
+  const c = e[at + resX + 1]!;
+  return fx + fz <= 1 ? a + (d - a) * fx + (b - a) * fz : c + (b - c) * (1 - fx) + (d - c) * (1 - fz);
+}
+
+/** Feet climbed per world unit going east (even places) and south (odd places), for every grid point. */
+export function gridSlopes(grid: TerrainGrid): Float32Array {
+  const { resX, resZ, elevationsFt: e } = grid;
+  const cellX = grid.worldWidth / (resX - 1);
+  const cellZ = grid.worldDepth / (resZ - 1);
+  const out = new Float32Array(resX * resZ * 2);
+  for (let iz = 0; iz < resZ; iz++) {
+    const n = iz > 0 ? 1 : 0;
+    const s = iz < resZ - 1 ? 1 : 0;
+    for (let ix = 0; ix < resX; ix++) {
+      const w = ix > 0 ? 1 : 0;
+      const o = ix < resX - 1 ? 1 : 0;
+      const i = iz * resX + ix;
+      out[i * 2] = (e[i + o]! - e[i - w]!) / ((w + o) * cellX);
+      out[i * 2 + 1] = (e[i + s * resX]! - e[i - n * resX]!) / ((n + s) * cellZ);
+    }
+  }
+  return out;
+}
+
+/** Map-maker's hill shading: light from the north-west. 1 on flat ground, brighter facing the light, darker behind a ridge. */
+export function hillShade(slopes: Float32Array, unitsPerFt: number): Float32Array {
+  const out = new Float32Array(slopes.length / 2);
+  const flat = Math.SQRT1_2;
+  for (let i = 0; i < out.length; i++) {
+    const nx = -slopes[i * 2]! * unitsPerFt;
+    const nz = -slopes[i * 2 + 1]! * unitsPerFt;
+    const lit = (-0.5 * nx - 0.5 * nz + flat) / Math.hypot(nx, 1, nz);
+    out[i] = Math.min(1.22, Math.max(0.6, 1 + (lit - flat) * 0.75));
+  }
+  return out;
+}

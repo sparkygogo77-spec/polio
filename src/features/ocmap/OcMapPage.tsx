@@ -61,6 +61,7 @@ import {
   getZipPopulationRank,
   getZipsForCity,
 } from "./data/zips";
+import { legendFor } from "./palette";
 import { usePageDrawers } from "./pageDrawers";
 import { createLatestRequest } from "./stageKit";
 import { OcMapStage } from "./scene";
@@ -1991,72 +1992,21 @@ function SourceLinks({ sources }: { sources: SourceRef[] }) {
 }
 
 function ShadingLegend({ mode }: { mode: MapShadingMode }) {
-  if (mode === "elevation") {
-    return (
-      <div data-oc-legend="" className="rounded-lg bg-slate-950/85 backdrop-blur-md border border-slate-800/90 px-2.5 py-1.5 shadow-xl text-[9.5px] w-[190px]">
-        <div className="flex justify-between text-slate-400 mb-1">
-          <span>0 ft Coast</span>
-          <span>5,689 ft Peak</span>
-        </div>
-        <div
-          className="h-2 rounded-full"
-          style={{
-            background:
-              "linear-gradient(90deg, #0ea5e9 0%, #22c55e 22%, #eab308 50%, #f97316 74%, #e2e8f0 100%)",
-          }}
-        />
-      </div>
-    );
-  }
-  if (mode === "weather_radar") {
-    return (
-      <div data-oc-legend="" className="rounded-lg bg-slate-950/85 backdrop-blur-md border border-slate-800/90 px-2.5 py-1.5 shadow-xl text-[9.5px] w-[190px]">
-        <div className="flex justify-between text-slate-400 mb-1">
-          <span>Drizzle</span>
-          <span>Mod</span>
-          <span>Heavy</span>
-        </div>
-        <div
-          className="h-2 rounded-full"
-          style={{
-            background:
-              "linear-gradient(90deg, #1e293b 0%, #22c55e 28%, #eab308 56%, #f97316 78%, #ec4899 100%)",
-          }}
-        />
-      </div>
-    );
-  }
-  if (mode === "population_density") {
-    return (
-      <div data-oc-legend="" className="rounded-lg bg-slate-950/85 backdrop-blur-md border border-slate-800/90 px-2.5 py-1.5 shadow-xl text-[9.5px] w-[190px]">
-        <div className="flex justify-between text-slate-400 mb-1">
-          <span>Low Density</span>
-          <span>Dense Core</span>
-        </div>
-        <div
-          className="h-2 rounded-full"
-          style={{
-            background:
-              "linear-gradient(90deg, #0f172a 0%, #0d9488 35%, #f59e0b 70%, #f43f5e 100%)",
-          }}
-        />
-      </div>
-    );
-  }
+  const legend = legendFor(mode);
   return (
     <div data-oc-legend="" className="rounded-lg bg-slate-950/85 backdrop-blur-md border border-slate-800/90 px-2.5 py-1.5 shadow-xl text-[9.5px] w-[190px]">
-      <div className="flex justify-between text-slate-400 mb-1">
-        <span>Ocean</span>
-        <span>Chaparral</span>
-        <span>Summit</span>
+      <div className="h-2 rounded-full" style={{ background: legend.gradient }} />
+      <div className="relative mt-1 h-3 text-slate-300">
+        {legend.ticks.map((tick) => (
+          <span
+            key={tick.text}
+            className="absolute whitespace-nowrap leading-3"
+            style={{ left: `${tick.at * 100}%`, transform: `translateX(-${tick.at * 100}%)` }}
+          >
+            {tick.text}
+          </span>
+        ))}
       </div>
-      <div
-        className="h-2 rounded-full"
-        style={{
-          background:
-            "linear-gradient(90deg, #0c4a6e 0%, #365314 38%, #78716c 76%, #cbd5e1 100%)",
-        }}
-      />
     </div>
   );
 }
