@@ -935,7 +935,7 @@ const bodyPoints = (v) => {
 const triangles = (geo) => (geo.index ?? geo.attributes.position).count / 3;
 const muscles = (view) => view.visuals.filter((v) => v.structure.system === "muscular");
 
-check("Brain: a 1 to 3 mm cleft, neither half over the middle, the same size as before", () => {
+check("Brain: a 1 to 3 mm cleft, neither half over the middle, the size that fits the skull", () => {
   const { organShape } = ALL_ANATOMY_STRUCTURES.find((s) => s.organShape?.kind === "brain");
   const geo = buildOrganShapeGeometry(organShape);
   const pos = geo.attributes.position;
@@ -960,8 +960,8 @@ check("Brain: a 1 to 3 mm cleft, neither half over the middle, the same size as 
   }
   geo.computeBoundingBox();
   const size = geo.boundingBox.getSize(new THREE.Vector3()).toArray();
-  /* Measured on commit 9ee5c3a7f. */
-  [0.152998, 0.138876, 0.183896].forEach((was, k) => assert.ok(Math.abs(size[k] / was - 1) < 0.03, `size ${k}: ${size[k]} was ${was}`));
+  /* Measured on commit 9ee5c3a7f, then made 0.86, 0.88 and 0.86 of that so the brain fits inside the skull. */
+  [0.152998 * 0.86, 0.138876 * 0.88, 0.183896 * 0.86].forEach((was, k) => assert.ok(Math.abs(size[k] / was - 1) < 0.03, `size ${k}: ${size[k]} was ${was}`));
   console.log(`       gap ${gap.toFixed(2)} mm`);
 });
 check("Chest narrows to the arm; the belly has a middle line and three creases", () => {

@@ -22,8 +22,8 @@ function socket(): THREE.BufferGeometry {
     const far = near + 0.0045 + 0.0012 * (i / 10);
     profile.push(new THREE.Vector2(Math.max(1e-5, far * Math.sin(a)), -far * Math.cos(a)));
   }
-  /* Bottom to top, so the lathe faces out. */
-  const geo = new THREE.LatheGeometry(profile.reverse(), 28);
+  /* Inner face last, so the lathe faces out. */
+  const geo = new THREE.LatheGeometry(profile.reverse(), 22);
   geo.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), OPENS));
   return geo.translate(...FEMUR_HEAD.at);
 }
@@ -36,12 +36,12 @@ function ilium(side: 1 | -1): THREE.BufferGeometry {
   const wing = between(crest, low, edge(back, [0.039, 0.965, -0.068], [0.034, 0.944, -0.069]), edge(front, [0.107, 0.957, 0.047], [0.102, 0.94, 0.04]));
   return join([
     /* Thin in the middle of the wing, thicker towards the socket and the sacrum. */
-    sheet(28, 16, (u, v) => 0.0055 + 0.005 * v + 0.004 * Math.pow(1 - u, 3), [0.01, 0.96, 0.05], (u, v) => {
+    sheet(22, 12, (u, v) => 0.0055 + 0.005 * v + 0.004 * Math.pow(1 - u, 3), [0.01, 0.96, 0.05], (u, v) => {
       const p = wing(u, v);
       /* Hollow on the inside, full on the outside. */
       return p.add(new THREE.Vector3(0.006, 0, -0.004).multiplyScalar(Math.sin(u * Math.PI) * Math.sin(v * Math.PI)));
     }, 0),
-    rod((t) => crest(t).add(new THREE.Vector3(-0.002, 0, 0.0015)), 30, 10, (t) => [0.0052 + 0.0014 * Math.sin(t * Math.PI * 3) ** 2, 0.005]),
+    rod((t) => crest(t).add(new THREE.Vector3(-0.002, 0, 0.0015)), 22, 8, (t) => [0.0052 + 0.0014 * Math.sin(t * Math.PI * 3) ** 2, 0.005]),
     socket(),
   ], side);
 }
@@ -55,13 +55,20 @@ function ischium(side: 1 | -1): THREE.BufferGeometry {
   ], side);
 }
 
-function pubis(): THREE.BufferGeometry {
-  const half = (): THREE.BufferGeometry[] => [
+/** One side's bar to the socket, and the short bar down to the sit-bone. */
+function pubis(side: 1 | -1): THREE.BufferGeometry {
+  return join([
     rod(edge([0.076, 0.899, 0.02], [0.058, 0.9, 0.042], [0.036, 0.896, 0.06], [0.014, 0.889, 0.069]), 20, 12, (t) => [0.0055 + 0.004 * (1 - t) ** 2, 0.0065 + 0.003 * (1 - t) ** 2]),
-    knob([0.0125, 0.883, 0.067], [0.0105, 0.0155, 0.0075]),
     rod(edge([0.012, 0.876, 0.066], [0.019, 0.868, 0.057], [0.0265, 0.863, 0.0465]), 10, 10, () => [0.005, 0.006]),
-  ];
-  return join([...half(), join(half(), -1), knob([0, 0.884, 0.0675], [0.005, 0.0145, 0.0068])]);
+  ], side);
+}
+
+/** The two bodies and the pad that joins them in front. */
+function symphysis(): THREE.BufferGeometry {
+  return join([
+    knob([0.0125, 0.883, 0.067], [0.0105, 0.0155, 0.0075]), knob([-0.0125, 0.883, 0.067], [0.0105, 0.0155, 0.0075]),
+    knob([0, 0.884, 0.0675], [0.005, 0.0145, 0.0068]),
+  ]);
 }
 
 /** Half the sacrum's width from its top to its tip. */
@@ -83,7 +90,8 @@ export function buildPelvisBone(id: string): THREE.BufferGeometry | null {
     switch (id.replace(/-(left|right)$/, "")) {
       case "bone-ilium": return ilium(side);
       case "bone-ischium": return ischium(side);
-      case "bone-pubis-symphysis": return pubis();
+      case "bone-pubis": return pubis(side);
+      case "bone-pubis-symphysis": return symphysis();
       case "bone-sacrum": return sacrum();
       default: return null;
     }

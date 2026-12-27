@@ -87,7 +87,7 @@ function frontal(): THREE.BufferGeometry {
   const rim = rimEdge(BROW_IN, BROW_OUT);
   const low = edge(nasion, ...[0, 0.25, 0.5, 0.75, 1].map((t) => at3(rim(t))));
   const half = between(CORONAL, low, edge(CROWN, [0, 1.71, 0.062], [0, 1.67, 0.083], nasion), edge(TEMPLE, [0.06, 1.652, 0.046], at3(rim(1))));
-  const plate = sheet(44, 18, 0.003, CORE, bothSides((u, v) => {
+  const plate = sheet(36, 14, 0.003, CORE, bothSides((u, v) => {
     const p = onSkull(half(u, v));
     /* The brow stands a little proud over each eye. */
     const brow = 0.0016 * Math.exp(-Math.pow((v - 0.9) / 0.1, 2)) * Math.exp(-Math.pow((p.x - 0.028) / 0.018, 2));
@@ -101,7 +101,7 @@ function temporal(side: 1 | -1): THREE.BufferGeometry {
   const at = vault(between(SQUAMOUS, low, edge(TEMPLE, [0.065, 1.644, 0.034], JAW_ROOT), edge(BEHIND_EAR, [0.054, 1.608, -0.054], MASTOID)));
   const ear = new THREE.Vector3(...EAR);
   return join([
-    sheet(24, 18, 0.0028, CORE, (u, v) => {
+    sheet(20, 14, 0.0028, CORE, (u, v) => {
       const p = at(u, v);
       p.x -= 0.006 * Math.exp(-Math.pow(p.distanceTo(ear) / 0.0048, 2));
       return p;
@@ -114,7 +114,7 @@ function temporal(side: 1 | -1): THREE.BufferGeometry {
 
 function occipital(): THREE.BufferGeometry {
   const half = between(LAMBDOID, edge([0, 1.5675, -0.024], [0.024, 1.5705, -0.032], MASTOID), edge(BACK_TOP, [0, 1.66, -0.092], [0, 1.605, -0.076], [0, 1.574, -0.044], [0, 1.5675, -0.024]), edge(BEHIND_EAR, [0.054, 1.608, -0.054], MASTOID));
-  return sheet(36, 18, 0.003, CORE, bothSides(vault(half)), 0.006);
+  return sheet(30, 14, 0.003, CORE, bothSides(vault(half)), 0.006);
 }
 
 function sphenoid(): THREE.BufferGeometry {
@@ -162,11 +162,11 @@ function toothBand(top: number, bottom: number, bite: "up" | "down", grow: numbe
     p.y = top + (bottom - top) * v;
     return p.addScaledVector(out, grow + near * 0.0011 * (Math.abs(Math.sin(u * 7 * Math.PI)) - 0.7));
   };
-  return sheet(84, 7, 0.0065, [0, 1.58, 0.03], bothSides(half), 0.001);
+  return sheet(70, 5, 0.0065, [0, 1.58, 0.03], bothSides(half), 0.001);
 }
 
-function maxilla(): THREE.BufferGeometry {
-  const cheek = (): THREE.BufferGeometry => {
+function facePlate(side: 1 | -1): THREE.BufferGeometry {
+  const plate = (): THREE.BufferGeometry => {
     const rim = rimEdge(BROW_IN, 360 + CHEEK_LOW);
     const [top, foot] = [at3(rim(0)), at3(TOOTH_ARCH(0.72))];
     const nose = edge([0.0065, 1.632, 0.076], [0.0095, 1.618, 0.0755], [0.0125, 1.606, 0.075], [0.0085, 1.5985, 0.077], [0, 1.5965, 0.0785]);
@@ -175,10 +175,7 @@ function maxilla(): THREE.BufferGeometry {
       nose, outer, edge([0.0065, 1.632, 0.076], top), edge([0, 1.5965, 0.0785], [0.018, 1.595, 0.076], [foot[0], 1.593, foot[2]])
     )(v, u));
   };
-  return join([
-    cheek(), join([cheek()], -1), socketWall(BROW_IN, 360 + CHEEK_LOW), join([socketWall(BROW_IN, 360 + CHEEK_LOW)], -1),
-    toothBand(1.5985, 1.5712, "down", 0),
-  ]);
+  return join([plate(), socketWall(BROW_IN, 360 + CHEEK_LOW)], side);
 }
 
 function mandible(): THREE.BufferGeometry {
@@ -200,7 +197,7 @@ function mandible(): THREE.BufferGeometry {
     ), 0),
     knob([0.0535, 1.5995, 0.003], [0.0075, 0.0042, 0.0042]),
   ];
-  return join([sheet(80, 9, 0.0085, [0, 1.555, 0.02], body, 0.001), ...ramus(), join(ramus(), -1)]);
+  return join([sheet(66, 7, 0.0085, [0, 1.555, 0.02], body, 0.001), ...ramus(), join(ramus(), -1)]);
 }
 
 /** The bone with this id in body coordinates, or null if it is not part of the fitted skull. */
@@ -210,12 +207,13 @@ export function buildSkullBone(id: string): THREE.BufferGeometry | null {
     switch (id.replace(/-(left|right)$/, "")) {
       case "bone-frontal": return frontal();
       case "bone-parietal":
-        return join([sheet(24, 22, 0.003, CORE, vault(between(CORONAL, LAMBDOID, SAGITTAL, SQUAMOUS)))], side);
+        return join([sheet(18, 16, 0.003, CORE, vault(between(CORONAL, LAMBDOID, SAGITTAL, SQUAMOUS)))], side);
       case "bone-temporal": return temporal(side);
       case "bone-occipital": return occipital();
       case "bone-sphenoid": return sphenoid();
       case "bone-zygomatic": return zygomatic(side);
-      case "bone-maxilla": return maxilla();
+      /* The upper jaw is three parts: a face plate each side, and the row of teeth's block between them. */
+      case "bone-maxilla": return id === "bone-maxilla" ? toothBand(1.5985, 1.5712, "down", 0) : facePlate(side);
       case "bone-mandible": return mandible();
       default: return null;
     }
