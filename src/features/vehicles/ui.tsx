@@ -23,11 +23,15 @@ export function Section({ title, children }: { title: string; children: React.Re
   );
 }
 
+/** A value longer than this gives up its one line and wraps to the right, so its label keeps its room. */
+export const LONG_VALUE = 24;
+
 export function Row({ label, value, est, warn }: { label: string; value: string; est?: boolean; warn?: boolean }) {
+  const long = value.length > LONG_VALUE;
   return (
     <div className="flex items-baseline justify-between gap-3 py-0.5 text-xs">
-      <span className="min-w-0 text-slate-400">{label}</span>
-      <span className={`shrink-0 font-medium tabular-nums ${warn ? "text-amber-200" : "text-slate-100"}`}>
+      <span className={`${long ? "max-w-[50%] shrink-0" : "min-w-0"} text-slate-400`}>{label}</span>
+      <span className={`${long ? "min-w-0 text-right" : "shrink-0"} font-medium tabular-nums ${warn ? "text-amber-200" : "text-slate-100"}`}>
         {value}
         {est && <span title="Uses at least one estimated number" className="ml-1 rounded bg-amber-400/15 px-1 text-[11px] font-normal text-amber-200">est.</span>}
       </span>

@@ -16,6 +16,8 @@ import { LineChart } from "./charts";
 import { EnergySection } from "./EnergySection";
 import { GearsSection } from "./GearsSection";
 import { gearsTest } from "./data/gears";
+import { EngineSection } from "./EngineSection";
+import { enginesTest } from "./data/engines";
 import { BEND_START_FT, SteeringSection } from "./SteeringSection";
 import { steeringTest } from "./data/steering";
 import { Est, EstMark, Row, Section } from "./ui";
@@ -186,7 +188,7 @@ function GripSection({ cars, surface, onSurface, lockers, onLockers, mph }: {
 }
 
 function SameTest({ cars, lockers }: { cars: readonly { v: VehicleData; gearboxId: string; axleRatio?: number }[]; lockers: Lockers }) {
-  const [a, b] = cars.map((c) => [...sameTest(c.v, c.gearboxId, c.axleRatio), ...iceTest(c.v, c.gearboxId, lockers, c.axleRatio), ...energyTest(c.v, c.gearboxId, c.axleRatio), ...steeringTest(c.v), ...gearsTest(c.v, c.gearboxId, c.axleRatio)]) as [SameTestRow[], SameTestRow[]];
+  const [a, b] = cars.map((c) => [...sameTest(c.v, c.gearboxId, c.axleRatio), ...iceTest(c.v, c.gearboxId, lockers, c.axleRatio), ...energyTest(c.v, c.gearboxId, c.axleRatio), ...steeringTest(c.v), ...gearsTest(c.v, c.gearboxId, c.axleRatio), ...enginesTest(c.v)]) as [SameTestRow[], SameTestRow[]];
   return (
     <Section title="Same test, both cars">
       <table className="w-full table-fixed text-left text-xs">
@@ -717,6 +719,8 @@ export function VehiclesPage(_props: RouteProps) {
             { v, gearboxId: box.id, axleRatio: drive.axleRatio, lowRange: drive.lowRange, mph: s.mph, rpm: v.kind === "electric" ? s.motorRpm : s.engineRpm },
             ...(beside ? [{ v: other, gearboxId: other.gearboxes[0]!.id, lowRange: false, mph: beside.solution.mph, rpm: other.kind === "electric" ? beside.solution.motorRpm : beside.solution.engineRpm }] : []),
           ]} />
+
+          <EngineSection cars={[{ v, rpm: s.engineRpm }, ...(beside ? [{ v: other, rpm: beside.solution.engineRpm }] : [])]} />
 
           <SteeringSection steer={steer} radiusFt={bendFt} rings={rings}
             cars={[{ v, weightLb: weight.lb + drive.loadLb, mph: s.mph }, ...(beside ? [{ v: other, weightLb: emptyWeight(other, other.gearboxes[0]!).lb + drive.loadLb, mph: beside.solution.mph }] : [])]}

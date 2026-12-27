@@ -21,6 +21,8 @@ import * as E from "../src/features/vehicles/data/energy.ts";
 import * as S from "../src/features/vehicles/data/steering.ts";
 import * as Gears from "../src/features/vehicles/data/gears.ts";
 import * as Kit from "../src/features/vehicles/gearboxModels.ts";
+import * as En from "../src/features/vehicles/data/engines.ts";
+import * as Em from "../src/features/vehicles/engineModels.ts";
 import * as Scene from "../src/features/vehicles/scene.ts";
 import { isShownInScene } from "../src/features/ocmap/stageKit.ts";
 
@@ -1392,11 +1394,11 @@ check("the radiator warms and cools smoothly, and each of two cars shows its own
   const page = code("vehicles", "VehiclesPage.tsx"); assert.match(page, /heatKw: heatOf\(0\)/); assert.match(page, /heatKw: heatOf\(1\)/);
 });
 
-check("with the steering, both rings and the gearbox works in, every car stays within 250 pieces to draw and 12,000 triangles", () => {
+check("with the steering, both rings and the gearbox works in, every car stays within 250 pieces to draw and 14,000 triangles", () => {
   for (const v of D.VEHICLES) {
     let meshes = 2, triangles = [rig.rings[0].outer, rig.rings[0].inner].reduce((n, o) => n + o.geometry.index.count / 3, 0);
     rig.cars[v.id].group.traverse((o) => { if (!o.isMesh) return; meshes++; triangles += ((o.geometry.index?.count ?? o.geometry.getAttribute("position").count) / 3) * (o.isInstancedMesh ? o.count : 1); });
-    assert.ok(meshes <= 250 && triangles <= 12000, `${v.id}: ${meshes}, ${triangles}`);
+    assert.ok(meshes <= 250 && triangles <= 14000, `${v.id}: ${meshes}, ${triangles}`);
   }
 });
 
@@ -1712,6 +1714,178 @@ check("the works can be clicked through the cut side of each case", () => {
     for (const id of new Set(own.map(Scene.partOf))) {
       const hits = own.filter((o) => Scene.partOf(o) === id).filter((o) => { const b = boxOf(o), c = b.getCenter(new THREE.Vector3()); return [0, 0.3, 0.6, -0.3, -0.6].some((k) => rig.pick(new THREE.Raycaster(new THREE.Vector3(c.x + 0.004, c.y + (k * (b.max.y - b.min.y)) / 2, z * 3), new THREE.Vector3(0, 0, -z)))?.id === id); });
       assert.ok(hits.length, `${v.id} ${box.id} ${id}`);
+    }
+  }
+});
+
+/* ---------- engines ---------- */
+
+const WITH_ENGINE = ["f150", "wrangler", "civic", "camry", "mustang"];
+check("swept size, push on the pistons and piston speed match the figures worked out by hand", () => {
+  const want = { f150: [3.496, 353.0, 28.44], wrangler: [3.605, 178.5, 27.23], civic: [1.996, 164.3, 28.18], camry: [2.487, 161.1, 33.92], mustang: [5.038, 205.1, 30.41] };
+  for (const [id, [litres, psi, feet]] of Object.entries(want)) {
+    const v = car(id), { engine, shape } = must(En.engineOf(v)), got = must(En.sweptLitres(shape.boreMm.value, shape.strokeMm.value, v.cylinders));
+    near(got, litres, 0.001, `${id} litres`); near(got, engine.litres.value, engine.litres.value * 0.01, `${id} against the listed size`);
+    near(must(En.pistonPush(engine.torqueLbFt.value, engine.litres.value)), psi, psi * 0.005, `${id} push`); near(must(En.pushAt(engine, engine.torqueRpm.value)), psi, psi * 0.005, `${id} push at its peak`);
+    near(must(En.pistonSpeed(shape.strokeMm.value, 3000)), feet, feet * 0.002, `${id} piston speed`);
+    const strokes = must(En.powerStrokes(v.cylinders, 3000)); assert.equal(strokes.degreesApart, { 4: 180, 6: 120, 8: 90 }[v.cylinders]); assert.equal(strokes.perSecond, { 4: 100, 6: 150, 8: 200 }[v.cylinders]);
+    const line = must(En.pushLine(v)); assert.equal(line[0][0], engine.idleRpm.value); assert.equal(line.at(-1)[0], engine.redlineRpm.value); near(Math.max(...line.map((p) => p[1])), psi, psi * 0.005, `${id} top of the chart`);
+    for (const x of [shape.boreMm, shape.strokeMm, shape.rodMm, shape.vAngleDeg]) if (x) { assert.equal(x.status, "estimated"); assert.match(x.source, /^Estimate/); }
+    assert.equal(shape.vAngleDeg?.value ?? null, { 4: null, 6: 60, 8: 90 }[v.cylinders]); near(shape.rodMm.value, shape.strokeMm.value * 1.65, 1e-9, "rod");
+  }
+});
+
+check("a piston is highest at 0 degrees, one stroke lower at 180, and never outside that", () => {
+  for (const id of WITH_ENGINE) {
+    const { strokeMm: { value: stroke }, rodMm: { value: rod } } = En.ENGINES[id], h = (d) => must(En.pistonHeight(d, stroke, rod));
+    near(h(0), rod + stroke / 2, 1e-9, id); near(h(0) - h(180), stroke, 1e-9, id); near(h(360), h(0), 1e-9, id);
+    for (let d = -360; d <= 720; d += 5) assert.ok(h(d) <= h(0) + 1e-9 && h(d) >= h(180) - 1e-9, `${id} ${d}`);
+    /* A quarter turn, by Pythagoras: the rod is the long side and the throw is one short side. */
+    near(h(90), Math.sqrt(rod ** 2 - (stroke / 2) ** 2), 1e-9, id);
+  }
+});
+
+check("bad engine inputs give plain errors, and the Model Y says no engine in words, never 0", () => {
+  for (const x of [NaN, Infinity, -1, 0, undefined]) {
+    refused(En.sweptLitres(x, 80, 4), "bore"); refused(En.sweptLitres(80, x, 4), "stroke"); refused(En.sweptLitres(80, 80, x), "cylinders"); refused(En.pistonSpeed(x, 3000), "stroke"); refused(En.pistonSpeed(80, x), "rpm");
+    refused(En.pistonPush(x, 2), "torque"); refused(En.pistonPush(200, x), "litres"); refused(En.powerStrokes(x, 3000), "cylinders"); refused(En.powerStrokes(4, x), "rpm"); refused(En.pistonHeight(0, x, 140), "stroke"); refused(En.pistonHeight(0, 80, x), "rod"); refused(En.pushAt(car("civic").engine, x), "rpm");
+    if (x !== 0 && x !== -1) refused(En.pistonHeight(x, 80, 140), "angle");
+  }
+  refused(En.pistonHeight(0, 100, 50), "a rod too short to turn"); refused(En.engineOf(car("model-y")), "no engine"); refused(En.pushLine(car("model-y")), "no engine"); assert.match(En.engineOf(car("model-y")).error, /has no engine/);
+  for (const v of D.VEHICLES) {
+    const [push, speed] = En.enginesTest(v);
+    if (!v.engine) { for (const row of [push, speed]) { assert.equal(row.value, null); assert.equal(row.says, "does not apply: no engine"); } continue; }
+    assert.equal(push.value, must(En.pistonPush(v.engine.torqueLbFt.value, v.engine.litres.value))); assert.equal(speed.value, must(En.pistonSpeed(En.ENGINES[v.id].strokeMm.value, v.engine.redlineRpm.value))); assert.equal(speed.est, true);
+  }
+});
+
+check("the Engine section is there for all six cars, alone and in Compare, and long row values wrap", () => {
+  const page = code("vehicles", "VehiclesPage.tsx"), section = code("vehicles", "EngineSection.tsx"), ui = code("vehicles", "ui.tsx");
+  assert.ok(page.indexOf("<EngineSection") > page.indexOf("<GearsSection") && page.indexOf("<EngineSection") < page.indexOf("<SteeringSection"));
+  assert.match(page, /<EngineSection cars=\{\[\{ v, rpm: s\.engineRpm \}, \.\.\.\(beside \? \[\{ v: other, rpm: beside\.solution\.engineRpm/); assert.match(page, /\.\.\.enginesTest\(c\.v\)/);
+  assert.match(section, /"Engine and motors" : "Motors"/); assert.match(section, /not the peak pressure in a cylinder/); assert.match(section, /engine is off now/); assert.doesNotMatch(section, /winner|better car/);
+  const said = D.VEHICLES.map(En.engineStory); assert.equal(new Set(said).size, 6); for (const x of said) assert.ok(x.length > 60 && !/undefined|NaN/.test(x), x);
+  assert.match(said[4], /no pistons, no gears to change and no idle/); assert.match(said[3], /engine and the motors share the work/);
+  const limit = Number(ui.match(/LONG_VALUE = (\d+)/)[1]); assert.ok("front left, front right, rear left, rear right".length > limit && "Average 1,234.5 ft/s".length <= limit);
+  assert.match(ui, /long \? "min-w-0 text-right" : "shrink-0"/); assert.match(ui, /long \? "max-w-\[50%\] shrink-0" : "min-w-0"/);
+});
+
+/* ---------- engines in 3D ---------- */
+
+/** One moving piece's place in the world. */
+const instance = (mesh, n) => { const m = new THREE.Matrix4(); mesh.getMatrixAt(n, m); return m.premultiply(mesh.matrixWorld); };
+const pointIn = (m, x, y, z) => new THREE.Vector3(x, y, z).applyMatrix4(m);
+/** Turn a car's crankshaft to an angle and let the pistons follow. */
+const crankTo = (id, deg) => { const e = rig.cars[id].engine; e.shaft.rotation.x = (deg * Math.PI) / 180; Em.poseEngine(e); rig.cars[id].group.updateMatrixWorld(true); return e; };
+const banksOf = (id) => { const out = []; partGroup(id, "engine").traverse((o) => { if (o.userData.bank !== undefined) out.push(o); }); return out; };
+
+check("the V is 60 degrees in both V6 engines and 90 in the V8, measured from the drawn parts", () => {
+  for (const [id, want] of [["f150", 60], ["wrangler", 60], ["mustang", 90]]) {
+    /* The cylinder heads are the only parts in this colour, one on each row: take the angle from them. */
+    rig.cars[id].group.updateMatrixWorld(true);
+    const ups = meshesOf(partGroup(id, "engine")).filter((o) => o.material.color.getHexString() === "fdba74").map((o) => new THREE.Vector3(0, 1, 0).transformDirection(o.matrixWorld));
+    const left = ups.filter((u) => u.z > 0), right = ups.filter((u) => u.z < 0); assert.deepEqual([left.length, right.length], [1, 1], id);
+    for (const a of left) for (const b of right) near((a.angleTo(b) * 180) / Math.PI, want, 0.01, id);
+  }
+  for (const id of ["civic", "camry"]) near(banksOf(id)[0].rotation.x, 0, 1e-12, id);
+});
+
+check("every rod meets its crank pin and its piston, and every piston stays in its bore, at 24 crank angles", () => {
+  for (const id of WITH_ENGINE) {
+    const { layout: l, pistons, rods, shaft } = rig.cars[id].engine; assert.equal(l.cylinders.length, car(id).cylinders); assert.equal(pistons.count, car(id).cylinders); assert.equal(rods.count, car(id).cylinders);
+    const crank = shaft.children.at(-1), p = crank.geometry.getAttribute("position"), v = new THREE.Vector3();
+    /* The pin is really drawn there: the crankshaft has metal all round that place. */
+    for (const c of l.cylinders) { let ring = 0; for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); if (Math.abs(v.x - c.x) < 0.035 && Math.abs(Math.hypot(v.y - Math.cos(c.pin) * l.throwLength, v.z - Math.sin(c.pin) * l.throwLength) - 0.011) < 1e-4) ring++; } assert.ok(ring >= 12, `${id} pin at ${c.x}`); }
+    near(l.throwLength * 2, En.ENGINES[id].strokeMm.value * Em.ENGINE_SCALE, 1e-12, "one scale"); near(l.bore, En.ENGINES[id].boreMm.value * Em.ENGINE_SCALE, 1e-12, "one scale");
+    for (let k = 0; k < 24; k++) {
+      crankTo(id, k * 15); const banks = banksOf(id);
+      l.cylinders.forEach((c, n) => {
+        const rod = instance(rods, n), piston = instance(pistons, n), pin = pointIn(shaft.matrixWorld, c.x, Math.cos(c.pin) * l.throwLength, Math.sin(c.pin) * l.throwLength);
+        near(pointIn(rod, 0, 0, 0).distanceTo(pin), 0, 0.001, `${id} rod on crank ${k}`); near(pointIn(rod, 0, l.rod, 0).distanceTo(pointIn(piston, 0, 0, 0)), 0, 0.001, `${id} rod on piston ${k}`);
+        /* In its own row: straight up the middle line, under the head and inside the block's walls. */
+        const own = piston.clone().premultiply(banks[c.bank].matrixWorld.clone().invert()), g = pistons.geometry.getAttribute("position");
+        near(pointIn(own, 0, 0, 0).z, 0, 1e-6, `${id} leaves its bore`);
+        for (let i = 0; i < g.count; i++) { v.fromBufferAttribute(g, i).applyMatrix4(own); assert.ok(Math.hypot(v.x - c.x, v.z) <= l.bore / 2 + 1e-6 && v.y < 0.338 && v.y > 0.09 && Math.abs(v.z) < 0.073 && Math.abs(v.x) < l.long / 2 - 0.012, `${id} ${k} ${v.toArray()}`); }
+      });
+    }
+  }
+  /* The long and the short stroke can be seen. */
+  assert.ok(rig.cars.camry.engine.layout.throwLength > rig.cars.wrangler.engine.layout.throwLength * 1.2);
+});
+
+check("the pistons reach the top evenly, and each V6 row at 0, 120 and 240 degrees", () => {
+  for (const id of WITH_ENGINE) {
+    const { layout: l, pistons } = rig.cars[id].engine, best = l.cylinders.map(() => ({ h: -1, d: 0 })), banks = () => banksOf(id);
+    for (let d = 0; d < 360; d += 3) { crankTo(id, d); const b = banks(); l.cylinders.forEach((c, n) => { const h = pointIn(instance(pistons, n).premultiply(b[c.bank].matrixWorld.clone().invert()), 0, 0, 0).y; if (h > best[n].h + 1e-9) best[n] = { h, d }; }); }
+    /* Each fires every second time it is up, so over two turns there are as many even steps as cylinders. */
+    const tops = best.map((x) => x.d).sort((a, b) => a - b), step = 720 / l.cylinders.length;
+    assert.deepEqual(tops.map((d) => d - tops[0]), tops.map((_, n) => Math.floor(n / 2) * step), `${id}: ${tops}`);
+    if (l.cylinders.length === 6) for (const row of [0, 1]) assert.deepEqual(best.filter((_, n) => l.cylinders[n].bank === row).map((x) => x.d).sort((a, b) => a - b), [0, 120, 240], id);
+    if (l.cylinders.length === 4) assert.deepEqual(best.map((x) => x.d), [0, 180, 180, 0], id);
+  }
+});
+
+check("the works stay inside the engine and touch nothing else, and the engines clear the towers, rails, radiator, turbos and gearbox", () => {
+  const wrong = new Set();
+  /* What each closed engine already rested against before it was opened. Nothing may be added to this. The rail runs into the solid end of a sideways engine. */
+  const known = { f150: ["front-diff"], wrangler: ["front-diff", "front-links"], civic: ["frame", "front-half-shafts", "front-left-brake", "gearbox"], camry: ["frame", "front-half-shafts", "planetary"], mustang: ["gearbox", "sway-bar"] };
+  for (const id of WITH_ENGINE) {
+    rig.apply(stateFor(id), 0); rig.scene.updateMatrixWorld(true);
+    const v = car(id), others = meshesOf(rig.cars[id].group).filter((o) => !["engine", "body"].includes(Scene.partOf(o)) && !o.userData.hose).map((o) => [Scene.partOf(o), obbOf(o)]), home = partGroup(id, "engine"), crank = rig.cars[id].engine.shaft.children.at(-1);
+    for (const p of meshesOf(home).filter((o) => o !== crank).flatMap((o) => skinOf(o, 0.02))) {
+      for (const [part, b] of others) if (!known[id].includes(part) && b.containsPoint(p)) wrong.add(`${id} touches ${part}`);
+      /* No V comes up through the hood. Low down the outline is cut away over the wheels. */
+      if (v.cylinders > 4 && p.y > v.tyreDiameterIn.value * 0.0254 + 0.06 && !insideOutline(rig.cars[id].outline.lower, p.x, p.y)) wrong.add(`${id} comes through the hood`);
+    }
+    const e = rig.cars[id].engine, l = e.layout, two = v.cylinders > 4, old = { side: v.cylinders === 8 ? 0.298 : two ? 0.268 : 0.12, top: two ? 0.337 : 0.385 };
+    for (let d = 0; d < 360; d += 15) {
+      crankTo(id, d); const back = home.matrixWorld.clone().invert(), p = new THREE.Vector3();
+      const see = (geo, m, joins = []) => { const g = geo.getAttribute("position"); for (let i = 0; i < g.count; i++) {
+        p.fromBufferAttribute(g, i).applyMatrix4(m); for (const [part, b] of others) if (!joins.includes(part) && b.containsPoint(p)) wrong.add(`${id} works touch ${part}`);
+        p.applyMatrix4(back); if (Math.abs(p.z) > old.side || p.y > old.top || p.y < -0.168 || p.x < -l.long / 2 - 1e-6 || p.x > l.long / 2 + 0.065) wrong.add(`${id} works leave the engine at ${d}`);
+      } };
+      /* The crankshaft really does run into the gearbox. */ see(crank.geometry, crank.matrixWorld, ["gearbox", "planetary"]); for (const mesh of [e.pistons, e.rods]) for (let n = 0; n < mesh.count; n++) see(mesh.geometry, instance(mesh, n));
+    }
+    /* The rail beside a sideways engine meets only its solid end, never the hollow part. */
+    if (!two) { const inv = home.matrixWorld.clone().invert(), box = new THREE.Box3(new THREE.Vector3(l.solid - l.long / 2, -0.18, -0.12), new THREE.Vector3(l.long / 2, 0.27, 0.12)); for (const o of meshesOf(partGroup(id, "frame"))) if (new THREE.Box3().setFromBufferAttribute(o.geometry.getAttribute("position")).applyMatrix4(inv.clone().multiply(o.matrixWorld)).intersectsBox(box)) wrong.add(`${id} rail in the open part`); }
+  }
+  assert.deepEqual([...wrong], []);
+});
+
+check("the crank turns at the engine's speed, stands still when the engine is off, and starts again without a jump", () => {
+  const st = (engineRpm) => stateFor("camry", { solution: { ...stateFor("camry").solution, engineRpm } }), e = rig.cars.camry.engine, all = () => [...e.pistons.instanceMatrix.array, ...e.rods.instanceMatrix.array];
+  rig.apply(st(2000), 0.05); const was = e.shaft.rotation.x, still = all(); for (let i = 0; i < 20; i++) rig.apply(st(0), 0.05); assert.equal(e.shaft.rotation.x, was); assert.deepEqual(all(), still);
+  rig.apply(st(2000), 0.001); near(e.shaft.rotation.x - was, (2000 * Math.PI * 2 * 0.001) / 60 / Scene.SLOW_MOTION, 1e-9, "speed"); assert.ok(all().every((n, i) => Math.abs(n - still[i]) < 0.02) && all().some((n, i) => n !== still[i]));
+});
+
+check("the engine is one part that can be picked through its open side, lights whole, and the Model Y has none", () => {
+  for (const id of WITH_ENGINE) {
+    const c = rig.cars[id]; assert.equal(c.layered.filter((g) => g.userData.partId === "engine").length, 1); assert.match(c.parts.get("engine").job, /^Burns fuel to turn the crankshaft\./);
+    rig.apply(stateFor(id, { layers: { ...ALL, body: false, frame: false, suspension: false, brakes: false, driveline: false } }), 0); rig.scene.updateMatrixWorld(true);
+    const { engine: e } = c, way = new THREE.Vector3(...Scene.VIEWS["three-quarter"]).normalize(); let through = 0;
+    for (let n = 0; n < e.pistons.count; n++) for (const up of [-0.01, 0.005, 0.02]) {
+      const to = pointIn(instance(e.pistons, n), 0, up, 0), ray = new THREE.Raycaster(to.clone().addScaledVector(way, 4), way.clone().negate());
+      const hit = ray.intersectObjects([partGroup(id, "engine")], true)[0]; if (hit?.object === e.pistons && rig.pick(ray)?.id === "engine") through++;
+    }
+    assert.ok(through >= 2, `${id}: a piston seen and picked ${through} times`);
+    const plain = e.pistons.material; rig.apply(stateFor(id, { selectedId: "engine" }), 0); assert.notEqual(e.pistons.material, plain); rig.apply(stateFor(id), 0); assert.equal(e.pistons.material, plain);
+  }
+  assert.equal(rig.cars["model-y"].engine, null); assert.equal(partGroup("model-y", "engine"), null);
+});
+
+check("each motor is cut open: a still ring with copper windings, and a drum inside it that turns at the present speed", () => {
+  for (const [id, parts] of [["model-y", ["front-motor", "rear-motor"]], ["camry", ["generator", "drive-motor"]]]) {
+    rig.apply(stateFor(id), 0); rig.scene.updateMatrixWorld(true);
+    for (const part of parts) {
+      const own = meshesOf(partGroup(id, part)), copper = own.filter((o) => o.userData.windings), drum = own.filter((o) => o.userData.drum), shell = own.filter((o) => o.userData.motorCase); assert.deepEqual([copper.length, drum.length, shell.length], [1, 1, 1], part);
+      const c = drum[0].getWorldPosition(new THREE.Vector3()), far = (o) => skinOf(o).map((p) => Math.hypot(p.x - c.x, p.y - c.y)), out = Math.max(...far(drum[0])), size = Math.max(...far(shell[0]));
+      near(size, { "front-motor": 0.13, "rear-motor": 0.16, generator: 0.13, "drive-motor": 0.16 }[part], 0.001, `${part} outside size`); assert.ok(out < Math.min(...far(copper[0])) && Math.max(...far(copper[0])) < size, `${part}: drum, then copper, then case`);
+      /* Down through the cut, the drum is the first thing met; it is open from the three-quarter view too. */
+      const mid = boxOf(drum[0]).getCenter(new THREE.Vector3()), way = new THREE.Vector3(...Scene.VIEWS["three-quarter"]).setZ(0).normalize(), ray = new THREE.Raycaster(mid.clone().addScaledVector(way, 3), way.clone().negate());
+      assert.equal(ray.intersectObjects([partGroup(id, part)], true)[0].object.userData.drum, true, part);
+      const spun = rig.cars[id].spinners.find((s) => s.node === drum[0].parent), was = spun.node.rotation.z, still = copper[0].matrixWorld.toArray(), rpm = 1200; assert.equal(spun.key, part === "generator" ? "sunRpm" : "motorRpm");
+      rig.apply(stateFor(id, { solution: { ...stateFor(id).solution, [spun.key]: rpm } }), 0.001); rig.scene.updateMatrixWorld(true);
+      near(was - spun.node.rotation.z, (rpm * Math.PI * 2 * 0.001) / 60 / Scene.SLOW_MOTION, 1e-9, part); assert.deepEqual(copper[0].matrixWorld.toArray(), still);
     }
   }
 });
