@@ -186,6 +186,150 @@ const onDisk = (key) => JSON.parse(disk.get(key));
   }
 }
 
-/* NEXT */
+/* ------------------------------------------------------------------ 2. merge presses */
+{
+  const PATH = "features/agents/panel/merge.ts", KEY = "polio.agents.merge.v1";
+  const st = (t) => t.run((m) => m.useMergePress.getState());
+  const had = (more = {}) => ({ [KEY]: { pressed: {}, liveAt: {}, seen: {}, ...more } });
+  const open = async (h) => { const [a, b] = await two(PATH, h); for (const t of [a, b]) t.run((m) => m.useMergePress.getState().load()); return [a, b]; };
+  {
+    const [a, b] = await open(had());
+    a.run(() => st(a).press(5));
+    b.run(() => st(b).see(4));
+    b.run(() => st(b).went([3], 77));
+    check("2a. a press stays when the other tab marks one seen and one live, and both tabs know all three",
+      () => [onDisk(KEY), st(a), st(b)].every((k) => k.pressed[5] > 0 && k.seen[4] === true && k.liveAt[3] === 77), () => disk.get(KEY));
+    check("2b. taking it in writes nothing back", () => a.writes === 1 && b.writes === 2, () => `${a.writes}, ${b.writes}`);
+    const feed = { merges: [{ n: 5, title: "Five", state: "ready" }], coordinators: [] };
+    check("2c. the other tab does not offer the pressed merge again", () => b.run((m) => m.mergeState(feed, m.useMergePress.getState(), Date.now()).look) === "sending");
+    a.run(() => st(a).unpress(5));
+    b.run(() => st(b).see(6));
+    check("2d. a press taken back stays taken back", () => [onDisk(KEY), st(a), st(b)].every((k) => !(5 in k.pressed) && k.seen[6] === true), () => disk.get(KEY));
+  }
+  {
+    const [a, b] = await open(had());
+    late = true;
+    a.run(() => st(a).went([3], 10));
+    b.run(() => st(b).went([3], 20));
+    catchUp();
+    check("2e. a merge both tabs saw go live keeps the first time", () => [onDisk(KEY), st(a), st(b)].every((k) => k.liveAt[3] === 10), () => disk.get(KEY));
+  }
+  {
+    const [a, b] = await open(had({ pressed: { 1: 9 } }));
+    full = "a";
+    a.run(() => st(a).press(5)); a.run(() => st(a).unpress(1));
+    b.run(() => st(b).see(4));
+    check("2f. a browser too full: the press stays in this tab", () => st(a).pressed[5] > 0 && !(1 in st(a).pressed) && st(a).seen[4] === true, () => js(st(a)));
+    a.run(() => st(a).load());
+    check("2g. and through the panel opening again", () => st(a).pressed[5] > 0 && !(1 in st(a).pressed), () => js(st(a)));
+    full = false;
+    a.run(() => st(a).see(7));
+    check("2h. and goes with the next save", () => onDisk(KEY).pressed[5] > 0 && !(1 in onDisk(KEY).pressed) && onDisk(KEY).seen[4] && st(b).pressed[5] > 0, () => disk.get(KEY));
+    for (const bad of ["{broken", "[]", "7"]) b.run(() => window.localStorage.setItem(KEY, bad));
+    b.run(() => window.localStorage.removeItem(KEY));
+    check("2i. a broken or removed value changes nothing here", () => st(a).pressed[5] > 0 && st(a).seen[7] === true);
+  }
+  {
+    const [a] = await two(PATH, had({ pressed: { 2: 9 } }));
+    a.run(() => st(a).see(1));
+    check("2j. a change before the panel has read what is kept wipes nothing", () => onDisk(KEY).pressed[2] === 9 && onDisk(KEY).seen[1] === true, () => disk.get(KEY));
+  }
+}
+
+/* ------------------------------------------------------------------ 3. reply ratings */
+{
+  const PATH = "features/agents/replies/replyRates.ts", KEY = "polio.replyRates.v1";
+  const rates = (t) => t.run((m) => m.useRates.getState().rates);
+  const rate = (t, at, n) => t.run((m) => m.keep(at, n));
+  const open = async (h) => { const [a, b] = await two(PATH, h === undefined ? {} : { [KEY]: h }); for (const t of [a, b]) t.run((m) => m.load()); return [a, b]; };
+  const many = (n, from = 0) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`r${from + i}`, 5]));
+  {
+    const [a, b] = await open({ r1: 3 });
+    rate(a, "x", 9); rate(b, "y", 2);
+    check("3a. a score given in one tab stays with the next score in the other", () => [onDisk(KEY), rates(a), rates(b)].every((r) => js(r) === js({ r1: 3, x: 9, y: 2 })), () => disk.get(KEY));
+    check("3b. taking it in writes nothing back and sends nothing", () => a.writes === 1 && b.writes === 1, () => `${a.writes}, ${b.writes}`);
+    rate(b, "x", 4);
+    check("3c. a score changed in the other tab is the one both show", () => rates(a).x === 4 && onDisk(KEY).x === 4);
+  }
+  {
+    const [a, b] = await open(many(200));
+    late = true;
+    rate(a, "new", 8);
+    rate(b, "r0", 1);
+    catchUp();
+    check("3d. the newest 200 stay, and a new score on a reply the other tab trimmed off is not lost",
+      () => [onDisk(KEY), rates(a), rates(b)].every((r) => Object.keys(r).length === 200 && r.new === 8 && r.r0 === 1 && !("r1" in r)), () => `${Object.keys(onDisk(KEY)).length} ${onDisk(KEY).new} ${onDisk(KEY).r0}`);
+  }
+  {
+    const [a, b] = await open({ r1: 3 });
+    full = "a";
+    rate(a, "x", 9); rate(b, "y", 2);
+    check("3e. a browser too full: the score stays in this tab", () => rates(a).x === 9 && rates(a).y === 2, () => js(rates(a)));
+    full = false;
+    rate(a, "z", 7);
+    check("3f. and goes with the next save", () => js(Object.keys(onDisk(KEY)).sort()) === js(["r1", "x", "y", "z"]) && rates(b).x === 9, () => disk.get(KEY));
+    for (const bad of ["{broken", "[1]", "null"]) b.run(() => window.localStorage.setItem(KEY, bad));
+    b.run(() => window.localStorage.removeItem(KEY));
+    check("3g. a broken or removed value changes nothing here", () => rates(a).x === 9 && Object.keys(rates(a)).length === 4);
+  }
+}
+
+/* ------------------------------------------------------------------ 4. Done ticks and the sets J hid */
+for (const [n, what, KEY, list, flip] of [
+  ["4", "a Done tick", "polio.hub.done", (m) => m.useMod.getState().done, (m, id) => m.toggleDone(id)],
+  ["4", "a set hidden by hand", "polio.animgroup.hidden", (m) => m.useHiddenSets.getState().ids, (m, id) => m.toggleHidden(id)],
+]) {
+  const [a, b] = await two("features/hub/modStore.ts", { [KEY]: ["one"] });
+  const has = (t) => t.run((m) => [...list(m)]).sort().join(), press1 = (t, id) => t.run((m) => flip(m, id));
+  const kept = () => onDisk(KEY).sort().join();
+  press1(a, "two"); press1(b, "three");
+  check(`${n}a. ${what} stays when the other tab makes one`, () => [has(a), has(b), kept()].every((x) => x === "one,three,two"), () => disk.get(KEY));
+  check(`${n}b. ${what}: taking it in writes nothing back`, () => a.writes === 1 && b.writes === 1);
+  late = true;
+  press1(a, "one"); press1(b, "four");
+  catchUp();
+  check(`${n}c. ${what} taken off stays off`, () => [has(a), has(b), kept()].every((x) => x === "four,three,two"), () => disk.get(KEY));
+  full = "a";
+  press1(a, "five"); press1(a, "two"); press1(b, "six");
+  check(`${n}d. ${what} in a browser too full stays in this tab`, () => has(a) === "five,four,six,three", () => has(a));
+  full = false;
+  press1(a, "seven");
+  check(`${n}e. ${what}: and goes with the next save`, () => [has(a), has(b), kept()].every((x) => x === "five,four,seven,six,three"), () => disk.get(KEY));
+  for (const bad of ["[broken", "{}", "3"]) b.run(() => window.localStorage.setItem(KEY, bad));
+  check(`${n}f. ${what}: a broken value changes nothing here`, () => has(a) === "five,four,seven,six,three");
+  const [c] = await two("features/hub/modStore.ts", { [KEY]: { not: "a list" } });
+  check(`${n}g. ${what}: a broken value at the start is none, and never throws`, () => { flip && press1(c, "x"); return kept() === "x"; });
+}
+
+/* ------------------------------------------------------------------ 5. the notes box look */
+{
+  const PATH = "features/agents/coordpanel/noteBox.ts", KEY = "polio.noteBox.v2";
+  const box = (t) => t.run((m) => m.useNoteBox.getState().box), set = (t, c) => t.run((m) => m.setNoteBox(c));
+  const open = async (h) => { const [a, b] = await two(PATH, h ? { [KEY]: h } : {}); for (const t of [a, b]) t.run((m) => m.loadNoteBox()); return [a, b]; };
+  const D = (await import("../src/features/agents/coordpanel/noteBox.ts")).BOX_DEFAULT;
+  {
+    const [a, b] = await open();
+    set(a, { size: 16 }); set(b, { lead: 40 });
+    check("5a. the words' size set in one tab stays when the other sets the lead", () => [onDisk(KEY), box(a), box(b)].every((x) => x.size === 16 && x.lead === 40 && x.ground === D.ground), () => disk.get(KEY));
+    check("5b. taking it in writes nothing back", () => a.writes === 1 && b.writes === 1);
+    late = true;
+    set(a, { solid: 0.4 }); set(b, null);
+    catchUp();
+    check("5c. the reset button still resets all of them", () => [onDisk(KEY), box(a), box(b)].every((x) => js(x) === js(D)), () => disk.get(KEY));
+  }
+  {
+    const [a, b] = await open({ ...D, size: 14 });
+    full = "a";
+    set(a, { size: 17 }); set(b, { lead: 9 });
+    check("5d. a browser too full: the pick stays in this tab", () => box(a).size === 17 && box(a).lead === 9, () => js(box(a)));
+    full = false;
+    set(a, { solid: 0.5 });
+    check("5e. and goes with the next save", () => [onDisk(KEY), box(b)].every((x) => x.size === 17 && x.lead === 9 && x.solid === 0.5), () => disk.get(KEY));
+    for (const bad of ["{broken", "[]", "4"]) b.run(() => window.localStorage.setItem(KEY, bad));
+    b.run(() => window.localStorage.removeItem(KEY));
+    check("5f. a broken or removed value changes nothing here", () => box(a).size === 17 && box(a).lead === 9);
+  }
+}
+
 console.log(bad ? `\n${bad} failed` : "\nall ok");
 process.exit(bad ? 1 : 0);
