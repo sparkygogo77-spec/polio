@@ -8,6 +8,8 @@ import type {
   TerrainGrid,
   WorldXZ,
 } from "../types.ts";
+import { OC_CITIES } from "./cities.ts";
+import { OC_ZIPS } from "./zips.ts";
 
 /** Geographic bounding box covering Orange County and immediate coastal/mountain context. */
 export const OC_BOUNDS: GeoBounds = {
@@ -616,20 +618,8 @@ function getPeakDeltasFt(): number[] {
   return peakDeltasFt;
 }
 
-/**
- * Sample deterministic USGS-grounded elevation in feet for any lat/lng in or near Orange County.
- * Pacific Ocean returns negative bathymetry (-10 to -450 ft).
- */
-export function sampleElevationFt(lat: number, lng: number): number {
-  const coastKm = signedCoastDistanceKm(lat, lng);
-  if (coastKm <= 0) {
-    // Smooth offshore shelf dipping down toward the San Pedro / Newport submarine basin
-    const offKm = -coastKm;
-    const shelf = -12 - Math.min(438, offKm * 18 + Math.pow(offKm, 1.28) * 5.2);
-    const seabedNoise = fbm2D(lng * 18.0, lat * 22.0, 2) * 14 * clamp(offKm / 3, 0, 1);
-    return Math.min(-4, shelf + seabedNoise);
-  }
-
+/** The land's shape before it is fitted to the listed heights: ridges, canyons, texture and the exact summits. */
+export function shapedLandElevationFt(lat: number, lng: number, coastKm: number): number {
   let elev = evaluateRawLandElevationFt(lat, lng, coastKm);
 
   // Small-radius summit calibrations so every major named peak matches real USGS elevation
@@ -644,6 +634,113 @@ export function sampleElevationFt(lat: number, lng: number): number {
   }
 
   return Math.max(2, elev);
+}
+
+// ---------------------------------------------------------------------------
+// Fitting the land to the heights the page lists for its cities, ZIPs and places
+// ---------------------------------------------------------------------------
+
+/** How far one listed height pulls the ground around it. */
+const FIT_SIGMA_KM = 1.5;
+/** Past this a listed height moves the ground by well under a foot. */
+const FIT_REACH_KM = 4.5;
+/** Keeps a lone listed height from pulling at full strength far away. */
+const FIT_DAMPING = 0.08;
+/** The fit fades to nothing over this last stretch before the water. */
+const FIT_SHORE_KM = 0.6;
+const FIT_CELL_KM = 1.5;
+/** Summits this tall keep their own height: the fit fades out around them. */
+const FIT_PEAK_MIN_FT = 1000;
+const FIT_PEAK_SIGMA_KM = 2.5;
+
+interface HeightFit {
+  cols: number;
+  rows: number;
+  /** For each cell, x km, y km and miss in feet of every listed height that can reach it. */
+  cells: Float64Array[];
+}
+
+let heightFit: HeightFit | null = null;
+
+const kmEast = (lng: number) => (lng - OC_BOUNDS.minLng) * KM_PER_DEG_LNG;
+const kmNorth = (lat: number) => (lat - OC_BOUNDS.minLat) * KM_PER_DEG_LAT;
+
+function getHeightFit(): HeightFit {
+  if (heightFit) return heightFit;
+  const refs: Array<[number, number, number]> = [];
+  const listed = [...OC_CITIES, ...OC_ZIPS, ...OC_LANDMARKS.filter((l) => l.kind !== "peak")];
+  for (const p of listed) {
+    const coastKm = signedCoastDistanceKm(p.lat, p.lng);
+    if (coastKm <= 0) continue;
+    refs.push([kmEast(p.lng), kmNorth(p.lat), p.elevationFt - shapedLandElevationFt(p.lat, p.lng, coastKm)]);
+  }
+  const cols = Math.ceil(kmEast(OC_BOUNDS.maxLng) / FIT_CELL_KM);
+  const rows = Math.ceil(kmNorth(OC_BOUNDS.maxLat) / FIT_CELL_KM);
+  const cells: Float64Array[] = [];
+  for (let row = 0; row < rows; row++) {
+    for (let col = 0; col < cols; col++) {
+      const near = refs.filter(([x, y]) => {
+        const dx = x - clamp(x, col * FIT_CELL_KM, (col + 1) * FIT_CELL_KM);
+        const dy = y - clamp(y, row * FIT_CELL_KM, (row + 1) * FIT_CELL_KM);
+        return dx * dx + dy * dy < FIT_REACH_KM * FIT_REACH_KM;
+      });
+      cells.push(Float64Array.from(near.flat()));
+    }
+  }
+  heightFit = { cols, rows, cells };
+  return heightFit;
+}
+
+/** Feet to add at a spot so the ground agrees with the listed heights around it. */
+function heightFitFt(lat: number, lng: number, coastKm: number): number {
+  const { cols, rows, cells } = getHeightFit();
+  const x = kmEast(lng);
+  const y = kmNorth(lat);
+  const col = clamp(Math.floor(x / FIT_CELL_KM), 0, cols - 1);
+  const row = clamp(Math.floor(y / FIT_CELL_KM), 0, rows - 1);
+  const near = cells[row * cols + col]!;
+  let sum = 0;
+  let weights = FIT_DAMPING;
+  for (let i = 0; i < near.length; i += 3) {
+    const dx = near[i]! - x;
+    const dy = near[i + 1]! - y;
+    const d2 = dx * dx + dy * dy;
+    if (d2 > FIT_REACH_KM * FIT_REACH_KM) continue;
+    const w = Math.exp(-d2 / (FIT_SIGMA_KM * FIT_SIGMA_KM));
+    sum += w * near[i + 2]!;
+    weights += w;
+  }
+  if (sum === 0) return 0;
+
+  let fit = (sum / weights) * smoothstep(clamp(coastKm / FIT_SHORE_KM, 0, 1));
+  for (const peak of PEAK_CALIBRATIONS) {
+    if (peak.targetFt < FIT_PEAK_MIN_FT) continue;
+    const dx = (lng - peak.lng) * KM_PER_DEG_LNG;
+    const dy = (lat - peak.lat) * KM_PER_DEG_LAT;
+    const d2 = (dx * dx + dy * dy) / (FIT_PEAK_SIGMA_KM * FIT_PEAK_SIGMA_KM);
+    if (d2 < 9) fit *= 1 - Math.exp(-d2);
+  }
+  return fit;
+}
+
+function fittedLandElevationFt(lat: number, lng: number, coastKm: number): number {
+  return Math.max(2, shapedLandElevationFt(lat, lng, coastKm) + heightFitFt(lat, lng, coastKm));
+}
+
+/**
+ * Sample deterministic elevation in feet for any lat/lng in or near Orange County, fitted to the listed heights.
+ * Pacific Ocean returns negative bathymetry (-10 to -450 ft).
+ */
+export function sampleElevationFt(lat: number, lng: number): number {
+  const coastKm = signedCoastDistanceKm(lat, lng);
+  if (coastKm <= 0) {
+    // Smooth offshore shelf dipping down toward the San Pedro / Newport submarine basin
+    const offKm = -coastKm;
+    const shelf = -12 - Math.min(438, offKm * 18 + Math.pow(offKm, 1.28) * 5.2);
+    const seabedNoise = fbm2D(lng * 18.0, lat * 22.0, 2) * 14 * clamp(offKm / 3, 0, 1);
+    return Math.min(-4, shelf + seabedNoise);
+  }
+  return fittedLandElevationFt(lat, lng, coastKm);
 }
 
 /** Build a complete 2D terrain grid for Three.js heightfield mesh generation and CPU queries. */
