@@ -731,7 +731,7 @@ export function dropHeld(this: ModelStage): boolean {
   const P = f.player, d = f.dir().setY(0);
   if (d.lengthSq() < 1e-4) d.set(0, 0, -1);
   d.normalize();
-  const eye = new THREE.Vector3(P.x, P.y, P.z), x = eye.x + d.x * 1.7, z = eye.z + d.z * 1.7, y = this.groundAt(x, z) ?? eye.y - EYE;
+  const eye = new THREE.Vector3(P.x, P.y, P.z), x = eye.x + d.x * 1.7, z = eye.z + d.z * 1.7, y = this.groundAt(x, z) ?? f.feet;
   const from = eye.clone().addScaledVector(d, 0.45).add(new THREE.Vector3(0, -0.35, 0));
   kit.attack(false); kit.hotbar.drop(); kit.setItem(kit.hotbar.held);
   this.holding = null;
@@ -752,9 +752,9 @@ export function stepAnvil(this: ModelStage, dt: number) {
   if (a.holder.visible !== show) { a.holder.visible = show; this.dirty = true; }
   a.forge.step(this.paused || a.previewPaused ? 0 : Math.min(dt, 0.1));
   if (f?.on && f.mode === "walk") {
-    const P = f.player, p = a.group.position, dx = P.x - p.x, dz = P.z - p.z, R = 0.62;
-    for (const o of a.forge.solids()) { const ox = P.x - o.x, oz = P.z - o.z; if (P.y - EYE < o.y + 0.95 && Math.abs(ox) < 0.8 && Math.abs(oz) < 0.8) { if (Math.abs(ox) > Math.abs(oz)) P.x = o.x + Math.sign(ox || 1) * 0.8; else P.z = o.z + Math.sign(oz || 1) * 0.8; } }
-    if (P.y - EYE < p.y + 0.95 && Math.abs(dx) < R && Math.abs(dz) < R) { if (Math.abs(dx) > Math.abs(dz)) P.x = p.x + Math.sign(dx || 1) * R; else P.z = p.z + Math.sign(dz || 1) * R; }
+    const P = f.player, p = a.group.position, dx = P.x - p.x, dz = P.z - p.z, R = 0.62, feet = f.feet;
+    for (const o of a.forge.solids()) { const ox = P.x - o.x, oz = P.z - o.z; if (feet < o.y + 0.95 && Math.abs(ox) < 0.8 && Math.abs(oz) < 0.8) { if (Math.abs(ox) > Math.abs(oz)) P.x = o.x + Math.sign(ox || 1) * 0.8; else P.z = o.z + Math.sign(oz || 1) * 0.8; } }
+    if (feet < p.y + 0.95 && Math.abs(dx) < R && Math.abs(dz) < R) { if (Math.abs(dx) > Math.abs(dz)) P.x = p.x + Math.sign(dx || 1) * R; else P.z = p.z + Math.sign(dz || 1) * R; }
   }
 }
 /** In Play, a right press with the anvil in front of you (the game's reach). */
