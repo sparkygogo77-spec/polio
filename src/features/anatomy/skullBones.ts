@@ -12,8 +12,8 @@ const inset = (knots: Knots): Knots => knots.map(([y, r]) => [y!, r! - UNDER_MUS
 const WIDTH: Knots = [[1.565, 0.001], [1.569, 0.03], [1.576, 0.044], ...inset(HEAD_WIDTH), [1.731, 0.03], [1.7345, 0.018], [1.736, 0.001]];
 const FRONT: Knots = [[1.565, 0.001], [1.569, 0.05], [1.576, 0.07], ...inset(HEAD_FRONT), [1.731, 0.032], [1.7345, 0.019], [1.736, 0.001]];
 const BACK: Knots = [
-  [1.565, 0.001], [1.569, 0.03], [1.576, 0.05], [1.59, 0.068], [1.61, 0.08], [1.64, 0.088], [1.66, 0.092], [1.68, 0.093],
-  [1.7, 0.084], [1.715, 0.068], [1.725, 0.05], [1.731, 0.034], [1.7345, 0.02], [1.736, 0.001],
+  [1.565, 0.001], [1.569, 0.03], [1.576, 0.05], [1.59, 0.068], [1.61, 0.08], [1.64, 0.088], [1.66, 0.094], [1.68, 0.097],
+  [1.7, 0.093], [1.715, 0.078], [1.725, 0.058], [1.731, 0.038], [1.7345, 0.022], [1.736, 0.001],
 ];
 const CORE: P3 = [0, 1.65, 0];
 const EAR: P3 = [0.0625, 1.604, -0.01];
@@ -50,6 +50,20 @@ const CORONAL = edge(CROWN, [0.044, 1.721, 0.024], TEMPLE);
 const SAGITTAL = edge(CROWN, [0, 1.733, -0.035], BACK_TOP);
 const LAMBDOID = edge(BACK_TOP, [0.032, 1.676, -0.078], BEHIND_EAR);
 const SQUAMOUS = edge(TEMPLE, [0.0705, 1.68, 0.002], [0.069, 1.662, -0.036], BEHIND_EAR);
+const MASTOID_SEAM = edge(BEHIND_EAR, [0.054, 1.608, -0.054], MASTOID);
+const WING_BACK = edge(TEMPLE, [0.065, 1.644, 0.034], JAW_ROOT);
+const WING_TOP: Edge = (t) => edge(TEMPLE, [0.06, 1.652, 0.046], at3(socketRim(BROW_OUT)))(t);
+
+/** The seams of the skull's dome, by the bones on each side of them. */
+export const SEAMS: readonly (readonly [string, string, Edge])[] = [
+  ["bone-frontal", "bone-parietal-left", CORONAL],
+  ["bone-parietal-left", "bone-parietal-right", SAGITTAL],
+  ["bone-occipital", "bone-parietal-left", LAMBDOID],
+  ["bone-parietal-left", "bone-temporal-left", SQUAMOUS],
+  ["bone-occipital", "bone-temporal-left", MASTOID_SEAM],
+  ["bone-sphenoid", "bone-temporal-left", WING_BACK],
+  ["bone-frontal", "bone-sphenoid", WING_TOP],
+].map(([a, b, line]) => [a, b, (t: number) => onSkull((line as Edge)(t))] as [string, string, Edge]);
 
 /** The eye socket's opening. Degrees run from the outer corner up over the top. */
 const SOCKET = { rx: 0.0172, ry: 0.0152 } as const;
@@ -86,7 +100,7 @@ function frontal(): THREE.BufferGeometry {
   const nasion: P3 = [0, 1.638, 0.08];
   const rim = rimEdge(BROW_IN, BROW_OUT);
   const low = edge(nasion, ...[0, 0.25, 0.5, 0.75, 1].map((t) => at3(rim(t))));
-  const half = between(CORONAL, low, edge(CROWN, [0, 1.71, 0.062], [0, 1.67, 0.083], nasion), edge(TEMPLE, [0.06, 1.652, 0.046], at3(rim(1))));
+  const half = between(CORONAL, low, edge(CROWN, [0, 1.71, 0.062], [0, 1.67, 0.083], nasion), WING_TOP);
   const plate = sheet(36, 14, 0.003, CORE, bothSides((u, v) => {
     const p = onSkull(half(u, v));
     /* The brow stands a little proud over each eye. */
@@ -98,7 +112,7 @@ function frontal(): THREE.BufferGeometry {
 
 function temporal(side: 1 | -1): THREE.BufferGeometry {
   const low = edge(JAW_ROOT, [0.061, 1.601, 0.004], [0.057, 1.592, -0.022], MASTOID);
-  const at = vault(between(SQUAMOUS, low, edge(TEMPLE, [0.065, 1.644, 0.034], JAW_ROOT), edge(BEHIND_EAR, [0.054, 1.608, -0.054], MASTOID)));
+  const at = vault(between(SQUAMOUS, low, WING_BACK, MASTOID_SEAM));
   const ear = new THREE.Vector3(...EAR);
   return join([
     sheet(20, 14, 0.0028, CORE, (u, v) => {
@@ -108,12 +122,12 @@ function temporal(side: 1 | -1): THREE.BufferGeometry {
     }),
     knob([0.0515, 1.583, -0.032], [0.0085, 0.015, 0.0115]),
     /* The root of the cheek's bridge, above the jaw's hinge. */
-    rod(edge([0.058, 1.611, -0.001], [0.0635, 1.611, 0.008], [0.0645, 1.611, 0.0175]), 8, 8, () => [0.0022, 0.0034]),
+    rod(edge([0.058, 1.611, -0.001], [0.062, 1.611, 0.008], [0.0625, 1.611, 0.0175]), 8, 8, () => [0.0022, 0.0034]),
   ], side);
 }
 
 function occipital(): THREE.BufferGeometry {
-  const half = between(LAMBDOID, edge([0, 1.5675, -0.024], [0.024, 1.5705, -0.032], MASTOID), edge(BACK_TOP, [0, 1.66, -0.092], [0, 1.605, -0.076], [0, 1.574, -0.044], [0, 1.5675, -0.024]), edge(BEHIND_EAR, [0.054, 1.608, -0.054], MASTOID));
+  const half = between(LAMBDOID, edge([0, 1.5675, -0.024], [0.024, 1.5705, -0.032], MASTOID), edge(BACK_TOP, [0, 1.66, -0.092], [0, 1.605, -0.076], [0, 1.574, -0.044], [0, 1.5675, -0.024]), MASTOID_SEAM);
   return sheet(30, 14, 0.003, CORE, bothSides(vault(half)), 0.006);
 }
 
@@ -121,8 +135,8 @@ function sphenoid(): THREE.BufferGeometry {
   const corner = at3(socketRim(BROW_OUT));
   const low: P3 = [0.049, 1.612, 0.05];
   const wing = (): THREE.BufferGeometry => sheet(8, 12, 0.0024, CORE, vault(between(
-    edge(TEMPLE, [0.06, 1.652, 0.046], corner), edge(JAW_ROOT, low),
-    edge(TEMPLE, [0.065, 1.644, 0.034], JAW_ROOT), edge(corner, at3(socketRim(-10)), low)
+    WING_TOP, edge(JAW_ROOT, low),
+    WING_BACK, edge(corner, at3(socketRim(-10)), low)
   )), 0.02);
   return join([
     wing(), join([wing()], -1),
@@ -146,7 +160,7 @@ function zygomatic(side: 1 | -1): THREE.BufferGeometry {
       return p.add(new THREE.Vector3(full * 0.6, 0, full));
     }),
     socketWall(CHEEK_LOW, BROW_OUT),
-    rod(edge([0.0545, 1.61, 0.05], [0.0612, 1.6105, 0.04], [0.0645, 1.611, 0.028], [0.0645, 1.611, 0.0185]), 12, 8, () => [0.0022, 0.0038]),
+    rod(edge([0.0545, 1.61, 0.05], [0.06, 1.6105, 0.039], [0.0625, 1.611, 0.028], [0.0625, 1.611, 0.0185]), 12, 8, () => [0.0022, 0.0038]),
   ], side);
 }
 
@@ -162,7 +176,7 @@ function toothBand(top: number, bottom: number, bite: "up" | "down", grow: numbe
     p.y = top + (bottom - top) * v;
     return p.addScaledVector(out, grow + near * 0.0011 * (Math.abs(Math.sin(u * 7 * Math.PI)) - 0.7));
   };
-  return sheet(70, 5, 0.0065, [0, 1.58, 0.03], bothSides(half), 0.001);
+  return sheet(60, 4, 0.0065, [0, 1.58, 0.03], bothSides(half), 0.001);
 }
 
 function facePlate(side: 1 | -1): THREE.BufferGeometry {
@@ -197,7 +211,23 @@ function mandible(): THREE.BufferGeometry {
     ), 0),
     knob([0.0535, 1.5995, 0.003], [0.0075, 0.0042, 0.0042]),
   ];
-  return join([sheet(66, 7, 0.0085, [0, 1.555, 0.02], body, 0.001), ...ramus(), join(ramus(), -1)]);
+  return join([sheet(56, 6, 0.0085, [0, 1.555, 0.02], body, 0.001), ...ramus(), join(ramus(), -1)]);
+}
+
+/** Draws the cheek and jaw in where they would stand out past the muscles of the face. */
+function underFace(geo: THREE.BufferGeometry): THREE.BufferGeometry {
+  const pos = geo.attributes.position!;
+  let moved = false;
+  for (let i = 0; i < pos.count; i++) {
+    const [x, y, z] = [pos.getX(i), pos.getY(i), pos.getZ(i)];
+    if (y < 1.575 || y > 1.725 || z < 0) continue;
+    const pull = 0.985 / Math.hypot(x / read(HEAD_WIDTH, y), z / read(HEAD_FRONT, y));
+    if (pull >= 1) continue;
+    pos.setXYZ(i, x * pull, y, z * pull);
+    moved = true;
+  }
+  if (moved) geo.computeVertexNormals();
+  return geo;
 }
 
 /** The bone with this id in body coordinates, or null if it is not part of the fitted skull. */
@@ -219,5 +249,5 @@ export function buildSkullBone(id: string): THREE.BufferGeometry | null {
     }
   };
   const geo = build();
-  return geo && tuckUnderSkin(geo, undefined, 0.002);
+  return geo && tuckUnderSkin(underFace(geo), undefined, 0.002);
 }

@@ -32,7 +32,7 @@ function ilium(side: 1 | -1): THREE.BufferGeometry {
   const back: P3 = [0.043, 0.986, -0.066];
   const front: P3 = [0.114, 0.97, 0.05];
   const crest = edge(back, [0.074, 1.011, -0.06], [0.108, 1.016, -0.028], [0.124, 1.006, 0.012], front);
-  const low = edge([0.034, 0.944, -0.069], [0.056, 0.93, -0.044], [0.078, 0.92, -0.016], [0.088, 0.923, 0.014], [0.102, 0.94, 0.04]);
+  const low = edge([0.034, 0.944, -0.069], [0.056, 0.93, -0.044], [0.078, 0.932, -0.016], [0.088, 0.939, 0.014], [0.102, 0.94, 0.04]);
   const wing = between(crest, low, edge(back, [0.039, 0.965, -0.068], [0.034, 0.944, -0.069]), edge(front, [0.107, 0.957, 0.047], [0.102, 0.94, 0.04]));
   return join([
     /* Thin in the middle of the wing, thicker towards the socket and the sacrum. */
@@ -77,7 +77,7 @@ const sacrumHalf = (t: number): number => 0.047 - 0.036 * Math.pow(t, 0.85);
 function sacrum(): THREE.BufferGeometry {
   const line = edge([0, 0.992, -0.052], [0, 0.968, -0.063], [0, 0.942, -0.073], [0, 0.916, -0.077], [0, 0.894, -0.076]);
   return join([
-    rod(line, 22, 24, (t) => [sacrumHalf(t) * (1 + 0.012 * Math.cos(t * 5 * Math.PI * 2)), 0.0165 - 0.0095 * t], [0, 0, 1]),
+    rod(line, 18, 18, (t) => [sacrumHalf(t) * (1 + 0.012 * Math.cos(t * 5 * Math.PI * 2)), 0.0165 - 0.0095 * t], [0, 0, 1]),
     /* The ridge down its back. */
     rod((t) => line(0.1 + 0.7 * t).add(new THREE.Vector3(0, 0, -0.0145 + 0.007 * t)), 20, 8, (t) => [0.0032, 0.0045 + 0.0012 * Math.cos(t * 4 * Math.PI * 2)], [0, 0, 1]),
   ]);

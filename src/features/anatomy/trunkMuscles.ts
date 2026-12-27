@@ -213,7 +213,7 @@ const SERRATUS_EDGES: Knots = [[0, 1.34, 1.2], [0.4, 1.356, 1.19], [0.75, 1.35, 
 export function buildSideSheet(sheet: "serratus" | "oblique", side: 1 | -1): THREE.BufferGeometry {
   if (sheet === "serratus") {
     return buildSlab({
-      nu: 22, nv: 20, front: true, side, thick: 0.006,
+      nu: 18, nv: 18, front: true, side, thick: 0.006,
       /* Behind the chest muscle at the top, just under the skin below it. */
       under: (y) => 0.002 + 0.0065 * Math.min(1, Math.max(0, (y - 1.29) / 0.03)),
       at: (u, v) => {
@@ -225,7 +225,7 @@ export function buildSideSheet(sheet: "serratus" | "oblique", side: 1 | -1): THR
     });
   }
   return buildSlab({
-    nu: 26, nv: 30, front: true, side, thick: 0.007,
+    nu: 20, nv: 24, front: true, side, thick: 0.007,
     /* Fuller over the lower ribs, the liver and the stomach, where the skin leaves room. */
     under: (y, u) => 0.001 - 0.0065 * Math.exp(-Math.pow((y - 1.165) / 0.06, 2)) * Math.min(1, u / 0.12),
     at: (u, v) => {
