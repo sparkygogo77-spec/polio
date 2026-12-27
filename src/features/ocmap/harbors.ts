@@ -59,7 +59,7 @@ export const OC_HARBORS: readonly Harbor[] = [
 const ISLANDS = [
   { harbor: "newport-harbor", name: "Lido Isle", lat: 33.611, lng: -117.916, longKm: 0.45, shortKm: 0.1, turnDeg: -23 },
   { harbor: "newport-harbor", name: "Balboa Island", lat: 33.606, lng: -117.889, longKm: 0.45, shortKm: 0.11, turnDeg: -20 },
-] as const;
+].map((o) => ({ ...o, cos: Math.cos((o.turnDeg * Math.PI) / 180), sin: Math.sin((o.turnDeg * Math.PI) / 180) }));
 type Island = (typeof ISLANDS)[number];
 
 /** An island's harbor reaches at least this far past it on every side. */
@@ -100,10 +100,9 @@ export function placeById(id: string): OcLandmark | undefined {
 function kmToOneIsland(o: Island, lat: number, lng: number): number {
   const east = (lng - o.lng) * KM_PER_DEG_LNG;
   const north = (lat - o.lat) * KM_PER_DEG_LAT;
-  const cos = Math.cos((o.turnDeg * Math.PI) / 180);
-  const sin = Math.sin((o.turnDeg * Math.PI) / 180);
-  const past = Math.max(0, Math.abs(east * cos + north * sin) - (o.longKm - o.shortKm));
-  return Math.hypot(past, north * cos - east * sin) - o.shortKm;
+  const past = Math.max(0, Math.abs(east * o.cos + north * o.sin) - (o.longKm - o.shortKm));
+  const over = north * o.cos - east * o.sin;
+  return Math.sqrt(past * past + over * over) - o.shortKm;
 }
 
 /** Kilometres to the nearest island's edge, below zero on the island. */
@@ -134,7 +133,9 @@ export function kmToListedShape(harbor: Harbor, lat: number, lng: number): numbe
     const dx = (b.lng - a.lng) * KM_PER_DEG_LNG;
     const dy = (b.lat - a.lat) * KM_PER_DEG_LAT;
     const u = Math.min(1, Math.max(0, (px * dx + py * dy) / (dx * dx + dy * dy)));
-    best = Math.min(best, Math.hypot(px - dx * u, py - dy * u) - (a.widthKm + (b.widthKm - a.widthKm) * u) / 2);
+    const x = px - dx * u;
+    const y = py - dy * u;
+    best = Math.min(best, Math.sqrt(x * x + y * y) - (a.widthKm + (b.widthKm - a.widthKm) * u) / 2);
   }
   for (const o of ISLANDS) if (o.harbor === harbor.id) {
     const channel = kmToOneIsland(o, lat, lng) - CHANNEL_KM;
@@ -150,7 +151,7 @@ const CELL_LNG = 0.0001894;
 /** Averaging the distance over this many cells each way, three times over, turns each corner into a curve. */
 const ROUND_CELLS = 3;
 /** The rounded distance hands over to the listed one this far from the edge, on both sides: well short of where the ground starts to rise. */
-const BLEND_KM = [0.1, 0.2] as const;
+const BLEND_KM = [0.08, 0.15] as const;
 
 interface WaterField {
   south: number;
@@ -166,7 +167,7 @@ const fields = new Map<Harbor, WaterField>();
 function fieldOf(harbor: Harbor): WaterField {
   const made = fields.get(harbor);
   if (made) return made;
-  const reachKm = Math.max(...harbor.line.map((p) => p.widthKm)) / 2 + BLEND_KM[1] + CHANNEL_KM;
+  const reachKm = Math.max(...harbor.line.map((p) => p.widthKm)) / 2 + BLEND_KM[1];
   const lats = harbor.line.map((p) => p.lat);
   const lngs = harbor.line.map((p) => p.lng);
   const south = Math.min(...lats) - reachKm / KM_PER_DEG_LAT;
@@ -224,7 +225,7 @@ function kmToRounded(harbor: Harbor, lat: number, lng: number): number {
 /** Kilometres from a spot to a harbor's or lake's edge, below zero on the water. Islands are not left out here. */
 export function kmToHarbor(harbor: Harbor, lat: number, lng: number): number {
   const own = kmToRounded(harbor, lat, lng);
-  const other = harbor.meets && own < BLEND_KM[1] ? OC_HARBORS.find((h) => h.id === harbor.meets) : undefined;
+  const other = harbor.meets ? OC_HARBORS.find((h) => h.id === harbor.meets) : undefined;
   if (!other) return own;
   // Both harbors take the same bite out of the corner between them.
   return own - joinBite(own, kmToRounded(other, lat, lng));
