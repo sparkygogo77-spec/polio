@@ -1,6 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { NextResponse } from "next/server";
 import { keyFor } from "@/app/api/keyFor";
+import { readObject } from "@/app/api/readObject";
 import { answerCeiling } from "../budget";
 import { droppedCount, droppedWords, takePictures, type PictureIn } from "@/features/studio/pictureIn";
 import { buildContract } from "@/features/studio/scaffolding/contract";
@@ -183,7 +184,7 @@ export async function POST(request: Request) {
     });
   }
 
-  let body: {
+  const body = await readObject<{
     markdown?: string; mode?: Mode; prompt?: string; pictures?: PictureIn[]; brief?: string; pieces?: PieceIn[]; skipped?: number;
     /** What Build already wrote from the document, and what it could not. */
     scaffold?: { files?: { path?: string; bytes?: number }[]; gaps?: string[]; stats?: Record<string, number> };
@@ -192,10 +193,8 @@ export async function POST(request: Request) {
     system?: string;
     effort?: string;
     turns?: { role?: string; text?: string }[];
-  };
-  try {
-    body = (await request.json()) as typeof body;
-  } catch {
+  }>(request);
+  if (!body) {
     return NextResponse.json({ ok: false, reason: "bad-request", message: "Expected a JSON body." }, { status: 400 });
   }
 

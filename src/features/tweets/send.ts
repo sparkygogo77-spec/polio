@@ -112,6 +112,19 @@ export interface SendOptions {
   copy?: (text: string, label?: string) => Promise<void>;
 }
 
+/** The account's key, which the server asks for before it posts as the owner. Fetched only when a post goes, so the console does not load the account with it. */
+async function accountAuth(): Promise<Record<string, string>> {
+  try {
+    const { useAccount } = await import("@/features/account/store");
+    /* A due post can come up before the page has read who is signed in. */
+    if (!useAccount.getState().ready) await useAccount.getState().refresh();
+    const key = useAccount.getState().key;
+    return key ? { authorization: `Bearer ${key}` } : {};
+  } catch {
+    return {};
+  }
+}
+
 async function sendOne(post: Post, extra: Record<string, unknown>, onProgress?: (m: string) => void): Promise<{ ok: true; id: string } | { ok: false; error: string; retryable: boolean; reason?: string }> {
   const form = new FormData();
   const media: { name: string; type: string; alt: string; kind: string; field: string }[] = [];
@@ -127,21 +140,22 @@ async function sendOne(post: Post, extra: Record<string, unknown>, onProgress?: 
   onProgress?.(post.media.length ? "Uploading media…" : "Posting…");
   const hasMedia = post.media.length > 0;
   const ms = hasMedia ? SEND_MEDIA_MS : SEND_MS;
+  const headers = await accountAuth();
   let status = 0;
   let data: { ok: boolean; id?: string; message?: string; retryable?: boolean; reason?: string };
   try {
-    data = await fetchWithTimeout("/api/tweets/send", { method: "POST", body: form }, ms, async (res) => {
+    data = await fetchWithTimeout("/api/tweets/send", { method: "POST", headers, body: form }, ms, async (res) => {
       status = res.status;
       return (await res.json()) as typeof data;
     });
   } catch (err) {
     /* The post may be up already, only the answer late: trying again by itself could post it twice. */
     if (err instanceof TimedOut) return { ok: false, error: `No answer after ${hasMedia ? "over two minutes" : "a minute"}. It may have posted anyway: check X before sending it again.`, retryable: false, reason: "timeout" };
-    if (status) return { ok: false, error: `The server answered ${status} with no detail.`, retryable: status >= 500, reason: "bad-response" };
+    if (status) return { ok: false, error: `The server answered ${status} with no detail.${status >= 500 ? " It may have posted: check X before sending it again." : ""}`, retryable: false, reason: "bad-response" };
     return { ok: false, error: err instanceof Error ? err.message : "The request did not get out.", retryable: true, reason: "network" };
   }
   if (data.ok && data.id) return { ok: true, id: data.id };
-  return { ok: false, error: data.message ?? `The server answered ${status}.`, retryable: data.retryable ?? (status >= 500 || status === 429), reason: data.reason };
+  return { ok: false, error: data.message ?? `The server answered ${status}.`, retryable: data.retryable ?? status === 429, reason: data.reason };
 }
 
 /** Send a draft the way asked. The API way sends the whole thread, one post after another. */

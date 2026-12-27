@@ -64,10 +64,10 @@ export function oauthHeader(keys: XKeys, method: string, url: string, params: Re
 export class XError extends Error {
   status: number;
   retryable: boolean;
-  constructor(message: string, status: number) {
+  constructor(message: string, status: number, retryable?: boolean) {
     super(message);
     this.status = status;
-    this.retryable = status === 429 || status >= 500 || status === 0;
+    this.retryable = retryable ?? (status === 429 || status >= 500 || status === 0);
   }
 }
 
@@ -84,35 +84,64 @@ async function explain(res: Response): Promise<string> {
   return `${res.status}: ${text.slice(0, 200) || res.statusText}`;
 }
 
-async function formPost(keys: XKeys, url: string, fields: Record<string, string>): Promise<unknown> {
-  const res = await fetch(url, {
+/** The longest any one call to X may take. */
+const CALL_MS = 30_000;
+/** Time kept back from the uploads for the post itself. */
+export const POST_RESERVE_MS = 20_000;
+/** What `until` is when a caller names none. */
+const soon = () => Date.now() + 100_000;
+
+/**
+ * One call to X that ends by itself: at `CALL_MS`, or at `until` when that is
+ * sooner. The answer is read to its end in here, so one that stalls halfway
+ * is given up on too.
+ */
+async function ask(url: string, init: RequestInit, until: number): Promise<Response> {
+  const ms = Math.min(CALL_MS, until - Date.now());
+  if (ms <= 0) throw new XError("This took too long, so it was stopped before posting.", 504);
+  const signal = AbortSignal.timeout(ms);
+  try {
+    const res = await fetch(url, { ...init, signal });
+    const text = await res.text();
+    return new Response(res.status === 204 || res.status === 304 ? null : text, { status: res.status, statusText: res.statusText });
+  } catch (err) {
+    throw signal.aborted ? new TimedOut() : err;
+  }
+}
+
+class TimedOut extends XError {
+  constructor() { super("X did not answer in time.", 504); }
+}
+
+async function formPost(keys: XKeys, url: string, fields: Record<string, string>, until: number): Promise<unknown> {
+  const res = await ask(url, {
     method: "POST",
     headers: { Authorization: oauthHeader(keys, "POST", url, fields), "content-type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams(fields).toString(),
-  });
+  }, until);
   if (!res.ok) throw new XError(await explain(res), res.status);
   return res.json().catch(() => ({}));
 }
 
-async function multipartPost(keys: XKeys, url: string, form: FormData): Promise<unknown> {
-  const res = await fetch(url, { method: "POST", headers: { Authorization: oauthHeader(keys, "POST", url) }, body: form });
+async function multipartPost(keys: XKeys, url: string, form: FormData, until: number): Promise<unknown> {
+  const res = await ask(url, { method: "POST", headers: { Authorization: oauthHeader(keys, "POST", url) }, body: form }, until);
   if (!res.ok) throw new XError(await explain(res), res.status);
   return res.json().catch(() => ({}));
 }
 
-async function jsonPost(keys: XKeys, url: string, body: unknown): Promise<unknown> {
-  const res = await fetch(url, {
+async function jsonPost(keys: XKeys, url: string, body: unknown, until: number): Promise<unknown> {
+  const res = await ask(url, {
     method: "POST",
     headers: { Authorization: oauthHeader(keys, "POST", url), "content-type": "application/json" },
     body: JSON.stringify(body),
-  });
+  }, until);
   if (!res.ok) throw new XError(await explain(res), res.status);
   return res.json().catch(() => ({}));
 }
 
-async function get(keys: XKeys, url: string, query: Record<string, string>): Promise<unknown> {
+async function get(keys: XKeys, url: string, query: Record<string, string>, until: number): Promise<unknown> {
   const qs = new URLSearchParams(query).toString();
-  const res = await fetch(`${url}?${qs}`, { headers: { Authorization: oauthHeader(keys, "GET", url, query) } });
+  const res = await ask(`${url}?${qs}`, { headers: { Authorization: oauthHeader(keys, "GET", url, query) } }, until);
   if (!res.ok) throw new XError(await explain(res), res.status);
   return res.json().catch(() => ({}));
 }
@@ -129,14 +158,15 @@ const processing = (r: unknown): { state?: string; check_after_secs?: number; er
  * Upload one file in chunks, wait for X to finish with it, set its alt text,
  * and return the media id to attach to the post.
  */
-export async function uploadMedia(keys: XKeys, file: Blob, opts: { type: string; kind: "image" | "gif" | "video"; alt?: string; onStep?: (s: string) => void }): Promise<string> {
+export async function uploadMedia(keys: XKeys, file: Blob, opts: { type: string; kind: "image" | "gif" | "video"; alt?: string; onStep?: (s: string) => void; until?: number }): Promise<string> {
   const v1 = mediaApi() === "v1";
+  const until = opts.until ?? soon();
   const url = v1 ? "https://upload.twitter.com/1.1/media/upload.json" : "https://api.x.com/2/media/upload";
   const category = opts.kind === "image" ? "tweet_image" : opts.kind === "gif" ? "tweet_gif" : "tweet_video";
   const bytes = Buffer.from(await file.arrayBuffer());
 
   opts.onStep?.("INIT");
-  const init = await formPost(keys, url, { command: "INIT", total_bytes: String(bytes.length), media_type: opts.type, media_category: category });
+  const init = await formPost(keys, url, { command: "INIT", total_bytes: String(bytes.length), media_type: opts.type, media_category: category }, until);
   const id = idOf(init);
   if (!id) throw new XError("X did not give the upload an id.", 502);
 
@@ -148,27 +178,27 @@ export async function uploadMedia(keys: XKeys, file: Blob, opts: { type: string;
     form.append("media_id", id);
     form.append("segment_index", String(seg));
     form.append("media", new Blob([bytes.subarray(i, i + CHUNK)], { type: "application/octet-stream" }), "chunk");
-    await multipartPost(keys, url, form);
+    await multipartPost(keys, url, form, until);
   }
 
   opts.onStep?.("FINALIZE");
-  let fin = await formPost(keys, url, { command: "FINALIZE", media_id: id });
+  let fin = await formPost(keys, url, { command: "FINALIZE", media_id: id }, until);
   // A video is processed after it lands; wait until X says it is ready.
-  for (let waited = 0; waited < 120; ) {
+  for (;;) {
     const p = processing(fin);
     if (!p || p.state === "succeeded" || !p.state) break;
     if (p.state === "failed") throw new XError(`X could not process the media: ${p.error?.message ?? "no reason given"}`, 422);
     const secs = Math.min(10, Math.max(1, p.check_after_secs ?? 2));
+    if (Date.now() + secs * 1000 >= until) throw new XError("X was still working on the media when the time ran out. Nothing was posted.", 504);
     await new Promise((r) => setTimeout(r, secs * 1000));
-    waited += secs;
-    fin = await get(keys, url, { command: "STATUS", media_id: id });
+    fin = await get(keys, url, { command: "STATUS", media_id: id }, until);
   }
 
   if (opts.alt?.trim() && opts.kind !== "video") {
     opts.onStep?.("ALT");
     try {
-      if (v1) await jsonPost(keys, "https://upload.twitter.com/1.1/media/metadata/create.json", { media_id: id, alt_text: { text: opts.alt.trim().slice(0, 1000) } });
-      else await jsonPost(keys, "https://api.x.com/2/media/metadata", { id, alt_text: { text: opts.alt.trim().slice(0, 1000) } });
+      if (v1) await jsonPost(keys, "https://upload.twitter.com/1.1/media/metadata/create.json", { media_id: id, alt_text: { text: opts.alt.trim().slice(0, 1000) } }, until);
+      else await jsonPost(keys, "https://api.x.com/2/media/metadata", { id, alt_text: { text: opts.alt.trim().slice(0, 1000) } }, until);
     } catch {
       // Alt text failing is not a reason to lose the post; the caller is told the id anyway.
     }
@@ -186,8 +216,20 @@ export interface PostInput {
   sensitive?: boolean;
 }
 
-/** Create one post. Returns X's id for it. */
-export async function createPost(keys: XKeys, input: PostInput): Promise<{ id: string; text: string }> {
+/** What to say when nobody can tell whether the post went up. */
+const MAY_HAVE = "It may have posted: check X before sending it again.";
+/** The connection was never made, so nothing reached X. */
+const NEVER_LEFT = new Set(["ENOTFOUND", "EAI_AGAIN", "ECONNREFUSED", "UND_ERR_CONNECT_TIMEOUT"]);
+
+/**
+ * Create one post. Returns X's id for it.
+ *
+ * Asking twice can post twice, so a failure is `retryable` only when X
+ * plainly did not take the post: it said slow down (429) or unavailable
+ * (503), or it was never reached. A timeout, a dropped connection, any other
+ * 5xx or an answer with no id leaves it unknown, and says so.
+ */
+export async function createPost(keys: XKeys, input: PostInput, until = soon()): Promise<{ id: string; text: string }> {
   const body: Record<string, unknown> = { text: input.text };
   if (input.mediaIds?.length) body.media = { media_ids: input.mediaIds };
   if (input.replySettings && input.replySettings !== "everyone") body.reply_settings = input.replySettings;
@@ -195,7 +237,19 @@ export async function createPost(keys: XKeys, input: PostInput): Promise<{ id: s
   if (input.quoteTweetId) body.quote_tweet_id = input.quoteTweetId;
   if (input.inReplyToTweetId) body.reply = { in_reply_to_tweet_id: input.inReplyToTweetId };
   if (input.sensitive) body.possibly_sensitive = true;
-  const r = (await jsonPost(keys, "https://api.x.com/2/tweets", body)) as { data?: { id?: string; text?: string } };
-  if (!r.data?.id) throw new XError("X accepted the post but gave no id back.", 502);
+  let r: { data?: { id?: string; text?: string } } | null;
+  try {
+    r = (await jsonPost(keys, "https://api.x.com/2/tweets", body, until)) as typeof r;
+  } catch (err) {
+    if (err instanceof TimedOut) throw new XError(`${err.message} ${MAY_HAVE}`, 504, false);
+    if (err instanceof XError) {
+      if (err.status < 500 || err.status === 503 || until <= Date.now()) throw err;
+      throw new XError(`${err.message}. ${MAY_HAVE}`, err.status, false);
+    }
+    const code = (err as { cause?: { code?: string } } | null)?.cause?.code ?? "";
+    if (NEVER_LEFT.has(code)) throw new XError("The server could not reach X, so nothing was posted.", 0);
+    throw new XError(`The connection to X dropped. ${MAY_HAVE}`, 0, false);
+  }
+  if (!r?.data?.id) throw new XError(`X accepted the post but gave no id back. ${MAY_HAVE}`, 502, false);
   return { id: r.data.id, text: r.data.text ?? input.text };
 }

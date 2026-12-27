@@ -199,6 +199,18 @@ export const historyPath = (path: string, at = new Date()): string | null => {
   return m ? `history/sites/${m[1]}/${at.toISOString().replace(/[:.]/g, "-")}.json` : null;
 };
 
+/**
+ * Put by the copy a site save is about to replace. Nothing saved there yet is
+ * fine; anything else going wrong is thrown, so the caller stops before the
+ * old one is gone. A GitHub account keeps its own history.
+ */
+export async function keepBefore(store: Backend, path: string): Promise<void> {
+  const keep = store.kind === "github" ? null : historyPath(path);
+  if (!keep) return;
+  const before = await store.read(path);
+  if (before) await store.write(keep, before.bytes, before.type);
+}
+
 /** What a saved item is served as. Pictures are images or videos; everything else is JSON. Never HTML. An SVG only after `svg.ts` cleaned it. */
 export function typeFor(path: string, given: string | null | undefined): string | null {
   if (path.endsWith(".json") && !path.startsWith("data/pictures/")) return "application/json";

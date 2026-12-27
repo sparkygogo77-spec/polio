@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { findVercelProject, type VercelProject } from "@/features/studio/vercelProjects";
 import { keyFor } from "@/app/api/keyFor";
+import { readObject } from "@/app/api/readObject";
 import { CaptureUnknown, holdsCapture, sourceAmong } from "../publish/capture";
 
 /**
@@ -55,13 +56,25 @@ function token(request: Request): { token: string | null; source: "server" | "br
 /** What Vercel says when it refuses: its words, its code, and for a limit, when it resets. */
 type VercelError = { message?: string; code?: string; limit?: { reset?: number; resetMs?: number } };
 
+/** The longest one question to Vercel may take: a call that hangs ends as a sentence, inside `maxDuration`. */
+const VERCEL_MS = 12_000;
+
+/** Why Vercel could not be reached, in words. */
+const unreached = (err: unknown) => `The server could not reach Vercel${err instanceof Error ? ` (${err.name === "TimeoutError" ? "no answer in time" : err.message})` : ""}.`;
+
 async function vercel<T>(tok: string, path: string, init?: RequestInit): Promise<{ ok: boolean; status: number; data: T & { error?: VercelError }; reset?: number }> {
+  const signal = AbortSignal.timeout(VERCEL_MS);
   const res = await fetch(`${API}${path}`, {
     ...init,
+    signal,
     headers: { authorization: `Bearer ${tok}`, ...(init?.body ? { "content-type": "application/json" } : {}), ...(init?.headers ?? {}) },
     cache: "no-store",
   });
-  const data = (await res.json().catch(() => ({}))) as T & { error?: VercelError };
+  const data = (await res.json().catch(() => {
+    /* An answer that is not JSON is an empty one; an answer cut off by the clock is no answer. */
+    if (signal.aborted) throw signal.reason;
+    return {};
+  })) as T & { error?: VercelError };
   /* A limit's reset, from the body where Vercel puts it or its header, so the Builder can say when it lifts. */
   const header = Number(res.headers.get("x-ratelimit-reset"));
   const reset = data.error?.limit?.resetMs ?? data.error?.limit?.reset ?? (header > 0 ? header : undefined);
@@ -283,6 +296,15 @@ async function productionAddress(tok: string | null, repo: string, team: string 
 
 /** GET with no id says whether this can deploy at all; with one, how a deployment is getting on; with `address`, where a repository's project is published. */
 export async function GET(request: Request) {
+  try {
+    return await look(request);
+  } catch (err) {
+    /* A 5xx, so whoever is following a deployment asks again rather than taking it as over. */
+    return NextResponse.json({ ok: false, reason: "network", message: unreached(err) }, { status: 502 });
+  }
+}
+
+async function look(request: Request) {
   const url = new URL(request.url);
   const id = url.searchParams.get("id");
   const { token: tok, source } = token(request);
@@ -348,12 +370,8 @@ export async function POST(request: Request) {
     });
   }
 
-  let body: { repo?: unknown; branch?: unknown; project?: unknown; team?: unknown; name?: unknown; sources?: unknown; sha?: unknown };
-  try {
-    body = (await request.json()) as typeof body;
-  } catch {
-    body = {};
-  }
+  const body = await readObject<{ repo?: unknown; branch?: unknown; project?: unknown; team?: unknown; name?: unknown; sources?: unknown; sha?: unknown }>(request);
+  if (!body) return NextResponse.json({ ok: false, reason: "bad-request", message: "Expected a JSON body." }, { status: 400 });
   const repo = (typeof body.repo === "string" && body.repo.trim()) || process.env.GITHUB_REPO?.trim() || "";
   if (!REPO.test(repo)) {
     return NextResponse.json({ ok: false, reason: "no-repo", message: "Nowhere to deploy from: name the repository on the Builds page, or set GITHUB_REPO on the server." });
@@ -379,7 +397,7 @@ export async function POST(request: Request) {
   try {
     lookup = await findProject(tok, team, repo, named);
   } catch (err) {
-    return NextResponse.json({ ok: false, reason: "network", message: `The server could not reach Vercel${err instanceof Error ? ` (${err.message})` : ""}.` });
+    return NextResponse.json({ ok: false, reason: "network", message: unreached(err) });
   }
   if (!lookup.found && lookup.refused) return NextResponse.json({ ok: false, ...lookup.refused });
   if (!lookup.found && named) {
@@ -416,7 +434,7 @@ export async function POST(request: Request) {
     try {
       got = await makeProject(tok, team, repo, wanted);
     } catch (err) {
-      return NextResponse.json({ ok: false, reason: "network", message: `The server could not reach Vercel${err instanceof Error ? ` (${err.message})` : ""}.` });
+      return NextResponse.json({ ok: false, reason: "network", message: `${unreached(err)} If Vercel was making the project ${wanted} when it dropped, it may be there already.` });
     }
     if ("refused" in got) return NextResponse.json({ ok: false, ...got.refused });
     project = got.project;
@@ -450,6 +468,8 @@ export async function POST(request: Request) {
     }
   }
 
+  /* What a failure from here on still says: the project, and whether this press made it. */
+  const about = { project: project.name, repo, branch, ...(made ? { created: made } : {}) };
   const [org, name] = repo.split("/");
   // repoId is what v13 wants when it has one; org and repo are accepted too,
   // and are the only thing to go on for a project linked before repoId was
@@ -496,7 +516,13 @@ export async function POST(request: Request) {
     const since = Date.now();
     const until = since + PUSH_WAIT_MS;
     for (;;) {
-      const { listed, own } = await pushDeployment(tok, team, project.id, sha, branch, since);
+      let seen: Awaited<ReturnType<typeof pushDeployment>>;
+      try {
+        seen = await pushDeployment(tok, team, project.id, sha, branch, since);
+      } catch (err) {
+        return NextResponse.json({ ok: false, reason: "network", ...about, message: `${unreached(err)} The push is up, and the Vercel project ${project.name} deploys every push by itself, so it may still go live: look there before pressing again.` });
+      }
+      const { listed, own } = seen;
       if (own) {
         return NextResponse.json({
           ok: true,
@@ -556,13 +582,19 @@ export async function POST(request: Request) {
     `/v13/deployments${query(team, { forceNew: "1" })}`,
     { method: "POST", body: JSON.stringify({ name: project.name, project: project.id, target: "production", gitSource, ...(settings ? { projectSettings: STATIC_SITE } : {}) }) },
   );
-  let started = await start(!!made);
-  if (!made && !started.ok && started.status === 400 && /projectSettings/.test(started.data.error?.message ?? "")) started = await start(true);
+  let started: Awaited<ReturnType<typeof start>>;
+  try {
+    started = await start(!!made);
+    if (!made && !started.ok && started.status === 400 && /projectSettings/.test(started.data.error?.message ?? "")) started = await start(true);
+  } catch (err) {
+    return NextResponse.json({ ok: false, reason: "network", ...about, message: `${unreached(err)} ${made ? `The Vercel project ${made} was made, but` : `For the Vercel project ${project.name},`} nobody can say whether its build started: look at its Deployments page before pressing again.` });
+  }
   const { ok, status, data } = started;
   if (!ok || !data.id) {
     return NextResponse.json({
       ok: false,
       reason: "vercel",
+      ...about,
       ...refusalOf(started),
       message: data.error?.message ?? `Vercel would not start the build (${status}).`,
     });

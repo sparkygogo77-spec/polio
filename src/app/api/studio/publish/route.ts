@@ -3,6 +3,7 @@ import { gunzipSync } from "node:zlib";
 import { NextResponse } from "next/server";
 import { MERGED_FILES, mergeBlock } from "@/features/studio/shelf";
 import { keyFor } from "@/app/api/keyFor";
+import { readObject } from "@/app/api/readObject";
 import { BUILD_RECORD, PAGES_RECORD, buildKeeps, builtIn, pagesGone } from "@/features/studio/send-out";
 import { CaptureUnknown, holdsCapture, sourceAmong } from "./capture";
 
@@ -342,18 +343,40 @@ async function tipOf(token: string, repo: string, branch: string, make = true): 
  * a code chat working in the repository, may have written these files
  * first, so the block is merged into the file as it stands at `baseSha`:
  * replaced where its markers are, added at the end where they are not. A
- * file that is not there, or cannot be read, is written as sent.
+ * file that is not there (404) is written as sent; one GitHub would not hand
+ * over stops the publish, since writing it blind would lose what it says.
  */
-async function mergeContract(token: string, repo: string, baseSha: string, files: { path: string; content: string; encoding: "utf-8" | "base64" }[]): Promise<void> {
+async function mergeContract(token: string, repo: string, baseSha: string, files: FileOut[], until: number): Promise<void> {
   for (const f of files) {
     if (!MERGED_FILES.has(f.path) || f.encoding !== "utf-8") continue;
-    try {
-      const was = await gh<{ content?: string; encoding?: string }>(token, "GET", `/repos/${repo}/contents/${encodeURIComponent(f.path)}?ref=${encodeURIComponent(baseSha)}`);
-      if (was.encoding !== "base64" || typeof was.content !== "string") continue;
-      f.content = mergeBlock(Buffer.from(was.content, "base64").toString("utf8"), f.content);
-    } catch {
-      /* Not there, or not readable: the contract is the whole file. */
-    }
+    const was = await ifThere(() => beforeAnything(files, until, () => gh<{ content?: string; encoding?: string; sha?: string }>(token, "GET", `/repos/${repo}/contents/${encodeURIComponent(f.path)}?ref=${encodeURIComponent(baseSha)}`)));
+    if (!was) continue;
+    let text: string | null = null;
+    if (was.encoding === "base64" && typeof was.content === "string") text = Buffer.from(was.content, "base64").toString("utf8");
+    /* Over 1 MB the contents API names the file and leaves its words out; the blob has them. */
+    else if (typeof was.sha === "string") text = await beforeAnything(files, until, () => blobText(token, repo, was.sha!));
+    if (text === null) throw new GitHubError(`${f.path} on the branch could not be read, so nothing was written over it.`, 502);
+    f.content = mergeBlock(text, f.content);
+  }
+}
+
+/** What `run` reads, or null when GitHub says it is not there (404). Any other failure says nothing about what is there, and is thrown. */
+async function ifThere<T>(run: () => Promise<T>): Promise<T | null> {
+  try {
+    return await run();
+  } catch (err) {
+    if (err instanceof GitHubError && err.status === 404) return null;
+    throw err;
+  }
+}
+
+/** A read made before any blob is up, with a rate limit waited out (`patient`), or handed back as a call to carry on with every file still to go. */
+async function beforeAnything<T>(files: FileOut[], until: number, run: () => Promise<T>): Promise<T> {
+  try {
+    return await patient(until, run);
+  } catch (err) {
+    if (err instanceof GitHubError && err.limited) throw new Resume([], files.map((f) => f.path), err.wait ?? LONGEST_WAIT_S, err);
+    throw err;
   }
 }
 
@@ -376,19 +399,22 @@ function blobSha(f: FileOut): string {
   return createHash("sha1").update(`blob ${bytes.length}\0`).update(bytes).digest("hex");
 }
 
-/** Every blob sha in the tree of `baseSha`, and into `paths` (when given) each file's path and sha. Unreadable, it is nothing known, and every file goes up. */
-async function knownBlobs(token: string, repo: string, baseSha: string | null, treeSha?: string, paths?: Map<string, string>): Promise<Set<string>> {
+/** Every blob sha in the tree of `baseSha`, for a call that only makes blobs. Unreadable, it is nothing known, and every file goes up, which is only slower. A commit reads it with `branchBlobs`, which does not guess. */
+async function knownBlobs(token: string, repo: string, baseSha: string | null): Promise<Set<string>> {
+  return branchBlobs(token, repo, baseSha).catch(() => new Set<string>());
+}
+
+/** The same, and into `paths` (when given) each file's path and sha. A tree GitHub would not list is thrown: what a commit leaves alone is worked out from it. */
+async function branchBlobs(token: string, repo: string, baseSha: string | null, treeSha?: string, paths?: Map<string, string>): Promise<Set<string>> {
   const known = new Set<string>();
   if (!baseSha) return known;
-  try {
+  const listing = await ifThere(async () => {
     const tree = treeSha ?? (await gh<{ tree: { sha: string } }>(token, "GET", `/repos/${repo}/git/commits/${baseSha}`)).tree.sha;
-    const listing = await gh<{ tree?: { path?: string; sha?: string; type?: string }[] }>(token, "GET", `/repos/${repo}/git/trees/${tree}?recursive=1`);
-    for (const e of listing.tree ?? []) if (e.type === "blob" && typeof e.sha === "string") {
-      known.add(e.sha);
-      if (typeof e.path === "string") paths?.set(e.path, e.sha);
-    }
-  } catch {
-    /* Not listed: nothing is skipped, which is only slower. */
+    return gh<{ tree?: { path?: string; sha?: string; type?: string }[] }>(token, "GET", `/repos/${repo}/git/trees/${tree}?recursive=1`);
+  });
+  for (const e of listing?.tree ?? []) if (e.type === "blob" && typeof e.sha === "string") {
+    known.add(e.sha);
+    if (typeof e.path === "string") paths?.set(e.path, e.sha);
   }
   return known;
 }
@@ -461,8 +487,9 @@ async function blobText(token: string, repo: string, sha: string): Promise<strin
  * file of Build's that was changed on the branch since Build wrote it (a
  * code chat's work) stays as it is, rather than be written over from the
  * board; one Build no longer writes and nobody changed comes off. No record
- * in the push, none on the branch, or one that cannot be read: everything
- * goes as sent and nothing comes off.
+ * in the push, none on the branch, or one that is not a record: everything
+ * goes as sent and nothing comes off. A record GitHub would not hand over is
+ * none of those, and stops the publish before the commit.
  */
 async function builtKept(token: string, repo: string, files: FileOut[], sent: Map<string, string>, onBranch: Map<string, string>): Promise<{ keep: string[]; gone: string[] }> {
   const none = { keep: [], gone: [] };
@@ -470,12 +497,8 @@ async function builtKept(token: string, repo: string, files: FileOut[], sent: Ma
   const was = onBranch.get(BUILD_RECORD);
   const mine = now ? builtIn(now.content) : null;
   if (!mine || !was) return none;
-  try {
-    const text = await blobText(token, repo, was);
-    return text === null ? none : buildKeeps(builtIn(text), mine, onBranch, sent);
-  } catch {
-    return none;
-  }
+  const text = await ifThere(() => blobText(token, repo, was));
+  return text === null ? none : buildKeeps(builtIn(text), mine, onBranch, sent);
 }
 
 /** Every file in one commit, on top of `baseSha` — or as the root commit, when there is none. `staged` are blobs an earlier call made. */
@@ -491,13 +514,18 @@ async function writeCommit(
 ): Promise<{ sha: string; html_url: string; removed: string[]; kept: string[] }> {
   const baseCommit = baseSha ? await gh<{ tree: { sha: string } }>(token, "GET", `/repos/${repo}/git/commits/${baseSha}`) : null;
   const onBranch = new Map<string, string>();
-  const known = await knownBlobs(token, repo, baseSha, baseCommit?.tree.sha, onBranch);
+  const known = await beforeAnything(files, clock.end, () => branchBlobs(token, repo, baseSha, baseCommit?.tree.sha, onBranch));
   const own = new Set(files.map((f) => f.path));
   const made = await blobsOf(token, repo, files, known, clock.blobs);
+  /* Every blob is up: a limit from here on keeps them all, and the next call goes straight to the commit. */
+  const kept = <T,>(run: () => Promise<T>) => patient(clock.end, run).catch((err) => {
+    if (err instanceof GitHubError && err.limited) throw new Resume(made, [], err.wait ?? LONGEST_WAIT_S, err);
+    throw err;
+  });
   const removed = await pagesTakenOff(token, repo, files, staged, onBranch);
   const going = [...staged.filter((s) => !own.has(s.path)), ...made];
   /* Build's files a code chat changed stay as the branch has them; the ones Build no longer writes come off (`builtKept`). */
-  const built = await builtKept(token, repo, files, new Map(going.map((b) => [b.path, b.sha])), onBranch);
+  const built = await kept(() => builtKept(token, repo, files, new Map(going.map((b) => [b.path, b.sha])), onBranch));
   const leave = new Set(built.keep);
   const off = [...new Set([...removed, ...built.gone])];
   const tree = [
@@ -505,11 +533,6 @@ async function writeCommit(
     /* A null sha is how the git data API takes a file out of the tree. */
     ...off.map((path) => ({ path, mode: "100644" as const, type: "blob" as const, sha: null })),
   ];
-  /* Every blob is up: a limit from here on keeps them all, and the next call goes straight to the commit. */
-  const kept = <T,>(run: () => Promise<T>) => patient(clock.end, run).catch((err) => {
-    if (err instanceof GitHubError && err.limited) throw new Resume(made, [], err.wait ?? LONGEST_WAIT_S, err);
-    throw err;
-  });
   const newTree = await kept(() => at("tree", () => gh<{ sha: string }>(token, "POST", `/repos/${repo}/git/trees`, {
     ...(baseCommit ? { base_tree: baseCommit.tree.sha } : {}),
     tree,
@@ -526,14 +549,16 @@ async function writeCommit(
 }
 
 /** What a call that stopped part-way answers: not a failure, the next call carries on from `staged`. */
-function resumed(r: Resume, token: string, branch: string, repo: string, created: string | null) {
+function resumed(r: Resume, token: string, branch: string, repo: string, created: string | null, files: FileOut[] = []) {
+  /* The records say what the branch changed and what comes off, and are read out of the files sent: the call that commits needs them again, up or not. Without them it would write over a code chat's work. */
+  const records = files.map((f) => f.path).filter((p) => (p === BUILD_RECORD || p === PAGES_RECORD) && !r.pending.includes(p));
   const up = r.made.length;
   const message = r.cause
     ? refusal(r.cause, token, branch)
     : `This call ran out of time with ${up} file${up === 1 ? "" : "s"} up; ${r.pending.length} to go, and the next call carries on from there.`;
   return NextResponse.json({
     ok: false, reason: "resume", repo, branch, ...(created ? { created } : {}),
-    staged: r.made, pending: r.pending, wait: r.cause ? r.wait : 0,
+    staged: r.made, pending: [...r.pending, ...records], wait: r.cause ? r.wait : 0,
     ...(r.cause ? { status: r.cause.status, ...(r.cause.step ? { step: r.cause.step } : {}) } : {}),
     message,
   });
@@ -548,10 +573,8 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: false, reason: "no-github", message: "No GitHub token. Put one in the Keys panel — it stays in this browser — or set GITHUB_TOKEN on the server. Until then, download the files and commit them by hand." });
   }
 
-  let body: { files?: FileIn[]; message?: string; deploy?: boolean; repo?: unknown; branch?: unknown; create?: unknown; boundTo?: unknown; sources?: unknown; stage?: unknown; staged?: unknown; assemble?: unknown };
-  try {
-    body = (await request.json()) as typeof body;
-  } catch {
+  const body = await readObject<{ files?: FileIn[]; message?: string; deploy?: boolean; repo?: unknown; branch?: unknown; create?: unknown; boundTo?: unknown; sources?: unknown; stage?: unknown; staged?: unknown; assemble?: unknown }>(request);
+  if (!body) {
     return NextResponse.json({ ok: false, reason: "bad-request", message: "Expected a JSON body." }, { status: 400 });
   }
   const asked = where(body.repo, c);
@@ -782,7 +805,7 @@ export async function POST(request: Request) {
        repository this route has just made. */
     let baseSha = await tipOf(token, repo, branch);
     /* The feature contract goes into the owner's AGENTS.md and CLAUDE.md, not over them (`library/contract.ts`). */
-    if (baseSha) await mergeContract(token, repo, baseSha, files);
+    if (baseSha) await mergeContract(token, repo, baseSha, files, clock.end);
     let commit: { sha: string; html_url: string; removed: string[]; kept: string[] };
     try {
       commit = await writeCommit(token, repo, branch, files, message, baseSha, staged, clock);
@@ -848,7 +871,7 @@ export async function POST(request: Request) {
      * a person pressing twice ends up with two empty repositories and no
      * site in either.
      */
-    if (error instanceof Resume) return resumed(error, token, branch, repo, created);
+    if (error instanceof Resume) return resumed(error, token, branch, repo, created, files);
     const made = created ? { created, repo: created } : {};
     if (error instanceof GitHubError) {
       const why = error.status === 404 && !error.step ? "The repository was not found, or the token cannot see it." : refusal(error, token, branch);

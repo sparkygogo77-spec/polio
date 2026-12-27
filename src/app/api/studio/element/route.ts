@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { readObject } from "@/app/api/readObject";
 import { findPlaywright, NO_PLAYWRIGHT } from "../headless";
 import { answerBudget } from "../budget";
 import { fetchFont } from "../fontFile";
@@ -6,7 +7,7 @@ import { MAX_ELEMENTS, READ_BUDGET_MS, REFUSAL_SAYS } from "@/features/studio/si
 import { allowedResolved, requestCheck } from "@/features/studio/siteResolve";
 import { CANDIDATES, FACES, MEASURE, type Candidate } from "@/features/studio/bring-in";
 import { carryFaces, type FacesRead } from "@/features/studio/look";
-import { readReference } from "@/features/studio/reference/open";
+import { guardedRoutes, readReference, type Routed } from "@/features/studio/reference/open";
 
 /**
  * Reading one element off a live page, exactly.
@@ -76,10 +77,8 @@ export async function POST(request: Request) {
   const took = () => Math.round((Date.now() - began) / 100) / 10;
   // When this read must answer by: the budget every route keeps (rule 8b).
   const until = began + answerBudget(process.env, maxDuration);
-  let body: Record<string, unknown>;
-  try {
-    body = (await request.json()) as Record<string, unknown>;
-  } catch {
+  const body = await readObject(request);
+  if (!body) {
     return NextResponse.json({ ok: false, reason: "bad-request", message: "Expected a JSON body." }, { status: 400 });
   }
   if (body.reference === true) return readReferencePage(String(body.url ?? ""), until);
@@ -103,14 +102,12 @@ export async function POST(request: Request) {
     // Service workers off: a request one answers never reaches the check below.
     const context = await browser.newContext({ viewport: { width, height: 900 }, deviceScaleFactor: 1, serviceWorkers: "block" });
     /*
-     * Every request the page makes, the first one and its redirects
-     * included, goes only where the gate would have let it. A refused main
+     * Every request the page makes, and every address one redirects to,
+     * goes only where the gate would have let it (`guardedRoutes`). A refused main
      * page is said as "private" rather than as the browser's error, whose
      * wording would tell which private ports answer.
      */
     const check = requestCheck();
-    let refusedPage = false;
-    type Routed = { request: () => { url: () => string; isNavigationRequest: () => boolean; frame: () => unknown }; continue: () => Promise<void>; abort: () => Promise<void> };
     type Sock = { url: () => string; connectToServer: () => unknown; close: () => Promise<void> };
     const held = context as unknown as {
       route: (pattern: string, handler: (route: Routed) => Promise<void>) => Promise<void>;
@@ -118,16 +115,8 @@ export async function POST(request: Request) {
     };
     const page = await context.newPage();
     const mainFrame = (page as unknown as { mainFrame: () => unknown }).mainFrame();
-    await held.route("**/*", async (route) => {
-      const req = route.request();
-      if (await check(req.url())) return route.continue().catch(() => undefined);
-      try {
-        if (req.isNavigationRequest() && req.frame() === mainFrame) refusedPage = true;
-      } catch {
-        /* A request with no frame is not the page. */
-      }
-      return route.abort().catch(() => undefined);
-    });
+    const routes = guardedRoutes({ check, mainFrame, until });
+    await held.route("**/*", routes.handler);
     await held.routeWebSocket?.(/.*/, async (ws) => {
       if (await check(ws.url())) ws.connectToServer();
       else await ws.close().catch(() => undefined);
@@ -141,14 +130,13 @@ export async function POST(request: Request) {
      * server drives is a hand-written surface with only what its routes
      * use on it, and widening it is somebody else's file.
      */
-    const answer = await page.goto(gate.url, { waitUntil: "domcontentloaded", timeout: Math.max(1_000, Math.min(READ_BUDGET_MS, until - Date.now())) }).catch((err: unknown) => {
-      if (refusedPage) return null;
-      throw err;
-    });
-    if (refusedPage || !(await check((page as unknown as { url: () => string }).url()))) {
+    const settleBy = Math.min(until, Date.now() + READ_BUDGET_MS);
+    const opened = await routes.open(gate.url, (u) => page.goto(u, { waitUntil: "domcontentloaded", timeout: Math.max(1_000, settleBy - Date.now()) }));
+    if (opened.refused || !(await check((page as unknown as { url: () => string }).url()))) {
       await context.close();
       return privateAnswer();
     }
+    const answer = opened.answer;
     /* A page that answers with an error is not a page to point at. A bot
        wall's 403 and a 404's own error page loaded "successfully" and were
        listed as things to point at. */
