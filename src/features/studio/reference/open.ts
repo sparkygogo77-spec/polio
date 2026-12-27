@@ -30,13 +30,43 @@ export interface OpenWith {
   until: number;
 }
 
-interface Answered { status: () => number; headers: () => Record<string, string> }
+interface Answered { status: () => number; headers: () => Record<string, string>; text: () => Promise<string> }
 export interface Routed {
   request: () => { url: () => string; method: () => string; headers: () => Record<string, string>; isNavigationRequest: () => boolean; resourceType: () => string; frame: () => unknown };
   fetch: (o: { url: string; method: string; headers: Record<string, string>; maxRedirects: number; timeout: number; postData?: Buffer }) => Promise<Answered>;
   fulfill: (o: { response?: Answered; status?: number; contentType?: string; body?: string }) => Promise<void>;
   continue: () => Promise<void>;
-  abort: () => Promise<void>;
+  abort: (code?: string) => Promise<void>;
+}
+
+/** What a CSS string or address says once its escapes are read. */
+const unescaped = (s: string) => s.replace(/\\(?:([0-9a-f]{1,6})\s?|\r?\n|([\s\S]))/gi, (_, hex: string | undefined, ch: string | undefined) => {
+  const code = hex ? parseInt(hex, 16) : 0;
+  return hex ? (code && code <= 0x10ffff ? String.fromCodePoint(code) : "\ufffd") : (ch ?? "");
+});
+
+/**
+ * A stylesheet's own references made full addresses, against the address it
+ * was really read from: each `url(...)` and quoted `@import`. An address
+ * already full, `data:`, a `#id` and one that is no address stay as they are,
+ * and so do comments and other strings.
+ */
+export function absoluteCss(css: string, from: string): string {
+  const full = (raw: string): string | null => {
+    const ref = unescaped(/^["']/.test(raw) ? raw.slice(1, -1) : raw).trim();
+    if (!ref || ref.startsWith("#") || /^[a-z][a-z0-9+.-]*:/i.test(ref)) return null;
+    try {
+      return `"${new URL(ref, from).href.replace(/["\\]/g, "\\$&")}"`;
+    } catch {
+      return null;
+    }
+  };
+  const words = /\/\*[\s\S]*?\*\/|(@import\s*)("(?:\\[\s\S]|[^"\\\n])*"|'(?:\\[\s\S]|[^'\\\n])*')|url\(\s*("(?:\\[\s\S]|[^"\\\n])*"|'(?:\\[\s\S]|[^'\\\n])*'|(?:\\[\s\S]|[^\\"'()\s])+)\s*\)|"(?:\\[\s\S]|[^"\\\n])*"|'(?:\\[\s\S]|[^'\\\n])*'/gi;
+  return css.replace(words, (all, at: string | undefined, imported: string | undefined, url: string | undefined) => {
+    const to = full(imported ?? url ?? "");
+    if (!to) return all;
+    return imported ? `${at}${to}` : `url(${to})`;
+  });
 }
 
 /** How many redirects one request may follow. */
@@ -54,7 +84,10 @@ export const MAX_HOPS = 5;
  * A page that moved is opened again at the address it moved to rather than
  * answered in place, or its own links and pictures would resolve against the
  * address it left: `open` does that for the page, and a frame, or a page that
- * moves on by itself later, is handed a one-line page that goes there.
+ * moves on by itself later, is handed a one-line page that goes there. A
+ * stylesheet that moved is answered in place with its references made full
+ * (`absoluteCss`), for the same reason. A module script that moved is not:
+ * its relative imports are asked for at the address it left, and not followed.
  *
  * Shared by the element route and the reference read.
  */
@@ -96,10 +129,15 @@ export function guardedRoutes({ check, mainFrame, until, skip }: {
         const status = res.status();
         const to = [301, 302, 303, 307, 308].includes(status) ? res.headers()["location"] : undefined;
         if (!to) {
+          if (hop && !req.isNavigationRequest() && req.resourceType() === "stylesheet") {
+            const body = absoluteCss(await res.text(), at);
+            return await route.fulfill({ response: res, body }).catch(() => undefined);
+          }
           if (!hop || !req.isNavigationRequest()) return await route.fulfill({ response: res }).catch(() => undefined);
           if (isMain(req) && opening) {
             movedTo = at;
-            return await stop();
+            /* "aborted" cancels quietly. With no code Chromium loads its own error page, which breaks into the next `goto`. */
+            return await route.abort("aborted").catch(() => undefined);
           }
           const href = at.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
           return await route.fulfill({ status: 200, contentType: "text/html; charset=utf-8", body: `<!doctype html><meta http-equiv="refresh" content="0;url=${href}">` }).catch(() => undefined);

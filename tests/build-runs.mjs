@@ -232,9 +232,15 @@ console.log("3c. The branch's record cannot be read");
 {
   git.failBlobRead = true;
   const built = { "app/page.tsx": "export default function Page() { return <main>3c</main>; }\n", "components/parts/HeroA1B2.tsx": "export function HeroA1B2() { return null; }\n" };
-  const { a, nulls } = await push(appPush(built));
+  const tip = git.tip;
+  const was = J([...onBranch()]);
+  const chat = textAt("components/parts/HeroA1B2.tsx");
+  const { a } = await push(appPush(built));
   git.failBlobRead = false;
-  check("3c everything goes as sent and nothing comes off", a.ok === true && a.kept === undefined && nulls.length === 0 && textAt("components/parts/HeroA1B2.tsx") === built["components/parts/HeroA1B2.tsx"], J({ a, nulls }));
+  check("3c the push stops and says GitHub failed, rather than write over what it could not check", a.ok === false && a.reason === "github" && a.status === 502, J(a));
+  check("3c …with the branch's files and tip as they were", git.tip === tip && J([...onBranch()]) === was, `${tip} ${git.tip}`);
+  const again = await push(appPush(built));
+  check("3c the same push goes through once GitHub answers, still leaving the code chat's part", again.a.ok === true && git.tip !== tip && textAt("app/page.tsx") === built["app/page.tsx"] && textAt("components/parts/HeroA1B2.tsx") === chat && J(again.a.kept) === J(["components/parts/HeroA1B2.tsx"]), J(again.a));
 }
 
 /* ------------------------------------------------- 4. the wiring */

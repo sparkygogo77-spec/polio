@@ -335,16 +335,16 @@ try {
   delete process.env.POLIO_OWNER_KEY;
 
   /* ------------------------------------------------- 9. redirects */
-  const { guardedRoutes, readReference, MAX_HOPS } = await load("features/studio/reference/open.ts");
+  const { absoluteCss, guardedRoutes, readReference, MAX_HOPS } = await load("features/studio/reference/open.ts");
   const FRAME = {};
   /* The web, as the server sees it: an address and what it answers. */
   const web = (pages) => {
     const asked = [];
     const route = (url, o = {}) => {
       const did = {};
-      return { did, request: () => ({ url: () => url, method: () => o.method ?? "GET", headers: () => o.headers ?? {}, isNavigationRequest: () => !!o.nav, resourceType: () => "document", frame: () => o.frame ?? FRAME }),
-        fetch: async (q) => { asked.push(q); if (q.maxRedirects !== 0) throw new Error("redirects were left to run"); const [status, location] = pages[q.url] ?? [200]; return { status: () => status, headers: () => (location ? { location } : {}) }; },
-        fulfill: async (f) => { did.fulfilled = f; }, continue: async () => { did.continued = true; }, abort: async () => { did.aborted = true; } };
+      return { did, request: () => ({ url: () => url, method: () => o.method ?? "GET", headers: () => o.headers ?? {}, isNavigationRequest: () => !!o.nav, resourceType: () => o.type ?? "document", frame: () => o.frame ?? FRAME }),
+        fetch: async (q) => { asked.push(q); if (q.maxRedirects !== 0) throw new Error("redirects were left to run"); const [status, location, text = ""] = pages[q.url] ?? [200]; return { status: () => status, headers: () => (location ? { location } : {}), text: async () => text }; },
+        fulfill: async (f) => { did.fulfilled = f; }, continue: async () => { did.continued = true; }, abort: async (code) => { did.aborted = true; did.code = code; } };
     };
     return { asked, route };
   };
@@ -376,18 +376,52 @@ try {
     const n = web(pages);
     let handler, at = "about:blank";
     const opened = [];
+    const codes = [];
+    /* As Chromium does: an abort with no code loads its own error page, which breaks into the next navigation. */
+    let errorPage = false;
     const page = {
       mainFrame: () => FRAME, url: () => at, waitForLoadState: async () => {}, waitForTimeout: async () => {}, screenshot: async () => Buffer.from("x"),
-      goto: async (url) => { opened.push(url); const q = n.route(url, { nav: true }); await handler(q); if (q.did.aborted) throw new Error("net::ERR_FAILED"); at = url; return { status: () => q.did.fulfilled.response.status() }; },
+      goto: async (url) => { opened.push(url); if (errorPage) { errorPage = false; throw new Error(`Navigation to "${url}" is interrupted by another navigation to "chrome-error://chromewebdata/"`); } const q = n.route(url, { nav: true }); await handler(q); if (q.did.aborted) { codes.push(q.did.code ?? null); errorPage = !q.did.code; throw new Error("net::ERR_FAILED"); } at = url; return { status: () => q.did.fulfilled.response.status() }; },
       evaluate: async () => { throw new Error("READ THE PAGE"); },
     };
     const res = await readReference("https://a.test/", { launch: async () => ({ close: async () => {}, newContext: async () => ({ newPage: async () => page, route: async (_p, h) => { handler = h; } }) }), gate: async (url) => ({ ok: true, url, host: new URL(url).host }), check: checkUrl, until: Date.now() + 5_000 });
-    return { res, opened, asked: n.asked.map((q) => q.url) };
+    return { res, opened, codes, asked: n.asked.map((q) => q.url) };
   };
   let m = await read({ "https://a.test/": [302, "https://b.test/home"] });
   check("9 a page that moved is opened at its new address and read", J(m.opened) === J(["https://a.test/", "https://b.test/home"]) && /READ THE PAGE/.test(m.res.message), J(m));
+  check("9 …the first try cancelled quietly, with no error page to break into the second", J(m.codes) === J(["aborted"]), J(m.codes));
   m = await read({ "https://a.test/": [302, "https://localhost/"] });
   check("9 one that leads inside the network is refused as private, unasked", m.res.reason === "private" && !m.asked.some((x) => /localhost/.test(x)), J(m));
+  check("9 …and that one is a plain failure", J(m.codes) === "[null]", J(m.codes));
+
+  /* A stylesheet that moved, and what it points at. */
+  const from = "https://cdn.test/v2/css/site.css";
+  for (const [what, css, want] of [
+    ["a relative picture", "a{background:url(pic.png)}", 'a{background:url("https://cdn.test/v2/css/pic.png")}'],
+    ["one a folder up", "a{src:url( ../f/x.woff2 ) format('woff2')}", `a{src:url("https://cdn.test/v2/f/x.woff2") format('woff2')}`],
+    ["quoted ones", `a{b:url("a b.png"),url('c(1).png')}`, 'a{b:url("https://cdn.test/v2/css/a%20b.png"),url("https://cdn.test/v2/css/c(1).png")}'],
+    ["one from the root", "a{b:url(/i.png)}", 'a{b:url("https://cdn.test/i.png")}'],
+    ["an escaped one", "a{b:url(c\\(1\\).png)}", 'a{b:url("https://cdn.test/v2/css/c(1).png")}'],
+    ["a quoted @import", `@import 'more.css' screen;@import "../x.css";`, '@import "https://cdn.test/v2/css/more.css" screen;@import "https://cdn.test/v2/x.css";'],
+    ["an @import url()", "@import url(more.css);", '@import url("https://cdn.test/v2/css/more.css");'],
+    ["data:", "a{b:url(data:image/png;base64,AA==)}"],
+    ["quoted data: with brackets in it", `a{b:url("data:image/svg+xml,<svg fill='url(#g)'/>")}`],
+    ["an #id", "a{filter:url(#glow)}"],
+    ["a full address", `a{b:url(https://x.test/p.png)}@import "https://x.test/y.css";`],
+    ["what is no address", "a{b:url(//[bad)}"],
+    ["words and comments", `/* it's url(pic.png) */a{content:"url(pic.png)"}`],
+  ]) {
+    const got = absoluteCss(css, from);
+    check(`9 in a stylesheet that moved, ${what} ${want ? "gets its full address" : "stays as it is"}`, got === (want ?? css), got);
+  }
+  const CSS = "a{b:url(pic.png)}";
+  net = web({ "https://a.test/s.css": [302, from], [from]: [200, null, CSS] });
+  rt = net.route("https://a.test/s.css", { type: "stylesheet" });
+  await guards().handler(rt);
+  check("9 …and that is what the page is given", rt.did.fulfilled?.body === absoluteCss(CSS, from) && rt.did.fulfilled.response.status() === 200, J(rt.did));
+  rt = net.route(from, { type: "stylesheet" });
+  await guards().handler(rt);
+  check("9 one that did not move is handed on untouched", !!rt.did.fulfilled?.response && !("body" in rt.did.fulfilled), J(rt.did));
 } finally {
   clearInterval(awake);
   rmSync(scratch, { recursive: true, force: true });
