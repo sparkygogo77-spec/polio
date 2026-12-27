@@ -34,6 +34,7 @@ import {
 import { OC_CITIES, findNearestCity } from "./data/cities.ts";
 import { OC_ZIPS, findNearestZip } from "./data/zips.ts";
 import { interpolateWeatherAt } from "./data/weather.ts";
+import { windToward } from "./wind.ts";
 import { declutterLabels, type LabelBox } from "./declutter.ts";
 import {
   createSoftCloudTexture,
@@ -113,7 +114,8 @@ interface CloudClusterRecord {
   anchorZ: number;
   baseOffsetY: number;
   driftPhase: number;
-  windRad: number;
+  windDx: number;
+  windDz: number;
   windSpeedWorld: number;
   sprites: THREE.Sprite[];
   rainShaft?: THREE.Mesh<THREE.CylinderGeometry, THREE.MeshBasicMaterial>;
@@ -1615,7 +1617,7 @@ export class OcMapStage {
       }
 
       this.weatherCloudGroup.add(group);
-      const windRad = ((st.windDirDeg + 180) * Math.PI) / 180;
+      const wind = windToward(st.windDirDeg);
       this.cloudRecords.push({
         station: st,
         group,
@@ -1623,7 +1625,8 @@ export class OcMapStage {
         anchorZ: w.z,
         baseOffsetY,
         driftPhase: rng() * Math.PI * 2,
-        windRad,
+        windDx: wind.dx,
+        windDz: wind.dz,
         windSpeedWorld: clamp(st.windMph / 18, 0.15, 2.2),
         sprites,
         rainShaft,
@@ -1796,10 +1799,10 @@ export class OcMapStage {
       const w = latLngToWorld(st.lat, st.lng);
       const { groundY, topY } = this.rainColumn(st);
       const spread = st.rainInPerHr >= 0.4 ? 7.6 : 6.0;
-      const windRad = ((st.windDirDeg + 180) * Math.PI) / 180;
+      const wind = windToward(st.windDirDeg);
       const windDrift = clamp(st.windMph / 10, 0.2, 2.8);
-      const dx = Math.cos(windRad) * windDrift;
-      const dz = Math.sin(windRad) * windDrift;
+      const dx = wind.dx * windDrift;
+      const dz = wind.dz * windDrift;
       const speed = 13 + clamp(st.rainInPerHr, 0.05, 1.2) * 12;
       const len = 0.85 + clamp(st.rainInPerHr, 0.05, 1.2) * 1.45;
 
@@ -2292,8 +2295,8 @@ export class OcMapStage {
       for (const c of this.cloudRecords) {
         const sway = Math.sin(this.elapsedSec * 0.28 * c.windSpeedWorld + c.driftPhase) * 1.15;
         const bob = Math.sin(this.elapsedSec * 0.45 + c.driftPhase) * 0.25;
-        c.group.position.x = c.anchorX + Math.cos(c.windRad) * sway;
-        c.group.position.z = c.anchorZ + Math.sin(c.windRad) * sway;
+        c.group.position.x = c.anchorX + c.windDx * sway;
+        c.group.position.z = c.anchorZ + c.windDz * sway;
         c.group.position.y =
           Math.max(0.05, elevationFtToWorldY(c.station.elevationFt, exag)) +
           c.baseOffsetY +
