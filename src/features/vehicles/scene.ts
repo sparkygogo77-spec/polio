@@ -237,7 +237,8 @@ function buildCar(v: VehicleData, mats: Record<ColorId, THREE.MeshStandardMateri
     for (let i = 0; i < 6; i++) b.box(f, [0.09, 0.09, 0.78], "steel", [tail + 0.15 + ((nose - tail - 0.35) * i) / 5, y, 0]);
   } else {
     const f = b.part("frame", "unibody", "frame", "One-piece body structure", "Floor, sills, rails and strut towers welded together, so there is no separate frame to carry around.");
-    b.box(f, [half * 2 - r * 2 - 0.1, 0.03, side * 2 - 0.2], "dark", [0, floor + 0.02, 0]);
+    /* The electric car's floor is left out, because the battery under it is the part to see. */
+    if (v.kind !== "electric") b.box(f, [half * 2 - r * 2 - 0.1, 0.03, side * 2 - 0.2], "dark", [0, floor + 0.02, 0]);
     for (const z of [1, -1]) {
       b.box(f, [half * 2 - r * 2 - 0.1, 0.12, 0.1], "steel", [0, floor + 0.05, z * (side - 0.05)]);
       b.box(f, [0.9, 0.1, 0.07], "steel", [half + 0.12, floor + 0.2, z * 0.46]);
@@ -530,7 +531,7 @@ function buildCar(v: VehicleData, mats: Record<ColorId, THREE.MeshStandardMateri
 
   /* ---- battery ---- */
   if (v.kind === "electric") {
-    const pack = b.part("battery-floor", "battery-floor", "brakes", "Floor battery pack", "Stores all the energy. On this car it is a flat box bolted under a normal floor, not a part of the body's strength.");
+    const pack = b.part("battery-floor", "battery-floor", "brakes", "Floor battery pack", "Stores all the energy. On this car it is a flat box bolted under a normal floor, not a part of the body's strength. The floor is left out here so you can see it.");
     const len = half * 2 - r * 2 - 0.18, w = side * 2 - 0.42;
     b.box(pack, [len, 0.05, w], "dark", [0, floor - 0.1, 0]);
     for (let i = 0; i < 4; i++) for (let k = 0; k < 6; k++) b.box(pack, [len / 6 - 0.03, 0.07, w / 4 - 0.03], "battery", [-len / 2 + (len * (k + 0.5)) / 6, floor - 0.045, -w / 2 + (w * (i + 0.5)) / 4]);
@@ -546,7 +547,7 @@ function buildCar(v: VehicleData, mats: Record<ColorId, THREE.MeshStandardMateri
   const bounds = new THREE.Box3().setFromObject(b.rig.group);
   const ball = bounds.getBoundingSphere(new THREE.Sphere());
   b.rig.fit.center.copy(ball.center);
-  b.rig.fit.radius = ball.radius * 0.86;
+  b.rig.fit.radius = ball.radius * 0.79;
   return b.rig;
 }
 
@@ -720,7 +721,7 @@ export type ViewId = "three-quarter" | "side" | "top" | "front";
 const VIEWS: Record<ViewId, [number, number, number]> = {
   "three-quarter": [1.1, 0.75, 1.35],
   side: [0, 0.18, 1],
-  top: [0.02, 1, 0.12],
+  top: [0, 1, 0.12],
   front: [1, 0.25, 0.12],
 };
 const FLIGHT_SECONDS = 0.55;

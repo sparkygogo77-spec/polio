@@ -119,7 +119,7 @@ export const US_VEHICLE_REPORT = {
       gist: "A lab took Toyota hybrids apart, counted the gears and tested the motors.", forYou: "Table 2.6 has the 2007 Camry tooth counts used on the page.",
       stance: "supports", stanceOn: "p2", stanceWhy: "Counted teeth give an exact torque split.",
       reach: { level: 3, audiences: ["engineers", "researchers"], evidence: "A public report for the US Department of Energy.", measured: false },
-      excerpts: [{ id: "x1", text: "The equivalent gear ratio for the Camry is (80/23) x (55/54) = 3.542", where: "Section 2.3.1, page 41", claims: ["c6"] }],
+      excerpts: [{ id: "x1", text: "The equivalent gear ratio for the Camry is (80/23) × (55/54) = 3.542", where: "Section 2.3.1, page 41", claims: ["c6"] }],
     },
     {
       id: "wiki-hsd", title: "Hybrid Synergy Drive", url: "https://en.wikipedia.org/wiki/Hybrid_Synergy_Drive",

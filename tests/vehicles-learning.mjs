@@ -375,7 +375,7 @@ check("hidden parts cannot be picked, and the see-through shell never blocks wha
   rig.scene.updateMatrixWorld(true);
   const ray = new THREE.Raycaster(new THREE.Vector3(0.05, 5, 0.05), new THREE.Vector3(0, -1, 0));
   const first = rig.pick(ray);
-  assert.ok(first && first !== "body", `picked ${first}`);
+  assert.equal(first, "battery-floor", "nothing but the shell may cover the Tesla's battery from above");
   const layers = { ...ALL };
   const seen = [];
   for (let i = 0; i < 8; i++) {
