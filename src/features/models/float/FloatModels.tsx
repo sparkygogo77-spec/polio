@@ -28,6 +28,7 @@ import { LightKey } from "../light/LightKey";
 import { useGalleryRating } from "./GalleryRating";
 import { noteCamera, notePlay, noteStill, noteStroke, startRecording, stopRecording, useRecording } from "./record";
 import { PlayBar } from "../PlayBar";
+import { startView } from "./startView";
 import { ClipSounds } from "@/features/sound/ClipSounds";
 import { QuestionRow, useAskTone } from "@/features/agents/QuestionRow";
 import { useAsks } from "@/features/agents/askStore";
@@ -486,11 +487,13 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
     /* ♊ NEONFIX: guards the closed view: its queued frame and its waiting save are the effect's own, so the cleanup
        below can cancel the one and write the other before the stage goes. */
     let queued = 0, saving = 0, saveMarks = () => {};
-    void Promise.all([import("../viewer"), import("@/features/markup/model/session")]).then(async ([{ ModelStage }, { Mark3d }]) => {
+    let marker: Mark3d | null = null;
+    void startView(async () => {
+      const [{ ModelStage }, { Mark3d }] = await Promise.all([import("../viewer"), import("@/features/markup/model/session")]);
       const src = sourceOf(m.id);
       if (gone || !host.current || !src) { if (!src) setSaid("This model's file is gone: float it again."); return; }
       stage = new ModelStage(host.current, { floating: true });
-      const mark = new Mark3d(stage);
+      const mark = marker = new Mark3d(stage);
       try {
         await stage.load(src, m.name);
         /* ♊ NEONFIX: guards a stage disposed while its file loaded (the model closed): no world or glow is put on it. */
@@ -560,6 +563,17 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
         }, undo: () => { if (!mark.corrections.length) return false; mark.undo(); return true; } });
       }
       wrap.current?.setAttribute("data-float-ready", "");
+    }, {
+      gone: () => gone,
+      say: setSaid,
+      undo: () => {
+        unsink(); unsink = () => {};
+        cancelAnimationFrame(queued); queued = 0;
+        window.clearTimeout(saving); saving = 0;
+        if (live.delete(m.id)) setSession(null);
+        const was = stage; stage = null;
+        try { marker?.dispose(); } finally { marker = null; was?.dispose(); }
+      },
     });
     return () => {
       gone = true;

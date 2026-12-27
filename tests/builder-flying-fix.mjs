@@ -112,6 +112,13 @@ f.end();
 f.begin(cam, target, "fly");
 assert.equal(f.speed, FLY_SPEED);
 assert.ok(!f.play && !f.busy());
+// Out of the free Fly, Space twice lands in Play itself, told once.
+const told = modes.length;
+space(); space();
+assert.deepEqual([f.mode, f.play, f.fov], ["walk", true, 70]);
+assert.deepEqual(modes.slice(told), ["walk"]);
+f.end();
+f.begin(cam, target, "fly");
 f.edits = edits;
 f.held.add("KeyW");
 step();

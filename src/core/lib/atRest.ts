@@ -36,7 +36,9 @@ function look() {
 }
 function touch(e?: Event) {
   /* The browser sends a move of its own when the page shifts under a pointer that stands still: not a hand. */
-  if (e?.type === "pointermove") { const p = e as PointerEvent, k = `${p.screenX},${p.screenY}`; if (k === at) return; at = k; }
+  /* With the mouse taken by a view (Play), its place on the screen never changes: there the movement itself tells. */
+  const turned = e?.type === "pointermove" && !!document.pointerLockElement && !!((e as PointerEvent).movementX || (e as PointerEvent).movementY);
+  if (e?.type === "pointermove" && !turned) { const p = e as PointerEvent, k = `${p.screenX},${p.screenY}`; if (k === at) return; at = k; }
   touched = performance.now();
   if ((resting.calm || resting.still) && !document.hidden) { set("calm", false); set("still", false); hold(); }
 }

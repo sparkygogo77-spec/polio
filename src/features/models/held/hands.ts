@@ -269,13 +269,24 @@ const rooms = new WeakMap<THREE.WebGLRenderer, Promise<THREE.Texture>>();
 /** A room's reflections for metal, made once for each renderer. */
 export function room(r: THREE.WebGLRenderer): Promise<THREE.Texture> {
   let p = rooms.get(r);
-  if (!p) { p = import("three/examples/jsm/environments/RoomEnvironment.js").then(({ RoomEnvironment }) => { const pm = new THREE.PMREMGenerator(r), t = pm.fromScene(new RoomEnvironment(), 0.04).texture; pm.dispose(); return t; }); rooms.set(r, p); }
+  if (!p) { p = import("three/examples/jsm/environments/RoomEnvironment.js").then(({ RoomEnvironment }) => { const pm = new THREE.PMREMGenerator(r), box = new RoomEnvironment(); try { return pm.fromScene(box, 0.04).texture; } finally { box.dispose(); pm.dispose(); } }); rooms.set(r, p); }
   return p;
+}
+/** The graphics card dropped this renderer's picture and gave it back: its reflections are made again and the old ones
+ *  let go of. Null when it never had any. */
+export function rebakeRoom(r: THREE.WebGLRenderer): Promise<THREE.Texture> | null {
+  const old = rooms.get(r);
+  if (!old) return null;
+  rooms.delete(r);
+  const next = room(r);
+  void next.then(() => old).then((t) => t.dispose()).catch(() => {});
+  return next;
 }
 export class HandPass {
   readonly scene = new THREE.Scene();
   readonly cam = new THREE.PerspectiveCamera(HAND_FOV, 1, 0.01, 20);
-  private env: THREE.WebGLRenderer | null = null;
+  /** The reflections worn (or on their way): another promise when they were made again. */
+  private env: Promise<THREE.Texture> | null = null;
   constructor() {
     this.scene.name = "hand_pass";
     const key = new THREE.DirectionalLight(0xffffff, 1.6), rim = new THREE.DirectionalLight(0xbfd4ff, 0.7);
@@ -283,7 +294,8 @@ export class HandPass {
     this.scene.add(new THREE.HemisphereLight(0xdfe8ff, 0x403a34, 1.1), key, rim, this.cam);
   }
   render(r: THREE.WebGLRenderer, aspect: number, fov = HAND_FOV, ready?: () => void) {
-    if (this.env !== r) { this.env = r; void room(r).then((t) => { this.scene.environment = t; ready?.(); }).catch(() => {}); }
+    const env = room(r);
+    if (this.env !== env) { this.env = env; void env.then((t) => { if (this.env !== env) return; this.scene.environment = t; ready?.(); }).catch(() => {}); }
     this.cam.aspect = aspect; this.cam.fov = fov; this.cam.updateProjectionMatrix();
     const auto = r.autoClear; r.autoClear = false; r.clearDepth(); lightHand(r, this.scene, () => r.render(this.scene, this.cam)); r.autoClear = auto;
   }

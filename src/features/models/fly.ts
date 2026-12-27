@@ -18,6 +18,7 @@ import { EYE, FLY_SPEED, Player } from "../world/player.ts";
 import { looseWorld, type World } from "../world/world.ts";
 import { Moves, easeFov, fovFor } from "../play/hand.ts";
 import { slotOfCode } from "../play/hotbar.ts";
+import { keptFov } from "../playtest/fov.ts";
 import type { PlayKit } from "../play/kit.ts";
 
 export { FLY_SPEED, WALK_SPEED } from "../world/player.ts";
@@ -233,6 +234,8 @@ export class Flyer {
       this.moves.press(e.code, performance.now(), e.repeat);
       const before = this.mode;
       this.player.press(e.code, performance.now(), e.repeat);
+      /* Space twice out of the free Fly lands you in Play (hand, hotbar, Play's view), as the Play button does. */
+      if (before !== this.mode && this.mode === "walk" && !this.play) { this.setMode("walk"); this.fov = keptFov(); }
       // Creative flight stays in Play, with the hotbar and Play FOV intact.
       if (before !== this.mode) this.el.dispatchEvent?.(new Event("builder-flight-change", { bubbles: true }));
       this.wake();

@@ -205,7 +205,7 @@ export function isScenery(name: string, url = ""): boolean {
   const f = stripExt(fileOf(url)), n = (name ?? "").trim();
   const model = f || stripExt(n);
   if (VEHICLE_WORD.test(f) || VEHICLE_WORD.test(n)) return true;
-  if (/(?:^|[_ .-])(?:tower|map|landmark|machine|arena)s?(?:[_ .-]v?\d+)?$/i.test(model)) return true;
+  if (/(?:^|[_ .-])(?:tower|map|landmark|machine|arena|city|castle|house|lair|den|shack|farm|cage|statue|temple|base|bridge)s?(?:[_ .-]v?\d+)?$/i.test(model)) return true;
   if (/(?:^|[_ .-])zombie[_ .-](?:map|machine|arena)(?:[_ .-]|$)/i.test(model)) return true;
   if (f && !CREATURE_GUARD.test(f) && ARCHITECTURE.test(f)) return true;
   if (CREATURE_GUARD.test(f) || CREATURE_GUARD.test(n)) return false;
