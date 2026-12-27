@@ -20,8 +20,8 @@ import { chatSessions, readSeats, type ProgramProcess } from "./programs.ts";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { cpus, freemem, homedir, totalmem } from "node:os";
 import { dirname, join } from "node:path";
-import { DEFAULTS, HEAVY_KINDS, decide, freshMemo, isChatProgram, type Config, type Job, type Label, type Memo, type Proc, type Session, type Snapshot, type Sock, type Stop } from "./decide.ts";
-import { HeavyQueue, SLOTS_DEFAULT, type QueueView } from "./queue.ts";
+import { DEFAULTS, HEAVY_KINDS, decide, freshMemo, isChatProgram, kindOf, type Config, type Job, type Label, type Memo, type Proc, type Session, type Snapshot, type Sock, type Stop } from "./decide.ts";
+import { HeavyQueue, REAP_MS, SLOTS_DEFAULT, type QueueView } from "./queue.ts";
 import { stopTree } from "./stopTree.ts";
 import { parsePs, snapshot } from "../pc/read.ts";
 import { LiveLoad, chatTrees, type ChatTree, type LoadSample, type LoadView } from "./load.ts";
@@ -66,6 +66,19 @@ export type GuardDeps = {
   helpers?(sessionId: string): number;
 };
 
+/** 🧹 SLOTSPLIT: a process that is build work, by its command (its children count with it): builds, type checks, tests. */
+const BUILD_CMD = /\bbuild\b|\btsc\b|\btypecheck\b|\b(?:webpack|turbo|vite|esbuild|rollup)\b|\btests?[\\/:]|\bnpm(?:\.cmd)?"?\s+(?:run\s+)?test\b/i;
+/** Gradle itself: a Java, or its launcher; not a lock client whose words only name "gradle". */
+const isGradle = (p: Proc) => /^javaw?\.exe$/i.test(p.name) || /gradlew|gradle-wrapper|\bgradle\.bat\b/i.test(p.cmd ?? "");
+const cpuKey = (p: Proc) => `${p.pid}@${p.startMs}`;
+/** Each process by pid, and its real children (a pid Windows gave again to a newer program is not the parent). */
+function treeOf(procs: Proc[]) {
+  const byPid = new Map(procs.map((p) => [p.pid, p]));
+  const kids = new Map<number, Proc[]>();
+  for (const p of procs) { const par = byPid.get(p.ppid); if (!par || par.pid === p.pid || par.startMs > p.startMs) continue; const l = kids.get(p.ppid) ?? []; l.push(p); kids.set(p.ppid, l); }
+  return { byPid, kids };
+}
+
 export class PcGuard {
   private memo: Memo = freshMemo();
   private jobs: Job[] = [];
@@ -96,7 +109,10 @@ export class PcGuard {
       clock: deps.clock,
       // heavy jobs running without a ticket take a slot too (an idle gradle daemon does not)
       // a test browser does not either: it has its own line and its own number (agents/browser-queue, J's slider)
-      outside: (granted) => this.jobs.filter((j) => j.kind !== "bash" && j.kind !== "browser" && (j.kind !== "gradle" || j.inUse)
+      // 🧹 SLOTSPLIT: nor does a dev server: one that stays up all day (port 3000) held 1 of 2 slots for good, idle or
+      // not. Its memory still counts: under memFloorMb nothing new starts, and idle servers stop (decide.ts).
+      reaped: (t) => deps.log(`REAPED turn ${t.id} (${t.kind}: ${t.what}): pid ${t.child ?? t.pid} ran no such work for ${REAP_MS / 60_000} min`),
+      outside: (granted) => this.jobs.filter((j) => j.kind !== "bash" && j.kind !== "browser" && j.kind !== "server" && (j.kind !== "gradle" || j.inUse)
         && !granted.some((t) => t.pid !== null && (j.pids.includes(t.pid) || j.up.includes(t.pid)))).length,
     });
     const sample = deps.sample;
@@ -177,7 +193,9 @@ export class PcGuard {
       this.jobs = d.jobs.filter((j) => !gone.has(j.key));
       this.lastLook = now;
       // 🚦 HOLDFIX: which turns' holders ran anything since the last look (CPU under them); idle ones are given back
-      this.queue.observe(this.holdersBusy(read.procs));
+      // 🧹 SLOTSPLIT: and which turns' own kind of work runs (read first: holdersBusy moves the CPU marks on)
+      const work = this.turnsWorking(read.procs);
+      this.queue.observe(this.holdersBusy(read.procs), work);
       if (this.deps.nowFile) this.write(snap);
     } catch (e) {
       this.deps.log(`ERROR ${(e as Error).message}`);
@@ -224,15 +242,38 @@ export class PcGuard {
 
   /** 🚦 HOLDFIX: CPU each process had at the last look (pid@start), to tell a holder that builds from one that sits idle. */
   private cpuSeen = new Map<string, number>();
+  /** CPU since the last look (all of it for a process first seen now). */
+  private cpuSince(p: Proc) { const before = this.cpuSeen.get(cpuKey(p)); return before === undefined ? p.cpuMs : Math.max(0, p.cpuMs - before); }
+  /** 🧹 SLOTSPLIT: for each build or Gradle turn, by ticket id: did a build (or Gradle) under its holder use CPU since the
+      last look? The holder's own CPU, its other children and the chats it started (they take their own turns) do not
+      count. A Gradle client uses little CPU itself, so while one is there any Gradle on the PC working counts (its daemon
+      is not under it). Turns with their own process (`child`), and other kinds, are left out: observe() goes by busy. */
+  turnsWorking(procs: Proc[]): Map<string, boolean> {
+    const { byPid, kids } = treeOf(procs);
+    const out = new Map<string, boolean>();
+    let daemons: boolean | null = null;
+    const gradleWorks = () => daemons ??= procs.filter((p) => kindOf(p) === "gradle").reduce((a, p) => a + this.cpuSince(p), 0) > this.cfg.busyCpuMs;
+    for (const t of this.queue.turns()) {
+      const top = t.pid === null ? undefined : byPid.get(t.pid);
+      if (!top || (t.kind !== "build" && t.kind !== "gradle") || (t.child !== null && byPid.has(t.child))) continue;
+      const isWork = (p: Proc) => (t.kind === "gradle" ? isGradle(p) : isGradle(p) || BUILD_CMD.test(p.cmd ?? ""));
+      let cpu = 0, client = false;
+      const stack = [{ p: top, on: kindOf(top) === t.kind }];
+      for (let n = 0; stack.length && n < 2048; n++) {
+        const { p, on } = stack.pop()!;
+        if (on) { cpu += this.cpuSince(p); client ||= isGradle(p); }
+        for (const k of kids.get(p.pid) ?? []) if (!isChatProgram(k)) stack.push({ p: k, on: on || isWork(k) });
+      }
+      out.set(t.id, cpu > this.cfg.busyCpuMs || (client && gradleWorks()));
+    }
+    return out;
+  }
   /** For each pid the line watches: did the processes under it (the pid itself too when it is not a chat program) use
       more than busyCpuMs since the last look, or does a Java run under it (a Gradle client waits on its daemon with
       little CPU of its own)? A pid the look did not see is left out. */
   holdersBusy(procs: Proc[]): Map<number, boolean> {
-    const byPid = new Map(procs.map((p) => [p.pid, p]));
-    const kids = new Map<number, Proc[]>();
-    for (const p of procs) { const par = byPid.get(p.ppid); if (!par || par.pid === p.pid || par.startMs > p.startMs) continue; const l = kids.get(p.ppid) ?? []; l.push(p); kids.set(p.ppid, l); }
-    const key = (p: Proc) => `${p.pid}@${p.startMs}`;
-    const used = (p: Proc) => { const before = this.cpuSeen.get(key(p)); return before === undefined ? p.cpuMs : Math.max(0, p.cpuMs - before); };
+    const { byPid, kids } = treeOf(procs);
+    const used = (p: Proc) => this.cpuSince(p);
     const out = new Map<number, boolean>();
     for (const pid of this.queue.holders()) {
       const top = byPid.get(pid);
@@ -243,7 +284,7 @@ export class PcGuard {
       for (let n = 0; stack.length && n < 512; n++) { const p = stack.pop()!; cpu += used(p); if (/^javaw?\.exe$/i.test(p.name)) java = true; stack.push(...(kids.get(p.pid) ?? [])); }
       out.set(pid, java || cpu > this.cfg.busyCpuMs);
     }
-    this.cpuSeen = new Map(procs.map((p) => [key(p), p.cpuMs]));
+    this.cpuSeen = new Map(procs.map((p) => [cpuKey(p), p.cpuMs]));
     return out;
   }
 
