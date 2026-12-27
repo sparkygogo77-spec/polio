@@ -103,6 +103,22 @@ function ForceChart({ v, other, gearboxId, axleRatio, mph }: { v: VehicleData; o
   );
 }
 
+/** Speed against time, from the same steps as the "0 to 60, worked out" number. */
+function SprintChart({ cars }: { cars: readonly { v: VehicleData; gearboxId: string; axleRatio?: number }[] }) {
+  const [cursor, setCursor] = React.useState<number | null>(null);
+  const runs = cars.map((c) => ({ v: c.v, run: accelerationRun(c.v, c.gearboxId, c.axleRatio) }));
+  const good = runs.flatMap(({ v, run }) => (run.ok ? [{ v, ...run.value }] : []));
+  if (!good.length) return <p className="text-xs text-amber-200">No answer for this car.</p>;
+  const end = Math.ceil(Math.max(...good.map((g) => g.seconds)));
+  const step = end > 8 ? 2 : 1;
+  return (
+    <LineChart label={`Speed against time, 0 to 60 mph, for ${good.map((g) => g.v.name).join(" and ")}`} xMax={end} xTicks={Array.from({ length: Math.floor(end / step) + 1 }, (_, i) => i * step)}
+      lines={good.map((g, i) => ({ name: g.v.name, color: g.v.color, dash: i > 0, points: g.steps.map((p) => [p.seconds, p.mph] as const) }))}
+      dots={good.map((g) => ({ x: g.seconds, y: 60, color: g.v.color, label: `${g.v.name}: ${g.seconds.toFixed(1)} s` }))}
+      xLabel="Time, seconds" xUnit="s" yLabel="Road speed, mph" yUnit="mph" cursor={cursor} onCursor={setCursor} />
+  );
+}
+
 /** Torque and power, one above the other because they need different scales. */
 function DynoChart({ v, rpm, mph }: { v: VehicleData; rpm: number; mph: number }) {
   const [cursor, setCursor] = React.useState<number | null>(null);
@@ -705,6 +721,11 @@ export function VehiclesPage(_props: RouteProps) {
           <Section title="Most pull at each speed">
             <ForceChart v={v} other={other} gearboxId={drive.gearboxId} axleRatio={drive.axleRatio} mph={s.mph} />
             <p className="mt-1 text-[11px] text-slate-400">Full throttle in the best gear, cut to tyre grip (est.). Dotted line: your speed now. Yellow dot: where pull and drag meet. Point at the chart, or use the arrow keys, to read it.</p>
+          </Section>
+
+          <Section title="0 to 60, worked out">
+            <SprintChart cars={[{ v, gearboxId: box.id, axleRatio: drive.axleRatio }, ...(comparing ? [{ v: other, gearboxId: other.gearboxes[0]!.id }] : [])]} />
+            <p className="mt-1 text-[11px] text-slate-400">Dry road, {DRIVER_LB} lb driver, no pauses to change gear<EstMark />. The dot is where it reaches 60.</p>
           </Section>
 
           {!comparing && (

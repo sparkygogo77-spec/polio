@@ -391,6 +391,15 @@ check("every slider position gives real numbers for every car and gearbox", () =
   }
 });
 
+check("the speed chart uses the 0 to 60 sum's own steps, always climbs, and ends on its number", () => {
+  for (const v of D.VEHICLES) for (const box of v.gearboxes) {
+    const { seconds, steps } = must(M.accelerationRun(v, box.id));
+    assert.deepEqual(steps[0], { seconds: 0, mph: 0 }); assert.equal(steps.at(-1).seconds, seconds); near(steps.at(-1).mph, 60, 1e-9, v.id);
+    for (let i = 1; i < steps.length; i++) assert.ok(steps[i].seconds > steps[i - 1].seconds && steps[i].mph > steps[i - 1].mph, v.id);
+    assert.equal(M.sameTest(v, box.id).find((r) => r.key === "sixty").value, seconds);
+  }
+});
+
 /* ---------- grip on each side ---------- */
 
 const ON = { front: true, rear: true };

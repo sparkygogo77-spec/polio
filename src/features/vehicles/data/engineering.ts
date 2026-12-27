@@ -591,8 +591,8 @@ const SPINNING_PARTS = 1.04;
 const FPS_PER_MPH = 22 / 15;
 const GRAVITY_FPS2 = 32.174;
 
-/** Seconds from standstill to `toMph`, full throttle, drag taken off. No pauses to change gear and no launch tricks. */
-export function accelerationRun(v: VehicleData, gearboxId: string, axleRatio?: number, toMph = 60, withDrag = true): Result<{ seconds: number }> {
+/** Seconds from standstill to `toMph`, and the speed along the way, full throttle, drag taken off. No pauses to change gear and no launch tricks. */
+export function accelerationRun(v: VehicleData, gearboxId: string, axleRatio?: number, toMph = 60, withDrag = true): Result<{ seconds: number; steps: { seconds: number; mph: number }[] }> {
   const err = bad({ "Speed to reach": toMph });
   if (err) return err;
   const box = getGearbox(v, gearboxId);
@@ -601,6 +601,7 @@ export function accelerationRun(v: VehicleData, gearboxId: string, axleRatio?: n
   const steps = Math.ceil(toMph * 2);
   const dv = toMph / steps;
   let seconds = 0;
+  const trace = [{ seconds: 0, mph: 0 }];
   for (let i = 0; i < steps; i++) {
     const mph = (i + 0.5) * dv;
     const drag = roadLoad(box.roadLoad, mph);
@@ -608,8 +609,9 @@ export function accelerationRun(v: VehicleData, gearboxId: string, axleRatio?: n
     const spare = mostPull(v, box, axle, mph, DRIVER_LB) - (withDrag ? drag.value.lbf : 0);
     if (spare <= 0) return no(`This car cannot reach ${toMph} mph in this sum.`);
     seconds += (slugs * dv * FPS_PER_MPH) / spare;
+    trace.push({ seconds, mph: (i + 1) * dv });
   }
-  return ok({ seconds });
+  return ok({ seconds, steps: trace });
 }
 
 /** The speed where full pull and drag are equal. Not a top speed: real cars are held lower by a limiter or their tyres. */
