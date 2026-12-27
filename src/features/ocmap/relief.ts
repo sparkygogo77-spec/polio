@@ -35,6 +35,17 @@ export function gradeRoadFt(groundFt: readonly number[], alongKm: readonly numbe
   return out.map((ft, i) => Math.min(ft, groundFt[i]! + ROAD_MAX_FILL_FT));
 }
 
+/**
+ * A road drawn as one even climb instead of a ripple: at each point the average, over `reachKm` each way, of the highest
+ * ground within that same reach. Every height averaged is at least the ground here, so the road is never under it.
+ */
+export function easeRoadFt(groundFt: readonly number[], alongKm: readonly number[], reachKm: number): number[] {
+  const over = (from: readonly number[], pick: (near: number[]) => number) =>
+    from.map((_, i) => pick(from.filter((_, k) => Math.abs(alongKm[k]! - alongKm[i]!) <= reachKm)));
+  const tops = over(groundFt, (near) => Math.max(...near));
+  return over(tops, (near) => near.reduce((sum, v) => sum + v, 0) / near.length);
+}
+
 /** Feet climbed per world unit going east (even places) and south (odd places), for every grid point. */
 export function gridSlopes(grid: TerrainGrid): Float32Array {
   const { resX, resZ, elevationsFt: e } = grid;

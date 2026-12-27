@@ -72,6 +72,8 @@ export interface OcPolylineFeature {
   label: string;
   color: string;
   points: LatLng[];
+  /** Roads only: smooth out bumps shorter than about this, by lifting the road over the dips. */
+  easeKm?: number;
 }
 
 export interface TerrainGrid {

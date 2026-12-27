@@ -60,6 +60,7 @@ import { parseOpenMeteoStation, rainRateInPerHr } from "../src/features/ocmap/da
 import { windToward } from "../src/features/ocmap/wind.ts";
 import {
   ELEVATION_STOPS,
+  depthColor,
   elevationColor,
   elevationT,
   legendFor,
@@ -76,6 +77,7 @@ import {
   countyDim,
   countyLineStrength,
   sandStrength,
+  shallowStrength,
   shoreDistances,
   surfStrength,
 } from "../src/features/ocmap/shore.ts";
@@ -84,6 +86,7 @@ import { createWaterNormalTexture } from "../src/features/ocmap/surfaceTextures.
 import { clearOfCards, declutterLabels } from "../src/features/ocmap/declutter.ts";
 import { roundedLine } from "../src/features/ocmap/lines.ts";
 import { fogDensityAt } from "../src/features/ocmap/weatherFx.ts";
+import { OC_HARBORS, harborAt, harborKm, placeById } from "../src/features/ocmap/harbors.ts";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -475,6 +478,19 @@ check(
     }) &&
     elevationT(5689) === 1,
 );
+
+{
+  const rgb = (fill, v) => { const c = { r: 0, g: 0, b: 0 }; fill(v, c); return [c.r * 255, c.g * 255, c.b * 255]; };
+  const seas = Array.from({ length: 451 }, (_, ft) => rgb(depthColor, ft));
+  const lands = Array.from({ length: 349 }, (_, i) => rgb(elevationColor, i + 2));
+  let nearest = Infinity;
+  for (const l of lands) for (const s of seas) nearest = Math.min(nearest, Math.hypot(l[0] - s[0], l[1] - s[1], l[2] - s[2]));
+  check("low land never looks like sea: 2 to 350 ft is at least 60 from the colour of every depth", nearest >= 60, `closest ${nearest.toFixed(0)} of 255`);
+  // Past 350 ft too, as far as the old stops begin.
+  const climb = Array.from({ length: 600 }, (_, i) => rgb(elevationColor, i + 2));
+  const steps = climb.slice(1).map((c, i) => ({ light: c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11 - (climb[i][0] * 0.3 + climb[i][1] * 0.59 + climb[i][2] * 0.11), jump: Math.hypot(c[0] - climb[i][0], c[1] - climb[i][1], c[2] - climb[i][2]) }));
+  check("low land gets steadily lighter with height, with no sudden step", steps.every((s) => s.light > 0 && s.jump < 2), `largest step ${Math.max(...steps.map((s) => s.jump)).toFixed(2)} a foot`);
+}
 
 // ---------------------------------------------------------------------------
 // 8. The 3D stage itself, without a graphics card
@@ -990,6 +1006,7 @@ for (const [w, h] of [[455, 648], [748, 570], [1050, 648]]) {
   check("every grid point is on the right side: land or sea, in or out of the county", wrongSide === 0, `${wrongSide} wrong`);
 
   check("the sand is full at the shore and gone by 250 m inland, and seaward of the surf", sandStrength(0) === 1 && sandStrength(0.15) > 0.3 && sandStrength(0.25) === 0 && sandStrength(3) === 0 && sandStrength(-0.45) === 0);
+  check("just past the surf the water is one even shallow colour, never on the land", shallowStrength(-0.5) > 0.9 && shallowStrength(-0.8) === 0 && shallowStrength(-0.3) === 0 && shallowStrength(0.1) === 0);
   const across = (f, perPx) => { let px = 0; for (let d = -8; d <= 8; d += 0.01) px += f(d * perPx, perPx) * 0.01; return px; };
   const wide = [0.005, 0.05, 0.3].map((k) => across((km, perPx) => countyLineStrength(km, 5, perPx), k));
   check("the county line is 1.5 to 2.5 px wide at three zooms", wide.every((w) => w >= 1.5 && w <= 2.5), wide.map((w) => w.toFixed(2)).join(", "));
@@ -1033,10 +1050,10 @@ for (const [w, h] of [[455, 648], [748, 570], [1050, 648]]) {
   const smoothstep = (lo, hi, v) => { const t = Math.min(1, Math.max(0, (v - lo) / (hi - lo))); return t * t * (3 - 2 * t); };
   const asJs = (glsl) => glsl.replace(/^float (\w+)\(([^)]*)\) \{/gm, (_, name, args) => `function ${name}(${args.replace(/float /g, "")}) {`)
     .replace(/\bfloat (?=\w+ =)/g, "const ").replace(/\b(max|min|abs)\(/g, "Math.$1(");
-  const card = new Function("smoothstep", `${asJs(SHORE_GLSL)} return { sandStrength, surfStrength, countyLineStrength, countyDim };`)(smoothstep);
+  const card = new Function("smoothstep", `${asJs(SHORE_GLSL)} return { sandStrength, shallowStrength, surfStrength, countyLineStrength, countyDim };`)(smoothstep);
   let apart = 0;
   for (let a = -1.6; a <= 1.6; a += 0.013) for (const perPx of [0, 0.004, 0.05, 0.4]) {
-    apart = Math.max(apart, Math.abs(card.sandStrength(a) - sandStrength(a)), Math.abs(card.surfStrength(a, perPx) - surfStrength(a, perPx)));
+    apart = Math.max(apart, Math.abs(card.sandStrength(a) - sandStrength(a)), Math.abs(card.shallowStrength(a) - shallowStrength(a)), Math.abs(card.surfStrength(a, perPx) - surfStrength(a, perPx)));
     for (const coastAt of [-1, -0.2, 0.3]) apart = Math.max(apart, Math.abs(card.countyLineStrength(a, coastAt, perPx) - countyLineStrength(a, coastAt, perPx)), Math.abs(card.countyDim(a, coastAt, perPx) - countyDim(a, coastAt, perPx)));
   }
   const seaCard = new Function("smoothstep", "vec2", `${asJs(SEA_GLSL.slice(SEA_GLSL.indexOf("float waveFade")))} return waveFade;`)(smoothstep);
@@ -1054,6 +1071,14 @@ for (const [w, h] of [[455, 648], [748, 570], [1050, 648]]) {
     if (Math.abs(color.getX(i) - srgbToLinear(Math.min(1, c.r * stage.shade[i]))) > 1e-5 || Math.abs(color.getZ(i) - srgbToLinear(Math.min(1, c.b * stage.shade[i]))) > 1e-5) painted++;
   }
   check("the land's own colours hold no beach or border paint", painted === 0, `${painted} painted`);
+  // Every triangle with a land corner: its colour is blended across it, so a sea-blue corner would show behind the beach.
+  let blue = 0;
+  const cells = stage.terrainGeo.index.array;
+  for (let i = 0; i < cells.length; i += 3) {
+    const three = [cells[i], cells[i + 1], cells[i + 2]];
+    if (three.some((v) => stage.grid.landMask[v] > 0.5) && three.some((v) => color.getZ(v) > color.getX(v) && stage.grid.elevationsFt[v] < 350)) blue++;
+  }
+  check("no sea blue is blended into the land behind the beach", blue === 0, `${blue} triangles`);
   const on = stage.countyOn.value;
   stage.setLayers({ ...LAYERS, shadingMode: "weather_radar" });
   const inRadar = stage.countyOn.value;
@@ -1140,6 +1165,264 @@ for (const [w, h] of [[455, 648], [748, 570], [1050, 648]]) {
   }
   check("wind streaks are long and lie close to the low ground", longest > 8 && high < 1.2, `${longest.toFixed(1)} long, ${low.toFixed(2)} to ${high.toFixed(2)} above`);
   stage.dispose();
+}
+
+// ---------------------------------------------------------------------------
+// 14. Freeway names
+// ---------------------------------------------------------------------------
+{
+  // Real type widths, near enough: without them every short name would be the same narrow size.
+  const plainDocument = globalThis.document;
+  const pen = new Proxy({}, {
+    get: (own, key) => (key in own ? own[key] : key === "measureText" ? (text) => ({ width: text.length * (own.font.includes("22px") ? 12.6 : 10.4) }) : () => {}),
+    set: (own, key, value) => { own[key] = value; return true; },
+  });
+  globalThis.document = { createElement: () => ({ getContext: () => pen }) };
+  const { stage, frame } = makeStage({ w: 1600, h: 900 });
+  const names = stage.roadNames;
+  const others = () => [stage.selectionSprite, ...stage.landmarkRecords.map((l) => l.labelSprite), ...stage.beaconRecords.map((b) => b.sprite), ...stage.cityLabels.map((l) => l.sprite)].filter((s) => s?.visible);
+  const boxOf = (s) => {
+    s.updateWorldMatrix(true, false);
+    const { w, h } = s.userData.px;
+    const v = new THREE.Vector3().setFromMatrixPosition(s.matrixWorld).project(stage.camera);
+    return { x: ((v.x + 1) / 2) * 1600 + (0.5 - s.center.x) * w, y: ((1 - v.y) / 2) * 900 + s.center.y * h - h / 2, w, h };
+  };
+  const meet = (a, b) => Math.abs(a.x - b.x) < (a.w + b.w) / 2 && Math.abs(a.y - b.y) < (a.h + b.h) / 2;
+  const clashes = () => {
+    const mine = names.filter((n) => n.sprite.visible).map((n) => boxOf(n.sprite));
+    const rest = others().map(boxOf);
+    return mine.filter((b, i) => rest.some((o) => meet(b, o)) || mine.some((o, k) => k !== i && meet(b, o)) || stage.cardRects.some((c) => meet(b, { x: c.x + c.w / 2, y: c.y + c.h / 2, w: c.w, h: c.h }))).length;
+  };
+  const unnamed = () => OC_FREEWAYS.filter((f) => !names.some((n) => n.road.feature.id === f.id && n.sprite.visible)).map((f) => f.label);
+  const run = (n = 8) => { for (let i = 0; i < n; i++) frame(); };
+  run();
+  check("every freeway shows its name in the full-county view at 1600x900", unnamed().length === 0, unnamed().join(", ") || `${names.filter((n) => n.sprite.visible).length} names on ${OC_FREEWAYS.length} roads`);
+  check("no freeway name lies on another name", clashes() === 0);
+  const px = Math.min(...names.map((n) => (n.sprite.userData.px.h / 38) * 22));
+  check("freeway names are at least 11 px type", px >= 11, `${px.toFixed(1)} px`);
+  const offRoad = () => Math.max(...names.filter((n) => n.sprite.visible).map((n) => {
+    const p = n.road.tube.geometry.getAttribute("position");
+    let best = Infinity;
+    for (let i = 0; i < p.count; i++) best = Math.min(best, Math.hypot(p.getX(i) - n.sprite.position.x, p.getY(i) - n.sprite.position.y, p.getZ(i) - n.sprite.position.z));
+    return best;
+  }));
+  const flat = offRoad();
+  stage.setLayers({ ...LAYERS, verticalExaggeration: 6 });
+  for (let i = 0; i < 200; i++) frame(50);
+  check("they stand on the drawn road, stretched land or not", flat < 0.25 && offRoad() < 0.25, `${flat.toFixed(2)}, ${offRoad().toFixed(2)} units from the road's skin`);
+  stage.setLayers(LAYERS);
+  for (let i = 0; i < 200; i++) frame(50);
+
+  const rect = { left: 1180, top: 12, width: 400, height: 860 };
+  const onStageResize = onResize;
+  stage.setCards([{ getBoundingClientRect: () => rect }]);
+  onResize = onStageResize;
+  run();
+  check("with a card over the map no freeway name is under it", clashes() === 0 && names.some((n) => n.sprite.visible));
+  stage.setCards([]);
+  onResize = onStageResize;
+  run();
+
+  // A slow half turn: count names that go and come back, or leave a place and return to it, within half a second.
+  const from = stage.camera.position.clone().sub(stage.controls.target);
+  stage.cameraGoal = null;
+  let blinks = 0;
+  let clash = 0;
+  const past = names.map(() => []);
+  for (let i = 0; i < 1800; i++) {
+    stage.camera.position.copy(from).applyAxisAngle(new THREE.Vector3(0, 1, 0), (i / 1800) * Math.PI).add(stage.controls.target);
+    frame();
+    if (i % 4) continue;
+    if (i % 60 === 0) clash += clashes();
+    names.forEach((n, k) => {
+      const seen = past[k];
+      if (seen.length && seen.at(-1).at === n.at) return;
+      const back = seen.at(-2);
+      if (back && back.at === n.at && i - seen.at(-1).i < 30) blinks++;
+      seen.push({ at: n.at, i });
+    });
+  }
+  check("a slow half turn of the map makes no freeway name blink or hop to and fro", blinks === 0, `${blinks} blinks, ${past.reduce((n, p) => n + p.length - 1, 0)} moves in 30 seconds`);
+  check("and none lies on another name on the way round", clash === 0, `${clash}`);
+
+  stage.setLayers({ ...LAYERS, showFreeways: false });
+  run();
+  check("Freeways off takes the names away, and on brings them back", !stage.roadNameGroup.visible && (stage.setLayers(LAYERS), run(), stage.roadNameGroup.visible));
+  let freed = 0;
+  for (const n of names) for (const part of [n.sprite.material, n.sprite.material.map]) part.addEventListener("dispose", () => freed++);
+  stage.dispose();
+  stage.dispose();
+  check("each freeway name is freed once", freed === names.length * 2, `${freed} of ${names.length * 2}`);
+  globalThis.document = plainDocument;
+}
+
+// ---------------------------------------------------------------------------
+// 15. Where roads meet, and how high they run
+// ---------------------------------------------------------------------------
+{
+  const KM = ((OC_BOUNDS.maxLat - OC_BOUNDS.minLat) * 110.916) / 114;
+  const { stage, frame } = makeStage();
+  const drawnLine = (id) => stage.freewayRecords.find((r) => r.feature.id === id)?.samples ?? [];
+  const metres = (p, line) => Math.min(...line.slice(1).map((b, i) => {
+    const a = line[i];
+    const u = Math.min(1, Math.max(0, ((p.x - a.x) * (b.x - a.x) + (p.z - a.z) * (b.z - a.z)) / ((b.x - a.x) ** 2 + (b.z - a.z) ** 2 || 1)));
+    return Math.hypot(p.x - a.x - (b.x - a.x) * u, p.z - a.z - (b.z - a.z) * u);
+  })) * KM * 1000;
+  // Every end that is a junction. The others leave the county or stop where the freeway does.
+  const joins = [
+    ["i-405", -1, "i-5"], ["sr-55", 0, "sr-91"], ["sr-22", 0, "i-405"], ["sr-22", -1, "sr-55"], ["sr-57", -1, "sr-22"], ["sr-73", 0, "i-405"], ["sr-73", -1, "i-5"],
+    ["sr-241", 0, "sr-91"], ["sr-133", 0, "pch-sr1"], ["sr-133", -1, "sr-241"], ["sr-261", 0, "i-5"], ["sr-261", -1, "sr-241"], ["pch-sr1", -1, "i-5"],
+  ].map(([id, end, to]) => ({ id, to, off: drawnLine(id).length ? metres(drawnLine(id).at(end), drawnLine(to)) : Infinity }));
+  check("every road that ends at another road ends within 50 m of it, as drawn", joins.every((j) => j.off <= 50), `worst ${Math.max(...joins.map((j) => j.off)).toFixed(0)} m; ${joins.filter((j) => j.off > 50).map((j) => `${j.id} to ${j.to} ${j.off.toFixed(0)} m`).join(", ")}`);
+  const meets = ["i-405", "i-5"].map((id) => Math.min(...drawnLine("sr-133").map((p) => metres(p, drawnLine(id)))));
+  check("SR-133 crosses the 405 and the I-5 on its way", drawnLine("sr-133").length > 0 && Math.max(...meets) < 150);
+
+  const turns = (ft) => {
+    let last = 0;
+    let n = 0;
+    for (let i = 1; i < ft.length; i++) {
+      const way = Math.sign(Math.round((ft[i] - ft[i - 1]) * 100));
+      if (way && last && way !== last) n++;
+      if (way) last = way;
+    }
+    return n;
+  };
+  const kmBetween = (line) => { const at = [0]; for (let i = 1; i < line.length; i++) at.push(at[i - 1] + Math.hypot(line[i].x - line[i - 1].x, line[i].z - line[i - 1].z) * KM); return at; };
+  const pch = drawnLine("pch-sr1");
+  const ground = pch.map((s) => gridElevationFt(stage.grid, s.x, s.z));
+  const old = gradeRoadFt(ground, kmBetween(pch));
+  const laguna = pch.map((s, i) => [worldToLatLng(s.x, s.z).lat, i]).filter(([lat]) => lat > 33.5 && lat < 33.575).map(([, i]) => i);
+  const [was, is] = [turns(laguna.map((i) => old[i])), turns(laguna.map((i) => pch[i].elevFt))];
+  check("PCH ripples at most half as often along Laguna Beach", was > 4 && is <= was / 2, `height turns ${was} times before, ${is} now`);
+  check("easing PCH never puts it under the ground", pch.every((s, i) => s.elevFt >= ground[i] - 1e-6), `lifted ${Math.max(...pch.map((s, i) => s.elevFt - ground[i])).toFixed(0)} ft at most`);
+
+  for (const exag of [1, 2.8, 6]) {
+    stage.setLayers({ ...LAYERS, verticalExaggeration: exag });
+    for (let i = 0; i < 200; i++) frame(50);
+    let low = Infinity;
+    let where = "";
+    for (const rec of stage.freewayRecords) {
+      const p = rec.tube.geometry.getAttribute("position");
+      for (let i = 0; i < p.count; i += 7) {
+        const mid = new THREE.Vector3();
+        for (let k = 0; k < 6; k++) mid.add(new THREE.Vector3().fromBufferAttribute(p, i + k));
+        mid.divideScalar(6);
+        const above = mid.y - elevationFtToWorldY(gridElevationFt(stage.grid, mid.x, mid.z), exag);
+        if (above < low) [low, where] = [above, rec.feature.label];
+      }
+    }
+    check(`no freeway is under the drawn ground at ${exag}x height`, stage.currentExag === exag && low > 0, `closest ${low.toFixed(3)} units (${where})`);
+  }
+  stage.dispose();
+}
+
+// ---------------------------------------------------------------------------
+// 16. The harbors
+// ---------------------------------------------------------------------------
+{
+  const { stage, frame } = makeStage();
+  const meshes = stage.harborGroup.children;
+  check("three harbors are drawn, each from a small mesh", meshes.length === 3 && meshes.every((m) => { const n = m.geometry.getAttribute("position").count / 3; return n > 200 && n < 12000; }), meshes.map((m) => `${m.name} ${m.geometry.getAttribute("position").count / 3} triangles`).join(", "));
+
+  /** Is this spot under a drawn water triangle of that harbor? */
+  const wet = (mesh, lat, lng) => {
+    const w = latLngToWorld(lat, lng);
+    const p = mesh.geometry.getAttribute("position").array;
+    for (let i = 0; i < p.length; i += 9) {
+      const side = (a, b) => (p[i + b] - p[i + a]) * (w.z - p[i + a + 2]) - (p[i + b + 2] - p[i + a + 2]) * (w.x - p[i + a]);
+      const [x, y, z] = [side(0, 3), side(3, 6), side(6, 0)];
+      if ((x >= -1e-6 && y >= -1e-6 && z >= -1e-6) || (x <= 1e-6 && y <= 1e-6 && z <= 1e-6)) return true;
+    }
+    return false;
+  };
+  const any = (lat, lng) => meshes.some((m) => wet(m, lat, lng));
+  const lido = (lat, lng) => Math.hypot((lat - 33.611) * 110.916, (lng + 117.916) * 92.42) < 0.5;
+  const dry = [];
+  let onLido = 0;
+  for (const h of OC_HARBORS) h.line.slice(1).forEach((b, i) => {
+    const a = h.line[i];
+    for (let k = 0; k <= 20; k++) {
+      const [lat, lng] = [a.lat + ((b.lat - a.lat) * k) / 20, a.lng + ((b.lng - a.lng) * k) / 20];
+      if (any(lat, lng)) continue;
+      if (lido(lat, lng)) onLido++;
+      else dry.push(`${h.name} ${lat.toFixed(4)}, ${lng.toFixed(4)}`);
+    }
+  });
+  check("water covers every centre line, but for where Newport's crosses Lido Isle", dry.length === 0 && onLido > 0 && onLido < 20, `${onLido} spots on the island; ${dry.slice(0, 3).join("; ")}`);
+  const around = (lat, lng, km) => Array.from({ length: 12 }, (_, i) => [lat + (Math.sin(i) * km) / 110.916, lng + (Math.cos(i) * km) / 92.42]);
+  check("Lido Isle and Balboa Island are dry land", [[33.611, -117.916], [33.606, -117.889]].every(([lat, lng]) => around(lat, lng, 0.08).every(([a, b]) => !any(a, b) && !harborAt(a, b) && sampleElevationFt(a, b) >= 2)));
+  const beside = [[33.6135, -117.916], [33.6085, -117.916]];
+  check("there is water on both sides of Lido Isle", beside.every(([lat, lng]) => any(lat, lng)));
+
+  const [newport, backBay] = meshes;
+  const touching = Array.from({ length: 60 }, (_, i) => 33.605 + i * 0.0002).filter((lat) => wet(newport, lat, -117.9048) || wet(backBay, lat, -117.9048)).length;
+  check("Newport Harbor runs into the Back Bay with no dry gap", wet(newport, 33.608, -117.905) && wet(backBay, 33.6165, -117.904) && touching === 60, `${touching} of 60`);
+  check("and out to the sea by the Wedge", wet(newport, 33.5935, -117.8795) && isOcean(33.59, -117.8783) && wet(newport, 33.59, -117.8783));
+
+  let strays = 0;
+  let coarse = 0;
+  const gap = [];
+  for (const exag of [1, 2.8, 6]) {
+    stage.setLayers({ ...LAYERS, verticalExaggeration: exag });
+    for (let i = 0; i < 200; i++) frame(50);
+    stage.scene.updateMatrixWorld();
+    let low = Infinity;
+    for (const m of meshes) {
+      const p = m.geometry.getAttribute("position");
+      for (let i = 0; i < p.count; i += 3) {
+        for (const [a, b, c] of [[1, 0, 0], [0, 1, 0], [0, 0, 1], [1 / 3, 1 / 3, 1 / 3]]) {
+          const x = p.getX(i) * a + p.getX(i + 1) * b + p.getX(i + 2) * c;
+          const z = p.getZ(i) * a + p.getZ(i + 1) * b + p.getZ(i + 2) * c;
+          low = Math.min(low, m.matrixWorld.elements[13] - elevationFtToWorldY(gridElevationFt(stage.grid, x, z), exag));
+          if (exag !== 1) continue;
+          coarse++;
+          const at = worldToLatLng(x, z);
+          if (!isInsideOrangeCounty(at.lat, at.lng) && !isOcean(at.lat, at.lng)) strays++;
+        }
+      }
+    }
+    gap.push(low);
+  }
+  check("harbor water is above the drawn ground everywhere at 1x, 2.8x and 6x", gap.every((g) => g > 0.02), `closest ${gap.map((g) => g.toFixed(3)).join(", ")} units`);
+  check("all three stay inside the county, or off its shore", strays === 0 && coarse > 1000, `${strays} of ${coarse} spots`);
+
+  const pch = stage.freewayRecords.find((r) => r.feature.id === "pch-sr1").samples.map((s) => worldToLatLng(s.x, s.z));
+  const fine = pch.slice(1).flatMap((b, i) => Array.from({ length: 10 }, (_, k) => [pch[i].lat + ((b.lat - pch[i].lat) * k) / 10, pch[i].lng + ((b.lng - pch[i].lng) * k) / 10]));
+  const crossings = fine.filter(([lat, lng]) => harborKm(lat, lng) < 0);
+  check("PCH is over water only at the Back Bay bridge", crossings.length > 0 && crossings.every(([lat, lng]) => Math.hypot((lat - 33.6165) * 110.916, (lng + 117.904) * 92.42) < 0.35), `${crossings.length} of ${fine.length} spots`);
+  const creek = OC_RIVERS.find((r) => r.id === "san-diego-creek").points;
+  check("San Diego Creek ends in the Back Bay and does not run on beside it", harborAt(creek.at(-1).lat, creek.at(-1).lng)?.id === "upper-newport-bay" && creek.slice(0, -1).every((p) => harborKm(p.lat, p.lng) > 0));
+
+  // Straight down on the water, as a pointer would: no tower or pin in the way.
+  stage.setLayers({ ...LAYERS, populationMode: "off", showPeaks: false });
+  for (let i = 0; i < 200; i++) frame(50);
+  let clicked;
+  let hovered;
+  stage.callbacks.onSelect = (e) => (clicked = e);
+  stage.callbacks.onHoverEntity = (e) => (hovered = e);
+  const point = (lat, lng) => {
+    const w = latLngToWorld(lat, lng);
+    stage.camera.position.set(w.x, 20, w.z + 0.01);
+    stage.camera.lookAt(w.x, 0, w.z);
+    stage.camera.updateMatrixWorld();
+    const ev = { clientX: 525, clientY: 324 };
+    stage.handlePointerMove(ev);
+    stage.handlePointerDown(ev);
+    stage.handlePointerUp(ev);
+    return [hovered?.id, clicked?.id].join();
+  };
+  const named = [[33.604, -117.896], [33.638, -117.886], [33.7185, -118.0615]].map(([lat, lng]) => point(lat, lng));
+  check("a click or hover on the water names it", named.join(" ") === "newport-harbor,newport-harbor upper-newport-bay,upper-newport-bay huntington-harbour,huntington-harbour" && OC_HARBORS.every((h) => placeById(h.id)), named.join(" "));
+  check("and dry land next to it names nothing", point(33.7, -117.95) === ",");
+  stage.setSelected({ kind: "landmark", id: "newport-harbor" });
+  check("a chosen harbor gets the map's ring and label", stage.selectionRing.visible && stage.selectionSprite !== null);
+
+  let freed = 0;
+  const parts = meshes.flatMap((m) => [m.geometry, m.material]);
+  for (const part of parts) part.addEventListener("dispose", () => freed++);
+  stage.dispose();
+  stage.dispose();
+  check("each harbor is freed once", freed === parts.length && parts.length === 6, `${freed}`);
 }
 
 // ---------------------------------------------------------------------------

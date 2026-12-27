@@ -65,6 +65,7 @@ import {
 import { legendFor } from "./palette";
 import { usePageDrawers } from "./pageDrawers";
 import { createLatestRequest } from "./stageKit";
+import { placeById } from "./harbors";
 import { OcMapStage } from "./scene";
 import type {
   CameraPresetId,
@@ -459,7 +460,7 @@ export function OcMapPage(_props: RouteProps) {
         const z = getZipByCode(entity.zip);
         if (z) stageRef.current?.flyToLatLng(z.lat, z.lng, z.elevationFt);
       } else if (entity.kind === "landmark") {
-        const lm = OC_LANDMARKS.find((item) => item.id === entity.id);
+        const lm = placeById(entity.id);
         if (lm) stageRef.current?.flyToLatLng(lm.lat, lm.lng, lm.elevationFt);
       }
     },
@@ -609,7 +610,7 @@ export function OcMapPage(_props: RouteProps) {
 
   const selectedLandmark = React.useMemo<OcLandmark | null>(() => {
     if (!selected || selected.kind !== "landmark") return null;
-    return OC_LANDMARKS.find((lm) => lm.id === selected.id) ?? null;
+    return placeById(selected.id) ?? null;
   }, [selected]);
 
   const selectedWeather = React.useMemo<LocalWeatherSample | null>(() => {
@@ -671,7 +672,7 @@ export function OcMapPage(_props: RouteProps) {
       const z = getZipByCode(hoveredEntity.zip);
       return z ? `ZIP ${z.zip} · ${z.city}` : null;
     }
-    const lm = OC_LANDMARKS.find((item) => item.id === hoveredEntity.id);
+    const lm = placeById(hoveredEntity.id);
     return lm ? `${lm.name} · ${fmtInt(lm.elevationFt)} ft` : null;
   }, [hoveredEntity]);
 

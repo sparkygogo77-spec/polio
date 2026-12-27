@@ -1,6 +1,6 @@
 /** Contour lines, sand, surf and the county line, drawn per screen pixel in the land's own shader: whole and even at any zoom. */
 import type * as THREE from "three";
-import type { Rgb } from "./palette.ts";
+import { BEACH, depthColor, type Rgb } from "./palette.ts";
 import { CONTOUR_GLSL } from "./relief.ts";
 import { SHORE_GLSL } from "./shore.ts";
 
@@ -13,9 +13,11 @@ export interface LandLineSwitches {
   county: { value: number };
 }
 
-const BEACH: Rgb = { r: 0.76, g: 0.68, b: 0.5 };
 const BORDER: Rgb = { r: 0.55, g: 0.9, b: 1 };
 const SURF: Rgb = { r: 0.97, g: 1, b: 1 };
+/** The sea bed's own colour at the depth it has just past the surf. */
+const SHALLOW: Rgb = { r: 0, g: 0, b: 0 };
+depthColor(22, SHALLOW);
 
 const vec3 = (c: Rgb) => `vec3(${c.r.toFixed(4)}, ${c.g.toFixed(4)}, ${c.b.toFixed(4)})`;
 const PASSED = ["heightFt", "lineShade", "coastKm", "countyKm"].map((name) => ({ name, varying: `v${name[0]!.toUpperCase()}${name.slice(1)}` }));
@@ -45,12 +47,14 @@ export function patchLandShader(shader: LandShader, on: LandLineSwitches): boole
   float coastPx = length(vec2(dFdx(vCoastKm), dFdy(vCoastKm)));
   float countyPx = length(vec2(dFdx(vCountyKm), dFdy(vCountyKm)));
   float sand = 0.85 * sandStrength(vCoastKm);
+  float shallow = shallowStrength(vCoastKm);
   float dim = countyDim(vCountyKm, vCoastKm, countyPx);
   float surf = vCountyKm > 0.0 ? surfStrength(vCoastKm, coastPx) : 0.0;
   float county = countyOn * (vHeightFt > 2500.0 ? 0.3 : 0.6) * countyLineStrength(vCountyKm, vCoastKm, countyPx);
-  if (strength + sand + surf + county > 0.0 || dim < 1.0) {
+  if (strength + sand + shallow + surf + county > 0.0 || dim < 1.0) {
     vec3 land = pow(max(diffuseColor.rgb, vec3(0.0)), vec3(1.0 / 2.2));
     land = mix(land, min(vec3(1.0), ${vec3(BEACH)} * mix(1.0, vLineShade, 0.6)), sand);
+    land = mix(land, ${vec3(SHALLOW)}, shallow);
     land = mix(land, ink, strength) * dim;
     land = mix(land, ${vec3(BORDER)}, county);
     land = mix(land, ${vec3(SURF)}, surf);

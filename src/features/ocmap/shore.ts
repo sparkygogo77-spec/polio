@@ -108,6 +108,14 @@ export function sandStrength(coastKm: number): number {
   return ramp(-0.44, -0.4, coastKm) * (1 - ramp(0.08, 0.25, coastKm));
 }
 
+/**
+ * Even shallow water just past the surf, 0 to 1. The sea bed's points nearest the shore are sand coloured, and would show there as
+ * small teeth: a cell reaches 357 m, so their colour is gone by 0.72 km out.
+ */
+export function shallowStrength(coastKm: number): number {
+  return ramp(-0.72, -0.52, coastKm) * (1 - ramp(-0.44, -0.4, coastKm));
+}
+
 /** Surf, 0 to 1: 120 m wide, and never under 2 pixels. */
 export function surfStrength(coastKm: number, kmPerPx: number): number {
   const px = Math.max(kmPerPx, 0.00001);
@@ -129,6 +137,9 @@ export function countyDim(countyKm: number, coastKm: number, kmPerPx: number): n
 export const SHORE_GLSL = `
 float sandStrength(float coastKm) {
   return smoothstep(-0.44, -0.4, coastKm) * (1.0 - smoothstep(0.08, 0.25, coastKm));
+}
+float shallowStrength(float coastKm) {
+  return smoothstep(-0.72, -0.52, coastKm) * (1.0 - smoothstep(-0.44, -0.4, coastKm));
 }
 float surfStrength(float coastKm, float kmPerPx) {
   float px = max(kmPerPx, 0.00001);
