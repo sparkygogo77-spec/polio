@@ -289,6 +289,32 @@ function LiveModulePreview({ mod }: { mod: LiveLearningModule }) {
     );
   }
 
+  if (key.includes("vehicles")) {
+    /* A bare chassis from above: two rails, four wheels, engine, driveshaft and rear axle. */
+    return (
+      <svg viewBox="0 0 360 156" className="ls-svg" aria-hidden="true">
+        <defs>
+          <linearGradient id={`bg-${uid}`} x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="#0a1830" />
+            <stop offset="100%" stopColor="#1a1220" />
+          </linearGradient>
+        </defs>
+        <rect width="360" height="156" fill={`url(#bg-${uid})`} />
+        <path d="M0 39H360M0 78H360M0 117H360M90 0V156M180 0V156M270 0V156" stroke="rgba(255,255,255,0.035)" />
+        <path d="M44 60H316M44 96H316M70 60V96M128 60V96M196 60V96M308 60V96" stroke="#94a3b8" strokeWidth="4" fill="none" />
+        <path d="M96 40V116M264 40V116" stroke={c1} strokeWidth="5" />
+        <path d="M116 78H258" stroke={c1} strokeWidth="4" />
+        <rect x="68" y="64" width="46" height="28" rx="3" fill={c2} />
+        <rect x="116" y="69" width="34" height="18" rx="3" fill={c1} />
+        <circle cx="264" cy="78" r="9" fill={c1} />
+        {[[76, 26], [76, 112], [244, 26], [244, 112]].map(([x, y]) => (
+          <rect key={`${x}-${y}`} x={x} y={y} width="40" height="18" rx="4" fill="#1f2937" stroke="#94a3b8" strokeWidth="1.4" />
+        ))}
+        <path d="M166 78l-7-5v10zM206 78l-7-5v10zM240 78l-7-5v10z" fill="#fef08a" />
+      </svg>
+    );
+  }
+
   /* A module that began as a blueprint keeps that blueprint's picture. */
   const blueprint = FUTURE_LEARNING_CONCEPTS.find((c) => c.liveModuleId === mod.id);
   if (blueprint) return <BlueprintGlyphPreview theme={blueprint.previewTheme} />;

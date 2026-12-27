@@ -49,6 +49,8 @@ interface ArrowRun { mesh: THREE.InstancedMesh; curve: THREE.CurvePath<THREE.Vec
 export interface CarRig {
   group: THREE.Group;
   parts: Map<string, PartInfo>;
+  /** One group per part, wherever it hangs, for the layer switches. */
+  layered: THREE.Group[];
   spinners: Spinner[];
   arrows: ArrowRun[];
   /** Rear wheels, moved by the bump. `axle` is null when each side moves on its own. */
@@ -109,7 +111,7 @@ class CarBuilder {
       group.add(g);
     }
     this.rig = {
-      group, parts: new Map(), spinners: [], arrows: [],
+      group, parts: new Map(), layered: [], spinners: [], arrows: [],
       rear: { axle: null, left: null, restY: 0 }, fit: { center: new THREE.Vector3(), radius: 1 },
     };
   }
@@ -117,6 +119,7 @@ class CarBuilder {
   part(id: string, kind: PartKind, layer: LayerId, name: string, job: string, parent?: THREE.Object3D): THREE.Group {
     const g = new THREE.Group();
     g.userData = { partId: id, layer };
+    this.rig.layered.push(g);
     this.rig.parts.set(id, { id, kind, layer, name, job });
     (parent ?? this.layers[layer]).add(g);
     return g;
@@ -568,6 +571,7 @@ export function createVehicleRig(): VehicleRig {
   const shells: THREE.Material[] = [];
 
   const cars = {} as Record<VehicleId, CarRig>;
+  const data = Object.fromEntries(VEHICLES.map((v) => [v.id, v])) as Record<VehicleId, VehicleData>;
   const bump = new THREE.Group();
   const bumpMesh = new THREE.Mesh(new THREE.BoxGeometry(0.5, 1, 0.4), mats.fuel);
   bumpMesh.position.y = 0.5;
@@ -607,12 +611,12 @@ export function createVehicleRig(): VehicleRig {
 
   const apply = (state: SceneState, dt: number) => {
     const car = cars[state.vehicleId];
-    const v = VEHICLES.find((x) => x.id === state.vehicleId)!;
+    const v = data[state.vehicleId];
     if (current !== state.vehicleId) {
       for (const id of Object.keys(cars) as VehicleId[]) cars[id].group.visible = id === state.vehicleId;
       current = state.vehicleId;
     }
-    car.group.traverse((o) => { if (o.userData.layer) o.visible = state.layers[o.userData.layer as LayerId]; });
+    for (const node of car.layered) node.visible = state.layers[node.userData.layer as LayerId];
     for (const s of car.spinners) {
       s.node.rotation[s.axis] = (s.node.rotation[s.axis] + (s.sign * state.solution[s.key] * Math.PI * 2 * dt) / 60 / SLOW_MOTION) % (Math.PI * 2);
     }
@@ -815,6 +819,10 @@ export class VehiclesStage {
     this.camera.position.copy(this.flight.p1);
     this.controls.target.copy(this.flight.t1);
     this.controls.update();
+  }
+
+  public partInfo(vehicleId: VehicleId, id: string): PartInfo | null {
+    return this.rig.cars[vehicleId].parts.get(id) ?? null;
   }
 
   public renderFrame(state: SceneState, dt: number, moving = true): void {

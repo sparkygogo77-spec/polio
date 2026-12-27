@@ -157,6 +157,25 @@ export const LIVE_LEARNING_MODULES: readonly LiveLearningModule[] = [
       "A 3D circuit bench where every colour, bead and energy bar comes from a real circuit solver. Charge a capacitor, tune a coil and capacitor to a radio frequency, then see the electric and magnetic waves that leave an antenna half a wavelength long.",
   },
   {
+    id: "us-vehicles-3d",
+    title: "US Vehicle Engineering 3D",
+    subtitle: "Six Common Cars, Six Ways to Build One",
+    route: "/vehicles",
+    reportId: "us-vehicle-engineering",
+    domain: "Engineering & Physics",
+    status: "LIVE 3D",
+    accent: "#60a5fa",
+    accentSecondary: "#fb923c",
+    highlights: [
+      "Cutaways of the F-150, Wrangler Rubicon, Civic, Camry Hybrid, Model Y and Mustang GT, with six layers to switch on and off",
+      "Live gearing, tyre grip, weight shift, hybrid power split, energy recovery and towing sums",
+      "Any two cars side by side, with the differences marked and why each one matters",
+    ],
+    badge: "6 Cars · Live Numbers",
+    description:
+      "See how six cars that are everywhere on US roads are built in six different ways. Drive each one with sliders, watch the power reach its wheels, and compare any two. Every number has a source or is marked as an estimate.",
+  },
+  {
     id: "oc-map-3d",
     title: "Orange County 3D Terrain, Weather & Population",
     subtitle: "Elevation Relief, Rainfall Cells & 34-City Towers",

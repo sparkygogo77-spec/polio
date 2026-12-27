@@ -80,7 +80,7 @@ export const VEHICLES: readonly VehicleData[] = [
       name: "3.6L V6",
       hp: s(285, "hp", SOURCES.jeep), hpRpm: s(6400, "rpm", SOURCES.jeep),
       torqueLbFt: s(260, "lb-ft", SOURCES.jeep), torqueRpm: s(4800, "rpm", SOURCES.jeep),
-      idleRpm: e(700, "rpm"), redlineRpm: e(6600, "rpm"),
+      idleRpm: e(700, "rpm"), redlineRpm: s(6600, "rpm", SOURCES.jeep),
     },
     motors: null, batteryChargeKw: null,
     gearboxes: [
@@ -89,7 +89,7 @@ export const VEHICLES: readonly VehicleData[] = [
     ],
     lowRange: s(4, ":1", SOURCES.jeep),
     curbLb: s(4623, "lb", SOURCES.jeep), frontShare: s(2451 / 4623, "of weight", SOURCES.jeep), wheelbaseIn: s(118.4, "in", SOURCES.jeep),
-    trackIn: e(63, "in"), cgHeightIn: e(29, "in"), tyreDiameterIn: s(32.7, "in", SOURCES.jeep), efficiency: e(0.85, "of power"),
+    trackIn: s(64.4, "in", SOURCES.jeep), cgHeightIn: e(29, "in"), tyreDiameterIn: s(32.7, "in", SOURCES.jeep), efficiency: e(0.85, "of power"),
     rollStiffness: e(700, "lb-ft per degree"), barStiffness: e(500, "lb-ft per degree"),
     towingLb: s(5000, "lb", SOURCES.jeep), gcwrLb: s(10300, "lb", SOURCES.jeep),
     compare: {
@@ -114,13 +114,13 @@ export const VEHICLES: readonly VehicleData[] = [
       name: "2.0L four-cylinder",
       hp: s(150, "hp", SOURCES.civic), hpRpm: s(6400, "rpm", SOURCES.civic),
       torqueLbFt: s(133, "lb-ft", SOURCES.civic), torqueRpm: s(4000, "rpm", SOURCES.civic), torqueRpmEnd: s(5000, "rpm", SOURCES.civic),
-      idleRpm: e(700, "rpm"), redlineRpm: e(6700, "rpm"),
+      idleRpm: e(700, "rpm"), redlineRpm: s(6700, "rpm", SOURCES.civic),
     },
     motors: null, batteryChargeKw: null,
-    gearboxes: [{ id: "cvt", name: "CVT (belt, no steps)", ratios: list([2.526, 0.408], SOURCES.civic), axle: e(4.8, ":1", "Estimate: Honda's sheet was searched and the final drive was not found.") }],
+    gearboxes: [{ id: "cvt", name: "CVT (belt, no steps)", ratios: list([2.526, 0.408], SOURCES.civic), axle: s(3.941, ":1", SOURCES.civic) }],
     lowRange: null,
     curbLb: s(2877, "lb", SOURCES.civic), frontShare: s(0.61, "of weight", SOURCES.civic), wheelbaseIn: s(107.7, "in", SOURCES.civic),
-    trackIn: e(61, "in"), cgHeightIn: e(21, "in"), tyreDiameterIn: e(25, "in"), efficiency: e(0.85, "of power"),
+    trackIn: s(61.5, "in", SOURCES.civic), cgHeightIn: e(21, "in"), tyreDiameterIn: s(25.3, "in", SOURCES.civic), efficiency: e(0.85, "of power"),
     rollStiffness: e(520, "lb-ft per degree"), barStiffness: e(330, "lb-ft per degree"), towingLb: null, gcwrLb: null,
     compare: {
       chassis: g("One-piece body (unibody)"),
@@ -133,7 +133,7 @@ export const VEHICLES: readonly VehicleData[] = [
       weight: f("61 / 39", SOURCES.civic),
       path: g("Engine, belt gearbox, two short front shafts"),
     },
-    notes: ["The 1.5L turbo is not in this sedan's 2025 list. It lives on in the Civic Si (200 hp, read in search results only)."],
+    notes: ["Tyre height is worked out from the listed size, 215/55R16.", "The 1.5L turbo is not in this sedan's 2025 list. It lives on in the Civic Si (200 hp, read in search results only)."],
   },
   {
     id: "camry", name: "Toyota Camry Hybrid", exact: "2025 Toyota Camry, front-wheel drive",
@@ -213,7 +213,7 @@ export const VEHICLES: readonly VehicleData[] = [
     ],
     lowRange: null,
     curbLb: s(3821, "lb", SOURCES.mustangData), frontShare: e(0.54, "of weight"), wheelbaseIn: s(107.05, "in", SOURCES.mustangData),
-    trackIn: e(63, "in"), cgHeightIn: e(20, "in"), tyreDiameterIn: e(27, "in"), efficiency: e(0.85, "of power"),
+    trackIn: s(63.5, "in", SOURCES.mustangData), cgHeightIn: e(20, "in"), tyreDiameterIn: e(27, "in"), efficiency: e(0.85, "of power"),
     rollStiffness: e(850, "lb-ft per degree"), barStiffness: e(650, "lb-ft per degree"), towingLb: null, gcwrLb: null,
     compare: {
       chassis: g("One-piece body (unibody)"),
