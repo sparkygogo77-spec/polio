@@ -2,7 +2,7 @@ import { Clock, Copy, ExternalLink, Feather, Files, Play, Send, Trash2, Video } 
 import { startClipAfterPublish } from "./afterPublish";
 import { defineFeature, type MenuEntry } from "@/core/types";
 import { sendDraft, apiStatus } from "./send";
-import { draftTitle, useTweets, type Draft } from "./store";
+import { draftNow, draftTitle, useTweets, type Draft } from "./store";
 import { intentUrl } from "./text";
 
 /**
@@ -179,40 +179,53 @@ export const tweets = defineFeature({
 
 let busy = false;
 
-/** Look through the queue and send what is due. `manual` sends the retries that are still waiting. */
+/** Is this draft to go out now? `manual` takes the retries that are still waiting too. */
+const isDue = (d: Draft, manual: boolean, now = Date.now()): d is Draft & { scheduledAt: number } =>
+  d.status === "scheduled" && d.scheduledAt != null && now >= d.scheduledAt && (manual || !d.nextAttemptAt || now >= d.nextAttemptAt);
+
+/** Look through the queue and send what is due. With the Builder open in two tabs, only the one that holds the lock does. */
 export async function tick(manual: boolean) {
   if (busy) return;
   busy = true;
   try {
-    const { getActions } = await import("@/core/actions");
-    const ctx = getActions();
-    const st = useTweets.getState();
-    const now = Date.now();
-    const windowMs = ctx.getSetting<number>(s("sendWindowMin")) * 60_000;
-    for (const d of st.drafts) {
-      if (d.status !== "scheduled" || d.scheduledAt == null) continue;
-      if (now < d.scheduledAt) continue;
-      if (!manual && d.nextAttemptAt && now < d.nextAttemptAt) continue;
-      if (d.attempts === 0 && now - d.scheduledAt > windowMs) {
-        useTweets.getState().markMissed(d.id);
-        ctx.publish({ key: `tweets:missed:${d.id}`, title: `Missed: ${draftTitle(d)}`, body: "The console was closed through its window. Reschedule it, or send it now.", level: "warn", source: G, toast: true, action: { label: "Open", onClick: () => { useTweets.getState().focus(d.id); ctx.openPanel("tweets"); } } });
-        continue;
-      }
-      await sendOne(d.id, false, ctx);
-    }
+    const locks = typeof navigator === "undefined" ? undefined : navigator.locks;
+    if (!locks) await sendDue(manual);
+    else await locks.request("polio.tweets.queue", { ifAvailable: true }, async (lock) => { if (lock) await sendDue(manual); });
   } finally {
     busy = false;
+  }
+}
+
+async function sendDue(manual: boolean) {
+  const { getActions } = await import("@/core/actions");
+  const ctx = getActions();
+  const st = useTweets.getState();
+  const now = Date.now();
+  const windowMs = ctx.getSetting<number>(s("sendWindowMin")) * 60_000;
+  for (const { id } of st.drafts.filter((x) => isDue(x, manual, now))) {
+    /* Another tab may have sent it, moved it or deleted it since this one heard. */
+    const d = draftNow(id);
+    if (!d || !isDue(d, manual)) continue;
+    if (d.attempts === 0 && now - d.scheduledAt > windowMs) {
+      useTweets.getState().markMissed(d.id);
+      ctx.publish({ key: `tweets:missed:${d.id}`, title: `Missed: ${draftTitle(d)}`, body: "The console was closed through its window. Reschedule it, or send it now.", level: "warn", source: G, toast: true, action: { label: "Open", onClick: () => { useTweets.getState().focus(d.id); ctx.openPanel("tweets"); } } });
+      continue;
+    }
+    await sendOne(d.id, false, ctx);
   }
 }
 
 /** Send one draft through the API, with the queue's retry rules. */
 export async function sendOne(id: string, manual: boolean, ctx: { getSetting: <T>(id: string) => T; publish: (i: import("@/core/types").ToastInput) => void; play: (c: import("@/core/types").CueName) => void; openPanel: (p: "tweets") => void; copy: (t: string, l?: string) => Promise<void> }) {
   const st = useTweets.getState();
-  const d = st.drafts.find((x) => x.id === id);
-  if (!d || d.status === "sending") return;
+  const asked = draftNow(id);
+  if (!asked || asked.status === "sending") return;
   const sounds = ctx.getSetting<boolean>(s("sounds"));
   const toast = ctx.getSetting<boolean>(s("toastOnSend"));
   const status = await apiStatus();
+  /* Asking took a moment: gone, or sent or taken off the queue in another tab, it does not go out from here. */
+  const d = draftNow(id);
+  if (!d || d.status !== asked.status) return;
   if (!status.configured) {
     st.markFailed(id, "No X keys on the server. Open in X to post it by hand.", null, true);
     ctx.publish({

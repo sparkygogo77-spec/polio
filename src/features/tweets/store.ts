@@ -18,6 +18,7 @@ import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import { uid } from "@/core/lib/ids";
 import { useLayoutEffect } from "react";
+import { followOtherTabs, neverSaved, putQuietly, storedState } from "@/core/otherTabs";
 import { deleteBlob } from "./media";
 
 export type DraftStatus = "draft" | "scheduled" | "sending" | "sent" | "failed" | "missed";
@@ -164,11 +165,17 @@ export function draftTitle(d: Draft): string {
   return first.length > 42 ? `${first.slice(0, 40)}…` : first;
 }
 
+/** The drafts this tab has on the wire: only this tab knows how they end. */
+const sendingHere = new Set<string>();
+
 export const useTweets = create<TweetsState>()(
   persist(
     (set, get) => {
-      const touch = (id: string, fn: (d: Draft) => Draft) =>
+      const touch = (id: string, fn: (d: Draft) => Draft) => {
         set((s) => ({ drafts: s.drafts.map((d) => (d.id === id ? { ...fn(d), updatedAt: Date.now() } : d)) }));
+        /* Sent, failed or put back: another tab may change it again. */
+        if (get().drafts.find((d) => d.id === id)?.status !== "sending") sendingHere.delete(id);
+      };
       const log = (entry: Omit<LogEntry, "id" | "at">) =>
         set((s) => ({ log: [{ id: uid("l"), at: Date.now(), ...entry }, ...s.log].slice(0, LOG_LIMIT) }));
       return {
@@ -237,7 +244,7 @@ export const useTweets = create<TweetsState>()(
           touch(id, (d) => ({ ...d, scheduledAt: null, status: "draft", attempts: 0, lastError: null, nextAttemptAt: null }));
           log({ draftId: id, level: "info", title: "Taken off the queue" });
         },
-        markSending: (id) => touch(id, (d) => ({ ...d, status: "sending" })),
+        markSending: (id) => { sendingHere.add(id); touch(id, (d) => ({ ...d, status: "sending" })); },
         markSent: (id, ids) => {
           touch(id, (d) => ({ ...d, status: "sent", sentIds: ids, sentAt: Date.now(), lastError: null, nextAttemptAt: null }));
           log({ draftId: id, level: "success", title: "Sent", body: ids.length > 1 ? `${ids.length} posts in the thread` : `Post ${ids[0] ?? ""}` });
@@ -279,6 +286,39 @@ export const useTweets = create<TweetsState>()(
     },
   ),
 );
+
+/** A draft another tab saved. One it is sending now stays "sending": it is not one a crash left behind (`restoreDraft`). */
+const theirDraft = (saved: Partial<Draft>): Draft => ({ ...emptyDraft(), ...saved });
+const isDraft = (d: unknown): d is Partial<Draft> & { id: string } => !!d && typeof (d as Draft).id === "string" && Array.isArray((d as Draft).posts);
+
+/* What is open and the rail's filter stay this tab's own. */
+followOtherTabs(useTweets, (saved, now, was) => {
+  if (!Array.isArray(saved.drafts)) return null;
+  const mine = new Map(now.drafts.map((d) => [d.id, d] as const));
+  const theirs = saved.drafts.filter(isDraft).map((d) => (sendingHere.has(d.id) ? mine.get(d.id) ?? theirDraft(d) : theirDraft(d)));
+  const unsaved = neverSaved(now.drafts, theirs, was && (was.drafts ?? []), (d) => d.id);
+  /* Deleted in the other tab while it is on its way from here: it stays until it is known how that ended. */
+  const onWire = now.drafts.filter((d) => sendingHere.has(d.id) && !theirs.includes(d) && !unsaved.includes(d));
+  const drafts = [...unsaved, ...onWire, ...theirs];
+  return {
+    ...now,
+    drafts,
+    log: Array.isArray(saved.log) ? (saved.log as LogEntry[]) : now.log,
+    focusedId: drafts.some((d) => d.id === now.focusedId) ? now.focusedId : null,
+  };
+});
+
+/** The draft as the browser holds it now, put in this tab's list too; undefined when it is not there. Asked before a post goes out. */
+export function draftNow(id: string): Draft | undefined {
+  const now = useTweets.getState();
+  if (sendingHere.has(id) || !useTweets.persist.hasHydrated()) return now.drafts.find((d) => d.id === id);
+  const drafts = storedState(useTweets)?.drafts;
+  const saved = Array.isArray(drafts) ? drafts.filter(isDraft).find((d) => d.id === id) : undefined;
+  if (!saved) return undefined;
+  const d = theirDraft(saved);
+  putQuietly(useTweets, { ...now, drafts: now.drafts.some((x) => x.id === id) ? now.drafts.map((x) => (x.id === id ? d : x)) : [d, ...now.drafts] });
+  return d;
+}
 
 /** Every console surface calls this first, so the saved drafts come back before anything writes. */
 export function useTweetsHydration() {
