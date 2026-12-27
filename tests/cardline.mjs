@@ -36,8 +36,11 @@ const sb = src("src/features/agents/panel/StatusBits.tsx");
 check("2. the folder press opens the panel's Files, not the PC folder", /onClick=\{\(e\) => \{ e\.stopPropagation\(\); void openChatProject\(/.test(sb) && /useFiles\.setState\(\{ open: true/.test(sb));
 
 /* 3a */
-const mgr = src("src/features/agents/manager.ts");
-check("3. no confirmation checks gathered for a cube", /const checks: Check\[\] = \(feed\.checks \?\? \[\]\)\.filter\(\(c\) => c\.id\.startsWith\("try:"\)/.test(mgr));
+/* BUILDERFAST picks the open checks out once per read; what reaches a cube is asked of the function itself. */
+const { cubeOf } = await import("../src/features/agents/manager.ts");
+const looks = { id: "looks-right-1", lane: "SHOP" }, tried = { id: "try:shop:1", lane: "SHOP" };
+const cube = cubeOf({ checks: [looks, tried, { ...tried, id: "try:shop:2", checked: true }, { ...tried, id: "try:else:1", lane: "OTHER" }], rounds: [], coordinators: [] }, { id: "x", lane: "SHOP", name: "Shop" });
+check("3. no confirmation checks gathered for a cube", cube.checks.map((c) => c.id).join() === "try:shop:1" && cube.count === 1, JSON.stringify(cube));
 check("3. no Looks right button", !src("src/features/agents/AgentsManager.tsx").includes(">Looks right<"));
 
 const f = results.filter((r) => !r).length;

@@ -1,6 +1,6 @@
 "use client";
 import { Button } from "@/core/ui";
-import { useLive } from "../feed";
+import { useLive, usePrivate } from "../feed";
 import React from "react";
 import { sendPicturesAfter, useDraft, usePromptPictures } from "@/features/agents/park/promptPictures";
 import { useTextZoom } from "../inbox/BoardLookBar";
@@ -12,7 +12,7 @@ import { post } from "../panel/MessageVoid";
 import { ANSWER_URL } from "../Decisions";
 import { HELPER_ORIGIN } from "../context";
 import { iconOf } from "../chatLook";
-import { chatName, labelWithIcon } from "./senderName";
+import { askerLabel, askerName, chatName, labelWithIcon } from "./senderName";
 import { suggestAnswer, tweakAnswer, type AskFill } from "../askRow";
 import { answerIn, emptyBox, fillBox, replyBox, sentBox, typeBox, unfillBox, type AnswerBox } from "./groupChatModel";
 import { chooseIn } from "@/features/hub/sandui/Questions";
@@ -72,14 +72,14 @@ export async function sendAnswer({ s, fill }: { s: Slide; fill: AskFill }, draft
   return ("key" in a ? chooseIn(s, a.key) : answerInWords(s, a.words, chooseIn)).catch(() => "Not saved. Your answer is still in the box.");
 }
 
-/** Which question the box answers, and what waits. `hide` takes names out on a private screen. */
-export function AnswerBar({ box, onUnfill, hide = (t) => t }: { box: AnswerBox<Slide, unknown>; onUnfill: () => void; hide?: (text: string) => string }) {
+/** Which question the box answers, and what waits. On a private screen (`priv`) the asker goes by its code; `hide` takes paths and ids out of the words. */
+export function AnswerBar({ box, onUnfill, priv = false, hide = (t) => t }: { box: AnswerBox<Slide, unknown>; onUnfill: () => void; priv?: boolean; hide?: (text: string) => string }) {
   const row: React.CSSProperties = { display: "flex", justifyContent: "space-between", gap: 6, fontSize: 10.5, padding: "2px 6px", borderRadius: 6 };
   const key: React.CSSProperties = { background: "none", border: 0, color: "#fff", cursor: "pointer", flexShrink: 0 };
   const waits = box.aside.at(-1);
   return <>
     {box.on ? <div data-gc-answering={box.on.s.id} style={{ ...row, color: "#86efac", background: "rgba(52,227,162,.12)" }}>
-      <span className="truncate" title={hide(box.on.s.title)}>Answering {hide(box.on.s.who)}: {hide(box.on.s.title)}</span>
+      <span className="truncate" title={hide(box.on.s.title)}>Answering {askerName(box.on.s, priv)}: {hide(box.on.s.title)}</span>
       <button type="button" aria-label="Don't send this as the answer" title="Don't send this as the answer: your own words are kept" onClick={onUnfill} style={key}>✕</button>
     </div> : null}
     {waits ? <div data-gc-aside={box.aside.length} style={{ ...row, color: "#cbd5e1", background: "rgba(255,255,255,.07)" }}>
@@ -181,7 +181,8 @@ function OneQuestion({ s, at, onBoard, tone, onShow, onChoose, onTweak, onDone, 
   const chat = s.chat;
   /* 🎨 CHATLOOK: who asks, by its own icon (a colour emoji) and in its own colour. */
   const called = chatName(chat) || s.who;
-  const from = chat?.emoji && called ? `${iconOf(chat.emoji)} ${called}` : labelWithIcon(chat?.id ?? s.who, called, chat?.model);
+  const priv = usePrivate((p) => p.on);
+  const from = askerLabel(s, priv, chat?.emoji && called ? `${iconOf(chat.emoji)} ${called}` : labelWithIcon(chat?.id ?? s.who, called, chat?.model));
   const fromTone = tones ?? "#ffd479";
   const link = chat ? openChatLink(chat.id) : "";
   const letter = (k: number) => { const o = options[k]; if (o) onShow(at, o.key); };

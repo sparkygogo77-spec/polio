@@ -91,7 +91,7 @@ check("a given verdict has no take-back key; the next rating changes the draft",
 const { textZoom } = await import("../src/features/agents/inbox/qboardLook.ts");
 check("text zoom is 1 at the default size", textZoom(DEFAULT_LOOK) === 1, textZoom(DEFAULT_LOOK));
 check("text zoom grows with A+", textZoom({ ...DEFAULT_LOOK, size: 1.5 }) === 1.25, textZoom({ ...DEFAULT_LOOK, size: 1.5 }));
-check("the in-chat question follows the text size", /style=\{\{ zoom, cursor: "pointer"/.test(src("src/features/agents/coordpanel/QuestionInChat.tsx")));
+check("the in-chat question follows the text size", /const zoom = useTextZoom\(\);[^]*?<div data-chat-question=\{s\.id\} data-text-zoom=\{zoom\}[^]{0,800}?style=\{\{ zoom, minWidth: 0 \}\}>/.test(src("src/features/agents/coordpanel/QuestionInChat.tsx")));
 check("the Feed follows the text size", /data-text-zoom=\{zoom\} style=\{\{ zoom, display: "flex"/.test(src("src/features/feed/FeedView.tsx")));
 check("Takes by round follows the text size", /data-text-zoom=\{zoom\} style=\{\{ zoom, padding/.test(src("src/features/agents/coordpanel/files/RoundFiles.tsx")));
 check("Since folds to one line with only the question showing", /look\.detail === "question"[^]{0,200}?data-qboard-since=/.test(src("src/features/agents/inbox/InboxShelf.tsx")));

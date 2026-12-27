@@ -16,11 +16,13 @@ import type { AskFill } from "../askRow";
 import type { Slide } from "../manager";
 import { questionCards, LaneStrip, badge } from "../cpages/Conversation";
 import { useLive, usePrivate } from "../feed";
+import { scrub } from "../privacy";
+import { shown as drawable } from "@/core/lib/oldEmoji";
 import { useTokenStore } from "../graph/useTokens";
 import { useUsageFeed } from "./UsageStrip";
 import { deskTitleOf } from "../cpages/agentchats/store";
 import { displayChatTitle, hasLeadingIcon, secondaryCodeBadge, withSingleEmoji } from "../desktopTitle";
-import { chatFinder, chatName, messageSender, shownProfiles, type SenderName } from "./senderName";
+import { chatFinder, chatName, messageSender, recipientName, shownProfiles, type SenderName } from "./senderName";
 import { FullReportDrawer } from "./FullReportDrawer";
 import { AtJBadge, AtJFilter, MentionText, OriginChips, UnifiedGroupDeck, atJRing, type FindIdea } from "./UnifiedGroupDeck";
 import { laneLeads, type UnifiedPaneInput } from "./swarmStackModel";
@@ -460,7 +462,7 @@ function Bubble({ m, byId, colors, notes, messages, whoOf, depth, onReply, onRea
   const who = whoOf(m), name = who.name;
   const named = !desktop && model.toLowerCase().includes(name.toLowerCase());
   const bubbleLabel = named ? model : name;
-  const senderBadge = withSingleEmoji(sender?.icon || who.icon || MODEL_INFO[key].icon, bubbleLabel);
+  const senderBadge = withSingleEmoji(drawable(sender?.icon ?? "") || who.icon || MODEL_INFO[key].icon, bubbleLabel);
   const line = detailLine(detail), did = line.startsWith(detail.fromLabel) ? line.slice(detail.fromLabel.length).replace(/^[\s·]+/, "") : line;
   const codes = codeEntriesOf(m).length, docs = docEntriesOf(m).length;
   const tabBtn = (t: Exclude<Tab, null>, label: string, n: number) => <button type="button" data-msg-tab={t} aria-pressed={tab === t} onClick={() => setTab(tab === t ? null : t)}
@@ -810,7 +812,7 @@ export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef, fill
               return <button key={c.id} type="button" onClick={() => setTarget(c.id)} title={`${title}${codeBadge ? ` (${codeBadge})` : ""}${c.role ? ` — ${c.role}` : ""}${c.model ? ` · ${c.model}` : ""}`}
                 style={{ display: "inline-flex", alignItems: "center", gap: 4, maxWidth: 240, padding: "3px 8px", borderRadius: 999, fontWeight: 700, fontSize: 11, cursor: "pointer",
                   border: `1px solid ${target === c.id ? col : "rgba(255,255,255,.14)"}`, background: target === c.id ? `${col}28` : "rgba(255,255,255,.04)", color: "#eef2ff" }}>
-                {showIcon ? <span className="shrink-0">{c.icon}</span> : null}
+                {showIcon ? <span className="shrink-0">{drawable(c.icon)}</span> : null}
                 <span className="min-w-0 truncate">{title}</span>
                 {codeBadge ? <span className="shrink-0" style={{ opacity: 0.65, fontSize: 10 }}>{codeBadge}</span> : null}
                 {c.questions > 0 ? <span className="shrink-0" style={{ padding: "0 4px", borderRadius: 99, background: col, color: "#05070d", fontSize: 9.5, fontWeight: 900 }}>{c.questions}</span> : null}
@@ -939,13 +941,13 @@ export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef, fill
             <button type="button" aria-label="Cancel reply" title="Cancel reply" onClick={() => line.reply(null)} style={{ background: "none", border: 0, color: "#fff", cursor: "pointer" }}>✕</button>
           </div>
         ) : null}
-        <AnswerBar box={line.box} onUnfill={line.unfill} />
+        <AnswerBar box={line.box} onUnfill={line.unfill} priv={priv} hide={(t) => scrub(priv, t)} />
         <VoicePromptButton draft={draft} setDraft={setDraft} />
         <div style={{ display: "flex", gap: 5 }}>
           <textarea ref={boxRef} data-gc-box="" rows={boxRows(draft)} value={draft}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); } }}
-            placeholder={answering ? "Your answer…" : replyTo ? `Reply to ${whoOf(replyTo).name}…` : target === "all" ? "Message all coordinators in group chat…" : `Message @${target}…`}
+            placeholder={answering ? "Your answer…" : replyTo ? `Reply to ${whoOf(replyTo).name}…` : target === "all" ? "Message all coordinators in group chat…" : `Message ${recipientName(coords, target)}…`}
             style={{ flex: 1, minWidth: 0, padding: "6px 10px", borderRadius: 14, border: "1px solid rgba(255,255,255,.18)", background: "rgba(0,0,0,.35)", color: "#fff", fontSize: 12, lineHeight: 1.35, resize: "none", ...LINE_BOX }} />
           <button type="submit" disabled={sending} style={{ padding: "6px 12px", borderRadius: 999, border: 0, background: "#2563eb", color: "#fff", fontWeight: 800, fontSize: 11.5, cursor: "pointer" }}>{answering ? "Answer" : "Send"}</button>
         </div>

@@ -24,7 +24,7 @@ export const THINGS: Thing[] = [
   { id: "wasp", name: "Wasp", emoji: "🐝", match: /wasp|(^|[/_])w_(fly|hover|sting)/i, level: 0.4, reach: 48 },
   { id: "spidercrab", name: "Spider crab", emoji: "🦀", match: /spider[-_ ]?crab|(^|[/_ ])crab/i, level: 0.7, reach: 60 },
   { id: "spider", name: "Spider", emoji: "🕷️", match: /spider|(^|[/_])sc_|brood/i, level: 0.6, reach: 44 },
-  { id: "mammoth", name: "Mammoth", emoji: "🦣", match: /mammoth|elephant/i, level: 0.9, reach: 130 },
+  { id: "mammoth", name: "Mammoth", emoji: "🐘", match: /mammoth|elephant/i, level: 0.9, reach: 130 },
   { id: "titanoboa", name: "Titanoboa", emoji: "🐍", match: /titanoboa|snake|boa\b/i, level: 0.6, reach: 46 },
   { id: "croc", name: "Crocodile", emoji: "🐊", match: /croc|purussaurus|alligator/i, level: 0.7, reach: 60 },
   { id: "lizardman", name: "Lizard-man", emoji: "🦎", match: /lizard[-_ ]?man|(^|[/_])lz_/i, level: 0.6, reach: 56 },

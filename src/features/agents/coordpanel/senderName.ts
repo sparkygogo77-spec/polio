@@ -4,7 +4,7 @@
  * the small `meta` beside the name ("C130 · O5.6L"). Pure; tests/c131-sender-names.mjs runs it in node.
  */
 import { MODEL_INFO, modelKeyOf, modelKeyOfWords, type ChatMessage, type ChatProfile, type ModelKey } from "./groupChatModel";
-import { exactDesktopTitle, hasLeadingIcon, isRawChatId } from "../desktopTitle";
+import { exactDesktopTitle, hasLeadingIcon, isRawChatId, withSingleEmoji } from "../desktopTitle";
 
 /** A chat of the lanes feed, as far as its name goes. `namedAt`: J renamed it, and its code is then the name he typed. */
 export type NamedChat = { id: string; name?: string; desktopTitle?: string; deskTitle?: string; appTitle?: string; code?: string; emoji?: string; model?: string; namedAt?: string };
@@ -91,6 +91,37 @@ export function privateName(who: { id: string; code?: string | null; model?: str
   const typed = chat?.namedAt ? chatName(chat) : "";
   const code = [who.code, chat?.code].map((c) => c?.trim() ?? "").find((c) => c && c !== who.id && !isRawChatId(c));
   return typed || code || MODEL_INFO[modelKeyOf({ fromId: who.id, model: who.model || chat?.model }, profile)].name;
+}
+
+/** The chat a message goes to, as the recipient list names it (`profiles` as drawn, so already private when the screen is); words, never a raw id. */
+export function recipientName(profiles: readonly { id: string; name?: string; desktopTitle?: string; code?: string }[], id: string): string {
+  if (id === "all") return "all coordinators";
+  const p = profiles.find((x) => x.id === id);
+  const said = [p?.desktopTitle, p?.name, p?.code].map((w) => w?.trim() ?? "");
+  return said.find((w) => w && !isRawChatId(w) && (w !== id || CODE_WORD.test(w))) ?? "this chat";
+}
+
+/** Who asks a question or a picture round: its chat when the feed knows it, else only the words it came with. */
+export type Asker = { who: string; chat?: NamedChat | null };
+const CODE_WORD = /^[A-Z][A-Z0-9]+(?:[_-][A-Z0-9]+)*$/;
+
+/** The code in an asker's words ("HEARTH", "Neon Torch (C130)"); "" for a plain title, a family word or an id. */
+function codeIn(words: string): string {
+  const own = plainLabel(words);
+  if (isRawChatId(own)) return "";
+  return CODE_WORD.test(own) && !isBareFamily(own) ? own : /\bC\d{2,3}\b/.exec(own)?.[0] ?? "";
+}
+
+/** The asker's name as it is drawn. A private screen (`priv`) never gets the words it came with: they can be a chat's title. */
+export function askerName({ who, chat }: Asker, priv = false): string {
+  if (!priv) return who;
+  return chat ? privateName({ id: chat.id }, chat) : codeIn(who) || privateName({ id: who });
+}
+
+/** The asker with its icon. `open` is what the place shows when the screen is not private. */
+export function askerLabel(s: Asker, priv: boolean, open: string): string {
+  if (!priv) return open;
+  return withSingleEmoji(s.chat?.emoji || familyIcon(modelKeyOf({ fromId: s.chat?.id ?? s.who, model: s.chat?.model })), askerName(s, true));
 }
 
 /**
