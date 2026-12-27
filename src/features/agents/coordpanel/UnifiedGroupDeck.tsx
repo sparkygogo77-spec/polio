@@ -224,7 +224,7 @@ export function TokenCostStrip({
       }}
     >
       <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0, whiteSpace: "nowrap" }}>
-        <b title="Tokens & relative cost" style={{ color: "#e2e8f0" }}>🪙 Tokens</b>
+        <b title="Tokens & relative cost" style={{ color: "#e2e8f0" }}>💰 Tokens</b>
         <button
           type="button"
           data-cost-table-toggle=""

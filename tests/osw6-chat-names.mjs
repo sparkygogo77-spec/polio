@@ -90,4 +90,35 @@ ok("the main chat's question cards", () => {
     }
   } finally { live.lanes = was; }
 });
+/* 2 */
+ok("the message box names the chat it goes to, never its id", () => {
+  const profiles = [
+    { id: UUID, name: "Zebra with no code", desktopTitle: "Zebra with no code", model: "Fable 5.2" },
+    { id: "coded", name: "Zebra panel work", desktopTitle: "Zebra panel work", code: "PANEL", model: "Opus 5.6" },
+    { id: "mine", name: "Zebra renamed", desktopTitle: "Zebra renamed" },
+    { id: "antigravity-neon-2", name: "antigravity-neon-2" },
+  ];
+  const find = names.chatFinder([coded, bare, mine]);
+  const says = (id, priv) => names.recipientName(names.shownProfiles(profiles, find, priv), id);
+  assert.deepEqual(["all", UUID, "coded", "mine"].map((id) => says(id, false)), ["all coordinators", "Zebra with no code", "Zebra panel work", "My words"]);
+  assert.deepEqual([UUID, "coded", "mine"].map((id) => says(id, true)), ["Fable", "PANEL", "My words"], "private");
+  for (const priv of [false, true]) assert.equal(says("local_gone", priv), "this chat", "not in the list");
+  assert.equal(says("antigravity-neon-2", false), "this chat", "a profile named by its own id");
+  assert.equal(names.recipientName([{ id: UUID, name: UUID }], UUID), "this chat");
+});
+
+/* 3 */
+const { shown, tooNew } = await import("../src/core/lib/oldEmoji.ts");
+const { clipIcon } = await import(agents + "rounds/clipIcon.ts");
+const { THINGS } = await import("../src/features/soundear/earRules.ts");
+const { TokenCostStrip } = await import(agents + "coordpanel/UnifiedGroupDeck.tsx");
+ok("no icon that Windows 10 draws as an empty box", () => {
+  for (const clip of ["fly", "flap", "glide", "hover", "idle", "attack", "reload"]) assert.deepEqual(tooNew(clipIcon(clip)), [], clip);
+  assert.equal(clipIcon("fly"), shown("🪽"));
+  assert.deepEqual(THINGS.flatMap((t) => tooNew(t.emoji)), []);
+  assert.equal(THINGS.find((t) => t.id === "mammoth").emoji, shown("🦣"));
+  const cost = text(renderToStaticMarkup(createElement(TokenCostStrip, { sessions: [{ id: "s", model: "Opus 5.6", effort: "low", tokens: 1200000 }], colors: {}, selectedModel: "all", onSelectModel() {} })));
+  assert.match(cost, /💰 Tokens/);
+  assert.deepEqual(tooNew(cost), []);
+});
 console.log(`PASS ${passed} checks: who asks, who it goes to, icons this PC draws`);

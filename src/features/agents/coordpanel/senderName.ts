@@ -93,6 +93,14 @@ export function privateName(who: { id: string; code?: string | null; model?: str
   return typed || code || MODEL_INFO[modelKeyOf({ fromId: who.id, model: who.model || chat?.model }, profile)].name;
 }
 
+/** The chat a message goes to, as the recipient list names it (`profiles` as drawn, so already private when the screen is); words, never a raw id. */
+export function recipientName(profiles: readonly { id: string; name?: string; desktopTitle?: string; code?: string }[], id: string): string {
+  if (id === "all") return "all coordinators";
+  const p = profiles.find((x) => x.id === id);
+  const said = [p?.desktopTitle, p?.name, p?.code].map((w) => w?.trim() ?? "");
+  return said.find((w) => w && !isRawChatId(w) && (w !== id || CODE_WORD.test(w))) ?? "this chat";
+}
+
 /** Who asks a question or a picture round: its chat when the feed knows it, else only the words it came with. */
 export type Asker = { who: string; chat?: NamedChat | null };
 const CODE_WORD = /^[A-Z][A-Z0-9]+(?:[_-][A-Z0-9]+)*$/;

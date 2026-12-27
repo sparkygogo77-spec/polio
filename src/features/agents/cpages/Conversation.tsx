@@ -11,7 +11,7 @@ import { pollHelper, readSince, sinceStart } from "../since";
 import { saveSmall } from "@/core/keepSmall";
 import { FullReportDrawer } from "../coordpanel/FullReportDrawer";
 import { boxRows, fillsLine, fullReportOf, hasJMention, ideaWordsFor, isOriginRef, mentionsJ, normalizeMessages, normalizeProfiles, originsOf, plainSummary, reportMeta, splitMentions, typedWords, type ChatMessage, type Origin } from "../coordpanel/groupChatModel";
-import { askerLabel, chatFinder, chatName, isBareFamily, labelWithIcon, replySender, replySpeaker, senderName, shownProfiles, type SenderInput } from "../coordpanel/senderName";
+import { askerLabel, chatFinder, chatName, isBareFamily, labelWithIcon, recipientName, replySender, replySpeaker, senderName, shownProfiles, type SenderInput } from "../coordpanel/senderName";
 import { AT_J_GOLD, AtJFilter, OriginChips } from "../coordpanel/UnifiedGroupDeck";
 import { useLive, usePrivate } from "../feed";
 import { badgeOf, scrub } from "../privacy";
@@ -350,7 +350,6 @@ export function Conversation({now,embedded=false}:{now:number;embedded?:boolean}
   const neonDesktop=neonCoord ? typedName(neonCoord)||deskTitleOf(neonCoord) : "";
   const activeId = whoTo==="neon" ? (neonCoord?.id||"antigravity-neon-1") : whoTo==="astra" ? (astraCoord?.id||"C96") : recipient;
   const activeName = whoTo==="neon" ? (neonDesktop || "⚡ NEON") : whoTo==="astra" ? (astraCoord && deskTitleOf(astraCoord) ? astraLabel : `✦ ${astraLabel}`) : recipient==="all"?"💬 All Coordinators":recipient;
-  const activeShort = whoTo==="neon" ? (neonDesktop || "Neon") : whoTo==="astra" ? astraLabel : recipient==="all"?"all coordinators":recipient;
   const opus=people.filter(c=>c.code==="RELAY96" && /opus/i.test(c.model??"") && nowOf(tokens[c.id] as LiveChat|undefined,now)?.busy);
   const line=useAnswerBox<Reply>(), {draft,setDraft:write,answering,replyTo:quote,reply}=line, [search,find]=React.useState("");
   const [limit,more]=React.useState(40),[busy,pending]=React.useState(false),[notice,notify]=React.useState("");
@@ -441,6 +440,7 @@ export function Conversation({now,embedded=false}:{now:number;embedded?:boolean}
   /* Every chat of the feed names its messages, the archived ones too: they still sent them. */
   const chatOf=React.useMemo(()=>chatFinder<LaneChat>(feed?.coordinators?.flatMap(x=>x?.chats ?? []) ?? []),[feed]);
   const profiles=React.useMemo(()=>shownProfiles(readProfiles,chatOf,priv),[readProfiles,chatOf,priv]);
+  const activeShort = whoTo==="neon" ? (neonDesktop || "Neon") : whoTo==="astra" ? astraLabel : recipientName(profiles,recipient);
   const rows=React.useMemo(()=>{
     const profileById=new Map(profiles.map(p=>[p.id,p]));
     return unnamed.map(r=>{
@@ -539,7 +539,7 @@ export function Conversation({now,embedded=false}:{now:number;embedded?:boolean}
       ))}
       </div>}
       {whoTo==="group" && (recipient!=="all" || (embedded && profiles.length>0)) && <select aria-label="Group recipient" className="min-w-0 max-w-full flex-[0_1_9rem] rounded-full border border-accent/40 bg-panel px-2 py-1 font-mono text-plain text-accent" value={recipient} onChange={e=>setRecipient(e.target.value)}>
-        <option value="all">All</option>{recipient!=="all" && !profiles.some(p=>p.id===recipient) && <option value={recipient}>{recipient}</option>}{profiles.map(p=><option key={p.id} value={p.id}>{p.desktopTitle || p.name}</option>)}
+        <option value="all">All</option>{recipient!=="all" && !profiles.some(p=>p.id===recipient) && <option value={recipient}>{recipientName(profiles,recipient)}</option>}{profiles.map(p=><option key={p.id} value={p.id}>{p.desktopTitle || p.name}</option>)}
       </select>}
       <AtJFilter count={forJ} on={onlyJ} onToggle={()=>{stick.current=true;setOnlyJ(!onlyJ)}}/>
       {header.toggle("options", search ? "Filtered" : "Options")}
