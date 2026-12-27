@@ -18,8 +18,10 @@ import { prepare, applyAssembly, type Assembly } from "./magnum";
 import * as THREE from "three";
 import { watchContext, type ContextCare } from "@/features/hub/floor/contextCare";
 import { ScopeLens, throughScope } from "./scope";
-import { posePreviewGun, sightFov } from "./place";
-import { defaultAdsSize, solveAdsPerspective } from "@/features/play/adsViewmodelRules";
+import { posePreviewGun, sightFov, sightLine } from "./place";
+import { defaultAdsSize, previewAdsPersp, solveAdsPerspective } from "@/features/play/adsViewmodelRules";
+import { sniperSight } from "@/features/play/sniperAds";
+import { fileOf } from "@/features/creatures/behave";
 import { onWorn } from "@/features/skins/worn";
 import { HandMotion } from "@/features/play/hand";
 import { PracticeBoard } from "./PracticeBoard";
@@ -28,7 +30,7 @@ import { bindPartSliders, partRatio } from "./partScale";
 import { Recoil } from "@/features/play/gunRules";
 import { HandLamp, wearSet, type Worn } from "@/features/play/gunSet";
 import { groupOf, slotOf } from "@/features/models/anvil/forgeRules";
-import { partOff, partValues, useTune } from "@/features/models/anvil/tune";
+import { partOff, partValues, partWords, useTune } from "@/features/models/anvil/tune";
 import { partOfMesh } from "@/features/rounds/rateRules";
 import { heard, setFor } from "@/features/sandrounds/rules";
 import { releaseGunInHand, setGunInHand } from "@/features/play/inHand";
@@ -726,10 +728,8 @@ export class HeldStage {
       const aimBlend = this.aim * (1 - this.hands.load);
       const hasCustomAds = gunTune.adsSize !== undefined || gunTune.adsDist !== undefined || gunTune.adsPersp !== undefined || gunTune.adsX !== undefined || gunTune.adsY !== undefined;
       const baseDist = item.m.gun.long ? 0.52 : 0.8;
-      const extraDist = Number.isFinite(gunTune.adsPersp) && gunTune.adsPersp !== undefined
-        ? solveAdsPerspective(70, Math.max(0.14, baseDist + (Number.isFinite(gunTune.adsDist) ? gunTune.adsDist! : 0)), gunTune.adsPersp, aimBlend).extraDist
-        : 0;
-      posePreviewGun(group, holder, item.root, item.m.gun, this.clock, aimBlend, hasCustomAds ? {
+      const { extraDist } = solveAdsPerspective(70, Math.max(0.14, baseDist + (Number.isFinite(gunTune.adsDist) ? gunTune.adsDist! : 0)), this.persp(gunTune), aimBlend);
+      posePreviewGun(group, holder, item.root, item.m.gun, this.clock, aimBlend, hasCustomAds || extraDist ? {
         adsSize: gunTune.adsSize != null && Number.isFinite(gunTune.adsSize) ? gunTune.adsSize / Math.max(0.01, defaultAdsSize(this.named)) : 1,
         adsDist: gunTune.adsDist ?? 0,
         adsX: gunTune.adsX ?? 0,
@@ -783,6 +783,13 @@ export class HeldStage {
     this.fistLight.intensity = f ? ringLight(ringLevel(fp), clip) * FIST : 0;
     if (f) f.getWorldPosition(this.fistLight.position);
   }
+  /** How far this gun's rear end shrinks aimed: J's own number, or the start Play gives a gun nobody tuned. A scope keeps its own picture. */
+  private persp(tune: ReturnType<typeof partValues>) {
+    const item = this.hands.item, url = this.model?.url ?? "", said = this.named ?? url, name = `${said.slice(0, said.length - url.length).trim()} ${fileOf(url)}`;
+    const line = item?.m.gun ? sightLine(item.root, item.m.gun) : null;
+    const baked = !line?.measured && sniperSight(name, partOff(url).includes("sight") ? "off" : partWords(url, "sight"), !!this.worn?.dot) === "sniper_scope";
+    return previewAdsPersp(tune, name, !!line?.hasOptic || baked);
+  }
   private lensMask?: ScopeLens;
   get scoped() {
     return throughScope(this.named, this.aim, this.hands.load, this.model?.kind === "gun" && !this.worn?.dot && !partOff(this.model.url).includes("sight"));
@@ -828,10 +835,8 @@ export class HeldStage {
         let handFov = this.model?.kind === "gun" ? sightFov(aimBlend, p === this.panes[0] ? baseFov : Math.min(baseFov, 67)) : baseFov;
         if (this.model?.kind === "gun") {
           const tune = partValues(this.model.url, "gun");
-          if (tune.adsPersp !== undefined) {
-            const baseDist = this.model.gun?.long ? 0.52 : 0.8;
-            handFov = solveAdsPerspective(handFov, Math.max(0.14, baseDist + (Number.isFinite(tune.adsDist) ? tune.adsDist! : 0)), tune.adsPersp, aimBlend).fov;
-          }
+          const baseDist = this.model.gun?.long ? 0.52 : 0.8;
+          handFov = solveAdsPerspective(handFov, Math.max(0.14, baseDist + (Number.isFinite(tune.adsDist) ? tune.adsDist! : 0)), this.persp(tune), aimBlend).fov;
         }
         this.hand.render(r, a, handFov, () => { this.dirty = true; this.wake(); });
       } else {

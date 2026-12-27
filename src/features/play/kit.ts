@@ -991,8 +991,8 @@ export class PlayKit {
     camera.translateX(vb.x); camera.translateY(vb.y);
     camera.rotateZ(vb.rz); camera.rotateX(vb.rx);
     if (ctx.shake && ctx.shake.deg > 0) { const s = shakeView(ctx.shake.t, ctx.shake.deg); camera.rotateX(s.rx); camera.rotateZ(s.rz); }
-    /* 🔫 GUN1911B: the gun's clips, kick on the view and its effects in the world. */
-    this.gun.show(gun && this.hand.visible);
+    /* 🔫 GUN1911B: the gun's clips, kick on the view and its effects in the world. Brought up for a look, it shows in third person too. */
+    this.gun.show(gun && (this.hand.visible || !!this.lookOver));
     this.gun.over = this.worn.over = this.lookOver;
     if (this.frozen || this.lookOver) this.gun.cancelFire();
     const gunBusy = gun ? this.gun.frame(this.gunCtx(ctx)!) : this.holdsWorn() ? this.worn.frame({ dt, sway: p.sway, bob: p.bob }) : false;

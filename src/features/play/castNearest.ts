@@ -82,12 +82,51 @@ function poseOf(root: THREE.Object3D, out: number[] = []): number[] {
   return out;
 }
 
+type Posed = { key: number[]; at: Float64Array };
+/** All a skin's points hang on: its shape's own numbers, its shape keys, and where each bone is. */
+function skinKey(m: THREE.SkinnedMesh): number[] {
+  const g = m.geometry, out: number[] = [g.id];
+  const of = (a: THREE.BufferAttribute | THREE.InterleavedBufferAttribute | undefined) => { out.push(a ? a.count : -1, a ? ("data" in a ? a.data.version : a.version) : -1); };
+  of(g.attributes.position); of(g.attributes.skinIndex); of(g.attributes.skinWeight);
+  for (const a of g.morphAttributes.position ?? []) of(a);
+  if (m.morphTargetInfluences) out.push(...m.morphTargetInfluences);
+  out.push(g.morphTargetsRelative ? 1 : 0, ...m.bindMatrix.elements, ...m.bindMatrixInverse.elements);
+  m.skeleton?.bones.forEach((b, i) => { if (b) out.push(...b.matrixWorld.elements); const inv = m.skeleton.boneInverses[i]; if (inv) out.push(...inv.elements); });
+  return out;
+}
+
 /**
  * ⚡ PERF-03: the bodies one shot can meet, each measured once. Every pellet leaves in the same instant, so the pose, the skins'
  * bounds and the box round a creature hold for the whole shell. `touched()` after a round lands: a body is then looked over
  * before it is used again, and measured anew only if the hit really moved it or took a part off.
  */
 export class ShotBodies {
+  private posed = new Map<THREE.SkinnedMesh, Posed>();
+  /** Runs `read` with every skin under `root` answering from its posed copy. */
+  private withPosed<T>(root: THREE.Object3D, read: () => T): T {
+    const worn: THREE.SkinnedMesh[] = [];
+    try {
+      root.traverseVisible((o) => {
+        const m = o as THREE.SkinnedMesh;
+        if (!m.isSkinnedMesh || !m.geometry?.attributes.position || Object.prototype.hasOwnProperty.call(m, "getVertexPosition")) return;
+        const key = skinKey(m); let p = this.posed.get(m);
+        if (!p || p.key.length !== key.length || !p.key.every((v, i) => v === key[i])) this.posed.set(m, p = { key, at: new Float64Array(m.geometry.attributes.position.count * 3).fill(NaN) });
+        const at = p.at, plain = m.getVertexPosition;
+        m.getVertexPosition = (i, v) => {
+          const k = i * 3;
+          if (at[k] === at[k]) return v.set(at[k]!, at[k + 1]!, at[k + 2]!);
+          plain.call(m, i, v); at[k] = v.x; at[k + 1] = v.y; at[k + 2] = v.z;
+          return v;
+        };
+        worn.push(m);
+      });
+      return read();
+    } finally { for (const m of worn) delete (m as Partial<THREE.SkinnedMesh>).getVertexPosition; }
+  }
+  /** `castNearest` on one body: the same answer, its skin posed once for the shell and not once a pellet. */
+  cast(caster: THREE.Raycaster, root: THREE.Object3D, counts: (o: THREE.Object3D) => boolean) {
+    return this.withPosed(root, () => castNearest(caster, [root], counts));
+  }
   private seen = new Map<THREE.Object3D, { box: THREE.Box3; pose: number[]; turn: number }>();
   private turn = 0;
   touched() { this.turn++; }
@@ -98,8 +137,11 @@ export class ShotBodies {
     const pose = poseOf(root);
     if (b && b.pose.length === pose.length && b.pose.every((v, i) => v === pose[i])) { b.turn = this.turn; return b.box; }
     root.updateMatrixWorld(true);
-    root.traverseVisible((o) => { const s = o as THREE.SkinnedMesh; if (s.isSkinnedMesh) { s.computeBoundingBox(); s.computeBoundingSphere(); } });
-    b = { box: new THREE.Box3().setFromObject(root), pose, turn: this.turn };
+    const box = this.withPosed(root, () => {
+      root.traverseVisible((o) => { const s = o as THREE.SkinnedMesh; if (s.isSkinnedMesh) { s.computeBoundingBox(); s.computeBoundingSphere(); } });
+      return new THREE.Box3().setFromObject(root);
+    });
+    b = { box, pose, turn: this.turn };
     this.seen.set(root, b);
     return b.box;
   }

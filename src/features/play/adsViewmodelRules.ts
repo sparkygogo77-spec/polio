@@ -55,6 +55,13 @@ export const defaultAdsPersp = (name: string, hasOptic = false) => hasOptic ? 0
   : SNIPER_IRON_RE.test(name) ? 0.82
   : 0.74;
 
+/** The rear shrink a preview shows: the one set for this gun, or on a gun never tuned the same start Play gives it. One tuned in
+ *  another way before this keeps the look it was tuned to. */
+export function previewAdsPersp(tune: Readonly<Record<string, number | undefined>>, name: string, hasOptic = false) {
+  if (tune.adsPersp !== undefined) return Number.isFinite(tune.adsPersp) ? tune.adsPersp : 0;
+  return ["adsSize", "adsDist", "adsX", "adsY"].some((k) => tune[k] !== undefined) ? 0 : defaultAdsPersp(name, hasOptic);
+}
+
 /** Camera to rear sight in view metres. Short SMGs can measure under 50 cm; oversized pistol GLBs stay at arm's length. */
 export function adsEyeDistance(gun: Gun, long: boolean, name = "") {
   if (gun === "awm") return .24;

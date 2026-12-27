@@ -35,7 +35,13 @@ const validDragger = (p: Dragger) => p && [p.x, p.y, p.z, p.eyeLift ?? 1.62].eve
 type Gone = { root: THREE.Object3D; undo: () => void; alive?: () => boolean; died: boolean; t: number; stump?: THREE.Object3D; limb?: THREE.Group; /** put out of sight for good, to keep the number of limbs down */ spent?: boolean; velocity?: THREE.Vector3; spin?: THREE.Vector3 };
 type Patient = { injury: Injury; alive?: Struck["alive"]; age: number; falling?: Ragdoll | ReturnType<typeof standInFall>; started?: boolean };
 /** `jaw`: it struck the jaw. `zone` still says "head" then, so the gun pays a headshot for it. */
-export type Wound = { zone: Exclude<Zone, "jaw">; jaw?: boolean; stopped: boolean; burst: boolean; bones?: ReturnType<SkeletonRig["hit"]> };
+export type Wound = { zone: Exclude<Zone, "jaw">; jaw?: boolean; stopped: boolean; /** of a stopped round: how much of a full hit still gets through */ through?: number; burst: boolean; bones?: ReturnType<SkeletonRig["hit"]> };
+/** What a round its hide stopped still does, as a share of a full hit: by how near it came to going through, a quarter at the very
+ *  most. Iron and stone feel nothing. A round that does go through is not asked here (0). */
+export function stoppedShare(force: number, hide: number, name: string): number {
+  if (!(force > 0) || !(hide > force) || madeOf(name).stuff === "stone" || /iron|steel/i.test(name)) return 0;
+  return 0.25 * (force / hide);
+}
 const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), V = new THREE.Vector3(), C = new THREE.Color();
 const W = new THREE.Vector3(), M3 = new THREE.Matrix3(), PART = new THREE.Box3();
 const UNIT = new THREE.BoxGeometry(1, 1, 1);
@@ -621,7 +627,7 @@ export class Wounds {
       return { zone, stopped: false, burst: false };
     }
     /* the hide stops a weak round: a dent and dust, as in the game */
-    if (round.force < hideOf(tall, stuff)) { this.stopped++; this.hole(bone, hit.point, n, width * 0.7, ["#3a3632"], true, undefined, thin); this.spray(hit.point, n, 3, 0.05, ["#8d857a"], 1.6); return { zone, jaw, stopped: true, burst: false }; }
+    if (round.force < hideOf(tall, stuff)) { this.stopped++; this.hole(bone, hit.point, n, width * 0.7, ["#3a3632"], true, undefined, thin); this.spray(hit.point, n, 3, 0.05, ["#8d857a"], 1.6); return { zone, jaw, stopped: true, burst: false, through: stoppedShare(round.force, hideOf(tall, stuff), name) }; }
     const prior = this.targets.get(c.id);
     if (prior && (prior.root !== c.root || (c.alive?.() && (this.bodies.get(c.id) || this.corpseVisuals.has(c.root)))))
       this.forgetTarget(c.id, prior.root);

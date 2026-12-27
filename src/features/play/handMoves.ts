@@ -63,6 +63,30 @@ export function rackReach(at: number, marks: Readonly<Record<string, number>> | 
   return smooth((at - from) / Math.max(0.04, grab - from)) * (1 - smooth((at - marks.slide_home - 0.03) / 0.2));
 }
 /**
+ * Which hand works the bolt, and how far it has gone to it. `work`: what the bolt's own place says, `handle`: where its knob is.
+ * In a reload that says when its bolt goes home, the hand goes by those times: a bolt that already stands open (the last round
+ * gone) is not being worked, and used to hold the hand from the first frame. Anywhere else the bolt's own place decides.
+ */
+export function boltHand<P>(side: "left" | "right", timed: boolean, at: number, marks: Readonly<Record<string, number>> | null | undefined,
+  work: { side: "left" | "right"; amount: number; point: P } | null, handle: P | null) {
+  if (!timed || (side === "right" && marks?.slide_home === undefined)) return work;
+  const amount = rackReach(at, marks);
+  return handle && amount > 1e-3 ? { side, amount, point: handle } : null;
+}
+
+/** Taking a gun out: up from low and nose down in a quarter of a second. `t` seconds since. It stands low for the first fiftieth of a second. It holds nothing up: a shot or the sights end it. */
+export const DRAW_S = 0.25;
+export function drawPose(t: number, long: boolean): GunPose {
+  const w = 1 - smooth((t - 0.02) / (DRAW_S - 0.02));
+  return w <= 0 ? NO_POSE : { pitch: -(long ? 26 : 34) * w, yaw: 6 * w, roll: 9 * w, x: 0.03 * w, y: -(long ? 0.3 : 0.26) * w, z: 0.05 * w };
+}
+/** The fire switch pushed over: the gun tips toward the thumb and back. `t` seconds since. */
+export const SWITCH_S = 0.22;
+export function switchPose(t: number): GunPose {
+  const w = t <= 0 || t >= SWITCH_S ? 0 : Math.sin((Math.PI * t) / SWITCH_S) ** 2;
+  return w ? { pitch: 1.2 * w, yaw: 0, roll: 5 * w, x: -0.004 * w, y: 0.003 * w, z: 0 } : NO_POSE;
+}
+/**
  * The nods of a reload (`held/handling.ts` puts the magazine's seat at 0.70 of it and the rack at 0.84) said in this model's own
  * times, so the gun jumps when the magazine really goes in. With no rack it stops short of one.
  */
