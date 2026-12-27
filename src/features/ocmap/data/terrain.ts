@@ -192,7 +192,7 @@ export function isOcean(lat: number, lng: number): boolean {
 }
 
 /** Signed distance in km to coastline: positive on land, negative over the Pacific Ocean. */
-function signedCoastDistanceKm(lat: number, lng: number): number {
+export function signedCoastDistanceKm(lat: number, lng: number): number {
   const dist = distanceKmToPolyline(lat, lng, EXTENDED_COASTLINE);
   return isOcean(lat, lng) ? -dist : dist;
 }

@@ -17,6 +17,7 @@ import type {
 } from "./types";
 import {
   OC_COASTLINE_POINTS,
+  OC_COUNTY_POLYGON,
   OC_FREEWAYS,
   OC_LANDMARKS,
   OC_RIVERS,
@@ -34,6 +35,23 @@ import {
 import { OC_CITIES, findNearestCity } from "./data/cities.ts";
 import { OC_ZIPS, findNearestZip } from "./data/zips.ts";
 import { interpolateWeatherAt } from "./data/weather.ts";
+import {
+  PILLAR_STOPS,
+  depthColor,
+  elevationColor,
+  mixInto,
+  populationColor,
+  radarColor,
+  sampleRamp,
+  srgbToLinear,
+  topoColor,
+  type Rgb,
+} from "./palette.ts";
+import { fitCamera, type Vec3 } from "./framing.ts";
+import type { Rect } from "./stageKit.ts";
+import { gridElevationFt, gridSlopes, hillShade } from "./relief.ts";
+import { WindStreaks, createFogSheets } from "./weatherFx.ts";
+import { windToward } from "./wind.ts";
 import { declutterLabels, type LabelBox } from "./declutter.ts";
 import {
   createSoftCloudTexture,
@@ -47,6 +65,10 @@ export interface OcMapStageCallbacks {
   onProbe?: (probe: TerrainProbeResult | null) => void;
   onHoverEntity?: (entity: SelectedMapEntity) => void;
   onContextLost?: (lost: boolean) => void;
+  /** The view got a new width: at the start and on every resize. */
+  onViewWidth?: (width: number) => void;
+  /** The part of the view the page's cards leave free, in pixels. Asked for whenever a preset is framed. */
+  freeRect?: () => Rect | null;
 }
 
 export interface OcMapStageOptions {
@@ -55,13 +77,6 @@ export interface OcMapStageOptions {
   weather: WeatherSnapshot;
   selected: SelectedMapEntity;
   callbacks?: OcMapStageCallbacks;
-}
-
-interface ColorStop {
-  t: number;
-  r: number;
-  g: number;
-  b: number;
 }
 
 interface CameraGoal {
@@ -75,7 +90,8 @@ interface PillarRecord {
   label: string;
   lat: number;
   lng: number;
-  elevationFt: number;
+  /** The drawn ground under the tower; the listed height can be the top of a canyon road. */
+  groundFt: number;
   population: number;
   densityPerSqMi: number;
   worldX: number;
@@ -104,6 +120,8 @@ interface PolylineRecord {
   samples: Array<{ lat: number; lng: number; x: number; z: number; elevFt: number }>;
   liftY: number;
   radius: number;
+  /** Freeways only: the dark edge around the road. */
+  casing: THREE.Mesh<THREE.TubeGeometry, THREE.MeshBasicMaterial> | null;
 }
 
 interface CloudClusterRecord {
@@ -113,26 +131,26 @@ interface CloudClusterRecord {
   anchorZ: number;
   baseOffsetY: number;
   driftPhase: number;
-  windRad: number;
+  windDx: number;
+  windDz: number;
   windSpeedWorld: number;
   sprites: THREE.Sprite[];
-  rainShaft?: THREE.Mesh<THREE.CylinderGeometry, THREE.MeshBasicMaterial>;
 }
 
 interface RainDropState {
   stationIdx: number;
-  x: number;
+  /** Where this drop lands, and the drawn ground there. Read once: a drop falls to the same spot every time. */
+  landX: number;
+  landZ: number;
+  groundFt: number;
   y: number;
-  z: number;
   speed: number;
   length: number;
-  dx: number;
-  dz: number;
+  /** Sideways drift for every unit of height. */
+  slantX: number;
+  slantZ: number;
   topY: number;
   bottomY: number;
-  spread: number;
-  anchorX: number;
-  anchorZ: number;
 }
 
 interface BeaconRecord {
@@ -146,41 +164,24 @@ interface BeaconRecord {
   heightOffset: number;
 }
 
-const ELEVATION_STOPS: readonly ColorStop[] = [
-  { t: 0.0, r: 0.055, g: 0.145, b: 0.245 },
-  { t: 0.015, r: 0.11, g: 0.31, b: 0.36 },
-  { t: 0.04, r: 0.20, g: 0.45, b: 0.38 },
-  { t: 0.10, r: 0.33, g: 0.54, b: 0.35 },
-  { t: 0.22, r: 0.56, g: 0.58, b: 0.31 },
-  { t: 0.40, r: 0.72, g: 0.50, b: 0.28 },
-  { t: 0.62, r: 0.64, g: 0.36, b: 0.25 },
-  { t: 0.80, r: 0.58, g: 0.45, b: 0.41 },
-  { t: 0.92, r: 0.82, g: 0.80, b: 0.79 },
-  { t: 1.0, r: 0.95, g: 0.96, b: 0.98 },
-];
-
-const POP_HEAT_STOPS: readonly ColorStop[] = [
-  { t: 0.0, r: 0.055, g: 0.075, b: 0.145 },
-  { t: 0.18, r: 0.16, g: 0.12, b: 0.36 },
-  { t: 0.42, r: 0.45, g: 0.14, b: 0.54 },
-  { t: 0.68, r: 0.86, g: 0.33, b: 0.28 },
-  { t: 0.88, r: 0.98, g: 0.68, b: 0.18 },
-  { t: 1.0, r: 1.0, g: 0.95, b: 0.62 },
-];
-
-const PILLAR_STOPS: readonly ColorStop[] = [
-  { t: 0.0, r: 0.12, g: 0.76, b: 0.88 },
-  { t: 0.35, r: 0.24, g: 0.52, b: 0.98 },
-  { t: 0.65, r: 0.56, g: 0.36, b: 0.96 },
-  { t: 0.85, r: 0.98, g: 0.56, b: 0.18 },
-  { t: 1.0, r: 1.0, g: 0.88, b: 0.34 },
-];
-
-const RAIN_COUNT = 2200;
+const RAIN_COUNT = 3600;
+/** Station rates adding up to this many inches an hour use every drop; a drizzle uses its share. */
+/** Labels are drawn at 22 and 17 px type, then shown at this scale: 14.5 and 11.2 px on screen. */
+const LABEL_SCALE = 0.66;
+const CITY_LABELS = 9;
+/** Gap between a tower's top and the selected place's label. */
+const LABEL_GAP = 0.9;
+const FULL_RAIN = 2.4;
+const RAIN_SPREAD = 8.5;
 const SKIRT_BOTTOM_Y = -2.4;
 const WATER_LEVEL_Y = -0.05;
-const GRID_RES_X = 128;
-const GRID_RES_Z = 128;
+const GRID_RES = 256;
+/** The height scale the baked hill shading is worked out for; it does not change with the height slider. */
+const SHADE_EXAGGERATION = 2.4;
+const BEACH: Rgb = { r: 0.86, g: 0.82, b: 0.68 };
+const CONTOUR_MAJOR: Rgb = { r: 0.97, g: 0.98, b: 1 };
+const CONTOUR_MINOR: Rgb = { r: 0.09, g: 0.13, b: 0.19 };
+const BORDER: Rgb = { r: 0.55, g: 0.9, b: 1 };
 const FT_TO_M = 0.3048;
 
 function clamp(v: number, min: number, max: number): number {
@@ -189,90 +190,6 @@ function clamp(v: number, min: number, max: number): number {
 
 function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t;
-}
-
-function sampleRamp(
-  stops: readonly ColorStop[],
-  tInput: number,
-  out: { r: number; g: number; b: number },
-): void {
-  const t = clamp(tInput, 0, 1);
-  const first = stops[0];
-  const last = stops[stops.length - 1];
-  if (!first || !last) {
-    out.r = 0.5;
-    out.g = 0.5;
-    out.b = 0.5;
-    return;
-  }
-  if (t <= first.t) {
-    out.r = first.r;
-    out.g = first.g;
-    out.b = first.b;
-    return;
-  }
-  if (t >= last.t) {
-    out.r = last.r;
-    out.g = last.g;
-    out.b = last.b;
-    return;
-  }
-  for (let i = 0; i < stops.length - 1; i++) {
-    const a = stops[i];
-    const b = stops[i + 1];
-    if (!a || !b) continue;
-    if (t >= a.t && t <= b.t) {
-      const span = b.t - a.t;
-      const localT = span > 1e-6 ? (t - a.t) / span : 0;
-      out.r = lerp(a.r, b.r, localT);
-      out.g = lerp(a.g, b.g, localT);
-      out.b = lerp(a.b, b.b, localT);
-      return;
-    }
-  }
-  out.r = last.r;
-  out.g = last.g;
-  out.b = last.b;
-}
-
-function sampleRadarColor(
-  rainInPerHr: number,
-  out: { r: number; g: number; b: number },
-): number {
-  if (rainInPerHr <= 0.012) return 0;
-  if (rainInPerHr < 0.08) {
-    const u = (rainInPerHr - 0.012) / (0.08 - 0.012);
-    out.r = lerp(0.08, 0.14, u);
-    out.g = lerp(0.68, 0.86, u);
-    out.b = lerp(0.92, 0.72, u);
-    return lerp(0.45, 0.78, u);
-  }
-  if (rainInPerHr < 0.2) {
-    const u = (rainInPerHr - 0.08) / (0.2 - 0.08);
-    out.r = lerp(0.14, 0.24, u);
-    out.g = lerp(0.86, 0.90, u);
-    out.b = lerp(0.54, 0.22, u);
-    return lerp(0.78, 0.88, u);
-  }
-  if (rainInPerHr < 0.38) {
-    const u = (rainInPerHr - 0.2) / (0.38 - 0.2);
-    out.r = lerp(0.24, 0.98, u);
-    out.g = lerp(0.90, 0.84, u);
-    out.b = lerp(0.22, 0.12, u);
-    return lerp(0.88, 0.94, u);
-  }
-  if (rainInPerHr < 0.62) {
-    const u = (rainInPerHr - 0.38) / (0.62 - 0.38);
-    out.r = lerp(0.98, 0.98, u);
-    out.g = lerp(0.84, 0.36, u);
-    out.b = lerp(0.12, 0.14, u);
-    return lerp(0.94, 0.98, u);
-  }
-  const u = clamp((rainInPerHr - 0.62) / 0.45, 0, 1);
-  out.r = lerp(0.98, 0.96, u);
-  out.g = lerp(0.36, 0.18, u);
-  out.b = lerp(0.14, 0.82, u);
-  return 1;
 }
 
 function entityKey(entity: SelectedMapEntity): string | null {
@@ -292,7 +209,6 @@ function createPillSprite(
   title: string,
   subtitle: string | undefined,
   accentHex: string,
-  scaleWorld: number,
   bgColor = "rgba(8, 13, 24, 0.88)",
 ): { sprite: THREE.Sprite; texture: THREE.CanvasTexture } {
   const dpr = 2;
@@ -303,7 +219,7 @@ function createPillSprite(
   const titleFont = "700 22px system-ui, -apple-system, Segoe UI, sans-serif";
   const subFont = "600 17px ui-monospace, SFMono-Regular, Menlo, monospace";
 
-  let textW = 140;
+  let textW = 60;
   if (mctx) {
     mctx.font = titleFont;
     textW = Math.max(textW, mctx.measureText(title).width);
@@ -365,10 +281,13 @@ function createPillSprite(
     transparent: true,
     depthTest: false,
     depthWrite: false,
+    // The same size on screen however far away; declutterPills sets that size.
+    sizeAttenuation: false,
   });
   const sprite = new THREE.Sprite(material);
-  const aspect = logicalW / logicalH;
-  sprite.scale.set(scaleWorld * aspect, scaleWorld, 1);
+  // Stands on its anchor, so the label never covers the thing it names.
+  sprite.center.set(0.5, 0);
+  sprite.userData.px = { w: logicalW * LABEL_SCALE, h: logicalH * LABEL_SCALE };
   sprite.renderOrder = 30;
   return { sprite, texture };
 }
@@ -411,6 +330,7 @@ export class OcMapStage {
   private readonly callbacks: OcMapStageCallbacks;
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene: THREE.Scene;
+  private readonly haze = new THREE.FogExp2(0x070b14, 0.0028);
   private readonly camera: THREE.PerspectiveCamera;
   private readonly controls: OrbitControls;
   private readonly resizeObserver: ResizeObserver;
@@ -418,7 +338,9 @@ export class OcMapStage {
   private readonly pointerNdc = new THREE.Vector2();
 
   private readonly grid: TerrainGrid;
-  private readonly vertexCoords: Array<{ x: number; z: number; lat: number; lng: number }>;
+  /** Slope and hill shading of every grid point; the plane's vertices are in the grid's own order. */
+  private readonly slopes: Float32Array;
+  private readonly shade: Float32Array;
   private readonly terrainGeo: THREE.PlaneGeometry;
   private readonly terrainMat: THREE.MeshStandardMaterial;
   private readonly terrainMesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshStandardMaterial>;
@@ -438,6 +360,9 @@ export class OcMapStage {
   private readonly weatherCloudGroup = new THREE.Group();
   private readonly weatherBeaconGroup = new THREE.Group();
   private readonly rainGroup = new THREE.Group();
+  private readonly fogGroup = new THREE.Group();
+  private readonly windGroup = new THREE.Group();
+  private windStreaks: WindStreaks | null = null;
   private readonly selectionGroup = new THREE.Group();
 
   private readonly freewayRecords: PolylineRecord[] = [];
@@ -446,6 +371,8 @@ export class OcMapStage {
   private coastTube: THREE.Mesh<THREE.TubeGeometry, THREE.MeshStandardMaterial> | null = null;
   private readonly landmarkRecords: LandmarkRecord[] = [];
   private pillarRecords: PillarRecord[] = [];
+  private readonly cityLabelGroup = new THREE.Group();
+  private readonly cityLabels: Array<{ city: OcCity; sprite: THREE.Sprite; groundFt: number }> = [];
   private cloudRecords: CloudClusterRecord[] = [];
   private beaconRecords: BeaconRecord[] = [];
 
@@ -475,6 +402,8 @@ export class OcMapStage {
   private currentExag: number;
   private targetExag: number;
   private cameraGoal: CameraGoal | null = null;
+  /** The preset on show; null once the user has moved the camera or flown to a place. */
+  private heldPreset: CameraPresetId | null = "full_county";
   private rafId = 0;
   private disposed = false;
   private contextLost = false;
@@ -492,7 +421,6 @@ export class OcMapStage {
 
   // Reusable temp vectors for allocation-free per-frame updates
   private readonly tmpColor = { r: 0, g: 0, b: 0 };
-  private readonly tmpRadar = { r: 0, g: 0, b: 0 };
 
   constructor(options: OcMapStageOptions) {
     this.container = options.container;
@@ -527,16 +455,16 @@ export class OcMapStage {
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x070b14);
-    this.scene.fog = new THREE.FogExp2(0x070b14, 0.0028);
+    this.scene.fog = this.haze;
 
-    this.camera = new THREE.PerspectiveCamera(42, width / height, 0.5, 520);
+    this.camera = new THREE.PerspectiveCamera(42, width / height, 0.5, 900);
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.07;
     this.controls.maxPolarAngle = Math.PI * 0.47;
     this.controls.minPolarAngle = 0.08;
     this.controls.minDistance = 14;
-    this.controls.maxDistance = 210;
+    this.controls.maxDistance = 420;
     this.controls.panSpeed = 0.9;
     this.controls.rotateSpeed = 0.72;
     this.controls.addEventListener("start", this.handleControlStart);
@@ -544,7 +472,7 @@ export class OcMapStage {
     this.setupLightingAndBackdrop();
 
     // Build terrain grid & cached world/latLng lookups
-    this.grid = buildTerrainGrid(GRID_RES_X, GRID_RES_Z);
+    this.grid = buildTerrainGrid(GRID_RES, GRID_RES);
     this.terrainGeo = new THREE.PlaneGeometry(
       OC_WORLD_WIDTH,
       OC_WORLD_DEPTH,
@@ -555,13 +483,8 @@ export class OcMapStage {
 
     const posAttr = this.terrainGeo.getAttribute("position");
     const vertCount = posAttr.count;
-    this.vertexCoords = new Array(vertCount);
-    for (let i = 0; i < vertCount; i++) {
-      const vx = posAttr.getX(i);
-      const vz = posAttr.getZ(i);
-      const ll = worldToLatLng(vx, vz);
-      this.vertexCoords[i] = { x: vx, z: vz, lat: ll.lat, lng: ll.lng };
-    }
+    this.slopes = gridSlopes(this.grid);
+    this.shade = hillShade(this.slopes, elevationFtToWorldY(1, SHADE_EXAGGERATION));
 
     const colorArray = new Float32Array(vertCount * 3);
     this.terrainGeo.setAttribute("color", new THREE.BufferAttribute(colorArray, 3));
@@ -601,13 +524,12 @@ export class OcMapStage {
       normalScale: new THREE.Vector2(0.32, 0.32),
       emissive: 0x041526,
       emissiveIntensity: 0.65,
-      roughness: 0.26,
-      metalness: 0.52,
+      roughness: 0.42,
+      metalness: 0.2,
       transparent: true,
-      opacity: 0.83,
+      vertexColors: true,
     });
-    const oceanGeo = new THREE.PlaneGeometry(OC_WORLD_WIDTH * 1.45, OC_WORLD_DEPTH * 1.45);
-    oceanGeo.rotateX(-Math.PI / 2);
+    const oceanGeo = this.buildWaterGeometry();
     const oceanMesh = new THREE.Mesh(oceanGeo, this.waterMat);
     oceanMesh.position.y = WATER_LEVEL_Y;
     this.scene.add(oceanMesh);
@@ -648,8 +570,11 @@ export class OcMapStage {
     this.scene.add(this.riverGroup);
     this.scene.add(this.landmarkGroup);
     this.scene.add(this.populationGroup);
+    this.scene.add(this.cityLabelGroup);
     this.scene.add(this.weatherCloudGroup);
     this.scene.add(this.rainGroup);
+    this.scene.add(this.fogGroup);
+    this.scene.add(this.windGroup);
     this.scene.add(this.weatherBeaconGroup);
     this.scene.add(this.selectionGroup);
 
@@ -682,18 +607,16 @@ export class OcMapStage {
 
     // Rain streak pool
     this.rainPositions = new Float32Array(RAIN_COUNT * 2 * 3);
-    this.rainColors = new Float32Array(RAIN_COUNT * 2 * 3);
+    this.rainColors = new Float32Array(RAIN_COUNT * 2 * 4);
     this.rainGeo = new THREE.BufferGeometry();
     this.rainGeo.setAttribute(
       "position",
       new THREE.BufferAttribute(this.rainPositions, 3),
     );
-    this.rainGeo.setAttribute("color", new THREE.BufferAttribute(this.rainColors, 3));
+    this.rainGeo.setAttribute("color", new THREE.BufferAttribute(this.rainColors, 4));
     this.rainMat = new THREE.LineBasicMaterial({
       vertexColors: true,
       transparent: true,
-      opacity: 0.72,
-      blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
     this.rainLines = new THREE.LineSegments(this.rainGeo, this.rainMat);
@@ -703,8 +626,9 @@ export class OcMapStage {
     // Build initial geometry & overlays
     this.initCoastlineSamples();
     this.initPolylineRecords(OC_FREEWAYS, this.freewayRecords, this.freewayGroup, 0.2, 0.105, true);
-    this.initPolylineRecords(OC_RIVERS, this.riverRecords, this.riverGroup, 0.14, 0.088, false);
+    this.initPolylineRecords(OC_RIVERS, this.riverRecords, this.riverGroup, 0.14, 0.11, false);
     this.initLandmarks();
+    this.initCityLabels();
 
     this.updateTerrainGeometry();
     this.updateTerrainColors();
@@ -718,10 +642,8 @@ export class OcMapStage {
     this.updateSelectionVisuals();
 
     // Start on panoramic full_county view immediately
-    const startGoal = this.computePresetGoal("full_county");
-    this.camera.position.copy(startGoal.position);
-    this.controls.target.copy(startGoal.target);
-    this.controls.update();
+    this.callbacks.onViewWidth?.(width);
+    this.placeCamera(this.computePresetGoal("full_county"));
 
     // Pointer, WebGL context-loss & Resize bindings
     this.renderer.domElement.addEventListener("pointerdown", this.handlePointerDown);
@@ -791,10 +713,17 @@ export class OcMapStage {
   }
 
   public focusCamera(preset: CameraPresetId): void {
+    this.heldPreset = preset;
     this.cameraGoal = this.computePresetGoal(preset);
   }
 
+  /** The cards over the map changed size: glide to the new framing, unless the user has moved the camera. */
+  public refit(): void {
+    if (this.heldPreset) this.cameraGoal = this.computePresetGoal(this.heldPreset);
+  }
+
   public flyToLatLng(lat: number, lng: number, elevFt?: number): void {
+    this.heldPreset = null;
     const w = latLngToWorld(lat, lng);
     const e = elevFt ?? sampleElevationFt(lat, lng);
     const targetY = Math.max(0.25, elevationFtToWorldY(e, this.targetExag)) + 0.6;
@@ -831,6 +760,13 @@ export class OcMapStage {
     this.camera.updateProjectionMatrix();
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(width, height, false);
+    this.callbacks.onViewWidth?.(width);
+    if (this.heldPreset) {
+      const goal = this.computePresetGoal(this.heldPreset);
+      // Mid-flight, only the destination changes.
+      if (this.cameraGoal) this.cameraGoal = goal;
+      else this.placeCamera(goal);
+    }
     this.declutterPills();
     if (!this.contextLost) this.renderer.render(this.scene, this.camera);
   }
@@ -856,10 +792,14 @@ export class OcMapStage {
     this.clearGroupChildren(this.populationGroup);
     this.clearGroupChildren(this.weatherCloudGroup);
     this.clearGroupChildren(this.weatherBeaconGroup);
+    this.clearGroupChildren(this.fogGroup);
+    this.clearGroupChildren(this.windGroup);
+    this.windStreaks = null;
     this.clearGroupChildren(this.coastGroup);
     this.clearGroupChildren(this.freewayGroup);
     this.clearGroupChildren(this.riverGroup);
     this.clearGroupChildren(this.landmarkGroup);
+    this.clearGroupChildren(this.cityLabelGroup);
 
     disposeObjectResources(this.scene);
     this.waterAlbedoTex.dispose();
@@ -873,12 +813,26 @@ export class OcMapStage {
     }
   }
 
+  /** The sea's surface: clear over the shallows so the bright sea bed shows, closing up as the bottom drops away. */
+  private buildWaterGeometry(): THREE.PlaneGeometry {
+    const geo = new THREE.PlaneGeometry(OC_WORLD_WIDTH, OC_WORLD_DEPTH, 160, 160);
+    geo.rotateX(-Math.PI / 2);
+    const pos = geo.getAttribute("position");
+    const colors = new Float32Array(pos.count * 4).fill(1);
+    for (let i = 0; i < pos.count; i++) {
+      const depthFt = Math.max(0, -this.groundFtAt(pos.getX(i), pos.getZ(i)));
+      colors[i * 4 + 3] = lerp(0.12, 0.72, Math.sqrt(clamp(depthFt / 300, 0, 1)));
+    }
+    geo.setAttribute("color", new THREE.BufferAttribute(colors, 4));
+    return geo;
+  }
+
   private setupLightingAndBackdrop(): void {
-    const hemi = new THREE.HemisphereLight(0x9ec5fe, 0x161d2e, 0.92);
+    const hemi = new THREE.HemisphereLight(0x9ec5fe, 0x2a3244, 1.7);
     this.scene.add(hemi);
 
     const sun = new THREE.DirectionalLight(0xfff0d4, 2.2);
-    sun.position.set(62, 68, 36);
+    sun.position.set(-48, 78, 30);
     this.scene.add(sun);
 
     const oceanRim = new THREE.DirectionalLight(0x38bdf8, 0.95);
@@ -891,7 +845,8 @@ export class OcMapStage {
   }
 
   private buildPopulationHeatField(): Float32Array {
-    const count = this.vertexCoords.length;
+    const pos = this.terrainGeo.getAttribute("position");
+    const count = pos.count;
     const out = new Float32Array(count);
     // Use ZIP codes for crisp hyperlocal basin hotspots
     const maxDensity = 18000;
@@ -906,14 +861,14 @@ export class OcMapStage {
     });
 
     for (let i = 0; i < count; i++) {
-      const vc = this.vertexCoords[i];
-      if (!vc) continue;
+      const x = pos.getX(i);
+      const z = pos.getZ(i);
       let sum = 0;
       for (let s = 0; s < sources.length; s++) {
         const src = sources[s];
         if (!src) continue;
-        const dx = vc.x - src.x;
-        const dz = vc.z - src.z;
+        const dx = x - src.x;
+        const dz = z - src.z;
         const d2 = dx * dx + dz * dz;
         if (d2 > 140) continue;
         sum += src.weight * Math.exp(-d2 / sigmaSq);
@@ -923,25 +878,30 @@ export class OcMapStage {
     return out;
   }
 
-  private getTerrainYAtWorld(x: number, z: number): number {
-    const ll = worldToLatLng(x, z);
-    const elevFt = sampleElevationFt(ll.lat, ll.lng);
-    return elevationFtToWorldY(elevFt, this.currentExag);
+  /** Height of the drawn ground under a world point, whatever a place's listed height says. */
+  private groundFtAt(x: number, z: number): number {
+    return gridElevationFt(this.grid, x, z);
   }
 
   private updateTerrainGeometry(): void {
     const posAttr = this.terrainGeo.getAttribute("position");
-    const count = posAttr.count;
+    const normalAttr = this.terrainGeo.getAttribute("normal");
+    const heights = this.grid.elevationsFt;
     const exag = this.currentExag;
-    for (let i = 0; i < count; i++) {
-      const vc = this.vertexCoords[i];
-      if (!vc) continue;
-      const elevFt = sampleElevationFt(vc.lat, vc.lng);
-      const y = elevationFtToWorldY(elevFt, exag);
-      posAttr.setY(i, y);
+    const landScale = elevationFtToWorldY(1, exag);
+    const seaScale = -elevationFtToWorldY(-1, exag);
+    for (let i = 0; i < heights.length; i++) {
+      const ft = heights[i]!;
+      posAttr.setY(i, elevationFtToWorldY(ft, exag));
+      const k = ft >= 0 ? landScale : seaScale;
+      const nx = -this.slopes[i * 2]! * k;
+      const nz = -this.slopes[i * 2 + 1]! * k;
+      const len = Math.hypot(nx, 1, nz);
+      normalAttr.setXYZ(i, nx / len, 1 / len, nz / len);
     }
     posAttr.needsUpdate = true;
-    this.terrainGeo.computeVertexNormals();
+    normalAttr.needsUpdate = true;
+    this.terrainGeo.computeBoundingSphere();
     this.rebuildSkirtGeometry();
     this.needsTerrainVertsUpdate = false;
   }
@@ -1012,151 +972,69 @@ export class OcMapStage {
 
   private updateTerrainColors(): void {
     const colorAttr = this.terrainGeo.getAttribute("color");
-    const count = colorAttr.count;
+    const posAttr = this.terrainGeo.getAttribute("position");
     const mode = this.layers.shadingMode;
     const showContours = this.layers.showContours;
-    const maxElev = Math.max(this.grid.maxElevationFt, 5689);
+    const { resX, resZ, elevationsFt, landMask, ocMask } = this.grid;
+    const cell = this.grid.worldWidth / (resX - 1);
+    const c = this.tmpColor;
 
     const stationCache = this.weather.stations.map((st) => {
       const p = latLngToWorld(st.lat, st.lng);
-      return {
-        x: p.x,
-        z: p.z,
-        rain: st.isRaining ? st.rainInPerHr : 0,
-        cloud: st.cloudCoverPct,
-      };
+      return { x: p.x, z: p.z, rain: st.isRaining ? st.rainInPerHr : 0, cloud: st.cloudCoverPct };
     });
 
-    for (let i = 0; i < count; i++) {
-      const vc = this.vertexCoords[i];
-      if (!vc) continue;
-      const ocean = isOcean(vc.lat, vc.lng);
-      const insideOc = isInsideOrangeCounty(vc.lat, vc.lng);
-      const rawElevFt = sampleElevationFt(vc.lat, vc.lng);
-      const elevFt = ocean ? 0 : Math.max(0, rawElevFt);
-
-      // Detect razor-sharp OC county border by checking land neighbors for inside/outside transition
-      let isBorderBand = false;
-      if (!ocean) {
-        const resX = this.grid.resX;
-        const ix = i % resX;
-        const iz = Math.floor(i / resX);
-        const curOc = this.grid.ocMask[i] ?? (insideOc ? 1 : 0.3);
-        const checkNeighbor = (ni: number): boolean => {
-          const nLand = this.grid.landMask[ni] ?? 0;
-          if (nLand < 0.5) return false;
-          const nOc = this.grid.ocMask[ni] ?? curOc;
-          return Math.abs(nOc - curOc) > 0.4;
-        };
-        if (
-          (ix > 0 && checkNeighbor(i - 1)) ||
-          (ix < resX - 1 && checkNeighbor(i + 1)) ||
-          (iz > 0 && checkNeighbor(i - resX)) ||
-          (iz < this.grid.resZ - 1 && checkNeighbor(i + resX))
-        ) {
-          isBorderBand = true;
+    for (let iz = 0; iz < resZ; iz++) {
+      for (let ix = 0; ix < resX; ix++) {
+        const i = iz * resX + ix;
+        const ft = elevationsFt[i]!;
+        if (landMask[i]! < 0.5) {
+          depthColor(-ft, c);
+          colorAttr.setXYZ(i, srgbToLinear(c.r), srgbToLinear(c.g), srgbToLinear(c.b));
+          continue;
         }
-      }
 
-      let r = 0.08;
-      let g = 0.14;
-      let b = 0.22;
+        const inside = ocMask[i]! > 0.5;
+        let border = false;
+        let beach = false;
+        for (let side = 0; side < 4; side++) {
+          const nx = ix + (side === 0 ? -1 : side === 1 ? 1 : 0);
+          const nz = iz + (side === 2 ? -1 : side === 3 ? 1 : 0);
+          if (nx < 0 || nz < 0 || nx >= resX || nz >= resZ) continue;
+          const n = nz * resX + nx;
+          if (landMask[n]! < 0.5) beach = true;
+          else if (ocMask[n]! > 0.5 !== inside) border = true;
+        }
 
-      if (ocean) {
-        const depthT = clamp(-rawElevFt / 500, 0, 1);
-        r = lerp(0.08, 0.025, depthT);
-        g = lerp(0.24, 0.075, depthT);
-        b = lerp(0.36, 0.155, depthT);
-      } else if (mode === "elevation") {
-        // Non-linear hypsometric stretch gives low basin & foothills crisp color steps
-        const norm = Math.pow(clamp(elevFt / maxElev, 0, 1), 0.72);
-        sampleRamp(ELEVATION_STOPS, norm, this.tmpColor);
-        r = this.tmpColor.r;
-        g = this.tmpColor.g;
-        b = this.tmpColor.b;
-      } else if (mode === "weather_radar") {
-        const shade = clamp(elevFt / maxElev, 0, 1);
-        r = lerp(0.085, 0.22, shade);
-        g = lerp(0.115, 0.27, shade);
-        b = lerp(0.175, 0.35, shade);
-        const wSample = this.sampleFastStationWeather(vc.x, vc.z, stationCache);
-        if (wSample.cloud > 28) {
-          const ct = clamp((wSample.cloud - 28) / 72, 0, 1) * 0.26;
-          r = lerp(r, 0.62, ct);
-          g = lerp(g, 0.74, ct);
-          b = lerp(b, 0.88, ct);
-        }
-        const radarAlpha = sampleRadarColor(wSample.rain, this.tmpRadar);
-        if (radarAlpha > 0) {
-          r = lerp(r, this.tmpRadar.r, radarAlpha * 0.88);
-          g = lerp(g, this.tmpRadar.g, radarAlpha * 0.88);
-          b = lerp(b, this.tmpRadar.b, radarAlpha * 0.88);
-        }
-      } else if (mode === "population_density") {
-        const heat = this.popDensityGrid[i] ?? 0;
-        const elevBoost = clamp(elevFt / maxElev, 0, 1) * 0.16;
-        sampleRamp(POP_HEAT_STOPS, heat, this.tmpColor);
-        r = clamp(this.tmpColor.r + elevBoost * 0.45, 0, 1);
-        g = clamp(this.tmpColor.g + elevBoost * 0.45, 0, 1);
-        b = clamp(this.tmpColor.b + elevBoost * 0.55, 0, 1);
-      } else {
-        // topo_satellite: naturalistic SoCal coastal sage / urban basin / chaparral / granite
-        const heat = this.popDensityGrid[i] ?? 0;
-        if (elevFt < 350) {
-          const urban = clamp(heat * 1.15, 0, 1);
-          r = lerp(0.24, 0.34, urban);
-          g = lerp(0.36, 0.35, urban);
-          b = lerp(0.26, 0.37, urban);
-        } else if (elevFt < 1500) {
-          const u = (elevFt - 350) / 1150;
-          r = lerp(0.34, 0.43, u);
-          g = lerp(0.39, 0.38, u);
-          b = lerp(0.25, 0.24, u);
-        } else if (elevFt < 3600) {
-          const u = (elevFt - 1500) / 2100;
-          r = lerp(0.43, 0.33, u);
-          g = lerp(0.38, 0.33, u);
-          b = lerp(0.24, 0.28, u);
+        if (mode === "elevation") {
+          elevationColor(ft, c);
+        } else if (mode === "weather_radar") {
+          const here = this.sampleFastStationWeather(posAttr.getX(i), posAttr.getZ(i), stationCache);
+          radarColor(ft, here.rain, here.cloud, c);
+        } else if (mode === "population_density") {
+          populationColor(ft, this.popDensityGrid[i] ?? 0, c);
         } else {
-          const u = clamp((elevFt - 3600) / 2100, 0, 1);
-          r = lerp(0.38, 0.72, u);
-          g = lerp(0.38, 0.73, u);
-          b = lerp(0.40, 0.76, u);
+          topoColor(ft, this.popDensityGrid[i] ?? 0, c);
         }
-      }
 
-      // Crisp elevation contour lines every 400 ft (stronger every 1,200 ft)
-      if (!ocean && showContours && elevFt > 100) {
-        const minorMod = elevFt % 400;
-        const majorMod = elevFt % 1200;
-        const isMajor = majorMod < 26 || majorMod > 1174;
-        const isMinor = minorMod < 20 || minorMod > 380;
-        if (isMajor) {
-          r = lerp(r, 0.96, 0.42);
-          g = lerp(g, 0.98, 0.42);
-          b = lerp(b, 1.0, 0.46);
-        } else if (isMinor) {
-          r = lerp(r, 0.08, 0.28);
-          g = lerp(g, 0.12, 0.28);
-          b = lerp(b, 0.18, 0.24);
+        // Contours every 400 ft, stronger every 1,200 ft: as wide as one cell climbs, and fainter where they would run together.
+        if (showContours && ft > 100) {
+          const climb = Math.hypot(this.slopes[i * 2]!, this.slopes[i * 2 + 1]!) * cell;
+          const line = Math.round(ft / 400) * 400;
+          const width = Math.min(130, Math.max(5, climb * 0.85));
+          const k = line > 0 ? Math.max(0, 1 - Math.abs(ft - line) / width) * Math.min(1, 110 / Math.max(1, climb)) : 0;
+          if (line % 1200 === 0) mixInto(c, CONTOUR_MAJOR, k * 0.4);
+          else mixInto(c, CONTOUR_MINOR, k * 0.32);
         }
-      }
 
-      // Subtle dimming outside Orange County so the county border reads cleanly
-      if (!ocean && !insideOc) {
-        r *= 0.42;
-        g *= 0.45;
-        b *= 0.52;
+        const shade = this.shade[i]! * (inside ? 1 : 0.5);
+        c.r = Math.min(1, c.r * shade);
+        c.g = Math.min(1, c.g * shade);
+        c.b = Math.min(1, c.b * shade);
+        if (beach) mixInto(c, BEACH, inside ? 0.38 : 0.2);
+        if (border && mode !== "weather_radar") mixInto(c, BORDER, ft > 2500 ? 0.3 : 0.6);
+        colorAttr.setXYZ(i, srgbToLinear(c.r), srgbToLinear(c.g), srgbToLinear(c.b));
       }
-
-      // Crisp luminous border highlight strictly along the Orange County boundary line
-      if (isBorderBand && mode !== "weather_radar") {
-        r = lerp(r, 0.35, 0.72);
-        g = lerp(g, 0.85, 0.72);
-        b = lerp(b, 1.0, 0.78);
-      }
-
-      colorAttr.setXYZ(i, r, g, b);
     }
 
     colorAttr.needsUpdate = true;
@@ -1180,22 +1058,23 @@ export class OcMapStage {
     }
     if (this.coastSamples.length < 2) return;
     const vecs = this.coastSamples.map(
-      (s) => new THREE.Vector3(s.x, WATER_LEVEL_Y + 0.12, s.z),
+      (s) => new THREE.Vector3(s.x, WATER_LEVEL_Y + 0.08, s.z),
     );
     const curve = new THREE.CatmullRomCurve3(vecs);
     const geo = new THREE.TubeGeometry(
       curve,
       Math.max(48, vecs.length * 4),
-      0.13,
-      6,
+      0.09,
+      5,
       false,
     );
+    // Surf: a thin pale line where the water meets the sand.
     const mat = new THREE.MeshStandardMaterial({
-      color: 0x38bdf8,
-      emissive: 0x0ea5e9,
-      emissiveIntensity: 0.95,
-      roughness: 0.3,
-      metalness: 0.2,
+      color: 0xe8f3f1,
+      emissive: 0xe8f3f1,
+      emissiveIntensity: 0.25,
+      roughness: 0.9,
+      metalness: 0,
     });
     this.coastTube = new THREE.Mesh(geo, mat);
     this.coastGroup.add(this.coastTube);
@@ -1240,10 +1119,12 @@ export class OcMapStage {
       }
 
       const baseColor = new THREE.Color(feature.color || (isFreeway ? "#fbbf24" : "#38bdf8"));
+      // Water is a deep matte blue, roads are bright: at a glance they are not the same kind of line.
+      if (!isFreeway) baseColor.lerp(new THREE.Color(0x0b3a8c), 0.4);
       const mat = new THREE.MeshStandardMaterial({
         color: baseColor,
         emissive: baseColor,
-        emissiveIntensity: isFreeway ? 0.55 : 0.85,
+        emissiveIntensity: isFreeway ? 0.3 : 0.12,
         roughness: 0.35,
         metalness: 0.15,
       });
@@ -1256,7 +1137,13 @@ export class OcMapStage {
       );
       const tube = new THREE.Mesh(dummyGeo, mat);
       group.add(tube);
-      targetArr.push({ feature, tube, samples, liftY, radius });
+      let casing: PolylineRecord["casing"] = null;
+      if (isFreeway) {
+        // Only its far side is drawn, so it shows as an edge and never covers the road.
+        casing = new THREE.Mesh(dummyGeo.clone(), new THREE.MeshBasicMaterial({ color: 0x0b1220, side: THREE.BackSide }));
+        group.add(casing);
+      }
+      targetArr.push({ feature, tube, samples, liftY, radius, casing });
     }
   }
 
@@ -1269,15 +1156,13 @@ export class OcMapStage {
         return new THREE.Vector3(s.x, y, s.z);
       });
       const curve = new THREE.CatmullRomCurve3(vecs);
-      const newGeo = new THREE.TubeGeometry(
-        curve,
-        Math.min(140, Math.max(24, vecs.length * 2)),
-        rec.radius,
-        6,
-        false,
-      );
+      const steps = Math.min(140, Math.max(24, vecs.length * 2));
       rec.tube.geometry.dispose();
-      rec.tube.geometry = newGeo;
+      rec.tube.geometry = new THREE.TubeGeometry(curve, steps, rec.radius, 6, false);
+      if (rec.casing) {
+        rec.casing.geometry.dispose();
+        rec.casing.geometry = new THREE.TubeGeometry(curve, steps, rec.radius * 1.9, 6, false);
+      }
     }
   }
 
@@ -1336,7 +1221,6 @@ export class OcMapStage {
         lm.name,
         labelText,
         accent,
-        lm.kind === "peak" ? 2.15 : 1.72,
       );
       group.add(sprite);
 
@@ -1351,6 +1235,25 @@ export class OcMapStage {
         worldX: w.x,
         worldZ: w.z,
       });
+    }
+  }
+
+  private initCityLabels(): void {
+    const biggest = [...OC_CITIES].sort((a, b) => b.population - a.population).slice(0, CITY_LABELS);
+    for (const city of biggest) {
+      const w = latLngToWorld(city.lat, city.lng);
+      const { sprite } = createPillSprite(city.name, undefined, "#cbd5e1", "rgba(8, 13, 24, 0.72)");
+      sprite.position.set(w.x, 0, w.z);
+      this.cityLabelGroup.add(sprite);
+      this.cityLabels.push({ city, sprite, groundFt: this.groundFtAt(w.x, w.z) });
+    }
+  }
+
+  /** City names sit on their tower, or just above the ground when the city towers are off. */
+  private placeCityLabels(): void {
+    for (const l of this.cityLabels) {
+      const tower = this.pillarRecords.find((p) => p.entity.kind === "city" && p.entity.id === l.city.id);
+      l.sprite.position.y = elevationFtToWorldY(l.groundFt, this.currentExag) + (tower ? tower.currentHeight + 0.3 : 0.5);
     }
   }
 
@@ -1375,7 +1278,7 @@ export class OcMapStage {
       stemPos.needsUpdate = true;
       rec.diamond.position.y = pinHeight + 0.2;
       rec.hitMesh.position.y = pinHeight + 0.2;
-      rec.labelSprite.position.y = pinHeight + (rec.landmark.kind === "peak" ? 2.0 : 1.6);
+      rec.labelSprite.position.y = pinHeight + 1.05;
     }
   }
 
@@ -1452,7 +1355,7 @@ export class OcMapStage {
         label,
         lat,
         lng,
-        elevationFt: item.data.elevationFt,
+        groundFt: this.groundFtAt(w.x, w.z),
         population: item.data.population,
         densityPerSqMi: item.data.densityPerSqMi,
         worldX: w.x,
@@ -1486,12 +1389,12 @@ export class OcMapStage {
       const shaped = Math.pow(ratio, 0.58);
       p.targetHeight = 0.55 + shaped * maxHeight;
       sampleRamp(PILLAR_STOPS, shaped, this.tmpColor);
-      p.baseColor.setRGB(this.tmpColor.r, this.tmpColor.g, this.tmpColor.b);
+      p.baseColor.setRGB(this.tmpColor.r, this.tmpColor.g, this.tmpColor.b, THREE.SRGBColorSpace);
       if (snap) {
         p.currentHeight = p.targetHeight;
       }
 
-      const groundY = Math.max(0.02, elevationFtToWorldY(p.elevationFt, exag));
+      const groundY = Math.max(0.02, elevationFtToWorldY(p.groundFt, exag));
       p.mesh.scale.set(1, p.currentHeight, 1);
       p.mesh.position.set(p.worldX, groundY + p.currentHeight * 0.5, p.worldZ);
       p.capMesh.position.set(p.worldX, groundY + p.currentHeight + 0.05, p.worldZ);
@@ -1539,9 +1442,24 @@ export class OcMapStage {
     const rng = seededRand(4219);
     const exag = this.currentExag;
 
-    // 1. Volumetric cloud decks & heavy-rain translucent shafts
+    this.clearGroupChildren(this.fogGroup);
+    this.clearGroupChildren(this.windGroup);
+    this.windStreaks = null;
+    const marine = this.weather.scenarioId === "marine_layer";
+    if (marine) {
+      this.fogGroup.add(...createFogSheets(this.grid));
+      this.moveFog();
+    } else if (this.weather.scenarioId === "santa_ana_winds") {
+      this.windStreaks = new WindStreaks(this.grid, this.weather);
+      this.windStreaks.update(this.elapsedSec, exag);
+      this.windGroup.add(this.windStreaks.lines);
+    }
+
+    // 1. Volumetric cloud decks
     for (const st of stations) {
       if (st.cloudCoverPct < 28 && !st.isRaining) continue;
+      // The marine layer's low deck is the fog sheet, not separate puffs.
+      if (marine && st.cloudBaseFt < 2000) continue;
       const w = latLngToWorld(st.lat, st.lng);
       const groundY = Math.max(0.05, elevationFtToWorldY(st.elevationFt, exag));
       const baseOffsetY = clamp(
@@ -1588,34 +1506,8 @@ export class OcMapStage {
         sprites.push(sp);
       }
 
-      let rainShaft: THREE.Mesh<THREE.CylinderGeometry, THREE.MeshBasicMaterial> | undefined;
-      if (st.isRaining && st.rainInPerHr >= 0.24) {
-        const shaftHeight = Math.max(2.5, baseOffsetY - 0.4);
-        const shaftRadiusTop = 3.2 + clamp(st.rainInPerHr, 0, 1) * 2.4;
-        const shaftRadiusBot = shaftRadiusTop * 1.25;
-        const shaftGeo = new THREE.CylinderGeometry(
-          shaftRadiusTop,
-          shaftRadiusBot,
-          shaftHeight,
-          16,
-          1,
-          true,
-        );
-        const shaftMat = new THREE.MeshBasicMaterial({
-          color: st.rainInPerHr >= 0.5 ? 0x38bdf8 : 0x60a5fa,
-          transparent: true,
-          opacity: clamp(0.08 + st.rainInPerHr * 0.14, 0.08, 0.22),
-          side: THREE.DoubleSide,
-          depthWrite: false,
-          blending: THREE.AdditiveBlending,
-        });
-        rainShaft = new THREE.Mesh(shaftGeo, shaftMat);
-        rainShaft.position.y = -shaftHeight * 0.5;
-        group.add(rainShaft);
-      }
-
       this.weatherCloudGroup.add(group);
-      const windRad = ((st.windDirDeg + 180) * Math.PI) / 180;
+      const wind = windToward(st.windDirDeg);
       this.cloudRecords.push({
         station: st,
         group,
@@ -1623,10 +1515,10 @@ export class OcMapStage {
         anchorZ: w.z,
         baseOffsetY,
         driftPhase: rng() * Math.PI * 2,
-        windRad,
+        windDx: wind.dx,
+        windDz: wind.dz,
         windSpeedWorld: clamp(st.windMph / 18, 0.15, 2.2),
         sprites,
-        rainShaft,
       });
     }
 
@@ -1683,10 +1575,9 @@ export class OcMapStage {
         title,
         detail,
         accent,
-        2.35,
         "rgba(6, 12, 24, 0.90)",
       );
-      sprite.position.y = heightOffset + 1.1;
+      sprite.position.y = heightOffset + 0.1;
       group.add(sprite);
 
       this.weatherBeaconGroup.add(group);
@@ -1741,113 +1632,80 @@ export class OcMapStage {
     return [...picked.values()];
   }
 
-  /** Where a station's rain starts and ends at the current height exaggeration. */
-  private rainColumn(st: WeatherStationReading): { groundY: number; topY: number } {
+  /** The height a station's rain falls from at the current height exaggeration. */
+  private rainTop(st: WeatherStationReading): number {
     const exag = this.currentExag;
-    const groundY = Math.max(0.0, elevationFtToWorldY(st.elevationFt, exag));
-    const topY = groundY + clamp(
-      elevationFtToWorldY(Math.max(st.cloudBaseFt - st.elevationFt, 1600), exag) * 0.65 + 4.2,
-      4.2,
-      13.2,
-    );
-    return { groundY, topY };
+    const deck = elevationFtToWorldY(Math.max(st.cloudBaseFt - st.elevationFt, 1600), exag) * 0.65 + 4.2;
+    return Math.max(0, elevationFtToWorldY(st.elevationFt, exag)) + clamp(deck, 4.2, 13.2);
   }
 
-  /** Slides the drops already falling into their stations' new columns: the cheap stand-in for a rebuild while heights animate. */
+  /** A drop's fall: from its station's cloud to the ground under it, or a short fall where a hill reaches into the cloud. */
+  private setDropColumn(d: RainDropState, stationTopY: number): void {
+    d.bottomY = Math.max(WATER_LEVEL_Y, elevationFtToWorldY(d.groundFt, this.currentExag));
+    d.topY = Math.max(stationTopY, d.bottomY + 3);
+  }
+
+  /** Slides the drops already falling into their new columns: the cheap stand-in for a rebuild while heights animate. */
   private moveRainPool(): void {
-    const columns = this.rainStations.map((st) => this.rainColumn(st));
+    const tops = this.rainStations.map((st) => this.rainTop(st));
     for (const d of this.rainDrops) {
-      const col = columns[d.stationIdx];
-      if (!col) continue;
       const fallen = (d.y - d.bottomY) / (d.topY - d.bottomY);
-      d.bottomY = col.groundY;
-      d.topY = col.topY;
-      d.y = lerp(col.groundY, col.topY, fallen);
+      this.setDropColumn(d, tops[d.stationIdx]!);
+      d.y = lerp(d.bottomY, d.topY, fallen);
     }
   }
 
   private rebuildRainPool(): void {
-    const raining = this.weather.stations.filter(
-      (s) => s.isRaining && s.rainInPerHr > 0.01,
-    );
+    const raining = this.weather.stations.filter((s) => s.isRaining && s.rainInPerHr > 0.01);
     this.rainStations = raining;
     this.rainDrops = [];
-    this.activeRainCount = 0;
-    if (raining.length === 0) {
-      this.rainGeo.setDrawRange(0, 0);
-      return;
-    }
 
-    let weightSum = 0;
-    for (const st of raining) weightSum += Math.max(0.08, st.rainInPerHr);
-
+    const rateSum = raining.reduce((sum, st) => sum + st.rainInPerHr, 0);
+    const total = RAIN_COUNT * Math.min(1, rateSum / FULL_RAIN);
+    const halfW = OC_WORLD_WIDTH / 2;
+    const halfD = OC_WORLD_DEPTH / 2;
     const rng = seededRand(7741);
-    for (let si = 0; si < raining.length; si++) {
-      const st = raining[si];
-      if (!st) continue;
-      const share = Math.max(0.08, st.rainInPerHr) / weightSum;
-      const quota =
-        si === raining.length - 1
-          ? RAIN_COUNT - this.rainDrops.length
-          : Math.round(share * RAIN_COUNT);
-      const count = Math.max(0, Math.min(quota, RAIN_COUNT - this.rainDrops.length));
-      if (count === 0) continue;
-
+    raining.forEach((st, si) => {
+      const count = Math.floor((st.rainInPerHr / rateSum) * total);
       const w = latLngToWorld(st.lat, st.lng);
-      const { groundY, topY } = this.rainColumn(st);
-      const spread = st.rainInPerHr >= 0.4 ? 7.6 : 6.0;
-      const windRad = ((st.windDirDeg + 180) * Math.PI) / 180;
-      const windDrift = clamp(st.windMph / 10, 0.2, 2.8);
-      const dx = Math.cos(windRad) * windDrift;
-      const dz = Math.sin(windRad) * windDrift;
-      const speed = 13 + clamp(st.rainInPerHr, 0.05, 1.2) * 12;
-      const len = 0.85 + clamp(st.rainInPerHr, 0.05, 1.2) * 1.45;
-
-      const intensityColor =
-        st.rainInPerHr >= 0.45
-          ? { r: 0.42, g: 0.84, b: 1.0 }
-          : st.rainInPerHr >= 0.2
-            ? { r: 0.48, g: 0.78, b: 0.98 }
-            : { r: 0.65, g: 0.82, b: 0.96 };
+      const topY = this.rainTop(st);
+      const wind = windToward(st.windDirDeg);
+      const heavy = clamp(st.rainInPerHr / 0.6, 0, 1);
+      const speed = 11 + heavy * 13;
+      const slant = clamp(st.windMph / 10, 0.2, 2.8) / speed;
+      const alpha = lerp(0.26, 0.66, heavy);
 
       for (let i = 0; i < count; i++) {
-        const dropIdx = this.rainDrops.length;
+        // Thickest in the middle and thinning out with no edge, so neighbouring storms run into each other.
         const angle = rng() * Math.PI * 2;
-        const rad = Math.sqrt(rng()) * spread;
-        const x = w.x + Math.cos(angle) * rad;
-        const z = w.z + Math.sin(angle) * rad;
-        const y = lerp(groundY, topY, rng());
-
-        this.rainDrops.push({
+        const rad = Math.min(2.6, Math.sqrt(-2 * Math.log(1 - rng() * 0.999))) * RAIN_SPREAD;
+        const landX = clamp(w.x + Math.cos(angle) * rad, -halfW, halfW);
+        const landZ = clamp(w.z + Math.sin(angle) * rad, -halfD, halfD);
+        const drop: RainDropState = {
           stationIdx: si,
-          x,
-          y,
-          z,
+          landX,
+          landZ,
+          groundFt: this.groundFtAt(landX, landZ),
+          y: 0,
           speed: speed * (0.86 + rng() * 0.3),
-          length: len * (0.85 + rng() * 0.35),
-          dx,
-          dz,
-          topY,
-          bottomY: groundY,
-          spread,
-          anchorX: w.x,
-          anchorZ: w.z,
-        });
+          length: lerp(0.45, 1.7, heavy) * (0.8 + rng() * 0.4),
+          slantX: wind.dx * slant,
+          slantZ: wind.dz * slant,
+          topY: 0,
+          bottomY: 0,
+        };
+        this.setDropColumn(drop, topY);
+        drop.y = lerp(drop.bottomY, drop.topY, rng());
 
-        const ci = dropIdx * 6;
-        // Brighter tail at head, softer tail above
-        this.rainColors[ci] = intensityColor.r * 0.2;
-        this.rainColors[ci + 1] = intensityColor.g * 0.35;
-        this.rainColors[ci + 2] = intensityColor.b * 0.65;
-        this.rainColors[ci + 3] = intensityColor.r;
-        this.rainColors[ci + 4] = intensityColor.g;
-        this.rainColors[ci + 5] = intensityColor.b;
+        // Blue-grey, fading to nothing at the tail.
+        const ci = this.rainDrops.length * 8;
+        this.rainColors.set([0.4, 0.5, 0.62, 0, 0.5, 0.61, 0.74, alpha], ci);
+        this.rainDrops.push(drop);
       }
-    }
+    });
 
     this.activeRainCount = this.rainDrops.length;
-    const colAttr = this.rainGeo.getAttribute("color");
-    colAttr.needsUpdate = true;
+    this.rainGeo.getAttribute("color").needsUpdate = true;
     this.rainGeo.setDrawRange(0, this.activeRainCount * 2);
     this.writeRainVertices();
   }
@@ -1855,23 +1713,28 @@ export class OcMapStage {
   private writeRainVertices(): void {
     const pos = this.rainPositions;
     for (let i = 0; i < this.activeRainCount; i++) {
-      const d = this.rainDrops[i];
-      if (!d) continue;
+      const d = this.rainDrops[i]!;
       const vi = i * 6;
-      const tailX = d.x - d.dx * 0.16;
-      const tailZ = d.z - d.dz * 0.16;
-      pos[vi] = tailX;
+      const up = d.y - d.bottomY;
+      const tail = up + d.length;
+      pos[vi] = d.landX - d.slantX * tail;
       pos[vi + 1] = d.y + d.length;
-      pos[vi + 2] = tailZ;
-      pos[vi + 3] = d.x;
+      pos[vi + 2] = d.landZ - d.slantZ * tail;
+      pos[vi + 3] = d.landX - d.slantX * up;
       pos[vi + 4] = d.y;
-      pos[vi + 5] = d.z;
+      pos[vi + 5] = d.landZ - d.slantZ * up;
     }
-    const posAttr = this.rainGeo.getAttribute("position");
-    posAttr.needsUpdate = true;
+    this.rainGeo.getAttribute("position").needsUpdate = true;
+  }
+
+  private moveFog(): void {
+    for (const sheet of this.fogGroup.children) {
+      sheet.position.y = elevationFtToWorldY(sheet.userData.ft as number, this.currentExag);
+    }
   }
 
   private repositionWeatherOverlays(): void {
+    this.moveFog();
     const exag = this.currentExag;
     for (const c of this.cloudRecords) {
       const groundY = Math.max(0.05, elevationFtToWorldY(c.station.elevationFt, exag));
@@ -1885,12 +1748,6 @@ export class OcMapStage {
       );
       c.baseOffsetY = baseOffsetY;
       c.group.position.y = groundY + baseOffsetY;
-      if (c.rainShaft) {
-        const shaftHeight = Math.max(2.5, baseOffsetY - 0.4);
-        const origH = c.rainShaft.geometry.parameters.height || shaftHeight;
-        c.rainShaft.scale.y = shaftHeight / origH;
-        c.rainShaft.position.y = -shaftHeight * 0.5;
-      }
     }
     for (const b of this.beaconRecords) {
       const groundY = Math.max(0.05, elevationFtToWorldY(b.station.elevationFt, exag));
@@ -1904,6 +1761,8 @@ export class OcMapStage {
     this.landmarkGroup.visible = this.layers.showPeaks;
     this.weatherCloudGroup.visible = this.layers.showRainAndClouds;
     this.rainGroup.visible = this.layers.showRainAndClouds;
+    this.fogGroup.visible = this.layers.showRainAndClouds;
+    this.windGroup.visible = this.layers.showRainAndClouds;
     this.weatherBeaconGroup.visible = this.layers.showWeatherBeacons;
   }
 
@@ -1948,9 +1807,9 @@ export class OcMapStage {
       const w = latLngToWorld(city.lat, city.lng);
       x = w.x;
       z = w.z;
-      elevationFt = city.elevationFt;
+      elevationFt = this.groundFtAt(x, z);
       const pillar = this.pillarRecords.find((p) => p.key === `city:${city.id}`);
-      labelY = (pillar ? pillar.targetHeight : 0.8) + 2.4;
+      labelY = (pillar ? pillar.targetHeight : 0.8) + LABEL_GAP;
       title = city.name;
       subtitle =
         this.layers.populationMetric === "population"
@@ -1967,9 +1826,9 @@ export class OcMapStage {
       const w = latLngToWorld(zip.lat, zip.lng);
       x = w.x;
       z = w.z;
-      elevationFt = zip.elevationFt;
+      elevationFt = this.groundFtAt(x, z);
       const pillar = this.pillarRecords.find((p) => p.key === `zip:${zip.zip}`);
-      labelY = (pillar ? pillar.targetHeight : 0.8) + 2.4;
+      labelY = (pillar ? pillar.targetHeight : 0.8) + LABEL_GAP;
       title = `ZIP ${zip.zip} · ${zip.city}`;
       subtitle =
         this.layers.populationMetric === "population"
@@ -1988,7 +1847,7 @@ export class OcMapStage {
       z = w.z;
       elevationFt = Math.max(lm.elevationFt, sampleElevationFt(lm.lat, lm.lng));
       minGroundY = 0.08;
-      labelY = 5.4;
+      labelY = 4.4;
       title = lm.name;
       subtitle = `${lm.elevationFt.toLocaleString("en-US")} ft · ${lm.kind}`;
       accent = "#fbbf24";
@@ -2006,7 +1865,6 @@ export class OcMapStage {
       title,
       subtitle,
       accent,
-      2.35,
       "rgba(7, 11, 20, 0.94)",
     );
     sprite.position.set(x, 0, z);
@@ -2026,60 +1884,68 @@ export class OcMapStage {
     if (this.selectionSprite) this.selectionSprite.position.y = groundY + at.labelY;
   }
 
+  private placeCamera(goal: CameraGoal): void {
+    this.camera.position.copy(goal.position);
+    this.controls.target.copy(goal.target);
+    this.controls.update();
+  }
+
   private computePresetGoal(preset: CameraPresetId): CameraGoal {
-    const aim = (lat: number, lng: number, y: number): THREE.Vector3 => {
+    const exag = this.targetExag;
+    const place = (lat: number, lng: number, y: number): Vec3 => {
       const w = latLngToWorld(lat, lng);
-      return new THREE.Vector3(w.x, y, w.z);
+      return { x: w.x, y, z: w.z };
+    };
+    /** A disc of ground to keep in view around one spot. */
+    const around = (lat: number, lng: number, y: number, radius: number): Vec3[] => {
+      const c = place(lat, lng, y);
+      return Array.from({ length: 8 }, (_, i) => ({
+        x: c.x + Math.cos((i * Math.PI) / 4) * radius,
+        y,
+        z: c.z + Math.sin((i * Math.PI) / 4) * radius,
+      }));
     };
 
+    let points: Vec3[];
+    let from: Vec3;
     switch (preset) {
-      case "saddleback": {
-        const t = aim(33.711, -117.534, elevationFtToWorldY(4200, this.targetExag));
-        return {
-          position: t.clone().add(new THREE.Vector3(-28, 17, 25)),
-          target: t,
-        };
-      }
-      case "coastal_bluffs": {
-        const t = aim(33.545, -117.785, 1.2);
-        return {
-          position: t.clone().add(new THREE.Vector3(-24, 10.5, 22)),
-          target: t,
-        };
-      }
-      case "central_basin": {
-        const t = aim(33.76, -117.91, 1.2);
-        return {
-          position: t.clone().add(new THREE.Vector3(-20, 26, 28)),
-          target: t,
-        };
-      }
-      case "south_foothills": {
-        const t = aim(33.56, -117.64, elevationFtToWorldY(800, this.targetExag));
-        return {
-          position: t.clone().add(new THREE.Vector3(-26, 20, 24)),
-          target: t,
-        };
-      }
-      case "top_down": {
-        const t = aim(33.72, -117.77, 0.5);
-        return {
-          position: t.clone().add(new THREE.Vector3(-2, 92, 16)),
-          target: t,
-        };
-      }
-      case "full_county":
+      case "saddleback":
+        points = around(33.711, -117.534, elevationFtToWorldY(4200, exag), 13);
+        from = { x: -28, y: 17, z: 25 };
+        break;
+      case "coastal_bluffs":
+        points = around(33.545, -117.785, 1.2, 12);
+        from = { x: -24, y: 10.5, z: 22 };
+        break;
+      case "central_basin":
+        points = around(33.76, -117.91, 1.2, 14);
+        from = { x: -20, y: 26, z: 28 };
+        break;
+      case "south_foothills":
+        points = around(33.56, -117.64, elevationFtToWorldY(800, exag), 13);
+        from = { x: -26, y: 20, z: 24 };
+        break;
       default: {
-        const t = aim(33.71, -117.75, 1.8);
-        return {
-          position: t.clone().add(new THREE.Vector3(-62, 59, 68)),
-          target: t,
-        };
+        // The border runs along the coast and over Santiago Peak; the peak also gets room for its pin.
+        points = OC_COUNTY_POLYGON.map((p) => {
+          const at = place(p.lat, p.lng, 0);
+          at.y = elevationFtToWorldY(Math.max(0, this.groundFtAt(at.x, at.z)), exag);
+          return at;
+        });
+        points.push(place(33.7106, -117.5342, elevationFtToWorldY(5689, exag) + 3.5));
+        from = preset === "top_down" ? { x: -2, y: 92, z: 16 } : { x: -62, y: 59, z: 68 };
       }
     }
+    const view = { w: this.lastRenderW, h: this.lastRenderH };
+    const fit = fitCamera(points, from, this.camera.fov, view, this.callbacks.freeRect?.() ?? null);
+    return {
+      position: new THREE.Vector3(fit.position.x, fit.position.y, fit.position.z),
+      target: new THREE.Vector3(fit.target.x, fit.target.y, fit.target.z),
+    };
   }
 
   private readonly handleControlStart = (): void => {
+    this.heldPreset = null;
     this.cameraGoal = null;
   };
 
@@ -2248,7 +2114,7 @@ export class OcMapStage {
       const diff = p.targetHeight - p.currentHeight;
       if (Math.abs(diff) > 0.01) {
         p.currentHeight = lerp(p.currentHeight, p.targetHeight, clamp(dt * 7.5, 0, 1));
-        const groundY = Math.max(0.02, elevationFtToWorldY(p.elevationFt, exag));
+        const groundY = Math.max(0.02, elevationFtToWorldY(p.groundFt, exag));
         p.mesh.scale.set(1, p.currentHeight, 1);
         p.mesh.position.set(p.worldX, groundY + p.currentHeight * 0.5, p.worldZ);
         p.capMesh.position.set(p.worldX, groundY + p.currentHeight + 0.05, p.worldZ);
@@ -2259,8 +2125,8 @@ export class OcMapStage {
       const selKey = entityKey(this.selected);
       const selPillar = this.pillarRecords.find((p) => p.key === selKey);
       if (selPillar) {
-        const groundY = Math.max(0.06, elevationFtToWorldY(selPillar.elevationFt, exag));
-        this.selectionSprite.position.y = groundY + selPillar.currentHeight + 2.4;
+        const groundY = Math.max(0.06, elevationFtToWorldY(selPillar.groundFt, exag));
+        this.selectionSprite.position.y = groundY + selPillar.currentHeight + LABEL_GAP;
       }
     }
 
@@ -2292,28 +2158,22 @@ export class OcMapStage {
       for (const c of this.cloudRecords) {
         const sway = Math.sin(this.elapsedSec * 0.28 * c.windSpeedWorld + c.driftPhase) * 1.15;
         const bob = Math.sin(this.elapsedSec * 0.45 + c.driftPhase) * 0.25;
-        c.group.position.x = c.anchorX + Math.cos(c.windRad) * sway;
-        c.group.position.z = c.anchorZ + Math.sin(c.windRad) * sway;
+        c.group.position.x = c.anchorX + c.windDx * sway;
+        c.group.position.z = c.anchorZ + c.windDz * sway;
         c.group.position.y =
           Math.max(0.05, elevationFtToWorldY(c.station.elevationFt, exag)) +
           c.baseOffsetY +
           bob;
       }
 
+      this.windStreaks?.update(this.elapsedSec, exag);
+
       if (this.activeRainCount > 0) {
         for (let i = 0; i < this.activeRainCount; i++) {
           const d = this.rainDrops[i];
           if (!d) continue;
           d.y -= d.speed * dt;
-          d.x += d.dx * dt;
-          d.z += d.dz * dt;
-          if (d.y <= d.bottomY) {
-            d.y = d.topY - ((i * 0.037) % 1.2);
-            const angle = (i * 2.39996 + this.elapsedSec * 0.37) % (Math.PI * 2);
-            const r = Math.sqrt(((i * 0.61803) % 1)) * d.spread;
-            d.x = d.anchorX + Math.cos(angle) * r;
-            d.z = d.anchorZ + Math.sin(angle) * r;
-          }
+          if (d.y < d.bottomY) d.y = Math.max(d.bottomY, d.topY - ((i * 0.037) % 1.2));
         }
         this.writeRainVertices();
       }
@@ -2335,6 +2195,9 @@ export class OcMapStage {
     }
 
     this.controls.update();
+    // A tall narrow view stands further back; the haze must not swallow the land from there.
+    const away = this.camera.position.distanceTo(this.controls.target);
+    this.haze.density = Math.min(0.0028, 0.3 / away);
     if (this.labelFrame++ % 4 === 0) this.declutterPills();
     if (!this.contextLost) this.renderer.render(this.scene, this.camera);
   };
@@ -2351,15 +2214,24 @@ export class OcMapStage {
         pills.push({ sprite: l.labelSprite, rank: l.landmark.elevationFt + (l.landmark.kind === "peak" ? 1e4 : 0) });
       }
     }
+    this.placeCityLabels();
+    for (const l of this.cityLabels) {
+      // The selected city already has its own label.
+      if (this.selected?.kind === "city" && this.selected.id === l.city.id) l.sprite.visible = false;
+      else pills.push({ sprite: l.sprite, rank: 2e4 + l.city.population / 1000 });
+    }
     if (pills.length === 0) return;
     this.camera.updateMatrixWorld();
     const viewW = this.lastRenderW;
     const viewH = this.lastRenderH;
     const focal = viewH / (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)));
     const at = new THREE.Vector3();
+    const perPx = 1 / focal;
     const live: typeof pills = [];
     const boxes: LabelBox[] = [];
     for (const p of pills) {
+      const { w, h } = p.sprite.userData.px as { w: number; h: number };
+      p.sprite.scale.set(w * perPx, h * perPx, 1);
       p.sprite.updateWorldMatrix(true, false);
       at.setFromMatrixPosition(p.sprite.matrixWorld).applyMatrix4(this.camera.matrixWorldInverse);
       const distance = -at.z;
@@ -2368,9 +2240,9 @@ export class OcMapStage {
       live.push(p);
       boxes.push({
         x: viewW / 2 + at.x * k,
-        y: viewH / 2 - at.y * k,
-        w: p.sprite.scale.x * k,
-        h: p.sprite.scale.y * k,
+        y: viewH / 2 - at.y * k - h / 2,
+        w,
+        h,
         rank: p.rank,
         distance,
         shown: p.sprite.visible,

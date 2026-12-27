@@ -61,6 +61,7 @@ import {
   getZipPopulationRank,
   getZipsForCity,
 } from "./data/zips";
+import { legendFor } from "./palette";
 import { usePageDrawers } from "./pageDrawers";
 import { createLatestRequest } from "./stageKit";
 import { OcMapStage } from "./scene";
@@ -204,6 +205,9 @@ type SearchResult =
       elevFt: number;
     };
 
+/** Under this the weather cards would cover the map, so they fold into one line. */
+const TIGHT_VIEW_PX = 520;
+
 type DirectoryTab = "cities" | "zips" | "peaks";
 
 function fmtInt(n: number): string {
@@ -261,6 +265,9 @@ export function OcMapPage(_props: RouteProps) {
   const pageRef = React.useRef<HTMLDivElement | null>(null);
   const stageContainerRef = React.useRef<HTMLDivElement | null>(null);
   const stageRef = React.useRef<OcMapStage | null>(null);
+  const weatherCardsRef = React.useRef<HTMLDivElement | null>(null);
+  const weatherLineRef = React.useRef<HTMLButtonElement | null>(null);
+  const bottomStripRef = React.useRef<HTMLDivElement | null>(null);
 
   const [layers, setLayers] = React.useState<OcMapLayerState>(DEFAULT_LAYERS);
   const [scenarioId, setScenarioId] = React.useState<WeatherScenarioId>("live");
@@ -285,6 +292,9 @@ export function OcMapPage(_props: RouteProps) {
     left: true,
     right: true,
   });
+  const [tightView, setTightView] = React.useState(false);
+  const [weatherOpen, setWeatherOpen] = React.useState(false);
+  const weatherFolds = narrow || tightView;
   const [activePreset, setActivePreset] = React.useState<CameraPresetId>("full_county");
   const [stageError, setStageError] = React.useState<string | null>(null);
   const [contextLost, setContextLost] = React.useState(false);
@@ -323,6 +333,14 @@ export function OcMapPage(_props: RouteProps) {
           onContextLost: (lost) => {
             setContextLost(lost);
           },
+          onViewWidth: (width) => setTightView(width < TIGHT_VIEW_PX),
+          // Folded weather counts as its one line, also while the user has it open over the map.
+          freeRect: () => {
+            const view = container.getBoundingClientRect();
+            const above = (weatherLineRef.current ?? weatherCardsRef.current)?.getBoundingClientRect().bottom ?? view.top;
+            const below = bottomStripRef.current?.getBoundingClientRect().top ?? view.bottom;
+            return { x: 0, y: above - view.top, w: view.width, h: below - above };
+          },
         },
       });
       stageRef.current = stage;
@@ -360,6 +378,11 @@ export function OcMapPage(_props: RouteProps) {
   React.useEffect(() => {
     stageRef.current?.setWeather(weather);
   }, [weather]);
+
+  // The weather cards changed height: frame the map for the space that is left now
+  React.useEffect(() => {
+    stageRef.current?.refit();
+  }, [weather, weatherFolds]);
 
   React.useEffect(() => {
     stageRef.current?.setSelected(selected);
@@ -1123,10 +1146,37 @@ export function OcMapPage(_props: RouteProps) {
 
         {/* TOP-RIGHT FLOATING "ACTIVE RAIN & HIGH-ELEVATION WEATHER" CHIPS */}
         <div
+          ref={weatherCardsRef}
           className={`absolute ${
             narrow ? "top-12 left-3 right-3" : rightOpen ? "top-3 right-3" : "top-3 right-28"
           } z-10 flex flex-col items-end gap-2 max-w-[380px] pointer-events-none`}
         >
+          {weatherFolds && (
+            <button
+              ref={weatherLineRef}
+              type="button"
+              data-oc-weather-line=""
+              aria-expanded={weatherOpen}
+              onClick={() => setWeatherOpen((open) => !open)}
+              className="pointer-events-auto flex max-w-full items-center gap-1.5 rounded-md bg-slate-950/88 backdrop-blur-md border border-slate-700/80 hover:border-cyan-400/60 px-2.5 py-1.5 text-[11px] text-slate-100 shadow-lg"
+            >
+              {rainingStations.length > 0 ? (
+                <CloudRain className="w-3.5 h-3.5 shrink-0 text-sky-400" />
+              ) : (
+                <Sun className="w-3.5 h-3.5 shrink-0 text-amber-300" />
+              )}
+              <span className="truncate">
+                {rainingStations.length > 0
+                  ? `Rain in ${rainingStations.length} zone${rainingStations.length === 1 ? "" : "s"}`
+                  : "Dry"}
+                {coastReading && ` · Coast ${Math.round(coastReading.tempF)}°F`}
+                {santiagoReading && ` · Peak ${Math.round(santiagoReading.tempF)}°F`}
+              </span>
+              <ChevronRight className={`w-3.5 h-3.5 shrink-0 text-cyan-300 transition-transform ${weatherOpen ? "rotate-90" : ""}`} />
+            </button>
+          )}
+          {(!weatherFolds || weatherOpen) && (
+          <>
           {/* Rain Watch Chip */}
           <div className="pointer-events-auto rounded-lg bg-slate-950/82 backdrop-blur-md border border-slate-700/75 shadow-xl px-3 py-2 text-[11px] w-full">
             <div className="flex items-center justify-between gap-2 mb-1">
@@ -1251,6 +1301,8 @@ export function OcMapPage(_props: RouteProps) {
               )}
             </div>
           )}
+          </>
+          )}
         </div>
 
         {/* Hover Entity Floating Tag */}
@@ -1280,7 +1332,7 @@ export function OcMapPage(_props: RouteProps) {
         )}
 
         {/* BOTTOM LIVE TELEMETRY STRIP */}
-        <div className="absolute bottom-3 left-3 right-3 z-10 pointer-events-none flex flex-wrap items-end justify-between gap-2">
+        <div ref={bottomStripRef} className="absolute bottom-3 left-3 right-3 z-10 pointer-events-none flex flex-wrap items-end justify-between gap-2">
           <div className="rounded-lg bg-slate-950/85 backdrop-blur-md border border-slate-800/90 px-3 py-1.5 shadow-xl text-[11px] flex flex-wrap items-center gap-x-3 gap-y-1 max-w-[78%]">
             {probe ? (
               <>
@@ -1991,72 +2043,21 @@ function SourceLinks({ sources }: { sources: SourceRef[] }) {
 }
 
 function ShadingLegend({ mode }: { mode: MapShadingMode }) {
-  if (mode === "elevation") {
-    return (
-      <div data-oc-legend="" className="rounded-lg bg-slate-950/85 backdrop-blur-md border border-slate-800/90 px-2.5 py-1.5 shadow-xl text-[9.5px] w-[190px]">
-        <div className="flex justify-between text-slate-400 mb-1">
-          <span>0 ft Coast</span>
-          <span>5,689 ft Peak</span>
-        </div>
-        <div
-          className="h-2 rounded-full"
-          style={{
-            background:
-              "linear-gradient(90deg, #0ea5e9 0%, #22c55e 22%, #eab308 50%, #f97316 74%, #e2e8f0 100%)",
-          }}
-        />
-      </div>
-    );
-  }
-  if (mode === "weather_radar") {
-    return (
-      <div data-oc-legend="" className="rounded-lg bg-slate-950/85 backdrop-blur-md border border-slate-800/90 px-2.5 py-1.5 shadow-xl text-[9.5px] w-[190px]">
-        <div className="flex justify-between text-slate-400 mb-1">
-          <span>Drizzle</span>
-          <span>Mod</span>
-          <span>Heavy</span>
-        </div>
-        <div
-          className="h-2 rounded-full"
-          style={{
-            background:
-              "linear-gradient(90deg, #1e293b 0%, #22c55e 28%, #eab308 56%, #f97316 78%, #ec4899 100%)",
-          }}
-        />
-      </div>
-    );
-  }
-  if (mode === "population_density") {
-    return (
-      <div data-oc-legend="" className="rounded-lg bg-slate-950/85 backdrop-blur-md border border-slate-800/90 px-2.5 py-1.5 shadow-xl text-[9.5px] w-[190px]">
-        <div className="flex justify-between text-slate-400 mb-1">
-          <span>Low Density</span>
-          <span>Dense Core</span>
-        </div>
-        <div
-          className="h-2 rounded-full"
-          style={{
-            background:
-              "linear-gradient(90deg, #0f172a 0%, #0d9488 35%, #f59e0b 70%, #f43f5e 100%)",
-          }}
-        />
-      </div>
-    );
-  }
+  const legend = legendFor(mode);
   return (
     <div data-oc-legend="" className="rounded-lg bg-slate-950/85 backdrop-blur-md border border-slate-800/90 px-2.5 py-1.5 shadow-xl text-[9.5px] w-[190px]">
-      <div className="flex justify-between text-slate-400 mb-1">
-        <span>Ocean</span>
-        <span>Chaparral</span>
-        <span>Summit</span>
+      <div className="h-2 rounded-full" style={{ background: legend.gradient }} />
+      <div className="relative mt-1 h-3 text-slate-300">
+        {legend.ticks.map((tick) => (
+          <span
+            key={tick.text}
+            className="absolute whitespace-nowrap leading-3"
+            style={{ left: `${tick.at * 100}%`, transform: `translateX(-${tick.at * 100}%)` }}
+          >
+            {tick.text}
+          </span>
+        ))}
       </div>
-      <div
-        className="h-2 rounded-full"
-        style={{
-          background:
-            "linear-gradient(90deg, #0c4a6e 0%, #365314 38%, #78716c 76%, #cbd5e1 100%)",
-        }}
-      />
     </div>
   );
 }

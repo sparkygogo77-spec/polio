@@ -11,14 +11,19 @@
  *   src/features/ocmap/data/zips.ts
  *   src/features/ocmap/data/weather.ts
  *   src/features/ocmap/index.ts
+ *   src/features/ocmap/scene.ts, with a stand-in for the graphics card, and its helpers (wind, palette, relief, framing, weatherFx)
  */
 import fs from "node:fs";
 import path from "node:path";
+import { registerHooks } from "node:module";
 import { fileURLToPath } from "node:url";
+import * as THREE from "three";
 
 import {
   OC_BOUNDS,
+  OC_COUNTY_POLYGON,
   buildTerrainGrid,
+  elevationFtToWorldY,
   isOcean,
   latLngToWorld,
   sampleElevationFt,
@@ -40,6 +45,17 @@ import {
   getScenarioWeatherSnapshot,
   interpolateWeatherAt,
 } from "../src/features/ocmap/data/weather.ts";
+
+import { windToward } from "../src/features/ocmap/wind.ts";
+import {
+  ELEVATION_STOPS,
+  elevationColor,
+  elevationT,
+  legendFor,
+  linearToSrgb,
+  srgbToLinear,
+} from "../src/features/ocmap/palette.ts";
+import { fogDensityAt } from "../src/features/ocmap/weatherFx.ts";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -294,6 +310,221 @@ check(
   usesDynamic && disablesSsr && hasRoute && exportsOcmap && !hasStaticPageImport && !hasStaticThreeImport,
   `dynamic=${usesDynamic}, ssrFalse=${disablesSsr}, route=${hasRoute}, export=${exportsOcmap}, staticPage=${hasStaticPageImport}, staticThree=${hasStaticThreeImport}`,
 );
+
+// ---------------------------------------------------------------------------
+// 7. Wind, colours and legends
+// ---------------------------------------------------------------------------
+const west = windToward(270);
+const northEast = windToward(45);
+check("a west wind (270) blows due east", Math.abs(west.dx - 1) < 1e-9 && Math.abs(west.dz) < 1e-9, `${west.dx}, ${west.dz}`);
+check("a north-east wind (45) blows south-west, out to sea", northEast.dx < -1e-9 && northEast.dz > 1e-9, `${northEast.dx}, ${northEast.dz}`);
+
+const three = new THREE.Color();
+check(
+  "screen colours survive the trip to linear light and back, and match Three.js",
+  ELEVATION_STOPS.every((s) =>
+    [s.r, s.g, s.b].every((v) => Math.abs(linearToSrgb(srgbToLinear(v)) - v) < 1e-9) &&
+    Math.abs(three.setRGB(s.r, s.g, s.b, THREE.SRGBColorSpace).r - srgbToLinear(s.r)) < 1e-6),
+);
+const css = (c) => `rgb(${[c.r, c.g, c.b].map((v) => Math.round(v * 255)).join(", ")})`;
+const heightLegend = legendFor("elevation");
+check(
+  "the height legend is the land's own ramp, height curve included",
+  [500, 2000].every((ft) => heightLegend.ticks.some((t) => Math.abs(t.at - Math.pow(ft / 5689, 0.72)) < 1e-9)) &&
+    ELEVATION_STOPS.every((s) => {
+      const land = { r: 0, g: 0, b: 0 };
+      elevationColor(5689 * Math.pow(s.t, 1 / 0.72), land);
+      return heightLegend.gradient.includes(`${css(land)} ${(s.t * 100).toFixed(1)}%`);
+    }) &&
+    elevationT(5689) === 1,
+);
+
+// ---------------------------------------------------------------------------
+// 8. The 3D stage itself, without a graphics card
+// ---------------------------------------------------------------------------
+const FAKES = `
+  class FakeRenderer {
+    domElement = Object.assign(new EventTarget(), { style: {} });
+    setPixelRatio() {} setSize() {} dispose() {} forceContextLoss() {}
+    render(scene, camera) { scene.updateMatrixWorld(); camera.updateMatrixWorld(); }
+  }
+  class FakeControls extends EventTarget {
+    target = new THREE.Vector3();
+    constructor(camera) { super(); this.camera = camera; }
+    update() { this.camera.lookAt(this.target); this.camera.updateMatrixWorld(); }
+    dispose() {}
+  }
+  let elevationReads = 0;
+  const countedElevationFt = (...at) => { elevationReads++; return sampleElevationFt(...at); };
+  export const readCount = () => elevationReads;
+`;
+const hooks = registerHooks({
+  load(url, context, next) {
+    if (!url.endsWith("/ocmap/scene.ts")) return next(url, context);
+    const source = fs.readFileSync(fileURLToPath(url), "utf8")
+      .replace("new THREE.WebGLRenderer(", "new FakeRenderer(")
+      .replace("new OrbitControls(", "new FakeControls(")
+      .replace(/(?<!import[^;]*)\bsampleElevationFt\(/g, "countedElevationFt(");
+    return { format: "module-typescript", shortCircuit: true, source: source + FAKES };
+  },
+});
+const { OcMapStage, readCount } = await import("../src/features/ocmap/scene.ts");
+hooks.deregister();
+globalThis.window = { devicePixelRatio: 1 };
+let onResize = () => {};
+globalThis.ResizeObserver = class {
+  constructor(cb) { onResize = cb; }
+  observe() {}
+  disconnect() {}
+};
+globalThis.requestAnimationFrame = () => 1;
+globalThis.cancelAnimationFrame = () => {};
+globalThis.document = { createElement: () => ({ getContext: () => null }) };
+
+const LAYERS = {
+  shadingMode: "elevation", verticalExaggeration: 2.8, showContours: true, populationMode: "city",
+  populationMetric: "population", showRainAndClouds: true, showWeatherBeacons: true, showFreeways: true,
+  showRivers: true, showPeaks: true,
+};
+function makeStage({ w = 1050, h = 648, weather: id = "live", layers = {}, free = null } = {}) {
+  const container = {
+    clientWidth: w, clientHeight: h,
+    appendChild(el) { el.parentElement = this; },
+    removeChild(el) { el.parentElement = null; },
+  };
+  const stage = new OcMapStage({
+    container, layers: { ...LAYERS, ...layers }, weather: getScenarioWeatherSnapshot(id),
+    selected: { kind: "landmark", id: "santiago-peak" }, callbacks: { freeRect: () => free && free(container) },
+  });
+  let now = performance.now();
+  return { stage, container, frame: (ms = 16) => stage.animate((now += ms)) };
+}
+const freeOf = (c) => ({ x: 0, y: c.clientWidth < 520 ? 84 : 150, w: c.clientWidth, h: c.clientHeight - (c.clientWidth < 520 ? 84 : 150) - 70 });
+
+/** The county points that fall outside the free part of the view. */
+function outside(stage, container) {
+  const r = freeOf(container);
+  const exag = stage.currentExag;
+  const spots = [...OC_COUNTY_POLYGON, { lat: 33.7106, lng: -117.5342 }];
+  stage.camera.updateMatrixWorld();
+  return spots.filter((p) => {
+    const at = latLngToWorld(p.lat, p.lng);
+    const y = elevationFtToWorldY(Math.max(0, sampleElevationFt(p.lat, p.lng)), exag);
+    const v = new THREE.Vector3(at.x, y, at.z).project(stage.camera);
+    const x = ((v.x + 1) / 2) * container.clientWidth;
+    const sy = ((1 - v.y) / 2) * container.clientHeight;
+    return !(v.z < 1 && x >= r.x && x <= r.x + r.w && sy >= r.y && sy <= r.y + r.h);
+  }).length;
+}
+for (const [w, h] of [[455, 648], [748, 570], [1050, 648]]) {
+  const { stage, container } = makeStage({ w, h, free: freeOf });
+  check(`full county view at ${w}x${h}: every border point, the coast and Santiago Peak are in the free part`, outside(stage, container) === 0, `${outside(stage, container)} outside`);
+}
+{
+  const { stage, container } = makeStage({ free: freeOf });
+  container.clientWidth = 455;
+  onResize();
+  check("a resize frames the county again", outside(stage, container) === 0);
+  stage.controls.dispatchEvent(new Event("start"));
+  const before = stage.camera.position.clone();
+  container.clientWidth = 1050;
+  onResize();
+  stage.refit();
+  check("a resize leaves the camera alone once the user has moved it", stage.camera.position.equals(before) && stage.cameraGoal === null);
+}
+{
+  const { stage, frame } = makeStage();
+  const { grid: g, terrainGeo } = stage;
+  const pos = terrainGeo.getAttribute("position");
+  const spots = [[0, 0], [g.resX - 1, 0], [0, g.resZ - 1], [g.resX - 1, g.resZ - 1], [71, 133]];
+  const wrong = spots.filter(([ix, iz]) => {
+    const i = iz * g.resX + ix;
+    const at = worldToLatLng(pos.getX(i), pos.getZ(i));
+    return Math.abs(sampleElevationFt(at.lat, at.lng) - g.elevationsFt[i]) > 0.5 ||
+      Math.abs(pos.getY(i) - elevationFtToWorldY(g.elevationsFt[i], 2.8)) > 1e-4;
+  });
+  check("the height grid and the drawn mesh count their points in the same order", wrong.length === 0, `${g.resX} a side`);
+
+  frame();
+  stage.setLayers({ ...LAYERS, verticalExaggeration: 4 });
+  const reads = readCount();
+  frame();
+  frame();
+  check("moving the height slider does not work every height out again", readCount() - reads < 100, `${readCount() - reads} reads in 2 frames`);
+
+  const ray = new THREE.Raycaster();
+  const worst = { off: 0, key: "" };
+  for (const populationMode of ["city", "zip"]) {
+    stage.setLayers({ ...LAYERS, verticalExaggeration: 4, populationMode });
+    for (let i = 0; i < 200; i++) frame(50);
+    stage.scene.updateMatrixWorld();
+    for (const p of stage.pillarRecords) {
+      ray.set(new THREE.Vector3(p.worldX, 90, p.worldZ), new THREE.Vector3(0, -1, 0));
+      const ground = Math.max(0.02, ray.intersectObject(stage.terrainMesh)[0].point.y);
+      const off = Math.abs(p.mesh.position.y - p.currentHeight / 2 - ground);
+      if (off > worst.off) Object.assign(worst, { off, key: p.key });
+    }
+  }
+  check("every city and ZIP tower stands on the drawn ground", worst.off < 0.05, `worst ${worst.off.toFixed(4)} ${worst.key}`);
+
+  const sprites = [...stage.landmarkRecords.map((l) => l.labelSprite), ...stage.beaconRecords.map((b) => b.sprite), ...stage.cityLabels.map((l) => l.sprite)];
+  // A label is 58 units tall with 17-unit small type; its scale is a share of the view at distance 1.
+  const small = sprites.map((s) => {
+    const pxTall = (s.scale.y * 648) / (2 * Math.tan((stage.camera.fov * Math.PI) / 360));
+    return (pxTall * 17) / (s.userData.px.h > 30 ? 58 : 38);
+  });
+  check("the smallest label type is at least 11 px on screen", sprites.length > 20 && sprites.every((s) => s.material.sizeAttenuation === false) && Math.min(...small) >= 11, `${Math.min(...small).toFixed(1)} px`);
+}
+{
+  const { stage, frame } = makeStage({ weather: "pacific_rainstorm" });
+  let under = 0;
+  for (let i = 0; i < 120; i++) {
+    frame(40);
+    const pos = stage.rainPositions;
+    stage.rainDrops.forEach((d, n) => {
+      const ground = elevationFtToWorldY(stage.groundFtAt(d.landX, d.landZ), stage.currentExag);
+      if (pos[n * 6 + 4] < Math.max(-0.05, ground) - 1e-3) under++;
+    });
+  }
+  check("no rain drop ends below the ground under it", under === 0 && stage.rainDrops.length > 2000, `${stage.rainDrops.length} drops`);
+  const d = stage.rainDrops[0];
+  const st = stage.rainStations[d.stationIdx];
+  const wind = windToward(st.windDirDeg);
+  check("rain leans with the wind", d.slantX * wind.dx > 0 && d.slantZ * wind.dz > 0);
+  const heavy = stage.rainDrops.length;
+  check("no fog in a rainstorm", stage.fogGroup.children.length === 0);
+
+  stage.setWeather(getScenarioWeatherSnapshot("marine_layer"));
+  const [sheet] = stage.fogGroup.children;
+  check("the marine layer brings a fog sheet and only a faint drizzle", Boolean(sheet) && stage.fogGroup.visible && stage.rainDrops.length < heavy / 5, `${stage.rainDrops.length} drops`);
+  const at = (lat, lng) => { const w = latLngToWorld(lat, lng); return fogDensityAt(stage.grid, w.x, w.z); };
+  check("fog lies on the sea and beaches, and is gone inland and on Signal Peak", at(33.6, -118.0) > 0.6 && at(33.66, -118.0) > 0.6 && at(33.85, -117.8) === 0 && at(33.6064, -117.8075) === 0);
+  stage.setLayers({ ...LAYERS, showRainAndClouds: false });
+  check("Rain & clouds off hides the fog", !stage.fogGroup.visible && !stage.windGroup.visible && !stage.rainGroup.visible);
+  stage.setLayers(LAYERS);
+
+  let freed = 0;
+  const watch = (group) => group.traverse((o) => {
+    for (const part of [o.geometry, o.material, o.material?.map]) part?.addEventListener("dispose", () => freed++);
+  });
+  watch(stage.fogGroup);
+  stage.setWeather(getScenarioWeatherSnapshot("santa_ana_winds"));
+  check("changing the weather frees the fog", freed >= 3 && stage.fogGroup.children.length === 0, `${freed} freed`);
+  const streaks = stage.windStreaks;
+  frame();
+  const line = streaks.lines.geometry.getAttribute("position");
+  let seaward = 0;
+  for (let i = 0; i < line.count; i += 2) if (line.getX(i + 1) <= line.getX(i) && line.getZ(i + 1) >= line.getZ(i)) seaward++;
+  check("Santa Ana streaks run south-west to the sea", streaks.dx < 0 && streaks.dz > 0 && seaward === line.count / 2);
+  freed = 0;
+  watch(stage.windGroup);
+  watch(stage.cityLabelGroup);
+  watch(stage.freewayGroup);
+  stage.dispose();
+  const once = freed;
+  stage.dispose();
+  check("everything new is freed once, and a second dispose is harmless", once >= 2 + 9 * 3 && freed === once, `${once} freed`);
+}
 
 // ---------------------------------------------------------------------------
 // Summary
