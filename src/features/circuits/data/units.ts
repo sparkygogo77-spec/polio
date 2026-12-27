@@ -15,11 +15,15 @@ export function formatSI(value: number, unit: string, digits = 3): string {
   return `${value < 0 ? "−" : ""}${shown.toFixed(Math.max(0, digits - whole))} ${prefix}${unit}`;
 }
 
+const COUNTS: readonly [number, string][] = [
+  [1e15, "quadrillion "], [1e12, "trillion "], [1e9, "billion "], [1e6, "million "], [1e3, "thousand "],
+];
+
 /** "2.5 million times", for how far a clock is slowed. */
 export function formatTimes(n: number): string {
   if (!Number.isFinite(n) || n <= 0) return "–";
-  if (n >= 1e9) return `${(n / 1e9).toPrecision(2)} billion times`;
-  if (n >= 1e6) return `${(n / 1e6).toPrecision(2)} million times`;
-  if (n >= 1e3) return `${Math.round(n / 1e3)} thousand times`;
-  return `${Number(n.toPrecision(2))} times`;
+  /* Rounded first, so 999.6 million reads 1 billion. Back through Number, because toPrecision(2) writes 250 as 2.5e+2. */
+  const rounded = Number(n.toPrecision(2));
+  const [scale, word] = COUNTS.find(([s]) => rounded >= s) ?? [1, ""];
+  return `${Number((rounded / scale).toPrecision(2))} ${word}times`;
 }
