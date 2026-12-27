@@ -47,7 +47,7 @@ import { buildHandFootBone, footPieces, handPieces, joinPieces } from "./handFoo
 import { buildRibBars } from "./ribBars.ts";
 import { buildShoulderPart } from "./shoulderBones.ts";
 import { buildSkullBone } from "./skullBones.ts";
-import { buildEyeRing, buildHeadSheet, buildShoulderCap } from "./wrapMuscles.ts";
+import { buildFaceMuscle, buildHeadSheet, buildShoulderCap } from "./wrapMuscles.ts";
 import {
   SliceIndicatorRig,
   SYSTEM_XRAY_PROFILES,
@@ -2178,10 +2178,7 @@ const BROAD_MUSCLES: Record<string, readonly [number, number]> = {
   "musc-subscapularis": [0.5, 1.6],
   "musc-infraspinatus": [0.5, 1.7],
   "musc-rhomboids": [0.35, 1.3],
-  "musc-platysma": [0.2, 1.7],
   "musc-occipitalis": [0.2, 1.3],
-  /* A ring round the mouth: flat against the face, nearly closing the hole. */
-  "musc-orbicularis-oris": [0.18, 0.56],
 };
 
 /** Which way each skin sheet of the hand and foot faces, and its width in times its radius. */
@@ -2420,15 +2417,13 @@ function buildSweptPart(
     const isTendon =
       id.includes("achilles") || id.includes("tendon") || id.includes("aponeurosis");
     const faceSide = id.endsWith("-right") ? -1 : 1;
-    const wrapped = id.startsWith("musc-orbicularis-oculi-")
-      ? buildEyeRing(faceSide)
-      : id.startsWith("musc-frontalis-")
-        ? buildHeadSheet("frontalis", faceSide)
-        : id.startsWith("musc-temporalis-")
-          ? buildHeadSheet("temporalis", faceSide)
-          : id.startsWith("musc-external-oblique-")
-            ? buildSideSheet("oblique", faceSide)
-            : null;
+    const wrapped = buildFaceMuscle(id) ?? (id.startsWith("musc-frontalis-")
+      ? buildHeadSheet("frontalis", faceSide)
+      : id.startsWith("musc-temporalis-")
+        ? buildHeadSheet("temporalis", faceSide)
+        : id.startsWith("musc-external-oblique-")
+          ? buildSideSheet("oblique", faceSide)
+          : null);
     if (wrapped) {
       return { geometry: ensureFiniteAttributes(tuckUnderSkin(wrapped, undefined, 0.0003)), pickRadius: 0.006, wantsHalo: false };
     }

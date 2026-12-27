@@ -236,6 +236,14 @@ export function trunkFace(x: number, y: number, face: 1 | -1, out?: THREE.Vector
   return most;
 }
 
+/** How far out from the middle line each raised cap of skin ends at height `y`, just inside its edge. */
+export function capEdges(y: number, face: 1 | -1): number[] {
+  return CAPS.flatMap(({ center, scale, face: own }) => {
+    const v = (y - center[1]) / scale[1];
+    return own === face && Math.abs(v) < 1 ? [scale[0] * Math.sqrt(1 - v * v) * 0.998] : [];
+  });
+}
+
 /** Half the width of head, neck and trunk at height `y`. */
 export function trunkHalfWidth(y: number): number {
   return Math.max(0, ...TRUNK.map((s) => (radiusAt(s.rows, (y - s.middle.y) / s.length) ?? 0) * s.sx));

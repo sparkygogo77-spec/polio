@@ -1,7 +1,7 @@
 /** The skin: sheets that lie on the head, neck and trunk, sleeves round the arms and legs, and the soles. Both sides match exactly. */
 import * as THREE from "three";
 import {
-  insideLathed, insideTrunk, lathedFace, lathedOut, lathedSkin, outsideSkin, radiusAt, trunkFace, trunkHalfWidth, type LathedSkin,
+  capEdges, insideLathed, insideTrunk, lathedFace, lathedOut, lathedSkin, outsideSkin, radiusAt, trunkFace, trunkHalfWidth, type LathedSkin,
 } from "./bodyOutline.ts";
 import { join, loft, type Ring } from "./boneSheets.ts";
 import { closeSheet } from "./trunkMuscles.ts";
@@ -68,15 +68,27 @@ function trunkSheet(face: 1 | -1, heights: readonly number[], nu: number, bump?:
   const p = new THREE.Vector3();
   heights.forEach((y, j) => {
     const edge = trunkEdge(y, face);
+    const across = Array.from({ length: nu / 2 + 1 }, (_, i) => edge * Math.sin((i / (nu / 2)) * 90 * DEG));
+    /* The same column always runs along the edge of a raised part, so that edge is a smooth line and not a stair. */
+    const own = nu / 2 - 3;
+    for (const rim of capEdges(y, face)) {
+      if (rim < edge * 0.5 || edge < trunkHalfWidth(y) * 0.999) continue;
+      const turn = Math.asin(Math.min(0.998, rim / edge));
+      for (let i = 0; i <= nu / 2; i++) {
+        across[i] = i <= own ? edge * Math.sin((turn * i) / own) : rim >= edge ? edge : edge * Math.sin(turn + ((90 * DEG - turn) * (i - own)) / 3);
+      }
+    }
     /* One side is worked out, from the middle line (`nu` is even), and the other is its mirror image. */
     for (let i = 0; i <= nu / 2; i++) {
-      const x = edge * Math.sin((i / (nu / 2)) * 90 * DEG);
+      const x = across[i]!;
       const z = trunkFace(x, y, face, out) ?? 0;
       TRUNK_SKIN.forEach((over, k) => {
         const far = over + (k === 0 && bump ? bump(x, y) : 0);
         const at = (k * (nv + 1) + j) * (nu + 1);
         p.set(x, y, z).addScaledVector(out, far);
-        if (bump || i >= nu / 2 - 1 || (y > 1.53 && y < 1.562)) settle(p, far);
+        /* Where a raised part is as wide as the body, front and back still meet at its side. */
+        if (x === edge && Math.abs(out.z) > 0.99 && edge > trunkHalfWidth(y) * 0.999) p.set(edge + far, y, 0);
+        else if (bump || i >= nu / 2 - 1 || (y > 1.53 && y < 1.562)) settle(p, far);
         if (i === 0) p.x = 0;
         verts.set([p.x, p.y, p.z], (at + nu / 2 + i) * 3);
         verts.set([-p.x, p.y, p.z], (at + nu / 2 - i) * 3);
@@ -100,30 +112,36 @@ const NAPE = 1.55;
 const LEDGE = [1.5606, 1.5588] as const;
 const CHIN = 1.541;
 const COLLAR = 1.466;
+/** Where the arm leaves the side of the chest. */
+const ARMPIT = 1.2865;
 const WAIST = 1.198;
 const SEAT = 0.992;
-const CROTCH = 0.8405;
+/** Where the top of the thigh comes out past the seat. */
+const HIP = 0.889;
+const CROTCH = 0.8379;
 
 /** The cap of skin over the crown: round the head from its top down to the hairline in front and the nape behind. */
-function scalp(): THREE.BufferGeometry {
-  /* Two columns stand at each ear, one ending at the nape and one at the hairline. */
-  const half = [...Array.from({ length: 8 }, (_, i) => [(i * 90) / 7, NAPE] as const), ...Array.from({ length: 7 }, (_, i) => [90 + i * 15, HAIRLINE] as const)];
-  const round = [...half.slice(1).reverse().map(([a, y]) => [-a, y] as const), ...half];
+const scalp = (): THREE.BufferGeometry => join([scalpHalf(NAPE), scalpHalf(HAIRLINE)]);
+
+/** The back half, down to the nape, or the front half, down to the hairline. They meet above the ears. */
+function scalpHalf(low: typeof NAPE | typeof HAIRLINE): THREE.BufferGeometry {
+  /* Degrees round from straight behind. */
+  const round = Array.from({ length: 15 }, (_, i) => (low === NAPE ? 0 : 180) + ((i - 7) * 90) / 7);
   const head = lathedSkin("head");
   const neck = lathedSkin("neck");
-  const [nu, nv] = [round.length - 1, 14];
+  const [nu, nv] = [round.length - 1, low === NAPE ? 14 : 8];
   const top = 0.4995;
   const verts = new Float32Array((nu + 1) * (nv + 1) * 6);
   const p = new THREE.Vector3();
   const out = new THREE.Vector3();
   const spot = new THREE.Vector3();
   for (let j = 0; j <= nv; j++) {
-    round.forEach(([angle, low], i) => {
+    round.forEach((angle, i) => {
       /* Close rows at the flat crown. */
       const crown = head.middle.y + top * head.length;
       const y = low === HAIRLINE ? crown - (crown - low) * Math.pow(j / nv, 1.7)
         : j === nv ? NAPE : j === nv - 1 ? LEDGE[1] : crown - (crown - LEDGE[0]) * Math.pow(j / (nv - 2), 1.7);
-      const turn = Math.abs(angle) * DEG;
+      const turn = (angle > 180 ? 360 - angle : Math.abs(angle)) * DEG;
       const [sin, cos] = [Math.sin(turn), -Math.cos(turn)];
       let own: LathedSkin = head;
       let r = 0;
@@ -136,7 +154,7 @@ function scalp(): THREE.BufferGeometry {
       TRUNK_SKIN.forEach((over, k) => {
         spot.copy(p).addScaledVector(out, over);
         if (low === NAPE && j >= nv - 2) settle(spot, over);
-        verts.set([spot.x * Math.sign(angle), spot.y, spot.z], ((k * (nv + 1) + j) * (nu + 1) + i) * 3);
+        verts.set([spot.x * (angle > 180 ? -1 : Math.sign(angle)), spot.y, spot.z], ((k * (nv + 1) + j) * (nu + 1) + i) * 3);
       });
     });
   }
@@ -197,7 +215,8 @@ interface Sleeve {
   layers: Layers;
 }
 
-const roundOff = (t: number): number => (t + (1 - Math.cos(t * Math.PI)) / 2) / 2;
+/** Rows closer together at both ends, where a limb is rounded. */
+const roundOff = (t: number): number => (1 - Math.cos(t * Math.PI)) / 2;
 
 /** A sleeve right round a limb. Its top follows the line where the limb leaves the trunk. */
 function sleeve({ limb, low, upper, lower, round, layers }: Sleeve): THREE.BufferGeometry {
@@ -213,7 +232,15 @@ function sleeve({ limb, low, upper, lower, round, layers }: Sleeve): THREE.Buffe
     if (upper) {
       const from = clearUntil(one, 0.2, -END, angle, insideTrunk);
       const to = lower || low < two.middle.y + two.length * 0.5 ? clearUntil(one, 0.4, END, angle, (q) => insideLathed(two, q)) : alongAt(one, low, angle);
-      for (let j = 0; j <= upper; j++) rows.push([one, from + (to - from) * roundOff(j / upper)]);
+      const down = Array.from({ length: upper + 1 }, (_, j) => from + (to - from) * roundOff(j / upper));
+      /* The limb's outline is made of straight pieces: a row on each bend keeps the sleeve from cutting the corner. */
+      for (const [, bend] of one.rows) {
+        if (bend <= from || bend >= to) continue;
+        let near = 1;
+        for (let j = 2; j < upper; j++) if (Math.abs(down[j]! - bend) < Math.abs(down[near]! - bend)) near = j;
+        down[near] = bend;
+      }
+      for (const along of down) rows.push([one, along]);
     }
     if (lower) {
       const from = clearUntil(two, -0.4, -END, angle, (q) => insideLathed(one, q));
@@ -258,7 +285,8 @@ function shoulder(low: number, round: number, nv: number): THREE.BufferGeometry 
       lathedOut(arm, out.copy(onLimb(arm, from + (to - from) * roundOff(j / nv), angle, p)));
       LIMB_PIECE.forEach((over, k) => {
         spot.copy(p).addScaledVector(out, over);
-        if (i < 2 || i > round - 2 || j < 2) settle(spot, over);
+        /* In the fold beside the trunk a small lift is enough: a full one would push the edge far out of it. */
+        if (i < 2 || i > round - 2 || j < 2) settle(spot, over * 0.4);
         verts.set([spot.x, spot.y, spot.z], ((k * (nv + 1) + j) * (round + 1) + i) * 3);
       });
     }
@@ -278,7 +306,8 @@ function limbPiece(part: string): THREE.BufferGeometry | null {
     case "skin-shoulder":
       return shoulder(1.3, 22, 7);
     case "skin-upper-limb":
-      return sleeve({ limb: "arm", low: 0.872, upper: 10, lower: 8, round: 18, layers: WHOLE_LIMB });
+      /* 22 columns suit the steps in its top edge: with 20, 21 or 23 it sags over 4 mm under the shoulder cap. */
+      return sleeve({ limb: "arm", low: 0.872, upper: 10, lower: 8, round: 22, layers: WHOLE_LIMB });
     case "skin-forearm":
       return sleeve({ limb: "arm", low: 0.872, lower: 8, round: 18, layers: LIMB_PIECE });
     case "skin-lower-limb":
@@ -304,13 +333,13 @@ export function buildSkinPatch(id: string): THREE.BufferGeometry | null {
     case "skin-cervical-platysma":
       return trunkSheet(1, steps([CHIN, 8], [COLLAR, 0]), 20);
     case "skin-thorax-anterior":
-      return trunkSheet(1, steps([COLLAR, 7], [1.44, 4], [1.4, 7], [WAIST, 0]), 20);
+      return trunkSheet(1, steps([COLLAR, 7], [1.44, 4], [1.4, 5], [ARMPIT, 3], [WAIST, 0]), 20);
     case "skin-abdominal-wall":
-      return trunkSheet(1, steps([WAIST, 11], [0.94, 6], [0.86, 3], [CROTCH, 0]), 20);
+      return trunkSheet(1, steps([WAIST, 11], [0.94, 4], [HIP + 0.002, 1], [HIP - 0.002, 2], [0.86, 3], [CROTCH, 0]), 20);
     case "skin-dorsal-thoracolumbar":
-      return trunkSheet(-1, steps([NAPE, 4], [COLLAR, 7], [1.44, 4], [1.4, 13], [SEAT, 0]), 20);
+      return trunkSheet(-1, steps([NAPE, 4], [COLLAR, 7], [1.44, 4], [1.4, 5], [ARMPIT, 9], [SEAT, 0]), 20);
     case "skin-pelvic-gluteal":
-      return trunkSheet(-1, steps([SEAT, 5], [0.92, 5], [0.86, 3], [CROTCH, 0]), 20);
+      return trunkSheet(-1, steps([SEAT, 5], [0.92, 3], [HIP + 0.002, 1], [HIP - 0.002, 2], [0.86, 3], [CROTCH, 0]), 20);
     default: {
       const [, part, side] = /^(.+)-(left|right)$/.exec(id) ?? [];
       const piece = part ? limbPiece(part) : null;
