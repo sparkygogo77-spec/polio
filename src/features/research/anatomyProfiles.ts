@@ -8,9 +8,12 @@
  * listed for the part as a whole: the catalog does not say which sentence each one backs, so no claim cites them.
  */
 import {
+  ANATOMY_LAYERS,
+  REGION_LABELS,
   SYSTEM_META,
   getConnectedStructures,
   getStructureById,
+  getStructureLayerDepth,
   getStructureResearchProfile,
   type AnatomyStructure,
 } from "../anatomy/catalog.ts";
@@ -43,9 +46,21 @@ function connectedText(structureId: string): string {
   return [...bySystem].map(([system, names]) => `${system}: ${names.join(", ")}.`).join("\n\n");
 }
 
+/** System, region, layer and size: the figures the 3D page shows for the part. */
+function quickFacts(part: AnatomyStructure): string {
+  const depth = getStructureLayerDepth(part);
+  return [
+    `System: ${SYSTEM_META[part.system].label}`,
+    `Region: ${REGION_LABELS[part.region]}`,
+    `Layer: ${depth} of ${ANATOMY_LAYERS.length - 1}, ${ANATOMY_LAYERS[depth]?.label ?? ""}`,
+    `Size: ${part.radiusMm.toFixed(1)} mm radius in the 3D model`,
+  ].join(" · ");
+}
+
 function build(part: AnatomyStructure): ResearchDoc | null {
   const profile = getStructureResearchProfile(part);
   const sections = [
+    { id: "quick-facts", heading: "Quick facts", body: quickFacts(part) },
     { id: "what-it-does", heading: "What it does", body: paragraphs(part.whatItDoes, part.pathwaySummary) },
     { id: "tissue", heading: "Tissue", body: paragraphs(profile.histology) },
     { id: "blood-supply", heading: "Blood supply", body: paragraphs(profile.bloodSupply) },
@@ -57,6 +72,8 @@ function build(part: AnatomyStructure): ResearchDoc | null {
     },
     { id: "clinical", heading: "Clinical", body: paragraphs(part.clinicalImpact, part.clinicalRelevance) },
     { id: "connected-parts", heading: "Connected parts", body: connectedText(part.id) },
+    { id: "fun-fact", heading: "Fun fact", body: paragraphs(part.funFact) },
+    { id: "worth-looking-up", heading: "Worth looking up", body: paragraphs(...profile.biologyTopics) },
   ].filter((s) => s.body);
 
   return readDoc({

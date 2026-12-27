@@ -23,6 +23,7 @@ import {
   CAMERA_PRESETS,
   ROADMAP_RESEARCH_REPORT_ID,
   SYSTEM_META,
+  closestAnatomyNames,
   getAnatomyPresetById,
   getConnectedStructures,
   getDefaultLayerDepth,
@@ -33,10 +34,13 @@ import {
   getStructureLayerDepth,
   getStructuresBySystem,
   getSystemCounts,
+  getSystemSoloCamera,
   searchAnatomyStructures,
 } from "../src/features/anatomy/catalog.ts";
+import { EVERYDAY_WORDS, isOneSlip } from "../src/features/anatomy/searchRank.ts";
+import { fitBoxDistance } from "../src/features/anatomy/cameraFit.ts";
 import { anatomyKeyAction } from "../src/features/anatomy/keys.ts";
-import { activeFilterCount, drawersForWidth } from "../src/features/anatomy/headerState.ts";
+import { activeFilterCount, drawersForWidth, movedRow, revealPart } from "../src/features/anatomy/headerState.ts";
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const INDEX_PATH = join(ROOT, "src", "features", "anatomy", "index.ts");
@@ -199,6 +203,97 @@ check("Exact names precede region and description matches", () => {
   for (const name of ["heart", "brain"]) {
     assert.equal(searchAnatomyStructures({ query: name })[0].id, "organ-" + name);
   }
+});
+
+const firstFor = (query) => searchAnatomyStructures({ query })[0];
+
+check("Search puts the thing you typed first", () => {
+  for (const word of ["kidney", "femur", "aorta", "lung", "stomach", "vagus", "collarbone", "kneecap", "acl", "tailbone"]) {
+    assert.match(firstFor(word).name, new RegExp(`\\b${word}\\b`, "i"), word);
+  }
+  assert.equal(firstFor("left kidney").id, "organ-kidney-left");
+  assert.equal(firstFor("right kidney").id, "organ-kidney-right");
+  assert.equal(firstFor("kidneys").id, "organ-kidney-left", "a plural finds the part");
+  assert.equal(firstFor("cor").id, "organ-heart", "Latin names count as exact");
+  assert.deepEqual(searchAnatomyStructures({ query: "femur" }).slice(0, 2).map((s) => s.id), ["bone-femur-left", "bone-femur-right"]);
+  assert.deepEqual(searchAnatomyStructures({ query: "###" }), [], "marks alone are not a match for everything");
+});
+
+check("Search matches word starts, never the middle of a word", () => {
+  const text = (s) => [s.id, s.name, s.latinName, s.subsystem, s.whatItDoes, s.pathwaySummary, s.clinicalRelevance, s.clinicalImpact ?? ""].join(" ");
+  const pushingOnly = ALL_ANATOMY_STRUCTURES.filter((s) => s.region !== "lower_limb" && /pushing/i.test(text(s)) && !/\bshin/i.test(text(s)));
+  assert.ok(pushingOnly.length > 0, "the catalog must still hold the trap");
+  const hits = new Set(searchAnatomyStructures({ query: "shin" }));
+  assert.deepEqual(pushingOnly.filter((s) => hits.has(s)).map((s) => s.id), []);
+});
+
+check("Every everyday word points at real parts and puts one first", () => {
+  for (const [word, ids] of Object.entries(EVERYDAY_WORDS)) {
+    for (const id of ids) assert.ok(ANATOMY_BY_ID.has(id), `${word} -> ${id}`);
+    assert.ok(ids.length && ids.includes(firstFor(word).id) || firstFor(word).name.toLowerCase() === word, word);
+  }
+  assert.equal(firstFor("right shin").id, "bone-tibia-right", "a side is respected");
+  assert.equal(firstFor("adam's apple").id, "resp-thyroid-cartilage");
+});
+
+check("A one-letter slip offers the closest names, and only names", () => {
+  assert.equal(searchAnatomyStructures({ query: "hert" }).length, 0);
+  assert.ok(closestAnatomyNames("hert").some((s) => s.id === "organ-heart"));
+  assert.equal(closestAnatomyNames("left kidny")[0].id, "organ-kidney-left");
+  assert.equal(closestAnatomyNames("knecap")[0].id, "bone-patella-left");
+  assert.deepEqual(closestAnatomyNames("zzzz"), []);
+  for (const [a, b, yes] of [["hert", "heart", true], ["haert", "heart", true], ["heart", "heart", false], ["hrt", "heart", false]]) {
+    assert.equal(isOneSlip(a, b), yes, a);
+  }
+});
+
+check("One search over every part stays under 10 ms", () => {
+  const words = ["kidney", "left kidney", "shin", "nerve", "arteries", "a"];
+  for (const query of words) searchAnatomyStructures({ query });
+  for (const query of words) {
+    const times = [1, 2, 3, 4, 5].map(() => {
+      const from = performance.now();
+      searchAnatomyStructures({ query });
+      return performance.now() - from;
+    }).sort((a, b) => a - b);
+    assert.ok(times[2] < 10, `${query}: ${times[2].toFixed(1)} ms`);
+  }
+});
+
+check("Search results sit under the search box, above Layers, and go back when it is cleared", () => {
+  const src = readFileSync(PAGE_PATH, "utf8");
+  const [input, results, layers, resting] = ["ref={searchRef}", "{hasSearchQuery && structureList}", "data-anatomy-layers", "{!hasSearchQuery && structureList}"].map((s) => src.indexOf(s));
+  assert.ok(input > 0 && input < results && results < layers && layers < resting, `${input} ${results} ${layers} ${resting}`);
+  assert.equal(src.match(/<VirtualList\b/g).length, 1, "one list, not two");
+  assert.match(src, /search\.closest && search\.items\.length \? "Closest names"/);
+  assert.match(src, /onKeyDown=\{handleSearchKeyDown\}/);
+});
+
+check("Arrow keys move through the results and stop at both ends", () => {
+  assert.equal(movedRow("ArrowDown", 0, 3), 1);
+  assert.equal(movedRow("ArrowDown", 2, 3), 2);
+  assert.equal(movedRow("ArrowUp", 0, 3), 0);
+  assert.equal(movedRow("a", 1, 3), null);
+});
+
+check("Picking a hidden part turns its system on and brings its layer back", () => {
+  const systems = Object.fromEntries(ALL_SYSTEMS.map((s) => [s, s === "arterial"]));
+  const skin = firstFor("cranial scalp");
+  const part = { system: skin.system, depth: getStructureLayerDepth(skin) };
+  const shown = revealPart(part, { systems, peel: 3 });
+  assert.equal(shown.systems.integumentary, true);
+  assert.equal(shown.systems.arterial, true, "what was on stays on");
+  assert.ok(searchAnatomyStructures({ systems: ALL_SYSTEMS.filter((s) => shown.systems[s]), peelDepth: shown.peel }).includes(skin));
+  assert.equal(systems.integumentary, false, "the old state is left alone");
+  assert.equal(revealPart(part, shown).changed, false);
+  const src = readFileSync(PAGE_PATH, "utf8");
+  assert.match(src, /setVisibleSystems\(shown\.systems\);\s*setLayerPeelDepth\(shown\.peel\)/);
+  assert.match(src, /const found = searchAnatomyStructures\(\{ query: searchQuery \}\)/, "a search looks through hidden parts too");
+});
+
+check("The soloed system's name shows beside the closed Filters button", () => {
+  const src = readFileSync(PAGE_PATH, "utf8");
+  assert.ok(src.indexOf("data-anatomy-solo-name") > 0 && src.indexOf("data-anatomy-solo-name") < src.indexOf('id="anatomy-filters"'));
 });
 
 check("Undirected links are not reported as downstream failures", () => {
@@ -699,6 +794,132 @@ check("Hover picks once a frame at the last position; clicks pick at once; leave
   view.dispose();
   assert.equal(frames.size, idle - 1, "dispose cancels the waiting pick and the tick");
   assert.equal(picks.length, 2);
+});
+/** How much light the front of a part gives in X-Ray, worked out as the shader does from the values it is given. */
+function bodyBrightness(v) {
+  const u = (name) => v.xrayMaterial.uniforms[name]?.value ?? 0;
+  const density = u("uDensity");
+  const lift = u("uBodyLift");
+  const colour = u("uColorCore").clone().lerp(u("uColorRim"), Math.min(1, density * 0.22)).lerp(u("uHighlightColor"), u("uHighlightMix"));
+  const gain = 0.78 + Math.min(density, 1.35) * 0.42 + v.targetEmissive * 0.65 + lift * 0.6;
+  const alpha = Math.min(0.98, (density * 0.52 + lift) * v.targetOpacity);
+  return (colour.r * 0.2126 + colour.g * 0.7152 + colour.b * 0.0722) * gain * alpha;
+}
+const only = (system) => Object.fromEntries(ALL_SYSTEMS.map((s) => [s, s === system]));
+
+check("Solo: a system's body is at least twice as bright as before, its hue kept, all-systems unchanged", () => {
+  const view = mount();
+  const part = { arterial: "art-aorta-abdominal", venous: "vein-ivc", peripheral: "pns-sciatic-left" };
+  const measured = {};
+  const hues = {};
+  for (const [system, id] of Object.entries(part)) {
+    const v = view.visualById.get(id);
+    hues[system] = v.xrayMaterial.uniforms;
+    view.setSelected(null);
+    view.setVisibleSystems(Object.fromEntries(ALL_SYSTEMS.map((s) => [s, true])));
+    const together = bodyBrightness(v);
+    view.setVisibleSystems(only(system));
+    const alone = bodyBrightness(v);
+    /* The page opens with the Aortic Arch picked, which dims the rest. */
+    view.setSelected(system === "arterial" ? "art-carotid-common-left" : null);
+    measured[system] = [together, alone, bodyBrightness(v)];
+  }
+  assert.ok(view.shellGroup.visible, "a faint body outline stays for orientation");
+  assert.ok(view.shellMeshes.every((m) => !view.hitTargets.includes(m)), "the outline cannot be clicked");
+  assert.match(view.visuals[0].xrayMaterial.fragmentShader, /uDensity \* 0\.52 \+ uBodyLift \+/);
+  view.dispose();
+  /* Values this same sum gave at commit c35f85bf0: all systems on, soloed, and soloed with another vessel picked. */
+  const before = {
+    arterial: [0.09321, 0.13311, 0.00989],
+    venous: [0.06827, 0.10925],
+    peripheral: [0.22403, 0.38879],
+  };
+  for (const [system, was] of Object.entries(before)) {
+    const [together, alone, besidePicked] = measured[system];
+    assert.ok(Math.abs(together - was[0]) < 1e-4, `${system}: all-systems look changed, ${together}`);
+    assert.ok(alone >= was[1] * 2, `${system}: ${alone.toFixed(3)} soloed, was ${was[1]}`);
+    if (was[2]) assert.ok(besidePicked >= was[2] * 2 && besidePicked >= was[1], `${system}: ${besidePicked.toFixed(3)} beside a picked part`);
+  }
+  console.log(`       soloed artery body: ${before.arterial[1]} -> ${measured.arterial[1].toFixed(3)}; beside a picked part ${before.arterial[2]} -> ${measured.arterial[2].toFixed(3)}`);
+  const { uColorCore: red } = hues.arterial, { uColorCore: blue } = hues.venous;
+  assert.ok(red.value.r > red.value.g * 2 && red.value.r > red.value.b * 2, "arteries stay red");
+  assert.ok(blue.value.b > blue.value.r * 2, "veins stay blue");
+});
+const VIEWS = [[455, 320], [900, 500], [300, 720]];
+check("The fit helper keeps a wide, a tall and a deep box inside every view shape", () => {
+  for (const [w, h] of VIEWS) {
+    for (const half of [[0.4, 0.05, 0.05], [0.1, 0.88, 0.1], [0.05, 0.05, 0.3]]) {
+      const dir = new THREE.Vector3(0.3, 0.1, 0.95).normalize();
+      const camera = new THREE.PerspectiveCamera(38, w / h, 0.01, 50);
+      camera.zoom = Math.min(0.91, (1.9 * w) / h);
+      const distance = fitBoxDistance({ half, dir: dir.toArray(), fovDeg: 38, aspect: w / h, zoom: camera.zoom });
+      camera.position.copy(dir).multiplyScalar(distance);
+      camera.lookAt(0, 0, 0);
+      camera.updateProjectionMatrix();
+      camera.updateMatrixWorld();
+      let widest = 0;
+      for (const x of [-1, 1]) for (const y of [-1, 1]) for (const z of [-1, 1]) {
+        const p = new THREE.Vector3(x * half[0], y * half[1], z * half[2]).project(camera);
+        widest = Math.max(widest, Math.abs(p.x), Math.abs(p.y));
+      }
+      assert.ok(widest <= 1 && widest > 0.85, `${w}x${h} ${half}: reaches ${widest.toFixed(2)} of the edge`);
+    }
+  }
+});
+check("Focusing a part, a region or a soloed system keeps all of it in view", () => {
+  for (const [w, h] of VIEWS) {
+    const view = mount();
+    Object.assign(view.container, { clientWidth: w, clientHeight: h });
+    view.handleResize();
+    const inView = (parts, label) => {
+      view.camera.position.copy(view.cameraFlight.toPos);
+      view.camera.lookAt(view.cameraFlight.toTarget);
+      view.camera.updateMatrixWorld();
+      for (const s of parts) for (const p of s.points) {
+        const at = new THREE.Vector3(...p).project(view.camera);
+        assert.ok(Math.abs(at.x) <= 1 && Math.abs(at.y) <= 1, `${w}x${h} ${label}: ${s.id} is cut off`);
+      }
+    };
+    for (const id of ["bone-clavicle-left", "musc-diaphragm", "bone-femur-left"]) {
+      view.focusStructure(id);
+      inView([getStructureById(id)], id);
+    }
+    view.focusRegion("upper_limb");
+    inView(ALL_ANATOMY_STRUCTURES.filter((s) => s.region === "upper_limb"), "upper_limb");
+    for (const system of ["arterial", "cns"]) {
+      view.focusSystem(system, getSystemSoloCamera(system));
+      inView(getStructuresBySystem(system), system);
+    }
+    view.dispose();
+  }
+});
+check("Dragging the view picks nothing; letting go picks once", () => {
+  const view = mount();
+  const picks = [];
+  view.pickStructure = (x, y) => { picks.push([x, y]); return null; };
+  const runHover = () => { const f = view.hoverRafId; if (f) { frames.delete(f); f(); } };
+  view.handlePointerMove({ clientX: 1, clientY: 1, buttons: 0 });
+  view.handlePointerDown({ button: 0, buttons: 1, clientX: 1, clientY: 1 });
+  for (let x = 2; x <= 40; x++) {
+    view.handlePointerMove({ clientX: x, clientY: 1, buttons: 1 });
+    runHover();
+  }
+  assert.deepEqual(picks, []);
+  view.handlePointerUp({ button: 0, buttons: 0, clientX: 40, clientY: 1 });
+  runHover();
+  assert.deepEqual(picks, [[40, 1]]);
+  view.dispose();
+});
+check("Picking reuses its lists", () => {
+  const view = mount();
+  view.tick(view.lastFrameMs + 16);
+  const { pickTargets, pickHits } = view;
+  assert.ok(view.pickStructure(300, 360), "the middle of the view is on the body");
+  const [targets, hits] = [pickTargets.length, pickHits.length];
+  view.pickStructure(300, 360);
+  assert.ok(targets > 0 && hits > 0);
+  assert.deepEqual([view.pickTargets.length, view.pickHits.length], [targets, hits], "cleared before each pick");
+  view.dispose();
 });
 check("Independent views release each slice resource and frame exactly once", () => {
   const other = mount();
