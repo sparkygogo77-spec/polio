@@ -463,6 +463,101 @@ check("wheels and shafts turn at the solved speeds", () => {
   near(dw, (st.solution.wheelRpm * 2 * Math.PI * 0.01) / 60 / Scene.SLOW_MOTION, 1e-9, "wheel speed");
 });
 
+const poses = (id) => { const out = []; rig.cars[id].group.updateMatrixWorld(true); rig.cars[id].group.traverse((o) => { if (!o.isInstancedMesh) out.push([o, o.matrixWorld.toArray()]); }); return out; };
+const leanOf = (id) => new THREE.Vector3(0, 1, 0).applyQuaternion(rig.cars[id].sprung.getWorldQuaternion(new THREE.Quaternion())).z;
+
+check("the body leans out of the turn, more with more g and with the bar unhooked, and comes back exactly", () => {
+  for (const v of D.VEHICLES) {
+    const roll = (g, on) => must(M.bodyRoll(v.curbLb.value, g, v.cgHeightIn.value, v.rollStiffness.value, v.barStiffness.value, on));
+    const at = (cornerG, on, bumpIn = 0) => { rig.apply(stateFor(v.id, { cornerG, rollDeg: roll(cornerG, on), bumpIn }), 0); rig.scene.updateMatrixWorld(true); return leanOf(v.id); };
+    at(0, true);
+    const before = poses(v.id);
+    const small = at(0.2, true), big = at(0.6, true), off = at(0.6, false);
+    /* Left is +z, so a left turn throws the roof toward -z. */
+    assert.ok(small < 0 && big < small && off < big, `${v.id} ${small} ${big} ${off}`);
+    near(-big, Math.sin((roll(0.6, true) * 3 * Math.PI) / 180), 1e-9, "drawn three times larger");
+    at(0.8, false);
+    for (const part of rig.cars[v.id].parts.values()) {
+      const low = new THREE.Box3().setFromObject(partGroup(v.id, part.id), true).min.y;
+      assert.ok(low > -0.06, `${v.id} ${part.id} digs into the road at full lean: ${low}`);
+    }
+    assert.ok(new THREE.Box3().setFromObject(partGroup(v.id, "body"), true).min.y > 0, `${v.id} shell`);
+    at(0, true);
+    for (const [o, m] of before) assert.deepEqual(o.matrixWorld.toArray(), m, `${v.id} moved at 0 g`);
+  }
+});
+
+check("wheels and solid axles stay put when the body leans, with or without a bump, and no spring or link comes off", () => {
+  for (const v of D.VEHICLES) for (const bumpIn of [0, 4]) {
+    rig.apply(stateFor(v.id, { bumpIn }), 0);
+    const stay = [...rig.cars[v.id].parts.values()].filter((p) => ["wheel", "solid-axle", "brake"].includes(p.kind)).map((p) => partGroup(v.id, p.id));
+    const spots = () => { rig.scene.updateMatrixWorld(true); return stay.map((g) => g.matrixWorld.toArray()); };
+    const flat = spots();
+    rig.apply(stateFor(v.id, { bumpIn, cornerG: 0.6, rollDeg: 5 }), 0);
+    assert.deepEqual(spots(), flat, v.id);
+    const { sprung, ties } = rig.cars[v.id];
+    assert.ok(ties.length >= 8, `${v.id} ${ties.length}`);
+    for (const t of ties) {
+      /* Where the two ends sit in the part's own space at rest, then where the part has carried them. */
+      const own = new THREE.Matrix4().compose(t.at, t.turn, new THREE.Vector3(1, 1, 1)).invert();
+      const wheelEnd = t.a.clone().applyMatrix4(own).applyMatrix4(t.node.matrixWorld), bodyEnd = t.b.clone().applyMatrix4(own).applyMatrix4(t.node.matrixWorld);
+      near(wheelEnd.distanceTo(t.a), 0, 1e-6, `${v.id} wheel end`);
+      near(bodyEnd.distanceTo(t.b.clone().applyMatrix4(sprung.matrixWorld)), 0, 1e-6, `${v.id} body end`);
+    }
+  }
+});
+
+check("six different shells: cheap, with real wheel openings, inside the camera box, each with its own marks", () => {
+  const seen = new Set();
+  for (const v of D.VEHICLES) {
+    rig.apply(stateFor(v.id), 0);
+    rig.scene.updateMatrixWorld(true);
+    const { outline, fit } = rig.cars[v.id], body = partGroup(v.id, "body");
+    seen.add(JSON.stringify([outline.lower, outline.cabin].map((o) => o.map((p) => p.map((n) => +n.toFixed(2))))));
+    let triangles = 0;
+    body.traverse((o) => { if (o.isMesh) triangles += (o.geometry.index?.count ?? o.geometry.getAttribute("position").count) / 3; });
+    assert.ok(triangles > 200 && triangles < 6000, `${v.id} ${triangles} triangles`);
+    const whole = new THREE.Box3().setFromCenterAndSize(fit.center, fit.half.clone().multiplyScalar(2)).expandByScalar(1e-6);
+    assert.ok(whole.containsBox(new THREE.Box3().setFromObject(body)), `${v.id} shell outside the camera box`);
+    /* The outline has points round each wheel, and none inside the tyre. */
+    const r = (v.tyreDiameterIn.value * 0.0254) / 2, half = (v.wheelbaseIn.value * 0.0254) / 2;
+    for (const x of [half, -half]) {
+      const gaps = outline.lower.map(([px, py]) => Math.hypot(px - x, py - r));
+      assert.ok(Math.min(...gaps) > r && gaps.filter((g) => Math.abs(g - r - 0.05) < 1e-6).length >= 10, `${v.id} wheel opening`);
+      /* A ray across the car just above the hub meets no shell there. */
+      const ray = new THREE.Raycaster(new THREE.Vector3(x, r + 0.22, 5), new THREE.Vector3(0, 0, -1), 0, 5);
+      assert.equal(ray.intersectObject(body, true).length, 0, `${v.id} opening is filled in`);
+    }
+  }
+  assert.equal(seen.size, 6);
+  const marks = (id, key) => { let n = 0; partGroup(id, "body").traverse((o) => { if (o.userData[key]) n++; }); return n; };
+  assert.equal(marks("wrangler", "grilleSlot"), 7);
+  assert.equal(marks("model-y", "grille"), 0);
+  const top = (id) => Math.max(...rig.cars[id].outline.cabin.map((p) => p[1]));
+  assert.ok(top("mustang") < top("civic") && top("camry") < top("model-y") && top("model-y") < top("f150"));
+});
+
+check("the fuel tank tucks inside the frame rails on both trucks, clear of the driveshaft", () => {
+  for (const id of ["f150", "wrangler"]) {
+    rig.apply(stateFor(id), 0);
+    rig.scene.updateMatrixWorld(true);
+    const tank = new THREE.Box3().setFromObject(partGroup(id, "fuel-tank"));
+    assert.ok(tank.max.z <= 0.42 - 0.045 && tank.min.z > 0.07, `${id} ${tank.min.z} to ${tank.max.z}`);
+    for (const other of ["front-shaft", "transfer-case", "exhaust", "rear-links"]) {
+      const g = partGroup(id, other);
+      if (g) g.traverse((o) => { if (o.isMesh) assert.ok(!tank.intersectsBox(new THREE.Box3().setFromObject(o)), `${id} tank hits ${other}`); });
+    }
+  }
+});
+
+check("the manual Wrangler may tow 3,500 lb and the automatic 5,000 lb", () => {
+  const v = car("wrangler"), limit = (id) => { const b = v.gearboxes.find((g) => g.id === id); return (b.towingLb ?? v.towingLb).value; };
+  assert.equal(limit("manual"), 3500);
+  assert.equal(limit("auto"), 5000);
+  assert.doesNotMatch(v.notes.join(" "), /3,500/);
+  assert.match(code("vehicles", "VehiclesPage.tsx"), /const towLimit = box\.towingLb \?\? v\.towingLb/);
+});
+
 check("brake discs stay grey under 900 F, then glow dull red, then orange, each end on its own", () => {
   assert.deepEqual(Scene.discGlow(70), [0, 0, 0]); assert.deepEqual(Scene.discGlow(900), [0, 0, 0]); assert.deepEqual(Scene.discGlow(NaN), [0, 0, 0]);
   const dull = Scene.discGlow(1150), hot = Scene.discGlow(1600);
@@ -560,13 +655,15 @@ check("every car stays whole and large in all four views, from a phone strip to 
 
 check("disposing twice is safe and frees every shape once", () => {
   const r = Scene.createVehicleRig();
-  let freed = 0, shapes = new Set();
-  r.scene.traverse((o) => { if (o.isMesh) shapes.add(o.geometry); });
+  let freed = 0, shapes = new Set(), paints = new Set(), unpainted = 0;
+  r.scene.traverse((o) => { if (o.isMesh) { shapes.add(o.geometry); paints.add(o.material); } });
+  paints.forEach((m) => m.addEventListener("dispose", () => unpainted++));
   shapes.forEach((g) => g.addEventListener("dispose", () => freed++));
   r.dispose();
   const once = freed;
   r.dispose();
   assert.ok(once >= shapes.size);
+  assert.equal(unpainted, paints.size, "every material freed once");
   assert.equal(freed, once);
   assert.equal(r.scene.children.length, 0);
 });
@@ -608,7 +705,10 @@ check("the paper uses the page's own figures and never cites a page it did not o
   assert.ok(report, "the paper did not load");
   assert.equal(report.id, "us-vehicle-engineering");
   const text = JSON.stringify(report);
-  for (const figure of ["84.1", "72.2%", "27.8%", "3.542", "9:1", "2170"]) assert.ok(text.includes(figure), figure);
+  for (const figure of ["84.1", "72.2%", "27.8%", "3.542", "9:1", "2170", "213 lbf", "469 kJ", "three times larger"]) assert.ok(text.includes(figure), figure);
+  for (const url of [D.SOURCES.epa2024, D.SOURCES.epa2025]) assert.ok(report.sources.some((x) => x.url === url), url);
+  const known = new Set(report.sources.map((x) => x.id));
+  for (const c of report.sections.flatMap((x) => x.claims)) for (const id of c.sources) assert.ok(known.has(id), `${c.id} cites ${id}`);
   /* These were read in search results only. */
   for (const url of [D.SOURCES.f150Towing, D.SOURCES.f150Specs, D.SOURCES.camryPress, D.SOURCES.teslaManual, D.SOURCES.teslaPack, D.SOURCES.mustangSpecs]) assert.ok(!report.sources.some((x) => x.url === url), url);
 });
