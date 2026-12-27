@@ -330,6 +330,9 @@ export class Flyer {
     const w0 = typeof world === "function" ? looseWorld(world, water) : world;
     /* ✋ PLAYHAND: the World with the holes you dug and the blocks you placed; placed blocks stop you. */
     const P = this.player;
+    /* On foot the flying speed rests at normal, so a flight started from anywhere (Space, Play, Mod Hub's own setMode)
+       starts there. A speed set together with the take-off, or during the flight, is kept. */
+    if (P.mode === "walk") this.speed = FLY_SPEED;
     const feet = () => P.y - P.eyeLift;
     const w = this.kit ? this.kit.worldFor(w0, feet) : this.edits?.world(w0, feet) ?? w0;
     const bx = P.x, bz = P.z;
