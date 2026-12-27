@@ -119,4 +119,19 @@ await ok("2g. a message that lands after its panel was shut does not come back a
   assert.equal(keep.landedLater(reopen(keep.draftOf(waiting, "all")), waiting).text, "for later", "words put aside are not lost with it");
 });
 
+/* ---------------------------------------------------------------- 3: an icon this PC can draw */
+const { bubbleIcon } = await import(agents + "coordpanel/senderName.ts");
+await ok("3. an icon too new to draw, with no older one, gives way to the chat's own; one that can be drawn stays", () => {
+  const tooNew = "\u{1FAE8}"; // the shaking face, 2022
+  assert.equal(bubbleIcon(tooNew, "🏷️", "👑"), "🏷️");
+  assert.equal(bubbleIcon(tooNew, "", "👑"), "👑");
+  assert.equal(bubbleIcon(tooNew, tooNew, "👑"), "👑");
+  assert.equal(bubbleIcon("🦊", "🏷️", "👑"), "🦊");
+  assert.equal(bubbleIcon("🪟", "🏷️", "👑"), "🖥️", "its older twin, as before");
+  assert.equal(bubbleIcon("🔹", "🏷️", "👑"), "🔹", "a dot somebody chose");
+  assert.equal(bubbleIcon("", "🏷️", "👑"), "🏷️");
+  assert.equal(bubbleIcon(undefined, "", "👑"), "👑");
+  assert.equal(bubbleIcon(tooNew), "🔹", "nothing else to show");
+});
+
 console.log(`${passed} passed`);

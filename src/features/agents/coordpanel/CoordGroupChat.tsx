@@ -22,7 +22,7 @@ import { useTokenStore } from "../graph/useTokens";
 import { useUsageFeed } from "./UsageStrip";
 import { deskTitleOf } from "../cpages/agentchats/store";
 import { displayChatTitle, hasLeadingIcon, secondaryCodeBadge, withSingleEmoji } from "../desktopTitle";
-import { chatFinder, chatName, messageSender, recipientName, shownProfiles, type SenderName } from "./senderName";
+import { bubbleIcon, chatFinder, chatName, messageSender, recipientName, shownProfiles, type SenderName } from "./senderName";
 import { sendGate, useKeptDraft, type KeptReply } from "./groupDraft";
 import { FullReportDrawer } from "./FullReportDrawer";
 import { AtJBadge, AtJFilter, MentionText, OriginChips, UnifiedGroupDeck, atJRing, type FindIdea } from "./UnifiedGroupDeck";
@@ -463,7 +463,7 @@ function Bubble({ m, byId, colors, notes, messages, whoOf, depth, onReply, onRea
   const who = whoOf(m), name = who.name;
   const named = !desktop && model.toLowerCase().includes(name.toLowerCase());
   const bubbleLabel = named ? model : name;
-  const senderBadge = withSingleEmoji(drawable(sender?.icon ?? "") || who.icon || MODEL_INFO[key].icon, bubbleLabel);
+  const senderBadge = withSingleEmoji(bubbleIcon(sender?.icon, who.icon, MODEL_INFO[key].icon), bubbleLabel);
   const line = detailLine(detail), did = line.startsWith(detail.fromLabel) ? line.slice(detail.fromLabel.length).replace(/^[\s·]+/, "") : line;
   const codes = codeEntriesOf(m).length, docs = docEntriesOf(m).length;
   const tabBtn = (t: Exclude<Tab, null>, label: string, n: number) => <button type="button" data-msg-tab={t} aria-pressed={tab === t} onClick={() => setTab(tab === t ? null : t)}

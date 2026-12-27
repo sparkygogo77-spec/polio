@@ -4,6 +4,7 @@
  * the small `meta` beside the name ("C130 · O5.6L"). Pure; tests/c131-sender-names.mjs runs it in node.
  */
 import { MODEL_INFO, modelKeyOf, modelKeyOfWords, type ChatMessage, type ChatProfile, type ModelKey } from "./groupChatModel";
+import { shown as drawable } from "@/core/lib/oldEmoji";
 import { exactDesktopTitle, hasLeadingIcon, isRawChatId, withSingleEmoji } from "../desktopTitle";
 
 /** A chat of the lanes feed, as far as its name goes. `namedAt`: J renamed it, and its code is then the name he typed. */
@@ -208,6 +209,14 @@ export function senderName(input: SenderInput): SenderName {
 export const messageSender = (m: ChatMessage, profile?: ChatProfile | null, chat?: NamedChat | null, priv = false): SenderName =>
   senderName({ ...m, title: priv ? undefined : m.title, profile,
     chat: priv && chat ? { id: chat.id, code: chat.code, model: chat.model, namedAt: chat.namedAt } : chat });
+
+/** The icon in front of a bubble's name: its profile's, unless this PC could only draw a dot for it; then the first of `others` it can draw. */
+export function bubbleIcon(own: string | undefined, ...others: (string | undefined)[]): string {
+  const all = [own, ...others].filter((x): x is string => !!x);
+  /* `shown` gives a dot for an icon that is too new and has no older one to stand in. */
+  return drawable(all.find((x) => drawable(x) === x || drawable(x) !== NO_ICON) ?? all[0] ?? "");
+}
+const NO_ICON = "🔹";
 
 /** "⚡ Neon C99 · Shipped in …": the speaker a reply names in front of its words, and the words after it. */
 export function replySpeaker(words = ""): { speaker: string; rest: string } {
