@@ -41,6 +41,15 @@ import {
   HEART_STRUCTURES,
   getHeartStructureById,
 } from "./data/structures";
+import {
+  CHART_H,
+  CHART_PAD_L,
+  CHART_PAD_R,
+  CHART_W,
+  chartPhaseAt,
+  chartPolyline,
+  chartX,
+} from "./data/wiggersChart";
 import { HeartStage } from "./scene";
 import type {
   CardiacSample,
@@ -105,16 +114,6 @@ function openHeartResearch(section?: string, term?: string) {
   });
 }
 
-function buildPolyline(
-  points: readonly WiggersSeriesPoint[],
-  xOf: (phase: number) => number,
-  yOf: (pt: WiggersSeriesPoint) => number
-): string {
-  return points
-    .map((pt) => `${xOf(pt.phase).toFixed(1)},${yOf(pt).toFixed(1)}`)
-    .join(" ");
-}
-
 interface WiggersChartProps {
   series: readonly WiggersSeriesPoint[];
   phase: number;
@@ -143,11 +142,10 @@ function WiggersChart({
   const svgRef = React.useRef<SVGSVGElement | null>(null);
   const draggingRef = React.useRef(false);
 
-  const W = 920;
-  const H = 204;
-  const padL = 44;
-  const padR = 14;
-  const plotW = W - padL - padR;
+  const W = CHART_W;
+  const H = CHART_H;
+  const padL = CHART_PAD_L;
+  const padR = CHART_PAD_R;
 
   // Vertical bands: Phase strip (top 2-25), Pressure, LV Volume, ECG (bottom)
   const pTop = 30;
@@ -157,7 +155,6 @@ function WiggersChart({
   const eTop = 160;
   const eH = 32;
 
-  const xOf = (ph: number) => padL + normalizePhase(ph) * plotW;
   const yP = (mmHg: number) => pTop + pH - (Math.max(0, Math.min(maxPressure, mmHg)) / maxPressure) * pH;
   const yV = (ml: number) => {
     const lo = 25;
@@ -171,41 +168,38 @@ function WiggersChart({
   };
 
   const lvPath = React.useMemo(
-    () => buildPolyline(series, xOf, (pt) => yP(pt.lvPressureMmHg)),
+    () => chartPolyline(series, (pt) => yP(pt.lvPressureMmHg)),
     [series, maxPressure]
   );
   const aoPath = React.useMemo(
-    () => buildPolyline(series, xOf, (pt) => yP(pt.aorticPressureMmHg)),
+    () => chartPolyline(series, (pt) => yP(pt.aorticPressureMmHg)),
     [series, maxPressure]
   );
   const laPath = React.useMemo(
-    () => buildPolyline(series, xOf, (pt) => yP(pt.laPressureMmHg)),
+    () => chartPolyline(series, (pt) => yP(pt.laPressureMmHg)),
     [series, maxPressure]
   );
   const rvPath = React.useMemo(
-    () => buildPolyline(series, xOf, (pt) => yP(pt.rvPressureMmHg)),
+    () => chartPolyline(series, (pt) => yP(pt.rvPressureMmHg)),
     [series, maxPressure]
   );
   const volPath = React.useMemo(
-    () => buildPolyline(series, xOf, (pt) => yV(pt.lvVolumeMl)),
+    () => chartPolyline(series, (pt) => yV(pt.lvVolumeMl)),
     [series]
   );
   const ecgPath = React.useMemo(
-    () => buildPolyline(series, xOf, (pt) => yE(pt.ecgMv)),
+    () => chartPolyline(series, (pt) => yE(pt.ecgMv)),
     [series]
   );
 
   const scrubFromClientX = (clientX: number) => {
     const svg = svgRef.current;
     if (!svg) return;
-    const rect = svg.getBoundingClientRect();
-    if (rect.width <= 0) return;
-    const svgX = ((clientX - rect.left) / rect.width) * W;
-    const nextPhase = Math.max(0, Math.min(0.999, (svgX - padL) / plotW));
-    onScrub(nextPhase);
+    const nextPhase = chartPhaseAt(clientX, svg.getBoundingClientRect());
+    if (nextPhase !== null) onScrub(nextPhase);
   };
 
-  const cursorX = xOf(phase);
+  const cursorX = chartX(phase);
   const pTicks = maxPressure >= 180 ? [0, 60, 120, 180] : [0, 40, 80, 120, 160];
 
   return (
@@ -268,8 +262,8 @@ function WiggersChart({
       >
         {/* 7-Phase stacked top strip: P# badge above compact label so narrow phases never overlap */}
         {HEART_PHASES.map((ph) => {
-          const x1 = xOf(ph.start);
-          const x2 = xOf(ph.end);
+          const x1 = chartX(ph.start);
+          const x2 = chartX(ph.end);
           const segW = Math.max(1, x2 - x1 - 1);
           const midX = (x1 + x2) / 2;
           const isCurrent = ph.id === sample.phaseId;
@@ -358,7 +352,7 @@ function WiggersChart({
 
         {/* S1 / S2 acoustic closure vertical markers */}
         {HEART_SOUND_MARKERS.map((m) => {
-          const sx = xOf(m.phase);
+          const sx = chartX(m.phase);
           return (
             <g key={m.id}>
               <line
@@ -410,6 +404,7 @@ export function HeartPage(_props: RouteProps) {
   const inWorkspace = useInWorkspace();
   const pageRef = React.useRef<HTMLDivElement | null>(null);
   const canvasHostRef = React.useRef<HTMLDivElement | null>(null);
+  const gapRef = React.useRef<HTMLDivElement | null>(null);
   const tooltipRef = React.useRef<HTMLDivElement | null>(null);
   const stageRef = React.useRef<HeartStage | null>(null);
 
@@ -428,6 +423,21 @@ export function HeartPage(_props: RouteProps) {
     left: true,
     right: !inWorkspace,
   });
+
+  // The 3D view frames the heart for the space the header, drawers and chart leave free
+  const measureFree = React.useCallback(() => {
+    const gap = gapRef.current;
+    if (!gap || !pageRef.current?.clientWidth) return; // a hidden workspace tab measures 0
+    stageRef.current?.setFreeRect({ x: gap.offsetLeft, y: gap.offsetTop, w: gap.offsetWidth, h: gap.offsetHeight });
+  }, []);
+  React.useLayoutEffect(() => {
+    const seen = new ResizeObserver(measureFree);
+    if (gapRef.current) seen.observe(gapRef.current);
+    if (pageRef.current) seen.observe(pageRef.current);
+    return () => seen.disconnect();
+  }, [measureFree]);
+  // Swapping one drawer for the other moves the gap without changing its size, which the observer cannot see
+  React.useLayoutEffect(measureFree, [measureFree, leftOpen, rightOpen]);
 
   // Refs synced for the 60fps requestAnimationFrame loop (avoids restarting loop every frame)
   const simRef = React.useRef({
@@ -473,6 +483,7 @@ export function HeartPage(_props: RouteProps) {
       return;
     }
     stageRef.current = stage;
+    measureFree();
     setContextLost(false);
     if (cameraPresetId !== "anterior_cutaway") stage.setCameraPreset(cameraPresetId);
 
@@ -981,7 +992,7 @@ export function HeartPage(_props: RouteProps) {
           )}
 
           {/* Open Center Spacer (Orbit/Zoom happens directly on underlying canvas) */}
-          <div className="min-w-0 flex-1" />
+          <div ref={gapRef} data-heart-free="" className="min-w-0 flex-1" />
 
           {/* Right Structure & Phase Inspector Drawer */}
           {rightOpen && (

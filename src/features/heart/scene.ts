@@ -24,7 +24,7 @@ import {
   getHeartPresetById,
   sampleCardiacCycle,
 } from "./data/physiology.ts";
-import { isShownInScene } from "../ocmap/stageKit.ts";
+import { applyFrame, frameView, isShownInScene, sameRect, stepBack, type Rect } from "../ocmap/stageKit.ts";
 import type {
   CardiacSample,
   HeartCameraPresetId,
@@ -1041,6 +1041,11 @@ export function createHeartSceneRig(): HeartSceneRig {
   };
 }
 
+/** The camera presets fit a free space of this shape; a narrower one stands further back. */
+const FRAMED_ASPECT = 0.9;
+/** A little air round the presets that fill their view to the edge. */
+const PRESET_AIR = 1.07;
+
 /**
  * Browser WebGL stage controller managing renderer, OrbitControls, raycasting, and resize.
  */
@@ -1062,6 +1067,10 @@ export class HeartStage {
     elapsed: number;
     duration: number;
   } | null = null;
+  /** The preset the camera is at or flying to; null once it goes to a single structure instead. */
+  private presetId: HeartCameraPresetId | null = HEART_CAMERA_PRESETS[0]!.id;
+  /** The part of the canvas no panel covers. */
+  private freeRect: Rect | null = null;
   private downPos: { x: number; y: number } | null = null;
   private disposed = false;
   private contextLost = false;
@@ -1078,8 +1087,8 @@ export class HeartStage {
     const width = Math.max(1, container.clientWidth);
     const height = Math.max(1, container.clientHeight);
     this.camera = new THREE.PerspectiveCamera(50, width / height, 0.1, 60);
-    const initial = HEART_CAMERA_PRESETS[0]!;
-    this.camera.position.set(...initial.position);
+    const initial = this.presetView(HEART_CAMERA_PRESETS[0]!.id);
+    this.camera.position.copy(initial.position);
 
     this.renderer = new THREE.WebGLRenderer({
       antialias: true,
@@ -1101,8 +1110,8 @@ export class HeartStage {
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.08;
     this.controls.minDistance = 2.6;
-    this.controls.maxDistance = 14.0;
-    this.controls.target.set(...initial.target);
+    this.controls.maxDistance = 48.0;
+    this.controls.target.copy(initial.target);
     this.controls.update();
     this.controls.addEventListener("start", this.handleControlStart);
 
@@ -1137,11 +1146,47 @@ export class HeartStage {
     this.lastRenderW = width;
     this.lastRenderH = height;
     this.lastRenderDpr = dpr;
-    this.camera.aspect = width / height;
-    this.camera.updateProjectionMatrix();
+    this.frame();
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(width, height, false);
     this.draw(); // setSize wipes the canvas: draw now, or a drag shows a blank frame at every step
+  }
+
+  /** Tell the view which part of it the panels leave free. Null means all of it. */
+  public setFreeRect(rect: Rect | null) {
+    if (this.disposed || sameRect(rect, this.freeRect)) return;
+    this.freeRect = rect && { ...rect };
+    this.frame();
+    this.draw();
+  }
+
+  /** Fit the camera to the free space. A preset the user has not moved also stands as far back as the new shape needs. */
+  private frame() {
+    const before = this.presetId && this.presetView(this.presetId);
+    const untouched =
+      before &&
+      (this.flight ||
+        (this.camera.position.distanceTo(before.position) < 1e-3 &&
+          this.controls.target.distanceTo(before.target) < 1e-3));
+    applyFrame(this.camera, frameView({ w: this.lastRenderW, h: this.lastRenderH }, this.freeRect));
+    if (!this.presetId || !untouched) return;
+    const { position, target } = this.presetView(this.presetId);
+    if (this.flight) {
+      this.flight.toPos.copy(position);
+      return;
+    }
+    this.camera.position.copy(position);
+    this.controls.target.copy(target);
+    this.controls.update();
+  }
+
+  /** Where a preset puts the camera, for the present shape of the free space. */
+  private presetView(id: HeartCameraPresetId) {
+    const preset = getHeartCameraPresetById(id);
+    const target = new THREE.Vector3(...preset.target);
+    const back = PRESET_AIR * stepBack(FRAMED_ASPECT, this.camera.aspect);
+    const position = new THREE.Vector3(...preset.position).sub(target).multiplyScalar(back).add(target);
+    return { position, target };
   }
 
   private draw() {
@@ -1225,12 +1270,13 @@ export class HeartStage {
   };
 
   public setCameraPreset(id: HeartCameraPresetId) {
-    const preset = getHeartCameraPresetById(id);
+    this.presetId = id;
+    const { position, target } = this.presetView(id);
     this.flight = {
       fromPos: this.camera.position.clone(),
-      toPos: new THREE.Vector3(...preset.position),
+      toPos: position,
       fromTarget: this.controls.target.clone(),
-      toTarget: new THREE.Vector3(...preset.target),
+      toTarget: target,
       elapsed: 0,
       duration: 0.55,
     };
@@ -1240,6 +1286,7 @@ export class HeartStage {
     const target = new THREE.Vector3(...pos);
     const dir = this.camera.position.clone().sub(this.controls.target).normalize();
     const destPos = target.clone().addScaledVector(dir, 4.4);
+    this.presetId = null;
     this.flight = {
       fromPos: this.camera.position.clone(),
       toPos: destPos,

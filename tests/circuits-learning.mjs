@@ -17,7 +17,7 @@ import * as S from "../src/features/circuits/data/solver.ts";
 import * as F from "../src/features/circuits/data/fields.ts";
 import * as P from "../src/features/circuits/data/presets.ts";
 import * as LabM from "../src/features/circuits/data/lab.ts";
-import { formatSI } from "../src/features/circuits/data/units.ts";
+import { formatSI, formatTimes } from "../src/features/circuits/data/units.ts";
 import { createCircuitsRig } from "../src/features/circuits/scene.ts";
 import { ELECTRONIC_CIRCUITS_REPORT } from "../src/features/research/reports/electronicCircuitsRf.ts";
 import { readDoc } from "../src/features/research/format.ts";
@@ -438,6 +438,22 @@ check("Dispose frees everything once and is safe twice", () => {
   for (const [r, times] of count) assert.equal(times, 1, `${r.type} freed ${times} times`);
 });
 
+check("How far the clock is slowed reads as words, never as an exponent", () => {
+  assert.equal(formatTimes(2.5e8), "250 million times");
+  assert.equal(formatTimes(2.5e6), "2.5 million times");
+  assert.equal(formatTimes(1e3), "1 thousand times");
+  assert.equal(formatTimes(9.996e8), "1 billion times");
+  assert.equal(formatTimes(1e15), "1 quadrillion times");
+  assert.equal(formatTimes(40), "40 times");
+  for (let p = 3; p <= 15; p += 0.05) {
+    const n = 10 ** p, text = formatTimes(n);
+    const m = /^(\d{1,3}(?:\.\d)?) (thousand|million|billion|trillion|quadrillion) times$/.exec(text);
+    assert.ok(m, `${n} reads "${text}"`);
+    const back = Number(m[1]) * { thousand: 1e3, million: 1e6, billion: 1e9, trillion: 1e12, quadrillion: 1e15 }[m[2]];
+    near(back / n, 1, 0.051, text);
+  }
+});
+
 /* ---------------- Source rules ---------------- */
 check("Data files never touch the browser, React or Three.js", () => {
   for (const f of ["solver.ts", "fields.ts", "presets.ts", "lab.ts", "units.ts"]) {
@@ -459,6 +475,14 @@ check("No canvas creation, no page reload, no wheel or key listener on the windo
   assert.match(page, /openPage\("\/learn"/);
   assert.match(page, /Beads are sped up/);
   assert.equal((page.match(/overflow-y-auto/g) ?? []).length, (page.match(/<aside[^>]*onWheel=\{stopWheel\}/g) ?? []).length, "each scrolling panel keeps its wheel");
+});
+
+check("A narrow page opens with its controls only when at least 260 px of bench is left beside them", () => {
+  const page = code("CircuitsPage.tsx");
+  assert.match(page, /const MIN_BENCH = 260;/);
+  /* Measured from the laid-out row, so the panel's width is written in one place only. */
+  assert.match(page, /row\.offsetLeft \+ row\.offsetWidth - gap\.offsetLeft/);
+  assert.match(page, /setOpen\(\{ controls: bench >= MIN_BENCH, readings: false \}\)/);
 });
 
 check("The stage skips no-op resizes, redraws after a real one, and lets go of the graphics card", () => {

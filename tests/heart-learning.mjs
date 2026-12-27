@@ -28,6 +28,15 @@ import {
   HEART_STRUCTURES,
   getHeartStructureById,
 } from "../src/features/heart/data/structures.ts";
+import {
+  CHART_H,
+  CHART_PAD_R,
+  CHART_PLOT_W,
+  CHART_W,
+  chartPhaseAt,
+  chartPolyline,
+  chartX,
+} from "../src/features/heart/data/wiggersChart.ts";
 import { createHeartSceneRig } from "../src/features/heart/scene.ts";
 import { HEART_HEMODYNAMICS_REPORT } from "../src/features/research/reports/humanHeartHemodynamics.ts";
 import { readDoc } from "../src/features/research/format.ts";
@@ -198,6 +207,46 @@ check("NaN, Infinity, and out-of-range inputs stay strictly guarded", () => {
   assert.ok(Number.isFinite(badSample.ecgMv));
   assert.equal(getPhaseAt(NaN).id, "atrial_systole");
   assert.equal(getHeartPresetById("missing").id, "normal_sinus");
+});
+
+// The chart under the heart
+check("Every chart curve runs left to right and ends at the right edge", () => {
+  const right = CHART_W - CHART_PAD_R;
+  const curves = ["lvPressureMmHg", "aorticPressureMmHg", "laPressureMmHg", "rvPressureMmHg", "lvVolumeMl", "ecgMv"];
+  for (const preset of HEART_PRESETS) {
+    const series = buildWiggersSeries(preset.id, 160);
+    for (const key of curves) {
+      const xs = chartPolyline(series, (pt) => pt[key]).split(" ").map((p) => Number(p.split(",")[0]));
+      assert.equal(xs.length, 161);
+      for (let i = 1; i < xs.length; i++) assert.ok(xs[i] >= xs[i - 1], `${preset.id} ${key} runs back at point ${i}`);
+      assert.equal(xs.at(-1), right, `${preset.id} ${key} stops short`);
+    }
+  }
+  // The page must draw with this helper and nothing else.
+  const page = readFileSync(PAGE_PATH, "utf8");
+  assert.equal((page.match(/chartPolyline\(series,/g) ?? []).length, curves.length);
+  assert.doesNotMatch(page, /xOf|normalizePhase\(ph\)/);
+});
+
+check("P7 takes up its 30% of the chart", () => {
+  const p7 = HEART_PHASES[6];
+  const share = (chartX(p7.end) - chartX(p7.start)) / CHART_PLOT_W;
+  assert.ok(Math.abs(share - 0.3) < 0.005, `P7 is ${share} of the width`);
+});
+
+check("A click on the drawn S2 line means S2, whatever shape the chart is given", () => {
+  const s2 = HEART_SOUND_MARKERS.find((m) => m.shortLabel === "S2");
+  for (const [width, height] of [[966, 172], [560, 150], [1600, 172], [920, 204]]) {
+    // Where a browser puts the line: the drawing keeps its shape and sits in the middle.
+    const scale = Math.min(width / CHART_W, height / CHART_H);
+    const drawnAt = 25 + (width - CHART_W * scale) / 2 + chartX(s2.phase) * scale;
+    const got = chartPhaseAt(drawnAt, { left: 25, width, height });
+    assert.ok(Math.abs(got - s2.phase) < 0.005, `${width}x${height}: got ${got}, S2 is ${s2.phase}`);
+  }
+  assert.equal(chartPhaseAt(-500, { left: 0, width: 966, height: 172 }), 0);
+  assert.equal(chartPhaseAt(5000, { left: 0, width: 966, height: 172 }), 0.999);
+  assert.equal(chartPhaseAt(10, { left: 0, width: 0, height: 0 }), null, "a hidden chart has no moment");
+  assert.match(readFileSync(PAGE_PATH, "utf8"), /chartPhaseAt\(clientX, svg\.getBoundingClientRect\(\)\)/);
 });
 
 // 4. Structures catalog & verified https citations
