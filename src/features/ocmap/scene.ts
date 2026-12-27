@@ -51,7 +51,7 @@ import { easeRoadFt, gradeRoadFt, gridElevationFt, gridSlopes, hillShade, rayToG
 import { roundedLine } from "./lines.ts";
 import { addLandLines } from "./contours.ts";
 import { patchSeaShader } from "./seaPattern.ts";
-import { shoreDistances } from "./shore.ts";
+import { runToSurf, shoreDistances } from "./shore.ts";
 import { CASING_SHARE, CLOSE_LINE_WIDTH, LINE_LIFT, RIVER_RADIUS, ROAD_RADIUS, clearBedFt, lineTube, slimWithZoom } from "./lineTubes.ts";
 import { detailStrength } from "./landDetail.ts";
 import { dryFoot, spotsAlong, standsBetween, towerWidth } from "./towers.ts";
@@ -1223,8 +1223,12 @@ export class OcMapStage {
     radius: number,
     isFreeway: boolean,
   ): void {
-    for (const feature of features) {
-      if (feature.points.length < 2) continue;
+    // Depths are drawn flatter than heights, so a river's bed over the sand is worked out as if the sea bed were at 0 ft: never too low.
+    const shoreGrid = isFreeway ? this.grid : { ...this.grid, elevationsFt: this.grid.elevationsFt.map((ft) => Math.max(0, ft)) };
+    const bedFt = (x: number, z: number) => gridElevationFt(shoreGrid, x, z);
+    for (const listed of features) {
+      if (listed.points.length < 2) continue;
+      const feature = isFreeway ? listed : { ...listed, points: [...runToSurf(listed.points)] };
       // Close enough together to hug passes and canyons, with every corner rounded.
       const kmPerUnit = ((OC_BOUNDS.maxLat - OC_BOUNDS.minLat) * 110.916) / OC_WORLD_DEPTH;
       const line = roundedLine(feature.points.map((p) => latLngToWorld(p.lat, p.lng)), {
@@ -1234,7 +1238,7 @@ export class OcMapStage {
         // Creek beds follow the sharp line: a curve that would climb the bank is not drawn.
         allow: isFreeway ? undefined : (at, bed) => this.groundFtAt(at.x, at.z) - this.groundFtAt(bed.x, bed.z) <= BANK_CLIMB_FT,
       });
-      const samples: PolylineRecord["samples"] = line.map(({ x, z }) => ({ x, z, elevFt: this.groundFtAt(x, z) }));
+      const samples: PolylineRecord["samples"] = line.map(({ x, z }) => ({ x, z, elevFt: bedFt(x, z) }));
       if (isFreeway) {
         const alongKm = [0];
         for (let i = 1; i < samples.length; i++) {
@@ -1247,7 +1251,7 @@ export class OcMapStage {
         samples.forEach((s, i) => (s.elevFt = road[i]!));
       }
 
-      const clear = clearBedFt(samples, (x, z) => this.groundFtAt(x, z));
+      const clear = clearBedFt(samples, bedFt);
       samples.forEach((s, i) => (s.elevFt = clear[i]!));
 
       const baseColor = new THREE.Color(feature.color || (isFreeway ? "#fbbf24" : "#38bdf8"));

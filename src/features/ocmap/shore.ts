@@ -1,5 +1,5 @@
 /** How far every grid point is from the shore and from the county line, and the sums that draw both from it. No Three.js. */
-import { EXTENDED_COASTLINE, KM_PER_DEG_LAT, KM_PER_DEG_LNG, OC_COASTLINE_POINTS, OC_COUNTY_POLYGON, worldToLatLng } from "./data/terrain.ts";
+import { EXTENDED_COASTLINE, KM_PER_DEG_LAT, KM_PER_DEG_LNG, OC_COASTLINE_POINTS, OC_COUNTY_POLYGON, signedCoastDistanceKm, worldToLatLng } from "./data/terrain.ts";
 import type { LatLng, TerrainGrid } from "./types";
 
 /** Distances are exact up to here and stop here: nothing is drawn further from a line than this. */
@@ -102,6 +102,32 @@ const ramp = (lo: number, hi: number, v: number) => {
  * a line on that face climbs up and down it like saw teeth. Past its foot the sea bed is smooth, and so is the line, inner edge and all.
  */
 export const SURF_AT_KM = -0.42;
+
+/** The land edge of the surf, which is 120 m wide. */
+export const SURF_INNER_KM = SURF_AT_KM + 0.06;
+
+/**
+ * A creek that ends on the shore line, run on straight out over the drawn sand to the edge of the surf. Any other line comes back
+ * as it is.
+ */
+export function runToSurf(points: readonly LatLng[]): readonly LatLng[] {
+  const end = points[points.length - 1]!;
+  if (Math.abs(signedCoastDistanceKm(end.lat, end.lng)) > 0.03) return points;
+  // Of all ways out, the one that gets furthest from the shore is the straight one.
+  let best = end;
+  let least = Infinity;
+  for (let i = 0; i < 72; i++) {
+    const at = {
+      lat: end.lat + (Math.sin((i * Math.PI) / 36) * -SURF_INNER_KM) / KM_PER_DEG_LAT,
+      lng: end.lng + (Math.cos((i * Math.PI) / 36) * -SURF_INNER_KM) / KM_PER_DEG_LNG,
+    };
+    const km = signedCoastDistanceKm(at.lat, at.lng);
+    if (km >= least) continue;
+    least = km;
+    best = at;
+  }
+  return [...points, best];
+}
 
 /** Sand, 0 to 1: whole from the surf up to the shore, easing off over the first 250 m of land. */
 export function sandStrength(coastKm: number): number {

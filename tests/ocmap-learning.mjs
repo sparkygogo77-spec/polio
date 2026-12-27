@@ -1854,6 +1854,42 @@ function groundPoints(points) {
 }
 
 // ---------------------------------------------------------------------------
+// 22. Rivers that reach the sea. The shore as seen is the surf, drawn SURF_AT_KM out from the listed shore line.
+// ---------------------------------------------------------------------------
+{
+  const { stage, frame } = makeStage();
+  const kmAt = (x, z) => { const { lat, lng } = worldToLatLng(x, z); return signedCoastDistanceKm(lat, lng); };
+  const ends = [];
+  let lowest = Infinity;
+  for (const exag of [1, 2.8, 6]) {
+    stage.setLayers({ ...LAYERS, verticalExaggeration: exag });
+    for (let i = 0; i < 200; i++) frame(50);
+    const pos = stage.terrainGeo.getAttribute("position");
+    const drawn = { ...stage.grid, elevationsFt: Float32Array.from({ length: pos.count }, (_, i) => pos.getY(i)) };
+    for (const id of ["santa-ana-river", "aliso-creek", "san-juan-creek"]) {
+      const p = stage.riverRecords.find((r) => r.feature.id === id).tube.geometry.getAttribute("position");
+      let out = Infinity;
+      for (let i = 0; i < p.count; i += 7) {
+        const mid = new THREE.Vector3();
+        for (let k = 0; k < 6; k++) mid.add(new THREE.Vector3().fromBufferAttribute(p, i + k));
+        mid.divideScalar(6);
+        lowest = Math.min(lowest, mid.y - gridElevationFt(drawn, mid.x, mid.z));
+        out = Math.min(out, kmAt(mid.x, mid.z));
+      }
+      if (exag === 2.8) ends.push({ id, pastSurf: (SURF_AT_KM - out) * 1000 });
+    }
+  }
+  check("the three rivers to the sea lie over the land and the beach all the way, at 1x, 2.8x and 6x", lowest > 0, `closest ${lowest.toFixed(3)} units`);
+  check("each ends at the surf: within 60 m of its middle, and none over 40 m past it", ends.every((e) => e.pastSurf >= -62 && e.pastSurf <= 40), ends.map((e) => `${e.id} ${e.pastSurf.toFixed(0)} m`).join(", "));
+  const last = (id) => { const s = stage.riverRecords.find((r) => r.feature.id === id).samples.at(-1); return worldToLatLng(s.x, s.z); };
+  const bay = last("san-diego-creek");
+  const join = last("santiago-creek");
+  const santaAna = stage.riverRecords.find((r) => r.feature.id === "santa-ana-river").samples.map((s) => worldToLatLng(s.x, s.z));
+  check("San Diego Creek still ends in the Back Bay and Santiago Creek in the Santa Ana River", harborAt(bay.lat, bay.lng)?.id === "upper-newport-bay" && Math.min(...santaAna.map((s) => Math.hypot((s.lat - join.lat) * 110.916, (s.lng - join.lng) * 92.42))) < 0.3);
+  stage.dispose();
+}
+
+// ---------------------------------------------------------------------------
 // Summary
 // ---------------------------------------------------------------------------
 const passed = results.filter(Boolean).length;
