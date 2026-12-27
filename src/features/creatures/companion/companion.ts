@@ -66,8 +66,8 @@ export class Companion {
 
   /** Where he is easing to, out of a trunk he stands in. */
   private out: { x: number; z: number } | null = null;
-  /** Inside a trunk he walks out of it, never in one jump. True while he does. */
-  private clearTrunk(dt: number): boolean {
+  /** Inside a trunk he walks out of it, never in one jump (at once only when no time is given). True while he does. */
+  private clearTrunk(dt = Infinity): boolean {
     const p = this.person.position;
     if (!this.inTrunk(p.x, p.y, p.z)) { this.out = null; return false; }
     this.out ??= this.wayOut();

@@ -199,15 +199,16 @@ export class ZombieMode {
       else {
         const w = this.stage.oneWorld();
         y = floorNear(w, i + 0.5, k + 0.5, h);
-        /* a rise of two or three blocks on the way is floor too, not a wall */
-        if (y > h + 4) { const up = floorNear(w, i + 0.5, k + 0.5, h + 3); if (up <= h + 4) y = up; }
+        /* a rise on the way is floor too, not a wall: two or three blocks, or six up a ramp from a lower room */
+        for (const rise of [3, 6]) if (y > h + rise + 1) { const up = floorNear(w, i + 0.5, k + 0.5, h + rise); if (up <= h + rise + 1) y = up; }
       }
       this.floors.set(key, y);
     }
     return y;
   }
   /** Rock or a ceiling over you, or over most of what is round you (a cave with a hole in its roof). A tree is neither. */
-  private underRoof(me: THREE.Vector3): boolean {
+  /** Out on a ledge or a step from the mouth of a cave you were in counts as in it: they follow you out. */
+  private underRoof(me: THREE.Vector3, was: boolean): boolean {
     const w = this.stage.oneWorld?.();
     if (!w?.solid) return false;
     const over = (x: number, z: number) => {
@@ -216,6 +217,7 @@ export class ZombieMode {
       return /leaves|_log|_wood|stem|mushroom_block/.test(w.blockAt?.(i, top - 0.5, k) ?? "") ? 0 : 1;
     };
     if (over(me.x, me.z)) return true;
+    if (was) for (let a = 0; a < 8; a++) for (const r of [2, 4, 6]) { const t = a / 8 * Math.PI * 2; if (over(me.x + Math.cos(t) * r, me.z + Math.sin(t) * r)) return true; }
     let under = 0;
     for (let a = 0; a < 16; a++) { const t = a / 16 * Math.PI * 2; under += over(me.x + Math.cos(t) * 13, me.z + Math.sin(t) * 13); }
     return under >= 8;
@@ -223,7 +225,7 @@ export class ZombieMode {
   private lookRound(me: THREE.Vector3) {
     this.floors.clear();
     this.level = me.y;
-    this.roofed = this.underRoof(me);
+    this.roofed = this.underRoof(me, this.roofed);
     this.edited.look(this.stage.oneWorld?.(), this.stage.playKit?.()?.edits);
   }
   /** Nothing solid between its chest and yours: no swipe through a wall. */
@@ -243,6 +245,7 @@ export class ZombieMode {
   placeSpawners() {
     const p = this.playerAt();
     this.spawners = [];
+    if (this.madeIn !== this.stage.gen) this.roofed = false;
     this.madeIn = this.stage.gen;
     this.lookRound(p);
     if (this.roofed) { this.placeInside(p); return; }
