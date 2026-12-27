@@ -131,6 +131,23 @@ function topSpeed(h: Hull, thrust: (mph: number) => number): number {
   return 0;
 }
 
+/** Speed the boat really reaches from a standstill: it stops at the first speed where drag wins, even below the hump. */
+function reachableSpeed(h: Hull, thrust: (mph: number) => number): number {
+  const wins = (mph: number) => thrust(mph) >= dragLb(h, mph);
+  for (let mph = 0.5; mph <= 160; mph += 0.5) {
+    if (wins(mph)) continue;
+    let lo = mph - 0.5;
+    let hi = mph;
+    for (let i = 0; i < 20; i++) {
+      const mid = (lo + hi) / 2;
+      if (wins(mid)) lo = mid;
+      else hi = mid;
+    }
+    return lo;
+  }
+  return 160;
+}
+
 /** Engine power left at a share of redline: best near the top, collapsing once the rev limiter steps in. */
 function revPower(x: number): number {
   if (x <= 1) return Math.max(0.2, 1 - 0.9 * (1 - x) ** 2);
@@ -180,7 +197,7 @@ function solveBoat(pack: ModdableItemPack, s: BoatSpecs, parts: BoatParts, stock
     return Math.min(power, shove);
   };
 
-  const top = topSpeed(hull, (mph) => thrust(mph, 1));
+  const top = reachableSpeed(hull, (mph) => thrust(mph, 1));
 
   let holeShot = 60;
   const dt = 0.02;
@@ -244,10 +261,12 @@ function explainBoat(parts: BoatParts, stock: BoatParts, r: BoatNumbers, without
 
   if (changed("prop")) {
     const b = without("prop");
-    const faster = r.topSpeedMph >= b.topSpeedMph;
-    add("prop", "prop", r.holeShotZeroTo30Sec < b.holeShotZeroTo30Sec === faster ? "gain" : "tradeoff",
-      faster ? "A taller gear for the water" : "A shorter gear for the water",
-      `Pitch is how far the propeller would screw forward in one turn: ${r.propPitchIn} inches now, ${b.propPitchIn} before. ${faster ? "Each turn moves you further, but it is harder to turn from a standstill." : "It is easy to turn from a standstill, but the engine runs out of revs sooner."} ${run(b)}`);
+    const taller = r.propPitchIn > b.propPitchIn;
+    const quicker = r.holeShotZeroTo30Sec < b.holeShotZeroTo30Sec;
+    const faster = r.topSpeedMph > b.topSpeedMph;
+    add("prop", "prop", quicker && faster ? "gain" : !quicker && !faster ? "warning" : "tradeoff",
+      taller ? "A taller gear for the water" : "A shorter gear for the water",
+      `Pitch is how far the propeller would screw forward in one turn: ${r.propPitchIn} inches now, ${b.propPitchIn} before. ${taller ? "Each turn moves you further, but it is harder to turn from a standstill." : "It is easy to turn from a standstill, but the engine runs out of revs sooner."} ${run(b)}`);
   }
   if (changed("boost")) {
     const b = without("boost");

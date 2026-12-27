@@ -233,9 +233,9 @@ test("pack sliders are honoured in whichever direction the pack draws them", () 
   const on = (slots, tuning) => car(slots, tuning, pack);
   assert.equal(on().peakHp, 455);
   const low = on({ induction: "big-single-turbo" }, { boostTarget: 8 });
-  const high = on({ induction: "big-single-turbo" }, { boostTarget: 24 });
-  assert.equal(low.peakBoostPsi, 8);
-  assert.equal(high.peakBoostPsi, 24);
+  const high = on({ induction: "big-single-turbo" }, { boostTarget: 15 });
+  assert.equal(low.peakBoostPsi, 20);
+  assert.equal(high.peakBoostPsi, 27);
   assert.ok(high.peakHp > low.peakHp && high.heatPullRetentionPct < low.heatPullRetentionPct);
   const coil = on({ suspension: "coilovers" }, { rideHeightIn: 2, camberDeg: 2 });
   assert.equal(coil.rideHeightDeltaIn, -2);
@@ -294,6 +294,22 @@ test("marine boost: supercharger launches best, turbo runs fastest but heat-soak
   assert.ok(turbo.thermalRetentionPct < sc.thermalRetentionPct && sc.thermalRetentionPct < na.thermalRetentionPct);
   const cooled = boat({ boost: "marine-turbo", exhaust: "thru-hull-cooled" });
   assert.ok(cooled.thermalRetentionPct > turbo.thermalRetentionPct + 8 && cooled.topSpeedMph > turbo.topSpeedMph);
+});
+
+test("an untouched psi slider keeps each boost option's own pressure, and an untouched camber slider never nags", () => {
+  const pack = carPack({}, { induction: [knob("boostTarget", 0, 30, 12, "psi")], suspension: [knob("camberDeg", -4, 0, -2, "deg")] });
+  const psi = INDUCTIONS.slice(1).map((induction) => car({ induction }, {}, pack).peakBoostPsi);
+  assert.deepEqual(psi, [12, 22, 16, 10]);
+  assert.ok(!car({}, {}, pack).causeNotes.some((n) => n.id === "needs-coilovers"));
+});
+
+test("speedboat: a boat that cannot climb its bow wave never claims a planing top speed", () => {
+  const heavy = { ...BOAT, specs: { ...BOAT.specs, dryWeightLb: src(3600), baseHp: src(200) } };
+  const r = evaluateBoatBuild(heavy, build(heavy, { prop: "pitch-23-topspeed" }));
+  assert.ok(r.holeShotZeroTo30Sec >= 60 && r.topSpeedMph < 30);
+  const note = r.causeNotes.find((n) => n.id === "prop");
+  assert.equal(note.sentiment, "warning");
+  assert.match(note.headline, /taller/);
 });
 
 /* ---- both ---- */

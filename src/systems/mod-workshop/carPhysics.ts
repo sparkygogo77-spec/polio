@@ -320,7 +320,8 @@ function readSetup(pack: ModdableItemPack, tuning: Record<string, number> | unde
     if (kind === "na") return 0;
     let psi = d.psi;
     if (boostRaw !== undefined) {
-      if (unit.includes("psi")) psi = boostRaw;
+      // A psi slider adds to or takes from the fitted part's own pressure, so an untouched slider keeps each option's character.
+      if (unit.includes("psi")) psi = boostKnob ? d.psi + (boostRaw - safeNum(boostKnob.defaultValue, boostRaw, -1e4, 1e4)) : boostRaw;
       else if (unit.includes("%")) psi = d.psi * (boostRaw / 100);
       else psi = d.psi * (boostRaw / safeSpec(boostKnob?.defaultValue, 1, 0.01, 1e4));
     }
@@ -365,7 +366,7 @@ function readSetup(pack: ModdableItemPack, tuning: Record<string, number> | unde
     stiffness,
     leanDeg,
     camberShown: negativeIsIn ? -leanDeg : leanDeg,
-    ignoredKnobs: (!coilovers && (moved(heightKnob, heightRaw) || moved(stiffKnob, stiffRaw))) || wantedLean > reach + 1e-6,
+    ignoredKnobs: (!coilovers && (moved(heightKnob, heightRaw) || moved(stiffKnob, stiffRaw))) || (moved(camberKnob, camberRaw) && wantedLean > reach + 1e-6),
   };
 }
 
