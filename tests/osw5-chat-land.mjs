@@ -1,9 +1,15 @@
 // Covers: src/features/agents/coordpanel/swarmStackModel.ts, src/features/agents/coordpanel/senderName.ts, src/features/agents/coordpanel/CoordGroupChat.tsx, src/features/agents/coordpanel/QuestionInChat.tsx
 // node --import ./tests/lib/ts-resolve.mjs tests/osw5-chat-land.mjs
-// A private screen shows no chat's title on the live cards, and switching it moves no card to another group.
+// A question in the chat is big enough to read. A private screen shows no chat's title on the live cards, and switching it moves no card to another group.
 // Made-up data; no server, no browser, nothing of J's is read.
 import assert from "node:assert/strict";
+import { registerHooks } from "node:module";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import "./lib/ts-resolve.mjs";
+const SITE = new URL("../site.config.ts", import.meta.url).href;
+registerHooks({ resolve: (spec, ctx, next) => next(spec === "@site" ? SITE : /^next\/[\w-]+$/.test(spec) ? spec + ".js" : spec, ctx),
+  load: (url, ctx, next) => (/\.css$|\/version\/updates\.ts$/.test(url) ? { format: "module", source: "export default {}; export const UPDATES = 0;", shortCircuit: true } : next(url, ctx)) });
 
 const src = "../src/features/agents/coordpanel/";
 const stack = await import(src + "swarmStackModel.ts");
@@ -83,4 +89,15 @@ ok("the choice itself: typed name, code word, model; a raw id is no code word", 
   assert.equal(names.privateName({ id: "mine", model: "Opus 5.6" }, chats[2]), "My words");
   assert.equal(names.privateName({ id: "nobody" }), "Agent");
 });
-console.log(`PASS ${passed} checks: private cards, same groups`);
+const { CompactQuestion } = await import(src + "QuestionInChat.tsx");
+ok("the question is 15 px, whole, and its choices stay in the card under it", () => {
+  const title = "Which of these would you rather have on the front page when it opens? ".repeat(6).trim();
+  const html = renderToStaticMarkup(createElement(CompactQuestion, { title, badge: "Opus", onOpen() {} }, createElement("button", { "data-letter": "a" }, "A")));
+  const head = html.slice(html.indexOf("data-chat-question-title"));
+  assert.ok(Number(/font-size:(\d+)px/.exec(head)[1]) >= 15);
+  assert.ok(head.includes(`>${title}</span>`), "every word is there");
+  assert.match(head, /<span style="[^"]*overflow:visible;-webkit-line-clamp:none;overflow-wrap:anywhere"/, "no two-line cut");
+  assert.match(html, /flex flex-wrap items-center gap-1 text-plain/, "in a narrow panel the question goes under who asks");
+  assert.match(head, /<div class="flex flex-wrap [^"]*">\s*<button data-letter="a"/, "the choices wrap in a row of their own");
+});
+console.log(`PASS ${passed} checks: private cards, same groups, a question to read`);

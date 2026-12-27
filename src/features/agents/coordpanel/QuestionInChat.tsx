@@ -111,6 +111,9 @@ export function QuestionInChat({ slides, openAt, ...rest }: QuestionInChatProps)
   );
 }
 
+/** 🔠 J: "questions still small?" The whole question, wrapped: these undo the two-line cut of its class. */
+const WHOLE_TITLE: React.CSSProperties = { display: "block", overflow: "visible", WebkitLineClamp: "none", overflowWrap: "anywhere" };
+
 export function CompactQuestion({ title, badge, src, onOpen, onTitle = onOpen, children, hint }: {
   title: string; badge: React.ReactNode; src?: string; onOpen: () => void; /** A press on its words, when that is not Open. */ onTitle?: () => void;
   children: React.ReactNode; hint?: string;
@@ -119,10 +122,11 @@ export function CompactQuestion({ title, badge, src, onOpen, onTitle = onOpen, c
     {src && <img key={src} alt="" src={src} width={28} height={28} style={{width:28,height:28}} className="shrink-0 rounded object-cover"
       onError={e => { e.currentTarget.hidden = true; }} />}
     <div className="min-w-0 flex-1">
-      <div className="flex items-center gap-1 text-plain">
+      {/* In a narrow panel the question takes a line of its own under who asks, and the choices wrap below it. */}
+      <div className="flex flex-wrap items-center gap-1 text-plain">
         <span className="max-w-[42%] truncate rounded bg-accent-soft px-1 text-accent">{badge}</span>
-        <Button size="xs" variant="ghost" data-chat-question-title="" title={title} onClick={onTitle} className="min-w-0 !h-auto !whitespace-normal !px-0 text-left text-large">
-          <span className="line-clamp-2 break-words">{title}</span>
+        <Button size="xs" variant="ghost" data-chat-question-title="" title={title} onClick={onTitle} style={{ fontSize: 15, lineHeight: 1.3, flex: "1 1 180px", justifyContent: "flex-start" }} className="min-w-0 !h-auto !whitespace-normal !px-0 text-left">
+          <span style={WHOLE_TITLE} className="line-clamp-2 break-words">{title}</span>
         </Button>
       </div>
       <div className="flex flex-wrap items-center gap-1 [&_button]:max-w-full [&_button]:!whitespace-normal [&_button]:shrink-0 [&_button]:!h-auto [&_button]:!rounded-full [&_button]:!px-2">
