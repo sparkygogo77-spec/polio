@@ -27,7 +27,7 @@ import { roundOfTake, type DeskRound } from "@/features/models/roundmix";
 import { putVerdicts, sendVerdict, useVerdicts } from "@/features/verdict/verdictStore";
 import { SCORES, scoreColour } from "@/features/verdict/verdictRules";
 import { ForgeStrip, PartMenu, openPartMenu } from "./ForgeUi";
-import { camoAction, emptyCamos, fragmentRungs, readCamos, wheelStep } from "./camoScrap";
+import { fragmentRungs, keptCamos, wheelStep } from "./camoScrap";
 import { defaultsFor, useBallistics, type FireMode } from "@/features/play/ballistics";
 import { CraterSimulator, RingLab } from "@/features/play/SandboxLabs";
 import { Button, Input, Popover, Segmented, Slider } from "@/core/ui";
@@ -515,14 +515,10 @@ function GunControls({ root, stage, model, part, boxes, url, picker, picked }: {
   root: THREE.Object3D; stage: () => ModelStage | null; model: string; part?: string; boxes: number | null;
 }) {
   const [finish, setFinish] = React.useState<Finish>("Original");
-  const storageKey = "anvil.camo:" + url;
-  const [camos, change] = React.useReducer((state: typeof emptyCamos, action: [Parameters<typeof camoAction>[1], string]) =>
-    camoAction(state, ...action), storageKey, key => {
-      try { return readCamos(localStorage.getItem(key)); } catch { return emptyCamos; }
-    });
-  React.useEffect(() => {
-    try { localStorage.setItem(storageKey, JSON.stringify(camos)); } catch { /* session only */ }
-  }, [storageKey, camos]);
+  const kept = React.useMemo(() => keptCamos("anvil.camo:" + url), [url]);
+  const [, redraw] = React.useReducer((n: number) => n + 1, 0);
+  const camos = kept.now();
+  const change = (press: Parameters<typeof kept.press>) => { kept.press(...press); redraw(); };
   const [aiming, aim] = React.useState(false);
   const [bare, strip] = React.useState<THREE.Object3D[]>([]);
   React.useEffect(() => {

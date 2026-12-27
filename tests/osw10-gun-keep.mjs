@@ -216,6 +216,28 @@ const onDisk = (key) => JSON.parse(disk.get(key));
   check("hand: walking still follows rest until it has its own", () => pose(a, "walk").out === 5 && a.writes === 1);
 }
 
+/* ------------------------------------------------------------------ 4. scrapped and asked-for camos */
+{
+  const KEY = "anvil.camo:/models/x.glb", FILE = "features/models/anvil/camoScrap.ts";
+  const show = (t) => t.run((m) => (t.camos = m.keptCamos(KEY)));
+  const press = (t, ...p) => t.run(() => t.camos.press(...p));
+  let a, b;
+  const start = async (had) => { [a, b] = await open(FILE, had); try { show(a); show(b); } catch { /* older code: each check says so */ } };
+
+  await start({ [KEY]: { scrapped: ["Desert"], pending: [] } });
+  check("camo: opening the panel writes nothing", () => a.camos.now().scrapped[0] === "Desert" && a.writes + b.writes === 0);
+  check("camo: what one tab scraps stays when the other asks for a new one", () => { press(a, "scrap", "Woodland"); press(b, "request", "a red one"); return isDeepStrictEqual(onDisk(KEY), { scrapped: ["Desert", "Woodland"], pending: ["a red one"] }); }, () => disk.get(KEY));
+  check("camo: what one tab brings back stays back", () => { press(a, "restore", "Desert"); press(b, "sent", "a red one"); return isDeepStrictEqual(onDisk(KEY), { scrapped: ["Woodland"], pending: [] }) && isDeepStrictEqual(b.camos.now(), onDisk(KEY)); }, () => disk.get(KEY));
+  check("camo: Original can never be scrapped", () => { const n = a.writes; press(a, "scrap", "Original"); return !disk.get(KEY).includes("Original") && a.writes === n; }, () => disk.get(KEY));
+  check("camo: a press that changes nothing writes nothing", () => { const n = b.writes; press(b, "scrap", "Woodland"); return b.writes === n; });
+  check("camo: what a full browser refused stays in its tab", () => { full = true; press(a, "scrap", "Arctic"); full = false; return a.camos.now().scrapped.includes("Arctic") && !disk.get(KEY).includes("Arctic"); });
+  check("camo: and goes with the next press, over the other tab's", () => { press(b, "scrap", "Tiger"); press(a, "request", "blue"); return isDeepStrictEqual(onDisk(KEY), { scrapped: ["Woodland", "Tiger", "Arctic"], pending: ["blue"] }); }, () => disk.get(KEY));
+  check("camo: once saved it is not scrapped again", () => { press(b, "restore", "Arctic"); press(a, "sent", "blue"); return !onDisk(KEY).scrapped.includes("Arctic"); }, () => disk.get(KEY));
+  check("camo: over a broken stored value this tab's list is saved", () => { disk.set(KEY, "{"); press(a, "scrap", "Desert"); return isDeepStrictEqual(onDisk(KEY), { scrapped: ["Woodland", "Tiger", "Desert"], pending: [] }); }, () => disk.get(KEY));
+  await start({ [KEY]: "{" });
+  check("camo: a broken stored value opens empty and is left as it is", () => a.camos.now().scrapped.length === 0 && disk.get(KEY) === "{" && a.writes === 0);
+}
+
 /* ---- end ---- */
 console.log(bad ? `\n${bad} FAILED` : "\nall passed");
 process.exit(bad ? 1 : 0);
