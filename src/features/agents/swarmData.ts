@@ -2,6 +2,9 @@
  * The swarm, read: what `agents/neon/run-opus-swarm.mjs` writes to `handovers/open/opus-swarm/` (state.json, with
  * STATUS.md as the plain copy), turned into one tidy snapshot and one honest word for how it is doing.
  *
+ * Also here: what comes first (priority.json, which the runner reads again before each new lane) and which finished
+ * lanes of handovers/lanes.json may be put away.
+ *
  * Pure and import-free: the route (`src/app/api/swarm/route.ts`), the panel (`SwarmPanel.tsx`) and
  * `tests/swarm-panel.mjs` all read through here. Nothing in the files is trusted to have the right shape.
  *
@@ -23,14 +26,22 @@ export type SwarmState = {
   perpetual: boolean; coordMode: string | null; pid: number | null; maxWorkers: number | null;
   heartbeatAt: number | null; quotaWakeAt: number | null; stopAt: number | null;
   integrated: number; dropped: number;
+  /** What the workers run on, and how often Fable looks (0: never). null: the runner did not say. */
+  workerModel: string | null; workerEffort: string | null; fableEvery: number | null; fableEffort: string | null;
+  /** The order the runner last used: stands in while there is no priority.json. */
+  priorityOrder: string[];
   domains: SwarmDomain[];
 };
+
+/** priority.json: `order` is first to last; a `strictLast` one starts only when nothing above it has work left. */
+export type SwarmPriority = { order: string[]; strictLast: string[] };
 
 /** What `GET /api/swarm` answers. Times are ms since 1970 on the PC's clock; `readAt` is that clock at the answer. */
 export type SwarmSnapshot = {
   /** False where there is no swarm folder: the public site, or a PC that never ran one. */
   available: boolean;
   state: SwarmState | null;
+  priority: SwarmPriority;
   /** The STOP file is there. */
   stop: boolean;
   /** Is the runner's process there? null: could not tell. */
@@ -42,12 +53,14 @@ export type SwarmSnapshot = {
   readAt: number;
 };
 
-const LABELS: Record<string, string> = { builder: "Builder", learn: "Learn", modsys: "Mods", systems: "Systems" };
-const labelOf = (id: string) => (Object.hasOwn(LABELS, id) ? LABELS[id]! : id.charAt(0).toUpperCase() + id.slice(1));
+const LABELS: Record<string, string> = { builder: "Builder", learn: "Learn", modsys: "Minecraft", systems: "Workshop" };
+export const labelOf = (id: string) => (Object.hasOwn(LABELS, id) ? LABELS[id]! : id.charAt(0).toUpperCase() + id.slice(1));
 
 type Raw = Record<string, unknown>;
 const isObj = (v: unknown): v is Raw => typeof v === "object" && v !== null && !Array.isArray(v);
 const count = (v: unknown): number => { const n = Number(v); return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0; };
+const wordOf = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v.trim().slice(0, 60) : null);
+const wordsOf = (v: unknown): string[] => (Array.isArray(v) ? [...new Set(v.filter((x): x is string => typeof x === "string"))] : []);
 const orNull = (v: unknown): number | null => count(v) || null;
 /** A time as the runner writes it: ms, or an ISO string. */
 const timeOf = (v: unknown): number | null => {
@@ -72,7 +85,10 @@ export function parseSwarmState(raw: unknown): SwarmState | null {
     perpetual: raw.perpetual === true, coordMode: typeof raw.coordMode === "string" ? raw.coordMode : null,
     pid: orNull(raw.pid), maxWorkers: orNull(raw.maxWorkers),
     heartbeatAt: timeOf(raw.heartbeatAt), quotaWakeAt: timeOf(raw.quotaWakeAt), stopAt: timeOf(raw.stopAt),
-    integrated: count(raw.totalIntegrated), dropped: count(raw.totalDropped), domains,
+    integrated: count(raw.totalIntegrated), dropped: count(raw.totalDropped),
+    workerModel: wordOf(raw.workerModel), workerEffort: wordOf(raw.workerEffort),
+    fableEvery: typeof raw.fableEvery === "number" ? count(raw.fableEvery) : null, fableEffort: wordOf(raw.fableEffort),
+    priorityOrder: wordsOf(raw.priorityOrder), domains,
   };
 }
 
@@ -88,11 +104,15 @@ export function parseSwarmStatus(md: string): SwarmState | null {
       pendingReview: 0, unmergedLanes: 0, planning: m[5] === "yes", reviewing: m[6] === "yes",
     });
   }
+  const coord = field("Coordinator Mode"), every = /fableEvery=(\d+)/.exec(coord ?? "")?.[1], worker = /^(\S+)(?: \((\w+)\))?/.exec(field("Worker Spec") ?? "");
   return {
-    perpetual: /^PERPETUAL/.test(field("Mode") ?? ""), coordMode: field("Coordinator Mode")?.split(" ")[0] ?? null,
+    perpetual: /^PERPETUAL/.test(field("Mode") ?? ""), coordMode: coord?.split(" ")[0] ?? null,
     pid: orNull(field("PID")), maxWorkers: orNull(field("Max Concurrent Opus Low Lanes")?.split(" ")[0]),
     heartbeatAt: updated, quotaWakeAt: timeOf(field("Quota Paused Until")), stopAt: timeOf(field("Stop-At")?.split(" ")[0]),
-    integrated: count(field("Total Lanes Integrated")), dropped: count(field("Total Lanes Dropped")), domains,
+    integrated: count(field("Total Lanes Integrated")), dropped: count(field("Total Lanes Dropped")),
+    workerModel: worker?.[1] ?? null, workerEffort: worker?.[2] ?? null,
+    fableEvery: every === undefined ? null : count(every), fableEffort: /fableEffort=(\w+)/.exec(coord ?? "")?.[1] ?? null,
+    priorityOrder: (field("Priority Order") ?? "").split(" > ").filter((d) => /^[\w-]+$/.test(d)), domains,
   };
 }
 
@@ -164,14 +184,116 @@ export function phaseLine(h: SwarmHealth): string {
   }
 }
 
-export const coordWords = (mode: string | null): string | null =>
-  mode === "fable-mix" ? "Fable and Opus plan" : mode?.startsWith("fable") ? "Fable plans" : mode?.startsWith("opus") ? "Opus plans" : null;
+/** "claude-opus-5-6" → "Opus 5.6"; anything else as it is. */
+export function modelWords(id: string): string {
+  const m = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{6,})?$/.exec(id);
+  return m ? `${m[1]!.charAt(0).toUpperCase()}${m[1]!.slice(1)} ${m[2]}${m[3] ? `.${m[3]}` : ""}` : id;
+}
+const everyWords = (n: number) => (n === 1 ? "every wave" : `every ${n} waves`);
+
+/** Who builds and who plans and checks, one line each. The second follows the runner's `resolveCoordinatorSpec`. */
+export function specLines(s: SwarmState): { name: string; words: string }[] {
+  const out: { name: string; words: string }[] = [];
+  if (s.workerModel) out.push({ name: "Workers", words: `${modelWords(s.workerModel)}${s.workerEffort ? `, ${s.workerEffort} effort` : ""}` });
+  const mode = s.coordMode ?? "", n = s.fableEvery;
+  if (mode === "fable-mix") out.push({ name: "Planning", words: `Fable, low effort${n ? `; medium for the review ${everyWords(n)}` : ""}` });
+  else if (mode.startsWith("fable")) out.push({ name: "Planning", words: `Fable, ${mode === "fable-med" ? "medium" : "low"} effort` });
+  else {
+    if (mode) out.push({ name: "Planning", words: "Opus, medium effort" });
+    if (n !== null) out.push({ name: "Fable check", words: n ? `${everyWords(n)}${s.fableEffort ? `, ${s.fableEffort} effort` : ""}` : "off" });
+  }
+  return out;
+}
+
+const SPELL: Record<string, string> = { CPANEL: "C-Panel", MC: "Minecraft", OCMAP: "OC map", WEBGL: "WebGL", PCGUARD: "PC guard", BLOCKCAR: "block car" };
+const KEEP = /^(?:UI|UX|API|FPS|QA|AI|PC|OC|US|CSS|ADS|\d+D|[A-Z])$/;
+/** "OPUS_B18_HARNESS_CONTROL" → "Harness control". A code with nothing else in it stays as it is. */
+export function laneWords(code: string): string {
+  const parts = code.replace(/^OPUS_/, "").replace(/^[A-Z]{1,2}\d+_/, "").split(/[_\s]+/).filter(Boolean);
+  const said = parts.map((p) => (Object.hasOwn(SPELL, p) ? SPELL[p]! : KEEP.test(p) ? p : p.toLowerCase())).join(" ");
+  return said ? said.charAt(0).toUpperCase() + said.slice(1) : code;
+}
+
+/* ------------------------------------------------------------------ what comes first */
+
+const knownDomains = (state: SwarmState | null) => new Set([...Object.keys(LABELS), ...(state?.domains ?? []).map((d) => d.id)]);
+const fileLists = (raw: unknown, known: Set<string>): SwarmPriority => ({
+  order: wordsOf(Array.isArray(raw) ? raw : isObj(raw) ? raw.order : null).filter((d) => known.has(d)),
+  strictLast: wordsOf(isObj(raw) ? raw.strictLast : null).filter((d) => known.has(d)),
+});
+
+/** priority.json as the runner takes it: only the domains it runs, the unlisted ones after the listed. */
+export function readPriority(raw: unknown, state: SwarmState | null): SwarmPriority {
+  const { order, strictLast } = fileLists(raw, knownDomains(state));
+  if (!state?.domains.length) return { order, strictLast };
+  const runs = state.domains.map((d) => d.id);
+  return { order: [...new Set([...order, ...state.priorityOrder, ...runs])].filter((d) => runs.includes(d)), strictLast };
+}
+
+/** Kept-last domains go below all others: the runner makes one wait only for what is above it. */
+const settle = (p: SwarmPriority): SwarmPriority => {
+  const last = (d: string) => p.strictLast.includes(d);
+  return { order: [...p.order.filter((d) => !last(d)), ...p.order.filter(last)], strictLast: p.strictLast };
+};
+
+/** One step up (-1) or down (1); null where it cannot go: an end, or across the kept-last line. */
+export function movePriority(p: SwarmPriority, id: string, step: -1 | 1): SwarmPriority | null {
+  const { order, strictLast } = settle(p);
+  const i = order.indexOf(id), other = order[i + step];
+  if (i < 0 || other === undefined || strictLast.includes(id) !== strictLast.includes(other)) return null;
+  order[i] = other; order[i + step] = id;
+  return { order, strictLast };
+}
+export const keepLast = (p: SwarmPriority, id: string, on: boolean): SwarmPriority =>
+  settle({ order: p.order, strictLast: on ? [...new Set([...p.strictLast, id])] : p.strictLast.filter((d) => d !== id) });
+
+/** What a reorder writes, or why not. Domains the file ranks and the request leaves out keep their place at the end. */
+export function checkReorder(cmd: { order: unknown; strictLast?: unknown }, file: unknown, state: SwarmState | null): SwarmPriority | string {
+  const known = knownDomains(state), had = fileLists(file, known);
+  const bad = (v: unknown) => !Array.isArray(v) || v.length > known.size || new Set(v).size !== v.length || !v.every((d) => typeof d === "string" && known.has(d));
+  if (bad(cmd.order) || !(cmd.order as string[]).length) return "The order must list the swarm's own areas, each once.";
+  if (cmd.strictLast !== undefined && bad(cmd.strictLast)) return "Keep last must list the swarm's own areas, each once.";
+  return settle({ order: [...new Set([...(cmd.order as string[]), ...had.order])], strictLast: cmd.strictLast === undefined ? had.strictLast : (cmd.strictLast as string[]) });
+}
+
+/* ------------------------------------------------------------------ putting finished lanes away */
+
+/** A lane that finished less than this ago may still be read or merged. */
+export const TIDY_AFTER_MS = 60 * 60_000;
+const bare = (v: unknown) => (typeof v === "string" ? v.replace(/^neon:/i, "").toUpperCase() : "");
+const said = (v: unknown) => (Array.isArray(v) ? v.length > 0 : v !== undefined && v !== null && v !== "" && v !== false);
+
+/**
+ * Marks the stale finished `neon:*` panes of a parsed lanes.json archived and hidden (nothing is deleted) and returns
+ * their codes. Left alone: anything not "done", a coordinator or its planning and review chats, a lane the swarm has
+ * at work (`busy`), one with a question still open, and one whose last sign of life is recent or unknown.
+ */
+export function tidyLanes(lanes: unknown, now: number, busy: readonly string[] = []): string[] {
+  if (!isObj(lanes)) return [];
+  const list = (v: unknown): Raw[] => (Array.isArray(v) ? v.filter(isObj) : []);
+  const keep = new Set(busy.map(bare));
+  for (const q of [...list(lanes.decisions), ...list(lanes.iterations), ...list(lanes.rounds)]) {
+    const open = q.archived !== true && (q.status === "open" || ![q.chosen, q.answer, q.answerText, q.closedAt, q.closedBy].some(said));
+    if (open) for (const who of [q.lane, q.askedBy, q.by]) keep.add(bare(who));
+  }
+  const out: string[] = [];
+  for (const pane of list(lanes.coordinators).flatMap((c) => list(c.chats))) {
+    if (typeof pane.id !== "string" || !pane.id.startsWith("neon:") || pane.state !== "done" || pane.archived === true) continue;
+    const names = [bare(pane.id), bare(pane.code)];
+    if (pane.kind === "coordinator" || said(pane.seat) || names.some((n) => keep.has(n) && n !== "" || /(?:^|_)COORD(?:_|$)/.test(n))) continue;
+    const seen = Math.max(...[pane.lastSeen, pane.endedAt, pane.updatedAt, pane.statusAt].map((t) => timeOf(t) ?? 0));
+    if (!seen || now - seen < TIDY_AFTER_MS) continue;
+    Object.assign(pane, { archived: true, hidden: true, archivedAt: new Date(now).toISOString() });
+    out.push(names[1] || names[0]!);
+  }
+  return out;
+}
 
 /* ------------------------------------------------------------------ who may press */
 
-export type SwarmAction = "pause" | "resume";
-export const actionOf = (body: unknown): SwarmAction | null =>
-  isObj(body) && (body.action === "pause" || body.action === "resume") ? body.action : null;
+export type SwarmCommand = { action: "pause" | "resume" | "tidy" } | ({ action: "reorder" } & SwarmPriority);
+const ACTIONS = ["pause", "resume", "reorder", "tidy"] as const;
+export const actionOf = (body: unknown): SwarmCommand["action"] | null => (isObj(body) && ACTIONS.find((a) => a === body.action)) || null;
 
 const LOOPBACK_IP = /^(?:127(?:\.\d{1,3}){3}|::1|::ffff:127(?:\.\d{1,3}){3})$/i;
 const LOOPBACK_HOST = /^(?:localhost|127(?:\.\d{1,3}){3}|\[::1\])(?::\d{1,5})?$/i;

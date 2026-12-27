@@ -1,10 +1,11 @@
 // Covers: src/features/agents/swarmData.ts, src/features/agents/SwarmPanel.tsx, src/app/api/swarm/route.ts, src/features/agents/cpages/AllInOneCoordPanel.tsx, src/features/models/stage/kit.ts
-// The swarm panel: the runner's files read, the 15-minute stall, who may pause, the STOP file, what is drawn, and that the C-Panel holds it.
+// The Harness Control Center: the runner's files read, the 15-minute stall, who may press, the STOP file, what comes first (and what stays
+// last), putting finished lanes away, what is drawn, and that the C-Panel holds it.
 // Also: a 3D view with no next frame coming is drawn again when the browser gives its picture back.
-// Works in a folder of its own: the real swarm's STOP file is never touched.
+// Works in a folder of its own: the real swarm's files and the real lanes.json are never touched.
 // node tests/swarm-panel.mjs
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { createRequire, registerHooks } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -28,11 +29,14 @@ const iso = (t) => new Date(t).toISOString();
 const domain = (o = {}) => ({ nextPlanWave: 14, activeWorkers: 1, activeCodes: ["LANE_A"], queuedLanes: 2, pendingReview: 0, unmergedLanes: 0, planning: true, reviewing: false, ...o });
 const idle = { activeWorkers: 0, activeCodes: [], queuedLanes: 0, planning: false };
 const raw = (o = {}) => ({ perpetual: true, coordMode: "fable-mix", pid: process.pid, maxWorkers: 4, heartbeatAt: iso(NOW), quotaWakeAt: null, stopAt: null, totalIntegrated: 3, totalDropped: 1, domains: { builder: domain(), modsys: domain(idle) }, ...o });
-const snap = (o = {}, s = {}) => ({ available: true, state: D.parseSwarmState(raw(s)), stop: false, alive: true, activityAt: null, canControl: true, readAt: NOW, ...o });
+const RANKED = { order: ["builder", "systems", "modsys"], strictLast: ["modsys"] };
+const snap = (o = {}, s = {}) => ({ available: true, state: D.parseSwarmState(raw(s)), priority: { order: ["builder", "modsys"], strictLast: ["modsys"] }, stop: false, alive: true, activityAt: null, canControl: true, readAt: NOW, ...o });
 const STATUS = `# Status
 - Updated: 2026-12-27T18:49:00.258Z
 - PID: 21016
-- Coordinator Mode: fable-mix (fableEvery=2)
+- Coordinator Mode: fable-mix (fableEvery=2, fableEffort=low)
+- Worker Spec: claude-opus-5-6 (medium)
+- Priority Order: systems > builder
 - Mode: PERPETUAL (zero-idle lookahead pipeline)
 - Stop-At: none (perpetual)
 - Max Concurrent Opus Low Lanes: 4 (lowWater prefetch=2)
@@ -50,7 +54,7 @@ await test("state.json: every field the panel uses", () => {
   const s = D.parseSwarmState(raw({ quotaWakeAt: NOW + 5 }));
   assert.deepEqual([s.perpetual, s.coordMode, s.maxWorkers, s.heartbeatAt, s.quotaWakeAt, s.integrated, s.dropped], [true, "fable-mix", 4, NOW, NOW + 5, 3, 1]);
   assert.deepEqual(s.domains[0], { id: "builder", label: "Builder", wave: 13, activeWorkers: 1, activeCodes: ["LANE_A"], queuedLanes: 2, pendingReview: 0, unmergedLanes: 0, planning: true, reviewing: false });
-  assert.equal(s.domains[1].label, "Mods");
+  assert.equal(s.domains[1].label, "Minecraft");
 });
 await test("wrong shapes never throw", () => {
   for (const bad of [null, 3, "x", [], {}, { domains: [] }]) assert.equal(D.parseSwarmState(bad), null);
@@ -63,9 +67,43 @@ await test("STATUS.md says the same, and stands in for a half-written state.json
   assert.deepEqual([s.pid, s.perpetual, s.coordMode, s.maxWorkers, s.integrated, s.dropped, s.stopAt], [21016, true, "fable-mix", 4, 7, 2, null]);
   assert.equal(s.quotaWakeAt, Date.parse("2026-12-27T21:00:00Z"));
   assert.deepEqual(s.domains.map((d) => [d.id, d.wave, d.activeWorkers, d.queuedLanes, d.planning, d.reviewing]), [["builder", 13, 1, 1, true, false], ["systems", 12, 2, 4, false, true]]);
+  assert.deepEqual([s.workerModel, s.workerEffort, s.fableEvery, s.fableEffort, s.priorityOrder], ["claude-opus-5-6", "medium", 2, "low", ["systems", "builder"]]);
   assert.equal(D.parseSwarmStatus(STATUS.replace(/Until: .*/, "Until: no")).quotaWakeAt, null);
   assert.equal(D.readSwarmFiles(JSON.stringify(raw()), STATUS).integrated, 3, "state.json wins");
   assert.equal(D.readSwarmFiles(null, "nothing"), null);
+});
+
+await test("the worker spec in words, as the runner really plans in each mode", () => {
+  const says = (o) => D.specLines(D.parseSwarmState(raw({ workerModel: "claude-opus-5-6", workerEffort: "medium", fableEvery: 2, fableEffort: "low", coordMode: "opus-med", ...o }))).map((l) => `${l.name}: ${l.words}`);
+  assert.deepEqual(says(), ["Workers: Opus 5.6, medium effort", "Planning: Opus, medium effort", "Fable check: every 2 waves, low effort"]);
+  assert.deepEqual(says({ fableEvery: 1 })[2], "Fable check: every wave, low effort");
+  assert.deepEqual(says({ fableEvery: 0 })[2], "Fable check: off");
+  assert.deepEqual(says({ coordMode: "fable-mix" })[1], "Planning: Fable, low effort; medium for the review every 2 waves");
+  assert.deepEqual(says({ coordMode: "fable-med", workerModel: 7 }), ["Planning: Fable, medium effort"]);
+  assert.deepEqual(D.specLines(D.parseSwarmState({ domains: {} })), [], "an older runner that says nothing");
+  assert.deepEqual(["claude-sonnet-5", "claude-haiku-4-5-20251001", "gpt-x"].map(D.modelWords), ["Sonnet 5", "Haiku 4.5", "gpt-x"]);
+});
+await test("lane codes in words", () => assert.deepEqual(
+  ["OPUS_B18_HARNESS_CONTROL", "OPUS_S18_WORKSHOP_3D_BAY", "OPUS_M15_MC_BLOCKCAR", "OPUS_B18_CPANEL_CLEAN", "LANE_A", "OPUS_B18_"].map(D.laneWords),
+  ["Harness control", "Workshop 3D bay", "Minecraft block car", "C-Panel clean", "Lane A", "OPUS_B18_"]));
+
+console.log("what comes first");
+const state3 = D.parseSwarmState(raw({ domains: { modsys: domain(), systems: domain(), builder: domain() }, priorityOrder: ["builder"] }));
+await test("priority.json is read as the runner reads it", () => {
+  assert.deepEqual(D.readPriority(RANKED, state3), RANKED);
+  assert.deepEqual(D.readPriority(["systems", "nope", "systems", 4], state3), { order: ["systems", "builder", "modsys"], strictLast: [] }, "a bare list; then the runner's own order; then the rest");
+  assert.deepEqual(D.readPriority({ order: ["learn", ...RANKED.order], strictLast: ["learn"] }, state3), { order: RANKED.order, strictLast: ["learn"] }, "not running: not shown");
+  for (const bad of [null, undefined, 3, { order: "x", strictLast: {} }]) assert.deepEqual(D.readPriority(bad, state3), { order: ["builder", "modsys", "systems"], strictLast: [] });
+  assert.deepEqual(D.readPriority(RANKED, null), RANKED, "before the first state.json");
+});
+await test("up and down stop at the ends and at the kept-last line", () => {
+  assert.deepEqual(D.movePriority(RANKED, "systems", -1), { order: ["systems", "builder", "modsys"], strictLast: ["modsys"] });
+  assert.deepEqual([["builder", -1], ["systems", 1], ["modsys", -1], ["modsys", 1], ["nope", 1]].map(([id, by]) => D.movePriority(RANKED, id, by)), [null, null, null, null, null]);
+  assert.deepEqual(RANKED.order, ["builder", "systems", "modsys"], "the list given is not changed");
+});
+await test("keep last puts it below the others; letting go leaves it where it is", () => {
+  assert.deepEqual(D.keepLast({ order: RANKED.order, strictLast: [] }, "builder", true), { order: ["systems", "modsys", "builder"], strictLast: ["builder"] });
+  assert.deepEqual(D.keepLast(RANKED, "modsys", false), { order: RANKED.order, strictLast: [] });
 });
 
 console.log("how it is doing");
@@ -125,13 +163,21 @@ await test("this PC, by each of its names", () => {
 
 const dir = mkdtempSync(join(tmpdir(), "swarm-panel-"));
 process.env.SWARM_DIR = dir;
+const lanesDir = mkdtempSync(join(tmpdir(), "swarm-lanes-")), lanesPath = join(lanesDir, "lanes.json");
+process.env.LANES_FILE = lanesPath;
 try {
   const stop = join(dir, "STOP");
   const post = async (body, h = {}) => { const r = await route.POST(new Request("http://localhost:3000/api/swarm", { method: "POST", headers: headers(h), body: typeof body === "string" ? body : JSON.stringify(body) })); return { status: r.status, body: await r.json() }; };
   const get = async (h = {}) => (await route.GET(new Request("http://localhost:3000/api/swarm", { headers: headers(h) }))).json();
   writeFileSync(join(dir, "state.json"), JSON.stringify(raw({ heartbeatAt: iso(Date.now()) })));
 
-  await test("everyone else gets 403 for both actions, and the file does not move", async () => {
+  await test("everyone else gets 403 for reorder and tidy, and nothing is written", async () => {
+    const lanes = JSON.stringify({ coordinators: [{ chats: [{ id: "neon:OLD", state: "done", lastSeen: iso(NOW - 600 * MIN) }] }] });
+    writeFileSync(lanesPath, lanes);
+    for (const [name, h] of Object.entries(REMOTE)) for (const b of [{ action: "reorder", order: ["builder"] }, { action: "tidy" }]) assert.equal((await post(b, h)).status, 403, `${name} ${b.action}`);
+    assert.deepEqual([readdirSync(dir), readdirSync(lanesDir), readFileSync(lanesPath, "utf8")], [["state.json"], ["lanes.json"], lanes]);
+  });
+  await test("everyone else gets 403 for pause and resume, and the file does not move", async () => {
     for (const [name, h] of Object.entries(REMOTE)) {
       assert.equal((await post({ action: "pause" }, h)).status, 403, name);
       assert.equal(existsSync(stop), false, name);
@@ -164,6 +210,97 @@ try {
     assert.equal((await post({ action: "pause" }, { "content-type": "text/plain" })).status, 415);
     assert.deepEqual(readdirSync(dir), ["state.json"]);
   });
+
+  console.log("priority.json");
+  const prio = join(dir, "priority.json"), saved = () => JSON.parse(readFileSync(prio, "utf8"));
+  await test("reorder: written whole, answered back, and what stays last is kept unless said", async () => {
+    writeFileSync(prio, JSON.stringify({ note: "J's", order: ["learn", ...RANKED.order], strictLast: ["modsys"] }));
+    const r = await post({ action: "reorder", order: ["systems", "builder", "modsys"] });
+    assert.deepEqual([r.status, r.body.priority], [200, { order: ["builder", "modsys"], strictLast: ["modsys"] }], "only the areas this swarm runs");
+    assert.deepEqual(saved(), { note: "J's", order: ["systems", "builder", "learn", "modsys"], strictLast: ["modsys"] });
+    await post({ action: "reorder", order: ["modsys", "systems", "builder"], strictLast: [] });
+    assert.deepEqual([saved().order, saved().strictLast], [["modsys", "systems", "builder", "learn"], []]);
+    await post({ action: "reorder", order: ["modsys", "systems", "builder"], strictLast: ["modsys"] });
+    assert.equal(saved().order.at(-1), "modsys", "kept last is last, wherever it was sent");
+    assert.deepEqual((await get()).priority, { order: ["builder", "modsys"], strictLast: ["modsys"] });
+    assert.deepEqual(readdirSync(dir).sort(), ["priority.json", "state.json"], "no temp file left");
+  });
+  await test("a wrong order is refused and the file stays", async () => {
+    const before = readFileSync(prio, "utf8");
+    for (const b of [{}, { order: [] }, { order: "builder" }, { order: ["builder", "../x"] }, { order: ["__proto__"] }, { order: ["builder", "builder"] }, { order: [["builder"]] }, { order: ["builder"], strictLast: ["evil"] }, { order: ["builder"], strictLast: null }])
+      assert.equal((await post({ action: "reorder", ...b })).status, 400, JSON.stringify(b));
+    assert.equal(readFileSync(prio, "utf8"), before);
+  });
+  await test("a half-written file: what stays last is not dropped without a word", async () => {
+    writeFileSync(prio, '{"order": [');
+    assert.equal((await post({ action: "reorder", order: ["builder"] })).status, 409);
+    assert.equal((await post({ action: "reorder", order: ["builder"], strictLast: ["modsys"] })).status, 200);
+    assert.deepEqual(saved(), { order: ["builder"], strictLast: ["modsys"] });
+    rmSync(prio);
+  });
+
+  console.log("putting finished lanes away");
+  const old = iso(Date.now() - 120 * MIN), fresh = iso(Date.now() - 5 * MIN);
+  const pane = (code, o = {}) => ({ id: `neon:${code}`, code, state: "done", hidden: false, archived: false, lastSeen: old, ...o });
+  const board = () => ({
+    updated: "x",
+    decisions: [{ id: "d1", askedBy: "neon:ASKED", question: "?" }, { id: "d2", askedBy: "neon:ANSWERED", chosen: "A" }],
+    coordinators: [
+      { id: "antigravity-neon-1", state: "done", chats: [
+        pane("STALE"), pane("AUTO_HIDDEN", { hidden: true }), pane("ANSWERED"),
+        pane("WORKING", { state: "work" }), pane("NEEDS_J", { state: "need" }), pane("JUST_DONE", { lastSeen: fresh }), pane("ENDED_NOW", { endedAt: fresh }), pane("NO_TIME", { lastSeen: "?" }),
+        pane("LANE_A"), pane("OPUS_COORD_MODSYS_REV15"), pane("SEATED", { seat: "blue" }), pane("BOSS", { kind: "coordinator" }), pane("ASKED"), pane("CARD"), pane("ROUND"),
+        pane("LOCAL", { id: "local_1" }), pane("LONG_GONE", { archived: true, archivedAt: "then" }),
+      ] },
+      { id: "neon:C2", state: "done", lastSeen: old },
+    ],
+    iterations: [{ id: "i1", lane: "CARD", options: [], chosen: [] }], rounds: [{ id: "r1", lane: "ROUND", status: "open", chosen: "A" }], merges: [{ n: 1 }],
+  });
+  const lanesNow = () => JSON.parse(readFileSync(lanesPath, "utf8"));
+  await test("only stale finished lanes go; everything else is as it was, to the letter", async () => {
+    writeFileSync(lanesPath, JSON.stringify(board(), null, 1));
+    const r = await post({ action: "tidy" });
+    assert.deepEqual([r.status, r.body.tidied], [200, 3]);
+    const got = lanesNow(), want = board();
+    for (const p of want.coordinators[0].chats.filter((p) => ["STALE", "AUTO_HIDDEN", "ANSWERED"].includes(p.code))) {
+      const at = got.coordinators[0].chats.find((x) => x.code === p.code).archivedAt;
+      assert.ok(Math.abs(Date.parse(at) - Date.now()) < MIN);
+      Object.assign(p, { archived: true, hidden: true, archivedAt: at });
+    }
+    assert.deepEqual(got, want);
+    assert.deepEqual(readdirSync(lanesDir), ["lanes.json"], "no lock or temp file left");
+  });
+  await test("again: nothing to do, so nothing is written", async () => {
+    const before = readFileSync(lanesPath, "utf8");
+    utimesSync(lanesPath, 1000, 1000);
+    assert.equal((await post({ action: "tidy" })).body.tidied, 0);
+    assert.deepEqual([readFileSync(lanesPath, "utf8"), statSync(lanesPath).mtimeMs], [before, 1_000_000]);
+  });
+  await test("it waits for another writer's lock, keeps what that one wrote, and steps over a dead one's", async () => {
+    writeFileSync(lanesPath, JSON.stringify(board()));
+    writeFileSync(`${lanesPath}.lock`, JSON.stringify({ pid: process.pid, at: Date.now() }));
+    const going = post({ action: "tidy" });
+    await new Promise((r) => setTimeout(r, 150));
+    assert.equal(lanesNow().coordinators[0].chats[0].archived, false, "still waiting");
+    const theirs = board(); theirs.coordinators[0].chats.push(pane("NEW_WORK", { state: "work" }));
+    writeFileSync(lanesPath, JSON.stringify(theirs));
+    rmSync(`${lanesPath}.lock`);
+    assert.equal((await going).body.tidied, 3);
+    assert.equal(lanesNow().coordinators[0].chats.at(-1).code, "NEW_WORK");
+    writeFileSync(lanesPath, JSON.stringify(board()));
+    writeFileSync(`${lanesPath}.lock`, JSON.stringify({ pid: 2 ** 30, at: 1 }));
+    assert.equal((await post({ action: "tidy" })).body.tidied, 3);
+    assert.deepEqual(readdirSync(lanesDir), ["lanes.json"]);
+  });
+  await test("a half-written or missing list is left alone", async () => {
+    writeFileSync(lanesPath, '{"coordinators": [');
+    assert.equal((await post({ action: "tidy" })).status, 503);
+    assert.equal(readFileSync(lanesPath, "utf8"), '{"coordinators": [');
+    rmSync(lanesPath);
+    assert.equal((await post({ action: "tidy" })).status, 404);
+    assert.deepEqual(readdirSync(lanesDir), []);
+  });
+
   await test("the log's time is a sign of life; a dead runner is seen", async () => {
     writeFileSync(join(dir, "state.json"), JSON.stringify(raw({ heartbeatAt: iso(NOW - 60 * MIN), pid: 2 ** 30 })));
     writeFileSync(join(dir, "swarm.log"), "x");
@@ -181,7 +318,9 @@ try {
   });
 } finally {
   delete process.env.SWARM_DIR;
+  delete process.env.LANES_FILE;
   rmSync(dir, { recursive: true, force: true });
+  rmSync(lanesDir, { recursive: true, force: true });
 }
 
 console.log("what is drawn");
@@ -190,7 +329,7 @@ const button = (html) => /<button[^>]*data-swarm-toggle[^>]*>/.exec(html)?.[0] ?
 const off = (html) => / disabled=""/.test(button(html));
 await test("running: domains, lanes, Pause", () => {
   const h = draw(snap());
-  for (const w of ["Running", "Builder", "wave 13", "LANE_A", "2 queued", "planning next", "Mods", "Idle", "3 merged", "Fable and Opus plan", "1 working, 2 waiting"]) assert.ok(h.includes(w), w);
+  for (const w of ["Running", "Builder", "wave 13", ">Lane A<", 'title="LANE_A"', "2 queued", "planning next", "Minecraft", "Idle", "3 merged", "Fable, low effort", "1 working, 2 waiting"]) assert.ok(h.includes(w), w);
   assert.ok(/data-swarm-toggle="pause"/.test(h) && !off(h));
   assert.ok(!h.includes("data-swarm-quota"));
 });
@@ -202,12 +341,31 @@ await test("stalled, alone and while pausing", () => {
 await test("paused: Resume, and that it has to be started again", () => {
   const h = draw(snap({ stop: true, alive: false }));
   assert.ok(/data-swarm-toggle="resume"/.test(h) && !off(h) && h.includes("start the swarm again"));
-  assert.ok(!h.includes("LANE_A"), "no lanes shown as working once it closed");
+  assert.ok(!h.includes("LANE_A") && !h.includes("working"), "no lanes shown as working once it closed");
+  assert.equal(h.match(/data-swarm-domain=/g).length, 2, "what comes first can still be set");
 });
 await test("the button is dead for a visitor, when off and mid-press", () => {
   assert.ok(off(draw(snap({ canControl: false }))));
   assert.ok(off(draw(snap({ alive: false }))));
   assert.ok(off(draw(snap(), { busy: true })));
+});
+await test("each area on its own row: its rank, Up, Down and Keep last", () => {
+  const dead = (html, mark) => { const tag = html.match(/<button[^>]*>/g).find((t) => t.includes(mark)); assert.ok(tag, mark); return / disabled=""/.test(tag); };
+  const rows = (o) => draw(snap({ priority: RANKED, ...o })).split("<li data-swarm-domain=").slice(1).map((r) => ({
+    text: r.replace(/<[^>]*>/g, "|"), up: !dead(r, 'move="up"'), down: !dead(r, 'move="down"'),
+    last: /aria-checked="true"/.test(r), dead: dead(r, 'role="switch"'),
+  }));
+  const r = rows();
+  assert.deepEqual(r.map((x) => [x.up, x.down, x.last, x.dead]), [[false, true, false, false], [true, false, false, false], [false, false, true, false]]);
+  for (const [i, name] of ["Builder", "Workshop", "Minecraft"].entries()) assert.match(r[i].text, new RegExp(`#(<!-- -->|\\|)*${i + 1}\\|* ${name}`));
+  assert.ok(rows({ canControl: false }).every((x) => !x.up && !x.down && x.dead), "a visitor can press none of it");
+});
+await test("tidy: there for this PC, dead for a visitor, says what it did", () => {
+  const tidy = (html) => /<button[^>]*data-swarm-tidy[^>]*>/.exec(html)?.[0] ?? "";
+  assert.ok(tidy(draw(snap())) && !/ disabled=""/.test(tidy(draw(snap()))));
+  assert.match(tidy(draw(snap({ canControl: false }))), / disabled=""/);
+  assert.equal(tidy(draw(snap({ available: false, state: null, priority: { order: [], strictLast: [] } }))), "");
+  assert.ok(draw(snap(), { note: "3 finished lanes put away" }).includes("3 finished lanes put away"));
 });
 await test("not on this PC, not read yet, an error", () => {
   const h = draw(snap({ available: false, state: null }));
@@ -220,7 +378,7 @@ console.log("in the C-Panel");
 const { JSDOM } = require("jsdom");
 const ts = require("typescript");
 const dom = new JSDOM("<main></main>", { url: "http://localhost:3000/builder", pretendToBeVisual: true });
-Object.assign(globalThis, { window: dom.window, document: dom.window.document, localStorage: dom.window.localStorage, IS_REACT_ACT_ENVIRONMENT: true });
+Object.assign(globalThis, { window: dom.window, document: dom.window.document, localStorage: dom.window.localStorage, HTMLFormElement: dom.window.HTMLFormElement, IS_REACT_ACT_ENVIRONMENT: true });
 const { createRoot } = require("react-dom/client");
 await test("the real C-Panel holds it once, on top of All-PC Lanes: live, pausable, and gone when folded", async () => {
   /* The panel and the swarm card are the real ones; the panel's other parts are empty. */
@@ -239,11 +397,19 @@ await test("the real C-Panel holds it once, on top of All-PC Lanes: live, pausab
   new Function("exports", "require", code)(made, (k) => { assert.ok(k in parts, `a part this test does not know: ${k}`); return parts[k]; });
 
   const calls = [], { fetch } = globalThis;
-  let stop = false;
+  let stop = false, order = RANKED, gate = null, refuse = false;
+  const sent = [], three = { builder: domain(), systems: domain(idle), modsys: domain(idle) };
   globalThis.fetch = async (url, o) => {
     calls.push([String(url), o?.method ?? "GET", o?.body ? JSON.parse(o.body).action : null]);
-    if (o?.method === "POST") stop = JSON.parse(o.body).action === "pause";
-    return { ok: true, json: async () => snap({ stop, readAt: Date.now(), state: D.parseSwarmState(raw({ heartbeatAt: iso(Date.now()) })) }) };
+    const b = o?.method === "POST" ? JSON.parse(o.body) : null;
+    if (b?.action === "pause" || b?.action === "resume") stop = b.action === "pause";
+    if (b?.action === "reorder") {
+      sent.push(b.order.join(" "));
+      await gate;
+      if (refuse) return { ok: false, json: async () => ({ error: "The order could not be saved." }) };
+      order = { order: b.order, strictLast: b.strictLast };
+    }
+    return { ok: true, json: async () => snap({ stop, priority: order, ...(b?.action === "tidy" ? { tidied: 2 } : {}), readAt: Date.now(), state: D.parseSwarmState(raw({ heartbeatAt: iso(Date.now()), domains: three })) }) };
   };
   const main = document.querySelector("main"), root = createRoot(main);
   const settle = () => React.act(async () => { for (let i = 0; i < 10; i++) await new Promise((r) => setTimeout(r, 0)); });
@@ -254,13 +420,34 @@ await test("the real C-Panel holds it once, on top of All-PC Lanes: live, pausab
     const box = main.querySelector('[data-allinone-box="pclanes"]'), card = () => box.querySelector("[data-swarm-panel]");
     assert.equal(main.querySelectorAll("[data-swarm-panel]").length, 1);
     assert.equal(card()?.dataset.swarmPanel, "running");
-    assert.ok(card().textContent.includes("LANE_A"), "the lane at work");
+    assert.ok(card().textContent.includes("Lane A") && !card().textContent.includes("LANE_A"), "the lane at work, in words");
     assert.ok(card().compareDocumentPosition(box.querySelector("[data-lanes-here]")) & 4, "before the lanes");
     await click(card().querySelector("[data-swarm-toggle]"));
     assert.equal(card().dataset.swarmPanel, "pausing");
     await click(card().querySelector("[data-swarm-toggle]"));
     assert.equal(card().dataset.swarmPanel, "running");
     assert.deepEqual(calls.filter((c) => c[1] === "POST").map((c) => [c[0], c[2]]), [["/api/swarm", "pause"], ["/api/swarm", "resume"]]);
+
+    const ranks = () => [...card().querySelectorAll("[data-swarm-domain]")].map((r) => r.dataset.swarmDomain).join(" ");
+    const press = (id, what) => click(card().querySelector(`[data-swarm-domain="${id}"] ${what}`));
+    let open; gate = new Promise((r) => { open = r; });
+    await press("systems", '[data-swarm-move="up"]');
+    assert.equal(ranks(), "systems builder modsys", "moved before the PC answered");
+    await press("systems", '[data-swarm-move="down"]');
+    await press("systems", '[data-swarm-move="up"]');
+    open(); await settle();
+    assert.deepEqual([ranks(), sent], ["systems builder modsys", ["systems builder modsys", "systems builder modsys"]], "three presses: the first, then only the newest");
+    await press("modsys", "[data-swarm-last]");
+    assert.deepEqual(order.strictLast, []);
+    await press("systems", "[data-swarm-last]");
+    assert.deepEqual([ranks(), order.strictLast], ["builder modsys systems", ["systems"]]);
+    refuse = true;
+    await press("modsys", '[data-swarm-move="up"]');
+    assert.equal(ranks(), "builder modsys systems", "refused: back as it was");
+    assert.equal(card().querySelector("[data-swarm-error]").textContent, "The order could not be saved.");
+    await click(card().querySelector("[data-swarm-tidy]"));
+    assert.equal(card().querySelector("[data-swarm-note]").textContent, "2 finished lanes put away");
+    assert.equal(card().querySelector("[data-swarm-error]"), null);
     await click(box.querySelector('[title="Collapse"]'));
     assert.equal(card(), null, "folded: not there, so it asks nothing");
   } finally {
@@ -269,6 +456,10 @@ await test("the real C-Panel holds it once, on top of All-PC Lanes: live, pausab
   }
 });
 await test("nothing in its head is squeezed when narrow: the row wraps", () => assert.match(draw(snap({ stop: true }), { now: NOW + 20 * MIN }), /<header class="[^"]*flex-wrap/));
+await test("nor in its rows: a rank's buttons go under its name", () => {
+  const rows = draw(snap()).match(/<li data-swarm-domain=[^>]*><div class="[^"]*"/g);
+  assert.ok(rows.length === 2 && rows.every((r) => r.includes("flex-wrap")));
+});
 
 console.log("a small 3D view after its picture was lost");
 dom.window.__stageCapture = true;
