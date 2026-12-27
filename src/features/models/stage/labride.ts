@@ -5,7 +5,6 @@
  * the lab rides, the sandbox's own hand steps aside (one arm on screen, as in the old world).
  */
 import type { PlayHost, PlayRider } from "@/features/fplab/stage";
-import { EYE } from "@/features/world/player";
 import type { ModelStage } from "../viewer";
 
 const riders = new WeakMap<ModelStage, PlayRider>();
@@ -18,7 +17,7 @@ export function labHost(this: ModelStage): PlayHost {
     camera: st.camera,
     get player() {
       const f = st.flyer;
-      return { pos: f ? ([f.player.x, f.player.y - EYE, f.player.z] as [number, number, number]) : ([0, 0, 0] as [number, number, number]) };
+      return { pos: f ? ([f.player.x, f.feet, f.player.z] as [number, number, number]) : ([0, 0, 0] as [number, number, number]) };
     },
     input: {
       get pitch() { return st.flyer?.player.pitch ?? 0; },

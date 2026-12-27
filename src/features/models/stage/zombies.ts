@@ -177,8 +177,10 @@ export class ZombieMode {
 
   /** Where the player stands: you when you Play or fly, else the sandbox's 1.8-block person, else what the view looks at. */
   playerAt(): THREE.Vector3 {
-    const s = this.stage;
-    if (s.flyer?.on) return new THREE.Vector3(s.camera.position.x, s.camera.position.y - EYE, s.camera.position.z);
+    const s = this.stage, f = s.flyer;
+    /* your own feet: crouched the eye is lower, and in third person the camera is behind you */
+    if (f?.on && f.player) return new THREE.Vector3(f.player.x, f.feet, f.player.z);
+    if (f?.on) return new THREE.Vector3(s.camera.position.x, s.camera.position.y - EYE, s.camera.position.z);
     if (s.world?.person) return s.world.person.position.clone();
     return s.controls.target.clone();
   }
@@ -243,8 +245,8 @@ export class ZombieMode {
   }
   /** Nothing solid between its chest and yours: no swipe through a wall. */
   private sees(z: Z, me: THREE.Vector3) {
-    const solid = this.edited.solid;
-    return !solid || clearLine(solid, { x: z.p.x, y: z.p.y + 1.2, z: z.p.z }, { x: me.x, y: me.y + EYE - 0.4, z: me.z });
+    const solid = this.edited.solid, f = this.stage.flyer, lift = f?.on ? f.player?.eyeLift ?? EYE : EYE;
+    return !solid || clearLine(solid, { x: z.p.x, y: z.p.y + 1.2, z: z.p.z }, { x: me.x, y: me.y + lift - 0.4, z: me.z });
   }
   /** Two blocks meeting at a corner leave no gap to slip through (only where J has changed the ground). */
   private cutsCorner(z: Z, nx: number, nz: number) {
