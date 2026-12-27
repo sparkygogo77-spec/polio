@@ -18,6 +18,7 @@ import * as D from "../src/features/vehicles/data/vehicles.ts";
 import * as M from "../src/features/vehicles/data/engineering.ts";
 import * as T from "../src/features/vehicles/data/traction.ts";
 import * as E from "../src/features/vehicles/data/energy.ts";
+import * as S from "../src/features/vehicles/data/steering.ts";
 import * as Scene from "../src/features/vehicles/scene.ts";
 import { isShownInScene } from "../src/features/ocmap/stageKit.ts";
 
@@ -481,6 +482,64 @@ check("open axles spin the icy wheel only, locked axles spin both, and the two n
     assert.equal(hill.value, must(T.carTraction(v, box, "left", lockers, { loadLb: 0, mph: 5, lowRange: true })).hillPct);
     assert.ok(pull.est && hill.est); assert.equal(Boolean(pull.note), v.id === "wrangler");
   }
+});
+
+/* ---------- steering ---------- */
+
+const STEER = { f150: [30.4, 38.8, 3.28, 1.20], wrangler: [30.6, 41.0, 2.70, 1.11], civic: [29.8, 40.4, 2.39, 1.46], camry: [29.1, 39.2, 2.40, 1.47], "model-y": [28.5, 38.0, 2.41, 1.60], mustang: [28.2, 38.1, 2.24, 1.59] };
+
+check("steering angles, cut-in and tipping point match the worked-out figures for all six cars", () => {
+  for (const v of D.VEHICLES) {
+    const [outer, inner, cut, tip] = STEER[v.id], full = must(S.carSteer(v));
+    near(full.outerDeg, outer, 0.1, `${v.id} outer`); near(full.innerDeg, inner, 0.1, `${v.id} inner`); near(full.cutIn, cut, 0.02, `${v.id} cut-in`);
+    near(must(S.bendAtSpeed(30, 200, 4000, v.cgHeightIn.value, v.trackIn.value)).tipG, tip, 0.01, `${v.id} tips`);
+    near(full.path.outerFront * 2, v.steering.circleFt.value, 1e-9, `${v.id} circle comes back`);
+  }
+  const jeep = S.averageAngleCheck(car("wrangler")), civic = S.averageAngleCheck(car("civic"));
+  near(jeep.fromRatioDeg, 38.7, 0.05, "Jeep"); near(jeep.oursDeg, 35.8, 0.1, "Jeep"); near(civic.fromRatioDeg, 36.6, 0.05, "Civic"); near(civic.oursDeg, 35.1, 0.1, "Civic");
+  for (const id of ["f150", "camry", "model-y", "mustang"]) assert.equal(S.averageAngleCheck(car(id)), null, id);
+});
+
+check("all four wheels roll round one turning centre, the inner one turns more, and straight is exactly zero", () => {
+  for (const v of D.VEHICLES) {
+    const L = v.wheelbaseIn.value / 12, T = v.trackIn.value / 12;
+    for (const s of [0.05, 0.25, 0.5, 0.75, 1]) {
+      const a = must(S.carSteer(v, s)), rad = Math.PI / 180;
+      /* Each front wheel's own axle line, followed back to the line of the rear axle. */
+      const fromOuter = -T / 2 + L / Math.tan(a.outerDeg * rad), fromInner = T / 2 + L / Math.tan(a.innerDeg * rad);
+      near(fromOuter, a.path.centre, 1e-8, `${v.id} ${s} outer`); near(fromInner, a.path.centre, 1e-8, `${v.id} ${s} inner`);
+      assert.ok(a.innerDeg > a.outerDeg);
+      near(a.cutIn, a.path.outerFront - a.path.outerRear, 1e-8, `${v.id} cut-in`);
+    }
+    assert.deepEqual(must(S.carSteer(v, 0)), { outerDeg: 0, innerDeg: 0, cutIn: 0, path: null });
+    assert.ok(Number.isFinite(must(S.carSteer(v, 1e-320)).innerDeg));
+  }
+});
+
+check("a bend: the hand sum, one speed limit for all six cars, and plain errors for bad numbers", () => {
+  /* 40 mph is 17.8816 m/s and 200 ft is 60.96 m: 319.75 / 597.81 = 0.535 g. */
+  const b = must(S.bendAtSpeed(40, 200, 4000, 20, 64));
+  near(b.g, 0.535, 0.001, "g"); near(b.movedLb, 4000 * 0.5349 * 20 / 64, 1, "moved"); near(b.limitMph, 51.9, 0.1, "limit"); assert.equal(b.tooFast, false);
+  assert.equal(new Set(D.VEHICLES.map((v) => must(S.bendAtSpeed(40, 200, v.curbLb.value, v.cgHeightIn.value, v.trackIn.value)).limitMph)).size, 1);
+  const fast = must(S.bendAtSpeed(60, 200, 4000, 20, 64));
+  assert.equal(fast.tooFast, true); near(fast.movedLb, 4000 * 0.9 * 20 / 64, 1e-9, "held at the grip limit");
+  assert.equal(must(S.bendAtSpeed(0, 200, 4000, 20, 64)).g, 0);
+  for (const x of [...BAD, 0]) {
+    for (let i = 0; i < 3; i++) refused(S.steerAngles(...[10, 5, 20].map((n, k) => (k === i ? x : n))), `angle ${i} ${x}`);
+    for (let i = 1; i < 5; i++) refused(S.bendAtSpeed(...[40, 200, 4000, 20, 64].map((n, k) => (k === i ? x : n))), `bend ${i} ${x}`);
+    if (x !== 0) { refused(S.steerAngles(10, 5, 20, x), `share ${x}`); refused(S.bendAtSpeed(x, 200, 4000, 20, 64), `speed ${x}`); }
+  }
+  refused(S.steerAngles(10, 5, 9), "shorter than the car"); refused(S.steerAngles(10, 5, 11), "narrower than the car"); refused(S.steerAngles(10, 5, 20, 1.1), "past full");
+});
+
+check("steering facts are marked, unknown ones stay empty, and the table lines are direct calls", () => {
+  const of = (key) => D.VEHICLES.map((v) => v.steering[key]?.value ?? null);
+  assert.deepEqual(of("circleFt"), [47.8, 38.8, 36.1, 38, 39.8, 37.8]); assert.deepEqual(of("ratio"), [null, 14.9, 11.3, null, null, 15.5]); assert.deepEqual(of("turns"), [null, 3.2, 2.3, null, 2.4, null]);
+  assert.deepEqual(D.VEHICLES.filter((v) => v.steering.circleFt.status === "estimated").map((v) => v.id), ["camry"]);
+  assert.match(car("camry").steering.circleFt.source, /37\.4 ft and 38\.1/);
+  for (const id of ["f150", "model-y", "mustang"]) assert.match(car(id).steering.circleFt.note, /Read in search results/);
+  assert.deepEqual(D.VEHICLES.filter((v) => v.compare.steering.status === "sourced").map((v) => v.id), ["model-y", "mustang"]);
+  for (const v of D.VEHICLES) { const [circle, cut] = S.steeringTest(v); assert.equal(circle.value, v.steering.circleFt.value); assert.equal(cut.value, must(S.carSteer(v)).cutIn); assert.ok(cut.est); }
 });
 
 /* ---------- 3D rig, no browser ---------- */

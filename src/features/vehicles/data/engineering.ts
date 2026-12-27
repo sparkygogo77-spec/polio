@@ -748,7 +748,7 @@ export const TEST_MPH = 70;
 export const TEST_CORNER_G = 0.5;
 export const TEST_HILL_MPH = 5;
 
-export type SameTestKey = "weight" | "share" | "pull" | "sixty" | "drag" | "hold" | "lean" | "disc" | "recovered" | "hill" | "ice-pull" | "ice-hill" | "use" | "stop-loss";
+export type SameTestKey = "weight" | "share" | "pull" | "sixty" | "drag" | "hold" | "lean" | "disc" | "recovered" | "hill" | "ice-pull" | "ice-hill" | "use" | "stop-loss" | "circle" | "cut-in";
 /** `value` is null when the sum has no answer; `error` then says why. For "share" it is the front share in percent. */
 export interface SameTestRow { key: SameTestKey; label: string; unit: string; value: number | null; error?: string; digits: number; est: boolean; /** Said beside the number: a switch that was on for it. */ note?: string }
 
