@@ -1,7 +1,7 @@
 /** Patches of skin that lie on the body: the front of the neck, the seat, and the soles. Both sides match exactly. */
 import * as THREE from "three";
 import { outsideSkin } from "./bodyOutline.ts";
-import { bothSides, join, loft, type Ring } from "./boneSheets.ts";
+import { join, loft, type Ring } from "./boneSheets.ts";
 import { closeSheet } from "./trunkMuscles.ts";
 
 /** How far over the skin the outer face lies, and the inner one. */
@@ -25,8 +25,15 @@ function onSkin(angle: number, y: number, over: number, face: 1 | -1): THREE.Vec
 function patch(face: 1 | -1, half: number, low: (s: number) => number, high: (s: number) => number, nu: number, nv: number): THREE.BufferGeometry {
   const verts: number[] = [];
   for (const over of [OVER, UNDER]) {
-    const at = bothSides((s, v) => onSkin(s * half, low(s) + (high(s) - low(s)) * v, over, face));
-    for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) verts.push(...at(i / nu, j / nv).toArray());
+    for (let j = 0; j <= nv; j++) {
+      /* One side is worked out, from the middle line (`nu` is even), and the other is its mirror image. */
+      const row = Array.from({ length: nu / 2 + 1 }, (_, i) => {
+        const s = (2 * i) / nu;
+        return onSkin(s * half, low(s) + (high(s) - low(s)) * (j / nv), over, face);
+      });
+      for (let i = nu / 2; i > 0; i--) verts.push(-row[i]!.x, row[i]!.y, row[i]!.z);
+      for (const p of row) verts.push(p.x, p.y, p.z);
+    }
   }
   return closeSheet(new Float32Array(verts), nu, nv);
 }

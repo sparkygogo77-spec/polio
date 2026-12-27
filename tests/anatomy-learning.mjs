@@ -1768,6 +1768,24 @@ check("Belly from straight in front: no liver comes before the muscle", () => {
   assert.equal(seen, 0, `liver first at ${seen} points`);
   view.dispose();
 });
+check("Focus on the arm or leg frames all of the longer hand and foot, in a tall and a wide view", () => {
+  const view = mount();
+  for (const [w, h] of [[360, 800], [1400, 700]]) {
+    view.container.clientWidth = w;
+    view.container.clientHeight = h;
+    view.handleResize();
+    for (const [region, bones] of [["upper_limb", "hand"], ["lower_limb", "foot"]]) {
+      view.focusRegion(region);
+      for (let t = 0; t < 90; t++) view.tick(view.lastFrameMs + 16);
+      view.camera.updateMatrixWorld();
+      for (const side of ["left", "right"]) for (const p of bodyPoints(view.visualById.get(`bone-${bones}-${side}`))) {
+        p.project(view.camera);
+        assert.ok(Math.abs(p.x) < 1 && Math.abs(p.y) < 1, `${bones} ${side} is cut off at ${w} x ${h}`);
+      }
+    }
+  }
+  view.dispose();
+});
 /* A code for each skull bone's points to the hundredth of a millimetre, recorded on 1048d97f before its curves were kept. */
 const SKULL_SHAPES = {
   "bone-frontal": "25eca3979735", "bone-parietal-left": "00f4c3f193c9", "bone-parietal-right": "7bc5d0147b8e",
