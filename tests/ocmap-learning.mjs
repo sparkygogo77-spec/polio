@@ -60,6 +60,7 @@ import { parseOpenMeteoStation, rainRateInPerHr } from "../src/features/ocmap/da
 import { windToward } from "../src/features/ocmap/wind.ts";
 import {
   ELEVATION_STOPS,
+  depthColor,
   elevationColor,
   elevationT,
   legendFor,
@@ -475,6 +476,19 @@ check(
     }) &&
     elevationT(5689) === 1,
 );
+
+{
+  const rgb = (fill, v) => { const c = { r: 0, g: 0, b: 0 }; fill(v, c); return [c.r * 255, c.g * 255, c.b * 255]; };
+  const seas = Array.from({ length: 451 }, (_, ft) => rgb(depthColor, ft));
+  const lands = Array.from({ length: 349 }, (_, i) => rgb(elevationColor, i + 2));
+  let nearest = Infinity;
+  for (const l of lands) for (const s of seas) nearest = Math.min(nearest, Math.hypot(l[0] - s[0], l[1] - s[1], l[2] - s[2]));
+  check("low land never looks like sea: 2 to 350 ft is at least 60 from the colour of every depth", nearest >= 60, `closest ${nearest.toFixed(0)} of 255`);
+  // Past 350 ft too, as far as the old stops begin.
+  const climb = Array.from({ length: 600 }, (_, i) => rgb(elevationColor, i + 2));
+  const steps = climb.slice(1).map((c, i) => ({ light: c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11 - (climb[i][0] * 0.3 + climb[i][1] * 0.59 + climb[i][2] * 0.11), jump: Math.hypot(c[0] - climb[i][0], c[1] - climb[i][1], c[2] - climb[i][2]) }));
+  check("low land gets steadily lighter with height, with no sudden step", steps.every((s) => s.light > 0 && s.jump < 2), `largest step ${Math.max(...steps.map((s) => s.jump)).toFixed(2)} a foot`);
+}
 
 // ---------------------------------------------------------------------------
 // 8. The 3D stage itself, without a graphics card

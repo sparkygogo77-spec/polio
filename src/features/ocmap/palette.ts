@@ -24,9 +24,10 @@ export function elevationT(ft: number): number {
 }
 
 export const ELEVATION_STOPS: readonly ColorStop[] = [
-  { t: 0.0, r: 0.07, g: 0.27, b: 0.38 },
-  { t: 0.03, r: 0.1, g: 0.38, b: 0.36 },
-  { t: 0.08, r: 0.18, g: 0.48, b: 0.29 },
+  // The low ground is a plain green: anything bluer reads as sea.
+  { t: 0.0, r: 0.22, g: 0.46, b: 0.2 },
+  { t: 0.03, r: 0.25, g: 0.49, b: 0.21 },
+  { t: 0.08, r: 0.3, g: 0.535, b: 0.235 },
   { t: 0.17, r: 0.37, g: 0.59, b: 0.27 },
   { t: 0.29, r: 0.76, g: 0.68, b: 0.27 },
   { t: 0.45, r: 0.87, g: 0.55, b: 0.2 },
