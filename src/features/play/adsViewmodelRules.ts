@@ -56,10 +56,11 @@ export const defaultAdsPersp = (name: string, hasOptic = false) => hasOptic ? 0
   : 0.74;
 
 /** The rear shrink a preview shows: the one set for this gun, or on a gun never tuned the same start Play gives it. One tuned in
- *  another way before this keeps the look it was tuned to. */
-export function previewAdsPersp(tune: Readonly<Record<string, number | undefined>>, name: string, hasOptic = false) {
+ *  another way before this keeps the look it was tuned to. `peep`: a ring already held up to the eye starts with none, or it would be
+ *  pushed away again. */
+export function previewAdsPersp(tune: Readonly<Record<string, number | undefined>>, name: string, hasOptic = false, peep = false) {
   if (tune.adsPersp !== undefined) return Number.isFinite(tune.adsPersp) ? tune.adsPersp : 0;
-  return ["adsSize", "adsDist", "adsX", "adsY"].some((k) => tune[k] !== undefined) ? 0 : defaultAdsPersp(name, hasOptic);
+  return peep || ["adsSize", "adsDist", "adsX", "adsY"].some((k) => tune[k] !== undefined) ? 0 : defaultAdsPersp(name, hasOptic);
 }
 
 /** Camera to rear sight in view metres. Short SMGs can measure under 50 cm; oversized pistol GLBs stay at arm's length. */
