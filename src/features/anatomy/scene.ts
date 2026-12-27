@@ -4223,8 +4223,9 @@ export class AnatomyStage {
         );
         extraEmissive += beat * 0.30;
       } else if (v.isBreathingLung) {
-        const b = 1 + breath * 0.048;
-        const by = 1 + breath * 0.028;
+        /* The lung as built is the full breath; it shrinks on the way out, so it never outgrows its fit. */
+        const b = 1 - (1 - breath) * 0.048;
+        const by = 1 - (1 - breath) * 0.028;
         v.group.scale.set(
           v.baseScale.x * b,
           v.baseScale.y * by,

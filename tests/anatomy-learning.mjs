@@ -1459,6 +1459,30 @@ check("From behind: muscle covers the shoulder blade and the lung beside it", ()
   const [beside, m] = count((x, t) => t > 0.5 && x > 0.176 - 0.084 * t && x < 0.13);
   console.log(`       ${blade.toFixed(1)}% of ${n} points over the blade, was 50.2%; ${beside.toFixed(1)}% of ${m} beside its lower point`);
   assert.ok(blade >= 90 && beside >= 90);
+  /* The same back through a real camera, both sides, through a whole breath: no lung comes through. */
+  const systems = ["skeletal", "muscular", "organ", "pulmonary"];
+  view.setVisibleSystems(Object.fromEntries(ALL_SYSTEMS.map((s) => [s, systems.includes(s)])));
+  const camera = new THREE.PerspectiveCamera(38, 1.5, 0.04, 24);
+  camera.position.set(0, 1.35, -1.1);
+  camera.lookAt(0, 1.3, 0);
+  camera.updateMatrixWorld(true);
+  const parts = new Map(view.visuals.filter((v) => v.group.visible).flatMap((v) => v.mainMeshes.map((mesh) => [mesh, v.structure])));
+  assert.deepEqual([...new Set([...parts.values()].map((s) => s.system))].sort(), [...systems].sort());
+  const showing = [0, 0.5, 1].map((share) => {
+    setBreath(view, share);
+    let [lung, body] = [0, 0];
+    for (let col = 0; col <= 48; col++) for (let row = 0; row <= 32; row++) {
+      ray.setFromCamera(new THREE.Vector2(-0.36 + col * 0.015, -0.4 + row * 0.022), camera);
+      const hit = ray.intersectObjects([...parts.keys()], false)[0];
+      if (!hit || Math.abs(hit.point.x) > 0.19) continue;
+      body++;
+      if (/lung|pleura/.test(parts.get(hit.object).id)) lung++;
+    }
+    assert.ok(body > 800, `only ${body} points land on the body`);
+    return lung;
+  });
+  console.log(`       lung showing through the back at rest, half and full breath: ${showing.join(", ")} points`);
+  assert.deepEqual(showing, [0, 0, 0]);
   view.dispose();
 });
 check("Ribs 1 to 7 reach the breastbone and 8 to 10 the rib above, at rest and at full breath", () => {
