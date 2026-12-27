@@ -34,6 +34,7 @@ export interface Gearbox {
   axle: Spec;
   curbLb?: Spec;
   frontLb?: Spec;
+  gcwrLb?: Spec;
 }
 
 export interface EngineSpec {

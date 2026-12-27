@@ -84,7 +84,7 @@ export const VEHICLES: readonly VehicleData[] = [
     },
     motors: null, batteryChargeKw: null,
     gearboxes: [
-      { id: "manual", name: "6-speed manual", ratios: list([5.13, 2.63, 1.53, 1, 0.81, 0.72], SOURCES.jeep), axle: s(4.1, ":1", SOURCES.jeep), curbLb: s(4594, "lb", SOURCES.jeep), frontLb: s(2435, "lb", SOURCES.jeep) },
+      { id: "manual", name: "6-speed manual", ratios: list([5.13, 2.63, 1.53, 1, 0.81, 0.72], SOURCES.jeep), axle: s(4.1, ":1", SOURCES.jeep), curbLb: s(4594, "lb", SOURCES.jeep), frontLb: s(2435, "lb", SOURCES.jeep), gcwrLb: s(8500, "lb", SOURCES.jeep) },
       { id: "auto", name: "8-speed automatic", ratios: list([4.71, 3.13, 2.1, 1.67, 1.28, 1, 0.84, 0.67], SOURCES.jeep), axle: s(4.1, ":1", SOURCES.jeep), curbLb: s(4623, "lb", SOURCES.jeep), frontLb: s(2451, "lb", SOURCES.jeep) },
     ],
     lowRange: s(4, ":1", SOURCES.jeep),
