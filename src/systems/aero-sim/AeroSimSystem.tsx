@@ -90,7 +90,27 @@ export function AeroSimSystem(_props: SystemMountProps) {
         ctx.stroke();
       }
 
-      // Advance and draw live smoke streamlines
+      // Draw continuous flowing smoke streamlines across the wind tunnel
+      for (let r = 0; r < rakes; r++) {
+        let sx = -1.16;
+        let sy = -0.58 + (r / (rakes - 1)) * 1.16;
+        ctx.beginPath();
+        ctx.moveTo(cx + sx * (W * 0.45), cy - sy * (H * 0.65));
+        let stalledLine = false;
+        for (let step = 0; step < 56; step++) {
+          const [u, v] = tunnelVelocityAt(sx, sy, inp, ao, timeSec);
+          sx += u * 0.044;
+          sy += v * 0.026;
+          if (ao.stalled && sx > 0.12 && Math.abs(sy) < 0.24) stalledLine = true;
+          ctx.lineTo(cx + sx * (W * 0.45), cy - sy * (H * 0.65));
+          if (sx > 1.25 || Math.abs(sy) > 0.95) break;
+        }
+        ctx.strokeStyle = stalledLine ? "rgba(244, 63, 94, 0.45)" : "rgba(56, 189, 248, 0.28)";
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+      }
+
+      // Advance and draw bright moving smoke pulses riding the streamlines
       for (const p of particles) {
         const [u, v] = tunnelVelocityAt(p.x, p.y, inp, ao, timeSec);
         const px0 = cx + p.x * (W * 0.45);
@@ -106,17 +126,16 @@ export function AeroSimSystem(_props: SystemMountProps) {
           continue;
         }
 
-        // Color streamlines by local speed (faster = low pressure cyan/emerald, slow = warm amber)
         const speedNorm = Math.max(0, Math.min(1, (u - 0.5) / 1.4));
         ctx.strokeStyle = ao.stalled && p.x > 0.14 && Math.abs(p.y) < 0.25
-          ? "rgba(244, 63, 94, 0.75)"
+          ? "rgba(251, 113, 133, 0.9)"
           : speedNorm > 0.55
-            ? "rgba(56, 189, 248, 0.75)"
-            : "rgba(52, 211, 153, 0.55)";
-        ctx.lineWidth = 2;
+            ? "rgba(56, 189, 248, 0.9)"
+            : "rgba(52, 211, 153, 0.78)";
+        ctx.lineWidth = 2.4;
         ctx.beginPath();
         ctx.moveTo(px0, py0);
-        ctx.lineTo(px1, py1);
+        ctx.lineTo(px1 + (px1 - px0) * 1.4, py1 + (py1 - py0) * 1.4);
         ctx.stroke();
       }
 

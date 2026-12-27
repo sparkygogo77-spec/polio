@@ -12,7 +12,7 @@ export function PhoneTeardownSystem(_props: SystemMountProps) {
   const [viewMode, setViewMode] = React.useState<ViewMode>("hardware");
   const [selectedId, setSelectedId] = React.useState(phone.layers[3]!.id);
   const [tab, setTab] = React.useState<"inspect" | "compare">("inspect");
-  const [cameraPreset, setCameraPreset] = React.useState({ yaw: 0.72, pitch: 0.28, dist: 12.6, rev: 0 });
+  const [cameraPreset, setCameraPreset] = React.useState({ yaw: 1.06, pitch: 0.22, dist: 14.0, rev: 0 });
 
   React.useEffect(() => {
     setSelectedId(phone.layers[3]!.id);

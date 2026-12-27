@@ -302,7 +302,7 @@ function ResponseCurve() {
           {solo !== null ? `Solo bandpass: ${BANDS[solo]!.name} (${BANDS[solo]!.label} Hz)` : cut !== null ? `Deep notch: -30 dB @ ${BANDS[cut]!.label} Hz (Q=3)` : on ? "Active (±6 dB · Q=1.41)" : "Bypassed (Flat 0 dB)"}
         </span>
       </div>
-      <svg viewBox="0 0 600 96" className="h-[78px] w-full overflow-visible">
+      <svg viewBox="0 0 600 96" preserveAspectRatio="none" className="h-[78px] w-full overflow-visible">
         <defs>
           <linearGradient id="eqCurveFill" x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stopColor="#a78bfa" stopOpacity="0.45" />
