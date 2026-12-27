@@ -31,9 +31,9 @@ import {
   PIXELGORE_FIELDS,
   getPhysicsSettings,
   getPixelGoreSettings,
+  overridePhysicsSettings,
   resetPhysicsSettings,
   resetPixelGoreSettings,
-  updatePhysicsSettings,
   updatePixelGoreSettings,
   validPhysics,
   validPixelGore,
@@ -1008,6 +1008,8 @@ export function getModHubPreset(id: string | null | undefined): ModHubSandboxPre
 /* ─────────────────────────── Pure Deterministic Config Operations ─────────────────────────── */
 
 const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
+/** The player's own gravity (blocks a second squared) for a world gravity of `scale`. */
+export const playerGravityFor = (scale: number) => Number(clamp(PLAYER_PHYSICS_DEFAULTS.gravity * scale, 2, 64).toFixed(2));
 const finiteNum = (v: unknown, fallback: number, min: number, max: number) =>
   typeof v === "number" && Number.isFinite(v) ? clamp(v, min, max) : fallback;
 
@@ -1103,9 +1105,7 @@ export function patchModHubConfig(
   }
   if (typeof patch.physics?.gravityScale === "number" && Number.isFinite(patch.physics.gravityScale)) {
     next.gravity.gravityScale = next.physics.gravityScale;
-    next.gravity.playerGravity = Number(
-      clamp(PLAYER_PHYSICS_DEFAULTS.gravity * next.physics.gravityScale, 2, 64).toFixed(2),
-    );
+    next.gravity.playerGravity = playerGravityFor(next.physics.gravityScale);
   }
 
   if (patch.gravity) {
@@ -1115,7 +1115,7 @@ export function patchModHubConfig(
       next.gravity.gravityScale = gs;
       next.physics.gravityScale = gs;
       if (!Number.isFinite(g.playerGravity)) {
-        next.gravity.playerGravity = Number(clamp(PLAYER_PHYSICS_DEFAULTS.gravity * gs, 2, 64).toFixed(2));
+        next.gravity.playerGravity = playerGravityFor(gs);
       }
     }
     if (typeof g.playerGravity === "number" && Number.isFinite(g.playerGravity)) {
@@ -1641,8 +1641,8 @@ export type ApplySandboxResult = {
 };
 
 function applyConfigToStores(config: Readonly<ModHubSandboxConfig>) {
-  // 1. Global physics settings (gravity, knockback, splash, dismember, shake, crawl)
-  updatePhysicsSettings({ ...config.physics, gravityScale: config.gravity.gravityScale });
+  // 1. Global physics settings (gravity, knockback, splash, dismember, shake, crawl): for this session, never saved as J's own
+  overridePhysicsSettings({ ...config.physics, gravityScale: config.gravity.gravityScale });
 
   // 2. Live player physics tuning (TUNE used by playtest/physics.ts & world/player.ts)
   PLAYER_PHYSICS_TUNE.gravity = config.gravity.playerGravity;
@@ -1694,28 +1694,25 @@ export function primaryGun(config: Readonly<ModHubSandboxConfig>): HeldItem | nu
   return held?.kind === "gun" ? held : items.find((item) => item.kind === "gun") ?? null;
 }
 
-/** The stock 1911s share their files with the presets' guns, so what one sandbox tuned must not leak into the next:
- *  the last preset's guns and this one's side arms fire as they come, only the primary gun gets the preset's tuning. */
-function syncPresetGuns(config: Readonly<ModHubSandboxConfig>, before: ModHubPresetId | null) {
-  const { update } = useBallistics.getState();
+/** The preset's tuning lies over J's own settings for its primary gun, for this session. Whatever the last preset laid down
+ *  goes first, so one sandbox's tuning never leaks into the next; every other gun fires as J set it. */
+function syncPresetGuns(config: Readonly<ModHubSandboxConfig>) {
+  const { clearOverrides, override } = useBallistics.getState();
+  clearOverrides();
   const primary = primaryGun(config);
-  for (const item of before ? MOD_HUB_PRESETS[before].config.loadout.items : []) {
-    if (item.kind !== "gun") continue;
-    const stock = GUNS.find((gun) => gun.url === item.url) ?? item;
-    update(gunKey(item), stock.label, defaultsFor(stock.label));
-  }
-  for (const item of config.loadout.items) {
-    if (item.kind === "gun" && item !== primary) update(gunKey(item), item.label, defaultsFor(item.label));
-  }
   if (!primary) return false;
-  update(gunKey(primary), primary.label, {
-    ...defaultsFor(primary.label),
+  /* A sandbox's rifle may be drawn with a stock 1911's file: J's own settings there are the 1911's, not a rifle's. */
+  const stock = GUNS.find((gun) => gun.url === primary.url) ?? primary;
+  /* How a burst fires belongs to the preset's own gun; outside Burst, J's own values stay. */
+  const { burstCount, gapMs } = defaultsFor(primary.label);
+  override(gunKey(primary), stock.label, {
     mode: config.combat.fireMode,
     rpm: config.combat.rpm,
     bulletMm: config.combat.bulletMm,
     power: config.combat.gunPower,
     chipScale: config.combat.chipScale,
     kickScale: config.combat.kickScale,
+    ...(config.combat.fireMode === "Burst" ? { burstCount, gapMs } : {}),
   });
   return true;
 }
@@ -1926,7 +1923,7 @@ export function applyPresetToLiveSandbox(
     currentLaunch = launch.id;
     applyConfigToStores(config);
     appliedSystems.push("physics", "movement", "wallJump", "powerSlam", "pixelGore", "sky");
-    if (syncPresetGuns(config, useModHub.getState().activePresetId)) appliedSystems.push("ballistics");
+    if (syncPresetGuns(config)) appliedSystems.push("ballistics");
   }
   if (adapters.setDay) {
     adapters.setDay({ hour: config.lighting.hour, run: config.lighting.runDay });
@@ -2008,7 +2005,7 @@ export function resetLiveSandbox(adapters: LiveSandboxAdapters = {}): ApplySandb
     SKYSET.turn = 0;
     SKYSET.sky = 1;
     LOOK.sky = "always";
-    for (const gun of GUNS) useBallistics.getState().update(gunKey(gun), gun.label, defaultsFor(gun.label));
+    useBallistics.getState().clearOverrides();
     appliedSystems.push("physics", "movement", "wallJump", "powerSlam", "pixelGore", "sky", "ballistics");
   }
 
@@ -2105,13 +2102,16 @@ function writeStoredConfig(config: ModHubSandboxConfig) {
 }
 
 export const useModHub = create<ModHubStore>((set, get) => {
-  const initial = readStoredConfig();
+  /* The last used config is kept, but its world and hotbar went with the page: nothing is active until it is launched again. */
+  const initial = { ...readStoredConfig(), activePresetId: null };
+  /* The world's gravity is saved, the player's is not: both start from the saved number. */
+  PLAYER_PHYSICS_TUNE.gravity = playerGravityFor(getPhysicsSettings().gravityScale);
   return {
     open: false,
     host: null,
     owner: null,
     activeTab: "presets",
-    activePresetId: initial.activePresetId,
+    activePresetId: null,
     config: initial,
     lastAppliedAt: null,
     statusNote: "Unified Builder sandbox ready",

@@ -1973,7 +1973,9 @@ export class GunPlay {
     if (!on) this.clearCuts();
     /* 🔫 C117: once, as it goes out of sight. Seen from outside (F5) this is called every frame, and it let go of the trigger and
        the sights every time: a burst was one round, Auto never ran and the gun never came up to the eye */
-    if (away) { this.cancelFire(); this.aimWant = false; this.aim = 0; this.settleAt = null; this.adsSettle = 0; this.sprint = 0; this.eyeWas = null; this.pace.set(0, 0, 0); this.weight.reset(); this.tip = { x: 0, y: 0 }; }
+    if (away) { this.cancelFire(); this.aimWant = false; this.aim = 0; this.settleAt = null; this.adsSettle = 0; this.sprint = 0; this.eyeWas = null; this.pace.set(0, 0, 0); this.weight.reset(); this.tip = { x: 0, y: 0 };
+      /* the last shot goes with it: out again, it neither kicks, flashes nor throws a case */
+      this.recoil.reset(); this.handPush = this.camKick = this.quick = this.flashFrames = this.flashPower = this.heat = 0; this.brassDue = []; }
     this.hudShown(on, on && !!this.hudParts?.ads);
   }
 

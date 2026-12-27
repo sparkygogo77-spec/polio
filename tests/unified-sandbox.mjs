@@ -3,6 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { registerHooks } from "node:module";
 import * as THREE from "three";
 import { BlockEdits } from "../src/features/play/blocks.ts";
 import { yields } from "../src/features/play/craterSim.ts";
@@ -12,13 +13,26 @@ import { corps, ringIcon } from "../src/features/play/hotbar.ts";
 import { workspaceMouse } from "../src/features/models/float/workspaceMouse.ts";
 
 const source = file => readFileSync(new URL("../src/features/"+file,import.meta.url),"utf8");
-test("one gun panel owns finish and hand controls",()=>{
-  const bar=source("play/PlayBar.tsx");
-  assert.equal(bar.split("<BallisticsPanel ").length,2);
-  assert.ok(bar.includes("!s.gun && <HandPanel"));
-  assert.ok(bar.includes("<GunFinish kit="));
-  assert.ok(source("play/BallisticsPanel.tsx").includes('"Fire", "Ballistics", "Feel", "Tuning & Finish"'));
-  assert.ok(source("sandrounds/RoundUi.tsx").includes("!held0 && tuneOpen"));
+/* 26 Dec 2026: this read PlayBar, BallisticsPanel and RoundUi as text and wanted "!held0 && tuneOpen" in RoundUi. Gun settings
+   replaced those panels (C129): with a gun in hand the Rounds panel steps aside by itself, so the drawn panels are checked. */
+test("one gun panel owns finish and hand controls",async()=>{
+  registerHooks({resolve:(spec,ctx,next)=>next(spec==="@site"?new URL("../site.config.ts",import.meta.url).href:/^next\/[\w-]+$/.test(spec)?spec+".js":spec,ctx)});
+  const {createElement}=await import("react"), {renderToStaticMarkup}=await import("react-dom/server");
+  const {GunSettingsBody}=await import("../src/features/play/gunSettings/GunSettingsBody.tsx");
+  const {GunTune}=await import("../src/features/models/held/GunTune.tsx");
+  const {useGunSettings}=await import("../src/features/play/gunSettings/store.ts");
+  const {SniperAds}=await import("../src/features/play/SniperAdsPanel.tsx");
+  const root=new THREE.Group();
+  const kit={itemNow:()=>({url:"x.glb",name:"M4",root}),lookOver:null,gun:{ads:new SniperAds(),gunName:()=>"M4",gunId:()=>"x.glb",
+    info:()=>({clips:[],locked:false}),state:{w:{damage:40,rpm_max:630},len:{g_fire:.1}}}};
+  const html=renderToStaticMarkup(createElement(GunSettingsBody,{url:"x.glb",name:"M4",kit,group:"size",setGroup(){},query:"",setQuery(){}}));
+  for(const id of ["finish","handX","handY","handZ","mode","bulletMm","kickScale","oneHand"])
+    assert.equal(html.split(`data-gun-setting="${id}"`).length,2,`${id} is there once`);
+  /* the store as the server render reads it: its first state */
+  const first=useGunSettings.getInitialState(), rounds=()=>renderToStaticMarkup(createElement(GunTune,{url:"x.glb",name:"M4"}));
+  assert.ok(rounds().includes("data-gun-tune"),"no gun in hand: the Rounds panel shows");
+  first.live=true;
+  try{assert.equal(rounds(),"","a gun in hand: only Gun settings shows");}finally{first.live=false;}
 });
 test("review tray removed",()=>assert.doesNotMatch(source("sandrounds/RoundUi.tsx"),/Review parts|data-review-parts/));
 
@@ -82,7 +96,6 @@ test("workspace gestures",()=>{
   assert.equal(workspaceMouse(0,true,25),"orbit");
 });
 
-import { registerHooks } from "node:module";
 import { act, createElement } from "react";
 import { JSDOM } from "jsdom";
 

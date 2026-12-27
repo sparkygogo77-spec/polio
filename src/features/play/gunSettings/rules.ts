@@ -2,7 +2,8 @@
  * 🔧 C129GUNSET (J, 22 Dec 2026: "why arent my ads gun settings here, all of my gun settings should be one button"): the plain
  * facts behind the Gun settings panel: its groups, the hand-fit starts, the aiming looks, the search, and where it may stand.
  */
-import { defaultAdsSize } from "../adsViewmodelRules";
+import { defaultAdsPersp, defaultAdsSize } from "../adsViewmodelRules";
+import { dropValues, setValue } from "@/features/models/anvil/tune";
 import { drawnBoxes, FOOT_BARS, gunSpot, type Span } from "@/features/models/float/clear";
 
 export type GroupId = "size" | "aim" | "sights" | "kick" | "fire" | "hands";
@@ -27,13 +28,24 @@ export const fitOf = (now: FitNow): HandFit | undefined =>
   HAND_FITS.find((f) => Object.entries({ ...f.hand, ...f.size }).every(([k, v]) => Math.abs(now[k as keyof FitNow] - v) < 1e-6));
 
 /** J, 23 Dec: "the closer sights should look smaller and line up with the further one … instaed of bulky toward the rear". */
-export const AIM_LOOKS: readonly { id: string; label: string; persp: number; size: number }[] = [
-  { id: "made", label: "As made", persp: 0, size: 1 },
+/** `persp` null: this gun's own rear shrink. */
+export const AIM_LOOKS: readonly { id: string; label: string; persp: number | null; size: number }[] = [
+  { id: "made", label: "As made", persp: null, size: 1 },
   { id: "crisp", label: "CoD Crisp", persp: 0.74, size: 0.9 },
   { id: "slim", label: "Slimmer rear", persp: 0.5, size: 0.9 },
   { id: "small", label: "Small gun", persp: 1, size: 0.75 },
 ];
 export const lookSize = (gun: string, size: number) => Math.round(defaultAdsSize(gun) * size * 100) / 100;
+type AimLook = (typeof AIM_LOOKS)[number];
+/** Whether these two numbers are that look on this gun. */
+export const isLook = (look: AimLook, gun: string, optic: boolean, now: { persp: number; size: number }) =>
+  Math.abs(now.persp - (look.persp ?? defaultAdsPersp(gun, optic))) < 1e-6 && Math.abs(now.size - lookSize(gun, look.size)) < 1e-6;
+/** Puts a look on the gun file `url`. "As made" keeps no numbers: the gun's own apply again. */
+export function wearLook(look: AimLook, url: string, gun: string) {
+  if (look.persp === null) { dropValues(url, "gun", ["adsPersp", "adsSize"]); return; }
+  setValue(url, "gun", "adsPersp", look.persp);
+  setValue(url, "gun", "adsSize", lookSize(gun, look.size));
+}
 
 /** Every word typed is somewhere in the row's own words, its part of the panel or its group. */
 export const matches = (query: string, ...words: (string | undefined)[]) => {

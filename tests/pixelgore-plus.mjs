@@ -54,6 +54,7 @@ const {
   PHYSICS_KEYS,
   PIXELGORE_DEFAULTS,
   PIXELGORE_FIELDS,
+  PIXELGORE_SWITCHES,
   PIXELGORE_KEYS,
   PIXELGORE_STORAGE_KEY,
   getPixelGoreSettings,
@@ -540,7 +541,7 @@ test("PixelGore+ settings store validates cleanly without touching PHYSICS_KEYS"
   disk.clear();
 });
 
-test("ModPhysicsPanel PixelGoreControls renders weapon shape selector, 7 toggles, decay slider, and reset", () => {
+test("ModPhysicsPanel PixelGoreControls renders weapon shape selector, its live toggles, decay slider, and reset", () => {
   const require = createRequire(import.meta.url);
   const ts = require("typescript");
   const src = readFileSync(new URL("../src/features/play/ModPhysicsPanel.tsx", import.meta.url), "utf8");
@@ -563,6 +564,7 @@ test("ModPhysicsPanel PixelGoreControls renders weapon shape selector, 7 toggles
     "./pixelGore": { WEAPON_SHAPES, WEAPON_SHAPE_PROFILES },
     "./physicsSettings": {
       PIXELGORE_FIELDS,
+      PIXELGORE_SWITCHES,
       resetPixelGoreSettings,
       updatePixelGoreSettings,
       usePixelGoreSettings: () => getPixelGoreSettings(),
@@ -588,13 +590,17 @@ test("ModPhysicsPanel PixelGoreControls renders weapon shape selector, 7 toggles
   seg.props.onChange("cleave");
   assert.equal(getPixelGoreSettings().weaponShape, "cleave");
 
-  for (const label of ["Torso Voxel Carving", "Corpse Dragging", "Corpse Decay", "Scavenging", "Gut-to-Loot", "Bleed-Out", "Fire & Water"]) {
+  for (const label of ["Torso Voxel Carving", "Corpse Dragging", "Corpse Decay", "Fire & Water"]) {
     const sw = draw().find((n) => n.type === "switch" && n.props["aria-label"] === label);
     assert.ok(sw, `Switch rendered for ${label}`);
   }
-  const gutSw = draw().find((n) => n.type === "switch" && n.props["aria-label"] === "Gut-to-Loot");
-  gutSw.props.onCheckedChange(true);
-  assert.equal(getPixelGoreSettings().gutToLoot, true);
+  /* 26 Dec 2026: nothing in Play runs these three yet, so the panel no longer offers them (their rules and saved keys stay). */
+  for (const label of ["Scavenging", "Gut-to-Loot", "Bleed-Out"]) {
+    assert.ok(!draw().some((n) => n.type === "switch" && n.props["aria-label"] === label), `${label} is not offered`);
+  }
+  const fireSw = draw().find((n) => n.type === "switch" && n.props["aria-label"] === "Fire & Water");
+  fireSw.props.onCheckedChange(false);
+  assert.equal(getPixelGoreSettings().fireAndWater, false);
 
   const slider = draw().find((n) => n.type === "slider" && n.props["aria-label"] === "Decay speed");
   assert.ok(slider, "Decay speed slider rendered");

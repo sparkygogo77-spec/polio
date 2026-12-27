@@ -24,7 +24,7 @@ import { RecoilPelletsPanel } from "../RecoilPelletsPanel";
 import { SniperAdsPanel, SNIPER_WORDS } from "../SniperAdsPanel";
 import { Knobs, NAMES, partsOf } from "./Knobs";
 import { ADS_TUNE_SLIDERS, HandToggle, Row, SCALE_TUNE_SLIDERS } from "./rows";
-import { AIM_LOOKS, fitOf, GROUPS, HAND_FITS, lookSize, matches, type FitNow, type GroupId } from "./rules";
+import { AIM_LOOKS, fitOf, GROUPS, HAND_FITS, isLook, matches, wearLook, type FitNow, type GroupId } from "./rules";
 
 const FINISH = ["shine", "metal", "shade"];
 const PRESETS: [string, string, Record<string, number>][] = [
@@ -65,7 +65,7 @@ export function GunSettingsBody({ url, name, kit, group, setGroup, query, setQue
   const b = saved ?? defaultsFor(full);
   const patch = (p: Partial<Ballistics>) => { useBallistics.getState().update(id, full, p); changed(); };
   const v: Values = partValues(url, "gun"), list = settingsFor("Gun"), made: Values = rifleDefaults(`${name} ${url}`) ?? {};
-  const persp = v.adsPersp ?? defaultAdsPersp(full, !!gun?.hasOptic || !!gun?.usesBakedScope);
+  const optic = !!gun?.hasOptic || !!gun?.usesBakedScope, persp = v.adsPersp ?? defaultAdsPersp(full, optic);
   const put = (key: string, n: number) => { setValue(url, "gun", key, n); changed(); };
   const drop = (ids: readonly string[]) => { dropValues(url, "gun", [...ids]); changed(); };
   const parts = kit ? partsOf(kit) : [], sniper = !!gun?.ads.holdsSniper();
@@ -117,8 +117,8 @@ export function GunSettingsBody({ url, name, kit, group, setGroup, query, setQue
   add("aim", "adsScope", "this gun all guns", <Segmented size="xs" aria-label="Change aiming for" value={scope} onChange={(s) => setScope(s as typeof scope)}
     options={[{ value: "this", label: "This gun" }, { value: "all", label: "All guns" }]} />);
   if (scope === "this") add("aim", "aimLook", "aiming look smaller slimmer rear sights bulky", <div className="flex flex-wrap gap-1" role="group" aria-label="Aiming look">
-    {AIM_LOOKS.map((l) => { const size = lookSize(full, l.size), on = Math.abs(persp - l.persp) < 1e-6 && Math.abs((v.adsSize ?? lookSize(full, 1)) - size) < 1e-6;
-      return <Button key={l.id} size="xs" data-gun-aim-look={l.id} aria-pressed={on} variant={on ? "subtle" : "default"} onClick={() => { setValue(url, "gun", "adsPersp", l.persp); put("adsSize", size); }}>{l.label}</Button>; })}
+    {AIM_LOOKS.map((l) => { const on = isLook(l, full, optic, { persp, size: v.adsSize ?? defaultAdsSize(full) });
+      return <Button key={l.id} size="xs" data-gun-aim-look={l.id} aria-pressed={on} variant={on ? "subtle" : "default"} onClick={() => { wearLook(l, url, full); changed(); }}>{l.label}</Button>; })}
   </div>);
   for (const s of ADS_TUNE_SLIDERS) {
     const label = AIM_NAMES[s.id]!, words = `${s.label} ads aim down sights`, all = ALL_GUNS[s.id];

@@ -80,6 +80,7 @@ export function SightEditor({ gun, name, onSaved }: { gun: Gun; name?: string; o
     <div className={align.onAxis ? "text-up" : "text-down"} role="status">
       {align.onAxis ? "Dead centre on the barrel line" : `Off the barrel line by ${align.offAxisDeg.toFixed(2)}°`}
     </div>
+    <p className="text-small text-fg-muted">Front and rear style · preview only</p>
     <div className="flex gap-2">
       <Select aria-label="Front style" className={`flex-1 ${ONE_LINE}`} options={FRONT_STYLES.map(v => ({ value: v, label: label(v) }))}
         value={draft.front.style} onChange={v => edit({ front: { ...draft.front, style: v as CustomSightSpec["front"]["style"] } })} />
@@ -88,6 +89,7 @@ export function SightEditor({ gun, name, onSaved }: { gun: Gun; name?: string; o
     </div>
     <details><summary className="cursor-pointer">Shape and aim</summary>
       <div className="space-y-1 pt-1">
+        <p className="text-small text-fg-muted">Shape · preview only, your gun keeps its own sight</p>
         {slider("Front width", draft.front.width, 0.05, 2, 0.01, v => edit({ front: { ...draft.front, width: v } }))}
         {slider("Front height", draft.front.height, 0.05, 2.5, 0.01, v => edit({ front: { ...draft.front, height: v } }))}
         {slider("Ring", draft.front.ringRadius, 0, 2, 0.01, v => edit({ front: { ...draft.front, ringRadius: v } }))}
@@ -95,6 +97,7 @@ export function SightEditor({ gun, name, onSaved }: { gun: Gun; name?: string; o
         {slider("Rear width", draft.rear.width, 0.2, 4, 0.05, v => edit({ rear: { ...draft.rear, width: v } }))}
         {slider("Rear height", draft.rear.height, 0.1, 2.5, 0.05, v => edit({ rear: { ...draft.rear, height: v } }))}
         {slider("Rear gap", draft.rear.gap, 0.05, 2, 0.01, v => edit({ rear: { ...draft.rear, gap: v } }))}
+        <p className="border-t border-border pt-1 text-small text-fg-muted">Aim and glow · on your gun once saved</p>
         {slider("Elevation", draft.elevation, -1, 1, 0.01, v => edit({ elevation: v }))}
         {slider("Windage", draft.windage, -1, 1, 0.01, v => edit({ windage: v }))}
         {slider("Glow", draft.glow.intensity, 0, 1, 0.05, v => edit({ glow: { ...draft.glow, intensity: v } }))}
