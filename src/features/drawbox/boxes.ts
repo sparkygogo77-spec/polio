@@ -80,6 +80,19 @@ export function familyOf(boxes: readonly DBox[], id: number): number[] {
   return out;
 }
 
+/** The boxes that stay after `sent` went: any drawn or changed while it was on its way. One whose outer box went stands on its own. */
+export function boxesLeft(now: readonly DBox[], sent: readonly DBox[]): DBox[] {
+  const went = new Map(sent.map((b) => [b.id, b]));
+  const left = now.filter((b) => { const s = went.get(b.id); return !s || (s !== b && JSON.stringify(s) !== JSON.stringify(b)); });
+  const ids = new Set(left.map((b) => b.id));
+  return left.map((b) => (b.parent !== null && !ids.has(b.parent) ? { ...b, parent: null } : b));
+}
+/** What a key does while the tool is on, or null when it is not this tool's key. */
+export function boxKey(key: string, typing: boolean, picked: number | null): "blur" | "close" | "delete" | null {
+  if (key === "Escape") return typing ? "blur" : "close";
+  return (key === "Delete" || key === "Backspace") && !typing && picked !== null ? "delete" : null;
+}
+
 /** Move a box (and its children with it) by dx, dy, snapped, held inside its parent. */
 export function moveBy(boxes: readonly DBox[], id: number, from: Pick<DBox, "x" | "y">, dx: number, dy: number): DBox[] {
   const b = boxes.find((x) => x.id === id);

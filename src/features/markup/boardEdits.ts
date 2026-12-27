@@ -20,7 +20,7 @@
 import { create } from "zustand";
 import { useStudio, type StudioNode } from "@/features/studio/board/store";
 import { shootBoard, SHOT_MAX_SIDE } from "@/features/agents/shot";
-import { without, type Edit, type Part } from "./edits";
+import { carried, without, type Edit, type Part } from "./edits";
 import type { Box } from "./geometry";
 import { loadKept, nextIdOf, setEdits, setPics, useKept, type Pic } from "./kept";
 import { boardFrame } from "./register";
@@ -137,7 +137,7 @@ export function syncBoardLines(): number {
   setEdits((all) => {
     let next = all;
     for (const e of all) if (e.board === "line" && !want.has(e.boardOf ?? "")) next = without(next, e.id);
-    next = next.map((e) => { const c = e.board === "line" ? want.get(e.boardOf ?? "") : undefined; return c && c.said !== e.said ? { ...editOf(c, e.id), after: e.after } : e; });
+    next = next.map((e) => { const c = e.board === "line" ? want.get(e.boardOf ?? "") : undefined; return c && c.said !== e.said ? { ...editOf(c, e.id), after: e.after, ...carried([e]) } : e; });
     const got = new Set(next.filter((e) => e.board === "line").map((e) => e.boardOf));
     for (const c of changes) if (!got.has(c.id)) { const id = nextIdOf(next); fresh.push(id); next = [...next, editOf(c, id)]; }
     return next;
@@ -254,9 +254,11 @@ export async function saveBoardChanges(): Promise<number> {
     const folded = new Set(changes.map((c) => c.id));
     setEdits((every) => {
       let next = every;
+      /* J's notes and pictures on them, in the order the changes are listed. */
+      const mine = carried(changes.flatMap((c) => every.filter((e) => e.board === "line" && e.boardOf === c.id)));
       for (const e of every) if (e.board === "line" && folded.has(e.boardOf ?? "")) next = without(next, e.id);
       id = nextIdOf(next);
-      return [...next, { id, kind: "area", note: "", after: [], said, board: "saved", box: onScreen(crop), elements: [] }];
+      return [...next, { id, kind: "area", ...mine, after: [], said, board: "saved", box: onScreen(crop), elements: [] }];
     });
     setPics(id, { sig: "board", picture, chip: null, missing });
     /* The parts start again from where they are: what is in the saved line is not said a second time. */

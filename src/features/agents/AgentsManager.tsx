@@ -1343,7 +1343,7 @@ function Terminal({ coord, name: named, question, qLabel, priv, now, onAnswered 
     const row: Said = { at: new Date().toISOString(), kind: ask ?? "say", text: sentWords(marks, words), to: coord.id };
     setMine((m) => { const n = [...m, row].slice(-30); keep(SAID_KEY, n); return n; });
     keepSent(marks, typeof r.j.at === "string" ? r.j.at : undefined, (bx) => toPage(bx));
-    clearKept(); setText("");
+    clearKept(marks); setText("");
     setSays(SAY_WHEN);
   };
   const lines = React.useMemo(() => {

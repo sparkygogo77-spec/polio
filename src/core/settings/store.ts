@@ -6,6 +6,7 @@
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import type { SettingDef, SettingGroupDef } from "@/core/types";
+import { heldStorage } from "./heldStorage";
 import { CORE_SETTINGS, CORE_SETTING_GROUPS } from "./defs";
 
 const defs = new Map<string, SettingDef>();
@@ -112,7 +113,7 @@ export const useSettings = create<SettingsState>()(
     }),
     {
       name: "builder.settings",
-      storage: createJSONStorage(() => localStorage),
+      storage: createJSONStorage(() => heldStorage(localStorage)),
       partialize: (s) => ({ values: s.values, advanced: s.advanced }),
       skipHydration: true,
     },

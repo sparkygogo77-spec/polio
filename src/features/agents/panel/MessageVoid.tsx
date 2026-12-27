@@ -405,7 +405,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
     const next = [...readSaid(), row].slice(-60);
     /* 🌱 GROW: the edits that went stay on the board as ghosts until they are built. */
     keepSent(kept, r.at, (bx) => toPage(bx));
-    keepSaid(next); setSaid(readSaid()); sentText(); clearKept();
+    keepSaid(next); setSaid(readSaid()); sentText(); clearKept(kept);
     if (ask === "new-coordinator") setToNew(false);
     stuck.current = true;
     setSays(ask === "new-coordinator" ? "Saved the request for a new coordinator." : SAY_WHEN);
@@ -626,7 +626,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
     /* 🖍️ PICKMARK 2: the folded lines go first, each with its own pictures, then what is in the box: one message. */
     if ((kind === "say" || kind === "note") && foldedLines.length && coord && !busy && !toNew) {
       const d = whole();
-      if (await sendParked([...foldedLines, ...(d ? [{ id: "draft", at: "", ...d, text: words }] : [])], kind === "note")) { unpark(foldedLines.map((p) => p.id)); sentText(); clearKept(); clearPictures(); }
+      if (await sendParked([...foldedLines, ...(d ? [{ id: "draft", at: "", ...d, text: words }] : [])], kind === "note")) { unpark(foldedLines.map((p) => p.id)); sentText(); clearKept(kept); clearPictures(); }
       return;
     }
     /* 🔠 QBOARD (J's answer to spiderhunt-3, 1 Dec 18:31, came in as "[pic 1]…" with no picture): an answer with
@@ -638,7 +638,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
       if (!(await sendParked([{ id: "draft", at: "", ...d, text: `Pictures for my answer to ${aid}: ${words}` }], true))) return;
       const r = await post(ANSWER_URL, { id: aid, answer: answerWithPictures(words) });
       if (!r.ok) { setSays(`${r.says} The pictures went as a note.`); return; }
-      sentText(); clearKept(); clearPictures();
+      sentText(); clearKept(kept); clearPictures();
       setSays("Answered with your pictures.");
       return;
     }
@@ -646,7 +646,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
     /* 🅿️ PARK: pictures pasted on the box go with the words (and any kept edits) as one message. */
     if ((kind === "say" || kind === "note") && (pictureCount || chips.length) && coord && !busy) {
       if (toNew && kind === "say") { setSays("Pictures pasted here can't start a new coordinator yet: untick the box, or remove them."); return; }
-      if (await sendParked([{ id: "draft", at: "", ...whole()!, text: words }], kind === "note")) { sentText(); clearKept(); clearPictures(); }
+      if (await sendParked([{ id: "draft", at: "", ...whole()!, text: words }], kind === "note")) { sentText(); clearKept(kept); clearPictures(); }
       return;
     }
     if (kind === "say" && toNew && !kept.length) return sendNewCoordinator(words);

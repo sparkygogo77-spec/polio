@@ -5,10 +5,13 @@
  *
  * What a layer is: where it sits on the screen (screen pixels), its own picture's size, an optional crop (fractions of
  * the picture, as `CropPicker` gives), how see-through it is and its place in the stack. The list is small and lives
- * in localStorage under the board's name; the pictures themselves are kept whole (never shrunk) in this browser's
+ * in localStorage under the site's id; the pictures themselves are kept whole (never shrunk) in this browser's
  * IndexedDB, so a big snip never crowds out the board.
  */
 import { create } from "zustand";
+import { fitSmall } from "@/core/keepSmall";
+import { useBuilds } from "@/features/builds/store";
+import { carryOld, joinLayers, NO_SITE } from "./carry";
 
 export type Crop = { x: number; y: number; w: number; h: number };
 export interface Layer {
@@ -33,13 +36,15 @@ type State = {
   /** One switch: every pasted layer (and the chats' pictures over screens) shown or hidden. */
   shown: boolean;
   selected: string | null;
+  /** One short sentence when something here could not be kept; the bar says it. */
+  trouble: string;
 };
 
-export const usePasteup = create<State>(() => ({ board: "", layers: [], urls: {}, shown: true, selected: null }));
+export const usePasteup = create<State>(() => ({ board: "", layers: [], urls: {}, shown: true, selected: null, trouble: "" }));
 
 const DB = "builder.pasteup";
 const SHELF = "pictures";
-const KEY = (board: string) => `builder.pasteup.${board || "board"}`;
+const KEY = (board: string) => `builder.pasteup.${board || NO_SITE}`;
 const SHOWN = "builder.pasteup.shown";
 
 function open(): Promise<IDBDatabase> {
@@ -56,24 +61,33 @@ async function shelf<T>(mode: IDBTransactionMode, act: (s: IDBObjectStore) => ID
     return await new Promise<T | undefined>((ok) => {
       const t = db.transaction(SHELF, mode);
       const q = act(t.objectStore(SHELF));
-      q.onsuccess = () => ok(q.result as T);
-      q.onerror = () => ok(undefined);
+      /* Answered when it is really on the disk: a browser too full gives the write up after the request itself went well. */
+      t.oncomplete = () => ok(q.result as T);
+      t.onerror = t.onabort = () => ok(undefined);
     }).finally(() => db.close());
   } catch { return undefined; }
 }
+/** Nothing back means it could not be kept. */
 export const putBlob = (id: string, blob: Blob) => shelf<IDBValidKey>("readwrite", (s) => s.put(blob, id));
 export const getBlob = (id: string) => shelf<Blob>("readonly", (s) => s.get(id));
 export const dropBlob = (id: string) => shelf<undefined>("readwrite", (s) => s.delete(id));
 
+/** Pictures the browser had no room for: here until a reload, so not in the kept list (it would come back empty). */
+const unkept = new Set<string>();
+/** The old shared list is on screen but its move to this site has not been saved yet. */
+let owed = false;
+const write = (board: string, layers: readonly Layer[]) => { try { return fitSmall(localStorage, KEY(board), JSON.stringify(layers.filter((l) => !unkept.has(l.id)))); } catch { return false; } };
+const readLayers = (board: string): Layer[] => { try { const v = JSON.parse(localStorage.getItem(KEY(board)) ?? "[]") as unknown; return Array.isArray(v) ? (v as Layer[]) : []; } catch { return []; } };
 function save() {
   const { board, layers } = usePasteup.getState();
-  try { localStorage.setItem(KEY(board), JSON.stringify(layers)); } catch { /* kept for this visit only */ }
+  if (!write(board, layers)) { usePasteup.setState({ trouble: "Your pasted pictures could not be saved: this browser is full." }); return; }
+  if (owed) { owed = false; try { localStorage.removeItem(KEY(NO_SITE)); } catch { /* it joins again next time, by id */ } }
 }
 
-/** The board the layers belong to: its name (the site on the board), so each board keeps its own. */
-export function boardName(): string {
-  return (document.querySelector("[data-site-name]") as HTMLElement | null)?.dataset.siteName ?? "board";
-}
+/** The board the layers belong to: the open site's id, so each site keeps its own. */
+export const boardName = (): string => useBuilds.getState().activeId ?? NO_SITE;
+/** The open site's name, for the words a chat reads. */
+export const siteName = (): string | undefined => { const { projects, activeId } = useBuilds.getState(); return projects.find((p) => p.id === activeId)?.name || undefined; };
 
 /** Counts the loads that really start, so an older one still reading its pictures knows it was overtaken. */
 let loadSeq = 0;
@@ -85,8 +99,10 @@ export async function loadBoard(board = boardName()): Promise<void> {
   /* Counted only past the line above: a call with nothing to do must not cancel the load still running. */
   const mySeq = ++loadSeq;
   for (const u of Object.values(st.urls)) URL.revokeObjectURL(u);
-  let layers: Layer[] = [];
-  try { layers = JSON.parse(localStorage.getItem(KEY(board)) ?? "[]") as Layer[]; } catch { layers = []; }
+  /* Pictures from when every site shared one list go to the site that is open. */
+  const had = carryOld(board, readLayers, write, () => localStorage.removeItem(KEY(NO_SITE)));
+  const layers = had.layers;
+  owed = had.owed;
   let shown = true;
   try { shown = localStorage.getItem(SHOWN) !== "0"; } catch { /* default shown */ }
   usePasteup.setState({ board, layers, urls: {}, shown, selected: null });
@@ -103,7 +119,12 @@ export async function loadBoard(board = boardName()): Promise<void> {
     if (b) urls[l.id] = URL.createObjectURL(b);
   }
   if (stale()) return;
-  usePasteup.setState({ urls });
+  /* One pasted while these were read has its picture already; one deleted meanwhile needs none. */
+  usePasteup.setState((s) => {
+    const here = new Set(s.layers.map((l) => l.id)), next = { ...s.urls };
+    for (const [id, u] of Object.entries(urls)) if (here.has(id) && !next[id]) next[id] = u; else URL.revokeObjectURL(u);
+    return { urls: next };
+  });
 }
 
 const sizeOf = (blob: Blob): Promise<{ w: number; h: number; url: string }> => new Promise((ok, no) => {
@@ -125,10 +146,16 @@ export async function addPicture(blob: Blob, at: { x: number; y: number }): Prom
   const x = Math.max(0, Math.min(window.innerWidth - w, at.x - w / 2));
   const y = Math.max(0, Math.min(window.innerHeight - h, at.y - h / 2));
   const id = `p${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-  await putBlob(id, blob);
+  const board = usePasteup.getState().board;
+  if ((await putBlob(id, blob)) === undefined) {
+    unkept.add(id);
+    usePasteup.setState({ trouble: "That picture could not be kept: this browser is full. It goes when you reload." });
+  }
   const st = usePasteup.getState();
   const z = st.layers.reduce((m, l) => Math.max(m, l.z), 0) + 1;
   const layer: Layer = { id, x: Math.round(x), y: Math.round(y), w: Math.round(w), h: Math.round(h), nw, nh, type: blob.type || "image/png", opacity: 1, z };
+  /* The site changed while it was being kept: it belongs to the one it was pasted on. */
+  if (st.board !== board) { URL.revokeObjectURL(url); write(board, joinLayers(readLayers(board), [layer])); return layer; }
   usePasteup.setState({ layers: [...st.layers, layer], urls: { ...st.urls, [id]: url }, selected: id, shown: true });
   save();
   return layer;

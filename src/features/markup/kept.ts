@@ -119,8 +119,17 @@ export const setPics = (id: number, p: Pics) => useKept.setState((s) => (s.edits
 export const setFocus = (focus: Box | null) => useKept.setState({ focus });
 export const setZoom = (zoom: boolean) => useKept.setState({ zoom });
 export const removeKept = (id: number) => setEdits((all) => all.filter((e) => e.id !== id).map((e) => (e.after.includes(id) ? { ...e, after: e.after.filter((a) => a !== id) } : e)));
-/** After a send went through: nothing waits any more. */
-export const clearKept = () => useKept.setState((s) => ({ edits: [], pics: {}, failed: "", first: s.first + s.edits.length, view: null, ...(s.edits.length ? { sentAt: new Date().toISOString() } : {}) }));
+const sameEdit = (a: Edit, b: Edit) => a === b || (a.id === b.id && JSON.stringify(a) === JSON.stringify(b));
+/**
+ * After a send went through: what went (`sent`, the list as it was when the send began) waits no more. An edit made or
+ * changed while it was on its way was not in it, so it stays and its number runs on. With no list, everything goes.
+ */
+export const clearKept = (sent?: readonly Edit[]) => useKept.setState((s) => {
+  const gone = new Set((sent ? s.edits.filter((e) => sent.some((x) => sameEdit(x, e))) : s.edits).map((e) => e.id));
+  const edits = s.edits.filter((e) => !gone.has(e.id)).map((e) => (e.after.some((a) => gone.has(a)) ? { ...e, after: e.after.filter((a) => !gone.has(a)) } : e));
+  const pics = Object.fromEntries(Object.entries(s.pics).filter(([k]) => edits.some((e) => e.id === Number(k))));
+  return { edits, pics, failed: "", first: s.first + gone.size, view: null, ...(gone.size ? { sentAt: new Date().toISOString() } : {}) };
+});
 /** 🌈 NOTELINES: the coordinator wrote at `at`; if that is after the last send, what was sent is read and the numbers start at 1 again. */
 export const readUpTo = (at: string | undefined) => useKept.setState((s) => (readRestarts(s.sentAt, at, s.first) ? { first: 1, sentAt: undefined } : {}));
 export const setViewPic = (v: NonNullable<State["view"]>) => useKept.setState({ view: v });

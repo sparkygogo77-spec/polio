@@ -18,7 +18,6 @@
  *      stretches, crops and deletes while marking. Over a model view or a question it is left to them.
  */
 import { createPortal } from "react-dom";
-import { shownInterval } from "@/core/lib/atRest";
 import { LAYERS } from "@/core/layers";
 import * as React from "react";
 import { CropPicker } from "@/features/studio/CropPicker";
@@ -27,7 +26,8 @@ import { postPress } from "@/features/markup/MarkupLayer";
 import { markSent, useMarkup } from "@/features/markup/store";
 import { isOpen as pastePicOpen, openPastePic } from "@/features/studio/pastepic/store";
 import { composeLook, layerRows, OWN, rowsWithPictures, rowWords } from "./compose";
-import { addPicture, boardName, keepLayers, loadBoard, removeLayer, restack, select, toggleShown, updateLayer, usePasteup, type Layer } from "./store";
+import { useBuilds } from "@/features/builds/store";
+import { addPicture, boardName, keepLayers, loadBoard, removeLayer, restack, select, siteName, toggleShown, updateLayer, usePasteup, type Layer } from "./store";
 
 const EDGE = "rgba(127,211,255,.55)";
 const LIT = "#7fd3ff";
@@ -61,6 +61,8 @@ export function PasteLayer() {
   const [cropping, setCropping] = React.useState<string | null>(null);
   const [said, setSaid] = React.useState("");
   const [busy, setBusy] = React.useState(false);
+  const trouble = usePasteup((s) => s.trouble);
+  React.useEffect(() => { if (trouble) { setSaid(trouble); usePasteup.setState({ trouble: "" }); } }, [trouble]);
   const pointer = React.useRef({ x: 0, y: 0 });
   const grip = React.useRef<Grip | null>(null);
   /* ✏️ MARKSNAP (J, 8 Dec 02:16: "stuck right side box that shouldnt exist"): what the last press did says so for 8 s,
@@ -79,8 +81,7 @@ export function PasteLayer() {
   React.useEffect(() => {
     pointer.current = { x: window.innerWidth / 2, y: window.innerHeight / 2 };
     void loadBoard();
-    const t = shownInterval(() => { if (boardName() !== usePasteup.getState().board) void loadBoard(); }, 2000);
-    return () => window.clearInterval(t);
+    return useBuilds.subscribe(() => { if (boardName() !== usePasteup.getState().board) void loadBoard(); });
   }, []);
 
   /* 1: paste and drop. A paste another part took (a picture well, the prompt) is left to it. */
@@ -202,7 +203,7 @@ export function PasteLayer() {
     const note = [words, rows.length ? `The look: ${rows.length} pasted ${rows.length === 1 ? "picture" : "pictures"} over the Builder.\n${list}` : "The look: no pasted pictures shown."].filter(Boolean).join("\n\n");
     const picture = await composeLook(missing);
     const withPics = await rowsWithPictures(rows);
-    const view = { w: window.innerWidth, h: window.innerHeight, page: window.location.pathname, site: boardName() };
+    const view = { w: window.innerWidth, h: window.innerHeight, page: window.location.pathname, site: siteName() ?? boardName() };
     const r = await postPress({ kind: "snapshot", target: "coordinator", look: true, note, picture, layers: withPics, map: elementMap(), missing: [...missing], view });
     setBusy(false);
     if (r) { setSaid(r); return; }

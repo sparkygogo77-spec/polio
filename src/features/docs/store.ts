@@ -10,7 +10,7 @@
 import { create } from "zustand";
 import { restoreSmall, saveSmall } from "@/core/keepSmall";
 import { HELPER_ORIGIN } from "@/features/agents/context";
-import { keptDocs, type KeptDoc } from "./rules";
+import { keptDocs, mergeDocs, type KeptDoc } from "./rules";
 
 const KEY = "polio.docs", LOOK_KEY = "polio.docs.look";
 
@@ -37,7 +37,7 @@ const readDocs = (): Record<string, KeptDoc> => Object.fromEntries(Object.entrie
 export const useDocs = create<{ docs: Record<string, KeptDoc>; whole: Record<string, string>; look: DocLook }>(() => ({ docs: readDocs(), whole: {}, look: readLook() }));
 /* The small store was full last time: the newer list is in the big one. */
 restoreSmall(KEY, (text) => {
-  try { const more = JSON.parse(text) as Record<string, KeptDoc>; useDocs.setState((s) => ({ docs: { ...s.docs, ...Object.fromEntries(Object.entries(more).filter(([id, d]) => typeof d?.text === "string" && d.at >= (s.docs[id]?.at ?? 0))) } })); } catch { /* not ours */ }
+  try { const more = JSON.parse(text) as Record<string, KeptDoc>; useDocs.setState((s) => ({ docs: mergeDocs(s.docs, Object.fromEntries(Object.entries(more).filter(([, d]) => typeof d?.text === "string"))) })); } catch { /* not ours */ }
 });
 
 export function setDocLook(next: Partial<DocLook>) {
@@ -47,13 +47,31 @@ export function setDocLook(next: Partial<DocLook>) {
 }
 /* Typing is written once it rests, and at once when the page goes. */
 let waiting: ReturnType<typeof setTimeout> | null = null;
+/** What the browser holds, merged into this tab's list. */
+function takeStored() {
+  const was = useDocs.getState().docs, docs = keptDocs(mergeDocs(was, readDocs()));
+  useDocs.setState({ docs });
+  /* Put back to the file in another tab: the words here are the file's again. */
+  for (const [id, d] of Object.entries(docs)) if (was[id]?.edited && !d.edited) fillIn(id);
+}
+/** A document that is not changed gets the file's words. */
+function fillIn(id: string) {
+  const put = (text: string | null) => useDocs.setState((s) => { const d = s.docs[id]; return text === null || !d || d.edited ? {} : { docs: { ...s.docs, [id]: { ...d, text } } }; });
+  const { docs, whole } = useDocs.getState();
+  if (whole[id] !== undefined) put(whole[id]); else if (docs[id]) void readWhole(docs[id]).then(put);
+}
 function write() {
   if (waiting) clearTimeout(waiting);
   waiting = null;
+  /* Another tab may have saved since this one read the list: its edits are kept, not written over. */
+  takeStored();
   /* A document only read keeps its name, not its words: they are read again. */
   saveSmall(KEY, JSON.stringify(Object.fromEntries(Object.entries(useDocs.getState().docs).map(([id, d]) => [id, d.edited ? d : { ...d, text: "" }]))));
 }
-if (typeof window !== "undefined") window.addEventListener("pagehide", () => { if (waiting) write(); });
+if (typeof window !== "undefined") {
+  window.addEventListener("pagehide", () => { if (waiting) write(); });
+  window.addEventListener("storage", (e) => { if (e.key === KEY && e.newValue) takeStored(); });
+}
 function keep(docs: Record<string, KeptDoc>) {
   useDocs.setState({ docs: keptDocs(docs) });
   if (waiting) clearTimeout(waiting);
@@ -86,8 +104,10 @@ export async function readWhole(d: DocRef): Promise<string | null> {
 
 /** Puts a document in the list (his copy stands if he changed it) and reads the rest of it. */
 export function takeDoc(d: DocRef, firstLines = ""): string {
+  /* The newest copy first, so opening an old one here does not make it the newest. */
+  takeStored();
   const id = docId(d), s = useDocs.getState(), had = s.docs[id];
-  keep({ ...s.docs, [id]: had?.edited ? { ...had, at: Date.now() } : { file: d.file, folder: d.folder, text: s.whole[id] ?? (firstLines || had?.text || ""), edited: false, at: Date.now() } });
+  keep({ ...s.docs, [id]: had?.edited ? { ...had, at: Date.now() } : { file: d.file, folder: d.folder, text: s.whole[id] ?? (firstLines || had?.text || ""), edited: false, at: Date.now(), ...(had?.back ? { back: had.back } : {}) } });
   void readWhole(d).then((text) => {
     const now = useDocs.getState().docs;
     if (text !== null && now[id] && !now[id].edited) keep({ ...now, [id]: { ...now[id], text } });
@@ -98,9 +118,14 @@ export function typeDoc(id: string, text: string) {
   const { docs } = useDocs.getState();
   if (docs[id]) keep({ ...docs, [id]: { ...docs[id], text, edited: true, at: Date.now() } });
 }
-/** His changes away: the document as the PC has it. */
+/** His changes away: the document as the PC has it. With the file not read yet his words stay until it is, and nothing goes if it can't be. */
 export function backToFile(id: string) {
   const { docs, whole } = useDocs.getState(), d = docs[id];
   if (!d) return;
-  keep({ ...docs, [id]: { ...d, text: whole[id] ?? d.text, edited: false } });
+  const text = whole[id];
+  if (text === undefined) {
+    void readWhole(d).then((read) => { if (read !== null && useDocs.getState().docs[id] === d) backToFile(id); });
+    return;
+  }
+  keep({ ...docs, [id]: { ...d, text, edited: false, back: Date.now() } });
 }

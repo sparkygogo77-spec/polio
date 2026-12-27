@@ -250,6 +250,9 @@ export function stretchWords(s?: { x: number; y: number; z: number }): string {
 /** ✏️ MARKBOX: J's own words for a mark, exactly as typed (spaces kept); the box holds only these. */
 export const ownWords = (c: Pick<Correction, "words" | "sentence">) => (c.words || "");
 
+/** All J can change on a note, as one string: the same before and after a send means it did not change on the way. */
+export const noteSig = (c: Correction) => JSON.stringify([c.words, c.strokes.length, c.verb, c.amount, c.toward, c.stretch, c.colour, (c.pics ?? []).map((p) => [p.tag, p.data.length])]);
+
 /** What a correction still lacks: a verb, an amount, something to go toward. */
 export function gaps(c: Correction): ("what" | "how much" | "toward what")[] {
   const out: ("what" | "how much" | "toward what")[] = [];
