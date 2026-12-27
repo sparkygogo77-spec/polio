@@ -21,7 +21,15 @@ async function get(url: string, page?: AbortSignal): Promise<unknown> {
   try { const r = await fetch(url, { cache: "no-store", signal: page ? AbortSignal.any([page, stop.signal]) : stop.signal }); return r.ok ? await r.json() : null; } catch { return null; } finally { clearTimeout(t); }
 }
 
+/** Ids of the per-part anatomy documents (`anatomyProfiles.ts`). Written out here, not imported: a static import
+    would put the whole anatomy catalog in every research page. */
+const ANATOMY_PROFILE_PREFIX = "anatomy-structure-";
+
 export async function fetchDoc(id: string, page?: AbortSignal): Promise<ResearchDoc | null> {
+  if (id.startsWith(ANATOMY_PROFILE_PREFIX)) {
+    /* Built in the browser from the catalog, so no server is asked. A failed download is tried again by the poll. */
+    try { return (await import("./anatomyProfiles.ts")).anatomyProfileDoc(id); } catch { return null; }
+  }
   const own = (await get(`/api/research/${encodeURIComponent(id)}`, page)) as { doc?: unknown } | null;
   if (own?.doc) return readDoc(own.doc);
   const viaHelper = await get(`${HELPER_ORIGIN}/lanes/file/open/research/${encodeURIComponent(id)}.json`, page);

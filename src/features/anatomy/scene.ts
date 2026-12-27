@@ -2721,6 +2721,12 @@ export class AnatomyStage {
   private disposed = false;
   private contextLost = false;
   private pointerDownPos: { x: number; y: number } | null = null;
+  private lastRenderW = 0;
+  private lastRenderH = 0;
+  private lastRenderDpr = 0;
+  /* Hover picking waits here: only the last pointer position, looked up at most once a frame. */
+  private pendingHover: { x: number; y: number } | null = null;
+  private hoverRafId: number | null = null;
   private cameraFlight: CameraFlight | null = null;
 
   constructor(container: HTMLElement, callbacks: AnatomyStageCallbacks) {
@@ -2758,7 +2764,10 @@ export class AnatomyStage {
       powerPreference: "high-performance",
     });
     this.renderer.localClippingEnabled = true;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.lastRenderW = width;
+    this.lastRenderH = height;
+    this.lastRenderDpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.renderer.setPixelRatio(this.lastRenderDpr);
     this.renderer.setSize(width, height, false);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -3917,8 +3926,28 @@ export class AnatomyStage {
   };
 
   private readonly handlePointerMove = (e: PointerEvent): void => {
+    this.pendingHover = { x: e.clientX, y: e.clientY };
+    if (this.hoverRafId === null) {
+      this.hoverRafId = requestAnimationFrame(this.pickPendingHover);
+    }
+  };
+
+  private cancelPendingHover(): void {
+    this.pendingHover = null;
+    if (this.hoverRafId !== null) {
+      cancelAnimationFrame(this.hoverRafId);
+      this.hoverRafId = null;
+    }
+  }
+
+  private readonly pickPendingHover = (): void => {
+    this.hoverRafId = null;
+    const at = this.pendingHover;
+    this.pendingHover = null;
+    if (!at || this.disposed) return;
+
     const rect = this.renderer.domElement.getBoundingClientRect();
-    const hit = this.pickStructure(e.clientX, e.clientY);
+    const hit = this.pickStructure(at.x, at.y);
     const nextHoverId = hit ? hit.structure.id : null;
 
     if (nextHoverId !== this.hoveredId) {
@@ -3932,8 +3961,8 @@ export class AnatomyStage {
         id: hit.structure.id,
         name: hit.structure.name,
         system: hit.structure.system,
-        x: e.clientX - rect.left,
-        y: e.clientY - rect.top,
+        x: at.x - rect.left,
+        y: at.y - rect.top,
       });
     } else {
       this.renderer.domElement.style.cursor = "grab";
@@ -3959,6 +3988,7 @@ export class AnatomyStage {
   };
 
   private readonly handlePointerLeave = (): void => {
+    this.cancelPendingHover();
     this.pointerDownPos = null;
     if (this.hoveredId !== null) {
       this.hoveredId = null;
@@ -3989,9 +4019,17 @@ export class AnatomyStage {
     if (this.disposed) return;
     const width = Math.max(1, this.container.clientWidth);
     const height = Math.max(1, this.container.clientHeight);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    if (width === this.lastRenderW && height === this.lastRenderH && dpr === this.lastRenderDpr) return;
+    this.lastRenderW = width;
+    this.lastRenderH = height;
+    this.lastRenderDpr = dpr;
     this.camera.aspect = width / height;
     this.fitViewport();
+    this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(width, height, false);
+    /* setSize clears the canvas after this frame's tick has drawn, so draw again or a drag shows blank frames. */
+    if (!this.contextLost) this.renderer.render(this.scene, this.camera);
   }
 
   private readonly tick = (nowMs: number): void => {
@@ -4500,6 +4538,7 @@ export class AnatomyStage {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
     }
+    this.cancelPendingHover();
 
     this.resizeObserver.disconnect();
     this.controls.removeEventListener("start", this.handleControlStart);
@@ -4572,6 +4611,7 @@ export class AnatomyStage {
     this.injuryHop2Ids.clear();
 
     this.renderer.dispose();
+    this.renderer.forceContextLoss();
     if (dom.parentElement === this.container) {
       this.container.removeChild(dom);
     }
