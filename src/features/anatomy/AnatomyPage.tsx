@@ -11,7 +11,7 @@ import {
 import * as floatMod from "@/features/research/float";
 import { anatomyProfileId } from "@/features/research/anatomyProfiles";
 import { AnatomyStage } from "./scene";
-import { SINGLE_DRAWER_WIDTH, activeFilterCount, drawersForWidth, movedRow, revealPart } from "./headerState";
+import { SINGLE_DRAWER_WIDTH, activeFilterCount, bringRowIntoView, drawerCover, drawersForWidth, movedRow, revealPart } from "./headerState";
 import { anatomyKeyAction } from "./keys";
 import { paperSectionFor } from "./paperSections";
 import {
@@ -316,6 +316,10 @@ export function AnatomyPage(_props: RouteProps) {
   const [singleDrawer, setSingleDrawer] = React.useState(false);
   const [drawers, setDrawers] = React.useState({ left: true, right: true });
   const { left: leftOpen, right: rightOpen } = drawers;
+  const [pageWidth, setPageWidth] = React.useState(SINGLE_DRAWER_WIDTH);
+  const { left: coverLeft, right: coverRight } = drawerCover(pageWidth, drawers);
+  const cancelRowScroll = React.useRef<(() => void) | null>(null);
+  React.useEffect(() => () => cancelRowScroll.current?.(), []);
   const setLeftOpen = (left: boolean) =>
     setDrawers(prev => ({ left, right: left && singleDrawer ? false : prev.right }));
   const setRightOpen = (right: boolean) =>
@@ -411,6 +415,7 @@ export function AnatomyPage(_props: RouteProps) {
       if (width <= 0) return; // a hidden tab has no size yet
       const isCompact = width < 1080;
       setCompactHost(isCompact);
+      setPageWidth(width);
       setSingleDrawer(width < SINGLE_DRAWER_WIDTH);
       const before = previousWidth;
       setDrawers(prev => drawersForWidth(width, before, prev));
@@ -712,6 +717,7 @@ export function AnatomyPage(_props: RouteProps) {
     setContextLost(false);
 
     // Initial full state sync
+    stage.setDrawerCover({ left: coverLeft, right: coverRight });
     stage.setSystemVisibility(visibleSystems);
     stage.setViewMode(viewMode);
     stage.setShellMode(shellMode);
@@ -733,6 +739,10 @@ export function AnatomyPage(_props: RouteProps) {
   }, [stageEpoch]);
 
   // Sync React state into AnatomyStage
+  React.useEffect(() => {
+    stageRef.current?.setDrawerCover({ left: coverLeft, right: coverRight });
+  }, [coverLeft, coverRight]);
+
   React.useEffect(() => {
     stageRef.current?.setSystemVisibility(visibleSystems);
   }, [visibleSystems]);
@@ -975,7 +985,10 @@ export function AnatomyPage(_props: RouteProps) {
       const row = hasSearchQuery ? movedRow(e.key, activeRow, filteredStructures.length) : null;
       if (row === null || filteredStructures.length === 0) return;
       setActiveRow(row);
-      resultsScrollRef.current?.querySelector(`[data-index="${row}"]`)?.scrollIntoView({ block: "nearest" });
+      cancelRowScroll.current?.();
+      if (resultsScrollRef.current) {
+        cancelRowScroll.current = bringRowIntoView(resultsScrollRef.current, row, filteredStructures.length);
+      }
     }
     e.preventDefault();
     e.stopPropagation();
@@ -2568,6 +2581,11 @@ export function AnatomyPage(_props: RouteProps) {
             )}
             <div
               data-anatomy-legend=""
+              style={
+                coverLeft || coverRight
+                  ? { marginLeft: coverLeft, marginRight: coverRight, maxWidth: `calc(100% - ${coverLeft + coverRight}px)` }
+                  : undefined
+              }
               className="pointer-events-auto flex max-h-[28%] max-w-full shrink-0 flex-col items-center gap-1 overflow-auto rounded-2xl border border-white/10 bg-[#0a101d]/84 px-3 py-1.5 shadow-[0_12px_36px_rgba(0,0,0,0.45)] backdrop-blur-md"
               onWheel={(e) => e.stopPropagation()}
             >

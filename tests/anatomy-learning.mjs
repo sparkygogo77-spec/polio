@@ -38,9 +38,11 @@ import {
   searchAnatomyStructures,
 } from "../src/features/anatomy/catalog.ts";
 import { EVERYDAY_WORDS, isOneSlip } from "../src/features/anatomy/searchRank.ts";
-import { fitBoxDistance } from "../src/features/anatomy/cameraFit.ts";
+import { drawerShift, fitBoxDistance, freeWidth } from "../src/features/anatomy/cameraFit.ts";
+import { outsideSkin } from "../src/features/anatomy/bodyOutline.ts";
+import { BELLY_CREASES } from "../src/features/anatomy/trunkMuscles.ts";
 import { anatomyKeyAction } from "../src/features/anatomy/keys.ts";
-import { activeFilterCount, drawersForWidth, movedRow, revealPart } from "../src/features/anatomy/headerState.ts";
+import { activeFilterCount, bringRowIntoView, drawerCover, drawersForWidth, movedRow, revealPart } from "../src/features/anatomy/headerState.ts";
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const INDEX_PATH = join(ROOT, "src", "features", "anatomy", "index.ts");
@@ -669,7 +671,7 @@ const hooks = registerHooks({
     ` };
   }
 });
-const { AnatomyStage } = await import("../src/features/anatomy/scene.ts");
+const { AnatomyStage, buildOrganShapeGeometry } = await import("../src/features/anatomy/scene.ts");
 hooks.deregister();
 globalThis.window = {devicePixelRatio: 1};
 globalThis.ResizeObserver = class { observe() {} disconnect() {} };
@@ -920,6 +922,223 @@ check("Picking reuses its lists", () => {
   assert.ok(targets > 0 && hits > 0);
   assert.deepEqual([view.pickTargets.length, view.pickHits.length], [targets, hits], "cleared before each pick");
   view.dispose();
+});
+/** Every point of a part, in body coordinates. */
+const bodyPoints = (v) => {
+  v.group.updateMatrixWorld(true);
+  return v.mainMeshes.flatMap((mesh) => {
+    const pos = mesh.geometry.attributes.position;
+    return Array.from({ length: pos.count }, (_, i) => new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld));
+  });
+};
+const triangles = (geo) => (geo.index ?? geo.attributes.position).count / 3;
+const muscles = (view) => view.visuals.filter((v) => v.structure.system === "muscular");
+
+check("Brain: a 1 to 3 mm cleft, neither half over the middle, the same size as before", () => {
+  const { organShape } = ALL_ANATOMY_STRUCTURES.find((s) => s.organShape?.kind === "brain");
+  const geo = buildOrganShapeGeometry(organShape);
+  const pos = geo.attributes.position;
+  const [, sy] = organShape.scale;
+  const inner = { left: Infinity, right: Infinity };
+  /* Above the cerebellum and brainstem only the two halves are there. */
+  for (let i = 0; i < pos.count; i++) {
+    const [x, y] = [pos.getX(i), pos.getY(i)];
+    if (y < sy * 0.04 || y > sy * 0.4) continue;
+    if (x >= 0) inner.left = Math.min(inner.left, x);
+    else inner.right = Math.min(inner.right, -x);
+  }
+  const gap = (inner.left + inner.right) * 1000;
+  assert.ok(gap >= 1 && gap <= 3, `gap ${gap.toFixed(2)} mm`);
+  /* Most of the inner face is that close, not one bulge. */
+  for (const level of [-0.1, 0.14, 0.4, 0.6]) {
+    let near = Infinity;
+    for (let i = 0; i < pos.count; i++) {
+      if (pos.getX(i) > 0 && Math.abs(pos.getY(i) - sy * level) < sy * 0.09 && pos.getZ(i) > 0.012) near = Math.min(near, pos.getX(i));
+    }
+    assert.ok(near < 0.0025, `inner face at ${level}: ${(near * 1000).toFixed(2)} mm from the middle`);
+  }
+  geo.computeBoundingBox();
+  const size = geo.boundingBox.getSize(new THREE.Vector3()).toArray();
+  /* Measured on commit 9ee5c3a7f. */
+  [0.152998, 0.138876, 0.183896].forEach((was, k) => assert.ok(Math.abs(size[k] / was - 1) < 0.03, `size ${k}: ${size[k]} was ${was}`));
+  console.log(`       gap ${gap.toFixed(2)} mm`);
+});
+check("Chest narrows to the arm; the belly has a middle line and three creases", () => {
+  const view = mount();
+  const pec = bodyPoints(view.visualById.get("musc-pec-major-left"));
+  const xs = pec.map((p) => p.x);
+  const [from, to] = [Math.min(...xs), Math.max(...xs)];
+  const tall = (points) => Math.max(...points.map((p) => p.y)) - Math.min(...points.map((p) => p.y));
+  const ratio = tall(pec.filter((p) => p.x < from + 0.02)) / tall(pec.filter((p) => p.x > to - 0.004));
+  assert.ok(ratio >= 1.6, `chest: ${ratio.toFixed(2)} times as tall at the breastbone`);
+  const belly = bodyPoints(view.visualById.get("musc-rectus-abdominis"));
+  assert.ok(belly.every((p) => Math.abs(p.x) > 0.0005), "nothing crosses the middle line");
+  assert.ok(belly.some((p) => p.x > 0 && p.x < 0.003) && belly.some((p) => p.x < 0 && p.x > -0.003), "a thin line, not a gap");
+  /* The surface in the middle of one strap, from the top down. */
+  const front = (y) => Math.max(...belly.filter((p) => Math.abs(p.y - y) < 0.004 && p.x > 0.02 && p.x < 0.04).map((p) => p.z));
+  for (const y of BELLY_CREASES) {
+    assert.ok(front(y) < front(y + 0.022) - 0.001 && front(y) < front(y - 0.022) - 0.001, `no crease at ${y}`);
+  }
+  assert.equal(BELLY_CREASES.length, 3);
+  view.dispose();
+});
+check("Muscles: mirrored, finite, under the skin, facing out, and not many more triangles", () => {
+  const view = mount();
+  let total = 0;
+  let worst = -Infinity;
+  for (const v of muscles(view)) {
+    for (const { geometry } of v.mainMeshes) {
+      total += triangles(geometry);
+      for (const key of ["position", "normal"]) assert.ok(geometry.attributes[key].array.every(Number.isFinite), v.structure.id);
+    }
+    const points = bodyPoints(v);
+    for (const p of points) {
+      const outside = outsideSkin(p);
+      if (outside === null) continue;
+      worst = Math.max(worst, outside);
+      assert.ok(outside <= 0.004, `${v.structure.id} is ${(outside * 1000).toFixed(1)} mm outside the skin`);
+    }
+    if (!v.structure.id.endsWith("-left")) continue;
+    const other = bodyPoints(view.visualById.get(v.structure.id.replace(/-left$/, "-right")));
+    assert.equal(points.length, other.length);
+    for (const p of points) {
+      const near = Math.min(...other.map((q) => Math.hypot(p.x + q.x, p.y - q.y, p.z - q.z)));
+      assert.ok(near < 0.0006, `${v.structure.id}: ${(near * 1000).toFixed(2)} mm from its mirror image`);
+    }
+  }
+  for (const kind of ["pec-major-left", "pec-major-right", "trapezius-left", "trapezius-right", "latissimus-left", "latissimus-right", "rectus-abdominis"]) {
+    const v = view.visualById.get(`musc-${kind}`);
+    const { index, attributes } = v.mainMeshes[0].geometry;
+    let volume = 0;
+    const [a, b, c] = [0, 1, 2].map(() => new THREE.Vector3());
+    for (let i = 0; i < (index ?? attributes.position).count; i += 3) {
+      [a, b, c].forEach((p, k) => p.fromBufferAttribute(attributes.position, index ? index.getX(i + k) : i + k));
+      volume += a.dot(b.cross(c)) / 6;
+    }
+    assert.ok(volume > 0, `${kind} is inside out`);
+  }
+  /* 88276 triangles on commit 9ee5c3a7f. */
+  assert.ok(total <= 88276 * 1.4, `${total} triangles`);
+  console.log(`       ${total} triangles, was 88276; nearest to the skin ${(worst * 1000).toFixed(1)} mm`);
+  view.dispose();
+});
+check("Neighbours in the thigh, calf, upper arm and buttock touch or nearly touch", () => {
+  const view = mount();
+  const pairs = [
+    ["rectus-femoris", "vastus-lateralis", 0.7], ["rectus-femoris", "vastus-medialis", 0.65], ["adductor-magnus", "hamstrings", 0.68],
+    ["vastus-lateralis", "hamstrings", 0.7], ["gastrocnemius", "soleus", 0.32], ["biceps-brachii", "triceps-brachii", 1.25],
+    ["gluteus-maximus", "gluteus-medius", 0.94],
+  ];
+  for (const [one, two, y] of pairs) {
+    const [a, b] = [one, two].map((id) => bodyPoints(view.visualById.get(`musc-${id}-left`)).filter((p) => Math.abs(p.y - y) < 0.02));
+    /* Along the line between their middles: the gap left over once each one's own reach is taken off. */
+    const middle = (ps) => ps.reduce((sum, p) => sum.add(p), new THREE.Vector3()).divideScalar(ps.length).setY(0);
+    const [ma, mb] = [middle(a), middle(b)];
+    const along = mb.clone().sub(ma).normalize();
+    const reach = Math.max(...a.map((p) => p.dot(along))) - Math.min(...b.map((p) => p.dot(along)));
+    assert.ok(reach > -0.002, `${one} and ${two}: ${(-reach * 1000).toFixed(1)} mm apart`);
+  }
+  view.dispose();
+});
+check("Solid stays solid beside a picked part; X-Ray, wireframe, Solo and injuries dim as before", () => {
+  const view = mount();
+  const muscle = view.visualById.get("musc-pec-major-left");
+  const skin = view.visualById.get("skin-thorax-anterior");
+  const normal = (v) => { view.setSelected(null); const o = v.targetOpacity; view.setSelected("art-aorta-arch"); return o; };
+  view.setViewMode("solid");
+  assert.ok(muscle.targetOpacity >= 0 && normal(muscle) * 0.6 <= muscle.targetOpacity, `muscle ${muscle.targetOpacity}`);
+  assert.ok(muscle.mainMaterial.color.r < muscle.baseColor.r, "a little darker");
+  assert.ok(skin.targetOpacity < normal(skin) * 0.3, "skin over a buried part thins");
+  assert.ok(view.visualById.get("art-aorta-arch").targetEmissive > muscle.targetEmissive * 5, "the picked part glows");
+  view.setSelected("skin-thorax-anterior");
+  assert.ok(view.visualById.get("skin-abdominal-wall").targetOpacity > 0.15, "skin stays when skin is picked");
+  view.setSelected("art-aorta-arch");
+  view.setInjuryTarget("art-aorta-arch");
+  const far = view.visuals.find((v) => v.currentTier === "dimmed" && v.structure.system === "muscular");
+  assert.equal(far.targetOpacity, 0.1, "an injury study keeps its look");
+  view.setInjuryTarget(null);
+  for (const mode of ["xray", "wireframe"]) {
+    view.setViewMode(mode);
+    assert.deepEqual([muscle.targetOpacity, muscle.targetEmissive, skin.targetOpacity], [0.1, 0.04, 0.04], mode);
+  }
+  view.setViewMode("solid");
+  view.setVisibleSystems(only("muscular"));
+  assert.ok(Math.abs(muscle.targetOpacity / normal(muscle) - 0.62) < 1e-9, "Solo keeps its own dimming");
+  view.dispose();
+  view.dispose();
+});
+check("A drawer over the view: the body is centred beside it, picking still hits, closing clears it", () => {
+  assert.equal(drawerShift(700, { left: 0, right: 0 }), 0);
+  assert.equal(drawerShift(700, { left: 288, right: 0 }), -144);
+  assert.equal(drawerShift(700, { left: 0, right: 320 }), 160);
+  assert.equal(drawerShift(300, { left: 288, right: 0 }), 0, "no room beside it: leave the body where it is");
+  assert.equal(freeWidth(700, { left: 288, right: 0 }), 412);
+  assert.deepEqual(drawerCover(700, { left: true, right: false }), { left: 288, right: 0 });
+  assert.deepEqual(drawerCover(1200, { left: true, right: true }), { left: 0, right: 0 }, "side by side, nothing is covered");
+  assert.deepEqual(drawerCover(400, { left: true, right: false }), { left: 0, right: 0 });
+  const view = mount();
+  const chest = new THREE.Vector3(0, 1.3, 0.1);
+  const pixel = () => {
+    view.tick(view.lastFrameMs + 16);
+    const p = chest.clone().project(view.camera);
+    return [(p.x + 1) * 300, (1 - p.y) * 360];
+  };
+  assert.ok(Math.abs(pixel()[0] - 300) < 1);
+  view.setDrawerCover({ left: 288, right: 0 });
+  const [x, y] = pixel();
+  assert.ok(Math.abs(x - 444) < 1, `body at ${x}, the free middle is 444`);
+  /* The camera looks straight at the middle, so the point under the pointer is on the middle line. */
+  view.pointerNdc.set(x / 300 - 1, 1 - y / 360);
+  view.raycaster.setFromCamera(view.pointerNdc, view.camera);
+  assert.ok(view.raycaster.ray.distanceToPoint(chest) < 1e-3, "the pointer's ray goes through what is drawn there");
+  assert.ok(view.pickStructure(x, y), "and picks it");
+  view.container.clientWidth = 1200;
+  view.setDrawerCover({ left: 0, right: 0 });
+  view.handleResize();
+  assert.ok(!view.camera.view?.enabled, "no shift left behind");
+  view.dispose();
+});
+check("An arrow key after a far scroll brings its row into view, though it is not drawn yet", () => {
+  const waiting = [];
+  const real = [globalThis.requestAnimationFrame, globalThis.cancelAnimationFrame];
+  globalThis.requestAnimationFrame = (f) => waiting.push(f);
+  globalThis.cancelAnimationFrame = () => { waiting.length = 0; };
+  /* A windowed list: rows are 60 px, only those near the scroll position exist, and they are drawn a frame late. */
+  const ROW = 60, COUNT = 330, VIEW = 260;
+  const makeList = (at) => {
+    let first = 0;
+    const list = {
+      clientHeight: VIEW, scrollHeight: COUNT * 50, scrollTop: at,
+      draw() { first = Math.max(0, Math.floor(list.scrollTop / ROW) - 8); },
+      getBoundingClientRect: () => ({ top: 0 }),
+      row: (i) => ({
+        dataset: { index: String(i) },
+        getBoundingClientRect: () => ({ top: i * ROW - list.scrollTop }),
+        scrollIntoView() { list.scrollTop = Math.min(i * ROW, Math.max(list.scrollTop, (i + 1) * ROW - VIEW)); },
+      }),
+      querySelector(q) {
+        const i = q.match(/"(\d+)"/)?.[1];
+        if (i === undefined) return list.row(first);
+        return +i >= first && +i < first + 21 ? list.row(+i) : null;
+      },
+    };
+    list.draw();
+    return list;
+  };
+  try {
+    for (const [at, row] of [[15000, 4], [0, 200], [0, 2]]) {
+      const list = makeList(at);
+      bringRowIntoView(list, row, COUNT);
+      while (waiting.length) { list.draw(); waiting.shift()(); }
+      assert.ok(row * ROW >= list.scrollTop && (row + 1) * ROW <= list.scrollTop + VIEW, `row ${row} from ${at}: scrolled to ${list.scrollTop}`);
+    }
+    const cancel = bringRowIntoView(makeList(15000), 4, COUNT);
+    cancel();
+    assert.equal(waiting.length, 0, "a newer key press cancels the older search");
+  } finally {
+    [globalThis.requestAnimationFrame, globalThis.cancelAnimationFrame] = real;
+  }
+  assert.match(readFileSync(PAGE_PATH, "utf8"), /bringRowIntoView\(resultsScrollRef\.current, row, filteredStructures\.length\)/);
 });
 check("Independent views release each slice resource and frame exactly once", () => {
   const other = mount();

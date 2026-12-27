@@ -18,6 +18,17 @@ export function drawersForWidth(width: number, previousWidth: number | null, ope
   return previousWidth >= SINGLE_DRAWER_WIDTH ? { ...open, right: false } : open;
 }
 
+/** Pixels each drawer takes, with the gap beside it, when it lies over the 3D view. */
+const OVERLAY_DRAWER = { left: 288, right: 320 };
+/** Narrower than this there is no useful room beside an open drawer. */
+const ROOM_BESIDE_DRAWER_WIDTH = 480;
+
+/** What the open drawers hide of the 3D view. Nothing when they stand beside it, or take the whole page. */
+export function drawerCover(width: number, open: DrawerState): { left: number; right: number } {
+  if (width >= SINGLE_DRAWER_WIDTH || width < ROOM_BESIDE_DRAWER_WIDTH) return { left: 0, right: 0 };
+  return { left: open.left ? OVERLAY_DRAWER.left : 0, right: open.right ? OVERLAY_DRAWER.right : 0 };
+}
+
 /** How many header filters are narrowing what is shown: systems, part of a system, region. The camera is not one. */
 export function activeFilterCount(f: {
   visibleSystems: number;
@@ -48,4 +59,33 @@ export function revealPart<S extends string>(
 export function movedRow(key: string, row: number, count: number): number | null {
   if (key !== "ArrowDown" && key !== "ArrowUp") return null;
   return Math.max(0, Math.min(count - 1, row + (key === "ArrowDown" ? 1 : -1)));
+}
+
+/**
+ * Scrolls a windowed list to a row by its number. The row may not be drawn yet, so this jumps to where it must be,
+ * counted from the rows that are, and looks again next frame. Returns a cancel.
+ */
+export function bringRowIntoView(list: HTMLElement, row: number, count: number): () => void {
+  let frame = 0;
+  let tries = 0;
+  const look = (): void => {
+    frame = 0;
+    const found = list.querySelector<HTMLElement>(`[data-index="${row}"]`);
+    if (found) {
+      found.scrollIntoView({ block: "nearest" });
+      return;
+    }
+    if (++tries > 10) return;
+    const each = list.scrollHeight / Math.max(1, count);
+    const drawn = list.querySelector<HTMLElement>("[data-index]");
+    const from = drawn
+      ? { row: Number(drawn.dataset.index), top: list.scrollTop + drawn.getBoundingClientRect().top - list.getBoundingClientRect().top }
+      : { row: 0, top: 0 };
+    list.scrollTop = Math.max(0, from.top + (row - from.row) * each - list.clientHeight / 2);
+    frame = requestAnimationFrame(look);
+  };
+  look();
+  return () => {
+    if (frame) cancelAnimationFrame(frame);
+  };
 }

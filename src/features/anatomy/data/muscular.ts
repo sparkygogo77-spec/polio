@@ -59,6 +59,7 @@ function mirrorOrganShapeX(
   if (!shape) return undefined;
   return {
     kind: shape.kind,
+    sheet: shape.sheet,
     center: [
       Number((shape.center[0] * sign).toFixed(4)),
       shape.center[1],
@@ -266,6 +267,7 @@ const BILATERAL_MUSCLES: readonly BilateralMuscleTemplate[] = [
       "As its muscle fibers cross toward your arm, the lower fibers actually fold smoothly underneath the upper fibers in a 180-degree twist—giving the muscle extra length and uniform spring tension when you reach overhead.",
     organShapeLeft: {
       kind: "muscle_sheet",
+      sheet: "pectoralis",
       center: [0.096, 1.340, 0.088],
       scale: [0.085, 0.072, 0.022],
     },
@@ -371,6 +373,7 @@ const BILATERAL_MUSCLES: readonly BilateralMuscleTemplate[] = [
       "Put your left and right trapezius muscles together and they form a giant symmetrical diamond or kite covering almost the entire upper half of your back—named after the geometric trapezoid shape.",
     organShapeLeft: {
       kind: "muscle_sheet",
+      sheet: "trapezius",
       center: [0.068, 1.385, -0.082],
       scale: [0.075, 0.145, 0.018],
     },
@@ -427,6 +430,7 @@ const BILATERAL_MUSCLES: readonly BilateralMuscleTemplate[] = [
       "Its Latin name literally translates to 'broadest muscle of the back'—and it also snaps tight automatically every time you give a sharp cough to help compress the lower ribcage.",
     organShapeLeft: {
       kind: "muscle_sheet",
+      sheet: "latissimus",
       center: [0.104, 1.185, -0.078],
       scale: [0.084, 0.155, 0.020],
     },
@@ -1912,6 +1916,7 @@ const MIDLINE_MUSCLES: AnatomyStructure[] = [
     shapeKind: "muscle",
     organShape: {
       kind: "muscle_sheet",
+      sheet: "rectus",
       center: [0.0, 1.055, 0.096],
       scale: [0.064, 0.155, 0.018],
     },

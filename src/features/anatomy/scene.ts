@@ -32,7 +32,9 @@ import type {
   BodyShellMode,
   CameraPresetId,
 } from "./types.ts";
-import { fitBoxDistance } from "./cameraFit.ts";
+import { outwardFrom, pressUnderSkin, segmentProfile, tuckUnderSkin } from "./bodyOutline.ts";
+import { drawerShift, fitBoxDistance, freeWidth, type DrawerCover } from "./cameraFit.ts";
+import { buildTrunkSheet, pressUnderTrunk, tuckUnderTrunk } from "./trunkMuscles.ts";
 import {
   SliceIndicatorRig,
   SYSTEM_XRAY_PROFILES,
@@ -151,6 +153,9 @@ const SYSTEM_PULSE_COLORS: Record<AnatomySystem, number> = {
   peripheral: 0xfde047,
   autonomic: 0x5eead4,
 };
+
+/** In Solid, how much of its normal opacity a part keeps while another one is picked. */
+const SOLID_REST_OPACITY = 0.9;
 
 function clamp(value: number, min: number, max: number): number {
   return value < min ? min : value > max ? max : value;
@@ -371,6 +376,8 @@ interface ProfiledSweepOptions {
   ringAmp?: number;
   ringFreq?: number;
   capScale?: number;
+  /** Turns the cross-section so its `aspectU` side faces this way: thickness out from the bone, `aspectV` along the skin. */
+  outward?: (p: THREE.Vector3) => THREE.Vector3;
 }
 
 /**
@@ -413,6 +420,16 @@ function buildProfiledSweepGeometry(
   const t0 = tangents[0] ?? new THREE.Vector3(0, 1, 0);
   const ref = Math.abs(t0.y) < 0.9 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0);
   const n0 = new THREE.Vector3().crossVectors(t0, ref).normalize();
+  const face = (n: THREE.Vector3, center: THREE.Vector3, tangent: THREE.Vector3): void => {
+    const out = opts.outward?.(center);
+    if (!out || out.lengthSq() < 1e-10) return;
+    out.normalize();
+    out.addScaledVector(tangent, -out.dot(tangent));
+    /* Where the muscle runs straight out there is no such side: keep the last one. */
+    if (out.length() < 0.25) return;
+    n.copy(out.normalize().multiplyScalar(out.dot(n) < 0 ? -1 : 1));
+  };
+  face(n0, centers[0] ?? new THREE.Vector3(), t0);
   const b0 = new THREE.Vector3().crossVectors(t0, n0).normalize();
   normals.push(n0);
   binormals.push(b0);
@@ -434,6 +451,7 @@ function buildProfiledSweepGeometry(
     }
     /* Re-orthogonalize. */
     currN.addScaledVector(currT, -currN.dot(currT)).normalize();
+    face(currN, centers[i] ?? new THREE.Vector3(), currT);
     const currB = new THREE.Vector3().crossVectors(currT, currN).normalize();
     normals.push(currN);
     binormals.push(currB);
@@ -586,62 +604,16 @@ function createBodySegmentMesh(
 
   let mainGeo: THREE.BufferGeometry;
 
-  if (seg.part === "head") {
-    const profile: [number, number][] = [
-      [0.002, -0.5],
-      [rBot * 0.42, -0.46],
-      [rBot * 0.72, -0.34],
-      [rBot * 0.86, -0.18],
-      [rBot * 0.94, 0.0],
-      [rTop * 1.0, 0.16],
-      [rTop * 0.96, 0.3],
-      [rTop * 0.78, 0.42],
-      [rTop * 0.42, 0.485],
-      [0.002, 0.5],
-    ];
-    mainGeo = buildLatheProfile(profile, 28);
-    mainGeo.scale(sx, length * 1.02, sz);
-  } else if (seg.part === "neck") {
-    const profile: [number, number][] = [
-      [rBot * 1.06, -0.5],
-      [rBot * 0.96, -0.25],
-      [(rBot + rTop) * 0.46, 0.05],
-      [rTop * 0.96, 0.32],
-      [rTop * 1.02, 0.5],
-    ];
-    mainGeo = buildLatheProfile(profile, 22);
-    mainGeo.scale(sx, length * 1.08, sz);
-  } else if (seg.part === "torso") {
-    const profile: [number, number][] = [
-      [rBot * 0.82, -0.52],
-      [rBot * 0.94, -0.38],
-      [rBot * 0.88, -0.18],
-      [rBot * 0.95, 0.02],
-      [rTop * 0.92, 0.22],
-      [rTop * 1.03, 0.38],
-      [rTop * 0.92, 0.47],
-      [rTop * 0.55, 0.51],
-      [0.002, 0.52],
-    ];
-    mainGeo = buildLatheProfile(profile, 32);
-    mainGeo.scale(sx, length, sz);
-  } else if (seg.part === "pelvis") {
-    const profile: [number, number][] = [
-      [0.002, -0.52],
-      [rBot * 0.62, -0.44],
-      [rBot * 0.96, -0.22],
-      [rBot * 1.04, 0.0],
-      [rTop * 1.01, 0.28],
-      [rTop * 0.86, 0.48],
-      [0.002, 0.52],
-    ];
-    mainGeo = buildLatheProfile(profile, 28);
-    mainGeo.scale(sx, length * 1.04, sz);
+  const profile = segmentProfile(seg);
+  if (profile) {
+    const around = seg.part === "torso" ? 32 : seg.part === "head" || seg.part === "pelvis" ? 28 : seg.part === "neck" ? 22 : 20;
+    mainGeo = buildLatheProfile(profile.rows, around);
+    mainGeo.scale(sx, length * profile.stretch, sz);
   } else if (seg.part === "hand_l" || seg.part === "hand_r") {
     const geo = new THREE.SphereGeometry(1, 18, 16);
     geo.scale(rTop * 0.92 * sx, length * 0.56, rBot * 0.42 * sz);
     mainGeo = geo;
-  } else if (seg.part === "foot_l" || seg.part === "foot_r") {
+  } else {
     const geo = new THREE.CapsuleGeometry(
       rTop * 0.68,
       Math.max(0.02, length * 0.56),
@@ -650,34 +622,6 @@ function createBodySegmentMesh(
     );
     geo.scale(sx * 0.82, 1, sz * 0.65);
     mainGeo = geo;
-  } else {
-    const isCalfOrThigh =
-      seg.part.startsWith("thigh") || seg.part.startsWith("shin");
-    const midSwell = isCalfOrThigh ? 1.08 : 1.05;
-    const midRadius = (rBot + rTop) * 0.5 * midSwell;
-    const profile: [number, number][] = descending
-      ? [
-          [0.002, -0.52],
-          [rBot * 0.86, -0.47],
-          [rBot * 1.02, -0.34],
-          [midRadius, -0.14],
-          [rTop * 1.01, 0.14],
-          [rTop * 0.98, 0.34],
-          [rTop * 0.78, 0.48],
-          [0.002, 0.52],
-        ]
-      : [
-          [0.002, -0.52],
-          [rBot * 0.78, -0.48],
-          [rBot * 0.98, -0.34],
-          [rBot * 1.01, -0.14],
-          [midRadius, 0.14],
-          [rTop * 1.02, 0.34],
-          [rTop * 0.86, 0.47],
-          [0.002, 0.52],
-        ];
-    mainGeo = buildLatheProfile(profile, 20);
-    mainGeo.scale(sx, length * 1.05, sz);
   }
 
   const mesh = new THREE.Mesh(mainGeo, material);
@@ -811,6 +755,9 @@ export function buildOrganShapeGeometry(shape: AnatomyOrganShape): THREE.BufferG
     }
 
     case "brain": {
+      /* Each half reaches almost to the middle: the inner face is near flat and stops here, short of it. */
+      const cleft = 0.0008;
+      const inner = (sx * 0.44 - cleft) / (sx * 0.56);
       for (const s of [-1, 1]) {
         const hemi = new THREE.SphereGeometry(1, 24, 20);
         const pos = hemi.attributes.position;
@@ -819,9 +766,15 @@ export function buildOrganShapeGeometry(shape: AnatomyOrganShape): THREE.BufferG
             const x = pos.getX(i);
             const y = pos.getY(i);
             const z = pos.getZ(i);
-            const flattenMedial = (s === -1 && x > 0) || (s === 1 && x < 0) ? 0.52 : 1.0;
-            const gyri = 1 + 0.036 * Math.sin(x * 11 + z * 7) * Math.cos(y * 10 - z * 5);
-            pos.setXYZ(i, x * flattenMedial * gyri, y * gyri, z * 1.18 * gyri);
+            const fold = Math.sin(x * 11 + z * 7) * Math.cos(y * 10 - z * 5);
+            const gyri = 1 + 0.036 * fold;
+            let across = x * gyri;
+            if (x * s < 0) {
+              const rim = Math.min(1, Math.hypot(y, z));
+              /* Folds only dent this face, so the halves never cross the middle line. */
+              across = -s * inner * Math.pow(1 - Math.pow(rim, 7), 1 / 4) * (1 - 0.009 * (1 + fold));
+            }
+            pos.setXYZ(i, across, y * gyri, z * 1.18 * gyri);
           }
           hemi.computeVertexNormals();
         }
@@ -1244,35 +1197,12 @@ export function buildOrganShapeGeometry(shape: AnatomyOrganShape): THREE.BufferG
     }
 
     case "muscle_sheet": {
-      /* Broad anatomical muscle sheet (pectoralis, trapezius, latissimus, rectus abdominis)
-         contoured cleanly to chest/back curvature with subtle myofibril striations. */
-      const sheet = new THREE.SphereGeometry(1, 22, 18);
-      const pos = sheet.attributes.position;
-      const zSign = cz >= 0 ? 1 : -1;
-      const isMidline = Math.abs(cx) < 0.015;
-      if (pos) {
-        for (let i = 0; i < pos.count; i++) {
-          let x = pos.getX(i);
-          let y = pos.getY(i);
-          let z = pos.getZ(i);
-          /* Gentle torso wrap curvature away from the outer surface. */
-          const wrap = -zSign * (x * x * 0.26 + y * y * 0.10);
-          /* Striated myofibril ridges running obliquely or vertically. */
-          const fiberCoord = isMidline ? x * 14 : (y * 10 - x * side * 6);
-          const striation = 1 + 0.045 * Math.cos(fiberCoord);
-          /* Rectus abdominis midline linea alba + horizontal tendinous intersections. */
-          let abContour = 1.0;
-          if (isMidline && zSign > 0) {
-            const midlineGroove = 1 - 0.22 * Math.exp(-Math.pow(x / 0.10, 2));
-            const bands = 1 - 0.10 * Math.pow(Math.cos((y + 0.15) * Math.PI * 2.6), 8);
-            abContour = midlineGroove * bands;
-          }
-          z = z * 0.65 * striation * abContour + wrap;
-          pos.setXYZ(i, x, y, z);
-        }
-        sheet.computeVertexNormals();
+      /* Built in body coordinates so it follows the trunk, then moved back to its own centre. */
+      const cy = Number.isFinite(shape.center[1]) ? shape.center[1] : 0;
+      const sheet = shape.sheet ?? (cz < 0 ? "latissimus" : Math.abs(cx) < 0.015 ? "rectus" : "pectoralis");
+      for (const slab of buildTrunkSheet(sheet, side)) {
+        add(tuckUnderSkin(slab), [-cx, -cy, -cz]);
       }
-      add(sheet, [0, 0, 0], undefined, [sx, sy, sz * 1.35]);
       break;
     }
 
@@ -1337,6 +1267,8 @@ export function buildOrganShapeGeometry(shape: AnatomyOrganShape): THREE.BufferG
         dome.computeVertexNormals();
       }
       add(dome, [0, 0, 0], undefined, [sx, sy * 1.45, sz]);
+      /* Its front rim stays behind the belly straps. */
+      tuckUnderTrunk(dome, 0.016, new THREE.Matrix4().setPosition(cx, Number.isFinite(shape.center[1]) ? shape.center[1] : 0, cz));
       break;
     }
 
@@ -1941,13 +1873,18 @@ export function buildOrganShapeGeometry(shape: AnatomyOrganShape): THREE.BufferG
       /* Sculpted fusiform/pennate skeletal muscle belly tapering smoothly into tendon tips at both ends. */
       const mCurve = new THREE.CatmullRomCurve3([
         new THREE.Vector3(0, sy * 0.96, 0),
-        new THREE.Vector3(sx * 0.08, sy * 0.38, sz * 0.14),
+        new THREE.Vector3(side * sx * 0.08, sy * 0.38, sz * 0.14),
         new THREE.Vector3(0, -sy * 0.32, sz * 0.10),
         new THREE.Vector3(0, -sy * 0.96, 0),
       ]);
-      const baseR = Math.max(0.005, (sx + sz) * 0.46);
+      const baseR = Math.max(0.005, (sx + sz) * 0.46) * (1.25 + 0.4 * smoothstep01((sx - 0.012) / 0.008));
+      const placed = new THREE.Matrix4().compose(
+        new THREE.Vector3(cx, Number.isFinite(shape.center[1]) ? shape.center[1] : 0, cz),
+        new THREE.Quaternion().setFromEuler(new THREE.Euler(...(shape.rotation ?? [0, 0, 0]))),
+        new THREE.Vector3(1, 1, 1)
+      );
       add(
-        buildProfiledSweepGeometry(mCurve, {
+        tuckUnderSkin(buildProfiledSweepGeometry(mCurve, {
           tubularSegments: 24,
           radialSegments: 12,
           radiusFn: (u) => {
@@ -1962,8 +1899,10 @@ export function buildOrganShapeGeometry(shape: AnatomyOrganShape): THREE.BufferG
           fluteAmp: 0.075,
           fluteFreq: 10,
           capScale: 0.5,
-        })
+        }), placed)
       );
+      /* The hip flexor and the cuff lie behind the broad trunk muscles. */
+      if (Math.abs(cx) < 0.13 && placed.elements[13]! > 0.95) tuckUnderTrunk(parts[parts.length - 1]!, 0.013, placed);
       break;
     }
 
@@ -2303,6 +2242,86 @@ export function buildOrganShapeGeometry(shape: AnatomyOrganShape): THREE.BufferG
   return ensureFiniteAttributes(mergeBufferGeometries(parts));
 }
 
+interface MuscleForm {
+  /** Times the radius the data gives. */
+  girth: number;
+  /** Cross-section: out from the bone, and along the skin. */
+  thick: number;
+  wide: number;
+  /** A sheet or band: full width almost to its ends, instead of a belly between two tendons. */
+  broad: boolean;
+}
+
+/** Muscles that are sheets or bands, by id without its side: thickness, then width. */
+const BROAD_MUSCLES: Record<string, readonly [number, number]> = {
+  "musc-gluteus-maximus": [0.62, 1.7],
+  "musc-gluteus-medius": [0.6, 1.5],
+  "musc-gluteus-minimus": [0.6, 1.3],
+  "musc-transversus-abdominis": [0.22, 3.4],
+  "musc-external-oblique": [0.32, 2.5],
+  "musc-internal-oblique": [0.3, 2.3],
+  "musc-intercostals": [0.28, 3.2],
+  "musc-serratus-anterior": [0.35, 2.0],
+  "musc-subscapularis": [0.5, 1.6],
+  "musc-infraspinatus": [0.5, 1.7],
+  "musc-rhomboids": [0.35, 1.3],
+  "musc-temporalis": [0.3, 1.5],
+  "musc-platysma": [0.2, 1.7],
+  "musc-frontalis": [0.18, 1.35],
+  "musc-occipitalis": [0.2, 1.3],
+  /* Rings round the eye and mouth: flat against the face, nearly closing the hole. */
+  "musc-orbicularis-oculi": [0.16, 0.56],
+  "musc-orbicularis-oris": [0.18, 0.56],
+};
+
+/** Trunk muscles that lie behind the chest, belly and back sheets, and how far under the surface. */
+const UNDER_TRUNK: Record<string, number> = {
+  "musc-pec-minor": 0.019,
+  "musc-intercostals": 0.02,
+  "musc-serratus-anterior": 0.01,
+  "musc-external-oblique": 0.003,
+  "musc-internal-oblique": 0.008,
+  "musc-transversus-abdominis": 0.015,
+  "musc-erector-spinae": 0.017,
+  "musc-multifidus": 0.02,
+  "musc-quadratus-lumborum": 0.022,
+  "musc-rhomboids": 0.0115,
+  "musc-levator-scapulae": 0.0115,
+  "musc-splenius-capitis": 0.0115,
+  "musc-supraspinatus": 0.0115,
+  "musc-infraspinatus": 0.0115,
+  "musc-teres-minor": 0.0115,
+  "musc-teres-major": 0.0115,
+  "musc-subscapularis": 0.018,
+};
+
+/** The curve with every point moved by `press`, the moves evened out along it so a fold in the skin makes no kink. */
+function settledLine(curve: THREE.CatmullRomCurve3, press: (p: THREE.Vector3) => void): THREE.CatmullRomCurve3 {
+  const from = curve.getSpacedPoints(12);
+  let moves = from.map((p) => {
+    const to = p.clone();
+    press(to);
+    return to.sub(p);
+  });
+  for (let pass = 0; pass < 3; pass++) {
+    moves = moves.map((m, i) =>
+      m.clone().multiplyScalar(2).add(moves[i - 1] ?? m).add(moves[i + 1] ?? m).multiplyScalar(0.25)
+    );
+  }
+  return new THREE.CatmullRomCurve3(from.map((p, i) => p.add(moves[i]!)), false, "centripetal");
+}
+
+/** How full a muscle is, from its size in the data. Hands, feet and face stay slim. */
+function muscleForm(structure: AnatomyStructure, length: number): MuscleForm {
+  const slim = structure.region === "head_neck" || structure.radiusMm < 7;
+  /* Big and long muscles fill the limb; short ones would turn into balls. */
+  const big = slim ? 0 : smoothstep01((structure.radiusMm - 6) / 8) * clamp(length / 0.16, 0.3, 1);
+  const girth = 1 + 0.5 * big;
+  const broad = BROAD_MUSCLES[structure.id.replace(/-(left|right)$/, "")];
+  if (broad) return { girth, thick: broad[0], wide: broad[1], broad: true };
+  return { girth, thick: slim ? 0.72 : 0.9, wide: slim ? 1.0 : 1.12, broad: false };
+}
+
 /**
  * Rich geometry builder for pathway-based structures (bones, striated muscles,
  * translucent cutaneous/pleural shells, lymph node chains, lobular organs, GI/airway/vascular/neural tubes).
@@ -2465,13 +2484,23 @@ export function buildCurveStructureGeometry(
   if (kind === "muscle" || sys === "muscular") {
     const isTendon =
       id.includes("achilles") || id.includes("tendon") || id.includes("aponeurosis");
+    const form = muscleForm(structure, curveLength);
     const rBelly = clamp(
       structure.radiusMm * (isTendon ? 0.00095 : 0.00142),
       isTendon ? 0.0050 : 0.0095,
       isTendon ? 0.012 : 0.029
-    );
+    ) * (isTendon ? 1 : form.girth);
+    const under = UNDER_TRUNK[id.replace(/-(left|right)$/, "")] ?? 0;
+    /* Settle the middle line deep enough first, so tucking trims the muscle instead of pressing it flat. */
+    const depth = Math.min(0.014, rBelly * form.thick * 1.05);
+    const line = isTendon
+      ? curve
+      : settledLine(curve, (p) => {
+          pressUnderSkin(p, depth);
+          if (under) pressUnderTrunk(p, under + depth);
+        });
     const geo = ensureFiniteAttributes(
-      buildProfiledSweepGeometry(curve, {
+      tuckUnderSkin(buildProfiledSweepGeometry(line, {
         tubularSegments: clamp(Math.round(curveLength * 88), 18, 40),
         radialSegments: 12,
         radiusFn: isTendon
@@ -2479,26 +2508,30 @@ export function buildCurveStructureGeometry(
               const edge = Math.abs(u - 0.5) * 2;
               return rBelly * (0.64 + 0.42 * Math.pow(edge, 2.2));
             }
-          : (u) => {
-              /* Narrow tendinous ends (0..0.18, 0.82..1.0) swelling into a central striated fusiform belly. */
-              if (u < 0.18) {
-                const k = smoothstep01(u / 0.18);
-                return rBelly * (0.22 + 0.28 * k);
-              }
-              if (u > 0.82) {
-                const k = smoothstep01((1 - u) / 0.18);
-                return rBelly * (0.22 + 0.28 * k);
-              }
-              const bellyU = (u - 0.18) / 0.64;
-              return rBelly * (0.50 + 0.78 * Math.pow(Math.sin(bellyU * Math.PI), 0.72));
-            },
-        aspectU: isTendon ? 1.32 : 1.28,
-        aspectV: isTendon ? 0.62 : 0.72,
+          : form.broad
+            ? (u) => rBelly * (0.86 + 0.42 * Math.sin(u * Math.PI))
+            : (u) => {
+                /* Narrow tendinous ends (0..0.18, 0.82..1.0) swelling into a central striated fusiform belly. */
+                if (u < 0.18) {
+                  const k = smoothstep01(u / 0.18);
+                  return rBelly * (0.22 + 0.28 * k);
+                }
+                if (u > 0.82) {
+                  const k = smoothstep01((1 - u) / 0.18);
+                  return rBelly * (0.22 + 0.28 * k);
+                }
+                const bellyU = (u - 0.18) / 0.64;
+                return rBelly * (0.50 + 0.78 * Math.pow(Math.sin(bellyU * Math.PI), 0.72));
+              },
+        aspectU: isTendon ? 1.32 : form.thick,
+        aspectV: isTendon ? 0.62 : form.wide,
         fluteAmp: isTendon ? 0.03 : 0.105,
         fluteFreq: isTendon ? 6 : 10,
-        capScale: 0.40,
-      })
+        capScale: form.broad ? 0.2 : 0.40,
+        outward: isTendon ? undefined : outwardFrom(line.getPointAt(0.5)),
+      }))
     );
+    if (under) tuckUnderTrunk(geo, under);
     return { geometry: geo, pickRadius: Math.max(0.014, rBelly * 1.25), wantsHalo: false };
   }
 
@@ -2727,6 +2760,7 @@ export class AnatomyStage {
   private lastRenderW = 0;
   private lastRenderH = 0;
   private lastRenderDpr = 0;
+  private cover: DrawerCover = { left: 0, right: 0 };
   /* Hover picking waits here: only the last pointer position, looked up at most once a frame. */
   private pendingHover: { x: number; y: number } | null = null;
   private hoverRafId: number | null = null;
@@ -3406,6 +3440,8 @@ export class AnatomyStage {
     const hasSelection = this.selectedId !== null;
     const soloSystem = this.getSoloSystem();
     const soloTuning = soloSystem ? getSoloSystemTuning(soloSystem) : null;
+    const picked = this.selectedId ? this.visualById.get(this.selectedId) : undefined;
+    const buried = picked !== undefined && picked.structure.system !== "integumentary";
 
     for (const v of this.visuals) {
       const sysVisible = this.visibleSystems[v.structure.system] !== false;
@@ -3554,6 +3590,16 @@ export class AnatomyStage {
         v.mainMaterial.color.copy(base.color);
         v.mainMaterial.emissive.copy(v.baseColor);
         v.mainMaterial.depthWrite = false;
+        if (uHighlightMix) uHighlightMix.value = 0.0;
+      } else if (tier === "dimmed" && this.viewMode === "solid" && !hasInjury) {
+        /* Solid stays solid: the rest only turns a little darker. Skin thins when it hides the picked part. */
+        const skinInTheWay = v.structure.system === "integumentary" && buried;
+        v.targetOpacity = base.opacity * (skinInTheWay ? 0.12 : SOLID_REST_OPACITY) * peel;
+        v.targetEmissive = base.emissive * 0.5;
+        v.targetHaloOpacity = 0;
+        v.mainMaterial.color.copy(base.color).multiplyScalar(0.78);
+        v.mainMaterial.emissive.copy(v.baseColor);
+        v.mainMaterial.depthWrite = base.depthWrite && !skinInTheWay && peel > 0.88;
         if (uHighlightMix) uHighlightMix.value = 0.0;
       } else if (tier === "dimmed") {
         const boneContextFloor =
@@ -4047,8 +4093,26 @@ export class AnatomyStage {
 
   private fitViewport(): void {
     // Leave room for feet and hands in the full-body view, even in tall tabs.
-    this.camera.zoom = Math.min(0.91, 1.9 * this.camera.aspect);
+    this.camera.zoom = Math.min(0.91, 1.9 * this.freeAspect());
+    const width = Math.max(1, this.container.clientWidth);
+    const height = Math.max(1, this.container.clientHeight);
+    const shift = drawerShift(width, this.cover);
+    if (shift === 0) this.camera.clearViewOffset();
+    else this.camera.setViewOffset(width, height, shift, 0, width, height);
     this.camera.updateProjectionMatrix();
+  }
+
+  /** Width over height of the part of the view no drawer lies over. */
+  private freeAspect(): number {
+    const width = Math.max(1, this.container.clientWidth);
+    return (this.camera.aspect * freeWidth(width, this.cover)) / width;
+  }
+
+  /** How many pixels of the view a drawer hides on each side. The body is centred in what is left. */
+  public setDrawerCover(cover: DrawerCover): void {
+    if (cover.left === this.cover.left && cover.right === this.cover.right) return;
+    this.cover = { ...cover };
+    this.fitViewport();
   }
 
   private handleResize(): void {
@@ -4496,7 +4560,7 @@ export class AnatomyStage {
       half: [half.x, half.y, half.z],
       dir: [towards.x, towards.y, towards.z],
       fovDeg: this.camera.fov,
-      aspect: this.camera.aspect,
+      aspect: this.freeAspect(),
       zoom: this.camera.zoom,
       margin,
     });
