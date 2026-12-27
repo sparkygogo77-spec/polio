@@ -12,26 +12,63 @@ import {
   Wrench,
 } from "lucide-react";
 import type { SystemMountProps } from "../types";
-import { BMW_M340I_2023_PACK, VEHICLE_PACKS } from "./bmwM340i2023";
-import { evaluateZfFillTemp, validateVehicleProcedure } from "./schema";
+import { VEHICLE_PACKS } from "./vehiclePacks";
+import { evaluateZfFillTemp, findCrossVehicleLeaks, validateVehicleProcedure, type VehicleServicePack } from "./schema";
+import { FordTempTrainer } from "./FordTempTrainer";
 import { CarBay3DCanvas } from "./CarBay3DCanvas";
 
 export function CarServiceSystem(_props: SystemMountProps) {
-  const pack = BMW_M340I_2023_PACK;
+  const [vehicleId, setVehicleId] = React.useState(VEHICLE_PACKS[0]!.vehicle.vehicleId);
+  // Ticks live up here so they survive switching cars. Keys are procedure ids, which are unique to one car.
+  const [doneSteps, setDoneSteps] = React.useState<Record<string, boolean>>({});
+  const pack = VEHICLE_PACKS.find((p) => p.vehicle.vehicleId === vehicleId) ?? VEHICLE_PACKS[0]!;
+
+  return (
+    <div className="mx-auto flex max-w-7xl flex-col gap-4 p-4">
+      <div role="group" aria-label="Choose a car" className="flex flex-wrap gap-2">
+        {VEHICLE_PACKS.map(({ vehicle }) => {
+          const active = vehicle.vehicleId === pack.vehicle.vehicleId;
+          return (
+            <button
+              key={vehicle.vehicleId}
+              type="button"
+              data-car-vehicle={vehicle.vehicleId}
+              aria-pressed={active}
+              onClick={() => setVehicleId(vehicle.vehicleId)}
+              className={`rounded-xl border px-4 py-2 text-left transition active:translate-y-px ${
+                active
+                  ? "border-sky-400 bg-sky-500/20 text-white"
+                  : "border-slate-700 bg-slate-950 text-slate-300 hover:border-slate-500"
+              }`}
+            >
+              <span className="block text-sm font-bold">{vehicle.year} {vehicle.make} {vehicle.model}</span>
+              <span className="block text-[11px] text-slate-400">{vehicle.engineCode.split(" (")[0]} · {vehicle.transmissionCode}</span>
+            </button>
+          );
+        })}
+      </div>
+      {/* The key gives each car a fresh bay: no step, procedure or temperature carries over. */}
+      <VehicleBay key={pack.vehicle.vehicleId} pack={pack} doneSteps={doneSteps} setDoneSteps={setDoneSteps} />
+    </div>
+  );
+}
+
+interface VehicleBayProps {
+  pack: VehicleServicePack;
+  doneSteps: Record<string, boolean>;
+  setDoneSteps: React.Dispatch<React.SetStateAction<Record<string, boolean>>>;
+}
+
+function VehicleBay({ pack, doneSteps, setDoneSteps }: VehicleBayProps) {
   const [procId, setProcId] = React.useState(pack.procedures[0]!.id);
   const procedure = pack.procedures.find((p) => p.id === procId) ?? pack.procedures[0]!;
   const [stepIdx, setStepIdx] = React.useState(0);
-  const [doneSteps, setDoneSteps] = React.useState<Record<string, boolean>>({});
   const [zfTempC, setZfTempC] = React.useState(35);
-
-  React.useEffect(() => {
-    setStepIdx(0);
-  }, [procId]);
 
   const step = procedure.steps[Math.min(stepIdx, procedure.steps.length - 1)]!;
   const validationErrors = React.useMemo(
-    () => validateVehicleProcedure(pack.vehicle, procedure),
-    [pack.vehicle, procedure],
+    () => [...validateVehicleProcedure(pack.vehicle, procedure), ...findCrossVehicleLeaks(pack, VEHICLE_PACKS)],
+    [pack, procedure],
   );
   const zfEval = evaluateZfFillTemp(zfTempC);
   const stepKey = `${procedure.id}:${step.stepNumber}`;
@@ -55,7 +92,7 @@ export function CarServiceSystem(_props: SystemMountProps) {
   }
 
   return (
-    <div data-car-service={pack.vehicle.vehicleId} className="mx-auto flex max-w-7xl flex-col gap-4 p-4">
+    <div data-car-service={pack.vehicle.vehicleId} className="flex flex-col gap-4">
       {/* Strict Vehicle-Locked Banner */}
       <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-sky-500/35 bg-gradient-to-br from-slate-900 via-slate-900 to-sky-950/35 p-4">
         <div className="space-y-1">
@@ -71,7 +108,7 @@ export function CarServiceSystem(_props: SystemMountProps) {
             {!procedure.specVerifiedAgainstOemDoc && (
               <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/50 bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-amber-200">
                 <AlertTriangle className="size-3.5" />
-                Unverified Draft — Confirm vs BMW ISTA
+                Unverified Draft — Confirm vs {pack.vehicle.oemDocName}
               </span>
             )}
           </div>
@@ -81,7 +118,10 @@ export function CarServiceSystem(_props: SystemMountProps) {
           <p className="text-xs text-slate-300">
             <strong>Engine:</strong> {pack.vehicle.engineCode} ({pack.vehicle.engineSummary}) ·{" "}
             <strong>Trans:</strong> {pack.vehicle.transmissionCode} ·{" "}
-            <strong>Dipstick:</strong> {pack.vehicle.dipstickPresent ? "Yes" : "None (Electronic iDrive Only)"}
+            <strong>Oil level:</strong> {pack.vehicle.oilLevelMethod}
+          </p>
+          <p data-firing-order="" className="text-xs text-slate-300">
+            <strong>Firing order:</strong> <span className="font-mono">{pack.vehicle.firingOrder.join("-")}</span> · {pack.vehicle.cylinderLayout}
           </p>
         </div>
 
@@ -94,7 +134,7 @@ export function CarServiceSystem(_props: SystemMountProps) {
                 key={p.id}
                 type="button"
                 data-car-proc={p.id}
-                onClick={() => setProcId(p.id)}
+                onClick={() => { setProcId(p.id); setStepIdx(0); }}
                 className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
                   active
                     ? "border-sky-400 bg-sky-500/20 text-white"
@@ -112,13 +152,16 @@ export function CarServiceSystem(_props: SystemMountProps) {
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
         <div className="flex flex-col gap-3 lg:col-span-6">
           <CarBay3DCanvas
+            vehicleId={pack.vehicle.vehicleId}
+            procedureId={procedure.id}
+            stepNumber={step.stepNumber}
             bayZone={step.bayZone}
             highlightPartId={step.highlightPartId}
             stepLabel={`Step ${step.stepNumber}/${procedure.steps.length}: ${step.title}`}
           />
 
           {/* Interactive ZF 8HP51 Fill-Temperature Window Simulator */}
-          {procedure.hasZfTempSimulator && (
+          {procedure.fluidTempSim === "zf-8hp51-fill" && (
             <div
               data-zf-temp-sim=""
               className="space-y-2.5 rounded-xl border border-slate-800 bg-slate-900/90 p-3.5 text-xs"
@@ -166,10 +209,12 @@ export function CarServiceSystem(_props: SystemMountProps) {
             </div>
           )}
 
+          {procedure.fluidTempSim === "ford-10r80-hot-check" && <FordTempTrainer />}
+
           {/* OEM Parts & Fluid Spec Sheet */}
           <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-900/90 p-3.5 text-xs">
             <div className="flex items-center justify-between">
-              <span className="font-bold text-white">Exact OEM Parts &amp; Fluids ({procedure.engineOrTransCode})</span>
+              <span className="font-bold text-white">Parts &amp; Fluids ({procedure.engineOrTransCode})</span>
               <span className="font-mono text-[10px] text-slate-400">
                 ~{procedure.estMinutes} min · {procedure.intervalMiles}
               </span>
@@ -257,7 +302,7 @@ export function CarServiceSystem(_props: SystemMountProps) {
                   <div className="rounded-lg border border-amber-400/35 bg-amber-500/10 p-2.5">
                     <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-amber-300">
                       <Gauge className="size-3.5" />
-                      Exact Torque Spec
+                      {procedure.specVerifiedAgainstOemDoc ? "Torque" : "Draft Torque — Confirm First"}
                     </div>
                     <div className="mt-1 font-mono text-base font-bold text-white">
                       {step.torque.nm} Nm <span className="text-xs font-normal text-amber-200">({step.torque.ftLb} ft-lb)</span>
@@ -285,7 +330,7 @@ export function CarServiceSystem(_props: SystemMountProps) {
             <div className="space-y-1">
               <div className="flex items-center gap-1.5 font-semibold text-slate-200">
                 <Wrench className="size-3.5 text-sky-400" />
-                Exact Tools / Sockets Needed
+                Tools Needed
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {step.tools.map((tool) => (
@@ -328,7 +373,7 @@ export function CarServiceSystem(_props: SystemMountProps) {
           </div>
 
           <div className="mt-auto rounded-lg border border-slate-800 bg-slate-950/60 px-3 py-2 text-[11px] text-slate-400">
-            <strong>Architecture Note:</strong> {VEHICLE_PACKS.length} chassis-locked pack loaded (2023 BMW M340i G20). Adding a new vehicle registers its own independent schema-validated pack under <code className="text-sky-300">src/systems/car-service/</code> so a Civic, F-150, or Mustang never inherits wrong BMW torque or dipstick steps.
+            These numbers are for the {pack.vehicle.year} {pack.vehicle.make} {pack.vehicle.model} ({pack.vehicle.chassisCode}) only. Do not use them on another car.
           </div>
         </div>
       </div>

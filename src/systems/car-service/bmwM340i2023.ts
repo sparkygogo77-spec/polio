@@ -17,6 +17,11 @@ export const BMW_M340I_2023_PACK: VehicleServicePack = {
     transmissionCode: "ZF 8HP51",
     drivetrain: "Longitudinal Front-Engine · RWD",
     dipstickPresent: false,
+    oilLevelMethod: "No dipstick: read it on the iDrive screen",
+    firingOrder: [1, 5, 3, 6, 2, 4],
+    cylinderLayout: "One straight row: cylinder 1 at the front, 6 under the windshield cowl",
+    oemDocName: "BMW ISTA",
+    signatureTokens: ["BMW", "M340i", "G20", "B58", "ZF", "8HP", "Lifeguard", "iDrive", "ISTA", "Longlife", "LL-17", "Mann", "VANOS", "Bimmer"],
   },
   procedures: [
     {
@@ -217,7 +222,7 @@ export const BMW_M340I_2023_PACK: VehicleServicePack = {
       intervalMiles: "50,000–60,000 mi (ZF official — ignore 'Lifetime' marketing)",
       summary:
         "Strict ZF 8HP51 service: level lift, crack 8 mm fill plug FIRST, drain & replace composite pan with integrated filter (13× T40 bolts · 10 Nm star pattern), refill ZF LifeguardFluid 8, cycle gears engine-running, and seal final level inside the 30°C–40°C live temp window.",
-      hasZfTempSimulator: true,
+      fluidTempSim: "zf-8hp51-fill",
       partsAndFluids: [
         { name: "Transmission Fluid", oemSpec: "ZF LifeguardFluid 8 (Green/Amber) · BMW ATF 3+", quantity: "5–6 L on hand (~4.5–5.5 L used)", notes: "NEVER mix generic Dexron/Mercon ATF into a ZF 8HP51." },
         { name: "Integrated Filter / Pan Assembly", oemSpec: "OEM ZF 8HP51 Composite Pan Kit (pan + gasket + magnets + 13× T40 bolts + fill plug)", quantity: "1 complete kit", notes: "Filter is permanently ultrasonic-welded inside the pan; always replace the entire pan." },
@@ -313,5 +318,3 @@ export const BMW_M340I_2023_PACK: VehicleServicePack = {
     },
   ],
 };
-
-export const VEHICLE_PACKS: readonly VehicleServicePack[] = [BMW_M340I_2023_PACK];
