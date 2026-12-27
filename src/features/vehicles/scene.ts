@@ -14,7 +14,7 @@ import { bumpTilt } from "./data/engineering.ts";
 import { carSteer } from "./data/steering.ts";
 import { BELT, EPI, autoShapes, beltRadii, beltShape, coneShape, coneShift, gearShape, joined, layBelt, manualLayout, manualShapes, openCase, rodShape } from "./gearboxModels.ts";
 import { ENGINES } from "./data/engines.ts";
-import { CRANK_Y, bankShape, blockShape, boreShape, crankShape, engineLayout, pistonShape, poseEngine, rodLinkShape, type EngineRig } from "./engineModels.ts";
+import { CRANK_Y, bankShape, blockShape, boreShape, crankShape, engineLayout, motorShapes, pistonShape, poseEngine, rodLinkShape, type EngineRig } from "./engineModels.ts";
 import { applyFrame, frameView, isShownInScene } from "../ocmap/stageKit.ts";
 import type { End, LayerId, SceneGrip, SceneState, SecondCar, VehicleData, VehicleId, WheelId } from "./types.ts";
 
@@ -161,7 +161,7 @@ export function fitDistance(half: THREE.Vector3, dir: readonly [number, number, 
 const COLORS = {
   steel: "#8494ab", dark: "#334155", engine: "#f97316", head: "#fdba74", exhaust: "#a8a29e", turbo: "#fbbf24", fuel: "#78716c",
   gear: "#22d3ee", shaft: "#67e8f9", axle: "#0ea5e9", spring: "#facc15", link: "#a3e635", bar: "#e879f9", brake: "#cbd5e1",
-  battery: "#22c55e", motor: "#a78bfa", sun: "#fde047", ring: "#38bdf8", planet: "#fb7185", tyre: "#1f2937", rim: "#94a3b8", pump: "#2dd4bf", steer: "#fda4af", mark: "#f8fafc",
+  battery: "#22c55e", motor: "#a78bfa", copper: "#d9773a", sun: "#fde047", ring: "#38bdf8", planet: "#fb7185", tyre: "#1f2937", rim: "#94a3b8", pump: "#2dd4bf", steer: "#fda4af", mark: "#f8fafc",
 } as const;
 type ColorId = keyof typeof COLORS;
 
@@ -374,6 +374,14 @@ class CarBuilder {
     const wire = radius * 0.17;
     this.mesh(to, this.shared(`coil ${height} ${radius}`, () => new THREE.TubeGeometry(new Helix(radius, height, wire), COIL_TURNS * 12, wire, 5)), "spring", [0, 0, 0]);
     this.tube(to, radius * 0.35, height * 1.15, "y", "steel", [0, -foot, 0], 6);
+  }
+
+  /** A motor cut open round `at`. `spin` is its turning piece, which holds the drum. */
+  motor(to: THREE.Object3D, spin: THREE.Object3D, radius: number, long: number, at: V3): void {
+    const s = motorShapes(radius, long);
+    this.mesh(to, s.case, "motor", at).userData.motorCase = true;
+    this.mesh(to, s.windings, "copper", at).userData.windings = true;
+    this.mesh(spin, s.drum, "steel", [0, 0, at[2] - spin.position.z]).userData.drum = true;
   }
 
   arrows(points: V3[], flow: ArrowRun["flow"], geo: THREE.BufferGeometry, mat: THREE.Material, bolted = true): void {
@@ -724,7 +732,7 @@ function buildCar(v: VehicleData, mats: Record<ColorId, THREE.MeshStandardMateri
       if (k === l.open) b.mesh(bank, bankShape(l), "engine", [0, 0, 0]);
       else b.box(bank, [len, 0.2, 0.17], "engine", [0, 0.25, 0]);
       b.box(bank, [len * 0.96, 0.07, 0.19], "head", [0, 0.38, 0]);
-      b.mesh(bank, joined(Array.from({ length: l.perBank }, (_, c) => new THREE.CylinderGeometry(0.035, 0.035, 0.05, 8).translate((c - (l.perBank - 1) / 2) * 0.15, 0.44, 0))), "dark", [0, 0, 0]);
+      b.mesh(bank, joined(Array.from({ length: l.perBank }, (_, c) => new THREE.CylinderGeometry(0.035, 0.035, 0.05, 8).translate(l.middle + (c - (l.perBank - 1) / 2) * l.pitch, 0.44, 0))), "dark", [0, 0, 0]);
     });
     b.mesh(works, boreShape(l), "dark", [0, 0, 0]);
     /* The pulley and the crankshaft are one turning piece. */
@@ -923,10 +931,10 @@ function buildCar(v: VehicleData, mats: Record<ColorId, THREE.MeshStandardMateri
       ["drive-motor", "Drive motor (MG2)", "Adds its pull to the ring gear. When you slow down it runs backwards as a generator.", z - 0.28, 0.16, "motorRpm"],
     ] as const) {
       const m = b.part(id, "motor", "driveline", name, job);
-      b.tube(m, rad, 0.1, "z", "motor", [at[0], at[1], mz], 12);
       const face = new THREE.Group();
       face.position.set(at[0], at[1], mz - 0.06);
       m.add(face);
+      b.motor(m, face, rad, 0.1, [at[0], at[1], mz]);
       b.box(face, [rad * 1.6, 0.03, 0.03], "mark", [0, 0, 0]);
       b.rig.spinners.push({ node: face, axis: "z", key, sign: -1 });
     }
@@ -941,10 +949,10 @@ function buildCar(v: VehicleData, mats: Record<ColorId, THREE.MeshStandardMateri
       const dir = end === "front" ? 1 : -1;
       const g = b.part(`${end}-motor`, "motor", "driveline", m.name, "Pulls at once from a standstill, and runs backwards as a generator when you slow down.");
       const rad = end === "rear" ? 0.16 : 0.13;
-      b.tube(g, rad, 0.34, "z", "motor", [x + dir * 0.24, r + 0.06, 0.12], 12);
       const face = new THREE.Group();
       face.position.set(x + dir * 0.24, r + 0.06, 0.3);
       g.add(face);
+      b.motor(g, face, rad, 0.34, [x + dir * 0.24, r + 0.06, 0.12]);
       b.box(face, [rad * 1.6, 0.035, 0.03], "mark", [0, 0, 0]);
       b.rig.spinners.push({ node: face, axis: "z", key: "motorRpm", sign: -1, end });
       const red = b.part(`${end}-reduction`, "gearbox", "driveline", `${end === "front" ? "Front" : "Rear"} single gear, 9:1`, "One fixed gear set. The motor turns nine times for each turn of the wheels.");

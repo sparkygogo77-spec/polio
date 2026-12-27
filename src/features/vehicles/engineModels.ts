@@ -6,16 +6,16 @@
  */
 import * as THREE from "three";
 import { pistonRise, type EngineShape } from "./data/engines.ts";
-import { joined, openCase, rodShape } from "./gearboxModels.ts";
-
-type V3 = [number, number, number];
+import { joined, openCase, rodShape, type OpenSide } from "./gearboxModels.ts";
 
 /** Metres drawn for each real millimetre. A little over life size, so the works fill the drawn block. */
 export const ENGINE_SCALE = 0.00122;
 /** Middle of the crankshaft below the middle of the engine, metres. */
 export const CRANK_Y = -0.08;
 /** Between one cylinder and the next in a row, metres. */
-export const PITCH = 0.15;
+const PITCH = 0.15;
+/** A sideways engine has the car's left frame rail against its far end, so that end stays solid and the four cylinders sit closer, past it. */
+const SIDEWAYS = { pitch: 0.125, middle: 0.0795, solid: 0.172 } as const;
 /** How far the piston reaches below and above its pin, metres. */
 export const PISTON = { below: 0.013, above: 0.027, gap: 0.0012 } as const;
 /** Two rods on one place of the crankshaft sit side by side, this far each way from its middle. */
@@ -32,7 +32,7 @@ export interface Cylinder {
   /** Where its crank pin stands on the crankshaft at rest, radians from upright. */
   pin: number;
 }
-export interface EngineLayout { cylinders: Cylinder[]; /** Lean of each row, radians. */ banks: number[]; perBank: number; long: number; bore: number; throwLength: number; rod: number; /** The row whose side is cut away. */ open: number }
+export interface EngineLayout { cylinders: Cylinder[]; /** Lean of each row, radians. */ banks: number[]; perBank: number; /** Between cylinders, and the middle of the row along the engine. */ pitch: number; middle: number; long: number; /** How much of the back end is not hollow. */ solid: number; bore: number; throwLength: number; rod: number; /** The row whose side is cut away. */ open: number }
 
 const rad = (deg: number) => (deg * Math.PI) / 180;
 /** Crank pins of a four in a row, and of a V8 (each carries two rods), degrees. */
@@ -42,12 +42,13 @@ const SIX = [[0, 120, 240], [240, 0, 120]] as const;
 
 export function engineLayout(shape: EngineShape, count: 4 | 6 | 8): EngineLayout {
   const half = rad((shape.vAngleDeg?.value ?? 0) / 2), banks = count === 4 ? [0] : [half, -half], perBank = count / banks.length;
+  const { pitch, middle, solid } = count === 4 ? SIDEWAYS : { pitch: PITCH, middle: 0, solid: 0 };
   const cylinders = banks.flatMap((lean, bank) => Array.from({ length: perBank }, (_, n): Cylinder => ({
-    bank, lean, x: (n - (perBank - 1) / 2) * PITCH + (banks.length === 2 ? (bank ? -BESIDE : BESIDE) : 0),
+    bank, lean, x: middle + (n - (perBank - 1) / 2) * pitch + (banks.length === 2 ? (bank ? -BESIDE : BESIDE) : 0),
     pin: count === 6 ? lean - rad(SIX[bank]![n]!) : rad((count === 4 ? FOUR : EIGHT)[n]!),
   })));
   return {
-    cylinders, banks, perBank, long: perBank * PITCH + 0.1, bore: shape.boreMm.value * ENGINE_SCALE, throwLength: (shape.strokeMm.value * ENGINE_SCALE) / 2, rod: shape.rodMm.value * ENGINE_SCALE,
+    cylinders, banks, perBank, pitch, middle, solid, long: perBank * PITCH + 0.1, bore: shape.boreMm.value * ENGINE_SCALE, throwLength: (shape.strokeMm.value * ENGINE_SCALE) / 2, rod: shape.rodMm.value * ENGINE_SCALE,
     /* In the wide V the far row's inner side faces up at the viewer; in the others the near row's outer side does. */
     open: count === 8 ? 1 : 0,
   };
@@ -56,16 +57,23 @@ export function engineLayout(shape: EngineShape, count: 4 | 6 | 8): EngineLayout
 /** A shape made for an upright cylinder, leaned over to its row. */
 const leaned = (g: THREE.BufferGeometry, lean: number) => g.rotateX(lean);
 
+/** A cut-open case as long as the engine, with its back end solid where the layout asks for it. */
+function longCase(l: EngineLayout, high: number, wide: number, y: number, open: readonly OpenSide[]): THREE.BufferGeometry[] {
+  const parts = [openCase([l.long - l.solid, high, wide], [l.solid / 2, y, 0], open, WALL)];
+  if (l.solid) parts.push(new THREE.BoxGeometry(l.solid, high, wide).translate((l.solid - l.long) / 2, y, 0));
+  return parts;
+}
+
 /** The block with its side and top cut away. The rows of cylinders cover the top. */
 export function blockShape(l: EngineLayout): THREE.BufferGeometry {
-  const wide = l.banks.length === 2 ? 0.36 : 0.24, parts = [openCase([l.long, 0.26, wide], [0, -0.05 - CRANK_Y, 0], ["+z", "+y"], WALL)];
+  const wide = l.banks.length === 2 ? 0.36 : 0.24, parts = longCase(l, 0.26, wide, -0.05 - CRANK_Y, ["+z", "+y"]);
   /* A wide V leaves a gap between its rows, so a plate closes it. */
   if (l.banks[0]! > rad(40)) parts.push(new THREE.BoxGeometry(l.long, 0.014, 0.1).translate(0, 0.165, 0));
   return joined(parts);
 }
 
 export function bankShape(l: EngineLayout): THREE.BufferGeometry {
-  return openCase([l.long, BANK.high, BANK.wide], [0, BANK.from + BANK.high / 2, 0], ["+z", "-y"], WALL);
+  return joined(longCase(l, BANK.high, BANK.wide, BANK.from + BANK.high / 2, ["+z", "-y"]));
 }
 
 /** The far half of each bore, and the roof the piston comes up to. */
@@ -79,7 +87,7 @@ export function boreShape(l: EngineLayout): THREE.BufferGeometry {
     parts.push(leaned(g.translate(c.x, (low + high) / 2, 0), c.lean));
   }
   const top = BANK.from + BANK.high - WALL;
-  for (const lean of l.banks) parts.push(leaned(new THREE.BoxGeometry(l.long - WALL * 2, top - high, l.bore).translate(0, (top + high) / 2, 0), lean));
+  for (const lean of l.banks) parts.push(leaned(new THREE.BoxGeometry(l.long - l.solid - WALL * 2, top - high, l.bore).translate(l.solid / 2, (top + high) / 2, 0), lean));
   return joined(parts);
 }
 
@@ -92,9 +100,9 @@ export function crankShape(l: EngineLayout): THREE.BufferGeometry {
     parts.push(leaned(new THREE.BoxGeometry(thick, up - down, 0.034).translate(x, (up + down) / 2, 0), pin));
   };
   const reach = two ? 0.03 : 0.02;
-  let from = -l.long / 2;
+  let from = l.solid - l.long / 2;
   for (let n = 0; n < l.perBank; n++) {
-    const x = (n - (l.perBank - 1) / 2) * PITCH, here = l.cylinders.filter((c) => Math.abs(c.x - x) < PITCH / 2);
+    const x = l.middle + (n - (l.perBank - 1) / 2) * l.pitch, here = l.cylinders.filter((c) => Math.abs(c.x - x) < l.pitch / 2);
     const pins = six ? here : here.slice(0, 1);
     for (const c of pins) {
       const wide = six ? BESIDE * 2 - 0.004 : reach * 2;
@@ -151,10 +159,30 @@ export function poseEngine(rig: EngineRig): void {
 
 /* ---- motors: a still ring with copper windings, and a drum that turns inside it ---- */
 
-/** A tube along z with a slice cut out of it, so the drum inside can be seen. `gap` is the slice, radians, facing `toward`. */
-export function motorCase(radius: number, long: number, toward: number, gap: number, wall = 0.012): THREE.BufferGeometry {
-  const w = long / 2, ring: V3[] = [[radius - wall, -w, 0], [radius, -w, 0], [radius, w, 0], [radius - wall, w, 0], [radius - wall, -w, 0]];
-  const g = new THREE.LatheGeometry(ring.map(([r, y]) => new THREE.Vector2(r, y)), 12, 0, Math.PI * 2 - gap);
-  /* The lathe starts at +z and turns toward +x; laid along z its start is at -y. */
-  return g.rotateX(Math.PI / 2).rotateZ(toward + gap / 2 + Math.PI / 2);
+/** The slice cut out of a motor: how wide, and which way it faces round z, radians. Up and forward, toward the viewer. */
+const CUT = { wide: rad(120), toward: rad(34) } as const;
+const BARS = 11;
+
+/** A ring along z with a slice cut out of it and its cut ends closed. */
+function cutRing(inner: number, outer: number, long: number, z = 0): THREE.BufferGeometry[] {
+  const w = long / 2, ring = [[inner, -w], [outer, -w], [outer, w], [inner, w], [inner, -w]].map(([r, y]) => new THREE.Vector2(r, y));
+  /* The lathe starts at -y once it lies along z. */
+  const hoop = new THREE.LatheGeometry(ring, 12, 0, Math.PI * 2 - CUT.wide).rotateX(Math.PI / 2).rotateZ(CUT.toward + CUT.wide / 2 + Math.PI / 2);
+  const ends = [1, -1].map((s) => new THREE.BoxGeometry(outer - inner, 0.001, long).translate((inner + outer) / 2, 0, 0).rotateZ(CUT.toward + (s * CUT.wide) / 2));
+  return [hoop, ...ends].map((g) => g.translate(0, 0, z));
+}
+
+/** One motor round the middle of its own axle, which lies along z. Drawn sizes, by eye. */
+export function motorShapes(radius: number, long: number): { case: THREE.BufferGeometry; windings: THREE.BufferGeometry; drum: THREE.BufferGeometry } {
+  const copper = radius - 0.03, drum = radius - 0.05, bars = Array.from({ length: BARS }, (_, n) => {
+    const a = CUT.toward + CUT.wide / 2 + ((n + 0.5) / BARS) * (Math.PI * 2 - CUT.wide);
+    return new THREE.BoxGeometry(0.02, 0.022, long * 0.96).translate(copper, 0, 0).rotateZ(a);
+  });
+  return {
+    case: joined(cutRing(radius - 0.014, radius, long)),
+    /* Bars along the motor, joined by a loop of wire at each end. */
+    windings: joined([...bars, ...[1, -1].flatMap((s) => cutRing(copper - 0.012, copper + 0.013, long * 0.12, s * long * 0.44))]),
+    /* Three ribs along the drum show it turning. */
+    drum: joined([rodShape(drum, long * 0.84, "z", [0, 0, 0], 12), rodShape(0.018, long, "z", [0, 0, 0], 8), ...[0, 1, 2].map((n) => new THREE.BoxGeometry(0.008, 0.016, long * 0.84).translate(drum, 0, 0).rotateZ((n * Math.PI * 2) / 3))]),
+  };
 }

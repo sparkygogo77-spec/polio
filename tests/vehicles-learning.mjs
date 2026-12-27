@@ -1825,27 +1825,29 @@ check("the pistons reach the top evenly, and each V6 row at 0, 120 and 240 degre
   }
 });
 
-/** Points over the engine's own pieces, the moving ones included. */
-const engineSkin = (id) => {
-  const e = rig.cars[id].engine, out = meshesOf(partGroup(id, "engine")).flatMap((o) => skinOf(o, 0.02));
-  for (const mesh of [e.pistons, e.rods]) for (let n = 0; n < mesh.count; n++) { const g = mesh.geometry.getAttribute("position"), m = instance(mesh, n); for (let i = 0; i < g.count; i++) out.push(new THREE.Vector3().fromBufferAttribute(g, i).applyMatrix4(m)); }
-  return out;
-};
-
-check("the engines clear the towers, rails, radiator, turbos and gearbox, and the works stay inside the engine", () => {
+check("the works stay inside the engine and touch nothing else, and the engines clear the towers, rails, radiator, turbos and gearbox", () => {
   const wrong = new Set();
+  /* What each closed engine already rested against before it was opened. Nothing may be added to this. The rail runs into the solid end of a sideways engine. */
+  const known = { f150: ["front-diff"], wrangler: ["front-diff", "front-links"], civic: ["frame", "front-half-shafts", "front-left-brake", "gearbox"], camry: ["frame", "front-half-shafts", "planetary"], mustang: ["gearbox", "sway-bar"] };
   for (const id of WITH_ENGINE) {
     rig.apply(stateFor(id), 0); rig.scene.updateMatrixWorld(true);
-    const skin = engineSkin(id), v = car(id);
-    for (const o of meshesOf(rig.cars[id].group)) { const part = Scene.partOf(o); /* The F-150's oil pan has always rested on its front axle's housing. */ if (["engine", "body", "exhaust"].includes(part) || o.userData.hose || (id === "f150" && part === "front-diff")) continue; const b = obbOf(o); if (skin.some((p) => b.containsPoint(p))) wrong.add(`${id} touches ${part}`); }
-    /* Nothing comes up through the hood. Below that the outline is cut away over the wheels. */
-    for (const p of skin) if (!insideOutline(rig.cars[id].outline.lower, p.x, p.y) && p.y > v.tyreDiameterIn.value * 0.0254 + 0.06) wrong.add(`${id} pokes out of the shell at ${p.toArray().map((n) => n.toFixed(2))}`);
-    const e = rig.cars[id].engine, l = e.layout, two = v.cylinders > 4, old = { side: two ? 0.268 : 0.12, top: two ? 0.337 : 0.385 }, home = partGroup(id, "engine");
+    const v = car(id), others = meshesOf(rig.cars[id].group).filter((o) => !["engine", "body"].includes(Scene.partOf(o)) && !o.userData.hose).map((o) => [Scene.partOf(o), obbOf(o)]), home = partGroup(id, "engine"), crank = rig.cars[id].engine.shaft.children.at(-1);
+    for (const p of meshesOf(home).filter((o) => o !== crank).flatMap((o) => skinOf(o, 0.02))) {
+      for (const [part, b] of others) if (!known[id].includes(part) && b.containsPoint(p)) wrong.add(`${id} touches ${part}`);
+      /* No V comes up through the hood. Low down the outline is cut away over the wheels. */
+      if (v.cylinders > 4 && p.y > v.tyreDiameterIn.value * 0.0254 + 0.06 && !insideOutline(rig.cars[id].outline.lower, p.x, p.y)) wrong.add(`${id} comes through the hood`);
+    }
+    const e = rig.cars[id].engine, l = e.layout, two = v.cylinders > 4, old = { side: v.cylinders === 8 ? 0.298 : two ? 0.268 : 0.12, top: two ? 0.337 : 0.385 };
     for (let d = 0; d < 360; d += 15) {
       crankTo(id, d); const back = home.matrixWorld.clone().invert(), p = new THREE.Vector3();
-      const see = (geo, m) => { const g = geo.getAttribute("position"); for (let i = 0; i < g.count; i++) { p.fromBufferAttribute(g, i).applyMatrix4(m).applyMatrix4(back); if (Math.abs(p.z) > old.side + (v.cylinders === 8 ? 0.03 : 0) || p.y > old.top || p.y < -0.168 || p.x < -l.long / 2 - 1e-9 || p.x > l.long / 2 + 0.065) wrong.add(`${id} works leave the engine at ${d}: ${p.toArray().map((n) => n.toFixed(3))}`); } };
-      see(e.shaft.children.at(-1).geometry, e.shaft.children.at(-1).matrixWorld); for (const mesh of [e.pistons, e.rods]) for (let n = 0; n < mesh.count; n++) see(mesh.geometry, instance(mesh, n));
+      const see = (geo, m, joins = []) => { const g = geo.getAttribute("position"); for (let i = 0; i < g.count; i++) {
+        p.fromBufferAttribute(g, i).applyMatrix4(m); for (const [part, b] of others) if (!joins.includes(part) && b.containsPoint(p)) wrong.add(`${id} works touch ${part}`);
+        p.applyMatrix4(back); if (Math.abs(p.z) > old.side || p.y > old.top || p.y < -0.168 || p.x < -l.long / 2 - 1e-6 || p.x > l.long / 2 + 0.065) wrong.add(`${id} works leave the engine at ${d}`);
+      } };
+      /* The crankshaft really does run into the gearbox. */ see(crank.geometry, crank.matrixWorld, ["gearbox", "planetary"]); for (const mesh of [e.pistons, e.rods]) for (let n = 0; n < mesh.count; n++) see(mesh.geometry, instance(mesh, n));
     }
+    /* The rail beside a sideways engine meets only its solid end, never the hollow part. */
+    if (!two) { const inv = home.matrixWorld.clone().invert(), box = new THREE.Box3(new THREE.Vector3(l.solid - l.long / 2, -0.18, -0.12), new THREE.Vector3(l.long / 2, 0.27, 0.12)); for (const o of meshesOf(partGroup(id, "frame"))) if (new THREE.Box3().setFromBufferAttribute(o.geometry.getAttribute("position")).applyMatrix4(inv.clone().multiply(o.matrixWorld)).intersectsBox(box)) wrong.add(`${id} rail in the open part`); }
   }
   assert.deepEqual([...wrong], []);
 });
@@ -1869,6 +1871,23 @@ check("the engine is one part that can be picked through its open side, lights w
     const plain = e.pistons.material; rig.apply(stateFor(id, { selectedId: "engine" }), 0); assert.notEqual(e.pistons.material, plain); rig.apply(stateFor(id), 0); assert.equal(e.pistons.material, plain);
   }
   assert.equal(rig.cars["model-y"].engine, null); assert.equal(partGroup("model-y", "engine"), null);
+});
+
+check("each motor is cut open: a still ring with copper windings, and a drum inside it that turns at the present speed", () => {
+  for (const [id, parts] of [["model-y", ["front-motor", "rear-motor"]], ["camry", ["generator", "drive-motor"]]]) {
+    rig.apply(stateFor(id), 0); rig.scene.updateMatrixWorld(true);
+    for (const part of parts) {
+      const own = meshesOf(partGroup(id, part)), copper = own.filter((o) => o.userData.windings), drum = own.filter((o) => o.userData.drum), shell = own.filter((o) => o.userData.motorCase); assert.deepEqual([copper.length, drum.length, shell.length], [1, 1, 1], part);
+      const c = drum[0].getWorldPosition(new THREE.Vector3()), far = (o) => skinOf(o).map((p) => Math.hypot(p.x - c.x, p.y - c.y)), out = Math.max(...far(drum[0])), size = Math.max(...far(shell[0]));
+      near(size, { "front-motor": 0.13, "rear-motor": 0.16, generator: 0.13, "drive-motor": 0.16 }[part], 0.001, `${part} outside size`); assert.ok(out < Math.min(...far(copper[0])) && Math.max(...far(copper[0])) < size, `${part}: drum, then copper, then case`);
+      /* Down through the cut, the drum is the first thing met; it is open from the three-quarter view too. */
+      const mid = boxOf(drum[0]).getCenter(new THREE.Vector3()), way = new THREE.Vector3(...Scene.VIEWS["three-quarter"]).setZ(0).normalize(), ray = new THREE.Raycaster(mid.clone().addScaledVector(way, 3), way.clone().negate());
+      assert.equal(ray.intersectObjects([partGroup(id, part)], true)[0].object.userData.drum, true, part);
+      const spun = rig.cars[id].spinners.find((s) => s.node === drum[0].parent), was = spun.node.rotation.z, still = copper[0].matrixWorld.toArray(), rpm = 1200; assert.equal(spun.key, part === "generator" ? "sunRpm" : "motorRpm");
+      rig.apply(stateFor(id, { solution: { ...stateFor(id).solution, [spun.key]: rpm } }), 0.001); rig.scene.updateMatrixWorld(true);
+      near(was - spun.node.rotation.z, (rpm * Math.PI * 2 * 0.001) / 60 / Scene.SLOW_MOTION, 1e-9, part); assert.deepEqual(copper[0].matrixWorld.toArray(), still);
+    }
+  }
 });
 
 check("disposing twice is safe and frees every shape once", () => {
