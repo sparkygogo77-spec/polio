@@ -183,20 +183,20 @@ function maxilla(): THREE.BufferGeometry {
 
 function mandible(): THREE.BufferGeometry {
   /* From the chin round to the angle, then the flat upright part to the hinge. */
-  const low = edge([0, 1.541, 0.0785], [0.013, 1.5405, 0.0765], [0.03, 1.5435, 0.057], [0.044, 1.5485, 0.028], [0.0515, 1.5555, 0.006]);
-  const high = edge([0, 1.5672, 0.0795], [0.014, 1.5672, 0.0765], [0.0275, 1.5672, 0.06], [0.0375, 1.567, 0.04], [0.047, 1.57, 0.027]);
+  const low = edge([0, 1.5495, 0.0715], [0.013, 1.5495, 0.069], [0.028, 1.5515, 0.055], [0.0385, 1.554, 0.03], [0.0435, 1.5595, 0.006]);
+  const high = edge([0, 1.5672, 0.0795], [0.014, 1.5672, 0.0765], [0.0275, 1.5672, 0.06], [0.0375, 1.567, 0.04], [0.0445, 1.571, 0.027]);
   const body = bothSides((u, v) => {
     const p = high(u).lerp(low(u), v);
-    const chin = 0.003 * Math.exp(-Math.pow(p.x / 0.014, 2)) * THREE.MathUtils.smoothstep(v, 0.45, 0.8);
+    const chin = 0.0018 * Math.exp(-Math.pow(p.x / 0.014, 2)) * THREE.MathUtils.smoothstep(v, 0.45, 0.8);
     const teeth = (1 - THREE.MathUtils.smoothstep(v, 0.25, 0.45)) * THREE.MathUtils.smoothstep(0.75 - u, 0, 0.1) * 0.0011;
-    p.z += chin - 0.0016 * Math.sin(v * Math.PI);
+    p.z += chin - 0.001 * Math.sin(v * Math.PI);
     return p.addScaledVector(new THREE.Vector3(p.x, 0, p.z - 0.03).normalize(), teeth * (Math.abs(Math.sin(u * 9 * Math.PI)) - 0.7));
   });
   const ramus = (): THREE.BufferGeometry[] => [
     sheet(8, 12, 0.0046, [0, 1.57, 0.02], between(
       /* The notch between the hinge and the front peak. */
-      edge([0.0565, 1.5985, 0.003], [0.055, 1.591, 0.013], [0.053, 1.599, 0.025]), edge([0.0515, 1.5555, 0.006], [0.047, 1.551, 0.024]),
-      edge([0.0565, 1.5985, 0.003], [0.055, 1.577, 0.001], [0.0515, 1.5555, 0.006]), edge([0.053, 1.599, 0.025], [0.05, 1.582, 0.0265], [0.047, 1.551, 0.024])
+      edge([0.0565, 1.5985, 0.003], [0.055, 1.591, 0.013], [0.053, 1.599, 0.025]), edge([0.0435, 1.5595, 0.006], [0.0405, 1.5555, 0.024]),
+      edge([0.0565, 1.5985, 0.003], [0.0505, 1.579, 0.002], [0.0435, 1.5595, 0.006]), edge([0.053, 1.599, 0.025], [0.0475, 1.582, 0.0265], [0.0405, 1.5555, 0.024])
     ), 0),
     knob([0.0535, 1.5995, 0.003], [0.0075, 0.0042, 0.0042]),
   ];
