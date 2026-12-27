@@ -12,7 +12,7 @@ import { scaleWorldGun, upright } from "./hands";
 import { hang, wearOn, type HeldCopy } from "./item";
 
 const v3 = (a: V3) => new THREE.Vector3(...a), mix = (a: V3, b: V3, k: number) => v3(a).lerp(v3(b), k), Y = new THREE.Vector3(0, 1, 0);
-export type ManIn = { slide?: number; dt: number; /** blocks a second */ speed: number; /** 0 carried, 1 aimed or raised */ aim: number; /** how far up he looks, radians */ pitch?: number; swing?: number; lit?: boolean; /** the gun's size in his hands, and its thickness (1: its own) */ tpScale?: number; tpWidth?: number };
+export type ManIn = { slide?: number; /** the jump out of a slide: the legs pushing off, then drawn up (0 to 1 each) */ hop?: { push: number; tuck: number }; dt: number; /** blocks a second */ speed: number; /** 0 carried, 1 aimed or raised */ aim: number; /** how far up he looks, radians */ pitch?: number; swing?: number; lit?: boolean; /** the gun's size in his hands, and its thickness (1: its own) */ tpScale?: number; tpWidth?: number };
 
 // The skin owns the leg and its materials. Keep the two cut sections inside
 // that same skin so a skin swap also retires their geometry.
@@ -68,15 +68,16 @@ export class HeldMan {
     const b = this.body, c = this.item, k = this.fresh ? 1 : 1 - Math.exp(-i.dt * 12), e = i.aim, pitch = i.pitch ?? 0, s = Math.sin((i.swing ?? 0) * Math.PI);
     this.clock += i.dt; this.fresh = false;
     const slide = computeThirdPersonSlidePose(i.slide ?? 0, c?.kind === "gun");
-    b.walk(i.speed * (1-slide.blend), i.dt);
+    const { push = 0, tuck = 0 } = i.hop ?? {};
+    b.walk(i.speed * (1 - Math.max(slide.blend, push, tuck)), i.dt);
     // The skin uses rigid legs. Rotate each at its hip and pivot the chest about the belt.
     const hip = .75, angle = -slide.recline;
     b.upper.rotation.x = angle;
     b.upper.position.set(0, hip*(1-Math.cos(angle))-slide.drop, -hip*Math.sin(angle));
     b.head.position.set(0, hip*(1+Math.cos(angle))-slide.drop, hip*Math.sin(angle));
-    for (const [name, swing] of [["right leg", slide.lead], ["left leg", slide.thigh]] as const) {
+    for (const [name, swing] of [["right leg", slide.lead + .5*push - .6*tuck], ["left leg", slide.thigh + .3*push - 1.05*tuck]] as const) {
       const slab = b.root.getObjectByName(name)?.parent;
-      if (slab && name === "left leg") bendKnee(slab, slide.tuck);
+      if (slab && name === "left leg") bendKnee(slab, Math.min(2.05, slide.tuck + 1.45*tuck));
       const leg = slab?.parent;
       if (leg) {
         leg.position.y = hip-slide.drop;

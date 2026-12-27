@@ -39,12 +39,13 @@ const rail = () => [...host.querySelectorAll("[data-mod-physics] button")];
 const ids = () => [...host.querySelectorAll("[data-physics-panel]")].map(p => p.dataset.physicsPanel);
 const controls = {
   Move: ["Titanfall Slide & Slide-Hop", "Crouch while sprinting", "12.3 blocks/s"],
-  Speed: ["Super Speed", "Speedster Time-Slow Bubble", "Radius", "Time Scale", "Water Running"],
+  Speed: ["Super Speed", "Speedster Time-Slow Bubble", "Radius10 blocks", "Time Scale", "Water Running"],
+  Crater: ["Drop Crater", "Reset Terrain"],
   Ring: ["16-Seg Verlet Rope", "Drop Black Hole", "Fell / Uproot Tree", "Throw Axe", "Place Portals", "Shield Reflect", "Power Landing Mode"],
 };
 await act(() => root.render(createElement(Play)));
 assert.deepEqual(ids(), []);
-assert.equal(rail().length, 3);
+assert.equal(rail().length, 4);
 for (const [index, id] of Object.keys(controls).entries()) {
   assert.ok(rail()[index].textContent.endsWith(id));
   await click(rail()[index]);
@@ -64,7 +65,9 @@ for (const [index, id] of Object.keys(controls).entries()) {
   assert.deepEqual(ids(), []);
 }
 for (const button of rail()) await click(button);
-assert.deepEqual(ids(), ["Speed", "Ring"]);
+assert.deepEqual(ids(), ["Crater", "Ring"]);
+await click(rail()[Object.keys(controls).indexOf("Speed")]);
+assert.deepEqual(ids(), ["Ring", "Speed"]);
 
 // JSDOM has no layout. Simulate a half-scale viewer and drag beyond both edges.
 const panel = host.querySelector("[data-physics-panel='Speed']");

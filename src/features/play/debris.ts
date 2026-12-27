@@ -269,6 +269,57 @@ export class ChippedBlock {
 const TMP = new THREE.Matrix4();
 const TINT = new THREE.Color();
 
+type Case = { p: THREE.Vector3; r: THREE.Euler; v: THREE.Vector3; spin: THREE.Vector3; t: number; bounced: number };
+const CASE_AT = new THREE.Matrix4();
+/** The spent cases on their way down and on the ground: one draw however many there are, and the oldest goes when it is full. */
+export class SpentCases {
+  readonly mesh: THREE.InstancedMesh<THREE.BoxGeometry, THREE.MeshStandardMaterial>;
+  private list: Case[] = []; private spare: Case[] = [];
+  constructor(readonly limit = 120, private life = 6) {
+    this.mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(0.03, 0.03, 0.065),
+      new THREE.MeshStandardMaterial({ color: 0xd1a54a, metalness: 0.85, roughness: 0.32 }), limit);
+    this.mesh.name = "spent_cases"; this.mesh.frustumCulled = false; this.mesh.count = 0;
+    this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  }
+  get count() { return this.list.length; }
+  throw(at: THREE.Vector3, turn: THREE.Vector3, vel: THREE.Vector3, spin: THREE.Vector3) {
+    if (this.list.length >= this.limit) this.spare.push(this.list.shift()!);
+    const c = this.spare.pop() ?? { p: new THREE.Vector3(), r: new THREE.Euler(), v: new THREE.Vector3(), spin: new THREE.Vector3(), t: 0, bounced: 0 };
+    c.p.copy(at); c.r.set(turn.x, turn.y, turn.z); c.v.copy(vel); c.spin.copy(spin); c.t = c.bounced = 0;
+    this.list.push(c); this.write();
+  }
+  /** Falls, bounces and lies there. `rang`: one met the ground for the first time, hard enough to hear. */
+  step(dt: number, floor: (x: number, z: number) => number, rang: (at: THREE.Vector3) => void): boolean {
+    if (!this.list.length) return false;
+    let kept = 0;
+    for (const c of this.list) {
+      c.t += dt;
+      if (c.t >= this.life) { this.spare.push(c); continue; }
+      this.list[kept++] = c;
+      c.v.y -= 9.8 * dt;
+      c.p.addScaledVector(c.v, dt);
+      c.r.x += c.spin.x * dt; c.r.y += c.spin.y * dt; c.r.z += c.spin.z * dt;
+      const ground = floor(c.p.x, c.p.z) + 0.015;
+      if (!(c.p.y < ground && c.v.y < 0)) continue;
+      c.p.y = ground;
+      c.v.set(c.v.x * 0.55, -c.v.y * 0.35, c.v.z * 0.55);
+      c.spin.multiplyScalar(0.5);
+      if (!c.bounced && Math.abs(c.v.y) > 0.25) rang(c.p.clone());
+      c.bounced++;
+      if (Math.abs(c.v.y) < 0.1) { c.v.y = 0; c.spin.set(0, 0, 0); }
+    }
+    this.list.length = kept;
+    this.write();
+    return kept > 0;
+  }
+  private write() {
+    this.list.forEach((c, i) => this.mesh.setMatrixAt(i, CASE_AT.makeRotationFromEuler(c.r).setPosition(c.p)));
+    this.mesh.count = this.list.length; this.mesh.instanceMatrix.needsUpdate = true;
+  }
+  clear() { this.list.length = 0; this.mesh.count = 0; }
+  dispose() { this.clear(); this.spare.length = 0; this.mesh.removeFromParent(); this.mesh.geometry.dispose(); this.mesh.material.dispose(); this.mesh.dispose(); }
+}
+
 type Solid = ((x: number, y: number, z: number) => boolean) | null;
 type Floor = ((x: number, z: number) => number) | null;
 const dusty = new Set(["stone", "dirt", "grass", "sand", "gravel", "brick", "plaster", "clay", "wood", "log"]);

@@ -173,7 +173,7 @@ export function scaleWorldGun(man: import("./man").HeldMan, aim: number, tpScale
   man.miss.left = left.miss(man.body.upper.localToWorld(target));
 }
 
-export type HandsIn = { fpScale?: number; fpWidth?: number; reloadProgress?: number; mode?: import("./place").PoseMode; dt: number; /** 0 at rest, 1 aimed or raised */ aim: number; /** a swing, 0 to 1 */ swing?: number; sway?: readonly [number, number]; bob?: { x: number; y: number; rz?: number }; /** a lantern's hang, its tilt */ hang?: readonly [number, number]; kick?: Kick; /** it gives light now */ lit?: boolean };
+export type HandsIn = { /** where he set the gun in his hands: right, up and nearer (metres), gone down the sights */ place?: { x: number; y: number; z: number }; fpScale?: number; fpWidth?: number; reloadProgress?: number; mode?: import("./place").PoseMode; dt: number; /** 0 at rest, 1 aimed or raised */ aim: number; /** a swing, 0 to 1 */ swing?: number; sway?: readonly [number, number]; bob?: { x: number; y: number; rz?: number }; /** a lantern's hang, its tilt */ hang?: readonly [number, number]; kick?: Kick; /** it gives light now */ lit?: boolean };
 const mix = (a: V3, b: V3, k: number) => v3(a).lerp(v3(b), k);
 
 /** Your two hands and what is in them. */
@@ -220,6 +220,8 @@ export class FpHands {
       this.load += (reloadShakeOffset(progress, e).hold - this.load) * (1 - Math.exp(-i.dt * 8));
       const turn = this.look.step(i.dt, c.shot.now, c.m.clips.find((x) => x.name === c.shot.now)?.duration ?? 2.4);
       placeGun(this.holder, c.m.gun, e, i.kick, c.m.gun.sight, this.load, turn, i.mode, i.dt, progress);
+      const { x = 0, y = 0, z = 0 } = i.place ?? {};
+      if (x || y || z) { this.holder.position.add(v3([x * (1 - e), y * (1 - e), z * (1 - e)])); this.holder.updateMatrix(); }
       scaleFirstPersonGun(this.holder, c.m.gun, e, v3(c.m.gun.sight), i.fpScale, i.fpWidth);
       /* once, after the clip, the reload and the inspect have all moved the gun's parts */
       c.follow.refresh();

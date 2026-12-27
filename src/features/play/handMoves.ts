@@ -86,6 +86,52 @@ export function switchPose(t: number): GunPose {
   const w = t <= 0 || t >= SWITCH_S ? 0 : Math.sin((Math.PI * t) / SWITCH_S) ** 2;
   return w ? { pitch: 1.2 * w, yaw: 0, roll: 5 * w, x: -0.004 * w, y: 0.003 * w, z: 0 } : NO_POSE;
 }
+/** Put away: down out of the view in about 0.15 s, from wherever it was held. `t` seconds since. Whatever comes next ends it. */
+export const AWAY_S = 0.15;
+export function awayPose(t: number): GunPose {
+  const w = smooth(t / AWAY_S);
+  return w <= 0 ? NO_POSE : { ...NO_POSE, y: -0.55 * w };
+}
+/** Where a hand goes from its place on the gun, in the view's own axes (metres). */
+export type HandShift = { x: number; y: number; z: number };
+export const NO_SHIFT: HandShift = { x: 0, y: 0, z: 0 };
+const bump = (u: number) => (u <= 0 || u >= 1 ? 0 : Math.sin(Math.PI * u) ** 2);
+/** A charge thrown (G): the left hand leaves the gun, draws back, flings ahead and comes back to it. `t` seconds since. */
+export const THROW_S = 0.36;
+export function throwHand(t: number): HandShift {
+  const u = t / THROW_S, back = bump(u / 0.4), out = bump((u - 0.22) / 0.78);
+  return back || out ? { x: 0.05 * out - 0.05 * back, y: 0.15 * out - 0.06 * back, z: 0.1 * back - 0.3 * out } : NO_SHIFT;
+}
+/** A part put on or taken off: how far the left hand has gone to it (0 on the gun, 1 at the part). `t` seconds since. */
+export const PART_S = 0.3;
+export const partReach = (t: number) => bump(t / PART_S);
+/** The parts that are on now and were not, or the other way round. */
+export const partsMoved = (was: readonly string[], now: readonly string[]) => [...was.filter((p) => !now.includes(p)), ...now.filter((p) => !was.includes(p))];
+
+type Hop = { hopActive: boolean; hop: number; hopLiftY: number; hopRollDeg: number; hopPitchDeg: number };
+/** The jump out of a slide in bare hands and with anything that is no gun: the gun's own lift and tip, a little calmer. Metres and degrees. */
+export function hopHands(s: Hop | null | undefined) {
+  return s?.hopActive ? { y: s.hopLiftY * 0.85, pitch: s.hopPitchDeg * 0.55, roll: s.hopRollDeg * 0.65 } : { y: 0, pitch: 0, roll: 0 };
+}
+/** The jump out of a slide as the body does it, seen from outside: the legs push off, then tuck until the feet are down again. */
+export class HopBody {
+  /** 0 to 1: the legs driven down and back, and the knees drawn up. */
+  push = 0; tuck = 0;
+  private t = Infinity; private was = -1;
+  step(dt: number, s: Hop | null | undefined, grounded: boolean) {
+    if (!(dt > 0)) return this;
+    const at = s?.hopActive ? s.hop : -1;
+    if (at >= 0 && (this.was < 0 || at < this.was)) this.t = 0;
+    this.was = at; this.t += dt;
+    /* it leaves the ground in the first moments: only after them does touching it end the jump */
+    if (grounded && this.t > 0.1) this.t = Infinity;
+    this.push = bump(this.t / 0.18);
+    const want = this.t > 0.09 && this.t < Infinity ? 1 : 0;
+    this.tuck = want + (this.tuck - want) * Math.exp(-dt * 16);
+    if (!want && this.tuck < 0.005) this.tuck = 0;
+    return this;
+  }
+}
 /**
  * The nods of a reload (`held/handling.ts` puts the magazine's seat at 0.70 of it and the rack at 0.84) said in this model's own
  * times, so the gun jumps when the magazine really goes in. With no rack it stops short of one.

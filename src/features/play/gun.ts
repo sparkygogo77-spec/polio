@@ -22,7 +22,7 @@ import { SkinArm } from "@/features/skins/body";
 import { gunFit, muzzleNow, type Box, type GunFit } from "../models/held/fit";
 import { applyAdsPoseAngles, reloadReach, sightLine, poseFor } from "../models/held/place";
 import { InspectHold, gunArms, placeGun, scaleFirstPersonGun } from "../models/held/hands";
-import { PLAIN_HAND } from "../models/anvil/forgeRules";
+import { groupOf, PLAIN_HAND, slotOf } from "../models/anvil/forgeRules";
 import { setGunInHand, releaseGunInHand } from "./inHand.ts";
 import { Follow, measure, shownBoxes } from "../models/held/item";
 import type { Mirror } from "./held.ts";
@@ -47,10 +47,10 @@ import { computeRayGunSplash, type SurfaceBlock } from "./craterSim";
 import { getPhysicsSettings, PHYSICS_DEFAULTS, splashRadius, type PhysicsSettings } from "./physicsSettings.ts";
 import { resolveRayGunImpact, type RayGunMob, type RayGunOutcome, type V3 } from "./woundRules.ts";
 import { brassPlan, generateKickSequence, gunClassOf, gunFeel, simulateShot, weapons as recoilWeapons, type GunClass, type Weapon as RecoilWeapon } from "./recoilAndPellets.ts";
-import { BodyLag, boltHand, DRAW_S, drawPose, pressCheck, SWITCH_S, switchPose, reloadBeat, reloadHold, sprintingAt, sprintPose, stepSprint, type GunPose } from "./handMoves.ts";
+import { AWAY_S, awayPose, BodyLag, boltHand, DRAW_S, drawPose, PART_S, partReach, partsMoved, THROW_S, throwHand, pressCheck, SWITCH_S, switchPose, reloadBeat, reloadHold, sprintingAt, sprintPose, stepSprint, type GunPose } from "./handMoves.ts";
 import { detectSpecialWeapon } from "./specialWeaponsFx";
 import { Damage, blastHurt, blastRadius, materialOf, propagate, type Material } from "./shred.ts";
-import { ChipVolume, ChippedBlock, Debris } from "./debris.ts";
+import { ChipVolume, ChippedBlock, Debris, SpentCases } from "./debris.ts";
 import { FireControl, useBallistics, deriveBallistics, type Ballistics } from "./ballistics";
 import { craterGeometry, type BlockEdits, type Target } from "./blocks.ts";
 import { resolvePenetration } from "./blockDensity.ts";
@@ -326,6 +326,14 @@ export function pathThrough(box: THREE.Box3, at: THREE.Vector3, dir: THREE.Vecto
   return Number.isFinite(out) ? Math.max(0, out) : 0;
 }
 
+/** Where a point on or in a block is, in sixteenths of it. */
+const cellEntry = (at: THREE.Vector3, cell: readonly [number, number, number]) => at.clone().sub(new THREE.Vector3(...cell)).multiplyScalar(16);
+/** How much of the block is still ahead of that point along a line, in blocks. */
+function cellAcross(entry: THREE.Vector3, dir: THREE.Vector3) {
+  const exit = (p: number, v: number) => v ? ((v > 0 ? 16 : 0) - p) / v : Infinity;
+  return Math.max(0, Math.min(exit(entry.x, dir.x), exit(entry.y, dir.y), exit(entry.z, dir.z))) / 16;
+}
+
 function slideSpread(slide: SlideFrame | undefined, aim: number) {
   return slide?.active ? THREE.MathUtils.lerp(slide.cfg.slideHipfireSpread, 1, aim) : 1;
 }
@@ -362,7 +370,7 @@ function poseAboutGrip(holder: THREE.Object3D, grip: THREE.Vector3, p: GunPose, 
 export const locksOpen = (name: string, kind: GunClass) => (kind === "pistol" || kind === "smg" || kind === "rifle") && !/mp5|ak|revolver|python|magnum(?!.*eagle)/i.test(name);
 
 const MAX_EMBEDDED = 120;
-type Fx = { obj: THREE.Object3D; t: number; life: number; vel?: THREE.Vector3; spin?: THREE.Vector3; grow?: number; fade?: boolean; bounced?: number; kind: string };
+type Fx = { obj: THREE.Object3D; t: number; life: number; vel?: THREE.Vector3; grow?: number; fade?: boolean; kind: string };
 type GunSettings = Ballistics & {
   chipScale?: number; flashScale?: number; kickScale?: number;
   handX?: number; handY?: number; handZ?: number;
@@ -548,6 +556,16 @@ export class GunPlay {
   /** Seconds since it was taken out, and since its fire switch was moved. Past their ends: at rest. */
   private drawn = DRAW_S; private switched = SWITCH_S; private stood = 0;
   private modeWas = "";
+  /** Seconds since a charge was thrown and since a part went on or came off (`partAt`: where on the gun). Past their ends: at rest. */
+  private thrown = THROW_S; private reached = PART_S; private partAt = new THREE.Vector3();
+  /** The parts that were off when the set was last put on this model. */
+  private offWas: { model: THREE.Object3D; off: readonly string[] } | null = null;
+  /** Seconds since the gun was put away for something that is no gun: it is still drawn, on its way down, until `AWAY_S`. */
+  private leaving = AWAY_S; private leftFrom = 0;
+  /** It has been drawn in the hand since it was taken out: only then is there anything to lower. */
+  private inHand = false;
+  /** The gun before this one, on its way down while the new one loads. Never there with a new one. */
+  private ghost: { group: THREE.Group; model: THREE.Object3D; mixer: THREE.AnimationMixer | null; t: number; from: [number, number, number] } | null = null;
   /** Its parts' boxes as it was opened, everything on. */
   private flashBox: Box | undefined;
   private sprinting = false; private sprint = 0; private stride = 0;
@@ -635,6 +653,8 @@ export class GunPlay {
     this.embedIndex = 0;
   }
   private cuts = new Map<string, ChippedBlock>();
+  /** The cut blocks as drawn. They are the world's: they stay when the gun is put away. */
+  private cutGroup = new THREE.Group();
   readonly debris = new Debris(360);
   shred = BLAST_STATS();
   /** 💥 BLAST96 (tests): fire as this gun family's name instead of the model in hand (null: the model's own). */
@@ -695,8 +715,7 @@ export class GunPlay {
     else { this.eyeAt.y += this.sight.y; this.eyeAt.z += this.sight.z; }
   }
   private tex = { spark: dotTexture("#ffd27a"), blood: dotTexture("#c0392b"), puff: puffTexture() };
-  private caseGeo = new THREE.BoxGeometry(0.03, 0.03, 0.065);
-  private caseMat = new THREE.MeshStandardMaterial({ color: 0xd1a54a, metalness: 0.85, roughness: 0.32 });
+  private cases = new SpentCases();
   private holeGeo = craterGeometry();
   private holeMat: THREE.MeshBasicMaterial;
   readonly ads = new SniperAds();
@@ -759,7 +778,8 @@ export class GunPlay {
     this.flashLight.position.copy(this.flash.position);
     this.holder.add(this.flash, this.flashLight);
     this.fx.name = "gun_world_fx";
-    this.fx.add(this.worldLight, this.wounds.group);
+    this.fx.add(this.worldLight, this.wounds.group, this.cases.mesh, this.cutGroup);
+    this.cutGroup.name = "gun_cuts";
     this.holeMat = new THREE.MeshBasicMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   }
 
@@ -796,6 +816,7 @@ export class GunPlay {
     }
     void p.then(({ scene, clips }) => {
       if (this.take !== t || this.url !== url || this.cache.get(url) !== p) return;
+      this.endGhost();
       if (this.model) this.holder.remove(this.model);
       this.mixer?.stopAllAction();
       this.model = scene;
@@ -898,8 +919,11 @@ export class GunPlay {
     this.lockTravel = held > .008 ? held : st && t ? st.travel : this.fit.long ? .046 : .032;
   }
 
-  /** The gun in hand put away: its model, its clips, its moves. */
-  private dropModel() {
+  /** The gun in hand put away: its model, its clips, its moves. `lower`: it is seen going down while the next one loads. */
+  private dropModel(lower = true) {
+    this.endGhost();
+    const down = lower && this.shown && this.inHand && !this.outside && !this.over && this.looked.k <= 0;
+    this.leaving = AWAY_S; this.inHand = false; this.offWas = null; this.thrown = THROW_S; this.reached = PART_S;
     this.shiftSlide(0);
     this.follow?.proceduralReload?.(0);
     this.looking.hold(null);
@@ -914,9 +938,37 @@ export class GunPlay {
     this.recoil.reset();
     this.lag.set(0, 0, 0, 0);
     if (this.model) this.holder.remove(this.model);
-    this.mixer?.stopAllAction();
+    if (down && this.model) {
+      /* its clip is left where it is until it is gone: stopping it now would show the parts it hides */
+      const group = new THREE.Group();
+      group.position.copy(this.holder.position); group.quaternion.copy(this.holder.quaternion); group.scale.copy(this.holder.scale);
+      group.add(this.model); this.view.add(group);
+      this.ghost = { group, model: this.model, mixer: this.mixer, t: 0, from: [group.position.y, this.right.group.position.y, this.left.group.position.y] };
+    } else this.mixer?.stopAllAction();
     this.model = null; this.mixer = null; this.actions.clear(); this.follow = null;
     this.playing = ""; this.demo = null; this.lastStart = -1; this.aimWant = false; this.locked = false;
+  }
+  /** The gun before this one is out of the picture. It is only let go of: `cache` owns it and frees it, once. */
+  private endGhost() {
+    const g = this.ghost; if (!g) return;
+    this.ghost = null;
+    g.mixer?.stopAllAction(); g.group.remove(g.model); g.group.removeFromParent();
+  }
+  private stepGhost(dt: number) {
+    const g = this.ghost; if (!g) return;
+    g.t = dt > 0 ? g.t + dt : AWAY_S;
+    const by = awayPose(g.t).y;
+    [g.group, this.right.group, this.left.group].forEach((o, i) => { o.position.y = g.from[i]! + by; });
+    if (g.t >= AWAY_S) this.endGhost();
+  }
+  /** Put away for something that is no gun, and still on its way down (it is drawn, and does nothing else). */
+  get goingAway() { return this.leaving < AWAY_S; }
+  /** One frame of that. False once it is gone. A frame that takes no time ends it: it is never left half way. */
+  stepAway(dt: number) {
+    if (!this.goingAway) return false;
+    this.leaving = dt > 0 ? this.leaving + dt : AWAY_S;
+    this.view.position.y = this.leftFrom + awayPose(this.leaving).y;
+    return this.goingAway;
   }
   private shiftSlide(distance: number) {
     const by = this.slideShift - distance;
@@ -994,7 +1046,23 @@ export class GunPlay {
     if (full || this.state.mag > this.state.magLimit) this.state.mag = this.state.magLimit;
     this.lamp.set(this.fx, this.shown ? this.worn.light : null);
     this.syncSight();
+    this.partMoved();
     this.onChange?.();
+  }
+  /** A part went on or came off this gun while it is in the hand: the hand goes to it; a light or a laser is a push of the thumb. */
+  private partMoved() {
+    const model = this.model, was = this.offWas, off = partOff(this.url);
+    this.offWas = model ? { model, off } : null;
+    if (!model || was?.model !== model || !this.shown || !this.inHand || this.outside || this.over || this.looked.k > 0) return;
+    const moved = partsMoved(was.off, off); if (!moved.length) return;
+    const box = new THREE.Box3(); let light = false;
+    this.holder.updateWorldMatrix(true, true);
+    model.traverse(o => {
+      const s = slotOf(o.name); if (!s || !moved.includes(groupOf(s.slot))) return;
+      if (s.kind === "Light" || s.kind === "Laser") light = true; else box.expandByObject(o);
+    });
+    if (light) this.switched = 0;
+    if (!box.isEmpty()) { this.holder.worldToLocal(box.getCenter(this.partAt)); this.reached = 0; }
   }
   /** Where the flash, the smoke and the tracer start: the end of the barrel, or of what is screwed on it now. */
   private findMuzzle() {
@@ -1185,12 +1253,11 @@ export class GunPlay {
       if (!hit || hit.creature) blocks.index(ctx.worldRoot, at);
       const mat = materialOf(vox.kind), key = vox.at.join(",");
       let volume = this.volumes.get(key);
-      const entry = at.clone().sub(new THREE.Vector3(...vox.at)).multiplyScalar(16);
+      const entry = cellEntry(at, vox.at);
       // Measure the remaining path from the first solid point, in blocks.
-      const exit = (p: number, v: number) => v ? ((v > 0 ? 16 : 0) - p) / v : Infinity;
-      const across = () => Math.max(0, Math.min(exit(entry.x, dir.x), exit(entry.y, dir.y), exit(entry.z, dir.z))) / 16;
+      const across = () => cellAcross(entry, dir);
       if (volume && !mat.embed) {
-        const solid = volume.traceHole(entry, dir);
+        const solid = this.solidIn(vox, entry, dir);
         if (!solid) {
           // Skip the entire cell, including its original mesh. Empty space costs no penetration.
           travelled = dist + across() + 1e-6;
@@ -1198,7 +1265,7 @@ export class GunPlay {
           continue;
         }
         entry.copy(solid.entry);
-        normal.copy(solid.normal);
+        if (solid.normal) normal.copy(solid.normal);
         dist += solid.distance / 16;
         if (dist > 150) break;
         at.addScaledVector(dir, solid.distance / 16);
@@ -1260,6 +1327,28 @@ export class GunPlay {
     this.tracer(muzzle, end ?? eye.clone().addScaledVector(dir, 80), shot.velocity);
   }
 
+  /** What is left of a block along a line from `entry` (sixteenths of it): where the line meets it, or null when it goes clean
+   *  through what was shot out of it. The one answer rounds and beams share. */
+  private solidIn(vox: { at: readonly [number, number, number]; kind: string }, entry: THREE.Vector3, dir: THREE.Vector3) {
+    const volume = materialOf(vox.kind).embed ? undefined : this.volumes.get(vox.at.join(","));
+    return volume ? volume.traceHole(entry, dir) : { entry, normal: null, distance: 0 };
+  }
+  /** The first thing of the world on a line, holes and all: a line through a hole goes on to what is behind it. */
+  lineHit(world: World, blocks: Pick<BlockEdits, "target">, from: THREE.Vector3, dir: THREE.Vector3, reach: number): Target | null {
+    const at = new THREE.Vector3();
+    for (let gone = 0, n = 0; gone < reach && n < 256; n++) {
+      const vox = blocks.target(world, at.copy(from).addScaledVector(dir, gone), dir, reach - gone);
+      if (!vox) return null;
+      const dist = gone + vox.dist, entry = cellEntry(at.copy(from).addScaledVector(dir, dist), vox.at), solid = this.solidIn(vox, entry, dir);
+      if (solid) {
+        const met = dist + solid.distance / 16;
+        return met > reach ? null : met === vox.dist ? vox : { ...vox, dist: met };
+      }
+      gone = dist + cellAcross(entry, dir) + 1e-6;
+    }
+    return null;
+  }
+
   /** Only replace a full, axis-aligned terrain cube. Never resize a scene prop or a
    * different block seen through a cut. Fall back to a surface mark on other meshes. */
   private chipBlock(vox: Target, hit: THREE.Intersection | undefined, volume: ChipVolume, mat: Material) {
@@ -1276,10 +1365,18 @@ export class GunPlay {
       cut = new ChippedBlock(hit.object, hit.instanceId, volume);
       this.cuts.set(key, cut);
     }
-    return cut.draw(mat, this.fx);
+    return cut.draw(mat, this.cutGroup);
   }
 
-  private clearCuts(key?: string) {
+  /** Cut blocks that were broken since, or that the world drew again, are let go of. Every frame of Play, gun in hand or not. */
+  tidyCuts(blocks?: Pick<BlockEdits, "broken"> | null) {
+    for (const [key, cut] of this.cuts) {
+      if (blocks?.broken.has(key)) this.forgetBlock(key);
+      else if (!cut.intact()) this.clearCuts(key);
+    }
+  }
+  /** Every cut block whole to look at again (Play is over). */
+  clearCuts(key?: string) {
     if (key !== undefined) {
       this.cuts.get(key)?.dispose();
       this.cuts.delete(key);
@@ -1473,6 +1570,7 @@ export class GunPlay {
   /** 💥 BLAST96: a charge thrown where you look (G with a gun in hand): it goes off on the first block or body, 40 blocks out at most. */
   throwBlast(ctx: GunCtx | null = this.last, power = 6) {
     if (!ctx) return null;
+    if (!this.outside && !this.over) this.thrown = 0;
     const cam = ctx.camera; cam.updateMatrixWorld();
     const eye = new THREE.Vector3().setFromMatrixPosition(cam.matrixWorld), dir = new THREE.Vector3(0, 0, -1).transformDirection(cam.matrixWorld);
     const hit = this.cast(eye, dir, ctx), vox = ctx.world && ctx.blocks ? ctx.blocks.target(ctx.world, eye, dir, 40) : null;
@@ -1487,7 +1585,7 @@ export class GunPlay {
   resetWorld() {
     this.last = null;
     this.cancelFire();
-    this.dropModel();
+    this.dropModel(false);
     // Invalidate a pending take even when the next slot has no gun.
     this.take = this.url = "";
     releaseGunInHand(this.handOwner);
@@ -1502,6 +1600,7 @@ export class GunPlay {
     this.struck = "";
     for (const f of this.live) this.done(f);
     this.live = [];
+    this.cases.clear();
     for (const h of this.holes) h.removeFromParent();
     this.holes = [];
     this.resetShred();
@@ -1594,12 +1693,10 @@ export class GunPlay {
     this.add({ obj: s, t: 0, life: .7, vel: new THREE.Vector3((Math.random() - .5) * .08, .42, (Math.random() - .5) * .08), grow: .7, fade: true, kind: "smoke" });
   }
   private casing(at: THREE.Vector3, cam: THREE.PerspectiveCamera, push = 1) {
-    const m = new THREE.Mesh(this.caseGeo, this.caseMat);
-    m.position.copy(at);
-    m.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
+    const turn = new THREE.Vector3(Math.random() * 3, Math.random() * 3, Math.random() * 3);
     const right = new THREE.Vector3(1, 0, 0).transformDirection(cam.matrixWorld), fwd = new THREE.Vector3(0, 0, -1).transformDirection(cam.matrixWorld);
     const vel = right.multiplyScalar((2.2 + Math.random() * 0.8) * push).add(new THREE.Vector3(0, (2.4 + Math.random() * 0.7) * push, 0)).addScaledVector(fwd, -0.4 + Math.random() * 0.3);
-    this.add({ obj: m, t: 0, life: 6, vel, spin: new THREE.Vector3(14 + 12 * Math.random(), 20, 16 * Math.random() - 8), kind: "case", bounced: 0 });
+    this.cases.throw(at, turn, vel, new THREE.Vector3(14 + 12 * Math.random(), 20, 16 * Math.random() - 8));
   }
   private burst(at: THREE.Vector3, normal: THREE.Vector3, map: THREE.Texture, n: number, speed: number) {
     for (let i = 0; i < n; i++) {
@@ -1634,6 +1731,7 @@ export class GunPlay {
     this.last = ctx;
     this.clock += dt;
     if (this.fx.parent !== ctx.scene) ctx.scene.add(this.fx);
+    if (this.shown && this.model) this.inHand = true;
     this.quick = Math.max(0, this.quick - dt * 2.5);
     /* rounds, clip sounds */
     const pace = this.state.busy() ? this.worn.tune.reload : 1;
@@ -1642,10 +1740,7 @@ export class GunPlay {
     if (dt) this.fireInFrame(ctx);
     while (this.brassDue.length && this.brassDue[0]! <= this.clock) { this.brassDue.shift(); this.eject(ctx.camera); }
     if (dt) this.wisps(dt, ctx.camera);
-    for (const [key, cut] of this.cuts) {
-      if (ctx.blocks?.broken.has(key)) this.forgetBlock(key);
-      else if (!cut.intact()) this.clearCuts(key);
-    }
+    this.tidyCuts(ctx.blocks);
     if (ctx.blocks?.broken.size) {
       for (let i = this.holes.length - 1; i >= 0; i--) {
         const hole = this.holes[i]!;
@@ -1849,7 +1944,7 @@ export class GunPlay {
     if (this.modeWas && this.modeWas !== mode) this.switched = 0;
     this.modeWas = mode;
     this.stood = dt > 0 ? 0 : this.stood + 1;
-    if (this.stood > 1) { this.drawn = DRAW_S; this.switched = SWITCH_S; }
+    if (this.stood > 1) { this.drawn = DRAW_S; this.switched = SWITCH_S; this.thrown = THROW_S; this.reached = PART_S; }
     if (this.drawn < DRAW_S) { poseAboutGrip(this.holder, grip, drawPose(this.drawn, this.fit.long), 1 - e); this.drawn += dt; }
     if (this.switched < SWITCH_S) { poseAboutGrip(this.holder, grip, switchPose(this.switched), free); this.switched += dt; }
     // Correct in camera space after every movement, including wall jumps and recoil yaw.
@@ -1892,7 +1987,17 @@ export class GunPlay {
           .multiply(this.holder.scale).applyQuaternion(this.holder.quaternion);
         this.left.group.position.add(off);
       }
+      /* a charge thrown, a part put on or taken off: the left hand's own, unless it is at the magazine or the bolt */
+      if (away > 0 && !this.over && this.looked.k <= 0) {
+        const by = (1 - leftBusy) * (1 - turn.lift);
+        if (this.thrown < THROW_S) { const h = throwHand(this.thrown); this.left.group.position.add(new THREE.Vector3(h.x, h.y, h.z).multiplyScalar(by)); }
+        if (this.reached < PART_S) this.left.group.position.add(this.partAt.clone().applyMatrix4(this.holder.matrix)
+          .sub(this.follow.now(this.fit.off, false).applyMatrix4(this.holder.matrix)).clampLength(0, .45).multiplyScalar(partReach(this.reached) * by));
+      }
     }
+    if (this.thrown < THROW_S) this.thrown += dt;
+    if (this.reached < PART_S) this.reached += dt;
+    this.stepGhost(dt);
     const turning = this.looked.place(this.holder, this.mid, this.size, this.over, dt || (this.over || this.looked.k > 0 ? 1 / 60 : 0), [this.right, this.left]);
     const falling = this.wounds.step(dt, ctx.heightAt);
     /* flash */
@@ -1913,23 +2018,9 @@ export class GunPlay {
       f.t += dt;
       if (f.t >= f.life) { this.done(f); this.live.splice(i, 1); continue; }
       if (f.vel) {
-        if (f.kind === "case" || f.kind === "spark") f.vel.y += g * dt;
+        if (f.kind === "spark") f.vel.y += g * dt;
         if (f.kind === "smoke" || f.kind === "dust") f.vel.multiplyScalar(Math.exp(-dt * 2.2));
         f.obj.position.addScaledVector(f.vel, dt);
-      }
-      if (f.spin) { f.obj.rotation.x += f.spin.x * dt; f.obj.rotation.y += f.spin.y * dt; f.obj.rotation.z += f.spin.z * dt; }
-      if (f.kind === "case" && f.vel) {
-        const floor = ctx.heightAt(f.obj.position.x, f.obj.position.z) + 0.015;
-        if (f.obj.position.y < floor && f.vel.y < 0) {
-          f.obj.position.y = floor;
-          f.vel.y = -f.vel.y * 0.35; f.vel.x *= 0.55; f.vel.z *= 0.55;
-          if (f.spin) f.spin.multiplyScalar(0.5);
-          if ((f.bounced ?? 0) < 2 && Math.abs(f.vel.y) > 0.25) {
-            if (!f.bounced) this.audio.play("case_eject", 0.8, 1, f.obj.position.clone());
-          }
-          f.bounced = (f.bounced ?? 0) + 1;
-          if (Math.abs(f.vel.y) < 0.1) { f.vel.y = 0; if (f.spin) f.spin.set(0, 0, 0); }
-        }
       }
       if (f.grow) f.obj.scale.multiplyScalar(1 + f.grow * dt * 2);
       if (f.fade) {
@@ -1937,8 +2028,9 @@ export class GunPlay {
         if (mm) mm.opacity = Math.max(0, (mm.userData.o0 ??= mm.opacity) * (1 - f.t / f.life));
       }
     }
+    const cases = this.cases.step(dt, ctx.heightAt, at => this.audio.play("case_eject", 0.8, 1, at));
     this.drawHud(ctx);
-    return this.state.refilling || pieces || kicking || turning || falling || !!this.demo || this.live.some((f) => f.kind !== "case" || (f.vel?.lengthSq() ?? 0) > 0) || this.flash.visible || !!this.state.act || Math.abs(this.aim - aimTo) > 0 || this.settleAt !== null || this.quick > 0 || this.trigger.active
+    return cases || !!this.ghost || this.thrown < THROW_S || this.reached < PART_S || this.state.refilling || pieces || kicking || turning || falling || !!this.demo || this.live.length > 0 || this.flash.visible || !!this.state.act || Math.abs(this.aim - aimTo) > 0 || this.settleAt !== null || this.quick > 0 || this.trigger.active
       /* 🔫 C117: a click waiting, brass on its way, a barrel still smoking, the breath down the sights, the gun catching up */
       || this.queued >= 0 || this.brassDue.length > 0 || this.heat >= .22 || (this.shown && e > 0) || this.sprint > 0 || this.drawn < DRAW_S || this.switched < SWITCH_S || !this.weight.still || !!ctx.wallJump?.active;
   }
@@ -1988,7 +2080,7 @@ export class GunPlay {
 
   /** After the world: the hand pass (depth cleared), at 70°, with the studio light and reflections. */
   overlay(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera) {
-    if (!this.shown) return;
+    if (!this.shown && !this.goingAway) return;
     if (this.outside && !this.over) { this.ads.hide(); this.hudHost = renderer.domElement.parentElement; return; }
     if (this.envFor !== renderer) {
       this.envFor = renderer;
@@ -2021,16 +2113,26 @@ export class GunPlay {
     renderer.autoClear = auto;
   }
 
-  show(on: boolean) {
+  /** In the hand or not. Put away it goes down out of the view (`stepAway`), unless `now`: Play is over, or it was not to be seen. */
+  show(on: boolean, now = false) {
     /* put away after it was out: the lock goes with it (it is set before the gun is in the hand) */
     const away = this.shown && !on;
+    if (on || now) this.leaving = AWAY_S;
+    else if (away && this.inHand && this.model && !this.outside && !this.over && this.looked.k <= 0) {
+      this.leaving = 0; this.leftFrom = this.view.position.y;
+      this.flash.visible = false; this.flashLight.intensity = 0;
+    }
+    if (!on) this.endGhost();
+    if (this.shown !== on) this.inHand = false;
     if (away) { this.locked = false; this.ads.hide(); }
     this.ads.setHeld(on);
     if (this.shown !== on) this.lamp.set(this.fx, on ? this.worn.light : null);
     if (on && !this.shown && this.model && !this.over) this.takeOut();
     this.shown = on;
     this.fx.visible = on;
-    if (!on) this.clearCuts();
+    /* the effects go out of sight with the gun; the blocks it cut stay, in the world itself */
+    const cutsIn = on ? this.fx : this.fx.parent ?? this.fx;
+    if (this.cutGroup.parent !== cutsIn) cutsIn.add(this.cutGroup);
     /* 🔫 C117: once, as it goes out of sight. Seen from outside (F5) this is called every frame, and it let go of the trigger and
        the sights every time: a burst was one round, Auto never ran and the gun never came up to the eye */
     if (away) { this.cancelFire(); this.aimWant = false; this.aim = 0; this.settleAt = null; this.adsSettle = 0; this.sprint = 0; this.eyeWas = null; this.pace.set(0, 0, 0); this.weight.reset(); this.tip = { x: 0, y: 0 };
@@ -2120,7 +2222,7 @@ export class GunPlay {
       kick: Math.round(this.recoil.pitch * 1000) / 1000, camKick: Math.round(this.camKick * 1000) / 1000,
       sight: { id: this.sight.id, kind: this.sight.kind, y: this.sight.y, z: this.sight.z, glow: this.sight.glow.intensity }, raygun: { ...this.raygun }, flash: this.flash.visible, light: this.worldLight.intensity,
       fit: this.fit, outside: !!this.outside,
-      fx: this.live.length, cases: this.live.filter((f) => f.kind === "case").length, wounds: this.wounds.info(), over: Math.round(this.looked.k * 100) / 100, demo: this.demo?.clip ?? null, holes: this.holes.length + this.cuts.size, impacts: this.impacts, struck: this.struck, shred: { ...this.shred, energy: this.shred.energy.slice(-12), debris: this.debris.count, thrown: this.debris.thrown, damaged: this.damage.size },
+      fx: this.live.length + this.cases.count, cases: this.cases.count, wounds: this.wounds.info(), over: Math.round(this.looked.k * 100) / 100, demo: this.demo?.clip ?? null, holes: this.holes.length + this.cuts.size, impacts: this.impacts, struck: this.struck, shred: { ...this.shred, energy: this.shred.energy.slice(-12), debris: this.debris.count, thrown: this.debris.thrown, damaged: this.damage.size },
       hits: this.hits.length, lastHit: this.hits[this.hits.length - 1] ?? null, sounds: this.audio.played.slice(-8),
       /* each creature's box middle (for tests that aim at one) */
       targets: (this.last?.creatures() ?? []).map((c) => { const b = new THREE.Box3().setFromObject(c.root), m = b.getCenter(new THREE.Vector3()); return { id: c.id, at: [m.x, m.y, m.z].map((v) => Math.round(v * 100) / 100) }; }),
@@ -2149,7 +2251,7 @@ export class GunPlay {
       for (const resource of owned) resource.dispose();
     }, () => {});
     this.cache.clear();
-    this.dropModel();
+    this.dropModel(false);
     this.lens?.dispose();
     this.ads.hide();
     this.unwear?.(); this.unwear = null;
@@ -2167,7 +2269,8 @@ export class GunPlay {
       part.geometry.dispose(); part.material.dispose();
     }
     for (const texture of Object.values(this.tex)) texture.dispose();
-    this.clearCuts();
+    this.clearCuts(); this.cutGroup.removeFromParent();
+    this.cases.dispose();
     this.debris.dispose(); this.volumes.clear(); this.damage.reset();
     this.fx.removeFromParent();
     this.hud?.remove();

@@ -2,7 +2,12 @@ import { existsSync, statSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 const SRC = new URL("../../src/", import.meta.url);
 const TRY = ["", ".ts", ".tsx", "/index.ts", "/index.tsx"];
+/** The site config alias, and Next's entry points, which its package only lists with ".js". */
+const SITE = new URL("../../site.config.ts", import.meta.url).href;
+const NEXT = new Set(["navigation", "link", "image", "dynamic", "headers", "server", "script"].map((n) => `next/${n}`));
 export async function resolve(spec, ctx, next) {
+  if (spec === "@site") return next(SITE, ctx);
+  if (NEXT.has(spec)) return next(`${spec}.js`, ctx);
   let base = null;
   if (spec.startsWith("@/")) base = new URL(spec.slice(2), SRC);
   else if ((spec.startsWith("./") || spec.startsWith("../")) && ctx.parentURL?.startsWith("file:")) base = new URL(spec, ctx.parentURL);

@@ -24,6 +24,7 @@ import { GunPlay, type GunHit } from "./gun.ts";
 import { faceTurn } from "./ports.ts";
 import { HeldPlay, type Mirror } from "./held.ts";
 import type { Over } from "./lookOver.ts";
+import { HopBody, hopHands } from "./handMoves.ts";
 import type { HandPassNow, HandRoot } from "../models/select/held";
 import { DoomHands, gauntlet } from "@/features/skins/doom/hands";
 import { ShadowMe } from "./shadowMe";
@@ -318,6 +319,8 @@ export class PlayKit {
    *  be on yet). A new list replaces one still waiting. */
   queueNight(eggs: readonly Egg[]) { this.nightQueue = eggs; }
   slideBlend = 0;
+  /** The jump out of a slide, as your body does it in third person. */
+  readonly hopBody = new HopBody();
   private ctx: PlayCtx | null = null;
   private shown = true;
   private tabletOverride: { lookPitchRad: number; raised: number } | null = null;
@@ -613,7 +616,7 @@ export class PlayKit {
     const on = this.shown && !this.overriding;
     this.hand.visible = on;
     this.me.root.visible = on;
-    this.gun.show(on && this.holdsGun());
+    this.gun.show(on && this.holdsGun(), !on);
     this.worn.shown = on && this.holdsWorn();
     this.doom.shown = on && this.holdsPower();
   }
@@ -631,7 +634,7 @@ export class PlayKit {
     this.gun.wounds.group.visible = on;
     this.showHands();
     this.edits.group.visible = on;
-    if (!on) { this.doom.use(false); this.attacking = false; this.edits.stopDig(); this.edits.show(null); }
+    if (!on) { this.gun.clearCuts(); this.doom.use(false); this.attacking = false; this.edits.stopDig(); this.edits.show(null); }
   }
   /** 🔫 GUN1911B: a gun is in your hand. */
   holdsGun() { return this.hotbar.held.kind === "gun"; }
@@ -832,11 +835,11 @@ export class PlayKit {
     if (code === "KeyR") { this.gun.reload(); return true; }
     if (code === "KeyT") { this.gun.inspect(); return true; }
     /* 💥 BLAST96 (J: "same with explosions for everything"): G throws a charge where you look */
-    if (code === "KeyG") { this.gun.throwBlast(this.gunCtx()); return true; }
+    if (code === "KeyG") { if (!this.lookOver) this.gun.throwBlast(this.gunCtx()); return true; }
     return false;
   }
   /** 🔫 GUN1911B: after the world is drawn: the gun's hand pass. */
-  overlay(renderer: THREE.WebGLRenderer) { const c = this.ctx?.camera; if (!c) return; if (this.holdsGun() && (this.hand.visible || this.gun.outside)) this.gun.overlay(renderer, c); else if (this.holdsWorn() && this.hand.visible) this.worn.overlay(renderer, c.aspect); }
+  overlay(renderer: THREE.WebGLRenderer) { const c = this.ctx?.camera; if (!c) return; if (this.gun.goingAway && this.hand.visible) this.gun.overlay(renderer, c); if (this.holdsGun() && (this.hand.visible || this.gun.outside)) this.gun.overlay(renderer, c); else if (this.holdsWorn() && this.hand.visible) this.worn.overlay(renderer, c.aspect); }
   /** 🔫 GUNHAND: the file and the model in your hand now, whose settings the panel moves. */
   itemNow(): { url: string; name: string; root: THREE.Object3D | null } {
     const h = this.hotbar.held;
@@ -905,6 +908,7 @@ export class PlayKit {
       ctx = { ...ctx, creatures: () => this.mergeCreatures(creatures()) };
     } else this.combinedCreatures.length = 0;
     this.slideBlend = ctx.slide?.blend ?? 0;
+    this.hopBody.step(dt, ctx.slide, ctx.onGround || !!ctx.flying);
     // Flycam already applies the game's baseline dip. Adjust only the difference,
     // in world Y, before aiming and rendering the hands.
     if (ctx.slide && this.slideBlend) {
@@ -964,15 +968,17 @@ export class PlayKit {
       raise(this.arm.group, 1, k); raise(this.other.group, -1, kind === "gauntlet" ? 0 : k);
     }
     const wj = !gun && ctx.wallJump?.active ? ctx.wallJump : null;
+    /* 🛷 the jump out of a slide, for all that is no gun (a gun has its own); a wall jump has the hands to itself */
+    const hop = hopHands(gun || wj ? null : ctx.slide);
     this.hand.position.set(
       p.bob.x + (wj ? wj.orbitX * 0.7 : 0),
-      p.bob.y + (wj ? wj.orbitY * 0.85 : 0),
+      p.bob.y + (wj ? wj.orbitY * 0.85 : 0) + hop.y,
       wj ? wj.orbitZ : 0,
     );
     this.hand.rotation.set(
-      -p.sway[0] + p.bob.rx + p.aim[1] + (wj ? D(wj.gunPitchDeg * 0.55) : 0),
+      -p.sway[0] + p.bob.rx + p.aim[1] + (wj ? D(wj.gunPitchDeg * 0.55) : 0) + D(hop.pitch),
       -p.sway[1] + p.aim[0] + (wj ? D(wj.gunYawDeg * 0.55) : 0),
-      p.bob.rz + (wj ? D(wj.gunRollDeg * 0.65) : 0),
+      p.bob.rz + (wj ? D(wj.gunRollDeg * 0.65) : 0) + D(hop.roll),
       "ZXY",
     );
     this.armInner.matrix.makeTranslation(0.64000005 + p.arm.x, -0.6 + p.arm.y, -0.71999997 + p.arm.z)
@@ -992,10 +998,13 @@ export class PlayKit {
     camera.rotateZ(vb.rz); camera.rotateX(vb.rx);
     if (ctx.shake && ctx.shake.deg > 0) { const s = shakeView(ctx.shake.t, ctx.shake.deg); camera.rotateX(s.rx); camera.rotateZ(s.rz); }
     /* 🔫 GUN1911B: the gun's clips, kick on the view and its effects in the world. Brought up for a look, it shows in third person too. */
-    this.gun.show(gun && (this.hand.visible || !!this.lookOver));
+    this.gun.show(gun && (this.hand.visible || !!this.lookOver), !this.hand.visible);
     this.gun.over = this.worn.over = this.lookOver;
     if (this.frozen || this.lookOver) this.gun.cancelFire();
-    const gunBusy = gun ? this.gun.frame(this.gunCtx(ctx)!) : this.holdsWorn() ? this.worn.frame({ dt, sway: p.sway, bob: p.bob }) : false;
+    const gunBusy = gun ? this.gun.frame(this.gunCtx(ctx)!) : this.holdsWorn() ? this.worn.frame({ dt, sway: hop.pitch ? [p.sway[0] - D(hop.pitch), p.sway[1]] : p.sway, bob: hop.y || hop.roll ? { ...p.bob, y: p.bob.y + hop.y, rz: p.bob.rz + D(hop.roll) } : p.bob }) : false;
+    /* a gun just put away is still going down; the blocks it cut are looked after whatever is held */
+    const lowering = !gun && this.gun.stepAway(dt);
+    if (!gun) this.gun.tidyCuts(this.edits);
     /* ⚡ SPECIAL_WEAPONS_FX: each new shot of a special gun adds its bolt, splash or chain and its sound */
     const specialBusy = this.special.frame({ dt, camera, scene: ctx.scene, roots: [ctx.worldRoot, this.edits.group], creatures: ctx.creatures, shots: gun && this.special.special ? this.gun.state.shots : 0, firstPerson: this.hand.visible });
     /* 🎭 DOOMTEN: the light leaves your palms, after the view is where it will be. */
@@ -1009,11 +1018,11 @@ export class PlayKit {
       /* 🎭 DOOM_BEAM_LAB: the air-beam, and the crackle that forms and falls into every lance */
       const a = this.ability(), d = this.doom, look = camera.getWorldDirection(new THREE.Vector3()), eyeW = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
       const lance = a === "gauntlet" && d.firing ? { from: palms[0], to: eyeW.clone().addScaledVector(look, Math.max(1.6, d.info().reach)), k: d.k } : null;
-      if (this.beamLab.frame({ dt, camera, scene: ctx.scene, eye: ctx.eye, world: ctx.world, worldRoot: ctx.worldRoot, blocks: this.edits, creatures: ctx.creatures, palms, third: !this.hand.visible, mode: a === "air" ? "air" : a === "gauntlet" ? "lance" : null, lance })) doomBusy = true;
+      if (this.beamLab.frame({ dt, camera, scene: ctx.scene, eye: ctx.eye, world: ctx.world, worldRoot: ctx.worldRoot, blocks: this.edits, creatures: ctx.creatures, palms, hit: (from, dir, reach) => this.gun.lineHit(ctx.world, this.edits, from, dir, reach), third: !this.hand.visible, mode: a === "air" ? "air" : a === "gauntlet" ? "lance" : null, lance })) doomBusy = true;
     }
     camera.updateMatrixWorld();
     const settling = Math.abs(p.sway[0]) + Math.abs(p.sway[1]) > 1e-4 || Math.abs(p.lantern[0]) + Math.abs(p.lantern[1]) > 1e-3 || p.swing > 0 || this.motion.bob > 1e-3;
-    return !!this.blast || this.hotbar.held.id === "lab-ring" || this.night.targets.length > 0 || settling || busyBlocks || this.attacking || gunBusy || woundsBusy || doomBusy || specialBusy;
+    return lowering || !!this.blast || this.hotbar.held.id === "lab-ring" || this.night.targets.length > 0 || settling || busyBlocks || this.attacking || gunBusy || woundsBusy || doomBusy || specialBusy;
   }
 
   /** Where the lantern is on screen (−1..1 across and up): its box's corners projected. Null when not shown. */
@@ -1028,7 +1037,16 @@ export class PlayKit {
     return { x: [r(Math.min(...xs)), r(Math.max(...xs))], y: [r(Math.min(...ys)), r(Math.max(...ys))] };
   }
 
-  /** Tests and the bar: what the hand and blocks are doing. */
+  /** What the hotbar shows, read every drawn frame: `state()` measures every creature, and is for tests. */
+  barState() {
+    const b = this.edits.breaking, g = this.holdsGun() ? this.gun.state : null;
+    return {
+      item: this.hotbar.held, slots: this.hotbar.slots, selected: this.hotbar.selected,
+      breaking: b ? { t: Math.round(b.t * 1000) / 1000, total: b.total } : null,
+      ammo: !g ? null : g.refilling ? "Refilling ammo..." : `${g.loaded} / ${g.reserve}`,
+    };
+  }
+  /** Tests: what the hand and blocks are doing. */
   state() {
     const r = (v: number) => Math.round(v * 1000) / 1000;
     const p = this.pose;

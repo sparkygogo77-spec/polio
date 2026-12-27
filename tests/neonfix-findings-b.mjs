@@ -62,8 +62,10 @@ try {
 /* 5 */
 {
   const t = src("models/ViewBar.tsx");
-  check("5. ViewBar: a Mark up wait still open when the bar goes is taken off the store",
-    /markupWaits\.current\.add\(off\)/.test(t) && /off\(\); markupWaits\.current\.delete\(off\);/.test(t) && /return \(\) => \{ for \(const off of waits\) off\(\); waits\.clear\(\); \};/.test(t));
+  /* Since 225a93867 the bar reads the store through its hook (React takes that off) and one effect pauses and gives back. */
+  const wait = part(t, /const marking = useMarkup\(s => s\.on\);/, /\n  \}, \[[^\n]*\]\);/);
+  check("5. ViewBar: a Mark up wait still open when the bar goes is taken off the store, and the world runs again",
+    !/useMarkup\.subscribe/.test(t) && /const paused = st\.paused;[\s\S]*st\.paused = true;[\s\S]*return \(\) => \{ st\.paused = paused; st\.isDirty = true; \};/.test(wait));
 }
 /* 6 */
 {

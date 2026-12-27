@@ -172,8 +172,8 @@ export function ViewBar({ stage, model, style, onRig }: { stage: () => ModelStag
     return () => { st.paused = paused; st.isDirty = true; };
   }, [stage, play.on, marking]);
   const readHotbar = React.useCallback(() => {
-    const st = stage(), h = st?.playHand(), bar = st?.playKit()?.hotbar;
-    return h && bar ? { item: bar.held, slots: bar.slots, inventory: !!st?.flyer?.inventory, selected: h.selected, breaking: h.breaking, sprinting: h.sprinting, ammo: h.gun?.refilling ? "Refilling ammo..." : h.gun ? `${h.gun.loaded} / ${h.gun.reserve}` : null } : null;
+    const st = stage(), bar = st?.playKit()?.barState();
+    return bar ? { ...bar, inventory: !!st?.flyer?.inventory, sprinting: !!st?.flyer?.sprinting } : null;
   }, [stage]);
   const shoot = async () => {
     const st = stage();

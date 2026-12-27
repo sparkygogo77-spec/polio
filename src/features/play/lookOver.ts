@@ -6,8 +6,45 @@
 import * as THREE from "three";
 import type { SkinArm } from "@/features/skins/body";
 
-/** Turns in degrees (0 0: its left side to you), and how near. */
-export type Over = { yaw: number; pitch: number; zoom: number };
+/** Where it rests in the view (metres across and up, at its distance) and how much of its size it keeps there. */
+export type OverSpot = { x: number; y: number; fit: number };
+/** Turns in degrees (0 0: its left side to you), and how near. `at`: where it rests, when something else needs the room. */
+export type Over = { yaw: number; pitch: number; zoom: number; at?: OverSpot };
+/** Its resting place with the view to itself, how far ahead it floats, and how long it is there (metres). */
+const OVER_SPOT: Readonly<OverSpot> = { x: -0.1, y: 0.02, fit: 1 }, OVER_FAR = 0.86, OVER_LONG = 0.6;
+/** The hand view is 70 degrees tall: this many metres of it at the distance the thing floats. */
+const OVER_TALL = 2 * OVER_FAR * Math.tan((35 * Math.PI) / 180);
+/** A view in pixels, and what is taken along each of its edges. */
+export type ViewRoom = { w: number; h: number; left: number; right: number; top: number; bottom: number };
+export type PartsPlace = {
+  side: "left" | "right" | "under";
+  list: { left: number; top: number; width: number; height: number };
+  /** The square the thing keeps to however it is turned about its upright line (its middle, its edge). */
+  gun: { x: number; y: number; size: number };
+  spot: OverSpot;
+};
+const LIST_W = 320, LIST_LOW = 200, GAP = 12, EDGE = 8;
+/**
+ * The part list and the floating gun, side by side in what is left free of the view: the list at the side with more room and
+ * the gun in the middle of the rest, or, where that would squeeze the gun more, the gun above and the list under it.
+ */
+export function placeParts(v: ViewRoom): PartsPlace {
+  const n = (x: number) => (Number.isFinite(x) ? Math.max(0, x) : 0), w = n(v.w), h = n(v.h), inside = (x: number, most: number) => Math.min(Math.max(EDGE, n(x)), most);
+  let x0 = inside(v.left, w / 2), x1 = w - inside(v.right, w / 2), y0 = inside(v.top, h / 2), y1 = h - inside(v.bottom, h / 2);
+  /* too little left between the bars to read a list: it may lie over them */
+  if (x1 - x0 < LIST_LOW) { x0 = Math.min(EDGE, w / 2); x1 = w - x0; }
+  if (y1 - y0 < LIST_LOW) { y0 = Math.min(EDGE, h / 2); y1 = h - y0; }
+  const aw = x1 - x0, ah = y1 - y0, full = (h * OVER_LONG) / OVER_TALL * 1.06;
+  const beside = Math.max(0, Math.min(full, aw - LIST_W - GAP, ah)), above = Math.max(0, Math.min(full, aw, ah - LIST_LOW - GAP));
+  const spot = (x: number, y: number, size: number): OverSpot => ({ x: h ? ((x - w / 2) / h) * OVER_TALL : 0, y: h ? ((h / 2 - y) / h) * OVER_TALL : 0, fit: full ? size / full : 1 });
+  if (beside >= above) {
+    const width = Math.min(LIST_W, aw), left = w / 2 - x0 >= x1 - w / 2, from = left ? x0 + width + GAP : x0, to = left ? x1 : x1 - width - GAP;
+    const x = (from + to) / 2, y = (y0 + y1) / 2;
+    return { side: left ? "left" : "right", list: { left: left ? x0 : x1 - width, top: y0, width, height: ah }, gun: { x, y, size: beside }, spot: spot(x, y, beside) };
+  }
+  const width = Math.min(LIST_W, aw), x = (x0 + x1) / 2, y = y0 + above / 2, top = y0 + above + GAP;
+  return { side: "under", list: { left: x - width / 2, top, width, height: y1 - top }, gun: { x, y, size: above }, spot: spot(x, y, above) };
+}
 /** As it first comes up: its left side to you. */
 export const OVER_START: Readonly<Over> = { yaw: 0, pitch: 0, zoom: 1 };
 /** Turned by a drag of `dx`, `dy` pixels. */
@@ -36,18 +73,19 @@ export function floatHeld(kit: { lookOver: Over | null }) {
 export class LookOver {
   /** 0 in the hand, 1 before your eyes. */
   k = 0;
-  private at = { yaw: 0, pitch: 0, zoom: 1 };
+  private at = { yaw: 0, pitch: 0, zoom: 1, ...OVER_SPOT };
   /** Moves `thing` (already placed in the hand) toward the middle. `mid`, `size`: its own box. `face`: the turn that shows its left side. */
   place(thing: THREE.Object3D, mid: THREE.Vector3, size: number, to: Over | null, dt: number, arms: SkinArm[], face = 0): boolean {
     this.k += ((to ? 1 : 0) - this.k) * (1 - Math.exp(-dt * 9)); if (Math.abs(this.k - (to ? 1 : 0)) < 2e-3) this.k = to ? 1 : 0;
-    if (this.k <= 0) { this.at = { yaw: 0, pitch: 0, zoom: 1 }; for (const a of arms) this.limb(a, true); return false; }
+    if (this.k <= 0) { this.at = { yaw: 0, pitch: 0, zoom: 1, ...OVER_SPOT }; for (const a of arms) this.limb(a, true); return false; }
     const s = 1 - Math.exp(-dt * 12); if (to) for (const i of ["yaw", "pitch", "zoom"] as const) this.at[i] += (to[i] - this.at[i]) * s;
+    const spot = to?.at ?? OVER_SPOT; if (to) for (const i of ["x", "y", "fit"] as const) this.at[i] += (spot[i] - this.at[i]) * s;
     const e = this.k * this.k * (3 - 2 * this.k), D = THREE.MathUtils.degToRad;
     const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(D(this.at.pitch), 0, 0)).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(0, D(this.at.yaw) + face, 0)));
-    const scale = (0.6 * this.at.zoom) / Math.max(1e-3, size), p = new THREE.Vector3(-0.1, 0.02, -0.86).sub(mid.clone().multiplyScalar(scale).applyQuaternion(q));
+    const scale = (OVER_LONG * this.at.zoom * this.at.fit) / Math.max(1e-3, size), p = new THREE.Vector3(this.at.x, this.at.y, -OVER_FAR).sub(mid.clone().multiplyScalar(scale).applyQuaternion(q));
     thing.position.lerp(p, e); thing.quaternion.slerp(q, e); thing.scale.lerp(new THREE.Vector3().setScalar(scale), e); thing.updateMatrix();
     for (const a of arms) { a.group.position.y -= 1.3 * e; a.group.position.z += 0.2 * e; this.limb(a, this.k < 0.97); }
-    return this.k < 1 || (!!to && Math.abs(to.yaw - this.at.yaw) + Math.abs(to.pitch - this.at.pitch) + Math.abs(to.zoom - this.at.zoom) * 50 > 0.1);
+    return this.k < 1 || (!!to && Math.abs(to.yaw - this.at.yaw) + Math.abs(to.pitch - this.at.pitch) + Math.abs(to.zoom - this.at.zoom) * 50 + (Math.abs(spot.x - this.at.x) + Math.abs(spot.y - this.at.y) + Math.abs(spot.fit - this.at.fit)) * 50 > 0.1);
   }
   /** The arm's own body out of the picture (what it wears stays). */
   private limb(a: SkinArm, on: boolean) { for (const c of a.group.children) if (c !== a.hand) c.visible = on; }

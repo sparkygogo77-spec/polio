@@ -99,7 +99,7 @@ near(useModPhysics.getState().cameraDrop, .54);
     pos: new Vector3(0, 1.62, 0), yaw: 0, pitch: 0, feelFov: 1 };
   const camera = new PerspectiveCamera(70);
   const stage = { flyer, camera, scene: new Scene(), loop: { running: true }, renderer: { domElement: {} },
-    oneWorld: () => ({ solid: () => false, heightAt: () => 0 }), labRider: () => false, blockCells: () => [] };
+    oneWorld: () => ({ solid: () => false, heightAt: () => 0 }), labRider: () => false, blockCells: () => [], guests: [] };
   const real = globalThis.performance;
   let time = 0, widest = 0;
   try {

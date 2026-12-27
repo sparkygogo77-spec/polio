@@ -225,6 +225,8 @@ type Being = { id: string; root: THREE.Object3D; hurt: (dir: [number, number], b
 export type LabFrame = {
   dt: number; camera: THREE.PerspectiveCamera; scene: THREE.Scene; eye: THREE.Vector3; world: World; worldRoot: THREE.Object3D | null;
   blocks: LabBlocks; creatures: () => Being[]; palms: [THREE.Vector3, THREE.Vector3]; third: boolean;
+  /** the first thing a line really meets, going on through what was shot out of a block (absent: a cut block counts as whole) */
+  hit?: (from: THREE.Vector3, dir: THREE.Vector3, reach: number) => Touch | null;
   /** what is in your hands: the air-beam, the single lance (its beam drawn by DoomHands), or nothing of this lab */
   mode: "air" | "lance" | null;
   /** the lance's beam now (from the palm to its tip) and how far it is on (0..1) */
@@ -312,7 +314,7 @@ export class DoomBeamLab {
     /* where the crosshair lands: the first block on the look (the beam reaches it, the orb aims at it) */
     if (air) {
       this.tick -= dt;
-      if (this.tick <= 0) { this.tick = 0.05; c.blocks.index(c.worldRoot, c.eye); const h = c.blocks.target(c.world, c.eye, look, this.air.settings.reach); this.hitDist = h ? h.dist : this.air.settings.reach; }
+      if (this.tick <= 0) { this.tick = 0.05; c.blocks.index(c.worldRoot, c.eye); const h = this.meets(c, c.eye, look); this.hitDist = h ? h.dist : this.air.settings.reach; }
       this.air.step(dt, c.eye, look, this.hitDist, c.third);
     } else this.air.k = Math.max(0, this.air.k - dt / 0.3);
     /* the anchors: 0/1 your gauntlets (pointing to the orb or along the look), 2 the beam, 3 the air round the orb */
@@ -343,9 +345,13 @@ export class DoomBeamLab {
     if (busy) this.still = t;
     return busy || t - this.still < 0.2;
   }
+  private meets(c: LabFrame, from: THREE.Vector3, dir: THREE.Vector3) {
+    const reach = this.air.settings.reach;
+    return c.hit ? c.hit(from, dir, reach) : c.blocks.target(c.world, from, dir, reach);
+  }
   private reachAlong(c: LabFrame) {
     /* the beam stops at the first block on its own line (it bores through, so next frames reach further) */
-    const h = c.blocks.target(c.world, this.air.orb, this.air.aim, this.air.settings.reach);
+    const h = this.meets(c, this.air.orb, this.air.aim);
     this.last = h;
     return h ? h.dist : this.air.settings.reach;
   }
