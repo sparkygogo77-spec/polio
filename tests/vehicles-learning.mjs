@@ -205,6 +205,18 @@ check("weight moves, never appears or vanishes, and a lifted axle carries nothin
   near((s.frontLb / (s.frontLb + s.rearLb)) * 100, 53.0, 0.05, "Rubicon automatic front share");
 });
 
+check("braking a parked car moves no weight; braking a moving one still does", () => {
+  for (const id of ["civic", "camry", "model-y"]) {
+    const v = car(id);
+    const parked = must(M.solveDrive(v, drive(v, { mph: 0, brake: 0.5 })));
+    assert.equal(parked.accelG, 0, id);
+    near(parked.frontLb, v.curbLb.value * v.frontShare.value, 1e-9, `${id} front at rest`);
+    near(parked.rearLb, v.curbLb.value * (1 - v.frontShare.value), 1e-9, `${id} rear at rest`);
+    /* Half the pedal of 0.9 g grip. */
+    near(must(M.solveDrive(v, drive(v, { mph: 30, brake: 0.5 }))).accelG, -0.45, 1e-9, `${id} at 30 mph`);
+  }
+});
+
 check("grip-limited pull agrees with the weight it moves", () => {
   const args = [4000, 0.5, 20, 100, 0.9];
   /* Front: 1800 / 1.18. Rear: 1800 / 0.82. */
@@ -405,10 +417,36 @@ check("selecting a part lights it, and letting go puts every colour back", () =>
   assert.ok(meshes.every(([o, m]) => o.material === m));
 });
 
-check("the camera fits the car in wide and tall views", () => {
-  const half = (38 / 2) * (Math.PI / 180);
-  near(Scene.fitDistance(1, 38, 2), 1 / Math.sin(half), 1e-9, "wide: height decides");
-  near(Scene.fitDistance(1, 38, 0.5), 1 / Math.sin(Math.atan(Math.tan(half) * 0.5)), 1e-9, "tall: width decides");
+check("every car stays whole and large in all four views, from a phone strip to a wide screen", () => {
+  assert.deepEqual(Object.keys(Scene.VIEWS), ["three-quarter", "side", "top", "front"]);
+  assert.equal(Scene.FOV, 38);
+  const point = new THREE.Vector3(), wrong = [];
+  for (const v of D.VEHICLES) {
+    rig.apply(stateFor(v.id), 0);
+    rig.scene.updateMatrixWorld(true);
+    const { center, half } = rig.cars[v.id].fit;
+    const points = [];
+    rig.cars[v.id].group.traverse((o) => {
+      if (!o.isMesh || o.isInstancedMesh) return;
+      const p = o.geometry.getAttribute("position");
+      for (let i = 0; i < p.count; i++) points.push(new THREE.Vector3().fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld));
+    });
+    assert.ok(points.length > 1000, v.id);
+    for (const [view, dir] of Object.entries(Scene.VIEWS)) for (const [w, h] of [[285, 650], [405, 650], [700, 650], [1000, 650], [1600, 600]]) {
+      const camera = new THREE.PerspectiveCamera(38, w / h, 0.1, 120);
+      camera.position.set(...dir).normalize().multiplyScalar(Scene.fitDistance(half, dir, 38, w / h)).add(center);
+      camera.lookAt(center);
+      camera.updateMatrixWorld(true);
+      let x = 0, y = 0;
+      for (const at of points) {
+        point.copy(at).project(camera);
+        x = Math.max(x, Math.abs(point.x));
+        y = Math.max(y, Math.abs(point.y));
+      }
+      if (!(x <= 1 && y <= 1 && Math.max(x, y) >= 0.6)) wrong.push(`${v.id} ${view} ${w}x${h}: ${x.toFixed(2)} across, ${y.toFixed(2)} up`);
+    }
+  }
+  assert.deepEqual(wrong, []);
 });
 
 check("disposing twice is safe and frees every shape once", () => {

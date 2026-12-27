@@ -55,7 +55,8 @@ export interface CarRig {
   arrows: ArrowRun[];
   /** Rear wheels, moved by the bump. `axle` is null when each side moves on its own. */
   rear: { axle: THREE.Group | null; left: THREE.Group | null; restY: number };
-  fit: { center: THREE.Vector3; radius: number };
+  /** The box around the whole car: its middle, and half its length, height and width. */
+  fit: { center: THREE.Vector3; half: THREE.Vector3 };
 }
 
 export interface VehicleRig {
@@ -66,11 +67,23 @@ export interface VehicleRig {
   dispose: () => void;
 }
 
-/** How far back a ball of this size fits the view, checked against both the height and the width. */
-export function fitDistance(radius: number, fovDeg: number, aspect: number): number {
-  const half = (fovDeg * Math.PI) / 360;
-  const side = Math.atan(Math.tan(half) * aspect);
-  return radius / Math.sin(Math.min(half, side));
+/**
+ * How far from the middle of a box to stand, looking along `dir`, so all eight corners fit both the height and the
+ * width of the view. `half` is half the box's size and `margin` leaves a little space round it.
+ */
+export function fitDistance(half: THREE.Vector3, dir: readonly [number, number, number], fovDeg: number, aspect: number, margin = 1.08): number {
+  const back = new THREE.Vector3(...dir).normalize();
+  const side = new THREE.Vector3(0, 1, 0).cross(back).normalize();
+  const up = new THREE.Vector3().crossVectors(back, side);
+  const tall = Math.tan((fovDeg * Math.PI) / 360) / margin;
+  const wide = tall * aspect;
+  const corner = new THREE.Vector3();
+  let distance = 0;
+  for (let i = 0; i < 8; i++) {
+    corner.set(i & 1 ? half.x : -half.x, i & 2 ? half.y : -half.y, i & 4 ? half.z : -half.z);
+    distance = Math.max(distance, Math.max(Math.abs(corner.dot(side)) / wide, Math.abs(corner.dot(up)) / tall) + corner.dot(back));
+  }
+  return distance;
 }
 
 const COLORS = {
@@ -112,7 +125,7 @@ class CarBuilder {
     }
     this.rig = {
       group, parts: new Map(), layered: [], spinners: [], arrows: [],
-      rear: { axle: null, left: null, restY: 0 }, fit: { center: new THREE.Vector3(), radius: 1 },
+      rear: { axle: null, left: null, restY: 0 }, fit: { center: new THREE.Vector3(), half: new THREE.Vector3(1, 1, 1) },
     };
   }
 
@@ -545,9 +558,8 @@ function buildCar(v: VehicleData, mats: Record<ColorId, THREE.MeshStandardMateri
 
 
   const bounds = new THREE.Box3().setFromObject(b.rig.group);
-  const ball = bounds.getBoundingSphere(new THREE.Sphere());
-  b.rig.fit.center.copy(ball.center);
-  b.rig.fit.radius = ball.radius * 0.79;
+  bounds.getCenter(b.rig.fit.center);
+  bounds.getSize(b.rig.fit.half).multiplyScalar(0.5);
   return b.rig;
 }
 
@@ -718,14 +730,14 @@ export interface StageCallbacks {
 }
 
 export type ViewId = "three-quarter" | "side" | "top" | "front";
-const VIEWS: Record<ViewId, [number, number, number]> = {
+export const VIEWS: Record<ViewId, [number, number, number]> = {
   "three-quarter": [1.1, 0.75, 1.35],
   side: [0, 0.18, 1],
   top: [0, 1, 0.12],
   front: [1, 0.25, 0.12],
 };
 const FLIGHT_SECONDS = 0.55;
-const FOV = 38;
+export const FOV = 38;
 
 export class VehiclesStage {
   private readonly container: HTMLElement;
@@ -811,9 +823,9 @@ export class VehiclesStage {
   /** Where the present view wants the camera, for the present shape. */
   private aimAtView(): void {
     const f = this.flight;
-    const { center, radius } = this.rig.cars[this.vehicleId].fit;
+    const { center, half } = this.rig.cars[this.vehicleId].fit;
     f.t1.copy(center);
-    f.p1.set(...VIEWS[this.view]).normalize().multiplyScalar(fitDistance(radius, FOV, this.camera.aspect)).add(center);
+    f.p1.set(...VIEWS[this.view]).normalize().multiplyScalar(fitDistance(half, VIEWS[this.view], FOV, this.camera.aspect)).add(center);
   }
 
   private landOnView(): void {

@@ -372,7 +372,8 @@ export function solveDrive(v: VehicleData, i: DriveInput): Result<DriveSolution>
 
   if (i.brake > 0) {
     const demand = i.brake * DRY_GRIP * weight;
-    out.accelG = -demand / weight;
+    /* A parked car has nothing to slow, so its axles keep their resting loads. */
+    out.accelG = out.mph > 0 ? -demand / weight : 0;
     out.frictionLbf = demand;
     if (v.batteryChargeKw && v.motors) {
       const loads = axleLoads(weight, empty.frontShare, out.accelG, v.cgHeightIn.value, v.wheelbaseIn.value);
