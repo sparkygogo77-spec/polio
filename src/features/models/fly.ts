@@ -351,7 +351,10 @@ export class Flyer {
       else if (!this.kit.edits.blocks(P.x, feet(), bz)) P.z = bz;
       else { P.x = bx; P.z = bz; }
     }
-    if (this.kit) this.kit.eyeLift = P.eyeLift;
+    if (this.kit) {
+      this.kit.eyeLift = P.eyeLift;
+      if (this.kit.gun?.casesDue?.(dt)) this.wake();
+    }
     this.sprinting = (this.moves.sprint || ctrl) && fwd;
     this.ground = w.heightAt(P.x, P.z);
     this.pos.set(P.x, P.y, P.z);

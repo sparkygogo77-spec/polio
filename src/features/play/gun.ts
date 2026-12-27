@@ -978,6 +978,8 @@ export class GunPlay {
   gunName() { return this.as ?? this.take + " " + fileOf(this.url); }
   gunId() { return this.as ?? this.url; }
   settings() { return useBallistics.getState().load(this.gunId(), this.gunName()); }
+  /** Every turn while the gun is out, drawn or not: true when a spent case lying still is due to go, so one more frame is needed. */
+  casesDue(dt: number) { return this.shown && this.cases.rest(dt); }
   cancelFire() { this.trigger.cancel(); this.queued = -1; }
 
   pull(down: boolean, ctx: GunCtx | null) {

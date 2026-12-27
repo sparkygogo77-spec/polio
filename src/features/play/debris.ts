@@ -269,12 +269,14 @@ export class ChippedBlock {
 const TMP = new THREE.Matrix4();
 const TINT = new THREE.Color();
 
-type Case = { p: THREE.Vector3; r: THREE.Euler; v: THREE.Vector3; spin: THREE.Vector3; t: number; bounced: number };
+type Case = { p: THREE.Vector3; r: THREE.Euler; v: THREE.Vector3; spin: THREE.Vector3; t: number; bounced: number; still: boolean };
 const CASE_AT = new THREE.Matrix4();
 /** The spent cases on their way down and on the ground: one draw however many there are, and the oldest goes when it is full. */
 export class SpentCases {
   readonly mesh: THREE.InstancedMesh<THREE.BoxGeometry, THREE.MeshStandardMaterial>;
   private list: Case[] = []; private spare: Case[] = [];
+  /** Seconds gone by since the last step with every case lying still (nothing is drawn for them then). */
+  private asleep = 0;
   constructor(readonly limit = 120, private life = 6) {
     this.mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(0.03, 0.03, 0.065),
       new THREE.MeshStandardMaterial({ color: 0xd1a54a, metalness: 0.85, roughness: 0.32 }), limit);
@@ -283,19 +285,31 @@ export class SpentCases {
   }
   get count() { return this.list.length; }
   throw(at: THREE.Vector3, turn: THREE.Vector3, vel: THREE.Vector3, spin: THREE.Vector3) {
+    for (const c of this.list) c.t += this.asleep;
+    this.asleep = 0;
     if (this.list.length >= this.limit) this.spare.push(this.list.shift()!);
-    const c = this.spare.pop() ?? { p: new THREE.Vector3(), r: new THREE.Euler(), v: new THREE.Vector3(), spin: new THREE.Vector3(), t: 0, bounced: 0 };
-    c.p.copy(at); c.r.set(turn.x, turn.y, turn.z); c.v.copy(vel); c.spin.copy(spin); c.t = c.bounced = 0;
+    const c = this.spare.pop() ?? { p: new THREE.Vector3(), r: new THREE.Euler(), v: new THREE.Vector3(), spin: new THREE.Vector3(), t: 0, bounced: 0, still: false };
+    c.still = false; c.p.copy(at); c.r.set(turn.x, turn.y, turn.z); c.v.copy(vel); c.spin.copy(spin); c.t = c.bounced = 0;
     this.list.push(c); this.write();
   }
-  /** Falls, bounces and lies there. `rang`: one met the ground for the first time, hard enough to hear. */
+  /** Called every turn, drawn or not: the time the still ones lie there. True once the oldest is due to be taken away. */
+  rest(dt: number) {
+    if (!this.list.length || this.list.some(c => !c.still)) return false;
+    this.asleep += dt;
+    return this.list[0]!.t + this.asleep >= this.life;
+  }
+  /** Falls, bounces and lies there; true while one still moves. `rang`: one met the ground for the first time, hard enough to hear. */
   step(dt: number, floor: (x: number, z: number) => number, rang: (at: THREE.Vector3) => void): boolean {
     if (!this.list.length) return false;
-    let kept = 0;
+    let kept = 0, moving = false;
+    const aged = this.asleep || dt;
+    this.asleep = 0;
     for (const c of this.list) {
-      c.t += dt;
+      c.t += aged;
       if (c.t >= this.life) { this.spare.push(c); continue; }
       this.list[kept++] = c;
+      if (c.still && Math.abs(floor(c.p.x, c.p.z) + 0.015 - c.p.y) < 1e-3) continue;
+      c.still = false; moving = true;
       c.v.y -= 9.8 * dt;
       c.p.addScaledVector(c.v, dt);
       c.r.x += c.spin.x * dt; c.r.y += c.spin.y * dt; c.r.z += c.spin.z * dt;
@@ -306,17 +320,17 @@ export class SpentCases {
       c.spin.multiplyScalar(0.5);
       if (!c.bounced && Math.abs(c.v.y) > 0.25) rang(c.p.clone());
       c.bounced++;
-      if (Math.abs(c.v.y) < 0.1) { c.v.y = 0; c.spin.set(0, 0, 0); }
+      if (Math.abs(c.v.y) < 0.1) { c.v.y = 0; c.spin.set(0, 0, 0); if (Math.hypot(c.v.x, c.v.z) < 0.01) { c.v.set(0, 0, 0); c.still = true; } }
     }
     this.list.length = kept;
     this.write();
-    return kept > 0;
+    return moving;
   }
   private write() {
     this.list.forEach((c, i) => this.mesh.setMatrixAt(i, CASE_AT.makeRotationFromEuler(c.r).setPosition(c.p)));
     this.mesh.count = this.list.length; this.mesh.instanceMatrix.needsUpdate = true;
   }
-  clear() { this.list.length = 0; this.mesh.count = 0; }
+  clear() { this.list.length = this.asleep = 0; this.mesh.count = 0; }
   dispose() { this.clear(); this.spare.length = 0; this.mesh.removeFromParent(); this.mesh.geometry.dispose(); this.mesh.material.dispose(); this.mesh.dispose(); }
 }
 

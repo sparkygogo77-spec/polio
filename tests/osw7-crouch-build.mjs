@@ -22,6 +22,7 @@ const ear = () => { const on = {}; return { on, addEventListener: (n, f) => (on[
 Object.defineProperty(globalThis, "localStorage", { configurable: true, writable: true, value: { getItem: () => null, setItem: noop, removeItem: noop } });
 const { Flyer } = await import("../src/features/models/fly.ts");
 const { BlockEdits } = await import("../src/features/play/blocks.ts");
+const { SpentCases } = await import("../src/features/play/debris.ts");
 const { PlayKit } = await import("../src/features/play/kit.ts");
 const { flyHooks } = await import("../src/features/models/float/hooks/fly.ts");
 const { EYE } = await import("../src/features/world/player.ts");
@@ -126,4 +127,39 @@ test("crouched: the test hooks hand the kit your true feet", () => {
   const hooks = flyHooks({ live: new Map([["a", { stage: { flyer: g.f, playKit: () => g.kit, rest: noop } }]]) });
   hooks.playUse("a"); close(g.kit.body.feet, 1, "playUse");
   g.kit.body = null; hooks.playAim("a", true); close(g.kit.body.feet, 1, "playAim");
+});
+
+/* ---- 4. spent cases lying still */
+const v = (...a) => new THREE.Vector3(...a);
+const toss = (c) => c.throw(v(0, 1, 0), v(), v(1, 2, 0), v(14, 20, 8));
+test("a falling case answers busy, one lying still does not, and it wakes when the floor under it goes", () => {
+  const c = new SpentCases(); let floor = 0, frames = 0;
+  toss(c); assert.equal(c.step(1 / 60, () => floor, noop), true);
+  while (c.step(1 / 60, () => floor, noop)) assert.ok(++frames < 150, "still busy after 2.5 s");
+  assert.ok(frames > 30, `at rest after ${frames} frames`); assert.equal(c.count, 1);
+  const was = [...c.mesh.instanceMatrix.array.slice(0, 16)];
+  assert.equal(c.step(0.1, () => floor, noop), false); assert.deepEqual([...c.mesh.instanceMatrix.array.slice(0, 16)], was, "a slow frame does not make it hop");
+  floor = -1; assert.equal(c.step(1 / 60, () => floor, noop), true, "it falls into the hole");
+  c.dispose();
+});
+test("cases lying still are counted while nothing is drawn, and go on time with one wake", () => {
+  const c = new SpentCases(); let t = 0;
+  const dt = 1 / 60, turn = () => { t += dt; return c.rest(dt); };
+  toss(c); do turn(); while (c.step(dt, () => 0, noop));
+  while (!turn()) assert.ok(t < 7, "never due");
+  assert.ok(Math.abs(t - 6) < 0.05, `due after ${t.toFixed(2)} s`); assert.equal(c.count, 1);
+  assert.equal(c.step(dt, () => 0, noop), false); assert.equal(c.count, 0); assert.equal(turn(), false, "no more wakes");
+  /* a second shot while the first lies there: each keeps its own six seconds */
+  toss(c); while (c.step(dt, () => 0, noop)); for (let i = 0; i < 120; i++) c.rest(dt);
+  toss(c); for (let i = 0; i < 180; i++) c.step(dt, () => 0, noop);
+  assert.equal(c.count, 1, "the first went, the second is there"); c.dispose();
+});
+test("the Flyer's turns wake the view once for them, and only while the gun is out", () => {
+  const g = play(); let woke = 0; g.f.wake = () => woke++;
+  const gun = { due: false, asked: 0, casesDue(dt) { this.asked += dt; return this.due; } };
+  g.kit.gun = gun; g.run(0.5); assert.equal(woke, 0); close(gun.asked, 0.5, "time told");
+  gun.due = true; g.run(1 / 60); assert.equal(woke, 1);
+  const kit = new PlayKit(); toss(kit.gun.cases); while (kit.gun.cases.step(1 / 60, () => 0, noop));
+  kit.gun.shown = false; assert.equal(kit.gun.casesDue(10), false); kit.gun.shown = true; assert.equal(kit.gun.casesDue(10), true);
+  kit.dispose();
 });
