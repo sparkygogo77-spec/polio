@@ -122,6 +122,58 @@ const onDisk = (key) => JSON.parse(disk.get(key));
   check("gun: a gun this tab never loaded is left alone", () => Object.keys(S(a).guns).length === 1);
 }
 
+/* ------------------------------------------------------------------ 2. Mod Hub's settings */
+{
+  const KEY = "polio.modhub.v1", FILE = "features/play/modHubPresets.ts";
+  const S = (t) => t.m.useModHub.getState();
+  const patch = (t, p) => t.run(() => S(t).patchConfig(p));
+
+  let [a, b] = await open(FILE);
+  const live = js(S(b).config);
+  patch(a, { lighting: { hour: 20 } });
+  check("hub: the other tab's live world does not change", () => js(S(b).config) === live);
+  patch(b, { mobs: { zombieStartRound: 7 } });
+  check("hub: the hour from one tab stays when the other changes the mobs", () => onDisk(KEY).lighting.hour === 20 && onDisk(KEY).mobs.zombieStartRound === 7, () => disk.get(KEY));
+  check("hub: nor when it saves", () => S(b).config.lighting.hour !== 20 && S(b).config.mobs.zombieStartRound === 7);
+  patch(a, { mobs: { boss: { scale: 3 } } }); patch(b, { mobs: { boss: { wingman: true } }, lighting: { fogDensity: 0.05 } });
+  check("hub: down to the single number", () => { const c = onDisk(KEY); return c.mobs.boss.scale === 3 && c.mobs.boss.wingman === true && c.lighting.hour === 20 && c.lighting.fogDensity === 0.05; }, () => disk.get(KEY));
+  a.reads = 0; patch(a, { lighting: { hour: 21 } });
+  check("hub: a slider step reads the browser once", () => a.reads === 1, () => a.reads);
+
+  const moon = b.m.MOD_HUB_PRESETS.moon_crater_low_g.config;
+  b.run(() => S(b).recordApplied("moon_crater_low_g", moon, ""));
+  check("hub: a launched preset is stored whole", () => isDeepStrictEqual(onDisk(KEY), JSON.parse(js({ ...moon, activePresetId: "moon_crater_low_g" }))), () => disk.get(KEY));
+  a.run(() => S(a).resetStore());
+  check("hub: a reset clears what is stored", () => !disk.has(KEY));
+  patch(b, { lighting: { hour: 5 } });
+  check("hub: and stays a reset when the other tab changes one thing", () => isDeepStrictEqual(onDisk(KEY), JSON.parse(js(b.m.createModHubConfig({ lighting: { hour: 5 } })))), () => disk.get(KEY));
+
+  [a, b] = await open(FILE);
+  full = true; patch(a, { lighting: { hour: 20 } }); patch(a, { combat: { rpm: 700 } }); full = false;
+  patch(b, { lighting: { fogDensity: 0.05 }, combat: { kickScale: 2 } });
+  patch(a, { gravity: { jumpSpeed: 9 } });
+  check("hub: what a full browser refused goes with the next save, over the other tab's", () => { const c = onDisk(KEY); return c.lighting.hour === 20 && c.combat.rpm === 700 && c.gravity.jumpSpeed === 9 && c.lighting.fogDensity === 0.05 && c.combat.kickScale === 2; }, () => disk.get(KEY));
+  patch(b, { lighting: { hour: 3 } }); patch(a, { gravity: { jumpSpeed: 8 } });
+  check("hub: once saved it is not put back over a newer change", () => onDisk(KEY).lighting.hour === 3);
+  full = true; a.run(() => S(a).recordApplied("moon_crater_low_g", moon, "")); patch(a, { lighting: { hour: 6 } }); full = false;
+  patch(a, { combat: { rpm: 650 } });
+  check("hub: a launch a full browser refused is stored whole with the next save", () => isDeepStrictEqual(onDisk(KEY), JSON.parse(js(S(a).config))), () => disk.get(KEY));
+
+  disk.set(KEY, "{"); patch(a, { lighting: { hour: 7 } });
+  check("hub: over a broken stored value this tab's settings are saved", () => isDeepStrictEqual(onDisk(KEY), JSON.parse(js(S(a).config))), () => disk.get(KEY));
+
+  /* One tab: what is stored is what is live, after every preset and after each kind of change. */
+  const changes = [{ lighting: { hour: 20 } }, { physics: { gravityScale: 0.5 } }, { gravity: { gravityScale: 0.4 } }, { combat: { destructionPreset: "tactical" } },
+    { combat: { sndMap: "hijacked", sndRules: { lockIn: true } } }, { terrain: { enclosure: null } }, { mobs: { nightEggs: [] } }, { loadout: { primarySlot: 1 } }, { pixelGore: { decayMinutes: 2 } }];
+  [a] = await open(FILE, {}, ["a"]);
+  const off = [];
+  for (const id of a.m.MOD_HUB_PRESET_IDS) {
+    a.run(() => S(a).recordApplied(id, a.m.MOD_HUB_PRESETS[id].config, ""));
+    for (const p of changes) { patch(a, p); if (!isDeepStrictEqual(onDisk(KEY), JSON.parse(js(S(a).config)))) off.push(`${id} ${js(p)}`); }
+  }
+  check("hub: with one tab, the stored config is the live one as before", () => off.length === 0, () => off.join("; "));
+}
+
 /* ---- end ---- */
 console.log(bad ? `\n${bad} FAILED` : "\nall passed");
 process.exit(bad ? 1 : 0);

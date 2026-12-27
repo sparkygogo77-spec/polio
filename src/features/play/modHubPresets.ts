@@ -10,6 +10,7 @@
 import { useEffect, useId } from "react";
 import * as THREE from "three";
 import { create } from "zustand";
+import { isPlain, parsed, rebase } from "../../core/otherTabs.ts";
 import { Grid, SEA, hash, seedOf, type GenPlace } from "../creatures/biomegen.ts";
 import type { PlaceFile } from "../creatures/place.ts";
 import { preyFieldOf } from "../creatures/prey.ts";
@@ -2109,12 +2110,41 @@ function readStoredConfig(): ModHubSandboxConfig {
   }
 }
 
-function writeStoredConfig(config: ModHubSandboxConfig) {
+/** What a full browser refused, and what was stored then (null: `config` is a whole choice of J's, a launch or a reset). */
+let unsaved: { over: ModHubSandboxConfig | null; config: ModHubSandboxConfig } | null = null;
+
+function writeStoredConfig(config: ModHubSandboxConfig, over: ModHubSandboxConfig | null = null) {
   try {
     localStorage.setItem(MOD_HUB_STORAGE_KEY, serializeModHubConfig(config));
+    unsaved = null;
   } catch {
-    /* session-only when storage is unavailable */
+    unsaved = { over, config }; /* this session, and the next save there is room for */
   }
+}
+
+/** `rebase`, down to the single number. */
+function rebaseDeep(base: unknown, mine: unknown, saved: unknown): unknown {
+  if (!isPlain(base) || !isPlain(mine) || !isPlain(saved)) return rebase({ v: base }, { v: mine }, { v: saved }).v;
+  const out = rebase(base, mine, saved);
+  for (const key of Object.keys(out)) if (key in base && key in mine && key in saved) out[key] = rebaseDeep(base[key], mine[key], saved[key]);
+  return out;
+}
+
+/** Saves one change over what the browser holds now, which another tab may have saved. `live`: this tab's config before it. */
+function savePatch(patch: ModHubConfigPatch, live: ModHubSandboxConfig) {
+  let stored: ModHubSandboxConfig | undefined;
+  try {
+    const raw = localStorage.getItem(MOD_HUB_STORAGE_KEY);
+    /* Nothing there: never saved, or reset. Not readable: this tab's own settings are what is left. */
+    if (raw === null) stored = resetModHubConfig();
+    else if (isPlain(parsed(raw))) stored = deserializeModHubConfig(raw);
+  } catch {
+    /* no storage */
+  }
+  const from = !unsaved ? stored ?? live
+    : unsaved.over && stored ? (rebaseDeep(unsaved.over, unsaved.config, stored) as ModHubSandboxConfig)
+    : unsaved.config;
+  writeStoredConfig(patchModHubConfig(from, patch), unsaved && !unsaved.over ? null : stored ?? null);
 }
 
 export const useModHub = create<ModHubStore>((set, get) => {
@@ -2141,9 +2171,9 @@ export const useModHub = create<ModHubStore>((set, get) => {
       set({ activeTab });
     },
     patchConfig(patch) {
-      const next = patchModHubConfig(get().config, patch);
+      const live = get().config, next = patchModHubConfig(live, patch);
       set({ config: next, activePresetId: next.activePresetId });
-      writeStoredConfig(next);
+      savePatch(patch, live);
       return next;
     },
     recordApplied(presetId, config, note) {
@@ -2167,8 +2197,9 @@ export const useModHub = create<ModHubStore>((set, get) => {
       });
       try {
         localStorage.removeItem(MOD_HUB_STORAGE_KEY);
+        unsaved = null;
       } catch {
-        /* session-only */
+        unsaved = { over: null, config: fresh }; /* session-only */
       }
       return fresh;
     },
