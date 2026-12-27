@@ -13,18 +13,21 @@ export interface Harbor {
   name: string;
   /** Centre line, with the water's full width at each point. */
   line: ReadonlyArray<LatLng & { widthKm: number }>;
+  /** The harbor whose water runs into this one: the two shores meet in a curve. */
+  meets?: string;
 }
 
 export const OC_HARBORS: readonly Harbor[] = [
   {
     id: "newport-harbor",
     name: "Newport Harbor",
+    meets: "upper-newport-bay",
     line: [
-      { lat: 33.62, lng: -117.935, widthKm: 0.16 },
+      { lat: 33.62, lng: -117.935, widthKm: 0.18 },
       { lat: 33.613, lng: -117.922, widthKm: 0.54 },
       { lat: 33.607, lng: -117.905, widthKm: 0.57 },
       { lat: 33.602, lng: -117.89, widthKm: 0.52 },
-      { lat: 33.597, lng: -117.881, widthKm: 0.32 },
+      { lat: 33.597, lng: -117.881, widthKm: 0.38 },
       { lat: 33.589, lng: -117.878, widthKm: 0.25 }, // out past the Wedge, to the surf
     ],
   },
@@ -32,6 +35,7 @@ export const OC_HARBORS: readonly Harbor[] = [
     // Already a named place on the map: the water shares its card.
     id: "upper-newport-bay",
     name: "Upper Newport Bay (Back Bay)",
+    meets: "newport-harbor",
     line: [
       { lat: 33.608, lng: -117.905, widthKm: 0.3 }, // in the harbor
       { lat: 33.617, lng: -117.904, widthKm: 0.3 }, // under the PCH bridge
@@ -51,11 +55,15 @@ export const OC_HARBORS: readonly Harbor[] = [
   },
 ];
 
-/** Dry ground inside a harbor: an oval, its long half and short half, turned this far from due east. */
+/** Dry ground inside a harbor: a strip with round ends, half as long and half as wide as this, turned this far from due east. */
 const ISLANDS = [
-  { name: "Lido Isle", lat: 33.611, lng: -117.916, longKm: 0.45, shortKm: 0.1, turnDeg: -23 },
-  { name: "Balboa Island", lat: 33.606, lng: -117.889, longKm: 0.45, shortKm: 0.12, turnDeg: -20 },
+  { harbor: "newport-harbor", name: "Lido Isle", lat: 33.611, lng: -117.916, longKm: 0.45, shortKm: 0.1, turnDeg: -23 },
+  { harbor: "newport-harbor", name: "Balboa Island", lat: 33.606, lng: -117.889, longKm: 0.45, shortKm: 0.11, turnDeg: -20 },
 ] as const;
+type Island = (typeof ISLANDS)[number];
+
+/** An island's harbor reaches at least this far past it on every side. */
+const CHANNEL_KM = 0.09;
 
 /** Harbor places that are not in the landmark list, so they get no pin: only their water leads to them. */
 const HARBOR_PLACES: readonly OcLandmark[] = [
@@ -88,8 +96,35 @@ export function placeById(id: string): OcLandmark | undefined {
   return OC_LANDMARKS.find((l) => l.id === id) ?? HARBOR_PLACES.find((l) => l.id === id) ?? lakePlace(id, sampleElevationFt);
 }
 
-/** Kilometres from a spot to a harbor's edge, below zero on the water. Islands are not left out here. */
-export function kmToHarbor(harbor: Harbor, lat: number, lng: number): number {
+/** Kilometres from a spot to an island's edge, below zero on the island. */
+function kmToOneIsland(o: Island, lat: number, lng: number): number {
+  const east = (lng - o.lng) * KM_PER_DEG_LNG;
+  const north = (lat - o.lat) * KM_PER_DEG_LAT;
+  const cos = Math.cos((o.turnDeg * Math.PI) / 180);
+  const sin = Math.sin((o.turnDeg * Math.PI) / 180);
+  const past = Math.max(0, Math.abs(east * cos + north * sin) - (o.longKm - o.shortKm));
+  return Math.hypot(past, north * cos - east * sin) - o.shortKm;
+}
+
+/** Kilometres to the nearest island's edge, below zero on the island. */
+function kmToIsland(lat: number, lng: number): number {
+  let best = Infinity;
+  for (const o of ISLANDS) best = Math.min(best, kmToOneIsland(o, lat, lng));
+  return best;
+}
+
+/** Two waters that meet are joined by a curve about this wide. */
+const JOIN_KM = 0.15;
+/** The same for the channel round an island, which meets its harbor at a flatter angle. */
+const CHANNEL_JOIN_KM = 0.22;
+/** How much nearer the edge of two waters together is than that of the nearer one: only something where they are about as near. */
+function joinBite(a: number, b: number, joinKm = JOIN_KM): number {
+  const close = Math.max(0, joinKm - Math.abs(a - b));
+  return (close * close) / (4 * joinKm);
+}
+
+/** Kilometres to a harbor's listed outline, sharp corners and all. From BLEND_KM[1] out it is the same distance kmToHarbor gives. */
+export function kmToListedShape(harbor: Harbor, lat: number, lng: number): number {
   let best = Infinity;
   for (let i = 1; i < harbor.line.length; i++) {
     const a = harbor.line[i - 1]!;
@@ -101,24 +136,98 @@ export function kmToHarbor(harbor: Harbor, lat: number, lng: number): number {
     const u = Math.min(1, Math.max(0, (px * dx + py * dy) / (dx * dx + dy * dy)));
     best = Math.min(best, Math.hypot(px - dx * u, py - dy * u) - (a.widthKm + (b.widthKm - a.widthKm) * u) / 2);
   }
+  for (const o of ISLANDS) if (o.harbor === harbor.id) {
+    const channel = kmToOneIsland(o, lat, lng) - CHANNEL_KM;
+    best = Math.min(best, channel) - joinBite(best, channel, CHANNEL_JOIN_KM);
+  }
   return best;
 }
 
-/** About how far a spot is from the nearest island's edge, below zero on the island. */
-function kmToIsland(lat: number, lng: number): number {
-  return Math.min(
-    ...ISLANDS.map((o) => {
-      const east = (lng - o.lng) * KM_PER_DEG_LNG;
-      const north = (lat - o.lat) * KM_PER_DEG_LAT;
-      const cos = Math.cos((o.turnDeg * Math.PI) / 180);
-      const sin = Math.sin((o.turnDeg * Math.PI) / 180);
-      const u = (east * cos + north * sin) / o.longKm;
-      const v = (north * cos - east * sin) / o.shortKm;
-      const out = Math.hypot(u, v);
-      // Divided by how fast `out` grows here, so the pale shore is as thin at the oval's ends as along its sides.
-      return out < 0.01 ? -o.shortKm : ((out - 1) * out) / Math.hypot(u / o.longKm, v / o.shortKm);
-    }),
-  );
+/** The rounded shape is worked out once on this grid, which the drawn water is cut from too: one shape for all. */
+// About 17.5 m a side, in degrees: terrain.ts reads this file while it is still loading, so its scale is not ready here.
+const CELL_LAT = 0.0001578;
+const CELL_LNG = 0.0001894;
+/** Averaging the distance over this many cells each way, three times over, turns each corner into a curve. */
+const ROUND_CELLS = 3;
+/** The rounded distance hands over to the listed one this far from the edge, on both sides: well short of where the ground starts to rise. */
+const BLEND_KM = [0.1, 0.2] as const;
+
+interface WaterField {
+  south: number;
+  west: number;
+  rows: number;
+  cols: number;
+  /** Kilometres to the edge at each grid point, row by row from the south-west. */
+  km: Float64Array;
+}
+
+const fields = new Map<Harbor, WaterField>();
+
+function fieldOf(harbor: Harbor): WaterField {
+  const made = fields.get(harbor);
+  if (made) return made;
+  const reachKm = Math.max(...harbor.line.map((p) => p.widthKm)) / 2 + BLEND_KM[1] + CHANNEL_KM;
+  const lats = harbor.line.map((p) => p.lat);
+  const lngs = harbor.line.map((p) => p.lng);
+  const south = Math.min(...lats) - reachKm / KM_PER_DEG_LAT;
+  const west = Math.min(...lngs) - reachKm / KM_PER_DEG_LNG;
+  // Even counts, so that the drawn water can go two by two.
+  const rows = 2 * Math.ceil((Math.max(...lats) + reachKm / KM_PER_DEG_LAT - south) / CELL_LAT / 2);
+  const cols = 2 * Math.ceil((Math.max(...lngs) + reachKm / KM_PER_DEG_LNG - west) / CELL_LNG / 2);
+  const wide = cols + 1;
+  const listed = new Float64Array((rows + 1) * wide);
+  for (let r = 0; r <= rows; r++) for (let c = 0; c <= cols; c++) listed[r * wide + c] = kmToListedShape(harbor, south + r * CELL_LAT, west + c * CELL_LNG);
+
+  let km = listed;
+  /** A running average along rows (`step` 1) or columns (`step` wide). */
+  const average = (lines: number, lineStep: number, count: number, step: number) => {
+    const out = new Float64Array(km.length);
+    for (let n = 0; n < lines; n++) {
+      const at = (k: number) => n * lineStep + Math.min(count - 1, Math.max(0, k)) * step;
+      let sum = 0;
+      for (let k = -ROUND_CELLS; k <= ROUND_CELLS; k++) sum += km[at(k)]!;
+      for (let k = 0; k < count; k++) {
+        out[at(k)] = sum / (2 * ROUND_CELLS + 1);
+        sum += km[at(k + ROUND_CELLS + 1)]! - km[at(k - ROUND_CELLS)]!;
+      }
+    }
+    km = out;
+  };
+  for (let pass = 0; pass < 3; pass++) {
+    average(rows + 1, wide, wide, 1);
+    average(wide, 1, rows + 1, wide);
+  }
+  const [near, far] = BLEND_KM;
+  km = km.map((v, i) => {
+    const t = Math.min(1, Math.max(0, (Math.abs(listed[i]!) - near) / (far - near)));
+    return v + (listed[i]! - v) * t * t * (3 - 2 * t);
+  });
+  const field = { south, west, rows, cols, km };
+  fields.set(harbor, field);
+  return field;
+}
+
+function kmToRounded(harbor: Harbor, lat: number, lng: number): number {
+  const f = fieldOf(harbor);
+  const v = (lat - f.south) / CELL_LAT;
+  const u = (lng - f.west) / CELL_LNG;
+  if (!(v >= 0 && u >= 0 && v <= f.rows && u <= f.cols)) return kmToListedShape(harbor, lat, lng);
+  const r = Math.min(f.rows - 1, Math.floor(v));
+  const c = Math.min(f.cols - 1, Math.floor(u));
+  const at = r * (f.cols + 1) + c;
+  const low = f.km[at]! + (f.km[at + 1]! - f.km[at]!) * (u - c);
+  const up = at + f.cols + 1;
+  const high = f.km[up]! + (f.km[up + 1]! - f.km[up]!) * (u - c);
+  return low + (high - low) * (v - r);
+}
+
+/** Kilometres from a spot to a harbor's or lake's edge, below zero on the water. Islands are not left out here. */
+export function kmToHarbor(harbor: Harbor, lat: number, lng: number): number {
+  const own = kmToRounded(harbor, lat, lng);
+  const other = harbor.meets && own < BLEND_KM[1] ? OC_HARBORS.find((h) => h.id === harbor.meets) : undefined;
+  if (!other) return own;
+  // Both harbors take the same bite out of the corner between them.
+  return own - joinBite(own, kmToRounded(other, lat, lng));
 }
 
 /** Kilometres to the edge of any harbor water, below zero on the water. */
@@ -156,13 +265,12 @@ export function easeToHarborFt(lat: number, lng: number, groundFt: number): numb
   let out = groundFt;
   for (const r of reach) {
     if (lat < r.south || lat > r.north || lng < r.west || lng > r.east) continue;
-    const t = Math.min(1, Math.max(0, (kmToHarbor(r.harbor, lat, lng) - FLAT_KM) / EASE_KM));
+    const t = Math.min(1, Math.max(0, (kmToListedShape(r.harbor, lat, lng) - FLAT_KM) / EASE_KM));
     out = Math.min(out, HARBOR_GROUND_FT + (groundFt - HARBOR_GROUND_FT) * t * t * (3 - 2 * t));
   }
   return out;
 }
 
-const CELL_KM = 0.035;
 /** The pale line along the shore fades into the water over this. */
 const EDGE_KM = 0.05;
 const EDGE: Rgb = { r: 0.8, g: 0.93, b: 0.92 };
@@ -180,30 +288,51 @@ export interface HarborShape {
 export const harborShapes = (): HarborShape[] => waterShapes(OC_HARBORS, harborKm);
 
 /**
- * Each stretch of calm water as flat triangles: a fine grid, cut along the line where the distance to the edge is zero.
+ * Each stretch of calm water as flat triangles: the grid of its shape, two cells at a time where it is all water, cut along the line where the distance to the edge is zero.
  * `shoreKm` is the distance to the edge of all of them together, for the pale line along the shore.
  */
 export function waterShapes(waters: readonly Harbor[], shoreKm: (lat: number, lng: number) => number): HarborShape[] {
-  const cellLat = CELL_KM / KM_PER_DEG_LAT;
-  const cellLng = CELL_KM / KM_PER_DEG_LNG;
   const water: Rgb = { r: 0, g: 0, b: 0 };
   depthColor(35, water);
   return waters.map((harbor, n) => {
     // Where two harbors meet the first one keeps the water, so nothing is drawn twice.
     const edgeKm = (lat: number, lng: number) =>
       Math.max(kmToHarbor(harbor, lat, lng), -kmToIsland(lat, lng), ...waters.slice(0, n).map((h) => -kmToHarbor(h, lat, lng)));
-    const half = Math.max(...harbor.line.map((p) => p.widthKm)) / 2 + CELL_KM;
-    const south = Math.min(...harbor.line.map((p) => p.lat)) - half / KM_PER_DEG_LAT;
-    const west = Math.min(...harbor.line.map((p) => p.lng)) - half / KM_PER_DEG_LNG;
-    const rows = Math.ceil((Math.max(...harbor.line.map((p) => p.lat)) + half / KM_PER_DEG_LAT - south) / cellLat);
-    const cols = Math.ceil((Math.max(...harbor.line.map((p) => p.lng)) + half / KM_PER_DEG_LNG - west) / cellLng);
-    const km = new Float64Array((rows + 1) * (cols + 1));
-    for (let r = 0; r <= rows; r++) for (let c = 0; c <= cols; c++) km[r * (cols + 1) + c] = edgeKm(south + r * cellLat, west + c * cellLng);
+    const { south, west, rows, cols, km: shape } = fieldOf(harbor);
+    const wide = cols + 1;
+    const km = new Float64Array((rows + 1) * wide);
+    for (let r = 0; r <= rows; r++) {
+      for (let c = 0; c <= cols; c++) {
+        // Clear of the water by more than the join's bite, nothing can be drawn: the grid's own distance will do.
+        const own = shape[r * wide + c]!;
+        const v = own > JOIN_KM / 2 ? own : edgeKm(south + r * CELL_LAT, west + c * CELL_LNG);
+        // An edge that passes this close to a grid point goes through it, so no side of it is a hair long.
+        km[r * wide + c] = Math.abs(v) < 0.0003 ? -1e-9 : v;
+      }
+    }
+    /** Is this block of two by two cells all water? */
+    const whole = (r: number, c: number) => {
+      if (r < 0 || c < 0 || r >= rows || c >= cols) return false;
+      for (let i = 0; i <= 2; i++) for (let k = 0; k <= 2; k++) if (km[(r + i) * wide + c + k]! >= 0) return false;
+      return true;
+    };
 
     const positions: number[] = [];
     const colors: number[] = [];
     const color: Rgb = { r: 0, g: 0, b: 0 };
-    const push = (lat: number, lng: number) => {
+    // Each point is shared by about six triangles: work it out once.
+    const known = new Map<number, number>();
+    const push = (row: number, col: number) => {
+      const key = row * 8192 + col;
+      const before = known.get(key);
+      if (before !== undefined) {
+        for (let i = 0; i < 3; i++) positions.push(positions[before * 3 + i]!);
+        for (let i = 0; i < 4; i++) colors.push(colors[before * 4 + i]!);
+        return;
+      }
+      known.set(key, positions.length / 3);
+      const lat = south + row * CELL_LAT;
+      const lng = west + col * CELL_LNG;
       const w = latLngToWorld(lat, lng);
       positions.push(w.x, 0, w.z);
       const coastKm = signedCoastDistanceKm(lat, lng);
@@ -213,24 +342,45 @@ export function waterShapes(waters: readonly Harbor[], shoreKm: (lat: number, ln
       const [near, far] = SEA_FADE_KM;
       colors.push(srgbToLinear(color.r), srgbToLinear(color.g), srgbToLinear(color.b), Math.min(1, Math.max(0, (far + coastKm) / (far - near))));
     };
-    for (let r = 0; r < rows; r++) {
-      for (let c = 0; c < cols; c++) {
-        const at = r * (cols + 1) + c;
-        // North-west, south-west, south-east, north-east: anticlockwise from above.
-        const corners = [[r + 1, c, km[at + cols + 1]!], [r, c, km[at]!], [r, c + 1, km[at + 1]!], [r + 1, c + 1, km[at + cols + 2]!]] as const;
-        if (corners.every((k) => k[2] >= 0)) continue;
-        const cut: Array<[number, number]> = [];
-        corners.forEach((a, i) => {
-          const b = corners[(i + 1) % 4]!;
-          if (a[2] < 0) cut.push([a[0], a[1]]);
-          if (a[2] < 0 !== b[2] < 0) {
-            const u = a[2] / (a[2] - b[2]);
-            cut.push([a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u]);
-          }
-        });
-        for (let i = 2; i < cut.length; i++) {
-          for (const [row, col] of [cut[0]!, cut[i - 1]!, cut[i]!]) push(south + row * cellLat, west + col * cellLng);
+    const fan = (around: ReadonlyArray<readonly [number, number]>, closed: boolean) => {
+      for (let i = 2; i < around.length + (closed ? 1 : 0); i++) {
+        for (const [row, col] of [around[0]!, around[i - 1]!, around[i] ?? around[1]!]) push(row, col);
+      }
+    };
+    const cutCell = (r: number, c: number) => {
+      const at = r * wide + c;
+      // North-west, south-west, south-east, north-east: anticlockwise from above.
+      const corners = [[r + 1, c, km[at + wide]!], [r, c, km[at]!], [r, c + 1, km[at + 1]!], [r + 1, c + 1, km[at + wide + 1]!]] as const;
+      if (corners.every((k) => k[2] >= 0)) return;
+      const cut: Array<[number, number]> = [];
+      corners.forEach((a, i) => {
+        const b = corners[(i + 1) % 4]!;
+        if (a[2] < 0) cut.push([a[0], a[1]]);
+        // An edge through the grid point itself has that point already.
+        if (a[2] < 0 !== b[2] < 0 && Math.min(a[2], b[2]) < -1e-8) {
+          const u = a[2] / (a[2] - b[2]);
+          cut.push([a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u]);
         }
+      });
+      fan(cut, false);
+    };
+    for (let r = 0; r < rows; r += 2) {
+      for (let c = 0; c < cols; c += 2) {
+        if (!whole(r, c)) {
+          for (const [i, k] of [[0, 0], [0, 1], [1, 0], [1, 1]] as const) cutCell(r + i, c + k);
+          continue;
+        }
+        // A side shared with cut cells has a point halfway along it, so no hairline gap can open there.
+        const ring: Array<[number, number]> = [[r + 2, c]];
+        if (!whole(r, c - 2)) ring.push([r + 1, c]);
+        ring.push([r, c]);
+        if (!whole(r - 2, c)) ring.push([r, c + 1]);
+        ring.push([r, c + 2]);
+        if (!whole(r, c + 2)) ring.push([r + 1, c + 2]);
+        ring.push([r + 2, c + 2]);
+        if (!whole(r + 2, c)) ring.push([r + 2, c + 1]);
+        if (ring.length === 4) fan(ring, false);
+        else fan([[r + 1, c + 1], ...ring], true);
       }
     }
     return { harbor, positions: Float32Array.from(positions), colors: Float32Array.from(colors) };
