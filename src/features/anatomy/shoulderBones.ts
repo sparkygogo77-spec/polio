@@ -2,7 +2,7 @@
 import * as THREE from "three";
 import { tuckUnderSkin } from "./bodyOutline.ts";
 import { edge, join, rod, sheet, type Edge, type P3 } from "./boneSheets.ts";
-import { pressUnderTrunk, read, type Knots } from "./trunkMuscles.ts";
+import { buildSideSheet, pressUnderTrunk, read, type Knots } from "./trunkMuscles.ts";
 
 /** The middle and radius of the left upper-arm bone's head, as buildOrganShapeGeometry("humerus") draws it. */
 export const ARM_HEAD = { at: [0.2153, 1.4128, -0.0077] as P3, radius: 0.023 } as const;
@@ -26,8 +26,8 @@ function cageBack(x: number, y: number, out: number): number {
 /** The blade's outer face stands this far off the ribs' middle lines, and it is this thick. */
 const OFF_RIBS = 0.0118;
 const BLADE = 0.0036;
-const INNER = edge([0.066, 1.402, 0], [0.0655, 1.372, 0], [0.069, 1.325, 0], [0.076, 1.282, 0], [0.083, 1.261, 0]);
-const OUTER = edge([0.172, 1.412, -0.03], [0.17, 1.39, -0.032], [0.148, 1.36, -0.04], [0.126, 1.322, -0.05], [0.107, 1.284, -0.062], [0.095, 1.262, -0.07]);
+const INNER = edge([0.066, 1.402, 0], [0.0655, 1.372, 0], [0.069, 1.325, 0], [0.0765, 1.282, 0], [0.0865, 1.262, 0]);
+const OUTER = edge([0.172, 1.412, -0.03], [0.17, 1.39, -0.032], [0.148, 1.36, -0.04], [0.126, 1.322, -0.05], [0.1065, 1.284, -0.062], [0.0915, 1.261, -0.07]);
 
 /** The blade's outer face. It lies along the ribs, then runs straight out to the arm. */
 function bladeAt(u: number, v: number, lift = 0): THREE.Vector3 {
@@ -75,7 +75,7 @@ function scapula(side: 1 | -1): THREE.BufferGeometry {
     sheet(20, 18, (u, v) => BLADE + 0.0015 * Math.pow(u, 6) + 0.004 * Math.pow(u, 5) * Math.pow(1 - v, 5), [0.09, 1.34, 0.1], (u, v) => bladeAt(u, v), 0),
     rod(ridge, 16, 8, (t) => [0.0022 + 0.0014 * t, 0.0012 + lift(t) * 0.5], [0, 0.25, -1]),
     /* The shoulder tip: a flat bar over the joint to the end of the collarbone. */
-    rod(edge([root.x - 0.012, root.y - 0.002, root.z - 0.001], [0.172, 1.424, -0.047], [0.186, 1.4365, -0.026], [0.1905, 1.438, 0.004], [0.1905, 1.43, 0.0335]), 18, 10, (t) => [0.0045 + 0.003 * Math.sin(t * Math.PI), 0.0032]),
+    rod(edge([root.x - 0.01, root.y - 0.001, root.z], [0.1665, 1.4165, -0.0445], [0.179, 1.4305, -0.036], [0.1875, 1.4375, -0.019], [0.191, 1.4378, 0.006], [0.1905, 1.43, 0.0335]), 22, 10, (t) => [0.0032 + 0.0036 * Math.sin(Math.PI * Math.pow(t, 1.4)), 0.0034]),
     /* The neck and the socket. */
     rod(edge([0.156, 1.398, -0.0395], [0.176, 1.405, -0.0335], [0.1945, 1.4115, -0.0232]), 8, 12, (t) => [0.0045 + 0.004 * t, 0.0085 + 0.002 * t]),
     socketDish(),
@@ -127,6 +127,17 @@ function rhomboid(side: 1 | -1): THREE.BufferGeometry {
   }, 0)], side);
 }
 
+/** The sheet over the side ribs, and its back part, which runs on between the ribs and the blade. */
+function serratus(side: 1 | -1): THREE.BufferGeometry {
+  const back = sheet(18, 14, 0.003, [0, 1.3, 0], (u, v) => {
+    const y = 1.37 - 0.17 * v;
+    const round = THREE.MathUtils.degToRad(26 + 76 * u);
+    const out = 0.0076 - 0.0005 * (1 + Math.cos((v - 0.3 * u) * 6 * Math.PI * 2));
+    return new THREE.Vector3((read(CAGE, y, 1) + out) * Math.sin(round), y, read(CAGE, y, 3) - (read(CAGE, y, 2) + out) * Math.cos(round));
+  }, 0);
+  return join([buildSideSheet("serratus", 1), back], side);
+}
+
 /** The shoulder part with this id in body coordinates, or null if it is not one built here. */
 export function buildShoulderPart(id: string): THREE.BufferGeometry | null {
   const side = id.endsWith("-right") ? -1 : 1;
@@ -136,9 +147,10 @@ export function buildShoulderPart(id: string): THREE.BufferGeometry | null {
       case "cart-shoulder-glenoid-labrum": return socketRing(side);
       case "musc-rotator-cuff": return rotatorCuff(side);
       case "musc-rhomboids": return rhomboid(side);
+      case "musc-serratus-anterior": return serratus(side);
       default: return null;
     }
   };
   const geo = build();
-  return geo && tuckUnderSkin(geo, undefined, id.startsWith("musc-") ? 0.0015 : 0.003);
+  return geo && tuckUnderSkin(geo, undefined, id.startsWith("musc-") ? 0.0003 : 0.003);
 }

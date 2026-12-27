@@ -33,7 +33,10 @@ export function buildRibBars(id: string): THREE.BufferGeometry | null {
   const bars = name === "bone-costal-cartilage-true"
     ? TO_BREASTBONE.map(([bend, end], i) => bar(ribEnd(i + 1), bend, end))
     : name === "bone-costal-margin-false"
-      ? TO_RIB_ABOVE.map((bend, i) => bar(ribEnd(i + 8), bend, ribEnd(i + 7)))
+      ? TO_RIB_ABOVE.map((bend, i) => {
+        const [x, y, z] = ribEnd(i + 7);
+        return bar(ribEnd(i + 8), bend, [x - 0.0008, y + 0.0012, z]);
+      })
       : null;
   return bars && tuckUnderSkin(join(bars, side), undefined, 0.002);
 }

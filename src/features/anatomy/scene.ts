@@ -2392,11 +2392,9 @@ export function buildCurveStructureGeometry(
         ? buildHeadSheet("frontalis", faceSide)
         : id.startsWith("musc-temporalis-")
           ? buildHeadSheet("temporalis", faceSide)
-          : id.startsWith("musc-serratus-anterior-")
-            ? buildSideSheet("serratus", faceSide)
-            : id.startsWith("musc-external-oblique-")
-              ? buildSideSheet("oblique", faceSide)
-              : null;
+          : id.startsWith("musc-external-oblique-")
+            ? buildSideSheet("oblique", faceSide)
+            : null;
     if (wrapped) {
       return { geometry: ensureFiniteAttributes(tuckUnderSkin(wrapped, undefined, 0.0003)), pickRadius: 0.006, wantsHalo: false };
     }
