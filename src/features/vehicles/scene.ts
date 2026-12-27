@@ -11,7 +11,7 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { POWER_SPLIT, VEHICLES } from "./data/vehicles.ts";
 import { bumpTilt } from "./data/engineering.ts";
 import { applyFrame, frameView, isShownInScene } from "../ocmap/stageKit.ts";
-import type { LayerId, SceneState, VehicleData, VehicleId } from "./types.ts";
+import type { LayerId, SceneState, SecondCar, VehicleData, VehicleId } from "./types.ts";
 
 const IN = 0.0254;
 /** Real engine speeds would blur into a flicker, so everything turns this many times slower than life. */
@@ -68,6 +68,8 @@ export interface CarRig {
   rear: { axle: THREE.Group | null; left: THREE.Group | null; restY: number };
   /** The box around the whole car: its middle, and half its length, height and width. */
   fit: { center: THREE.Vector3; half: THREE.Vector3 };
+  /** The outer sides of the shell alone. Some tyres stand a little proud of it. */
+  shellZ: { min: number; max: number };
   /** The body and everything bolted to it. It leans about a line along the car at `pivotY`. */
   sprung: THREE.Group;
   pivotY: number;
@@ -80,11 +82,19 @@ export interface CarRig {
   discs: { front: THREE.MeshStandardMaterial; rear: THREE.MeshStandardMaterial };
 }
 
+/** A part, and the car it is on: several cars share part ids such as "engine". */
+export interface Picked { vehicleId: VehicleId; id: string }
+
+/** Clear space between two cars standing side by side, metres. */
+export const CAR_GAP = 0.8;
+
 export interface VehicleRig {
   scene: THREE.Scene;
   cars: Record<VehicleId, CarRig>;
   apply: (state: SceneState, dt: number) => void;
-  pick: (ray: THREE.Raycaster) => string | null;
+  /** The box round every car on show, for the camera. */
+  fit: { center: THREE.Vector3; half: THREE.Vector3 };
+  pick: (ray: THREE.Raycaster) => Picked | null;
   dispose: () => void;
 }
 
@@ -162,7 +172,7 @@ class CarBuilder {
     group.add(sprung);
     this.rig = {
       group, sprung, pivotY: 0, sill: [0, 0], ties: [], outline: { lower: [], cabin: [] }, parts: new Map(), layered: [], spinners: [], arrows: [],
-      rear: { axle: null, left: null, restY: 0 }, fit: { center: new THREE.Vector3(), half: new THREE.Vector3(1, 1, 1) },
+      rear: { axle: null, left: null, restY: 0 }, fit: { center: new THREE.Vector3(), half: new THREE.Vector3(1, 1, 1) }, shellZ: { min: Infinity, max: -Infinity },
       discs: { front: mats.brake.clone(), rear: mats.brake.clone() },
     };
   }
@@ -442,11 +452,22 @@ function buildShell(b: CarBuilder, body: THREE.Group, v: VehicleData, cut: Shell
     }
     return;
   }
-  const lampY = pickup ? 1.02 : cut.lower[cut.lower.length - (v.body === "coupe" ? 2 : 3)]![1] - (v.body === "coupe" ? 0.05 : 0.06);
-  const lampX = pickup || v.body === "coupe" ? nose - 0.02 : nose - 0.15;
-  const lampH = pickup ? 0.24 : 0.09, lampW = pickup ? 0.24 : 0.38;
+  /* Front lamps are thin panes lying on the nose, with a short piece round the corner, so nothing sticks out. */
+  const nosePoints: Point[] = [...cut.lower, [nose - 0.02, floor]];
+  const noseAt = (y: number) => {
+    for (let i = nosePoints.length - 1; i > 0; i--) {
+      const p = nosePoints[i]!, q = nosePoints[i - 1]!;
+      if (y >= p[1] && y <= q[1]) return on(p, q, (y - p[1]) / (q[1] - p[1]))[0];
+    }
+    return nose;
+  };
+  const lampTop = pickup ? 1.1 : cut.lower[cut.lower.length - 3]![1] - 0.02, lampLow = lampTop - (pickup ? 0.24 : 0.08);
+  const lampW = pickup ? 0.24 : 0.36, skin = 0.004;
   for (const z of [1, -1]) {
-    b.mesh(body, new THREE.BoxGeometry(pickup ? 0.06 : 0.1, lampH, lampW), paint.lamp, [lampX, lampY, z * (w2 - 0.1 - lampW / 2 + (pickup ? 0.08 : 0))]);
+    const edge = pickup ? w2 : w2 - 0.1, out = z * (edge + skin), inner = z * (edge - lampW);
+    const xt = noseAt(lampTop) + skin, xl = noseAt(lampLow) + skin;
+    b.mesh(body, pane([[xl, lampLow, inner], [xl, lampLow, out], [xt, lampTop, out], [xt, lampTop, inner]]), paint.lamp, zero).userData.headlamp = true;
+    b.mesh(body, pane([[xl, lampLow, out], [xl - 0.1, lampLow, out], [xt - (pickup ? 0.1 : 0.02), lampTop, out], [xt, lampTop, out]]), paint.lamp, zero).userData.headlamp = true;
     const tl: V3 = pickup ? [0.05, 0.34, 0.12] : [0.06, 0.1, v.body === "coupe" ? 0.5 : 0.36];
     b.mesh(body, new THREE.BoxGeometry(...tl), paint.tailLamp, [tail + (pickup ? 0.02 : 0.04), pickup ? 1.02 : tailTop + 0.13, z * (w2 - (pickup ? 0.03 : 0.12) - tl[2] / 2)]);
   }
@@ -797,6 +818,12 @@ function buildCar(v: VehicleData, mats: Record<ColorId, THREE.MeshStandardMateri
   const bounds = new THREE.Box3().setFromObject(b.rig.group);
   bounds.getCenter(b.rig.fit.center);
   bounds.getSize(b.rig.fit.half).multiplyScalar(0.5);
+  b.rig.group.traverse((o) => {
+    if (o.userData.partId !== "body") return;
+    bounds.setFromObject(o);
+    b.rig.shellZ.min = Math.min(b.rig.shellZ.min, bounds.min.z);
+    b.rig.shellZ.max = Math.max(b.rig.shellZ.max, bounds.max.z);
+  });
   return b.rig;
 }
 
@@ -829,11 +856,16 @@ export function createVehicleRig(): VehicleRig {
 
   const cars = {} as Record<VehicleId, CarRig>;
   const data = Object.fromEntries(VEHICLES.map((v) => [v.id, v])) as Record<VehicleId, VehicleData>;
-  const bump = new THREE.Group();
-  const bumpMesh = new THREE.Mesh(new THREE.BoxGeometry(0.5, 1, 0.4), mats.fuel);
-  bumpMesh.position.y = 0.5;
-  bump.add(bumpMesh);
-  scene.add(bump);
+  /* One bump for each car that can be on show. */
+  const bumps = [0, 1].map(() => {
+    const bump = new THREE.Group();
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.5, 1, 0.4), mats.fuel);
+    mesh.position.y = 0.5;
+    bump.add(mesh);
+    bump.visible = false;
+    scene.add(bump);
+    return bump;
+  });
   for (const v of VEHICLES) {
     const shell = new THREE.MeshStandardMaterial({ color: v.color, transparent: true, opacity: 0.17, depthWrite: false, side: THREE.DoubleSide, roughness: 0.4, flatShading: true });
     const pillar = new THREE.MeshStandardMaterial({ color: v.color, transparent: true, opacity: 0.5, depthWrite: false, roughness: 0.5, flatShading: true });
@@ -851,7 +883,8 @@ export function createVehicleRig(): VehicleRig {
   const leaned = new Map<CarRig, number>();
   const hits: THREE.Intersection[] = [];
   let lit: string | null = null;
-  let current: VehicleId | null = null;
+  let first: VehicleId | null = null, second: VehicleId | null = null;
+  const fit = { center: new THREE.Vector3(), half: new THREE.Vector3() };
   const plain = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>();
 
   const light = (id: string | null) => {
@@ -859,9 +892,9 @@ export function createVehicleRig(): VehicleRig {
     plain.forEach((m, mesh) => { mesh.material = m; });
     plain.clear();
     lit = id;
-    const partId = id?.split("/")[1];
-    if (!current || !partId || partId === "body") return;
-    cars[current].group.traverse((o) => {
+    const [carId, partId] = id?.split("/") ?? [];
+    if (!carId || !partId || partId === "body") return;
+    cars[carId as VehicleId].group.traverse((o) => {
       if (o instanceof THREE.Mesh && !(o instanceof THREE.InstancedMesh) && partOf(o) === partId) {
         plain.set(o, o.material);
         o.material = glow;
@@ -869,16 +902,48 @@ export function createVehicleRig(): VehicleRig {
     });
   };
 
-  const apply = (state: SceneState, dt: number) => {
-    const car = cars[state.vehicleId];
-    const v = data[state.vehicleId];
-    if (current !== state.vehicleId) {
-      for (const id of Object.keys(cars) as VehicleId[]) cars[id].group.visible = id === state.vehicleId;
-      current = state.vehicleId;
+  /** Put the chosen cars on show: one in the middle, or two side by side with the first on the left (+z). */
+  const arrange = (a: VehicleId, b: VehicleId | null) => {
+    if (a === first && b === second) return;
+    first = a;
+    second = b;
+    for (const id of Object.keys(cars) as VehicleId[]) {
+      cars[id].group.visible = id === a || id === b;
+      cars[id].group.position.z = 0;
     }
+    const one = cars[a];
+    fit.center.copy(one.fit.center);
+    fit.half.copy(one.fit.half);
+    if (!b) return;
+    const two = cars[b];
+    /* The gap is measured shell to shell, the middle of the pair from the outermost edges. */
+    const proud = one.shellZ.min - (one.fit.center.z - one.fit.half.z) + (two.fit.center.z + two.fit.half.z - two.shellZ.max);
+    const across = one.fit.half.z + two.fit.half.z + (CAR_GAP - proud) / 2;
+    one.group.position.z = across - one.fit.half.z - one.fit.center.z;
+    two.group.position.z = two.fit.half.z - across - two.fit.center.z;
+    const front = Math.max(one.fit.center.x + one.fit.half.x, two.fit.center.x + two.fit.half.x);
+    const back = Math.min(one.fit.center.x - one.fit.half.x, two.fit.center.x - two.fit.half.x);
+    const top = Math.max(one.fit.center.y + one.fit.half.y, two.fit.center.y + two.fit.half.y);
+    const low = Math.min(one.fit.center.y - one.fit.half.y, two.fit.center.y - two.fit.half.y);
+    fit.center.set((front + back) / 2, (top + low) / 2, 0);
+    fit.half.set((front - back) / 2, (top - low) / 2, across);
+  };
+
+  const apply = (state: SceneState, dt: number) => {
+    const other = state.second && state.second.vehicleId !== state.vehicleId ? state.second : null;
+    arrange(state.vehicleId, other?.vehicleId ?? null);
+    applyCar(state, state, bumps[0]!, dt);
+    if (other) applyCar(state, other, bumps[1]!, dt); else bumps[1]!.visible = false;
+    light(state.selectedId ? `${state.selectedCar ?? state.vehicleId}/${state.selectedId}` : null);
+  };
+
+  /** One car: the sliders are shared, the numbers in `own` are its own. */
+  const applyCar = (state: SceneState, own: SecondCar, bump: THREE.Group, dt: number) => {
+    const car = cars[own.vehicleId];
+    const v = data[own.vehicleId];
     for (const node of car.layered) node.visible = state.layers[node.userData.layer as LayerId];
     for (const s of car.spinners) {
-      s.node.rotation[s.axis] = (s.node.rotation[s.axis] + (s.sign * state.solution[s.key] * Math.PI * 2 * dt) / 60 / SLOW_MOTION) % (Math.PI * 2);
+      s.node.rotation[s.axis] = (s.node.rotation[s.axis] + (s.sign * own.solution[s.key] * Math.PI * 2 * dt) / 60 / SLOW_MOTION) % (Math.PI * 2);
     }
 
     const track = v.trackIn.value * IN;
@@ -892,7 +957,7 @@ export function createVehicleRig(): VehicleRig {
       car.rear.left.position.y = rise;
     }
     for (const end of ["front", "rear"] as const) {
-      const [red, green, blue] = discGlow(state.discF[end]);
+      const [red, green, blue] = discGlow(own.discF[end]);
       const m = car.discs[end];
       m.emissive.setRGB(red, green, blue);
       /* The grey fades as the glow takes over, or the red would wash out to pink. */
@@ -901,10 +966,10 @@ export function createVehicleRig(): VehicleRig {
 
     bump.visible = rise > 0;
     bump.scale.y = Math.max(0.001, rise);
-    bump.position.set((-v.wheelbaseIn.value * IN) / 2, 0, track / 2);
+    bump.position.set((-v.wheelbaseIn.value * IN) / 2, 0, car.group.position.z + track / 2);
 
     for (const run of car.arrows) {
-      const dir = state.solution.flow[run.flow];
+      const dir = own.solution.flow[run.flow];
       run.mesh.visible = dir !== 0;
       if (!dir) continue;
       const n = run.mesh.count;
@@ -917,7 +982,7 @@ export function createVehicleRig(): VehicleRig {
       }
       run.mesh.instanceMatrix.needsUpdate = true;
     }
-    const lean = state.cornerG > 0 ? -THREE.MathUtils.degToRad(leanDrawn(state.rollDeg)) : 0;
+    const lean = state.cornerG > 0 ? -THREE.MathUtils.degToRad(leanDrawn(own.rollDeg)) : 0;
     if (lean !== leaned.get(car)) {
       leaned.set(car, lean);
       const c = Math.cos(lean), s = Math.sin(lean), y0 = car.pivotY;
@@ -941,20 +1006,24 @@ export function createVehicleRig(): VehicleRig {
         tie.node.scale[tie.along] = stretch;
       }
     }
-    light(state.selectedId ? `${state.vehicleId}/${state.selectedId}` : null);
   };
 
-  const pick = (ray: THREE.Raycaster): string | null => {
-    if (!current) return null;
+  const pick = (ray: THREE.Raycaster): Picked | null => {
     hits.length = 0;
-    ray.intersectObject(cars[current].group, true, hits);
-    let shellHit: string | null = null;
+    for (const id of [first, second]) if (id) ray.intersectObject(cars[id].group, true, hits);
+    /* The nearest car wins, even if only its shell is hit: a click on it must not land on the car behind. */
+    let nearest: VehicleId | null = null;
+    let shellHit: Picked | null = null;
     for (const h of hits) {
       if (h.object instanceof THREE.InstancedMesh || !isShownInScene(h.object)) continue;
       const id = partOf(h.object);
       /* The see-through shell only counts when nothing is behind it. */
-      if (id === "body") shellHit = id;
-      else if (id) return id;
+      if (!id) continue;
+      const vehicleId: VehicleId = second && isUnder(h.object, cars[second].group) ? second : first!;
+      nearest ??= vehicleId;
+      if (vehicleId !== nearest) continue;
+      if (id === "body") shellHit = { vehicleId, id };
+      else return { vehicleId, id };
     }
     return shellHit;
   };
@@ -974,7 +1043,7 @@ export function createVehicleRig(): VehicleRig {
     scene.clear();
   };
 
-  return { scene, cars, apply, pick, dispose };
+  return { scene, cars, fit, apply, pick, dispose };
 }
 
 /** A point and direction on a run of straight pieces, written into the vectors given. */
@@ -993,6 +1062,30 @@ function pointOn(run: ArrowRun, u: number, at: THREE.Vector3, way: THREE.Vector3
   }
 }
 
+function isUnder(node: THREE.Object3D, top: THREE.Object3D): boolean {
+  for (let o: THREE.Object3D | null = node; o; o = o.parent) if (o === top) return true;
+  return false;
+}
+
+/** A name tag: where it points in the view (pixels), and its own size. */
+export interface NameTag { x: number; y: number; w: number; h: number; ahead: boolean }
+
+/**
+ * Where each name goes: centred just above its point. Two that would cover each other are stacked, the higher one
+ * moving up. Null means it would leave the view, so it is hidden.
+ */
+export function placeNames(tags: readonly NameTag[], view: { w: number; h: number }, gap = 4): ({ left: number; top: number } | null)[] {
+  const at = tags.map((t) => ({ left: t.x - t.w / 2, top: t.y - t.h }));
+  const [a, b] = at, [ta, tb] = tags;
+  if (a && b && ta!.ahead && tb!.ahead && a.left < b.left + tb!.w + gap && b.left < a.left + ta!.w + gap && a.top < b.top + tb!.h + gap && b.top < a.top + ta!.h + gap) {
+    if (a.top < b.top) a.top = b.top - ta!.h - gap; else b.top = a.top - tb!.h - gap;
+  }
+  return at.map((p, i) => {
+    const t = tags[i]!;
+    return t.ahead && p.left >= 0 && p.top >= 0 && p.left + t.w <= view.w && p.top + t.h <= view.h ? p : null;
+  });
+}
+
 /** The nearest named part this mesh belongs to. */
 export function partOf(node: THREE.Object3D | null): string | null {
   for (let o = node; o; o = o.parent) if (typeof o.userData.partId === "string") return o.userData.partId;
@@ -1004,8 +1097,8 @@ export function partOf(node: THREE.Object3D | null): string | null {
 /* ------------------------------------------------------------------ */
 
 export interface StageCallbacks {
-  onSelect: (id: string | null) => void;
-  onHover: (hover: { id: string; x: number; y: number } | null) => void;
+  onSelect: (part: Picked | null) => void;
+  onHover: (hover: (Picked & { x: number; y: number }) | null) => void;
   onContextLost: (lost: boolean) => void;
 }
 
@@ -1019,6 +1112,8 @@ export const VIEWS: Record<ViewId, [number, number, number]> = {
 const FLIGHT_SECONDS = 0.55;
 export const FOV = 38;
 
+const shownKey = (s: SceneState) => `${s.vehicleId}+${s.second?.vehicleId ?? ""}`;
+
 export class VehiclesStage {
   private readonly container: HTMLElement;
   private readonly callbacks: StageCallbacks;
@@ -1031,7 +1126,11 @@ export class VehiclesStage {
   private readonly pointer = new THREE.Vector2();
   private readonly flight = { on: false, t: 0, p0: new THREE.Vector3(), p1: new THREE.Vector3(), t0: new THREE.Vector3(), t1: new THREE.Vector3() };
   private view: ViewId = "three-quarter";
-  private vehicleId: VehicleId;
+  /** The car or cars on show, so a change is noticed. */
+  private shown: string;
+  private readonly spot = new THREE.Vector3();
+  /** Page text the stage keeps above each car. Set by the page; empty when names are off. */
+  public names: readonly { vehicleId: VehicleId; el: HTMLElement }[] = [];
   private down: { x: number; y: number } | null = null;
   private lastW = 0;
   private lastH = 0;
@@ -1042,7 +1141,7 @@ export class VehiclesStage {
   constructor(container: HTMLElement, callbacks: StageCallbacks, first: SceneState) {
     this.container = container;
     this.callbacks = callbacks;
-    this.vehicleId = first.vehicleId;
+    this.shown = shownKey(first);
     /* The renderer first: if the browser has no 3D to give, nothing else has been made yet. */
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
     const dom = this.renderer.domElement;
@@ -1103,7 +1202,7 @@ export class VehiclesStage {
   /** Where the present view wants the camera, for the present shape. */
   private aimAtView(): void {
     const f = this.flight;
-    const { center, half } = this.rig.cars[this.vehicleId].fit;
+    const { center, half } = this.rig.fit;
     f.t1.copy(center);
     f.p1.set(...VIEWS[this.view]).normalize().multiplyScalar(fitDistance(half, VIEWS[this.view], FOV, this.camera.aspect)).add(center);
   }
@@ -1120,8 +1219,10 @@ export class VehiclesStage {
 
   public renderFrame(state: SceneState, dt: number, moving = true): void {
     if (this.disposed || this.contextLost) return;
-    if (state.vehicleId !== this.vehicleId) {
-      this.vehicleId = state.vehicleId;
+    if (shownKey(state) !== this.shown) {
+      this.shown = shownKey(state);
+      /* The cars take their places first, so the camera is fitted to where they now stand. */
+      this.rig.apply(state, 0);
       this.showView(this.view);
     }
     const f = this.flight;
@@ -1135,6 +1236,22 @@ export class VehiclesStage {
     this.controls.update();
     this.rig.apply(state, moving ? dt : 0);
     this.renderer.render(this.rig.scene, this.camera);
+    this.moveNames();
+  }
+
+  /** Straight onto the page elements, so nothing in React has to run. */
+  private moveNames(): void {
+    if (!this.names.length) return;
+    const tags = this.names.map(({ vehicleId, el }) => {
+      const { fit, group } = this.rig.cars[vehicleId];
+      const p = this.spot.set(fit.center.x, fit.center.y + fit.half.y + 0.12, fit.center.z + group.position.z).project(this.camera);
+      return { x: ((p.x + 1) / 2) * this.lastW, y: ((1 - p.y) / 2) * this.lastH, w: el.offsetWidth, h: el.offsetHeight, ahead: p.z < 1 && p.z > -1 };
+    });
+    placeNames(tags, { w: this.lastW, h: this.lastH }).forEach((at, i) => {
+      const { style } = this.names[i]!.el;
+      style.visibility = at ? "visible" : "hidden";
+      if (at) style.transform = `translate(${at.left.toFixed(1)}px, ${at.top.toFixed(1)}px)`;
+    });
   }
 
   /**
@@ -1154,15 +1271,16 @@ export class VehiclesStage {
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(w, h, false);
     if (!this.contextLost) this.renderer.render(this.rig.scene, this.camera);
+    this.moveNames();
   }
 
-  private pickAt(e: PointerEvent): { id: string | null; x: number; y: number } {
+  private pickAt(e: PointerEvent): { part: Picked | null; x: number; y: number } {
     const rect = this.renderer.domElement.getBoundingClientRect();
     const x = e.clientX - rect.left, y = e.clientY - rect.top;
-    if (rect.width <= 0 || rect.height <= 0) return { id: null, x, y };
+    if (rect.width <= 0 || rect.height <= 0) return { part: null, x, y };
     this.pointer.set((x / rect.width) * 2 - 1, 1 - (y / rect.height) * 2);
     this.raycaster.setFromCamera(this.pointer, this.camera);
-    return { id: this.rig.pick(this.raycaster), x, y };
+    return { part: this.rig.pick(this.raycaster), x, y };
   }
 
   private readonly cancelFlight = (): void => { this.flight.on = false; };
@@ -1176,13 +1294,13 @@ export class VehiclesStage {
     const d = this.down;
     this.down = null;
     if (!d || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 6) return;
-    this.callbacks.onSelect(this.pickAt(e).id);
+    this.callbacks.onSelect(this.pickAt(e).part);
   };
 
   private readonly handleMove = (e: PointerEvent): void => {
     if (this.down) return;
-    const { id, x, y } = this.pickAt(e);
-    this.callbacks.onHover(id ? { id, x, y } : null);
+    const { part, x, y } = this.pickAt(e);
+    this.callbacks.onHover(part ? { ...part, x, y } : null);
   };
 
   private readonly handleLeave = (): void => {

@@ -124,6 +124,10 @@ export interface DriveInput {
   loadLb: number;
   /** Overrides the axle ratio; only offered where the real one was not confirmed. */
   axleRatio?: number;
+  /** Stepped gearboxes only: the real road speed while the clutch or converter slips, so a car can be parked with its engine running. */
+  slipMph?: number;
+  /** Uphill, as a road sign gives it: feet up for each 100 along. */
+  gradePct?: number;
 }
 
 export interface DriveSolution {
@@ -142,7 +146,11 @@ export interface DriveSolution {
   /** Air and rolling drag at this speed, and the power it takes. */
   dragLbf: number;
   dragHp: number;
-  /** What is left once drag has taken its share. */
+  /** The part of the car's weight that pulls it back down the hill, lbf. */
+  gradeLbf: number;
+  /** Power to hold this speed against drag and the hill together. */
+  holdHp: number;
+  /** What is left once drag and the hill have taken their share. */
   netG: number;
   frontLb: number;
   rearLb: number;
@@ -177,4 +185,15 @@ export interface SceneState {
   /** Brake disc temperatures, degrees F, for the tint. */
   discF: { front: number; rear: number };
   selectedId: string | null;
+  /** Which car the selected part is on; the first car when left out. */
+  selectedCar?: VehicleId;
+  /** The other car while comparing, standing beside the first. */
+  second?: SecondCar | null;
+}
+
+export interface SecondCar {
+  vehicleId: VehicleId;
+  solution: DriveSolution;
+  rollDeg: number;
+  discF: { front: number; rear: number };
 }
