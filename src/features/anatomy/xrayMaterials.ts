@@ -245,6 +245,8 @@ export interface SoloSystemTuning {
   rimPowerMult: number;
   /** Multiplier on the faint outer silhouette shell opacity when soloed. */
   shellOpacityMult: number;
+  /** Light added to the front of the part in X-Ray, not only its rim: thin tubes show little rim. */
+  bodyLift: number;
 }
 
 export const SOLO_SYSTEM_TUNING: Record<AnatomySystem, SoloSystemTuning> = {
@@ -255,6 +257,7 @@ export const SOLO_SYSTEM_TUNING: Record<AnatomySystem, SoloSystemTuning> = {
     densityMult: 1.9,
     rimPowerMult: 0.84,
     shellOpacityMult: 0.25,
+    bodyLift: 0.12,
   },
   muscular: {
     opacityMult: 1.38,
@@ -263,6 +266,7 @@ export const SOLO_SYSTEM_TUNING: Record<AnatomySystem, SoloSystemTuning> = {
     densityMult: 2.1,
     rimPowerMult: 0.82,
     shellOpacityMult: 0.38,
+    bodyLift: 0.35,
   },
   skeletal: {
     opacityMult: 1.08,
@@ -271,6 +275,7 @@ export const SOLO_SYSTEM_TUNING: Record<AnatomySystem, SoloSystemTuning> = {
     densityMult: 1.18,
     rimPowerMult: 0.88,
     shellOpacityMult: 0.42,
+    bodyLift: 0.3,
   },
   arterial: {
     opacityMult: 1.06,
@@ -279,6 +284,7 @@ export const SOLO_SYSTEM_TUNING: Record<AnatomySystem, SoloSystemTuning> = {
     densityMult: 1.16,
     rimPowerMult: 0.86,
     shellOpacityMult: 0.46,
+    bodyLift: 0.5,
   },
   venous: {
     opacityMult: 1.08,
@@ -287,6 +293,7 @@ export const SOLO_SYSTEM_TUNING: Record<AnatomySystem, SoloSystemTuning> = {
     densityMult: 1.22,
     rimPowerMult: 0.85,
     shellOpacityMult: 0.46,
+    bodyLift: 0.5,
   },
   pulmonary: {
     opacityMult: 1.18,
@@ -295,6 +302,7 @@ export const SOLO_SYSTEM_TUNING: Record<AnatomySystem, SoloSystemTuning> = {
     densityMult: 1.28,
     rimPowerMult: 0.86,
     shellOpacityMult: 0.44,
+    bodyLift: 0.35,
   },
   organ: {
     opacityMult: 1.32,
@@ -303,6 +311,7 @@ export const SOLO_SYSTEM_TUNING: Record<AnatomySystem, SoloSystemTuning> = {
     densityMult: 1.48,
     rimPowerMult: 0.85,
     shellOpacityMult: 0.42,
+    bodyLift: 0.35,
   },
   lymphatic: {
     opacityMult: 1.16,
@@ -311,6 +320,7 @@ export const SOLO_SYSTEM_TUNING: Record<AnatomySystem, SoloSystemTuning> = {
     densityMult: 1.38,
     rimPowerMult: 0.80,
     shellOpacityMult: 0.48,
+    bodyLift: 0.5,
   },
   cns: {
     opacityMult: 1.08,
@@ -319,6 +329,7 @@ export const SOLO_SYSTEM_TUNING: Record<AnatomySystem, SoloSystemTuning> = {
     densityMult: 1.26,
     rimPowerMult: 0.82,
     shellOpacityMult: 0.44,
+    bodyLift: 0.45,
   },
   peripheral: {
     opacityMult: 1.10,
@@ -327,6 +338,7 @@ export const SOLO_SYSTEM_TUNING: Record<AnatomySystem, SoloSystemTuning> = {
     densityMult: 1.32,
     rimPowerMult: 0.78,
     shellOpacityMult: 0.48,
+    bodyLift: 0.5,
   },
   autonomic: {
     opacityMult: 1.12,
@@ -335,6 +347,7 @@ export const SOLO_SYSTEM_TUNING: Record<AnatomySystem, SoloSystemTuning> = {
     densityMult: 1.38,
     rimPowerMult: 0.76,
     shellOpacityMult: 0.48,
+    bodyLift: 0.5,
   },
 };
 
@@ -445,6 +458,7 @@ const RADIOGRAPH_FRAGMENT_SHADER = /* glsl */ `
   uniform float uRimPower;
   uniform float uDensity;
   uniform float uEmissiveBoost;
+  uniform float uBodyLift;
   uniform float uSliceEnabled;
   uniform vec3 uSlicePlanes;
   uniform vec3 uSliceActiveMask;
@@ -469,7 +483,7 @@ const RADIOGRAPH_FRAGMENT_SHADER = /* glsl */ `
     float atten = clamp(uDensity * (0.55 + 0.45 * ndv) + fresnel * (0.85 + 0.35 * uDensity), 0.0, 1.35);
     vec3 baseCol = mix(uColorCore, uColorRim, clamp(fresnel * 0.92 + uDensity * 0.22, 0.0, 1.0));
     vec3 col = mix(baseCol, uHighlightColor, clamp(uHighlightMix, 0.0, 1.0));
-    col *= (0.78 + atten * 0.42 + uEmissiveBoost * 0.65);
+    col *= (0.78 + atten * 0.42 + uEmissiveBoost * 0.65 + uBodyLift * 0.6);
 
     /* Subtle cross-section contour glow right along active CT/MRI cut planes. */
     float sliceEdge = 0.0;
@@ -489,7 +503,7 @@ const RADIOGRAPH_FRAGMENT_SHADER = /* glsl */ `
       col = mix(col, uSliceEdgeColor * 1.45, sliceEdge * 0.82);
     }
 
-    float alpha = clamp((uDensity * 0.52 + fresnel * 0.94 + sliceEdge * 0.55) * uOpacity, 0.0, 0.98);
+    float alpha = clamp((uDensity * 0.52 + uBodyLift + fresnel * 0.94 + sliceEdge * 0.55) * uOpacity, 0.0, 0.98);
     if (alpha < 0.004) discard;
     gl_FragColor = vec4(col, alpha);
   }
@@ -531,6 +545,7 @@ export function createRadiographStructureMaterial(
       uRimPower: { value: effectiveProfile.xrayRimPower },
       uDensity: { value: effectiveProfile.xrayDensity },
       uEmissiveBoost: { value: 0.0 },
+      uBodyLift: { value: 0.0 },
       uSliceEnabled: { value: 0.0 },
       uSlicePlanes: { value: new THREE.Vector3(0.45, 1.80, 0.22) },
       uSliceActiveMask: { value: new THREE.Vector3(0, 0, 0) },

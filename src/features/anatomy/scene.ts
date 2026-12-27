@@ -19,7 +19,6 @@ import {
   ALL_SYSTEMS,
   CAMERA_PRESETS,
   getConnectedStructures,
-  getStructureBounds,
 } from "./catalog.ts";
 import type {
   AnatomyOrganShape,
@@ -33,6 +32,7 @@ import type {
   BodyShellMode,
   CameraPresetId,
 } from "./types.ts";
+import { fitBoxDistance } from "./cameraFit.ts";
 import {
   SliceIndicatorRig,
   SYSTEM_XRAY_PROFILES,
@@ -2662,6 +2662,9 @@ export class AnatomyStage {
   private readonly visualById = new Map<string, PathwayVisual>();
   private readonly hitTargetToVisual = new Map<THREE.Object3D, PathwayVisual>();
   private readonly hitTargets: THREE.Object3D[] = [];
+  /* Filled afresh by each pick, so picking makes no new lists. */
+  private readonly pickTargets: THREE.Object3D[] = [];
+  private readonly pickHits: THREE.Intersection[] = [];
   private hasIntegumentaryStructures = false;
 
   private readonly pulseMesh: THREE.InstancedMesh;
@@ -3415,6 +3418,9 @@ export class AnatomyStage {
 
       const uDensity = v.xrayMaterial.uniforms["uDensity"];
       const uRimPower = v.xrayMaterial.uniforms["uRimPower"];
+      const uBodyLift = v.xrayMaterial.uniforms["uBodyLift"];
+      const inSolo = soloTuning !== null && v.structure.system === soloSystem;
+      if (uBodyLift) uBodyLift.value = inSolo ? soloTuning.bodyLift : 0;
       if (soloTuning && v.structure.system === soloSystem) {
         if (uDensity) {
           uDensity.value = clamp(v.baseXrayDensity * soloTuning.densityMult, 0.04, 1.15);
@@ -3540,6 +3546,15 @@ export class AnatomyStage {
           uHighlightColor.copy(v.xrayRimBase).lerp(WHITE_COLOR, 0.42);
         }
         if (uHighlightMix) uHighlightMix.value = 0.38;
+      } else if (tier === "dimmed" && inSolo && !hasInjury) {
+        /* With one system on show the rest of it is the subject, not clutter: step back, stay readable. */
+        v.targetOpacity = base.opacity * 0.62 * peel;
+        v.targetEmissive = base.emissive * 0.62;
+        v.targetHaloOpacity = 0;
+        v.mainMaterial.color.copy(base.color);
+        v.mainMaterial.emissive.copy(v.baseColor);
+        v.mainMaterial.depthWrite = false;
+        if (uHighlightMix) uHighlightMix.value = 0.0;
       } else if (tier === "dimmed") {
         const boneContextFloor =
           v.isBoneLandmark && this.viewMode === "xray" ? 0.16 : 0.10;
@@ -3867,13 +3882,14 @@ export class AnatomyStage {
     this.pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
     this.raycaster.setFromCamera(this.pointerNdc, this.camera);
 
-    const activeTargets = this.hitTargets.filter((obj) => {
+    this.pickTargets.length = 0;
+    for (const obj of this.hitTargets) {
       const v = this.hitTargetToVisual.get(obj);
-      if (!v) return false;
       /* Disable picking on hidden or actively peeling-out outer layers so J can click straight through! */
-      return v.group.visible && !v.isPeeledOut && v.peelAlpha >= 0.35;
-    });
-    const hits = this.raycaster.intersectObjects(activeTargets, false);
+      if (v && v.group.visible && !v.isPeeledOut && v.peelAlpha >= 0.35) this.pickTargets.push(obj);
+    }
+    this.pickHits.length = 0;
+    const hits = this.raycaster.intersectObjects(this.pickTargets, false, this.pickHits);
     if (hits.length === 0) return null;
 
     const isTranslucentXray =
@@ -3926,11 +3942,29 @@ export class AnatomyStage {
   };
 
   private readonly handlePointerMove = (e: PointerEvent): void => {
+    if (e.buttons) {
+      /* Dragging the view: nothing is picked until the button is let go. */
+      this.cancelPendingHover();
+      if (this.hoveredId !== null && !this.isClick(e)) this.clearHover();
+      return;
+    }
+    this.requestHover(e);
+  };
+
+  /** Still near enough to where the button went down to count as a click. */
+  private isClick(e: PointerEvent): boolean {
+    if (!this.pointerDownPos) return false;
+    const dx = e.clientX - this.pointerDownPos.x;
+    const dy = e.clientY - this.pointerDownPos.y;
+    return dx * dx + dy * dy <= CLICK_DRAG_THRESHOLD_PX * CLICK_DRAG_THRESHOLD_PX;
+  }
+
+  private requestHover(e: PointerEvent): void {
     this.pendingHover = { x: e.clientX, y: e.clientY };
     if (this.hoverRafId === null) {
       this.hoverRafId = requestAnimationFrame(this.pickPendingHover);
     }
-  };
+  }
 
   private cancelPendingHover(): void {
     this.pendingHover = null;
@@ -3971,13 +4005,11 @@ export class AnatomyStage {
   };
 
   private readonly handlePointerUp = (e: PointerEvent): void => {
-    const down = this.pointerDownPos;
+    const clicked = e.button === 0 && this.isClick(e);
     this.pointerDownPos = null;
-    if (!down || e.button !== 0) return;
-
-    const dx = e.clientX - down.x;
-    const dy = e.clientY - down.y;
-    if (dx * dx + dy * dy > CLICK_DRAG_THRESHOLD_PX * CLICK_DRAG_THRESHOLD_PX) {
+    if (!clicked) {
+      /* The view has moved under the pointer: look once at what is there now. */
+      if (!e.buttons) this.requestHover(e);
       return;
     }
 
@@ -3990,13 +4022,17 @@ export class AnatomyStage {
   private readonly handlePointerLeave = (): void => {
     this.cancelPendingHover();
     this.pointerDownPos = null;
+    this.clearHover();
+  };
+
+  private clearHover(): void {
     if (this.hoveredId !== null) {
       this.hoveredId = null;
       this.applyHighlightTargets(false);
     }
     this.renderer.domElement.style.cursor = "grab";
     this.callbacks.onHover(null);
-  };
+  }
 
   private readonly handleContextLost = (e: Event): void => {
     e.preventDefault();
@@ -4433,6 +4469,53 @@ export class AnatomyStage {
     this.goToPreset("full_body");
   }
 
+  /** Flies to where all of `visuals` fit the view, seen from `dir`. */
+  private frame(visuals: readonly PathwayVisual[], dir: THREE.Vector3, minDistance: number, margin = 1.12): void {
+    const box = new THREE.Box3();
+    const part = new THREE.Box3();
+    const at = new THREE.Vector3();
+    const reach = new THREE.Vector3();
+    for (const { structure } of visuals) {
+      const organ = structure.organShape;
+      if (organ) {
+        at.fromArray(organ.center);
+        reach.fromArray(organ.scale.map(Math.abs));
+        box.union(part.set(at.clone().sub(reach), at.clone().add(reach)));
+      }
+      const thick = Math.max(0.012, structure.radiusMm * 0.001);
+      for (const p of structure.points) {
+        at.fromArray(p);
+        box.union(part.set(at, at).expandByScalar(thick));
+      }
+    }
+    if (box.isEmpty()) return;
+    const center = box.getCenter(new THREE.Vector3());
+    const half = box.getSize(new THREE.Vector3()).multiplyScalar(0.5);
+    const towards = dir.clone().normalize();
+    const distance = fitBoxDistance({
+      half: [half.x, half.y, half.z],
+      dir: [towards.x, towards.y, towards.z],
+      fovDeg: this.camera.fov,
+      aspect: this.camera.aspect,
+      zoom: this.camera.zoom,
+      margin,
+    });
+    this.flyTo(
+      center.clone().addScaledVector(towards, clamp(distance, minDistance, this.controls.maxDistance)),
+      center,
+      0.55
+    );
+  }
+
+  /** Frames everything in one system, from the side its camera preset looks from. */
+  public focusSystem(system: AnatomySystem, presetId: CameraPresetId): void {
+    const preset = CAMERA_PRESETS.find((p) => p.id === presetId);
+    const parts = this.visuals.filter((v) => v.structure.system === system);
+    if (!preset || parts.length === 0) return;
+    const dir = new THREE.Vector3().fromArray(preset.position).sub(new THREE.Vector3().fromArray(preset.target));
+    this.frame(parts, dir, 0.42);
+  }
+
   public focusRegion(region: AnatomyRegion): void {
     const regionPresetMap: Record<AnatomyRegion, CameraPresetId | null> = {
       head_neck: "head_brain",
@@ -4447,48 +4530,16 @@ export class AnatomyStage {
       (v) => v.group.visible && !v.isPeeledOut && v.structure.region === region
     );
     if (visibleInRegion.length > 0) {
-      const box = new THREE.Box3();
-      const ptVec = new THREE.Vector3();
-      for (const v of visibleInRegion) {
-        const organ = v.structure.organShape;
-        if (organ) {
-          ptVec.set(
-            organ.center[0] - Math.abs(organ.scale[0]),
-            organ.center[1] - Math.abs(organ.scale[1]),
-            organ.center[2] - Math.abs(organ.scale[2])
-          );
-          box.expandByPoint(ptVec);
-          ptVec.set(
-            organ.center[0] + Math.abs(organ.scale[0]),
-            organ.center[1] + Math.abs(organ.scale[1]),
-            organ.center[2] + Math.abs(organ.scale[2])
-          );
-          box.expandByPoint(ptVec);
-        }
-        for (const p of v.structure.points) {
-          ptVec.set(p[0], p[1], p[2]);
-          box.expandByPoint(ptVec);
-        }
-      }
-      if (!box.isEmpty()) {
-        const center = new THREE.Vector3();
-        const size = new THREE.Vector3();
-        box.getCenter(center);
-        box.getSize(size);
-        const radius = Math.max(0.14, size.length() * 0.5);
-        const fovRad = THREE.MathUtils.degToRad(this.camera.fov);
-        const dist = clamp((radius / Math.sin(fovRad * 0.5)) * 1.12, 0.42, 2.55);
-        const dir =
-          region === "spine_trunk"
-            ? new THREE.Vector3(0.42, 0.08, -0.90).normalize()
-            : region === "head_neck"
-              ? new THREE.Vector3(0.30, 0.06, 0.95).normalize()
-              : region === "upper_limb"
-                ? new THREE.Vector3(0.42, 0.14, 0.89).normalize()
-                : new THREE.Vector3(0.22, 0.10, 0.97).normalize();
-        this.flyTo(center.clone().addScaledVector(dir, dist), center, 0.55);
-        return;
-      }
+      const dir =
+        region === "spine_trunk"
+          ? new THREE.Vector3(0.42, 0.08, -0.90)
+          : region === "head_neck"
+            ? new THREE.Vector3(0.30, 0.06, 0.95)
+            : region === "upper_limb"
+              ? new THREE.Vector3(0.42, 0.14, 0.89)
+              : new THREE.Vector3(0.22, 0.10, 0.97);
+      this.frame(visibleInRegion, dir, 0.42);
+      return;
     }
 
     const presetId = regionPresetMap[region];
@@ -4506,13 +4557,6 @@ export class AnatomyStage {
   public focusStructure(id: string): void {
     const visual = this.visualById.get(id);
     if (!visual) return;
-    const bounds = getStructureBounds(visual.structure);
-    const target = new THREE.Vector3(
-      bounds.center[0],
-      bounds.center[1],
-      bounds.center[2]
-    );
-
     const viewDir = new THREE.Vector3()
       .subVectors(this.camera.position, this.controls.target)
       .normalize();
@@ -4523,11 +4567,7 @@ export class AnatomyStage {
       viewDir.normalize();
     }
 
-    const fovRad = THREE.MathUtils.degToRad(this.camera.fov);
-    const idealDist = (bounds.radius / Math.sin(fovRad * 0.5)) * 1.18;
-    const distance = clamp(idealDist, 0.34, 2.75);
-    const nextPos = target.clone().addScaledVector(viewDir, distance);
-    this.flyTo(nextPos, target, 0.55);
+    this.frame([visual], viewDir, 0.34, 1.3);
   }
 
   public dispose(): void {
