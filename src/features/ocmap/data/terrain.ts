@@ -605,6 +605,17 @@ function evaluateRawLandElevationFt(lat: number, lng: number, coastKm: number): 
   return Math.max(4, elev);
 }
 
+/** How far each summit's raw height is from its real one. Worked out once, on first use. */
+let peakDeltasFt: number[] | null = null;
+
+function getPeakDeltasFt(): number[] {
+  peakDeltasFt ??= PEAK_CALIBRATIONS.map((peak) => {
+    const coastKm = Math.max(0.1, signedCoastDistanceKm(peak.lat, peak.lng));
+    return peak.targetFt - evaluateRawLandElevationFt(peak.lat, peak.lng, coastKm);
+  });
+  return peakDeltasFt;
+}
+
 /**
  * Sample deterministic USGS-grounded elevation in feet for any lat/lng in or near Orange County.
  * Pacific Ocean returns negative bathymetry (-10 to -450 ft).
@@ -622,15 +633,14 @@ export function sampleElevationFt(lat: number, lng: number): number {
   let elev = evaluateRawLandElevationFt(lat, lng, coastKm);
 
   // Small-radius summit calibrations so every major named peak matches real USGS elevation
-  for (const peak of PEAK_CALIBRATIONS) {
+  const deltas = getPeakDeltasFt();
+  for (let i = 0; i < PEAK_CALIBRATIONS.length; i++) {
+    const peak = PEAK_CALIBRATIONS[i]!;
     const dx = (lng - peak.lng) * KM_PER_DEG_LNG;
     const dy = (lat - peak.lat) * KM_PER_DEG_LAT;
     const d2 = (dx * dx + dy * dy) / (peak.sigmaKm * peak.sigmaKm);
     if (d2 > 12) continue;
-    const peakCoastKm = Math.max(0.1, signedCoastDistanceKm(peak.lat, peak.lng));
-    const rawAtPeak = evaluateRawLandElevationFt(peak.lat, peak.lng, peakCoastKm);
-    const delta = peak.targetFt - rawAtPeak;
-    elev += delta * Math.exp(-d2);
+    elev += deltas[i]! * Math.exp(-d2);
   }
 
   return Math.max(2, elev);
