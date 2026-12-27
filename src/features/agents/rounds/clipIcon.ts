@@ -5,7 +5,7 @@
 const ICONS: [RegExp, string][] = [
   [/death|die|dead/i, "💀"], [/hurt|hit|damage|flinch/i, "💢"], [/idle|stand|rest|breath/i, "🧍"],
   [/attack|bite|slash|strike|swing|punch/i, "⚔️"], [/run|sprint|charge/i, "🏃"], [/walk|step/i, "🚶"],
-  [/jump|leap|hop/i, "⤴️"], [/fly|flap|glide|hover/i, "🪽"], [/swim/i, "🌊"], [/spawn|emerge|rise/i, "✨"],
+  [/jump|leap|hop/i, "⤴️"], [/fly|flap|glide|hover/i, "🕊️"], [/swim/i, "🌊"], [/spawn|emerge|rise/i, "✨"],
   [/sleep|lie/i, "💤"], [/eat|graze/i, "🍖"], [/roar|call|howl|scream/i, "📣"], [/shoot|fire|blast|beam/i, "💥"],
   [/reload/i, "🔄"], [/aim|ads|sight/i, "🎯"],
 ];
