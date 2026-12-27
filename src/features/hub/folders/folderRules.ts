@@ -26,7 +26,7 @@ export type Folder = {
 export type Files = { v: 1; seeded: boolean; folders: Folder[]; place: Record<string, string | null>; /** the kinds that have had their folder made, so one J deleted never comes back */ kinds?: string[] };
 export type Thing = { id: string; name: string; kind?: string; path?: string; shelf?: Shelf };
 /** What `kinds` was for files kept before it was written down: every kind there was then. */
-const FIRST_KINDS: readonly string[] = ["lantern", "ring", "construct", "forge", "relic", "creature", "other"];
+export const FIRST_KINDS: readonly string[] = ["lantern", "ring", "construct", "forge", "relic", "creature", "other"];
 
 export const EMPTY: Files = { v: 1, seeded: false, folders: [], place: {} };
 export const ROOT_NAME = "All models";
