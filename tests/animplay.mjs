@@ -54,8 +54,14 @@ check("10. Esc frees the mouse and the view holds still; Esc again or a press on
   fly.includes('e.code === "Escape"') && fly.includes("if (this.cursor) this.takeMouse(); else this.freeMouse();") && fly.includes("if (this.cursor || !this.drag) return;") && fly.includes('"pointerlockchange"')
   && /const press = [^]{0,2000}?this\.cursor = false;/.test(fly)); // PLAYHAND and SAMEFEEL3 put the hand and charge presses first
 const bar = read("src/features/models/ViewBar.tsx");
-check("11. The view says which mode you are in, and the one key back to free cam",
-  bar.includes("data-model-play-mode") && bar.includes("Mouse look") && bar.includes("Cursor free") && bar.includes("free cam") && bar.includes("data-model-play-fov") && bar.includes("data-model-play-rings"));
+/* HOTBARINV (225a9386) took the "Mouse look / Cursor free" strip off the view: the menu a right press opens (in cursor mode) has the ways back. */
+const menu11 = bar.slice(bar.indexOf('data-model-play-menu=""'), bar.indexOf("<FeelSwitch", bar.indexOf('data-model-play-menu=""')));
+check("11. The view knows which mode you are in, the menu goes back to looking and to the free cam, F lands or flies, and FOV and Rings are there",
+  bar.includes("st.flyer.lookNow()") && bar.includes("!play.on || !playMenu")
+  && /data-model-play-menu-look=""[^\n]*takeMouse\(\)\}>Look again</.test(menu11) && /data-model-play-menu-free=""[^\n]*toggleFly\("fly"\)\}>Free cam</.test(menu11)
+  && menu11.includes("data-model-play-menu-fov") && menu11.includes("data-model-play-menu-rings")
+  && /e\.code !== "KeyF"/.test(bar) && bar.includes('if (st.flyer?.on) st.land(); else st.fly("fly");')
+  && bar.includes("data-model-play-fov") && bar.includes("data-model-play-rings"));
 const standIns = ["playDress", "setPlayFov", "setPlayRings", "playState"].filter((n) => !stage.includes(`${n}(...a: Parameters<typeof flycam.${n}>)`));
 check("12. Each new stage part has its stand-in on the stage", standIns.length === 0, standIns.join(", "));
 
