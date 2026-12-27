@@ -2,10 +2,10 @@
 import * as THREE from "three";
 import type { TrunkSheet } from "./types.ts";
 
-type Knots = readonly (readonly number[])[];
+export type Knots = readonly (readonly number[])[];
 
 /** Reads column `col` of a table sorted by its first column, with smooth joins between rows. */
-function read(knots: Knots, at: number, col = 1): number {
+export function read(knots: Knots, at: number, col = 1): number {
   const last = knots.length - 1;
   const flip = knots[0]![0]! > knots[last]![0]!;
   const key = (i: number): number => (flip ? -knots[i]![0]! : knots[i]![0]!);
@@ -47,11 +47,24 @@ interface Slab {
   side: 1 | -1;
   thick: number;
   /** How far under the trunk's surface the outer face sits. */
-  under: number;
+  under: number | ((y: number) => number);
   /** Where a point of the sheet is: the angle round the trunk from the middle line, and the height. */
   at: (u: number, v: number) => { angle: number; y: number };
   /** Relief of the outer face, 1 = full thickness. */
   relief: (u: number, v: number, y: number) => number;
+}
+
+/** Turns a closed skin the right way round if it holds a negative volume. */
+export function faceOut(verts: Float32Array, index: number[]): void {
+  const [a, b, c] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()] as const;
+  let volume = 0;
+  for (let i = 0; i < index.length; i += 3) {
+    a.fromArray(verts, index[i]! * 3);
+    b.fromArray(verts, index[i + 1]! * 3);
+    c.fromArray(verts, index[i + 2]! * 3);
+    volume += a.dot(b.cross(c));
+  }
+  if (volume < 0) index.reverse();
 }
 
 /** Front face, back face and a closed rim. */
@@ -69,8 +82,9 @@ function buildSlab(s: Slab): THREE.BufferGeometry {
       const deep = read(s.front ? FRONT : BACK, y);
       const edge = Math.pow(1 - Math.pow(Math.abs(2 * u - 1), 6), 0.5) * Math.pow(1 - Math.pow(Math.abs(2 * v - 1), 6), 0.5);
       const swell = 0.25 + 0.75 * edge;
-      const outer = s.under + s.thick * (1 - swell * s.relief(u, v, y)) * 0.5;
-      const inner = s.under + s.thick * (0.5 + 0.5 * swell);
+      const under = typeof s.under === "number" ? s.under : s.under(y);
+      const outer = under + s.thick * (1 - swell * s.relief(u, v, y)) * 0.5;
+      const inner = under + s.thick * (0.5 + 0.5 * swell);
       for (const [k, down] of [[0, outer], [1, inner]] as const) {
         const at = (k * layer + j * across + i) * 3;
         verts[at] = s.side * (wide - down) * Math.sin(angle);
@@ -79,12 +93,16 @@ function buildSlab(s: Slab): THREE.BufferGeometry {
       }
     }
   }
+  return closeSheet(verts, nu, nv);
+}
+
+/** Joins an outer grid of points and the inner grid that follows it into one closed skin that faces out. */
+export function closeSheet(verts: Float32Array, nu: number, nv: number): THREE.BufferGeometry {
+  const across = nu + 1;
+  const layer = across * (nv + 1);
   const index: number[] = [];
-  /* Which way round a face winds depends on the side, front or back, and whether v runs up or down. */
-  const flip = (s.side === 1) !== s.front !== s.at(0.5, 1).y > s.at(0.5, 0).y;
   const quad = (a: number, b: number, c: number, d: number): void => {
-    if (flip) index.push(a, b, c, a, c, d);
-    else index.push(a, c, b, a, d, c);
+    index.push(a, b, c, a, c, d);
   };
   for (let j = 0; j < nv; j++) {
     for (let i = 0; i < nu; i++) {
@@ -102,6 +120,7 @@ function buildSlab(s: Slab): THREE.BufferGeometry {
     const b = rim[(k + 1) % rim.length]!;
     quad(a, layer + a, layer + b, b);
   });
+  faceOut(verts, index);
   const geo = new THREE.BufferGeometry();
   geo.setAttribute("position", new THREE.BufferAttribute(verts, 3));
   geo.setIndex(index);
@@ -126,7 +145,7 @@ const LAT_EDGES: Knots = [
   [0.995, 5, 26], [1.06, 5, 50], [1.13, 6, 72], [1.2, 10, 84], [1.26, 36, 91], [1.31, 66, 96], [1.35, 86, 101],
 ];
 const BELLY_EDGE: Knots = [
-  [1.215, 0.056], [1.15, 0.062], [1.06, 0.061], [0.98, 0.05], [0.92, 0.034], [0.886, 0.02],
+  [1.285, 0.072], [1.25, 0.067], [1.215, 0.063], [1.15, 0.062], [1.06, 0.061], [0.98, 0.05], [0.92, 0.034], [0.886, 0.02],
 ];
 export const BELLY_CREASES = [1.158, 1.107, 1.056] as const;
 /** Half of the thin line between the two belly straps. */
@@ -148,14 +167,18 @@ export function buildTrunkSheet(sheet: TrunkSheet, side: 1 | -1): THREE.BufferGe
       })];
     case "rectus":
       return ([1, -1] as const).map((s) => buildSlab({
-        nu: 10, nv: 44, front: true, side: s, thick: 0.013, under: 0.001,
+        nu: 10, nv: 52, front: true, side: s, thick: 0.013,
+        /* The top runs up behind the lower edge of the chest, so no gap shows between them. */
+        under: (y) => 0.001 + 0.007 * Math.min(1, Math.max(0, (y - 1.27) / 0.01)),
         at: (u, v) => {
-          const y = 1.215 - 0.329 * v;
+          const y = 1.285 - 0.399 * v;
           return { angle: angleOf(LINEA_ALBA + (read(BELLY_EDGE, y) - LINEA_ALBA) * u, y), y };
         },
         relief: (u, _v, y) => {
           const crease = BELLY_CREASES.reduce((sum, at) => sum + Math.exp(-Math.pow((y - at) / 0.006, 2)), 0);
-          return ridges(u, 2.5) * (1 - 0.75 * Math.min(1, crease));
+          /* Smooth at the top, where the rib ends lie close under it. */
+          const low = Math.min(1, Math.max(0, (1.225 - y) / 0.02));
+          return (1 + (ridges(u, 2.5) - 1) * low) * (1 - 0.75 * Math.min(1, crease));
         },
       }));
     case "trapezius":

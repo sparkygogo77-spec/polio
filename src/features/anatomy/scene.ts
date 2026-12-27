@@ -35,6 +35,7 @@ import type {
 import { outwardFrom, pressUnderSkin, segmentProfile, tuckUnderSkin } from "./bodyOutline.ts";
 import { drawerShift, fitBoxDistance, freeWidth, type DrawerCover } from "./cameraFit.ts";
 import { buildTrunkSheet, pressUnderTrunk, tuckUnderTrunk } from "./trunkMuscles.ts";
+import { buildEyeRing, buildHeadSheet, buildShoulderCap } from "./wrapMuscles.ts";
 import {
   SliceIndicatorRig,
   SYSTEM_XRAY_PROFILES,
@@ -1215,8 +1216,8 @@ export function buildOrganShapeGeometry(shape: AnatomyOrganShape): THREE.BufferG
       /* Built in body coordinates so it follows the trunk, then moved back to its own centre. */
       const cy = Number.isFinite(shape.center[1]) ? shape.center[1] : 0;
       const sheet = shape.sheet ?? (cz < 0 ? "latissimus" : Math.abs(cx) < 0.015 ? "rectus" : "pectoralis");
-      for (const slab of buildTrunkSheet(sheet, side)) {
-        add(tuckUnderSkin(slab), [-cx, -cy, -cz]);
+      for (const slab of sheet === "deltoid" ? [buildShoulderCap(side)] : buildTrunkSheet(sheet, side)) {
+        add(tuckUnderSkin(slab, undefined, sheet === "deltoid" ? 0.0004 : undefined), [-cx, -cy, -cz]);
       }
       break;
     }
@@ -2280,12 +2281,9 @@ const BROAD_MUSCLES: Record<string, readonly [number, number]> = {
   "musc-subscapularis": [0.5, 1.6],
   "musc-infraspinatus": [0.5, 1.7],
   "musc-rhomboids": [0.35, 1.3],
-  "musc-temporalis": [0.3, 1.5],
   "musc-platysma": [0.2, 1.7],
-  "musc-frontalis": [0.18, 1.35],
   "musc-occipitalis": [0.2, 1.3],
-  /* Rings round the eye and mouth: flat against the face, nearly closing the hole. */
-  "musc-orbicularis-oculi": [0.16, 0.56],
+  /* A ring round the mouth: flat against the face, nearly closing the hole. */
   "musc-orbicularis-oris": [0.18, 0.56],
 };
 
@@ -2499,6 +2497,17 @@ export function buildCurveStructureGeometry(
   if (kind === "muscle" || sys === "muscular") {
     const isTendon =
       id.includes("achilles") || id.includes("tendon") || id.includes("aponeurosis");
+    const faceSide = id.endsWith("-right") ? -1 : 1;
+    const wrapped = id.startsWith("musc-orbicularis-oculi-")
+      ? buildEyeRing(faceSide)
+      : id.startsWith("musc-frontalis-")
+        ? buildHeadSheet("frontalis", faceSide)
+        : id.startsWith("musc-temporalis-")
+          ? buildHeadSheet("temporalis", faceSide)
+          : null;
+    if (wrapped) {
+      return { geometry: ensureFiniteAttributes(tuckUnderSkin(wrapped, undefined, 0.0003)), pickRadius: 0.006, wantsHalo: false };
+    }
     const form = muscleForm(structure, curveLength);
     const rBelly = clamp(
       structure.radiusMm * (isTendon ? 0.00095 : 0.00142),

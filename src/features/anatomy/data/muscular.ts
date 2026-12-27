@@ -741,10 +741,10 @@ const BILATERAL_MUSCLES: readonly BilateralMuscleTemplate[] = [
     funFact:
       "The deltoid's middle fibers are arranged like feathers on a quill (multipennate), packing huge numbers of short muscle fibers into a compact cap so you can easily hoist a full backpack straight out to your side.",
     organShapeLeft: {
-      kind: "muscle_fusiform",
-      center: [0.204, 1.371, 0.016],
-      scale: [0.022, 0.0748, 0.02],
-      rotation: [0.3268, 0, 0.524],
+      kind: "muscle_sheet",
+      sheet: "deltoid",
+      center: [0.222, 1.35, -0.002],
+      scale: [0.044, 0.09, 0.046],
     },
     sources: [
       {

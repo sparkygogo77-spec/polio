@@ -1023,6 +1023,72 @@ check("Muscles: mirrored, finite, under the skin, facing out, and not many more 
   console.log(`       ${total} triangles, was 88276; nearest to the skin ${(worst * 1000).toFixed(1)} mm`);
   view.dispose();
 });
+check("Face: each eye ring is closed round the eye, the forehead and temple are broad and follow the skull", () => {
+  const view = mount();
+  view.scene.updateMatrixWorld(true);
+  const ray = new THREE.Raycaster();
+  const hits = (v, x, y) => {
+    ray.set(new THREE.Vector3(x, y, 1), new THREE.Vector3(0, 0, -1));
+    return ray.intersectObjects(v.mainMeshes, false).length > 0;
+  };
+  for (const [side, sign] of [["left", 1], ["right", -1]]) {
+    const get = (part) => view.visualById.get(`musc-${part}-${side}`);
+    const ring = get("orbicularis-oculi");
+    const eye = view.visualById.get(`cns-eye-sclera-choroid-${side}`).structure.organShape.center;
+    assert.ok(!hits(ring, eye[0], eye[1]), "the eye looks out through the hole");
+    for (let a = 0; a < 360; a += 5) {
+      const [c, s] = [Math.cos(a * Math.PI / 180), Math.sin(a * Math.PI / 180)];
+      assert.ok(Array.from({ length: 30 }, (_, i) => 0.008 + i * 0.0006).some((r) => hits(ring, eye[0] + c * r, eye[1] + s * r)), `${side} ring open at ${a} degrees`);
+    }
+    /* A closed skin: every edge is shared by exactly two faces. */
+    for (const part of ["orbicularis-oculi", "frontalis", "temporalis", "deltoid"]) {
+      const { index } = get(part).mainMeshes[0].geometry;
+      const edges = new Map();
+      for (let i = 0; i < index.count; i += 3) {
+        for (const [p, q] of [[0, 1], [1, 2], [2, 0]]) {
+          const key = [index.getX(i + p), index.getX(i + q)].sort((m, n) => m - n).join();
+          edges.set(key, (edges.get(key) ?? 0) + 1);
+        }
+      }
+      assert.ok([...edges.values()].every((n) => n === 2), `${part} has a hole`);
+      for (const p of bodyPoints(get(part))) assert.ok((outsideSkin(p) ?? -1) <= 0, `${part} is over the skin`);
+    }
+    const brow = bodyPoints(get("frontalis"));
+    const across = brow.map((p) => p.x * sign);
+    assert.ok(Math.min(...across) < 0.003 && Math.max(...across) > 0.05, "the forehead runs from the middle to the temple");
+    const middle = Math.max(...brow.filter((p) => p.x * sign < 0.01).map((p) => p.z));
+    const outer = Math.max(...brow.filter((p) => p.x * sign > 0.05).map((p) => p.z));
+    assert.ok(middle - outer > 0.012, "and bends back with the skull");
+    const temple = bodyPoints(get("temporalis")).map((p) => p.z);
+    assert.ok(Math.max(...temple) - Math.min(...temple) > 0.06, "the temple is a broad fan");
+  }
+  view.dispose();
+});
+check("No gap from the chest to the belly straps, and no bone through the top of the shoulder", () => {
+  const view = mount();
+  view.scene.updateMatrixWorld(true);
+  const ray = new THREE.Raycaster();
+  const front = (x, y, z, dir, parts) => {
+    ray.set(new THREE.Vector3(x, y, z), new THREE.Vector3(...dir));
+    return ray.intersectObjects(parts.flatMap((v) => v.mainMeshes), false)[0]?.distance ?? Infinity;
+  };
+  const flesh = muscles(view);
+  const bones = view.visuals.filter((v) => v.structure.system === "skeletal");
+  for (const sign of [1, -1]) {
+    for (let y = 1.2; y <= 1.3; y += 0.004) {
+      for (const x of [0.025, 0.035, 0.045, 0.055]) {
+        const broad = ["musc-rectus-abdominis", `musc-pec-major-${sign === 1 ? "left" : "right"}`].map((id) => view.visualById.get(id));
+        assert.ok(front(x * sign, y, 1, [0, 0, -1], broad) < front(x * sign, y, 1, [0, 0, -1], bones), `bone or a gap at x ${x * sign}, y ${y.toFixed(3)}`);
+      }
+    }
+    for (let x = 0.216; x <= 0.25; x += 0.004) {
+      for (const z of [-0.018, -0.008, 0.002, 0.01]) {
+        assert.ok(front(x * sign, 2, z, [0, -1, 0], flesh) < front(x * sign, 2, z, [0, -1, 0], bones), `bone on top of the shoulder at x ${(x * sign).toFixed(3)}, z ${z}`);
+      }
+    }
+  }
+  view.dispose();
+});
 check("Neighbours in the thigh, calf, upper arm and buttock touch or nearly touch", () => {
   const view = mount();
   const pairs = [
