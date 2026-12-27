@@ -134,11 +134,15 @@ export type AnatomyOrganShapeKind =
   | "joint_capsule"
   | "heart_chamber";
 
+/** Which broad trunk muscle a `muscle_sheet` is. Its outline lives in trunkMuscles.ts, the shoulder cap's in wrapMuscles.ts. */
+export type TrunkSheet = "pectoralis" | "rectus" | "trapezius" | "latissimus";
+
 export interface AnatomyOrganShape {
   kind: AnatomyOrganShapeKind;
   center: [number, number, number];
   scale: [number, number, number];
   rotation?: [number, number, number];
+  sheet?: TrunkSheet | "deltoid";
 }
 
 export interface AnatomyStructure {

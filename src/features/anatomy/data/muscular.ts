@@ -59,6 +59,7 @@ function mirrorOrganShapeX(
   if (!shape) return undefined;
   return {
     kind: shape.kind,
+    sheet: shape.sheet,
     center: [
       Number((shape.center[0] * sign).toFixed(4)),
       shape.center[1],
@@ -266,6 +267,7 @@ const BILATERAL_MUSCLES: readonly BilateralMuscleTemplate[] = [
       "As its muscle fibers cross toward your arm, the lower fibers actually fold smoothly underneath the upper fibers in a 180-degree twist—giving the muscle extra length and uniform spring tension when you reach overhead.",
     organShapeLeft: {
       kind: "muscle_sheet",
+      sheet: "pectoralis",
       center: [0.096, 1.340, 0.088],
       scale: [0.085, 0.072, 0.022],
     },
@@ -371,6 +373,7 @@ const BILATERAL_MUSCLES: readonly BilateralMuscleTemplate[] = [
       "Put your left and right trapezius muscles together and they form a giant symmetrical diamond or kite covering almost the entire upper half of your back—named after the geometric trapezoid shape.",
     organShapeLeft: {
       kind: "muscle_sheet",
+      sheet: "trapezius",
       center: [0.068, 1.385, -0.082],
       scale: [0.075, 0.145, 0.018],
     },
@@ -427,6 +430,7 @@ const BILATERAL_MUSCLES: readonly BilateralMuscleTemplate[] = [
       "Its Latin name literally translates to 'broadest muscle of the back'—and it also snaps tight automatically every time you give a sharp cough to help compress the lower ribcage.",
     organShapeLeft: {
       kind: "muscle_sheet",
+      sheet: "latissimus",
       center: [0.104, 1.185, -0.078],
       scale: [0.084, 0.155, 0.020],
     },
@@ -737,10 +741,10 @@ const BILATERAL_MUSCLES: readonly BilateralMuscleTemplate[] = [
     funFact:
       "The deltoid's middle fibers are arranged like feathers on a quill (multipennate), packing huge numbers of short muscle fibers into a compact cap so you can easily hoist a full backpack straight out to your side.",
     organShapeLeft: {
-      kind: "muscle_fusiform",
-      center: [0.204, 1.371, 0.016],
-      scale: [0.022, 0.0748, 0.02],
-      rotation: [0.3268, 0, 0.524],
+      kind: "muscle_sheet",
+      sheet: "deltoid",
+      center: [0.222, 1.35, -0.002],
+      scale: [0.044, 0.09, 0.046],
     },
     sources: [
       {
@@ -1912,6 +1916,7 @@ const MIDLINE_MUSCLES: AnatomyStructure[] = [
     shapeKind: "muscle",
     organShape: {
       kind: "muscle_sheet",
+      sheet: "rectus",
       center: [0.0, 1.055, 0.096],
       scale: [0.064, 0.155, 0.018],
     },

@@ -45,3 +45,23 @@ export function fitBoxDistance({ half, dir, fovDeg, aspect, zoom, margin = 1.1 }
   }
   return distance;
 }
+
+/** Pixels of the 3D view hidden under a drawer on each side. */
+export interface DrawerCover {
+  left: number;
+  right: number;
+}
+
+/** With less than this left over, the drawer has the page and the body stays where it was. */
+const LEAST_FREE_PX = 120;
+
+/** How wide the part of the view is that no drawer lies over; all of it when hardly any would be left. */
+export function freeWidth(width: number, { left, right }: DrawerCover): number {
+  const free = width - left - right;
+  return free >= LEAST_FREE_PX ? free : width;
+}
+
+/** The sideways `setViewOffset`, in pixels, that puts the middle of the picture in the middle of the free part. */
+export function drawerShift(width: number, cover: DrawerCover): number {
+  return freeWidth(width, cover) === width ? 0 : (cover.right - cover.left) / 2;
+}
