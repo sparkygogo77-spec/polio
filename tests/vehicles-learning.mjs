@@ -43,7 +43,8 @@ check("six cars, and every number has a source or says it is estimated", () => {
   const specs = [...D.collectSpecs(D.VEHICLES), ...D.collectSpecs(D.POWER_SPLIT)];
   assert.ok(specs.length > 120, `only ${specs.length} numbers found`);
   for (const { path, spec } of specs) {
-    assert.ok(Number.isFinite(spec.value) && spec.value > 0, path);
+    /* The EPA's B figure is one term of a curve fit and is truly below zero for three cars. The total is checked on its own. */
+    assert.ok(Number.isFinite(spec.value) && (spec.value > 0 || /roadLoad\.b$/.test(path)), path);
     assert.ok(spec.unit.length > 0, path);
     if (spec.status === "sourced") assert.match(spec.source, /^https:\/\//, path);
     else { assert.equal(spec.status, "estimated", path); assert.ok(spec.source.length > 15 && !spec.source.startsWith("http"), path); }
@@ -248,6 +249,108 @@ check("towing: the hitch lightens the front, loads the rear, and the limit check
   assert.equal(must(M.towing({ ...i, trailerLb: 6001 })).withinGcwr, false);
 });
 
+/* ---------- 7. drag and speeding up ---------- */
+
+const everyBox = D.VEHICLES.flatMap((v) => v.gearboxes.map((box) => [v, box]));
+
+check("road drag matches the EPA rows at 70 mph, and names the row it came from", () => {
+  for (const [id, boxId, lbf, hp] of [["f150", "auto", 212.6, 39.7], ["civic", "cvt", 109.6, 20.5], ["camry", "split", 114.1, 21.3], ["model-y", "single", 127.2, 23.7], ["mustang", "manual", 145.6, 27.2], ["wrangler", "auto", 217.2, 40.5]]) {
+    const box = car(id).gearboxes.find((b) => b.id === boxId), r = must(M.roadLoad(box.roadLoad, 70));
+    near(r.lbf, lbf, lbf * 0.005, `${id} lbf`); near(r.hp, hp, hp * 0.005, `${id} hp`);
+  }
+  for (const [v, box] of everyBox) for (const spec of Object.values(box.roadLoad)) {
+    if (v.id === "wrangler") { assert.equal(spec.status, "estimated"); assert.match(spec.source, /Wrangler Unlimited 4X4.*Rubicon.*likely drags more/); }
+    else { assert.match(spec.source, /^https:\/\/www\.epa\.gov\//); assert.match(spec.note, /^Row /); }
+  }
+});
+
+check("drag is nothing when parked, above zero at every speed, and always takes some of the pull", () => {
+  for (const [v, box] of everyBox) {
+    assert.deepEqual(must(M.roadLoad(box.roadLoad, 0)), { lbf: 0, hp: 0 });
+    for (let mph = 1; mph <= 150; mph++) assert.ok(must(M.roadLoad(box.roadLoad, mph)).lbf > 0, `${v.id} ${mph}`);
+    const s = must(M.solveDrive(v, drive(v, { gearboxId: box.id, mph: 40 })));
+    assert.ok(s.netG < s.accelG && s.dragLbf > 0, v.id);
+    near(s.netG * (s.frontLb + s.rearLb), s.forceLbf - s.dragLbf, 1e-6, `${v.id} force adds up`);
+    assert.ok(must(M.accelerationRun(v, box.id)).seconds > must(M.accelerationRun(v, box.id, undefined, 60, false)).seconds, `${v.id} drag slows it`);
+    const meet = must(M.balanceSpeed(v, box.id));
+    near(M.forceCurve(v, box.id, undefined, meet.mph, meet.mph).at(-1).lbf, meet.lbf, 0.5, `${v.id} pull equals drag`);
+  }
+  refused(M.roadLoad(car("civic").gearboxes[0].roadLoad, -1), "backwards"); refused(M.roadLoad(car("civic").gearboxes[0].roadLoad, NaN), "NaN");
+  refused(M.accelerationRun(car("civic"), "cvt", undefined, 0), "to standstill"); refused(M.accelerationRun(car("civic"), "cvt", undefined, 190), "faster than it can go");
+});
+
+check("the 0 to 60 sum agrees with a hand sum when the pull never changes", () => {
+  /* The Civic's pull is flat to 28 mph: 133 lb-ft x 2.526 x 3.941 x 0.85 / (25.3 / 24 ft) = 1067.6 lbf. (2877 + 180) x 1.04 / 32.174 = 98.82 slugs; 28 mph = 41.07 ft/s. */
+  near(must(M.accelerationRun(car("civic"), "cvt", undefined, 28, false)).seconds, (98.82 * 41.07) / 1067.6, 0.01, "constant pull");
+});
+
+check("the Civic's pull never rises with speed, and gentle driving still reads as before", () => {
+  const v = car("civic"), pts = M.forceCurve(v, "cvt", undefined, 200);
+  for (let i = 1; i < pts.length; i++) assert.ok(pts[i].lbf <= pts[i - 1].lbf + 1e-6, `rises at ${pts[i].mph} mph: ${pts[i - 1].lbf} to ${pts[i].lbf}`);
+  assert.equal(must(M.solveDrive(v, drive(v, { mph: 0, throttle: 0.3 }))).engineRpm, 700);
+  assert.equal(must(M.solveDrive(v, drive(v, { mph: 0, throttle: 0.5 }))).engineRpm, 700);
+});
+
+check("the Model Y's motors add up to the EPA's 390 hp", () => {
+  const { front, rear } = car("model-y").motors;
+  assert.equal(front.powerKw.value + rear.powerKw.value, 291);
+  near(291 / M.KW_PER_HP, 390, 0.5, "hp");
+  assert.match(front.powerKw.source + rear.powerKw.source, /our guess/);
+});
+
+/* ---------- 8. power chart and 9. brake heat ---------- */
+
+check("every power chart passes through its published points, and power is torque x rpm / 5252 all along", () => {
+  for (const v of D.VEHICLES.filter((x) => x.engine)) {
+    const e = v.engine, pts = M.enginePowerCurve(e), at = (rpm) => pts.find((p) => p.at === rpm);
+    near(at(e.torqueRpm.value).lbft, e.torqueLbFt.value, 1e-9, `${v.id} torque point`);
+    near(at(e.hpRpm.value).hp, e.hp.value, 1e-9, `${v.id} power point`);
+    assert.equal(pts[0].at, e.idleRpm.value); assert.equal(pts.at(-1).at, e.redlineRpm.value);
+    for (let i = 0; i < pts.length; i++) { near(pts[i].hp, (pts[i].lbft * pts[i].at) / 5252, 1e-9, v.id); if (i) assert.ok(pts[i].at > pts[i - 1].at); }
+  }
+  const motors = M.motorPowerCurve(car("model-y"));
+  assert.equal(motors[0].hp, 0);
+  near(motors[0].lbft, 550 / 1.35582, 0.01, "550 N·m at a standstill");
+  near(Math.max(...motors.map((p) => p.hp)), 390, 1, "flat top");
+});
+
+const stopFor = (v, patch = {}) => ({ gearboxId: v.gearboxes[0].id, loadLb: 0, mph: 60, brakeG: 0.6, frontDiscLb: 20, rearDiscLb: 15, stops: 1, ...patch });
+
+check("the energy of a stop is all accounted for, and motors keep some out of the discs", () => {
+  /* 1305 kg from 60 mph (26.82 m/s). */
+  near(must(M.motionEnergyKj(1305 / 0.45359237, 60)), 469.4, 0.1, "Civic-sized car");
+  for (const v of D.VEHICLES) for (const mph of [10, 60, 100]) for (const brakeG of [0.1, 0.6, 0.9]) {
+    const r = must(M.brakeStop(v, stopFor(v, { mph, brakeG }))), none = must(M.brakeStop(v, stopFor(v, { mph, brakeG, motorsHelp: false })));
+    near(r.frontKj + r.rearKj + r.recoveredKj, r.energyKj, 1e-6, `${v.id} ${mph}`);
+    near(r.energyKj, none.energyKj, 1e-9, "same stop");
+    if (v.motors) assert.ok(r.frontKj < none.frontKj && r.rearKj < none.rearKj && r.frontF < none.frontF && r.recoveredKj > 0 && r.frontKj >= -1e-9, v.id);
+    else { assert.equal(r.recoveredKj, 0); assert.deepEqual(r, none); }
+  }
+  /* Gentle stops give the battery time, so it catches a larger share. */
+  const y = car("model-y"), share = (g) => { const r = must(M.brakeStop(y, stopFor(y, { brakeG: g }))); return r.recoveredKj / r.energyKj; };
+  assert.ok(share(0.1) > share(0.6));
+});
+
+check("disc heat follows the hand sum, stacks up stop by stop, and falls with a heavier disc", () => {
+  const v = car("civic"), one = must(M.brakeStop(v, stopFor(v)));
+  /* Two 20 lb discs are 18.144 kg; heat / (18.144 x 460) in C, x 1.8 in F. */
+  near(one.frontF - 70, ((one.frontKj * 1000) / (18.1437 * 460)) * 1.8, 0.01, "front");
+  near(must(M.brakeStop(v, stopFor(v, { stops: 10 }))).frontF - 70, 10 * (one.frontF - 70), 1e-6, "ten stops");
+  near(must(M.brakeStop(v, stopFor(v, { frontDiscLb: 40 }))).frontF - 70, (one.frontF - 70) / 2, 1e-6, "twice the disc");
+  assert.equal(must(M.brakeStop(v, stopFor(v, { mph: 0 }))).frontF, 70);
+  for (const x of BAD) for (const k of ["loadLb", "mph", "brakeG", "frontDiscLb", "rearDiscLb", "stops"]) refused(M.brakeStop(v, stopFor(v, { [k]: x })), k);
+  refused(M.brakeStop(v, stopFor(v, { brakeG: 1.2 })), "past the grip");
+  for (const x of D.VEHICLES) for (const d of Object.values(x.discLb)) assert.equal(d.status, "estimated");
+});
+
+check("a gentle stop the motors handle alone leaves no minus-zero heat", () => {
+  const v = car("camry");
+  for (const loadLb of [0, 200, 1200]) for (const mph of [5, 10, 15]) {
+    const r = must(M.brakeStop(v, stopFor(v, { mph, brakeG: 0.1, loadLb })));
+    for (const k of ["frontKj", "rearKj"]) assert.ok(r[k] >= 0 && !Object.is(r[k], -0), `${k} ${r[k]} at ${mph} mph, ${loadLb} lb`);
+  }
+});
+
 /* ---------- bad input ---------- */
 
 check("zero, negative, NaN and Infinity give an error, never a wild number", () => {
@@ -290,7 +393,7 @@ check("every slider position gives real numbers for every car and gearbox", () =
 
 const ALL = { body: true, frame: true, power: true, driveline: true, suspension: true, brakes: true };
 const stateFor = (id, patch = {}) => ({
-  vehicleId: id, layers: { ...ALL }, solution: must(M.solveDrive(car(id), drive(car(id)))), bumpIn: 0, selectedId: null, ...patch,
+  vehicleId: id, layers: { ...ALL }, solution: must(M.solveDrive(car(id), drive(car(id)))), bumpIn: 0, cornerG: 0, rollDeg: 0, discF: { front: 70, rear: 70 }, selectedId: null, ...patch,
 });
 const rig = Scene.createVehicleRig();
 const kinds = (id) => [...rig.cars[id].parts.values()].map((p) => p.kind);
@@ -366,6 +469,140 @@ check("wheels and shafts turn at the solved speeds", () => {
   const ds = Math.abs(shaft.node.rotation[shaft.axis] - s0), dw = Math.abs(wheel.node.rotation[wheel.axis] - w0);
   near(ds / dw, v.gearboxes[0].axle.value, 1e-6, "driveshaft turns per wheel turn");
   near(dw, (st.solution.wheelRpm * 2 * Math.PI * 0.01) / 60 / Scene.SLOW_MOTION, 1e-9, "wheel speed");
+});
+
+const poses = (id) => { const out = []; rig.cars[id].group.updateMatrixWorld(true); rig.cars[id].group.traverse((o) => { if (!o.isInstancedMesh) out.push([o, o.matrixWorld.toArray()]); }); return out; };
+const leanOf = (id) => new THREE.Vector3(0, 1, 0).applyQuaternion(rig.cars[id].sprung.getWorldQuaternion(new THREE.Quaternion())).z;
+
+check("the body leans out of the turn, more with more g and with the bar unhooked, and comes back exactly", () => {
+  for (const v of D.VEHICLES) {
+    const roll = (g, on) => must(M.bodyRoll(v.curbLb.value, g, v.cgHeightIn.value, v.rollStiffness.value, v.barStiffness.value, on));
+    const at = (cornerG, on, bumpIn = 0) => { rig.apply(stateFor(v.id, { cornerG, rollDeg: roll(cornerG, on), bumpIn }), 0); rig.scene.updateMatrixWorld(true); return leanOf(v.id); };
+    at(0, true);
+    const before = poses(v.id);
+    const small = at(0.2, true), big = at(0.6, true), off = at(0.6, false);
+    /* Left is +z, so a left turn throws the roof toward -z. */
+    assert.ok(small < 0 && big < small && off < big, `${v.id} ${small} ${big} ${off}`);
+    near(-big, Math.sin((Scene.leanDrawn(roll(0.6, true)) * Math.PI) / 180), 1e-9, "drawn as leanDrawn says");
+    at(0.8, false);
+    for (const part of rig.cars[v.id].parts.values()) {
+      const low = new THREE.Box3().setFromObject(partGroup(v.id, part.id), true).min.y;
+      assert.ok(low > -0.06, `${v.id} ${part.id} digs into the road at full lean: ${low}`);
+    }
+    assert.ok(new THREE.Box3().setFromObject(partGroup(v.id, "body"), true).min.y > 0, `${v.id} shell`);
+    at(0, true);
+    for (const [o, m] of before) assert.deepEqual(o.matrixWorld.toArray(), m, `${v.id} moved at 0 g`);
+  }
+});
+
+check("the drawn lean is close to 3x when small, always grows, and never passes 24 degrees", () => {
+  assert.equal(Scene.leanDrawn(0), 0);
+  assert.ok(Scene.leanDrawn(1) > 2.9 && Scene.leanDrawn(1) < 3, `${Scene.leanDrawn(1)}`);
+  for (let d = 0.25; d <= 20; d += 0.25) assert.ok(Scene.leanDrawn(d) > Scene.leanDrawn(d - 0.25) && Scene.leanDrawn(d) < 24, `${d} degrees`);
+});
+
+check("a loaded car in a hard turn still shows the sway bar, and stays under 24 degrees in the 3D view", () => {
+  for (const v of D.VEHICLES) {
+    const shown = (on) => {
+      const rollDeg = must(M.bodyRoll(v.curbLb.value + 1500, 0.8, v.cgHeightIn.value, v.rollStiffness.value, v.barStiffness.value, on));
+      rig.apply(stateFor(v.id, { cornerG: 0.8, rollDeg }), 0);
+      rig.scene.updateMatrixWorld(true);
+      return (Math.asin(-leanOf(v.id)) * 180) / Math.PI;
+    };
+    const on = shown(true), off = shown(false);
+    assert.ok(off > on && on > 0 && off < 24, `${v.id}: ${on.toFixed(1)} with the bar, ${off.toFixed(1)} without`);
+  }
+});
+
+check("cars open standing level, and the page says how much larger the lean is drawn", () => {
+  const page = code("vehicles", "VehiclesPage.tsx");
+  assert.match(page, /\[cornerG, setCornerG\] = React\.useState\(0\)/);
+  assert.match(page, /leanDrawn\(roll\.value\) \/ roll\.value/);
+});
+
+check("wheels and solid axles stay put when the body leans, with or without a bump, and no spring or link comes off", () => {
+  for (const v of D.VEHICLES) for (const bumpIn of [0, 4]) {
+    rig.apply(stateFor(v.id, { bumpIn }), 0);
+    const stay = [...rig.cars[v.id].parts.values()].filter((p) => ["wheel", "solid-axle", "brake"].includes(p.kind)).map((p) => partGroup(v.id, p.id));
+    const spots = () => { rig.scene.updateMatrixWorld(true); return stay.map((g) => g.matrixWorld.toArray()); };
+    const flat = spots();
+    rig.apply(stateFor(v.id, { bumpIn, cornerG: 0.6, rollDeg: 5 }), 0);
+    assert.deepEqual(spots(), flat, v.id);
+    const { sprung, ties } = rig.cars[v.id];
+    assert.ok(ties.length >= 8, `${v.id} ${ties.length}`);
+    for (const t of ties) {
+      /* Where the two ends sit in the part's own space at rest, then where the part has carried them. */
+      const own = new THREE.Matrix4().compose(t.at, t.turn, new THREE.Vector3(1, 1, 1)).invert();
+      const wheelEnd = t.a.clone().applyMatrix4(own).applyMatrix4(t.node.matrixWorld), bodyEnd = t.b.clone().applyMatrix4(own).applyMatrix4(t.node.matrixWorld);
+      near(wheelEnd.distanceTo(t.a), 0, 1e-6, `${v.id} wheel end`);
+      near(bodyEnd.distanceTo(t.b.clone().applyMatrix4(sprung.matrixWorld)), 0, 1e-6, `${v.id} body end`);
+    }
+  }
+});
+
+check("six different shells: cheap, with real wheel openings, inside the camera box, each with its own marks", () => {
+  const seen = new Set();
+  for (const v of D.VEHICLES) {
+    rig.apply(stateFor(v.id), 0);
+    rig.scene.updateMatrixWorld(true);
+    const { outline, fit } = rig.cars[v.id], body = partGroup(v.id, "body");
+    seen.add(JSON.stringify([outline.lower, outline.cabin].map((o) => o.map((p) => p.map((n) => +n.toFixed(2))))));
+    let triangles = 0;
+    body.traverse((o) => { if (o.isMesh) triangles += (o.geometry.index?.count ?? o.geometry.getAttribute("position").count) / 3; });
+    assert.ok(triangles > 200 && triangles < 6000, `${v.id} ${triangles} triangles`);
+    const whole = new THREE.Box3().setFromCenterAndSize(fit.center, fit.half.clone().multiplyScalar(2)).expandByScalar(1e-6);
+    assert.ok(whole.containsBox(new THREE.Box3().setFromObject(body)), `${v.id} shell outside the camera box`);
+    /* The outline has points round each wheel, and none inside the tyre. */
+    const r = (v.tyreDiameterIn.value * 0.0254) / 2, half = (v.wheelbaseIn.value * 0.0254) / 2;
+    for (const x of [half, -half]) {
+      const gaps = outline.lower.map(([px, py]) => Math.hypot(px - x, py - r));
+      assert.ok(Math.min(...gaps) > r && gaps.filter((g) => Math.abs(g - r - 0.05) < 1e-6).length >= 10, `${v.id} wheel opening`);
+      /* A ray across the car just above the hub meets no shell there. */
+      const ray = new THREE.Raycaster(new THREE.Vector3(x, r + 0.22, 5), new THREE.Vector3(0, 0, -1), 0, 5);
+      assert.equal(ray.intersectObject(body, true).length, 0, `${v.id} opening is filled in`);
+    }
+  }
+  assert.equal(seen.size, 6);
+  const marks = (id, key) => { let n = 0; partGroup(id, "body").traverse((o) => { if (o.userData[key]) n++; }); return n; };
+  assert.equal(marks("wrangler", "grilleSlot"), 7);
+  assert.equal(marks("model-y", "grille"), 0);
+  const top = (id) => Math.max(...rig.cars[id].outline.cabin.map((p) => p[1]));
+  assert.ok(top("mustang") < top("civic") && top("camry") < top("model-y") && top("model-y") < top("f150"));
+});
+
+check("the fuel tank tucks inside the frame rails on both trucks, clear of the driveshaft", () => {
+  for (const id of ["f150", "wrangler"]) {
+    rig.apply(stateFor(id), 0);
+    rig.scene.updateMatrixWorld(true);
+    const tank = new THREE.Box3().setFromObject(partGroup(id, "fuel-tank"));
+    assert.ok(tank.max.z <= 0.42 - 0.045 && tank.min.z > 0.07, `${id} ${tank.min.z} to ${tank.max.z}`);
+    for (const other of ["front-shaft", "transfer-case", "exhaust", "rear-links"]) {
+      const g = partGroup(id, other);
+      if (g) g.traverse((o) => { if (o.isMesh) assert.ok(!tank.intersectsBox(new THREE.Box3().setFromObject(o)), `${id} tank hits ${other}`); });
+    }
+  }
+});
+
+check("the manual Wrangler may tow 3,500 lb and the automatic 5,000 lb", () => {
+  const v = car("wrangler"), limit = (id) => { const b = v.gearboxes.find((g) => g.id === id); return (b.towingLb ?? v.towingLb).value; };
+  assert.equal(limit("manual"), 3500);
+  assert.equal(limit("auto"), 5000);
+  assert.doesNotMatch(v.notes.join(" "), /3,500/);
+  assert.match(code("vehicles", "VehiclesPage.tsx"), /const towLimit = box\.towingLb \?\? v\.towingLb/);
+});
+
+check("brake discs stay grey under 900 F, then glow dull red, then orange, each end on its own", () => {
+  assert.deepEqual(Scene.discGlow(70), [0, 0, 0]); assert.deepEqual(Scene.discGlow(900), [0, 0, 0]); assert.deepEqual(Scene.discGlow(NaN), [0, 0, 0]);
+  const dull = Scene.discGlow(1150), hot = Scene.discGlow(1600);
+  assert.ok(dull[0] > 0.3 && dull[1] < 0.1 && hot[0] > dull[0] && hot[1] > 0.25 && hot[2] < 0.1);
+  rig.apply(stateFor("civic", { discF: { front: 1400, rear: 300 } }), 0);
+  const { front, rear } = rig.cars.civic.discs;
+  assert.ok(front.emissive.r > 0.4 && rear.emissive.r === 0);
+  let used = 0;
+  partGroup("civic", "front-left-brake").traverse((o) => { if (o.material === front) used++; });
+  assert.equal(used, 1);
+  rig.apply(stateFor("civic"), 0);
+  assert.equal(front.emissive.r, 0);
 });
 
 check("arrows flip while energy is recovered and hide when nothing flows", () => {
@@ -451,13 +688,15 @@ check("every car stays whole and large in all four views, from a phone strip to 
 
 check("disposing twice is safe and frees every shape once", () => {
   const r = Scene.createVehicleRig();
-  let freed = 0, shapes = new Set();
-  r.scene.traverse((o) => { if (o.isMesh) shapes.add(o.geometry); });
+  let freed = 0, shapes = new Set(), paints = new Set(), unpainted = 0;
+  r.scene.traverse((o) => { if (o.isMesh) { shapes.add(o.geometry); paints.add(o.material); } });
+  paints.forEach((m) => m.addEventListener("dispose", () => unpainted++));
   shapes.forEach((g) => g.addEventListener("dispose", () => freed++));
   r.dispose();
   const once = freed;
   r.dispose();
   assert.ok(once >= shapes.size);
+  assert.equal(unpainted, paints.size, "every material freed once");
   assert.equal(freed, once);
   assert.equal(r.scene.children.length, 0);
 });
@@ -499,7 +738,10 @@ check("the paper uses the page's own figures and never cites a page it did not o
   assert.ok(report, "the paper did not load");
   assert.equal(report.id, "us-vehicle-engineering");
   const text = JSON.stringify(report);
-  for (const figure of ["84.1", "72.2%", "27.8%", "3.542", "9:1", "2170"]) assert.ok(text.includes(figure), figure);
+  for (const figure of ["84.1", "72.2%", "27.8%", "3.542", "9:1", "2170", "213 lbf", "469 kJ", "three times larger"]) assert.ok(text.includes(figure), figure);
+  for (const url of [D.SOURCES.epa2024, D.SOURCES.epa2025]) assert.ok(report.sources.some((x) => x.url === url), url);
+  const known = new Set(report.sources.map((x) => x.id));
+  for (const c of report.sections.flatMap((x) => x.claims)) for (const id of c.sources) assert.ok(known.has(id), `${c.id} cites ${id}`);
   /* These were read in search results only. */
   for (const url of [D.SOURCES.f150Towing, D.SOURCES.f150Specs, D.SOURCES.camryPress, D.SOURCES.teslaManual, D.SOURCES.teslaPack, D.SOURCES.mustangSpecs]) assert.ok(!report.sources.some((x) => x.url === url), url);
 });

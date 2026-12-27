@@ -10,7 +10,15 @@ export interface Spec {
   /** The page it was read on, or a plain sentence saying why it is an estimate. */
   source: string;
   status: SpecStatus;
+  /** Where on that page: the exact row, for a big table. */
+  note?: string;
 }
+
+/**
+ * Drag from an official coast-down test: pounds = a + b x mph + c x mph^2.
+ * It covers air and rolling drag together. `b` can be below zero: the three numbers are only a curve fit.
+ */
+export interface RoadLoad { a: Spec; b: Spec; c: Spec; testLb: Spec }
 
 /** One described fact (a layout, a suspension type), marked the same way as a number. */
 export interface Fact {
@@ -35,6 +43,9 @@ export interface Gearbox {
   curbLb?: Spec;
   frontLb?: Spec;
   gcwrLb?: Spec;
+  /** Trailer limit with this gearbox, where it differs from the car's. */
+  towingLb?: Spec;
+  roadLoad: RoadLoad;
 }
 
 export interface EngineSpec {
@@ -90,6 +101,8 @@ export interface VehicleData {
   efficiency: Spec;
   rollStiffness: Spec;
   barStiffness: Spec;
+  /** Weight of one brake disc at each end. */
+  discLb: { front: Spec; rear: Spec };
   towingLb: Spec | null;
   gcwrLb: Spec | null;
   compare: Record<CompareKey, Fact>;
@@ -124,7 +137,13 @@ export interface DriveSolution {
   forceLbf: number;
   gripLimitLbf: number;
   slipping: boolean;
+  /** From pull or brakes alone, before drag. */
   accelG: number;
+  /** Air and rolling drag at this speed, and the power it takes. */
+  dragLbf: number;
+  dragHp: number;
+  /** What is left once drag has taken its share. */
+  netG: number;
   frontLb: number;
   rearLb: number;
   wheelRpm: number;
@@ -152,5 +171,10 @@ export interface SceneState {
   solution: DriveSolution;
   /** Height of the bump under the left rear wheel, inches. */
   bumpIn: number;
+  /** A left turn, in g, and the real lean it causes in degrees. The view draws the lean larger. */
+  cornerG: number;
+  rollDeg: number;
+  /** Brake disc temperatures, degrees F, for the tint. */
+  discF: { front: number; rear: number };
   selectedId: string | null;
 }

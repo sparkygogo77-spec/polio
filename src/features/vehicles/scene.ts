@@ -17,6 +17,15 @@ const IN = 0.0254;
 /** Real engine speeds would blur into a flicker, so everything turns this many times slower than life. */
 export const SLOW_MOTION = 40;
 export const SUSPENSION_TRAVEL_IN = 8;
+/** Real lean is only a few degrees, so the view draws a small one this many times larger. */
+export const LEAN_DRAWN = 3;
+/** The drawn lean eases off toward this and never passes it. */
+export const LEAN_MOST_DEG = 24;
+
+/** Degrees to draw for a real lean. More roll always draws more lean, so the sway bar shows even in a hard turn. */
+export function leanDrawn(rollDeg: number): number {
+  return LEAN_MOST_DEG * Math.tanh((rollDeg * LEAN_DRAWN) / LEAN_MOST_DEG);
+}
 const ARROW_GAP = 0.42;
 const ARROW_SPEED = 0.9;
 
@@ -44,6 +53,8 @@ export interface PartInfo {
 
 type SpinKey = "engineRpm" | "shaftRpm" | "wheelRpm" | "sunRpm" | "carrierRpm" | "ringRpm" | "motorRpm";
 interface Spinner { node: THREE.Object3D; axis: "x" | "y" | "z"; key: SpinKey; sign: number }
+/** A spring or link between a wheel (`a`, stays put) and the body (`b`, leans). Its resting place is kept so 0 g is exact. */
+interface Tie { node: THREE.Object3D; along: "x" | "y"; a: THREE.Vector3; b: THREE.Vector3; at: THREE.Vector3; turn: THREE.Quaternion }
 interface ArrowRun { mesh: THREE.InstancedMesh; curve: THREE.CurvePath<THREE.Vector3>; length: number; flow: "engine" | "drive" | "battery"; phase: number }
 
 export interface CarRig {
@@ -57,6 +68,16 @@ export interface CarRig {
   rear: { axle: THREE.Group | null; left: THREE.Group | null; restY: number };
   /** The box around the whole car: its middle, and half its length, height and width. */
   fit: { center: THREE.Vector3; half: THREE.Vector3 };
+  /** The body and everything bolted to it. It leans about a line along the car at `pivotY`. */
+  sprung: THREE.Group;
+  pivotY: number;
+  /** The lowest outer edge of the shell: its height, and how far out it is. */
+  sill: Point;
+  ties: Tie[];
+  /** The side view the shell was cut from, metres. */
+  outline: { lower: Point[]; cabin: Point[] };
+  /** The brake discs have their own colour at each end, so they can glow. */
+  discs: { front: THREE.MeshStandardMaterial; rear: THREE.MeshStandardMaterial };
 }
 
 export interface VehicleRig {
@@ -106,7 +127,21 @@ function taperedBox(l: number, h: number, w: number, front: number, rear: number
   return geo;
 }
 
+const GLOW_STEPS: readonly (readonly [number, number, number, number])[] = [[900, 0, 0, 0], [1150, 0.45, 0.03, 0.01], [1600, 1, 0.32, 0.02]];
+
+/** The light a hot disc gives off, red green blue from 0 to 1: none under 900 F, then dull red, then orange. */
+export function discGlow(tempF: number): [number, number, number] {
+  const first = GLOW_STEPS[0]!, last = GLOW_STEPS[GLOW_STEPS.length - 1]!;
+  if (!(tempF > first[0])) return [0, 0, 0];
+  if (tempF >= last[0]) return [last[1], last[2], last[3]];
+  const i = GLOW_STEPS.findIndex((s) => s[0] > tempF);
+  const a = GLOW_STEPS[i - 1]!, b = GLOW_STEPS[i]!;
+  const k = (tempF - a[0]) / (b[0] - a[0]);
+  return [a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k, a[3] + (b[3] - a[3]) * k];
+}
+
 type V3 = [number, number, number];
+type Point = readonly [number, number];
 
 /** Collects one car. Every mesh it makes is tagged with the part it belongs to. */
 class CarBuilder {
@@ -116,16 +151,19 @@ class CarBuilder {
 
   constructor(mats: Record<ColorId, THREE.MeshStandardMaterial>) {
     this.mats = mats;
-    const group = new THREE.Group();
+    const group = new THREE.Group(), sprung = new THREE.Group();
     for (const { id } of LAYERS) {
       const g = new THREE.Group();
       g.name = id;
       this.layers[id] = g;
-      group.add(g);
+      /* Springs, links and sway bar belong to the wheels; everything else is bolted to the body. */
+      (id === "suspension" ? group : sprung).add(g);
     }
+    group.add(sprung);
     this.rig = {
-      group, parts: new Map(), layered: [], spinners: [], arrows: [],
+      group, sprung, pivotY: 0, sill: [0, 0], ties: [], outline: { lower: [], cabin: [] }, parts: new Map(), layered: [], spinners: [], arrows: [],
       rear: { axle: null, left: null, restY: 0 }, fit: { center: new THREE.Vector3(), half: new THREE.Vector3(1, 1, 1) },
+      discs: { front: mats.brake.clone(), rear: mats.brake.clone() },
     };
   }
 
@@ -166,6 +204,17 @@ class CarBuilder {
     return m;
   }
 
+  /** Keep `node` stretched between the wheel end `a` and the body end `b` while the body leans. */
+  tie<T extends THREE.Object3D>(node: T, a: V3, b: V3, along: "x" | "y" = "x"): T {
+    this.rig.ties.push({ node, along, a: new THREE.Vector3(...a), b: new THREE.Vector3(...b), at: node.position.clone(), turn: node.quaternion.clone() });
+    return node;
+  }
+
+  /** A link from a wheel to the body. */
+  link(to: THREE.Object3D, a: V3, b: V3, thick: number, color: ColorId): void {
+    this.tie(this.bar(to, a, b, thick, color), a, b);
+  }
+
   /** A turning rod. The pale strip along it is what lets you see it turn. */
   shaft(to: THREE.Object3D, a: V3, b: V3, radius: number, key: SpinKey, sign = 1, color: ColorId = "shaft"): void {
     const from = new THREE.Vector3(...a), end = new THREE.Vector3(...b);
@@ -181,25 +230,231 @@ class CarBuilder {
     this.rig.spinners.push({ node: spin, axis: "x", key, sign });
   }
 
-  coil(to: THREE.Object3D, at: V3, height: number, radius = 0.06): void {
+  coil(parent: THREE.Object3D, at: V3, height: number, radius = 0.06): void {
     const turns = 5;
-    for (let i = 0; i < turns; i++) this.tube(to, radius, height / turns / 2.2, "y", "spring", [at[0], at[1] + ((i + 0.5) / turns - 0.5) * height, at[2]], 8);
-    this.tube(to, radius * 0.35, height * 1.15, "y", "steel", at, 6);
+    /* Its origin is the wheel end, so squashing it never slides it sideways. */
+    const to = new THREE.Group(), foot = -height / 2;
+    to.position.set(at[0], at[1] + foot, at[2]);
+    parent.add(to);
+    this.tie(to, [at[0], at[1] - height / 2, at[2]], [at[0], at[1] + height / 2, at[2]], "y");
+    for (let i = 0; i < turns; i++) this.tube(to, radius, height / turns / 2.2, "y", "spring", [0, ((i + 0.5) / turns) * height, 0], 8);
+    this.tube(to, radius * 0.35, height * 1.15, "y", "steel", [0, -foot, 0], 6);
   }
 
-  arrows(points: V3[], flow: ArrowRun["flow"], geo: THREE.BufferGeometry, mat: THREE.Material): void {
+  arrows(points: V3[], flow: ArrowRun["flow"], geo: THREE.BufferGeometry, mat: THREE.Material, bolted = true): void {
     const curve = new THREE.CurvePath<THREE.Vector3>();
     for (let i = 0; i + 1 < points.length; i++) curve.add(new THREE.LineCurve3(new THREE.Vector3(...points[i]!), new THREE.Vector3(...points[i + 1]!)));
     const length = curve.getLength();
     const mesh = new THREE.InstancedMesh(geo, mat, Math.max(2, Math.round(length / ARROW_GAP)));
     mesh.frustumCulled = false;
     mesh.renderOrder = 5;
-    this.rig.group.add(mesh);
+    (bolted ? this.rig.sprung : this.rig.group).add(mesh);
     this.rig.arrows.push({ mesh, curve, length, flow, phase: 0 });
   }
 }
 
-function buildCar(v: VehicleData, mats: Record<ColorId, THREE.MeshStandardMaterial>, shell: THREE.Material, arrowGeo: THREE.BufferGeometry, arrowMat: THREE.Material): CarRig {
+/* ---- see-through shells ---- */
+
+/** How far the car reaches past its front and rear axles, metres. Estimates, to give each its own shape. */
+const OVERHANG: Record<VehicleId, readonly [number, number]> = {
+  f150: [0.92, 1.2], wrangler: [0.6, 0.62], civic: [0.88, 0.92], camry: [0.9, 1.14], "model-y": [0.85, 0.86], mustang: [0.92, 0.98],
+};
+
+interface ShellPaint { shell: THREE.Material; pillar: THREE.Material; glass: THREE.Material; trim: THREE.Material; lamp: THREE.Material; tailLamp: THREE.Material }
+
+interface ShellCut {
+  /** Top edge of the lower body, tail to nose. The sill and wheel openings are added under it. */
+  lower: Point[];
+  /** Cabin, front to back: foot of the windscreen, top of it, (roof), top of the rear screen, foot of it. */
+  cabin: Point[];
+  /** How much the roof is narrower than the body, each side. */
+  tuck: number;
+  /** Where the side windows are split, from the front. */
+  splits: number[];
+}
+
+/** Side outlines in metres, drawn by eye from each car's known shape. */
+const SHELLS: Record<VehicleId, (half: number, nose: number, tail: number) => ShellCut> = {
+  f150: (h, n, t) => ({
+    lower: [[t, 1.24], [-h + 0.78, 1.24], [-h + 0.8, 1.3], [h - 0.55, 1.28], [h - 0.35, 1.25], [n - 0.12, 1.2], [n, 1.12]],
+    cabin: [[h - 0.5, 1.27], [h - 1.02, 1.86], [h - 1.32, 1.93], [-h + 0.98, 1.92], [-h + 0.84, 1.3]], tuck: 0.12, splits: [0.52],
+  }),
+  wrangler: (h, n, t) => ({
+    lower: [[t, 1.24], [h - 0.62, 1.24], [h - 0.6, 1.2], [n - 0.05, 1.15], [n, 1.1]],
+    cabin: [[h - 0.66, 1.23], [h - 0.86, 1.8], [h - 0.95, 1.84], [t + 0.05, 1.84], [t + 0.01, 1.24]], tuck: 0.05, splits: [0.36, 0.68],
+  }),
+  civic: (h, n, t) => ({
+    lower: [[t, 0.72], [t + 0.04, 0.98], [-h - 0.5, 1.0], [h - 0.4, 0.93], [h + 0.2, 0.84], [n - 0.22, 0.72], [n - 0.03, 0.58], [n, 0.42]],
+    cabin: [[h - 0.36, 0.92], [h - 1.18, 1.35], [h - 1.62, 1.41], [-h + 0.3, 1.36], [-h - 0.52, 1.0]], tuck: 0.17, splits: [0.52],
+  }),
+  camry: (h, n, t) => ({
+    lower: [[t, 0.7], [t + 0.05, 1.0], [-h - 0.45, 1.02], [h - 0.45, 0.96], [h + 0.2, 0.88], [n - 0.18, 0.78], [n - 0.02, 0.6], [n, 0.42]],
+    cabin: [[h - 0.42, 0.95], [h - 1.2, 1.38], [h - 1.65, 1.44], [-h + 0.32, 1.39], [-h - 0.46, 1.02]], tuck: 0.17, splits: [0.5],
+  }),
+  "model-y": (h, n, t) => ({
+    lower: [[t, 0.75], [t + 0.05, 1.08], [-h - 0.6, 1.13], [h - 0.2, 1.0], [h + 0.25, 0.92], [n - 0.25, 0.8], [n - 0.04, 0.62], [n, 0.42]],
+    cabin: [[h - 0.15, 0.99], [h - 1.0, 1.5], [h - 1.35, 1.6], [h - 1.75, 1.625], [-h + 0.55, 1.58], [-h - 0.05, 1.44], [-h - 0.68, 1.13]], tuck: 0.19, splits: [0.48],
+  }),
+  mustang: (h, n, t) => ({
+    lower: [[t, 0.7], [t + 0.03, 1.02], [-h - 0.52, 1.04], [-h + 0.2, 1.03], [h - 0.75, 1.0], [h + 0.35, 0.93], [n - 0.12, 0.84], [n, 0.72], [n - 0.03, 0.42]],
+    cabin: [[h - 0.72, 0.99], [h - 1.36, 1.33], [h - 1.7, 1.375], [-h + 0.55, 1.33], [-h - 0.48, 1.04]], tuck: 0.2, splits: [0.72],
+  }),
+};
+
+/** The closed side outline of the lower body: along the sill with a real opening over each wheel, then back over the top. */
+function sideOutline(top: readonly Point[], floor: number, half: number, r: number, from = -Infinity, to = Infinity): Point[] {
+  const gap = r + 0.05, start = Math.asin((floor - r) / gap), reach = gap * Math.cos(start);
+  const over = top.filter((p) => p[0] >= from && p[0] <= to);
+  const out: Point[] = [[over[0]![0] + 0.02, floor]];
+  for (const x of [-half, half]) {
+    if (x < from || x > to) continue;
+    out.push([x - reach, floor]);
+    for (let i = 1; i < 12; i++) {
+      const a = Math.PI - start - ((Math.PI - 2 * start) * i) / 12;
+      out.push([x + Math.cos(a) * gap, r + Math.sin(a) * gap]);
+    }
+    out.push([x + reach, floor]);
+  }
+  out.push([over[over.length - 1]![0] - 0.02, floor], ...[...over].reverse());
+  return out;
+}
+
+/** Push a side outline out to `width`, then let `half(x, y)` say how wide the car really is at each point. */
+function pushedOut(outline: readonly Point[], width: number, wide?: (x: number, y: number) => number): THREE.BufferGeometry {
+  const geo = new THREE.ExtrudeGeometry(new THREE.Shape(outline.map(([x, y]) => new THREE.Vector2(x, y))), { depth: width, bevelEnabled: false, steps: 1 });
+  geo.translate(0, 0, -width / 2);
+  if (wide) {
+    const p = geo.getAttribute("position");
+    for (let i = 0; i < p.count; i++) p.setZ(i, Math.sign(p.getZ(i)) * wide(p.getX(i), p.getY(i)));
+    geo.computeVertexNormals();
+  }
+  return geo;
+}
+
+/** A flat pane from its corners in order. */
+function pane(corners: readonly V3[]): THREE.BufferGeometry {
+  const geo = new THREE.BufferGeometry();
+  const at: number[] = [];
+  for (let i = 1; i + 1 < corners.length; i++) at.push(...corners[0]!, ...corners[i]!, ...corners[i + 1]!);
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(at, 3));
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function buildShell(b: CarBuilder, body: THREE.Group, v: VehicleData, cut: ShellCut,
+  d: { half: number; nose: number; tail: number; r: number; floor: number; side: number; width: number }, paint: ShellPaint): void {
+  const { half, nose, tail, r, floor, side, width } = d;
+  const w2 = width / 2;
+  const zero: V3 = [0, 0, 0];
+  const pickup = v.body === "pickup", jeep = v.body === "boxy";
+
+  /* ---- lower body ---- */
+  if (pickup) {
+    const cabBack = -half + 0.78;
+    b.mesh(body, pushedOut(sideOutline(cut.lower, floor, half, r, cabBack), width), paint.shell, zero);
+    /* An open bed: two sides with their own wheel openings, a floor and a tailgate. */
+    const bedLen = cabBack - 0.03 - tail, bedMid = tail + bedLen / 2;
+    const bedSide = sideOutline([[tail, 1.24], [cabBack - 0.03, 1.24]], floor, half, r, -Infinity, 0);
+    for (const z of [1, -1]) b.mesh(body, pushedOut(bedSide, 0.07), paint.shell, [0, 0, z * (w2 - 0.035)]);
+    b.mesh(body, new THREE.BoxGeometry(bedLen, 0.04, width - 0.14), paint.shell, [bedMid, r * 2 + 0.09, 0]);
+    b.mesh(body, new THREE.BoxGeometry(0.06, 1.24 - floor, width - 0.14), paint.shell, [tail + 0.03, (1.24 + floor) / 2, 0]);
+  } else if (jeep) {
+    const cowl = half - 0.62;
+    b.mesh(body, pushedOut(sideOutline(cut.lower, floor, half, r, -Infinity, cowl), width), paint.shell, zero);
+    /* A narrow nose, with the flat wings standing clear on each side of it. */
+    b.mesh(body, pushedOut(sideOutline(cut.lower, floor, half, r, cowl + 0.01), 1.16), paint.shell, zero);
+    for (const z of [1, -1]) {
+      b.mesh(body, new THREE.BoxGeometry(1.0, 0.045, 0.34), paint.pillar, [half + 0.02, r * 2 + 0.09, z * (side - 0.03)]);
+      b.mesh(body, new THREE.BoxGeometry(0.92, 0.045, 0.14), paint.pillar, [-half, r * 2 + 0.09, z * (side + 0.07)]);
+    }
+    const spare = new THREE.CylinderGeometry(r, r, 0.22, 18);
+    spare.rotateZ(Math.PI / 2);
+    b.mesh(body, spare, "tyre", [tail - 0.13, 1.04, 0.05]);
+    b.tube(body, r * 0.55, 0.03, "x", "rim", [tail - 0.25, 1.04, 0.05], 14);
+  } else {
+    /* Rounded in plan: the corners draw in toward the nose and tail. */
+    b.mesh(body, pushedOut(sideOutline(cut.lower, floor, half, r), width, (x) => (x > nose - 0.3 || x < tail + 0.1 ? w2 - 0.1 : w2)), paint.shell, zero);
+  }
+
+  /* ---- cabin ---- */
+  const cabin = cut.cabin, last = cabin.length - 1;
+  const foot = Math.min(cabin[0]![1], cabin[last]![1]), top = Math.max(...cabin.map((p) => p[1]));
+  const base = w2 - 0.03;
+  const wide = (_x: number, y: number) => base - (cut.tuck * (y - foot)) / (top - foot);
+  b.mesh(body, pushedOut(cabin, width, wide), paint.shell, zero);
+
+  /** A point part of the way along an edge of the cabin. */
+  const on = (a: Point, c: Point, k: number): Point => [a[0] + (c[0] - a[0]) * k, a[1] + (c[1] - a[1]) * k];
+  const screen = (low: Point, high: Point, out: number) => {
+    const a = on(low, high, 0.08), c = on(low, high, 0.94);
+    const za = wide(0, a[1]) - 0.07, zc = wide(0, c[1]) - 0.07;
+    b.mesh(body, pane([[a[0] + out, a[1], za], [a[0] + out, a[1], -za], [c[0] + out, c[1], -zc], [c[0] + out, c[1], zc]]), paint.glass, zero);
+  };
+  const rearTop = cabin[last - 1]!;
+  screen(cabin[0]!, cabin[1]!, 0.01);
+  screen(cabin[last]!, rearTop, -0.01);
+
+  /* Side windows: the cabin outline drawn in a little, then split at the pillars. */
+  const roofAt = (x: number) => {
+    for (let i = 0; i < last; i++) {
+      const p = cabin[i]!, q = cabin[i + 1]!;
+      if (x <= p[0] && x >= q[0]) return on(p, q, p[0] === q[0] ? 0 : (p[0] - x) / (p[0] - q[0]))[1];
+    }
+    return foot;
+  };
+  const beltAt = (x: number) => cabin[last]![1] + ((cabin[0]![1] - cabin[last]![1]) * (x - cabin[last]![0])) / (cabin[0]![0] - cabin[last]![0]);
+  const from = cabin[0]![0] - 0.17, to = cabin[last]![0] + 0.15;
+  const edges = [0, ...cut.splits, 1].map((k) => from + (to - from) * k);
+  for (let n = 0; n + 1 < edges.length; n++) {
+    const x0 = edges[n]! - (n ? 0.035 : 0), x1 = edges[n + 1]! + (n + 2 < edges.length ? 0.035 : 0);
+    const xs = [x0, ...cabin.map((p) => p[0]).filter((x) => x < x0 && x > x1), x1];
+    for (const z of [1, -1]) {
+      const at = (x: number, y: number): V3 => [x, y, z * (wide(x, y) + 0.006)];
+      /* A strip of glass, one piece for each bend in the roof above it. */
+      for (let i = 0; i + 1 < xs.length; i++) {
+        const p = xs[i]!, q = xs[i + 1]!;
+        const low = (x: number) => beltAt(x) + 0.035, high = (x: number) => Math.max(low(x), roofAt(x) - 0.06);
+        b.mesh(body, pane([at(p, low(p)), at(q, low(q)), at(q, high(q)), at(p, high(p))]), paint.glass, zero);
+      }
+    }
+  }
+
+  /* Pillars and roof rails follow the outline; the ones between the doors stand at the splits. */
+  const post = (a: V3, c: V3, thick: number) => { b.bar(body, a, c, thick, "steel").material = paint.pillar; };
+  for (const z of [1, -1]) {
+    const at = ([x, y]: Point): V3 => [x, y, z * (wide(x, y) - 0.015)];
+    for (let i = 0; i < last; i++) post(at(cabin[i]!), at(cabin[i + 1]!), 0.045);
+    for (const k of cut.splits) { const x = from + (to - from) * k; post(at([x, beltAt(x)]), at([x, roofAt(x)]), 0.05); }
+  }
+
+  /* ---- lamps and grille ---- */
+  const tailTop = cut.lower[0]![1];
+  if (jeep) {
+    for (const z of [1, -1]) {
+      const round = new THREE.CylinderGeometry(0.1, 0.1, 0.05, 16);
+      round.rotateZ(Math.PI / 2);
+      b.mesh(body, round, paint.lamp, [nose + 0.01, 0.98, z * 0.43]);
+      b.mesh(body, new THREE.BoxGeometry(0.05, 0.2, 0.12), paint.tailLamp, [tail - 0.01, 1.02, z * (w2 - 0.08)]);
+    }
+    for (let i = 0; i < 7; i++) {
+      const slot = b.mesh(body, new THREE.BoxGeometry(0.03, 0.3, 0.05), paint.trim, [nose + 0.005, 0.94, (i - 3) * 0.088]);
+      slot.userData.grilleSlot = true;
+    }
+    return;
+  }
+  const lampY = pickup ? 1.02 : cut.lower[cut.lower.length - (v.body === "coupe" ? 2 : 3)]![1] - (v.body === "coupe" ? 0.05 : 0.06);
+  const lampX = pickup || v.body === "coupe" ? nose - 0.02 : nose - 0.15;
+  const lampH = pickup ? 0.24 : 0.09, lampW = pickup ? 0.24 : 0.38;
+  for (const z of [1, -1]) {
+    b.mesh(body, new THREE.BoxGeometry(pickup ? 0.06 : 0.1, lampH, lampW), paint.lamp, [lampX, lampY, z * (w2 - 0.1 - lampW / 2 + (pickup ? 0.08 : 0))]);
+    const tl: V3 = pickup ? [0.05, 0.34, 0.12] : [0.06, 0.1, v.body === "coupe" ? 0.5 : 0.36];
+    b.mesh(body, new THREE.BoxGeometry(...tl), paint.tailLamp, [tail + (pickup ? 0.02 : 0.04), pickup ? 1.02 : tailTop + 0.13, z * (w2 - (pickup ? 0.03 : 0.12) - tl[2] / 2)]);
+  }
+  /* The electric car has nothing to cool behind a grille, so its nose is plain. */
+  if (v.kind !== "electric") b.mesh(body, new THREE.BoxGeometry(0.03, pickup ? 0.34 : 0.14, pickup ? 1.15 : 1.0), paint.trim, [nose + 0.005, pickup ? 0.98 : 0.5, 0]).userData.grille = true;
+}
+
+function buildCar(v: VehicleData, mats: Record<ColorId, THREE.MeshStandardMaterial>, paint: ShellPaint, arrowGeo: THREE.BufferGeometry, arrowMat: THREE.Material): CarRig {
   const b = new CarBuilder(mats);
   const half = (v.wheelbaseIn.value * IN) / 2;
   const r = (v.tyreDiameterIn.value * IN) / 2;
@@ -208,39 +463,18 @@ function buildCar(v: VehicleData, mats: Record<ColorId, THREE.MeshStandardMateri
   const floor = ladder ? r + 0.2 : r - 0.06;
   const tyreW = ladder ? 0.27 : 0.22;
   const hub = side - tyreW / 2 - 0.05;
-  const nose = half + (v.body === "boxy" ? 0.55 : 0.85);
-  const tail = -half - (v.body === "pickup" ? 1.15 : v.body === "boxy" ? 0.6 : 0.95);
+  const [ahead, behind] = OVERHANG[v.id];
+  const nose = half + ahead, tail = -half - behind;
   const width = side * 2 + 0.12;
 
   /* ---- body shell ---- */
   const body = b.part("body", "body", "body", "Body shell", v.frame === "ladder"
     ? "Holds the people and keeps the weather out. The frame below takes the big loads."
     : "Pressed steel panels welded into one box. The body itself is the frame.");
-  const beltY = floor + (ladder ? 0.62 : 0.5);
-  const roofY = v.body === "pickup" || v.body === "boxy" ? beltY + 0.62 : v.body === "crossover" ? beltY + 0.58 : v.body === "coupe" ? beltY + 0.42 : beltY + 0.48;
-  const lower = (from: number, to: number, top: number, front = 0.06, back = 0.03) =>
-    b.mesh(body, taperedBox(to - from, top - floor, width, front, back, 0.04), shell, [(from + to) / 2, (top + floor) / 2, 0]);
-  const cabin = (from: number, to: number, front: number, back: number) =>
-    b.mesh(body, taperedBox(to - from, roofY - beltY, width - 0.12, front, back, v.body === "boxy" ? 0.05 : 0.14), shell, [(from + to) / 2, (roofY + beltY) / 2, 0]);
-  if (v.body === "pickup") {
-    lower(half - 0.62, nose, beltY - 0.02);
-    lower(-half + 0.72, half - 0.64, beltY);
-    cabin(-half + 0.74, half - 0.6, 0.5, 0.12);
-    /* An open bed: floor, two sides and a tailgate. */
-    const bedFront = -half + 0.68, bedLen = bedFront - tail, bedMid = (bedFront + tail) / 2, bedH = beltY - floor - 0.04;
-    b.mesh(body, new THREE.BoxGeometry(bedLen, 0.06, width), shell, [bedMid, floor + 0.12, 0]);
-    for (const z of [1, -1]) b.mesh(body, new THREE.BoxGeometry(bedLen, bedH, 0.08), shell, [bedMid, floor + bedH / 2, z * (width / 2 - 0.04)]);
-    b.mesh(body, new THREE.BoxGeometry(0.07, bedH, width - 0.16), shell, [tail + 0.035, floor + bedH / 2, 0]);
-  } else if (v.body === "boxy") {
-    lower(half - 0.7, nose, beltY - 0.04, 0.02);
-    lower(tail, half - 0.72, beltY, 0, 0);
-    cabin(tail + 0.02, half - 0.72, 0.22, 0.03);
-  } else {
-    lower(tail, nose, beltY, 0.16, 0.1);
-    if (v.body === "sedan") cabin(-half - 0.42, half - 0.38, 0.72, 0.6);
-    else if (v.body === "crossover") cabin(tail + 0.12, half - 0.1, 0.95, 0.62);
-    else cabin(-half - 0.5, half - 0.82, 0.66, 0.95);
-  }
+  const cut = SHELLS[v.id](half, nose, tail);
+  b.rig.outline = { lower: sideOutline(cut.lower, floor, half, r), cabin: cut.cabin };
+  b.rig.sill = [floor, width / 2];
+  buildShell(b, body, v, cut, { half, nose, tail, r, floor, side, width }, paint);
 
   /* ---- frame ---- */
   if (ladder) {
@@ -312,7 +546,8 @@ function buildCar(v: VehicleData, mats: Record<ColorId, THREE.MeshStandardMateri
       b.bar(ex, [-half - 0.75, ey + 0.08, z * 1.25], [tail - 0.02, ey + 0.08, z * 1.25], 0.05, "exhaust");
     }
     const tank = b.part("fuel-tank", "fuel-tank", "power", "Fuel tank", "Stores the gasoline.");
-    b.box(tank, [0.55, 0.18, ladder ? 0.3 : 0.7], "fuel", ladder ? [-0.35, r + 0.05, 0.66] : [-half + 0.62, floor + 0.14, v.driven === "rear" ? 0.02 : 0.18]);
+    /* On a ladder frame it hangs between the left rail and the driveshaft, clear of both. */
+    b.box(tank, [0.55, 0.18, ladder ? 0.26 : 0.7], "fuel", ladder ? [-0.4, r + 0.05, 0.235] : [-half + 0.62, floor + 0.14, v.driven === "rear" ? 0.02 : 0.18]);
   }
 
   /* ---- driveline ---- */
@@ -326,6 +561,7 @@ function buildCar(v: VehicleData, mats: Record<ColorId, THREE.MeshStandardMateri
     b.rig.group.add(g);
     carriers[end] = g;
   }
+  b.rig.pivotY = axleY;
   const solidRear = v.rearAxle === "solid";
   b.rig.rear.restY = axleY;
   if (solidRear) b.rig.rear.axle = carriers.rear;
@@ -347,7 +583,8 @@ function buildCar(v: VehicleData, mats: Record<ColorId, THREE.MeshStandardMateri
       const electric = v.kind === "electric";
       if (!electric && v.engineDirection === "lengthways") {
         const d = b.part(`${end}-diff`, "differential", "driveline", end === "rear" && v.id === "mustang" ? "Limited-slip rear differential" : `${label} differential`,
-          "Turns the drive toward the wheels. It is fixed to the car, so only the light shafts move with the wheels.", carriers[end]);
+          "Turns the drive toward the wheels. It is fixed to the car, so only the light shafts move with the wheels.");
+        d.position.set(carriers[end].position.x, axleY, 0);
         b.tube(d, 0.15, 0.2, "z", "axle", [0, 0, 0], 10);
         b.box(d, [0.16, 0.1, 0.1], "axle", [end === "front" ? -0.18 : 0.18, 0, 0]);
       }
@@ -460,7 +697,7 @@ function buildCar(v: VehicleData, mats: Record<ColorId, THREE.MeshStandardMateri
   /* From the middle of each driven axle out to its wheels. */
   for (const [x, end] of ends) {
     if (v.driven !== "all" && v.driven !== end) continue;
-    for (const z of [1, -1]) b.arrows([[x, axleY + 0.06, z * 0.1], [x, axleY + 0.06, z * (side + 0.1)]], "drive", arrowGeo, arrowMat);
+    for (const z of [1, -1]) b.arrows([[x, axleY + 0.06, z * 0.1], [x, axleY + 0.06, z * (side + 0.1)]], "drive", arrowGeo, arrowMat, false);
   }
 
   /* ---- suspension, wheels and brakes ---- */
@@ -479,9 +716,9 @@ function buildCar(v: VehicleData, mats: Record<ColorId, THREE.MeshStandardMateri
       for (const z of [0.5, -0.5]) {
         /* Three stacked strips, each shorter than the last, with ends that curve up to the frame. */
         for (let i = 0; i < 4; i++) b.box(springs, [0.95 - i * 0.2, 0.022, 0.07], "spring", [x, r - 0.07 - i * 0.026, z]);
-        b.bar(springs, [x + 0.46, r - 0.07, z], [x + 0.72, r + 0.06, z], 0.03, "spring");
-        b.bar(springs, [x - 0.46, r - 0.07, z], [x - 0.72, r + 0.06, z], 0.03, "spring");
-        b.bar(springs, [x + 0.1, r + 0.02, z * 0.8], [x + 0.28, r + 0.42, z * 0.7], 0.05, "steel");
+        b.link(springs, [x + 0.46, r - 0.07, z], [x + 0.72, r + 0.06, z], 0.03, "spring");
+        b.link(springs, [x - 0.46, r - 0.07, z], [x - 0.72, r + 0.06, z], 0.03, "spring");
+        b.link(springs, [x + 0.1, r + 0.02, z * 0.8], [x + 0.28, r + 0.42, z * 0.7], 0.05, "steel");
       }
     } else {
       const z0 = kind === "solid" ? 0.5 : hub - 0.16;
@@ -493,16 +730,16 @@ function buildCar(v: VehicleData, mats: Record<ColorId, THREE.MeshStandardMateri
         kind === "solid" ? "Links stop the axle sliding forward or back. The track bar stops it sliding sideways." : "They let this wheel move up and down without moving the one across from it.");
       for (const z of [1, -1]) {
         if (kind === "solid") {
-          b.bar(links, [x, r - 0.06, z * 0.46], [x + inward * 0.85, r + 0.06, z * 0.4], 0.05, "link");
-          b.bar(links, [x, r + 0.12, z * 0.25], [x + inward * 0.6, r + 0.16, z * 0.36], 0.04, "link");
+          b.link(links, [x, r - 0.06, z * 0.46], [x + inward * 0.85, r + 0.06, z * 0.4], 0.05, "link");
+          b.link(links, [x, r + 0.12, z * 0.25], [x + inward * 0.6, r + 0.16, z * 0.36], 0.04, "link");
         } else {
-          b.bar(links, [x, r - 0.12, z * hub], [x + 0.2, r - 0.1, z * 0.3], 0.04, "link");
-          b.bar(links, [x, r - 0.12, z * hub], [x - 0.2, r - 0.1, z * 0.3], 0.04, "link");
-          if (!strut) b.bar(links, [x, r + 0.17, z * (hub - 0.02)], [x + 0.12, r + 0.19, z * 0.38], 0.035, "link");
-          if (end === "rear") b.bar(links, [x, r - 0.02, z * hub], [x + 0.55, r - 0.02, z * (hub - 0.12)], 0.035, "link");
+          b.link(links, [x, r - 0.12, z * hub], [x + 0.2, r - 0.1, z * 0.3], 0.04, "link");
+          b.link(links, [x, r - 0.12, z * hub], [x - 0.2, r - 0.1, z * 0.3], 0.04, "link");
+          if (!strut) b.link(links, [x, r + 0.17, z * (hub - 0.02)], [x + 0.12, r + 0.19, z * 0.38], 0.035, "link");
+          if (end === "rear") b.link(links, [x, r - 0.02, z * hub], [x + 0.55, r - 0.02, z * (hub - 0.12)], 0.035, "link");
         }
       }
-      if (kind === "solid") b.bar(links, [x + inward * -0.14, r + 0.02, hub - 0.1], [x + inward * -0.14, r + 0.16, -0.42], 0.04, "link");
+      if (kind === "solid") b.link(links, [x + inward * -0.14, r + 0.02, hub - 0.1], [x + inward * -0.14, r + 0.16, -0.42], 0.04, "link");
     }
     if (end === "front") {
       const bar = b.part("sway-bar", "sway-bar", "suspension", v.id === "wrangler" ? "Front sway bar with electric disconnect" : "Front sway bar",
@@ -537,7 +774,7 @@ function buildCar(v: VehicleData, mats: Record<ColorId, THREE.MeshStandardMateri
       const disc = new THREE.Group();
       disc.position.set(0, 0, z * hub);
       brake.add(disc);
-      b.tube(disc, r * 0.5, 0.025, "z", "brake", [0, 0, 0], 14);
+      b.tube(disc, r * 0.5, 0.025, "z", "brake", [0, 0, 0], 14).material = b.rig.discs[end];
       b.box(brake, [0.08, 0.16, 0.09], "engine", [-inward * r * 0.42, 0.03, z * hub]);
     }
   }
@@ -583,6 +820,13 @@ export function createVehicleRig(): VehicleRig {
   arrowGeo.rotateZ(-Math.PI / 2);
   const shells: THREE.Material[] = [];
 
+  const see = { transparent: true, depthWrite: false, side: THREE.DoubleSide } as const;
+  const glass = new THREE.MeshStandardMaterial({ ...see, color: "#0b1b33", opacity: 0.42, roughness: 0.15, metalness: 0.3, flatShading: true });
+  const trim = new THREE.MeshStandardMaterial({ ...see, color: "#020617", opacity: 0.6, roughness: 0.8, flatShading: true });
+  const lamp = new THREE.MeshStandardMaterial({ ...see, color: "#fefce8", emissive: "#fef9c3", emissiveIntensity: 0.5, opacity: 0.8 });
+  const tailLamp = new THREE.MeshStandardMaterial({ ...see, color: "#ef4444", emissive: "#b91c1c", emissiveIntensity: 0.6, opacity: 0.8 });
+  shells.push(glass, trim, lamp, tailLamp);
+
   const cars = {} as Record<VehicleId, CarRig>;
   const data = Object.fromEntries(VEHICLES.map((v) => [v.id, v])) as Record<VehicleId, VehicleData>;
   const bump = new THREE.Group();
@@ -592,8 +836,9 @@ export function createVehicleRig(): VehicleRig {
   scene.add(bump);
   for (const v of VEHICLES) {
     const shell = new THREE.MeshStandardMaterial({ color: v.color, transparent: true, opacity: 0.17, depthWrite: false, side: THREE.DoubleSide, roughness: 0.4, flatShading: true });
-    shells.push(shell);
-    const car = buildCar(v, mats, shell, arrowGeo, arrowMat);
+    const pillar = new THREE.MeshStandardMaterial({ color: v.color, transparent: true, opacity: 0.5, depthWrite: false, roughness: 0.5, flatShading: true });
+    shells.push(shell, pillar);
+    const car = buildCar(v, mats, { shell, pillar, glass, trim, lamp, tailLamp }, arrowGeo, arrowMat);
     car.group.visible = false;
     scene.add(car.group);
     cars[v.id] = car;
@@ -602,6 +847,8 @@ export function createVehicleRig(): VehicleRig {
   /* Reused every frame, so nothing new is made while it runs. */
   const at = new THREE.Vector3(), way = new THREE.Vector3(), forward = new THREE.Vector3(1, 0, 0), size = new THREE.Vector3(1, 1, 1);
   const turn = new THREE.Quaternion(), matrix = new THREE.Matrix4();
+  const rest = new THREE.Vector3(), now = new THREE.Vector3();
+  const leaned = new Map<CarRig, number>();
   const hits: THREE.Intersection[] = [];
   let lit: string | null = null;
   let current: VehicleId | null = null;
@@ -644,6 +891,14 @@ export function createVehicleRig(): VehicleRig {
     } else if (car.rear.left) {
       car.rear.left.position.y = rise;
     }
+    for (const end of ["front", "rear"] as const) {
+      const [red, green, blue] = discGlow(state.discF[end]);
+      const m = car.discs[end];
+      m.emissive.setRGB(red, green, blue);
+      /* The grey fades as the glow takes over, or the red would wash out to pink. */
+      m.color.set(COLORS.brake).multiplyScalar(1 - Math.min(0.85, red * 1.8));
+    }
+
     bump.visible = rise > 0;
     bump.scale.y = Math.max(0.001, rise);
     bump.position.set((-v.wheelbaseIn.value * IN) / 2, 0, track / 2);
@@ -661,6 +916,30 @@ export function createVehicleRig(): VehicleRig {
         run.mesh.setMatrixAt(i, matrix.compose(at, turn, size));
       }
       run.mesh.instanceMatrix.needsUpdate = true;
+    }
+    const lean = state.cornerG > 0 ? -THREE.MathUtils.degToRad(leanDrawn(state.rollDeg)) : 0;
+    if (lean !== leaned.get(car)) {
+      leaned.set(car, lean);
+      const c = Math.cos(lean), s = Math.sin(lean), y0 = car.pivotY;
+      car.sprung.rotation.x = lean;
+      /* Drawn larger than life, a hard turn would push a low sill through the road, so the body rides up just enough. */
+      const lift = lean ? Math.max(0, 0.02 - (y0 + (car.sill[0] - y0) * c - car.sill[1] * Math.abs(s))) : 0;
+      car.sprung.position.set(0, y0 * (1 - c) + lift, -y0 * s);
+      for (const tie of car.ties) {
+        tie.node.scale.set(1, 1, 1);
+        tie.node.position.copy(tie.at);
+        tie.node.quaternion.copy(tie.turn);
+        if (!lean) continue;
+        rest.subVectors(tie.b, tie.a);
+        /* The body end, after the lean, measured from the wheel end that stays put. */
+        const up = tie.b.y - y0;
+        now.set(tie.b.x, y0 + lift + up * c - tie.b.z * s, up * s + tie.b.z * c).sub(tie.a);
+        const stretch = now.length() / rest.length();
+        turn.setFromUnitVectors(rest.normalize(), now.normalize());
+        tie.node.position.sub(tie.a).multiplyScalar(stretch).applyQuaternion(turn).add(tie.a);
+        tie.node.quaternion.premultiply(turn);
+        tie.node.scale[tie.along] = stretch;
+      }
     }
     light(state.selectedId ? `${state.vehicleId}/${state.selectedId}` : null);
   };
@@ -690,6 +969,7 @@ export function createVehicleRig(): VehicleRig {
       if (o instanceof THREE.Mesh) o.geometry.dispose();
     });
     grid.dispose();
+    for (const car of Object.values(cars)) { car.discs.front.dispose(); car.discs.rear.dispose(); }
     for (const m of [...Object.values(mats), ...shells, glow, arrowMat]) m.dispose();
     scene.clear();
   };

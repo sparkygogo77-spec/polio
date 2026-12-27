@@ -81,8 +81,32 @@ export const US_VEHICLE_REPORT = {
       ],
     },
     {
-      id: "what-is-simplified", heading: "6. What This Page Simplifies", status: "done",
-      body: "The page is for learning how layouts differ. It is not a buying guide and not a towing guide.\n\nEngine curves are modelled between two published points, peak torque and peak power. Real curves have dips. Tyre grip is one number for every car. There is no air drag, so the speeding-up figures are too high at motorway pace.\n\nMotor torque and power, the height of the balance point, spring stiffness and gearbox losses are estimates, and the page marks them. The gear set in the Camry is from the 2007 car, because that is the one a lab took apart. The 2025 unit is not confirmed.\n\nThe Mustang mixes years: power from the 2024 car, gearing from Ford's 2026 sheet. The Mustang's weight and wheelbase come from a car database, not from Ford.\n\nThe shapes are simple blocks placed to scale by wheelbase, track width and tyre size. They show what connects to what, not the real castings.",
+      id: "road-drag", heading: "6. Drag on the Road", status: "done",
+      body: "A moving car is held back by the air and by its rolling tyres. The US EPA publishes three numbers for each car it tests. Drag in pounds is A + B x mph + C x mph squared. The C part grows fastest, which is why fast driving costs so much.\n\nAt 70 mph the tested F-150 is held back by about 213 lbf and needs about 40 hp just to keep its speed. The Civic needs about 110 lbf and 21 hp. The Camry and Model Y sit close to the Civic. For some cars B is below zero. That is not a mistake: the three numbers are only a curve fitted to a test, and the total stays above zero.\n\nThe page takes drag off the pull at each speed. That gives a worked-out 0 to 60 time and the speed where pull and drag meet. That speed is not a top speed: a limiter or the tyres hold real cars lower. The tested Wrangler had a 3.45 axle, not the Rubicon's 4.10, so its drag figures are only an estimate for the Rubicon.",
+      claims: [
+        { id: "c18", text: "The EPA's 2024 row for the F-150 4WD 3.5L gives A 25.9, B 0.325 and C 0.03346, which is about 213 lbf at 70 mph.", sources: ["epa-2024"] },
+        { id: "c19", text: "The EPA's 2025 row for the Civic 4Dr 2.0L gives A 27.55, B -0.1589 and C 0.01902, which is about 110 lbf at 70 mph.", sources: ["epa-2025"] },
+        { id: "c20", text: "The EPA's 2025 row for the Model Y Long Range AWD rates it at 390 hp.", sources: ["epa-2025"] },
+      ],
+    },
+    {
+      id: "brake-heat", heading: "7. Where the Speed Goes When You Brake", status: "done",
+      body: "A moving car holds energy: half its mass times its speed squared. Twice the speed means four times the energy. A 1,305 kg car at 60 mph holds about 469 kJ, and a stop has to put all of it somewhere.\n\nIn four of the six cars it all becomes heat in the discs. The front discs take more, because braking moves weight forward. The Camry and Model Y send part of it back to the battery first. How much depends on how hard you brake, since the battery can only fill so fast. A gentle stop saves a larger share.\n\nThe heat divided by the disc's mass, and by 460 J for each kilogram and degree C, gives the temperature rise. Disc weights are estimates here, so the page lets you change them. Ten stops in a row with no cooling is a worst case: real discs cool in the air between stops.",
+      claims: [
+        { id: "c21", text: "A hybrid charges its battery while it slows, so less of the stop turns to heat in the brakes.", sources: ["afdc-hybrid"] },
+        { id: "c22", text: "Braking moves load toward the front wheels, and a longer wheelbase makes that smaller.", sources: ["wiki-weight"] },
+      ],
+    },
+    {
+      id: "body-lean", heading: "8. Why a Body Leans in a Turn", status: "done",
+      body: "In a turn the tyres pull the car inward at road level, but its weight sits higher up. That tips the body toward the outside of the turn. The lean grows with weight, height and how hard you turn. Stiffer springs make it smaller.\n\nA sway bar joins the left and right wheels. When one side rises and the other drops, the bar twists and pushes back. On a rough trail that is a drawback, because it stops the axle from following the ground. The Rubicon can unhook its front bar with a switch.\n\nReal lean is only a few degrees, so the 3D view draws it three times larger. Spring and bar stiffness are estimates, so use the lean to compare bar on with bar off, not to judge a real car.",
+      claims: [
+        { id: "c23", text: "The Wrangler's front suspension has a stabilizer bar along with its solid axle and coil springs.", sources: ["jeep-spec"] },
+      ],
+    },
+    {
+      id: "what-is-simplified", heading: "9. What This Page Simplifies", status: "done",
+      body: "The page is for learning how layouts differ. It is not a buying guide and not a towing guide.\n\nEngine curves are modelled between two published points, peak torque and peak power. Real curves have dips. Tyre grip is one number for every car. Drag comes from EPA tests of close matches, not always the exact car.\n\nMotor torque and power, the height of the balance point, spring stiffness and gearbox losses are estimates, and the page marks them. The gear set in the Camry is from the 2007 car, because that is the one a lab took apart. The 2025 unit is not confirmed.\n\nThe Mustang mixes years: power from the 2024 car, gearing from Ford's 2026 sheet. The Mustang's weight and wheelbase come from a car database, not from Ford.\n\nThe shapes are simple blocks placed to scale by wheelbase, track width and tyre size. They show what connects to what, not the real castings.",
       claims: [
         { id: "c16", text: "The 2024 Mustang GT is listed at 3,821 lb with a 107.05 in wheelbase and rear-wheel drive.", sources: ["auto-data"] },
         { id: "c17", text: "The EPA publishes a yearly report on the technology and fuel use of new US vehicles, with data since 1975.", sources: ["epa-trends"] },
@@ -198,6 +222,25 @@ export const US_VEHICLE_REPORT = {
       excerpts: [{ id: "x1", text: "Kerb Weight 1733 kg 3821 lbs.", where: "Volume and weights", claims: ["c16"] }],
     },
     {
+      id: "epa-2024", title: "2024 Test Car List Data", url: "https://www.epa.gov/system/files/documents/2025-05/24-testcar-2025-05.xlsx",
+      publisher: "US Environmental Protection Agency", publisherKind: "government", published: "May 2025",
+      gist: "A big table of every car the EPA tested for 2024, with its drag numbers and test weight.", forYou: "The F-150 and Mustang drag figures come from their rows.",
+      stance: "supports", stanceOn: "p2", stanceWhy: "Three measured numbers give the drag at any speed.",
+      reach: { level: 3, audiences: ["engineers", "researchers"], evidence: "A public US government data file.", measured: false },
+      excerpts: [{ id: "x1", text: "Paraphrase: the row F150 PICKUP 4WD, 3.5L, 10-speed gives A 25.9, B 0.325, C 0.03346 at a 5,500 lb test weight.", where: "Row F150 PICKUP 4WD", claims: ["c18"] }],
+    },
+    {
+      id: "epa-2025", title: "2025 Test Car List Data", url: "https://www.epa.gov/system/files/documents/2026-01/25-testcar-2026-01-21.xlsx",
+      publisher: "US Environmental Protection Agency", publisherKind: "government", published: "21 January 2026",
+      gist: "The same table for 2025 cars.", forYou: "The Civic, Camry, Model Y and Wrangler drag figures come from their rows.",
+      stance: "supports", stanceOn: "p2", stanceWhy: "It lets very different cars be compared by one test.",
+      reach: { level: 3, audiences: ["engineers", "researchers"], evidence: "A public US government data file.", measured: false },
+      excerpts: [
+        { id: "x1", text: "Paraphrase: the row CIVIC 4Dr, 2.0L, CVT gives A 27.55, B -0.1589, C 0.01902 at a 3,125 lb test weight.", where: "Row CIVIC 4Dr", claims: ["c19"] },
+        { id: "x2", text: "Paraphrase: the row Model Y Long Range AWD rates the car at 390 hp.", where: "Row Model Y Long Range AWD", claims: ["c20"] },
+      ],
+    },
+    {
       id: "epa-trends", title: "The EPA Automotive Trends Report", url: "https://www.epa.gov/automotive-trends",
       publisher: "US Environmental Protection Agency", publisherKind: "government", published: "page updated 4 December 2026",
       gist: "The yearly US report on fuel use and vehicle technology.", forYou: "Where to go for how common each kind of drivetrain is becoming.",
@@ -224,6 +267,8 @@ export const US_VEHICLE_REPORT = {
     { id: "weight-transfer", term: "weight transfer", aliases: [], def: "Load moving between the wheels when a car speeds up, brakes or turns.", field: "Grip", see: ["wheelbase"], sources: ["wiki-weight"] },
     { id: "wheelbase", term: "wheelbase", aliases: [], def: "The distance between the front and rear axles.", field: "Basics", see: ["weight-transfer"], sources: ["wiki-weight"] },
     { id: "limited-slip", term: "limited-slip differential", aliases: [], def: "A differential that keeps some drive on both wheels when one slips.", field: "Driveline", see: ["solid-axle"], sources: ["wiki-lsd"] },
+    { id: "road-drag", term: "road drag", aliases: ["road load"], def: "The push of the air and the rolling tyres against a moving car, added together.", field: "Basics", see: ["torque"], sources: ["epa-2024", "epa-2025"] },
+    { id: "sway-bar", term: "sway bar", aliases: ["stabilizer bar"], def: "A bar joining left and right wheels that twists to keep the body level.", field: "Suspension", see: ["solid-axle"], sources: ["jeep-spec"] },
   ],
   models: [],
   events: [],
@@ -231,7 +276,7 @@ export const US_VEHICLE_REPORT = {
   matrix: { scale: "time", group: "era", depth: 3, axis: "down" },
   forUs: [
     { text: "Confirm the F-150's axle ratio, combined limit and weight from a real door sticker or towing guide, then swap the inputs for facts.", action: "vehicles:confirm-f150" },
-    { text: "Add air drag and rolling resistance so each car has a believable top speed.", action: "vehicles:add-drag" },
+    { text: "Find real brake disc weights, so the heat sum needs one guess fewer.", action: "vehicles:disc-weights" },
     { text: "Let two cars pull away side by side in the 3D view, to show weight shift and grip at once.", action: "vehicles:side-by-side" },
   ],
   next: [
