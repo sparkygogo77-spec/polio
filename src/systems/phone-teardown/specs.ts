@@ -5,7 +5,10 @@
  */
 
 export type PhoneId = "galaxy-s24-plus" | "iphone-17";
-export type ViewMode = "hardware" | "thermal" | "power";
+export type ViewMode = "hardware" | "thermal" | "power" | "heatpath";
+
+export * from "./screwMap";
+export * from "./thermalModel";
 
 export interface HardwareLayer {
   id: string;
@@ -72,7 +75,7 @@ export const PHONES: Record<PhoneId, PhoneSpec> = {
     fastChargeW: 45,
     wirelessChargeW: 15,
     ingressRating: "IP68 (1.5 m / 30 min)",
-    screwStandard: "Unified Phillips #00 (18 fasteners)",
+    screwStandard: "Phillips #00 throughout (25 screws: 23× 3.5 mm, 2× 2.5 mm)",
     entrySide: "Rear Gorilla Glass Victus 2 (heated adhesive)",
     repairabilityScore: 8.2, // Neon estimate (not an official iFixit score)
     summary:
@@ -122,7 +125,7 @@ export const PHONES: Record<PhoneId, PhoneSpec> = {
         peakTempC: 44,
         powerRail: "Chassis GND reference + mmWave 5G antenna feed windows",
         powerHighlight: false,
-        screws: "18× unified Phillips #00 (3.2 mm stainless)",
+        screws: "Threads for all 25 Phillips #00 screws (3.5 mm, plus two 2.5 mm)",
         connector: "Spring-finger RF ground clips + side power/volume button flex",
         repairDifficulty: "Easy",
         specs: [
@@ -176,7 +179,7 @@ export const PHONES: Record<PhoneId, PhoneSpec> = {
         peakTempC: 79,
         powerRail: "VBAT 3.88 V -> Dual Qualcomm PM8550 PMICs -> 0.75 V Core / 1.1 V LPDDR5X",
         powerHighlight: true,
-        screws: "3× Phillips #00 board anchor screws",
+        screws: "2× Phillips #00 (3.5 mm) + 5 more through the earpiece speaker",
         connector: "10× board-to-board FPCs + 3× coax RF jumpers + top speaker pogo pads",
         repairDifficulty: "Moderate",
         specs: [
@@ -241,7 +244,7 @@ export const PHONES: Record<PhoneId, PhoneSpec> = {
           "Dual onboard NTC thermistors throttle 45 W PPS charge above 41°C",
         ],
         failureModes: ["Swelling after 900+ hot charge cycles pushes back glass open"],
-        teardownTip: "Pull the blue side wing gently upward at a shallow angle — zero metal pry tools near a lithium pouch cell!",
+        teardownTip: "Unplug it first, then peel the blue tab and lift it straight up — zero metal pry tools near a lithium pouch cell!",
       },
       {
         id: "s24-subboard",
@@ -259,7 +262,7 @@ export const PHONES: Record<PhoneId, PhoneSpec> = {
         peakTempC: 45,
         powerRail: "VBUS 5–11 V USB-PD 3.0 PPS input + moisture-detect ADC",
         powerHighlight: true,
-        screws: "3× Phillips #00 screws + lower speaker box (6 screws)",
+        screws: "3× Phillips #00 (3.5 mm) + 7 through the loudspeaker + 2 short 2.5 mm antenna screws",
         connector: "Main interconnect FPC + 2× coax RF antennas + speaker spring pads",
         repairDifficulty: "Easy",
         specs: [
@@ -286,7 +289,7 @@ export const PHONES: Record<PhoneId, PhoneSpec> = {
         peakTempC: 46,
         powerRail: "15 W Qi inductive RX / 4.5 W reverse PowerShare TX -> Charger IC",
         powerHighlight: true,
-        screws: "Secured under upper & lower plastic speaker shields",
+        screws: "6× Phillips #00 (3.5 mm)",
         connector: "1× multi-pin power/NFC flex + thermistor trace",
         repairDifficulty: "Easy",
         specs: [
@@ -397,7 +400,7 @@ export const PHONES: Record<PhoneId, PhoneSpec> = {
           "Integrated sapphire-crystal Camera Control capacitive/pressure button",
         ],
         failureModes: ["Camera Control button flex is laser-welded to frame (requires full housing transfer)"],
-        teardownTip: "Use a magnetic screw mat — iPhone standoff & Y000 screw lengths vary by 0.3 mm and long screws can pierce PCB traces.",
+        teardownTip: "Use a magnetic screw mat: a 7.7 mm bottom screw or a longer cowling screw in a 1 mm Y000 hole can pierce board traces.",
       },
       {
         id: "ip17-thermal",
@@ -505,7 +508,7 @@ export const PHONES: Record<PhoneId, PhoneSpec> = {
           "High-cycle lithium chemistry rated for 1,000 cycles to 80% capacity",
         ],
         failureModes: ["Using metal pry bar instead of approved electrical debond risks puncturing cell"],
-        teardownTip: "Consult Apple's official Self Service Repair Manual for exact debonding voltage, terminal polarity, and dwell time before detaching the cell.",
+        teardownTip: "Apple's steps: 9 V, red to the silver battery tab, black to the speaker's lower-right grounding screw, held for 90 seconds.",
       },
       {
         id: "ip17-taptic",
@@ -559,7 +562,7 @@ export const PHONES: Record<PhoneId, PhoneSpec> = {
           "Bundled directly on the removable back glass assembly with True Tone flash",
         ],
         failureModes: ["Opening back glass too quickly past 90° rips the MagSafe/flash flex"],
-        teardownTip: "Hinge the back glass open from the right edge like a book and unclip its single cowling plate before separating.",
+        teardownTip: "With the back facing you, swing the glass open to the right and unplug its cable before separating it.",
       },
       {
         id: "ip17-backglass",
@@ -586,7 +589,7 @@ export const PHONES: Record<PhoneId, PhoneSpec> = {
           "IP68 perimeter seal rated to 6 meters for 30 minutes",
         ],
         failureModes: ["Forgetting to unscrew bottom P2 screws before heating bends rear retention clips"],
-        teardownTip: "Remove the two bottom P2 screws first, warm lightly, and open gently toward the left side to protect the MagSafe ribbon.",
+        teardownTip: "Remove the two bottom P2 screws first, warm lightly, and swing the glass open to the right (back facing you) to protect the MagSafe cable.",
       },
     ],
   },

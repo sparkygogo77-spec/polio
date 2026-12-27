@@ -1,8 +1,10 @@
 "use client";
 import * as React from "react";
-import { Cpu, Flame, Layers, Smartphone, Wrench, Zap } from "lucide-react";
+import { BatteryCharging, Cpu, Flame, Layers, Smartphone, Waves, Wrench, Zap } from "lucide-react";
 import type { SystemMountProps } from "../types";
-import { comparePhones, findLayer, PHONES, totalThermalWatts, type PhoneId, type ViewMode } from "./specs";
+import { comparePhones, findLayer, PHONES, SCREW_MAPS, totalThermalWatts, type PhoneId, type ViewMode } from "./specs";
+import { HeatPathPanel, useLiveHeat } from "./HeatPathPanel";
+import { ScrewMatPanel } from "./ScrewMatPanel";
 import { PhoneTeardownCanvas } from "./PhoneTeardownCanvas";
 
 export function PhoneTeardownSystem(_props: SystemMountProps) {
@@ -11,11 +13,16 @@ export function PhoneTeardownSystem(_props: SystemMountProps) {
   const [explode, setExplode] = React.useState(0.68);
   const [viewMode, setViewMode] = React.useState<ViewMode>("hardware");
   const [selectedId, setSelectedId] = React.useState(phone.layers[3]!.id);
-  const [tab, setTab] = React.useState<"inspect" | "compare">("inspect");
+  const [tab, setTab] = React.useState<"inspect" | "screws" | "heat" | "compare">("inspect");
+  const [completedSteps, setCompletedSteps] = React.useState(0);
+  const [batteryReleased, setBatteryReleased] = React.useState(false);
+  const heat = useLiveHeat(phoneId, viewMode === "heatpath");
   const [cameraPreset, setCameraPreset] = React.useState({ yaw: 1.06, pitch: 0.22, dist: 14.0, rev: 0 });
 
   React.useEffect(() => {
     setSelectedId(phone.layers[3]!.id);
+    setCompletedSteps(0);
+    setBatteryReleased(false);
   }, [phone]);
 
   const activeLayer = findLayer(phone, selectedId) ?? phone.layers[0]!;
@@ -25,6 +32,29 @@ export function PhoneTeardownSystem(_props: SystemMountProps) {
     setCameraPreset((p) => ({ yaw, pitch, dist, rev: p.rev + 1 }));
     if (typeof nextExplode === "number") setExplode(nextExplode);
   };
+
+  const openTab = (next: typeof tab) => {
+    if (next === tab) return;
+    setTab(next);
+    // The heat colours would hide the screw colours, so each panel brings its own view with it.
+    if (next === "screws") {
+      setViewMode("hardware");
+      setView(Math.PI + 0.42, 0.16, 15.5, 0.3);
+    } else if (next === "heat") {
+      setViewMode("heatpath");
+      setView(Math.PI - 0.95, 0.2, 14.5, 0.75);
+    } else if (viewMode === "heatpath") {
+      setViewMode("hardware");
+    }
+  };
+  const pickView = (id: ViewMode) => {
+    if (id === "heatpath") return openTab("heat");
+    setViewMode(id);
+    if (tab === "heat") setTab("inspect");
+  };
+  const release = SCREW_MAPS[phoneId].battery;
+  const batteryStep = SCREW_MAPS[phoneId].steps.findIndex((s) => s.releasesBattery);
+  const batteryOut = batteryReleased || (tab === "screws" && completedSteps > batteryStep);
 
   return (
     <div data-phone-teardown={phoneId} className="mx-auto flex max-w-7xl flex-col gap-4 p-4">
@@ -60,6 +90,7 @@ export function PhoneTeardownSystem(_props: SystemMountProps) {
               { id: "hardware", label: "Hardware", icon: Layers },
               { id: "thermal", label: "Thermal Map", icon: Flame },
               { id: "power", label: "Power Rails", icon: Zap },
+              { id: "heatpath", label: "Live Heat Path", icon: Waves },
             ] as const
           ).map((m) => {
             const Icon = m.icon;
@@ -67,7 +98,8 @@ export function PhoneTeardownSystem(_props: SystemMountProps) {
               <button
                 key={m.id}
                 type="button"
-                onClick={() => setViewMode(m.id)}
+                data-phone-view={m.id}
+                onClick={() => pickView(m.id)}
                 className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 font-medium transition ${
                   viewMode === m.id
                     ? "border-amber-400/60 bg-amber-500/15 text-amber-200"
@@ -93,6 +125,9 @@ export function PhoneTeardownSystem(_props: SystemMountProps) {
               selectedLayerId={activeLayer.id}
               onSelectLayer={setSelectedId}
               cameraPreset={cameraPreset}
+              completedSteps={tab === "screws" ? completedSteps : null}
+              batteryReleased={batteryReleased}
+              temps={heat.temps}
             />
             <div className="pointer-events-none absolute left-3 top-3 rounded-lg border border-slate-700/80 bg-slate-950/85 px-2.5 py-1.5 text-[11px] text-slate-200 backdrop-blur">
               <div className="font-semibold text-white">
@@ -150,33 +185,69 @@ export function PhoneTeardownSystem(_props: SystemMountProps) {
                 Rear Glass / Cameras
               </button>
             </div>
+            <div className="flex flex-wrap items-center gap-2 border-t border-slate-800 pt-2.5 text-[11px]">
+              <button
+                type="button"
+                data-battery-release={batteryOut ? "released" : "stuck"}
+                aria-pressed={batteryOut}
+                disabled={batteryOut && !batteryReleased}
+                onClick={() => {
+                  if (!batteryReleased) setView(Math.PI + 0.6, 0.24, tab === "screws" ? 15.5 : 12.5, 0.3);
+                  setBatteryReleased(!batteryReleased);
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 font-semibold transition disabled:opacity-60 ${
+                  batteryOut ? "border-sky-400/70 bg-sky-500/20 text-sky-100" : "border-slate-700 bg-slate-950 text-slate-200 hover:bg-slate-800"
+                }`}
+              >
+                <BatteryCharging className="size-3.5" />
+                {batteryReleased ? "Put battery back" : batteryOut ? "Battery is out" : `Release battery: ${release.title}`}
+              </button>
+              <span className="text-slate-400">{batteryOut ? release.phases.join(" → ") : release.warning}</span>
+            </div>
           </div>
         </div>
 
         {/* Right Inspector & Comparison Panel */}
         <div className="flex flex-col gap-3 rounded-xl border border-slate-800 bg-slate-900/90 p-4 lg:col-span-5">
-          <div className="flex items-center gap-1.5 border-b border-slate-800 pb-2.5 text-xs">
+          <div className="flex items-center gap-1.5 flex-wrap border-b border-slate-800 pb-2.5 text-xs">
             <button
               type="button"
-              onClick={() => setTab("inspect")}
+              onClick={() => openTab("inspect")}
               className={`rounded-md px-3 py-1.5 font-semibold ${
                 tab === "inspect" ? "bg-sky-500/20 text-sky-200" : "text-slate-400 hover:text-white"
               }`}
             >
-              9-Layer Hardware Inspector
+              Inspector
             </button>
+            {([["screws", "Screw Mat"], ["heat", "Heat Path"]] as const).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                data-phone-tab={id}
+                onClick={() => openTab(id)}
+                className={`rounded-md px-3 py-1.5 font-semibold ${
+                  tab === id ? "bg-sky-500/20 text-sky-200" : "text-slate-400 hover:text-white"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
             <button
               type="button"
-              onClick={() => setTab("compare")}
+              onClick={() => openTab("compare")}
               className={`rounded-md px-3 py-1.5 font-semibold ${
                 tab === "compare" ? "bg-sky-500/20 text-sky-200" : "text-slate-400 hover:text-white"
               }`}
             >
-              S24+ vs iPhone 17 Diff
+              Compare
             </button>
           </div>
 
-          {tab === "inspect" ? (
+          {tab === "screws" ? (
+            <ScrewMatPanel key={phoneId} phoneId={phoneId} completed={completedSteps} onCompleted={setCompletedSteps} onSelectLayer={setSelectedId} />
+          ) : tab === "heat" ? (
+            <HeatPathPanel phone={phone} heat={heat} />
+          ) : tab === "inspect" ? (
             <>
               {/* Layer Stack Picker */}
               <div className="grid grid-cols-3 gap-1.5">
