@@ -67,7 +67,9 @@ t("animation options get icons", () => {
 t("the removed hints and presses are gone", () => {
   const swap = src("src/features/agents/RoundSwap.tsx"), mgr = src("src/features/agents/AgentsManager.tsx"), rail = src("src/features/rounds/RateRail.tsx");
   assert.ok(!/KEYS_HINT/.test(swap) && !/KEYS_HINT/.test(rail), "Rate keys hint");
-  assert.ok(!/data-swap-tweak=/.test(swap), "Swap tweak");
+  /* The strip's Tweak key came back on 17 Dec (7330bd86) and rateplus.mjs looks for it: one key, and it opens and shuts the line. */
+  assert.equal(swap.match(/data-swap-tweak=/g)?.length, 1, "Swap tweak");
+  assert.match(swap, /<button type="button" data-swap-tweak="" aria-expanded=\{tweaking\}[^>]*?onClick=\{\(\) => setTweaking\(!tweaking\)\}/, "Swap tweak");
   assert.ok(!/data-manager-slides-back=/.test(mgr), "Manager slides back");
   assert.ok(!/<SwapButton /.test(mgr) && !/> One at a time</.test(swap), "One at a time");
   assert.ok(!/Not sent yet/.test(src("src/features/verdict/SendRound.tsx")), "Not sent yet");

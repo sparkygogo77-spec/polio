@@ -31,7 +31,7 @@ ok("1. one button in the queue line swaps every column's panes for its start car
   const line = src("src/features/agents/queue/QueueLine.tsx"), am = src("src/features/agents/AgentsManager.tsx");
   assert.match(line, /data-queue-swap=""[^]{0,200}?aria-pressed=\{swap\}[^]{0,200}?setStartSwap\(!swap\)/);
   assert.match(am, /const startSwap = useStartSwap\(\);/);
-  assert.match(am, /\{!startSwap \? null : isDocked \? <StartPage feed=\{feed\}[^]{0,80}?\/> : <StartCards chats=\{\[\.\.\.col\.panes, \.\.\.col\.foot\]\} \/>\}/);
+  assert.match(am, /\{!startSwap \? null : isDocked \? <PanelGuard id="start"><StartPage feed=\{feed\}[^]{0,80}?\/><\/PanelGuard> : <StartCards chats=\{\[\.\.\.col\.panes, \.\.\.col\.foot\]\} \/>\}/);
   assert.match(am, /\(startSwap \? \[\] : steadyPanes\(/);
 });
 
@@ -40,7 +40,7 @@ ok("2. no working count; the model is its mark, its words on the hover", () => {
   assert.equal(preparedWords(7), "7 prepared");
   assert.doesNotMatch(line, /queueWords\(|workingOf\(|slotsNow/);
   assert.doesNotMatch(line, /\{modelCode\(x\.model/);
-  assert.match(line, /<ModelIcon kind=\{modelKind\(x\.model\)\}/);
+  assert.match(line, /<ModelIcon kind=\{modelKind\(OPUS\)\}/); // every card goes through Neon for Opus
   assert.equal(modelKind("Sonnet 5.5"), "sonnet"); assert.equal(modelKind("Opus 5.5"), "opus"); assert.equal(modelKind("Fable 5.2"), "fable"); assert.equal(modelKind("gpt"), "other");
   assert.equal(modelWords("Sonnet 5.5", "medium"), "Sonnet 5.5 · medium effort");
   const icons = src("src/features/agents/icons/index.tsx");

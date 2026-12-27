@@ -11,7 +11,7 @@ import { pollHelper, readSince, sinceStart } from "../since";
 import { chooseIn, useSlides } from "@/features/hub/sandui/Questions";
 import { requestRound } from "@/features/previews/rounds";
 import { askRoundFor, wantRound } from "@/features/sandrounds/store";
-import { AnswerBar, LINE_BOX, QuestionInChat, sendAnswer, useAnswerBox } from "./QuestionInChat";
+import { AnswerBar, LINE_BOX, QuestionInChat, sendAnswer, useAnswerBox, useKeptDraft } from "./QuestionInChat";
 import type { AskFill } from "../askRow";
 import type { Slide } from "../manager";
 import { questionCards, LaneStrip, badge } from "../cpages/Conversation";
@@ -22,7 +22,8 @@ import { useTokenStore } from "../graph/useTokens";
 import { useUsageFeed } from "./UsageStrip";
 import { deskTitleOf } from "../cpages/agentchats/store";
 import { displayChatTitle, hasLeadingIcon, secondaryCodeBadge, withSingleEmoji } from "../desktopTitle";
-import { chatFinder, chatName, messageSender, recipientName, shownProfiles, type SenderName } from "./senderName";
+import { bubbleIcon, chatFinder, chatName, messageSender, recipientName, shownProfiles, type SenderName } from "./senderName";
+import { sendGate, type KeptReply } from "./groupDraft";
 import { FullReportDrawer } from "./FullReportDrawer";
 import { AtJBadge, AtJFilter, MentionText, OriginChips, UnifiedGroupDeck, atJRing, type FindIdea } from "./UnifiedGroupDeck";
 import { laneLeads, type UnifiedPaneInput } from "./swarmStackModel";
@@ -462,7 +463,7 @@ function Bubble({ m, byId, colors, notes, messages, whoOf, depth, onReply, onRea
   const who = whoOf(m), name = who.name;
   const named = !desktop && model.toLowerCase().includes(name.toLowerCase());
   const bubbleLabel = named ? model : name;
-  const senderBadge = withSingleEmoji(drawable(sender?.icon ?? "") || who.icon || MODEL_INFO[key].icon, bubbleLabel);
+  const senderBadge = withSingleEmoji(bubbleIcon(sender?.icon, who.icon, MODEL_INFO[key].icon), bubbleLabel);
   const line = detailLine(detail), did = line.startsWith(detail.fromLabel) ? line.slice(detail.fromLabel.length).replace(/^[\s·]+/, "") : line;
   const codes = codeEntriesOf(m).length, docs = docEntriesOf(m).length;
   const tabBtn = (t: Exclude<Tab, null>, label: string, n: number) => <button type="button" data-msg-tab={t} aria-pressed={tab === t} onClick={() => setTab(tab === t ? null : t)}
@@ -524,14 +525,13 @@ function Bubble({ m, byId, colors, notes, messages, whoOf, depth, onReply, onRea
 function ThreadComposer({ root, parentId, coords, onPost }: { root: GroupMessage; parentId: string; coords: CoordProfile[]; onPost: (body: Record<string, unknown>) => Promise<boolean> }) {
   const [text, setText] = React.useState("");
   const [as, setAs] = React.useState("j");
-  const [busy, setBusy] = React.useState(false);
+  const [gate] = React.useState(sendGate);
+  const busy = React.useSyncExternalStore(gate.subscribe, gate.busy, () => false);
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (!text.trim() || busy) return;
-    setBusy(true);
-    const ok = await onPost(threadReplyBody(root, parentId, text, as));
-    setBusy(false);
-    if (ok) setText("");
+    if (!text.trim()) return;
+    /* Words typed while it goes out stay. */
+    await gate.run(async () => { if (await onPost(threadReplyBody(root, parentId, text, as))) setText((now) => (now === text ? "" : now)); });
   }
   return <form data-thread-composer={root.id} onSubmit={submit} style={{ display: "flex", gap: 4, alignItems: "center", marginTop: 2 }}>
     <select aria-label="Who answers next in this thread" value={as} onChange={(e) => setAs(e.target.value)}
@@ -552,6 +552,11 @@ const findIdea: FindIdea = async (id) => {
   return ideaWordsFor(id, ((await r.json()) as { ideas?: unknown } | null)?.ideas);
 };
 
+/* One for the page, not per opening: a message still going out when the panel is shut and opened again is not sent twice. */
+let made: ReturnType<typeof sendGate> | null = null;
+const boxGate = () => (made ??= sendGate());
+const watchBox = (f: () => void) => boxGate().subscribe(f), boxBusy = () => boxGate().busy();
+
 export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef, fill = false }: { onOpenRef?: (ref: { kind: string; id: string; label: string }) => void; fill?: boolean }) {
   const header = useChatHeader(fill);
   const [readCoords, setCoords] = usePollRows<CoordProfile>();
@@ -563,9 +568,15 @@ export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef, fill
   const [openThreads, setOpenThreads] = React.useState<Record<string, boolean>>({});
   const [colors, setColors] = React.useState<ColorMap>({});
   /* While J's box answers a question, Send goes to that question, not to the group. */
-  const line = useAnswerBox<GroupMessage>();
-  const { draft, setDraft, answering, replyTo } = line;
-  const [sending, setSending] = React.useState(false);
+  const line = useAnswerBox<KeptReply>();
+  const { draft, setDraft, answering } = line;
+  const wentOut = useKeptDraft({ box: line.box, setBox: line.setBox, to: target, setTo: setTarget, people: readCoords });
+  /* A reply brought back after a reload has only its id and words until the feed is read. */
+  const replyTo = React.useMemo(() => {
+    const r = line.replyTo;
+    return r && (messages.find((m) => m.id === r.id) ?? ({ ...r, at: "", replyTo: null, refs: [], reactions: [] } satisfies GroupMessage));
+  }, [line.replyTo, messages]);
+  const sending = React.useSyncExternalStore(watchBox, boxBusy, () => false);
   const boxRef = React.useRef<HTMLTextAreaElement>(null);
   const [status, setStatus] = React.useState("");
   const [answered, setAnswered] = React.useState("");
@@ -674,18 +685,19 @@ export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef, fill
   async function onSend(e: React.FormEvent) {
     e.preventDefault();
     const text = draft.trim();
-    if (!text || sending) return;
-    setAnswered("");
-    if (answering) {
-      setSending(true);
-      const no = await sendAnswer(answering, draft);
-      setSending(false);
-      if (no) { setStatus(no); return; }
-      line.sent(); setStatus(""); setAnswered(`Answered: ${answering.s.title}`);
-      return;
-    }
-    const ok = await post({ fromId: "j", to: replyGoesTo(replyTo, target), replyTo: replyTo?.id ?? null, text });
-    if (ok) { line.sent(); setStatus(""); setPinned(true); }
+    if (!text) return;
+    const sent = line.box;
+    await boxGate().run(async () => {
+      setAnswered("");
+      if (answering) {
+        const no = await sendAnswer(answering, draft);
+        if (no) { setStatus(no); return; }
+        wentOut(sent); setStatus(""); setAnswered(`Answered: ${answering.s.title}`);
+        return;
+      }
+      const ok = await post({ fromId: "j", to: replyGoesTo(replyTo, target), replyTo: replyTo?.id ?? null, text });
+      if (ok) { wentOut(sent); setStatus(""); setPinned(true); }
+    });
   }
 
   const asksShown = target === "all" && modelFilter === "all" && !onlyJ;

@@ -15,6 +15,8 @@ import { iconOf } from "../chatLook";
 import { askerLabel, askerName, chatName, labelWithIcon } from "./senderName";
 import { suggestAnswer, tweakAnswer, type AskFill } from "../askRow";
 import { answerIn, emptyBox, fillBox, replyBox, sentBox, typeBox, unfillBox, type AnswerBox } from "./groupChatModel";
+import { DRAFT_KEY, boxOf, draftOf, landedLater, readDraft, recipientStill, stillAsOpened, type GroupBox, type KeptDraft } from "./groupDraft";
+import { restoreSmall, saveSmall } from "@/core/keepSmall";
 import { chooseIn } from "@/features/hub/sandui/Questions";
 import { SideBox, sideSpot, type SideSpot } from "../panel/SideBox";
 import { useChatColour } from "../chatTone";
@@ -63,6 +65,58 @@ export function useAnswerBox<R>() {
     unfill: () => setBox((b) => unfillBox(b)),
     sent: () => setBox((b) => sentBox(b, box)),
   };
+}
+
+/** The chat on the page now, for a message that lands after the panel it was sent from was shut. */
+let onPage: ((sent: GroupBox<unknown>) => void) | null = null;
+
+/** Keeps the box over a tab switch, a closed panel and a reload. Gives what to call with the box that went out. */
+export function useKeptDraft<S>({ box, setBox, to, setTo, people }: {
+  box: GroupBox<S>; setBox: React.Dispatch<React.SetStateAction<GroupBox<S>>>; to: string; setTo: React.Dispatch<React.SetStateAction<string>>; people: readonly { id: string }[];
+}): (sent: GroupBox<S>) => void {
+  const now = React.useRef({ box, to });
+  React.useEffect(() => { now.current = { box, to }; });
+  const [loaded, ready] = React.useState(false);
+  const [check, setCheck] = React.useState<string | null>(null);
+  const saved = React.useRef("");
+  React.useEffect(() => {
+    let here = true, raw = "";
+    const put = (k: KeptDraft) => { setBox(boxOf(k)); setTo(k.to); setCheck(k.to); };
+    try { raw = window.localStorage.getItem(DRAFT_KEY) ?? ""; } catch { /* storage is shut */ }
+    const first = readDraft(raw);
+    if (first) put(first);
+    saved.current = first ? draftOf(boxOf(first), first.to) : "";
+    restoreSmall(DRAFT_KEY, (text) => {
+      const late = readDraft(text);
+      if (here && late && stillAsOpened(now.current.box, now.current.to, first)) put(late);
+    });
+    ready(true);
+    const land = (sent: GroupBox<unknown>) => setBox((b) => landedLater(b, sent as GroupBox<S>));
+    onPage = land;
+    return () => { here = false; if (onPage === land) onPage = null; };
+  }, [setBox, setTo]);
+  /* Not before the first read, or the empty box would wipe the kept words; and nothing is written until something changed. */
+  React.useEffect(() => {
+    const text = loaded ? draftOf(box, to) : saved.current;
+    if (text === saved.current) return;
+    saved.current = text;
+    saveSmall(DRAFT_KEY, text);
+  }, [box, to, loaded]);
+  React.useEffect(() => {
+    if (check === null || !people.length) return;
+    setCheck(null);
+    setTo((cur) => (cur === check ? recipientStill(cur, people.map((p) => p.id)) : cur));
+  }, [check, people, setTo]);
+  const open = React.useRef(false);
+  React.useEffect(() => { open.current = true; return () => { open.current = false; }; }, []);
+  return React.useCallback((sent) => {
+    if (open.current) return setBox((b) => sentBox(b, sent));
+    if (onPage) return onPage(sent as GroupBox<unknown>);
+    try {
+      const kept = readDraft(window.localStorage.getItem(DRAFT_KEY));
+      if (kept) saveSmall(DRAFT_KEY, draftOf(landedLater(boxOf<S>(kept), sent), kept.to));
+    } catch { /* storage is shut */ }
+  }, [setBox]);
 }
 
 /** Sends the box as the answer to its question. "" when it was saved, else what to tell J. */
