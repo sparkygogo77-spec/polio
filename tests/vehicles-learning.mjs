@@ -18,6 +18,9 @@ import * as D from "../src/features/vehicles/data/vehicles.ts";
 import * as M from "../src/features/vehicles/data/engineering.ts";
 import * as T from "../src/features/vehicles/data/traction.ts";
 import * as E from "../src/features/vehicles/data/energy.ts";
+import * as S from "../src/features/vehicles/data/steering.ts";
+import * as Gears from "../src/features/vehicles/data/gears.ts";
+import * as Kit from "../src/features/vehicles/gearboxModels.ts";
 import * as Scene from "../src/features/vehicles/scene.ts";
 import { isShownInScene } from "../src/features/ocmap/stageKit.ts";
 
@@ -481,6 +484,64 @@ check("open axles spin the icy wheel only, locked axles spin both, and the two n
     assert.equal(hill.value, must(T.carTraction(v, box, "left", lockers, { loadLb: 0, mph: 5, lowRange: true })).hillPct);
     assert.ok(pull.est && hill.est); assert.equal(Boolean(pull.note), v.id === "wrangler");
   }
+});
+
+/* ---------- steering ---------- */
+
+const STEER = { f150: [30.4, 38.8, 3.28, 1.20], wrangler: [30.6, 41.0, 2.70, 1.11], civic: [29.8, 40.4, 2.39, 1.46], camry: [29.1, 39.2, 2.40, 1.47], "model-y": [28.5, 38.0, 2.41, 1.60], mustang: [28.2, 38.1, 2.24, 1.59] };
+
+check("steering angles, cut-in and tipping point match the worked-out figures for all six cars", () => {
+  for (const v of D.VEHICLES) {
+    const [outer, inner, cut, tip] = STEER[v.id], full = must(S.carSteer(v));
+    near(full.outerDeg, outer, 0.1, `${v.id} outer`); near(full.innerDeg, inner, 0.1, `${v.id} inner`); near(full.cutIn, cut, 0.02, `${v.id} cut-in`);
+    near(must(S.bendAtSpeed(30, 200, 4000, v.cgHeightIn.value, v.trackIn.value)).tipG, tip, 0.01, `${v.id} tips`);
+    near(full.path.outerFront * 2, v.steering.circleFt.value, 1e-9, `${v.id} circle comes back`);
+  }
+  const jeep = S.averageAngleCheck(car("wrangler")), civic = S.averageAngleCheck(car("civic"));
+  near(jeep.fromRatioDeg, 38.7, 0.05, "Jeep"); near(jeep.oursDeg, 35.8, 0.1, "Jeep"); near(civic.fromRatioDeg, 36.6, 0.05, "Civic"); near(civic.oursDeg, 35.1, 0.1, "Civic");
+  for (const id of ["f150", "camry", "model-y", "mustang"]) assert.equal(S.averageAngleCheck(car(id)), null, id);
+});
+
+check("all four wheels roll round one turning centre, the inner one turns more, and straight is exactly zero", () => {
+  for (const v of D.VEHICLES) {
+    const L = v.wheelbaseIn.value / 12, T = v.trackIn.value / 12;
+    for (const s of [0.05, 0.25, 0.5, 0.75, 1]) {
+      const a = must(S.carSteer(v, s)), rad = Math.PI / 180;
+      /* Each front wheel's own axle line, followed back to the line of the rear axle. */
+      const fromOuter = -T / 2 + L / Math.tan(a.outerDeg * rad), fromInner = T / 2 + L / Math.tan(a.innerDeg * rad);
+      near(fromOuter, a.path.centre, 1e-8, `${v.id} ${s} outer`); near(fromInner, a.path.centre, 1e-8, `${v.id} ${s} inner`);
+      assert.ok(a.innerDeg > a.outerDeg);
+      near(a.cutIn, a.path.outerFront - a.path.outerRear, 1e-8, `${v.id} cut-in`);
+    }
+    assert.deepEqual(must(S.carSteer(v, 0)), { outerDeg: 0, innerDeg: 0, cutIn: 0, path: null });
+    assert.ok(Number.isFinite(must(S.carSteer(v, 1e-320)).innerDeg));
+  }
+});
+
+check("a bend: the hand sum, one speed limit for all six cars, and plain errors for bad numbers", () => {
+  /* 40 mph is 17.8816 m/s and 200 ft is 60.96 m: 319.75 / 597.81 = 0.535 g. */
+  const b = must(S.bendAtSpeed(40, 200, 4000, 20, 64));
+  near(b.g, 0.535, 0.001, "g"); near(b.movedLb, 4000 * 0.5349 * 20 / 64, 1, "moved"); near(b.limitMph, 51.9, 0.1, "limit"); assert.equal(b.tooFast, false);
+  assert.equal(new Set(D.VEHICLES.map((v) => must(S.bendAtSpeed(40, 200, v.curbLb.value, v.cgHeightIn.value, v.trackIn.value)).limitMph)).size, 1);
+  const fast = must(S.bendAtSpeed(60, 200, 4000, 20, 64));
+  assert.equal(fast.tooFast, true); near(fast.movedLb, 4000 * 0.9 * 20 / 64, 1e-9, "held at the grip limit");
+  assert.equal(must(S.bendAtSpeed(0, 200, 4000, 20, 64)).g, 0);
+  for (const x of [...BAD, 0]) {
+    for (let i = 0; i < 3; i++) refused(S.steerAngles(...[10, 5, 20].map((n, k) => (k === i ? x : n))), `angle ${i} ${x}`);
+    for (let i = 1; i < 5; i++) refused(S.bendAtSpeed(...[40, 200, 4000, 20, 64].map((n, k) => (k === i ? x : n))), `bend ${i} ${x}`);
+    if (x !== 0) { refused(S.steerAngles(10, 5, 20, x), `share ${x}`); refused(S.bendAtSpeed(x, 200, 4000, 20, 64), `speed ${x}`); }
+  }
+  refused(S.steerAngles(10, 5, 9), "shorter than the car"); refused(S.steerAngles(10, 5, 11), "narrower than the car"); refused(S.steerAngles(10, 5, 20, 1.1), "past full");
+});
+
+check("steering facts are marked, unknown ones stay empty, and the table lines are direct calls", () => {
+  const of = (key) => D.VEHICLES.map((v) => v.steering[key]?.value ?? null);
+  assert.deepEqual(of("circleFt"), [47.8, 38.8, 36.1, 38, 39.8, 37.8]); assert.deepEqual(of("ratio"), [null, 14.9, 11.3, null, null, 15.5]); assert.deepEqual(of("turns"), [null, 3.2, 2.3, null, 2.4, null]);
+  assert.deepEqual(D.VEHICLES.filter((v) => v.steering.circleFt.status === "estimated").map((v) => v.id), ["camry"]);
+  assert.match(car("camry").steering.circleFt.source, /37\.4 ft and 38\.1/);
+  for (const id of ["f150", "model-y", "mustang"]) assert.match(car(id).steering.circleFt.note, /Read in search results/);
+  assert.deepEqual(D.VEHICLES.filter((v) => v.compare.steering.status === "sourced").map((v) => v.id), ["model-y", "mustang"]);
+  for (const v of D.VEHICLES) { const [circle, cut] = S.steeringTest(v); assert.equal(circle.value, v.steering.circleFt.value); assert.equal(cut.value, must(S.carSteer(v)).cutIn); assert.ok(cut.est); }
 });
 
 /* ---------- 3D rig, no browser ---------- */
@@ -1068,7 +1129,8 @@ check("on ice an open axle spins one wheel, a locked axle turns as one, and the 
     }
     const shaft = list.find((s) => s.key === "shaftRpm");
     if (shaft) near(shaft.rpm, Math.max(grip.ring.front, grip.ring.rear) * v.gearboxes[0].axle.value, 1e-6, `${v.id} shaft meshes with the ring`);
-    for (const m of list.filter((s) => s.key === "motorRpm" && v.kind === "electric")) near(m.rpm, grip.ring[m.end] * 9, 1e-5, `${v.id} ${m.end} motor`);
+    /* `turning` multiplies by the sign once more, so a gear that runs at a third or a ninth of the motor counts it twice. */
+    for (const m of list.filter((s) => s.key === "motorRpm" && v.kind === "electric")) near(m.rpm, grip.ring[m.end] * 9 * m.sign ** 2, 1e-5, `${v.id} ${m.end} motor`);
     if (v.kind === "hybrid") { const of = (key) => list.find((s) => s.key === key).rpm; near(30 * of("sunRpm") + 78 * of("ringRpm"), 108 * of("carrierRpm"), 1e-3, "planetary still meshes"); }
   }
   /* No throttle, or the brake on, and nothing slips. */
@@ -1330,11 +1392,327 @@ check("the radiator warms and cools smoothly, and each of two cars shows its own
   const page = code("vehicles", "VehiclesPage.tsx"); assert.match(page, /heatKw: heatOf\(0\)/); assert.match(page, /heatKw: heatOf\(1\)/);
 });
 
-check("with the radiator in, every car stays under 215 pieces to draw and 9,000 triangles", () => {
+check("with the steering, both rings and the gearbox works in, every car stays within 250 pieces to draw and 12,000 triangles", () => {
   for (const v of D.VEHICLES) {
-    let meshes = 0, triangles = 0;
+    let meshes = 2, triangles = [rig.rings[0].outer, rig.rings[0].inner].reduce((n, o) => n + o.geometry.index.count / 3, 0);
     rig.cars[v.id].group.traverse((o) => { if (!o.isMesh) return; meshes++; triangles += ((o.geometry.index?.count ?? o.geometry.getAttribute("position").count) / 3) * (o.isInstancedMesh ? o.count : 1); });
-    assert.ok(meshes <= 215 && triangles <= 9000, `${v.id}: ${meshes}, ${triangles}`);
+    assert.ok(meshes <= 250 && triangles <= 12000, `${v.id}: ${meshes}, ${triangles}`);
+  }
+});
+
+/* ---------- steering in 3D ---------- */
+
+const SHARES = [0, 0.15, 0.3, 0.5, 0.7, 0.85, 1];
+const capped = (id, s) => Math.min(s, Scene.STEER_DRAWN[id]);
+const headingOf = (id, side) => { const x = new THREE.Vector3(1, 0, 0).applyQuaternion(rig.cars[id].steer[side].getWorldQuaternion(new THREE.Quaternion())); return Math.atan2(x.z, x.x) * 180 / Math.PI; };
+/** Parts a front tyre cuts into: points spread over every other mesh, held against the hollow tyre itself. */
+const tyreTouches = (v) => {
+  rig.scene.updateMatrixWorld(true);
+  const r = v.tyreDiameterIn.value * 0.0127, w = (v.frame === "ladder" ? 0.27 : 0.22) / 2, hit = new Set(), tri = [0, 1, 2].map(() => new THREE.Vector3()), p = new THREE.Vector3();
+  const tyre = new THREE.Box3(new THREE.Vector3(-r, -r, -w), new THREE.Vector3(r, r, w));
+  for (const side of ["left", "right"]) {
+    const corner = rig.cars[v.id].steer[side], inverse = corner.matrixWorld.clone().invert();
+    for (const o of meshesOf(rig.cars[v.id].group)) {
+      let own = false; for (let q = o; q; q = q.parent) own ||= q === corner;
+      const m = inverse.clone().multiply(o.matrixWorld), at = o.geometry.getAttribute("position"), ix = o.geometry.index;
+      if (own || !new THREE.Box3().setFromBufferAttribute(at).applyMatrix4(m).intersectsBox(tyre)) continue;
+      for (let i = 0; i < (ix?.count ?? at.count) && !hit.has(Scene.partOf(o)); i += 3) {
+        tri.forEach((c, k) => c.fromBufferAttribute(at, ix ? ix.getX(i + k) : i + k).applyMatrix4(m));
+        const n = Math.min(120, Math.ceil(Math.max(tri[0].distanceTo(tri[1]), tri[1].distanceTo(tri[2]), tri[2].distanceTo(tri[0])) / 0.012));
+        for (let a = 0; a <= n; a++) for (let b = 0; a + b <= n; b++) {
+          p.set(0, 0, 0).addScaledVector(tri[0], a / n).addScaledVector(tri[1], b / n).addScaledVector(tri[2], 1 - (a + b) / n);
+          const d = Math.hypot(p.x, p.y); if (Math.abs(p.z) < w && d < r && d > r - 0.13) hit.add(Scene.partOf(o));
+        }
+      }
+    }
+  }
+  return [...hit];
+};
+
+check("front wheels turn by the solved angles, stay on their pivots at the same track, and keep spinning", () => {
+  for (const v of D.VEHICLES) for (const steer of SHARES) {
+    rig.apply(stateFor(v.id), 0); rig.scene.updateMatrixWorld(true);
+    const at = (side) => partGroup(v.id, `front-${side}-wheel`).getWorldPosition(new THREE.Vector3()), rest = ["left", "right"].map(at);
+    rig.apply(stateFor(v.id, { steer }), 0.01); rig.scene.updateMatrixWorld(true);
+    const want = must(S.carSteer(v, capped(v.id, steer)));
+    near(headingOf(v.id, "left"), want.innerDeg, 1e-6, `${v.id} left`); near(headingOf(v.id, "right"), want.outerDeg, 1e-6, `${v.id} right`);
+    ["left", "right"].forEach((side, i) => near(at(side).distanceTo(rest[i]), 0, 1e-9, `${v.id} ${side} pivot`));
+    near(new THREE.Box3().setFromObject(partGroup(v.id, "front-left-wheel"), true).min.y, 0, 0.004, `${v.id} on the road`);
+  }
+  const wheel = rig.cars.civic.spinners.find((s) => s.key === "wheelRpm" && s.end === "front" && s.axis === "z"), was = wheel.node.rotation.z;
+  rig.apply(stateFor("civic", { steer: 0.5 }), 0.01); assert.notEqual(wheel.node.rotation.z, was);
+});
+
+check("rods, racks and half shafts meet both ends at every slider position, with a bump and with the body leaning", () => {
+  const p = new THREE.Vector3(), q = new THREE.Vector3();
+  for (const v of D.VEHICLES) for (const steer of SHARES) for (const patch of [{}, { bumpIn: 6 }, { cornerG: 0.6, rollDeg: 5 }]) {
+    rig.apply(stateFor(v.id, { steer, ...patch }), 0); rig.scene.updateMatrixWorld(true);
+    const { rods, rack, arm, halves } = rig.cars[v.id].steer;
+    assert.equal(rods.length, 2); assert.equal(Boolean(rack), v.id !== "wrangler"); assert.equal(Boolean(arm), v.id === "wrangler");
+    for (const rod of rods) for (const [end, x] of [[rod.from, -1], [rod.to, 1]]) {
+      p.set((x * rod.length) / 2, 0, 0).applyMatrix4(rod.mesh.matrixWorld); q.copy(end.at).applyMatrix4(end.on.matrixWorld);
+      near(p.distanceTo(q), 0, 0.002, `${v.id} at ${steer}`);
+      if (!patch.rollDeg) near(rod.mesh.scale.x, 1, 0.03, `${v.id} rod keeps its length at ${steer}`);
+    }
+    for (const h of halves) { p.set(h.length / 2, 0, 0).applyMatrix4(h.holder.matrixWorld); q.copy(h.outer).applyMatrix4(h.corner.matrixWorld); near(p.distanceTo(q), 0, 0.002, `${v.id} half shaft at ${steer}`); }
+    if (steer && rack) assert.ok(Math.abs(rack.position.z) > 0.01, `${v.id} rack slides`);
+  }
+});
+
+/** Points spread over the edges of every triangle in a mesh, in world space. */
+const skinOf = (o, step = 0.01) => {
+  const g = o.geometry, at = g.getAttribute("position"), ix = g.index, out = [], tri = [0, 1, 2].map(() => new THREE.Vector3());
+  for (let i = 0; i < (ix?.count ?? at.count); i += 3) {
+    tri.forEach((c, k) => c.fromBufferAttribute(at, ix ? ix.getX(i + k) : i + k).applyMatrix4(o.matrixWorld));
+    for (let k = 0; k < 3; k++) { const a = tri[k], b = tri[(k + 1) % 3], n = Math.max(1, Math.ceil(a.distanceTo(b) / step)); for (let j = 0; j <= n; j++) out.push(a.clone().lerp(b, j / n)); }
+  }
+  return out;
+};
+
+check("every tyre turns all the way without touching anything, with a bump and with the body leaning", () => {
+  const before = { f150: 0.55, wrangler: 0.6, civic: 0.65, camry: 0.65, "model-y": 0.65, mustang: 0.7 }, wrong = [];
+  for (const v of D.VEHICLES) {
+    /* Its own lean in a 0.6 g bend. The view draws lean three times larger, so the see-through shell dips over the tyres even with the wheels straight: only the shell is let off, and only while leaning. */
+    const lean = { cornerG: 0.6, rollDeg: must(M.bodyRoll(v.curbLb.value, 0.6, v.cgHeightIn.value, v.rollStiffness.value, v.barStiffness.value, true)) };
+    for (const steer of [0.3, 0.65, 1]) for (const patch of [{}, { bumpIn: 8 }, lean, { bumpIn: 8, ...lean }]) {
+      rig.apply(stateFor(v.id, { steer, ...patch }), 0); const hit = tyreTouches(v).filter((id) => !(patch.rollDeg && id === "body")); if (hit.length) wrong.push(`${v.id} at ${steer} ${JSON.stringify(patch)}: ${hit}`);
+    }
+    if (!(Scene.STEER_DRAWN[v.id] > before[v.id])) wrong.push(`${v.id} still stops at ${Scene.STEER_DRAWN[v.id]}`);
+  }
+  assert.deepEqual(wrong, []);
+  console.log(`       drawn limits: ${D.VEHICLES.map((v) => `${v.id} ${Scene.STEER_DRAWN[v.id] * 100}%`).join(", ")}`);
+  assert.doesNotMatch(code("vehicles", "SteeringSection.tsx"), /3D wheels stop/);
+});
+
+check("the front sway bar is one part, joined to its links or axle, and clear of the shafts and engine", () => {
+  for (const v of D.VEHICLES) {
+    rig.apply(stateFor(v.id), 0); rig.scene.updateMatrixWorld(true);
+    assert.equal(rig.cars[v.id].layered.filter((g) => g.userData.partId === "sway-bar").length, 1);
+    const skin = meshesOf(partGroup(v.id, "sway-bar")).flatMap((o) => skinOf(o)), hits = new Set();
+    for (const o of meshesOf(rig.cars[v.id].group)) { const id = Scene.partOf(o); if (id === "sway-bar" || id === "body") continue; const b = obbOf(o); for (const z of [1, -1]) if (skin.some((p) => p.z * z > 0.2 && b.containsPoint(p))) hits.add(`${id} ${z}`); }
+    const hold = v.id === "wrangler" ? "front-solid-axle" : "front-links";
+    assert.ok(hits.has(`${hold} 1`) && hits.has(`${hold} -1`), `${v.id}: ${[...hits]}`);
+    for (const id of ["engine", "gearbox", "front-half-shafts", "radiator", "steering-rack", "tie-rods"]) assert.ok(!hits.has(`${id} 1`) && !hits.has(`${id} -1`), `${v.id} bar hits ${id}`);
+  }
+});
+
+check("steering straight puts every piece back exactly, and two cars turn by their own angles", () => {
+  for (const v of D.VEHICLES) {
+    rig.apply(stateFor(v.id), 0); const before = poses(v.id);
+    rig.apply(stateFor(v.id, { steer: 0.8, bumpIn: 3, cornerG: 0.4, rollDeg: 3, rings: true }), 0);
+    rig.apply(stateFor(v.id), 0); rig.cars[v.id].group.updateMatrixWorld(true);
+    for (const [o, m] of before) assert.deepEqual(o.matrixWorld.toArray(), m, v.id);
+    assert.ok(rig.rings.every((pair) => !pair.outer.visible && !pair.inner.visible));
+  }
+  rig.apply(stateFor("f150", { steer: 0.5, second: besideOf("civic") }), 0); rig.scene.updateMatrixWorld(true);
+  for (const id of ["f150", "civic"]) near(headingOf(id, "left"), must(S.carSteer(car(id), 0.5)).innerDeg, 1e-6, id);
+});
+
+check("turning circles pass through their wheels, fit the Top view, and stay off until asked for", () => {
+  const p = new THREE.Vector3(), nearest = (mesh, at) => { const g = mesh.geometry.getAttribute("position"); let best = Infinity; for (let i = 0; i < g.count; i++) best = Math.min(best, Math.hypot(p.fromBufferAttribute(g, i).applyMatrix4(mesh.matrixWorld).x - at.x, p.z - at.z)); return best; };
+  for (const [a, b] of [["f150", "civic"], ["wrangler", null], ["model-y", "mustang"], ["camry", null]]) for (const steer of [0.05, 0.5, 1]) {
+    const second = b ? besideOf(b) : null;
+    rig.apply(stateFor(a, { steer, second }), 0); assert.ok(rig.rings.every((x) => !x.outer.visible));
+    assert.deepEqual(rig.wideFit.half.toArray().map((n) => n.toFixed(6)), rig.fit.half.toArray().map((n) => n.toFixed(6)));
+    rig.apply(stateFor(a, { steer, second, rings: true }), 0); rig.scene.updateMatrixWorld(true);
+    [a, b].forEach((id, i) => {
+      const { outer, inner } = rig.rings[i];
+      assert.equal(outer.visible, Boolean(id)); assert.equal(inner.visible, Boolean(id)); if (!id) return;
+      assert.equal(`#${outer.material.color.getHexString()}`, car(id).color);
+      const at = (part) => partGroup(id, part).getWorldPosition(new THREE.Vector3());
+      near(nearest(outer, at("front-right-wheel")), 0.025, 0.001, `${id} outer front at ${steer}`); near(nearest(inner, at("rear-left-wheel")), 0.025, 0.001, `${id} inner rear at ${steer}`);
+      if (steer < 0.5) return;
+      const camera = new THREE.PerspectiveCamera(38, 1.4, 0.1, 300), { center, half } = rig.wideFit;
+      camera.position.set(...Scene.VIEWS.top).normalize().multiplyScalar(Scene.fitDistance(half, Scene.VIEWS.top, 38, 1.4)).add(center); camera.lookAt(center); camera.updateMatrixWorld(true);
+      const g = outer.geometry.getAttribute("position");
+      for (let k = 0; k < g.count; k++) { p.fromBufferAttribute(g, k).applyMatrix4(outer.matrixWorld).project(camera); assert.ok(Math.abs(p.x) <= 1 && Math.abs(p.y) <= 1, `${id} ring leaves the Top view at ${steer}`); }
+    });
+  }
+  rig.apply(stateFor("f150", { rings: true }), 0); assert.ok(!rig.rings[0].outer.visible, "straight has no circle");
+});
+
+check("steering parts can be picked, sit in the Suspension layer, and the page wires the section", () => {
+  for (const v of D.VEHICLES) {
+    const parts = [...rig.cars[v.id].parts.values()].filter((x) => x.kind === "steering");
+    assert.deepEqual(parts.map((x) => x.id), v.id === "wrangler" ? ["steering-box", "drag-link", "tie-rod"] : ["steering-rack", "tie-rods"]);
+    for (const x of parts) {
+      assert.equal(x.layer, "suspension");
+      rig.apply(stateFor(v.id, { layers: { ...ALL, body: false } }), 0); rig.scene.updateMatrixWorld(true);
+      /* From below, where nothing hides them. */
+      const seen = meshesOf(partGroup(v.id, x.id)).some((o) => { const c = boxOf(o).getCenter(new THREE.Vector3()); return rig.pick(new THREE.Raycaster(new THREE.Vector3(c.x, -1, c.z), new THREE.Vector3(0, 1, 0)))?.id === x.id; });
+      assert.ok(seen, `${v.id} ${x.id}`);
+      rig.apply(stateFor(v.id, { layers: { ...ALL, suspension: false } }), 0); assert.ok(meshesOf(partGroup(v.id, x.id)).every((o) => !isShownInScene(o)), x.id);
+    }
+  }
+  const page = code("vehicles", "VehiclesPage.tsx"), section = code("vehicles", "SteeringSection.tsx");
+  assert.match(page, /<SteeringSection/); assert.match(page, /setSteer\(0\);/); assert.match(page, /const \[rings, setRings\] = React\.useState\(false\)/);
+  assert.match(section, /"not confirmed"/); assert.match(section, /same for all six cars/); assert.match(section, /real tipping point is lower/); assert.doesNotMatch(section, /understeer|oversteer|winner|better car/i);
+  for (const m of section.matchAll(/text-\[(\d+)px\]/g)) assert.ok(Number(m[1]) >= 11);
+});
+
+/* ---------- gears: the sums ---------- */
+
+/* mph = rpm x tyre inches / (total ratio x 336.135), worked out by hand for one gear of each car. */
+const HAND = 336.135;
+check("road speed in one gear of each car matches the hand sum", () => {
+  for (const [id, box, gear, mph] of [["f150", "auto", 1, 35.33], ["wrangler", "manual", 3, 102.35], ["wrangler", "auto", 8, 233.7], ["mustang", "manual", 2, 80.81], ["mustang", "auto", 4, 108.1]]) {
+    const row = must(Gears.gearTable(car(id), { gearboxId: box })).rows[gear - 1];
+    near(row.topMph, mph, mph * 0.005, `${id} ${box} gear ${gear}`);
+    const v = car(id), b = M.getGearbox(v, box); near(must(Gears.rpmAt(50, b.ratios[gear - 1].value * b.axle.value, v.tyreDiameterIn.value)), (50 * HAND * b.ratios[gear - 1].value * b.axle.value) / v.tyreDiameterIn.value, 1, id);
+  }
+  const band = must(Gears.cvtBand(car("civic"), 4000, { gearboxId: "cvt" })); near(band.lowMph, 30.24, 0.15, "civic lowest ratio"); near(band.highMph, 187.2, 0.9, "civic highest ratio"); assert.equal(band.est, false);
+  near(must(Gears.rpmLine(car("model-y"), { gearboxId: "single" }, 1, 60)).points.at(-1)[1], 6483, 32, "Model Y motor at 60 mph");
+  const split = must(Gears.hybridSpeeds(car("camry"), 60, 0.5)); near(split.ringRpm, 2696, 13, "Camry ring at 60 mph"); near(30 * split.sunRpm + 78 * split.ringRpm, 108 * split.engineRpm, 0.01, "Camry gear rule");
+});
+
+check("each change up drops the engine by exactly the step in the ratios, and the spread is first over top", () => {
+  for (const [v, box] of everyBox) {
+    const t = Gears.gearTable(v, { gearboxId: box.id }); if (v.kind !== "stepped") { refused(t, v.id); continue; }
+    const { rows, spread, spreadEst } = must(t), red = v.engine.redlineRpm;
+    near(spread, box.ratios[0].value / box.ratios.at(-1).value, 1e-12, v.id); assert.equal(spreadEst, false); assert.equal(rows.at(-1).drop, null);
+    rows.slice(0, -1).forEach((r, n) => { const share = 1 - box.ratios[n + 1].value / box.ratios[n].value; near(r.drop.pct, share * 100, 1e-9, v.id); near(r.drop.rpm, share * red.value, 1e-6, v.id); assert.equal(r.drop.pctEst, false); assert.equal(r.drop.rpmEst, red.status === "estimated", `${v.id} drop mark`); });
+    /* The speed also uses the axle, tyre and redline: all four are sourced only on the Jeep. */
+    for (const r of rows) assert.equal(r.topEst, v.id !== "wrangler", v.id);
+  }
+  near(must(Gears.gearTable(car("wrangler"), { gearboxId: "manual" })).spread, 7.125, 0.001, "Jeep manual"); near(must(Gears.gearTable(car("mustang"), { gearboxId: "manual" })).spread, 5.21, 0.001, "Mustang manual");
+  const jeep = (patch) => must(Gears.gearTable(car("wrangler"), { gearboxId: "manual", ...patch })).rows[0];
+  near(jeep({}).topMph / jeep({ lowRange: true }).topMph, 4, 1e-9, "low range"); assert.equal(jeep({ lowRange: true }).topEst, false); assert.equal(jeep({ axleRatio: 3.5 }).topEst, true, "a ratio you typed in is not a published one");
+});
+
+check("the saw-tooth stays under the redline and never runs back, the belt box stays in its band, and one gear is a straight line", () => {
+  for (const [v, box] of everyBox) for (const throttle of [0, 0.5, 1]) for (const to of [120, 280]) {
+    const { points } = must(Gears.rpmLine(v, { gearboxId: box.id }, throttle, to)), what = `${v.id} ${box.id} ${throttle}`;
+    points.forEach(([mph, rpm], n) => { assert.ok(Number.isFinite(rpm) && rpm >= 0 && mph <= to + 1e-9, what); assert.ok(!n || mph >= points[n - 1][0], `${what} runs back`); if (v.engine) assert.ok(rpm <= v.engine.redlineRpm.value + 1e-6, `${what}: ${rpm}`); });
+    if (v.kind === "stepped" && to === 280) {
+      const drops = points.filter(([mph], n) => n && mph === points[n - 1][0]); assert.equal(drops.length, box.ratios.length - 1, what);
+      const shifts = must(M.shiftPoints(v.engine, box.ratios.map((r) => r.value))); points.filter((p, n) => points[n + 1]?.[0] === p[0]).forEach(([, rpm], n) => near(rpm, shifts[n], 1e-6, what));
+    }
+    if (v.kind === "cvt") for (const [mph, rpm] of points) { const ratio = rpm / (must(M.wheelRpmAt(mph, v.tyreDiameterIn.value)) * box.axle.value); /* Until then the converter slips at its own speed, so engine and belt do not match. */ if (rpm > points[0][1] + 1e-6) assert.ok(ratio <= 2.526 + 1e-9 && ratio >= 0.408 - 1e-9, `${what} at ${mph}: ${ratio}`); }
+  }
+  const { points } = must(Gears.rpmLine(car("model-y"), { gearboxId: "single" }, 1, 120)); assert.equal(points.length, 2); assert.deepEqual(points[0], [0, 0]);
+});
+
+check("bad gear inputs give plain errors, and figures that do not apply are said in words, never 0", () => {
+  const v = car("f150"), setup = { gearboxId: "auto" };
+  for (const x of [NaN, Infinity, -1, 0, undefined]) {
+    refused(Gears.changeUp(x, 2, 1), "rpm"); refused(Gears.changeUp(3000, x, 1), "ratio"); refused(Gears.changeUp(3000, 2, x), "next"); refused(Gears.rpmAt(50, x, 30), "ratio"); refused(Gears.rpmAt(50, 3, x), "tyre");
+    refused(Gears.gearSpread([x, 1]), "spread"); refused(Gears.rpmLine(v, setup, 0.5, x), "chart"); refused(Gears.cvtBand(car("civic"), x, { gearboxId: "cvt" }), "band");
+    if (x !== undefined) { refused(Gears.gearTable(v, { ...setup, axleRatio: x }), "axle"); refused(Gears.rpmLine(v, { ...setup, axleRatio: x }, 0.5, 120), "axle"); }
+  }
+  for (const x of BAD) { refused(Gears.rpmAt(x, 3, 30), "speed"); refused(Gears.rpmLine(v, setup, x, 120), "throttle"); refused(Gears.hybridSpeeds(car("camry"), x, 0.5), "speed"); }
+  refused(Gears.gearSpread([]), "empty"); refused(Gears.gearSpread([1, 2]), "order"); refused(Gears.changeUp(3000, 1, 2), "order"); refused(Gears.rpmLine(v, setup, 2, 120), "throttle"); refused(Gears.cvtBand(v, 3000, setup), "band"); refused(Gears.hybridSpeeds(v, 50, 0.5), "split");
+  for (const [w, box] of everyBox) { const [spread, rpm] = Gears.gearsTest(w, box.id); assert.ok(rpm.value > 1000 && rpm.est && rpm.note, w.id); if (box.ratios.length) assert.ok(spread.value > 1 && !spread.est); else { assert.equal(spread.value, null); assert.match(spread.says, /does not apply/); } }
+  near(Gears.gearsTest(car("model-y"), "single")[1].value, (70 * HAND * 9) / 28, 5, "Model Y at 70"); assert.equal(Gears.gearsTest(car("f150"), "auto")[1].value, must(E.steadyUse(car("f150"), { gearboxId: "auto", mph: 70 })).rpm);
+});
+
+check("the Gears section is wired for every car, alone and in Compare, and says how each box works", () => {
+  const page = code("vehicles", "VehiclesPage.tsx"), section = code("vehicles", "GearsSection.tsx");
+  assert.match(page, /<GearsSection throttle=\{drive\.throttle\} cars=/); assert.match(page, /\.\.\.gearsTest\(c\.v, c\.gearboxId, c\.axleRatio\)/); assert.match(page, /row\.says \?\? "no answer"/);
+  assert.match(page, /vehicleId, gearboxId: box\.id, layers/); assert.match(page, /vehicleId: other\.id, gearboxId, solution/);
+  assert.match(read("vehicles", "GearsSection.tsx"), /not a claim the car can reach it/); assert.doesNotMatch(section, /winner|better car|useState<string>/);
+  /* Outside both the Compare and the Readings branch, so it is always there. */
+  assert.ok(page.indexOf("<GearsSection") > page.indexOf("<GripSection") && page.indexOf("<GearsSection") < page.indexOf("<SteeringSection"));
+  const said = everyBox.map(([v, box]) => Gears.howItWorks(v, box.id)); assert.equal(new Set(said).size, 6, "the 10-speeds share a sentence, and so do the manuals"); for (const x of said) assert.equal((x.match(/\./g) ?? []).length, 1, x);
+});
+
+/* ---------- gearboxes in 3D ---------- */
+
+const worksOf = (id, box) => { rig.apply(stateFor(id, { gearboxId: box }), 0); rig.scene.updateMatrixWorld(true); return meshesOf(rig.cars[id].group).filter((o) => /-gears$/.test(Scene.partOf(o) ?? "") && isShownInScene(o)); };
+/** How far every spinner turns in a moment, in turns of its own axis. */
+const turnsOf = (id, st) => { rig.apply(st, 0); const all = rig.cars[id].spinners, was = all.map((s) => s.node.rotation[s.axis]); rig.apply(st, 0.002); return (node) => { const n = all.findIndex((s) => s.node === node), s = all[n]; let d = s.node.rotation[s.axis] - was[n]; if (d > Math.PI) d -= 2 * Math.PI; if (d < -Math.PI) d += 2 * Math.PI; return d; }; };
+const across = (o, axis = "z") => { const p = o.geometry.getAttribute("position"); let far = 0; for (let i = 0; i < p.count; i++) far = Math.max(far, Math.hypot(p.getY(i), axis === "z" ? p.getX(i) : p.getZ(i))); return far; };
+
+check("each car shows the right gearbox works and only those, following the gearbox choice, with a plain job line", () => {
+  const want = { "f150 auto": ["auto-gears"], "wrangler manual": ["manual-gears"], "wrangler auto": ["auto-gears"], "civic cvt": ["belt-gears"], "camry split": [], "model-y single": ["front-gears", "rear-gears"], "mustang manual": ["manual-gears"], "mustang auto": ["auto-gears"] };
+  for (const [v, box] of everyBox) {
+    const seen = [...new Set(worksOf(v.id, box.id).map(Scene.partOf))]; assert.deepEqual(seen, want[`${v.id} ${box.id}`], `${v.id} ${box.id}`);
+    for (const id of seen) { const p = rig.cars[v.id].parts.get(id); assert.equal(p.layer, "driveline"); assert.ok(p.job.length > 60 && p.job.length < 240, id); if (/auto|front|rear/.test(id)) assert.match(p.job, /est\./); }
+  }
+  /* Left out, or a gearbox the car does not have: the first one. */
+  for (const odd of [undefined, "none"]) assert.equal(Scene.partOf(worksOf("mustang", odd)[0]), "manual-gears");
+  rig.apply(stateFor("f150", { second: besideOf("wrangler", { gearboxId: "auto" }) }), 0); assert.ok(isShownInScene(partGroup("wrangler", "auto-gears")) && !isShownInScene(partGroup("wrangler", "manual-gears")));
+  rig.apply(stateFor("f150", { layers: { ...ALL, driveline: false } }), 0); assert.ok(!isShownInScene(partGroup("f150", "auto-gears")));
+});
+
+check("the works sit inside the old gearbox outline, clear of the frame, the engine and the shafts", () => {
+  const wrong = [];
+  for (const [v, box] of everyBox) {
+    if (v.kind === "hybrid") continue;
+    const own = worksOf(v.id, box.id), half = (v.wheelbaseIn.value * 0.0254) / 2, r = (v.tyreDiameterIn.value * 0.0254) / 2, e = v.engine && partGroup(v.id, "engine").position;
+    const outlines = v.kind === "stepped" ? [new THREE.Box3(new THREE.Vector3(e.x - 0.62 - 0.57, e.y - 0.27, -0.16), new THREE.Vector3(e.x - 0.31, e.y + 0.03, 0.16))]
+      : v.kind === "cvt" ? [new THREE.Box3(new THREE.Vector3(half - 0.17, r - 0.06, -0.37), new THREE.Vector3(half + 0.33, r + 0.32, -0.08))]
+        : [1, -1].map((d) => new THREE.Box3(new THREE.Vector3(Math.min(d * (half - 0.1), d * (half + 0.32)), r - 0.1, -0.18), new THREE.Vector3(Math.max(d * (half - 0.1), d * (half + 0.32)), r + 0.16, -0.06)));
+    outlines.forEach((b) => b.expandByScalar(1e-6));
+    const cases = []; rig.cars[v.id].group.traverse((o) => { if (o.userData.case) cases.push(o); }); assert.equal(cases.length, outlines.length, v.id);
+    for (const o of [...own, ...cases]) if (!outlines.some((b) => b.containsBox(boxOf(o)))) wrong.push(`${v.id} ${box.id} ${Scene.partOf(o)} leaves the outline ${JSON.stringify(boxOf(o))}`);
+    const others = meshesOf(rig.cars[v.id].group).filter((o) => ["frame", "engine", "rear-shaft", "front-shaft", "transfer-case", "front-half-shafts", "rear-half-shafts", "front-motor", "rear-motor", "exhaust", "fuel-tank"].includes(Scene.partOf(o))).map((o) => [Scene.partOf(o), obbOf(o)]);
+    for (const o of own) {
+      const skin = skinOf(o);
+      /* The Model Y's last gear is fixed round the shaft it drives. */
+      for (const [id, b] of others) if (!(/half-shafts/.test(id) && Math.abs(o.getWorldPosition(new THREE.Vector3()).x) - half < 1e-6 && v.kind === "electric") && skin.some((p) => b.containsPoint(p))) wrong.push(`${v.id} ${box.id} ${Scene.partOf(o)} touches ${id}`);
+    }
+  }
+  assert.deepEqual([...new Set(wrong)], []);
+});
+
+check("gears that mesh turn opposite ways, at speeds that match their sizes, and the chosen gear matches the output shaft", () => {
+  for (const [v, box] of everyBox) {
+    if (v.kind === "hybrid" || v.kind === "cvt") continue;
+    for (const gear of box.ratios.length ? [1, 3, box.ratios.length] : [1]) {
+      const st = stateFor(v.id, { gearboxId: box.id, solution: must(M.solveDrive(v, drive(v, { gearboxId: box.id, gear, rpm: 3000 }))) }), what = `${v.id} ${box.id} ${gear}`;
+      worksOf(v.id, box.id); const turn = turnsOf(v.id, st);
+      const mesh = (a, ra, b, rb, name) => { assert.ok(a * b < 0, `${what} ${name} turn opposite ways`); near((a * ra) / (-b * rb), 1, 1e-6, `${what} ${name}`); };
+      if (v.kind === "electric") {
+        for (const end of ["front", "rear"]) {
+          const [a, b, c] = partGroup(v.id, `${end}-gears`).children, size = (n) => across(n.children[0]) - 0.003;
+          const at = (p, q) => Math.hypot(p.position.x - q.position.x, p.position.y - q.position.y), ra = size(a), rb = size(b), rc = size(c), small = rc / 3;
+          near(at(a, b), ra + rb, 1e-4, `${end} first pair meets`); near(at(b, c), rc + small, 1e-4, `${end} second pair meets`); near(rb / ra, 3, 1e-2, "3 to 1");
+          mesh(turn(a), ra, turn(b), rb, `${end} first pair`); mesh(turn(b), small, turn(c), rc, `${end} second pair`); near(turn(a) / turn(c), 9, 1e-6, "nine to one");
+          assert.ok(turn(c) < 0, "the wheels' way when driving off");
+        }
+      } else if (box.id === "auto") {
+        const nodes = partGroup(v.id, "auto-gears").children, [sun, carrier, ring] = nodes, planets = carrier.children.filter((o) => o.isGroup), s = turn(sun), c = turn(carrier), g = turn(ring); assert.equal(planets.length, 3);
+        for (const p of planets) { near(p.position.length(), Kit.EPI.sun + Kit.EPI.planet, 1e-9, "planet meets sun"); if (Math.abs(s - c) > 1e-9) { mesh(s - c, Kit.EPI.sun, turn(p), Kit.EPI.planet, "sun and planet"); near((g - c) * Kit.EPI.ring, turn(p) * Kit.EPI.planet, 1e-9, `${what} planet and ring`); } }
+        near(Kit.EPI.sun + 2 * Kit.EPI.planet, Kit.EPI.ring, 1e-9, "ring size");
+      } else {
+        const m = Kit.manualLayout(box.ratios.map((x) => x.value)), [input, lay, output, ...uppers] = partGroup(v.id, "manual-gears").children;
+        mesh(turn(input), m.input, turn(lay), m.lay, "input pair"); assert.equal(uppers.length, box.ratios.length);
+        uppers.forEach((u, n) => { near(across(u.children[0], "x") - 0.003, m.pairs[n].upper, 1e-3, "drawn size"); near(m.pairs[n].upper + m.pairs[n].lower, input.position.y - lay.position.y, 1e-9, "pair meets"); mesh(turn(lay), m.pairs[n].lower, turn(u), m.pairs[n].upper, `pair ${n + 1}`); near(turn(input) / turn(u), box.ratios[n].value, 1e-6, `gear ${n + 1} is its real ratio`); });
+        near(turn(uppers[gear - 1]), turn(output), 1e-9, `${what} carries the drive`); assert.ok(m.pairs[0].upper / m.pairs[0].lower > 2, "sizes clearly differ");
+      }
+    }
+  }
+});
+
+check("the Civic's belt touches both pulleys at five ratios, keeps its length, and runs at one speed", () => {
+  const belt = rig.cars.civic.belt, axle = car("civic").gearboxes[0].axle.value, lengths = [], p = new THREE.Vector3();
+  const set = (ratio, dt = 0) => rig.apply(stateFor("civic", { solution: { ...stateFor("civic").solution, ratio: ratio * axle, shaftRpm: 1500 } }), dt);
+  for (const ratio of [2.526, 1.8, 1, 0.65, 0.408]) {
+    set(ratio); const { first, second } = Kit.beltRadii(ratio, belt.apart, 2.526), g = belt.belt.getAttribute("position"), n = g.count / 4;
+    near(second / first, ratio, 1e-9, "ratio"); let round = 0; const mid = (i) => { const k = (i % n) * 4; return p.fromBufferAttribute(g, k).clone().addScaledVector(p.fromBufferAttribute(g, k + 1).sub(new THREE.Vector3().fromBufferAttribute(g, k)).normalize(), 0.005); };
+    for (let i = 0; i < n; i++) round += mid(i).distanceTo(mid(i + 1)); lengths.push(round);
+    for (const [at, r, on] of [[belt.first, first, "first"], [belt.second, second, "second"]]) {
+      const riding = Array.from({ length: n }, (_, i) => mid(i)).filter((q) => Math.abs(Math.hypot(q.x - at.x, q.y - at.y) - r) < 1e-4); assert.ok(riding.length >= 5, `${on} pulley at ${ratio}: ${riding.length}`);
+      /* The cone face at that radius stands exactly at the belt's edge, and the two halves never meet. */
+      for (const c of belt.cones.filter((x) => x.on === on)) { near(Math.abs(c.node.position.z) + r * Kit.BELT.slope, Kit.BELT.halfWide, 1e-9, "cone grips the belt"); assert.ok(c.node.position.z * c.side > 0, "halves apart"); }
+      assert.ok(r + 0.005 <= Kit.BELT.cones[on === "first" ? 0 : 1] && r > 0.03, `${on} ${r}`);
+    }
+    const [b, a] = rig.cars.civic.spinners.filter((s) => s.node.parent === partGroup("civic", "belt-gears")).map((s) => { const was = s.node.rotation.z; return () => s.node.rotation.z - was; }); set(ratio, 0.0005); near(a() * first, b() * second, 1e-9, "one belt speed"); assert.ok(a() < 0 && b() < 0, "both the wheels' way");
+  }
+  for (const l of lengths) near(l / lengths[0], 1, 0.01, "belt length");
+  for (const odd of [0.1, 9]) { set(odd); assert.ok(belt.ratio >= 0.408 && belt.ratio <= 2.526); }
+  assert.ok([...belt.belt.getAttribute("position").array].every(Number.isFinite));
+});
+
+check("the works can be clicked through the cut side of each case", () => {
+  for (const [v, box] of everyBox) {
+    if (v.kind === "hybrid") continue;
+    const layers = { ...ALL, body: false, frame: false, suspension: false, brakes: false, power: false }, own = worksOf(v.id, box.id), z = v.kind === "stepped" ? 1 : -1;
+    rig.apply(stateFor(v.id, { gearboxId: box.id, layers }), 0); rig.scene.updateMatrixWorld(true);
+    for (const id of new Set(own.map(Scene.partOf))) {
+      const hits = own.filter((o) => Scene.partOf(o) === id).filter((o) => { const b = boxOf(o), c = b.getCenter(new THREE.Vector3()); return [0, 0.3, 0.6, -0.3, -0.6].some((k) => rig.pick(new THREE.Raycaster(new THREE.Vector3(c.x + 0.004, c.y + (k * (b.max.y - b.min.y)) / 2, z * 3), new THREE.Vector3(0, 0, -z)))?.id === id); });
+      assert.ok(hits.length, `${v.id} ${box.id} ${id}`);
+    }
   }
 });
 

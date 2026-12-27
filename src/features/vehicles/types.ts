@@ -70,7 +70,18 @@ export interface MotorSpec {
 }
 
 export type CompareKey =
-  | "chassis" | "engineDirection" | "driven" | "gearbox" | "front" | "rear" | "brakes" | "weight" | "path";
+  | "chassis" | "engineDirection" | "driven" | "gearbox" | "front" | "rear" | "brakes" | "weight" | "path" | "steering";
+
+/** Null means the figure was not confirmed: the page says so, and nothing is filled in. */
+export interface SteeringSpec {
+  /** Turning circle, kerb to kerb. */
+  circleFt: Spec;
+  /** Hand-wheel degrees for each degree of the road wheels. */
+  ratio: Spec | null;
+  /** Hand-wheel turns from full right to full left. */
+  turns: Spec | null;
+  layout: "rack" | "box";
+}
 
 export interface VehicleData {
   id: VehicleId;
@@ -107,6 +118,7 @@ export interface VehicleData {
   discLb: { front: Spec; rear: Spec };
   towingLb: Spec | null;
   gcwrLb: Spec | null;
+  steering: SteeringSpec;
   compare: Record<CompareKey, Fact>;
   notes: readonly string[];
 }
@@ -233,6 +245,8 @@ export type LayerId = "body" | "frame" | "power" | "driveline" | "suspension" | 
 
 export interface SceneState {
   vehicleId: VehicleId;
+  /** Which gearbox's works to show, on cars sold with two. The first one when left out. */
+  gearboxId?: string;
   layers: Record<LayerId, boolean>;
   solution: DriveSolution;
   /** Height of the bump under the left rear wheel, inches. */
@@ -244,6 +258,10 @@ export interface SceneState {
   discF: { front: number; rear: number };
   /** Heat the car must get rid of at its present steady speed, kW. Left out when it cannot hold that speed. */
   heatKw?: number;
+  /** The hand wheel, from 0 (straight) to 1 (full left). Left out when straight. */
+  steer?: number;
+  /** Draw each car's turning circle on the road. */
+  rings?: boolean;
   selectedId: string | null;
   /** Which car the selected part is on; the first car when left out. */
   selectedCar?: VehicleId;
@@ -256,6 +274,7 @@ export interface SceneState {
 
 export interface SecondCar {
   vehicleId: VehicleId;
+  gearboxId?: string;
   solution: DriveSolution;
   rollDeg: number;
   discF: { front: number; rear: number };

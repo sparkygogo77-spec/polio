@@ -4,6 +4,7 @@ import type { Fact, Gearbox, RoadLoad, Spec, VehicleData, VehicleId } from "../t
 export const SOURCES = {
   f150Towing: "https://www.vdm.ford.com/content/dam/brand_ford/en_us/brand/towing/pdf/2024-Ford-F-150-Towing-Guide.pdf",
   f150Specs: "https://media.ford.com/content/dam/fordmedia/North%20America/US/product/2024/f150/2024%20Ford%20F-150%20Tech%20Specs.pdf",
+  f150Steering: "https://www.fromtheroad.ford.com/content/dam/fordmediasite/us/en/library/2024/specs/2024-Ford-F-150-Technical-Specs.pdf",
   tenSpeed: "https://en.wikipedia.org/wiki/Ford-GM_10-speed_automatic_transmission",
   jeep: "https://s3.amazonaws.com/chryslermedia.iconicweb.com/mediasite/specs/2026_JP_Wrangler_SPl4u58u77eeicb0t51n2lc8s5fg.pdf",
   civic: "https://hondanews.com/en-US/releases/release-c28e8d1efb94e520fef21ff3f800cb30-2025-honda-civic-sedan-specifications-features",
@@ -40,6 +41,9 @@ const disc = (front: number, rear: number) => {
   const why = "Estimate: the weight of one disc was not found. Change it with the slider.";
   return { front: e(front, "lb", why), rear: e(rear, "lb", why) };
 };
+
+const SEARCH = "Read in search results.";
+const noted = (spec: Spec, note: string): Spec => ({ ...spec, note });
 
 const TEN_SPEED = [4.696, 2.985, 2.146, 1.769, 1.52, 1.275, 1, 0.854, 0.689, 0.636];
 const tenSpeed = (axle: Spec, roadLoad: RoadLoad): Gearbox => ({ id: "auto", name: "10-speed automatic", ratios: list(TEN_SPEED, SOURCES.tenSpeed), axle, roadLoad });
@@ -78,6 +82,7 @@ export const VEHICLES: readonly VehicleData[] = [
     rollStiffness: e(1450, "lb-ft per degree"), barStiffness: e(450, "lb-ft per degree"), discLb: disc(26, 22),
     towingLb: s(13500, "lb", SOURCES.f150Towing),
     gcwrLb: e(17000, "lb", "Your own input: the limit for this exact truck was not confirmed. Read it off the real truck's towing guide."),
+    steering: { circleFt: noted(s(47.8, "ft", SOURCES.f150Steering), `For the 145.4 in wheelbase. ${SEARCH}`), ratio: null, turns: null, layout: "rack" },
     compare: {
       chassis: g("Body bolted on a ladder frame"),
       engineDirection: g("Lengthways, in front"),
@@ -88,6 +93,7 @@ export const VEHICLES: readonly VehicleData[] = [
       brakes: g("Friction discs only"),
       weight: e2("57 / 43"),
       path: g("Engine, gearbox, transfer case, two shafts, two axles"),
+      steering: g("Rack across the car, with two tie rods"),
     },
     notes: ["Up to 13,500 lb of towing is for the right setup, not every F-150.", "Low range is left out: its ratio was not confirmed for this truck."],
   },
@@ -114,6 +120,7 @@ export const VEHICLES: readonly VehicleData[] = [
     trackIn: s(64.4, "in", SOURCES.jeep), cgHeightIn: e(29, "in"), tyreDiameterIn: s(32.7, "in", SOURCES.jeep), efficiency: e(0.85, "of power"),
     rollStiffness: e(700, "lb-ft per degree"), barStiffness: e(500, "lb-ft per degree"), discLb: disc(22, 16),
     towingLb: s(5000, "lb", SOURCES.jeep), gcwrLb: s(10300, "lb", SOURCES.jeep),
+    steering: { circleFt: noted(s(38.8, "ft", SOURCES.jeep), "4-door."), ratio: s(14.9, ":1", SOURCES.jeep), turns: s(3.2, "turns", SOURCES.jeep), layout: "box" },
     compare: {
       chassis: g("Body bolted on a ladder frame"),
       engineDirection: g("Lengthways, in front"),
@@ -124,6 +131,7 @@ export const VEHICLES: readonly VehicleData[] = [
       brakes: g("Friction discs only"),
       weight: f("53 / 47", SOURCES.jeep),
       path: f("Engine, gearbox, transfer case, two shafts, two solid axles", SOURCES.jeep),
+      steering: { ...g("Steering box on the frame and long rods to the solid axle, with electro-hydraulic help"), source: "The box and rods are general knowledge. The electro-hydraulic help is in Jeep's own sheet." },
     },
     notes: ["The front sway bar can be unhooked by a switch so the axle can move further.", "Tyre height is worked out from the listed size, LT285/70R17."],
   },
@@ -145,6 +153,7 @@ export const VEHICLES: readonly VehicleData[] = [
     curbLb: s(2877, "lb", SOURCES.civic), frontShare: s(0.61, "of weight", SOURCES.civic), wheelbaseIn: s(107.7, "in", SOURCES.civic),
     trackIn: s(61.5, "in", SOURCES.civic), cgHeightIn: e(21, "in"), tyreDiameterIn: s(25.3, "in", SOURCES.civic), efficiency: e(0.85, "of power"),
     rollStiffness: e(520, "lb-ft per degree"), barStiffness: e(330, "lb-ft per degree"), discLb: disc(16, 10), towingLb: null, gcwrLb: null,
+    steering: { circleFt: noted(s(36.1, "ft", SOURCES.civic), "LX. The Sport needs 38.1 ft."), ratio: s(11.3, ":1", SOURCES.civic), turns: s(2.3, "turns", SOURCES.civic), layout: "rack" },
     compare: {
       chassis: g("One-piece body (unibody)"),
       engineDirection: g("Sideways, in front"),
@@ -155,6 +164,7 @@ export const VEHICLES: readonly VehicleData[] = [
       brakes: g("Friction discs only"),
       weight: f("61 / 39", SOURCES.civic),
       path: g("Engine, belt gearbox, two short front shafts"),
+      steering: g("Rack across the car, with two tie rods"),
     },
     notes: ["Tyre height is worked out from the listed size, 215/55R16.", "The 1.5L turbo is not in this sedan's 2025 list. It lives on in the Civic Si (200 hp, read in search results only)."],
   },
@@ -177,6 +187,7 @@ export const VEHICLES: readonly VehicleData[] = [
     curbLb: s(3450, "lb", SOURCES.camryPress), frontShare: e(0.6, "of weight"), wheelbaseIn: e(111, "in"), trackIn: e(63, "in"),
     cgHeightIn: e(21.5, "in"), tyreDiameterIn: e(26.5, "in"), efficiency: e(1, "of power", "Losses are left out so the power sums stay easy to check."),
     rollStiffness: e(580, "lb-ft per degree"), barStiffness: e(360, "lb-ft per degree"), discLb: disc(19, 11), towingLb: null, gcwrLb: null,
+    steering: { circleFt: e(38, "ft", "Estimate: listings disagree, 37.4 ft and 38.1 ft, so we use 38."), ratio: null, turns: null, layout: "rack" },
     compare: {
       chassis: g("One-piece body (unibody)"),
       engineDirection: g("Sideways, in front"),
@@ -187,6 +198,7 @@ export const VEHICLES: readonly VehicleData[] = [
       brakes: g("Motor slows the car first, friction discs do the rest"),
       weight: e2("60 / 40"),
       path: f("Engine and motors meet in one gear set, then two front shafts", SOURCES.ornl),
+      steering: g("Rack across the car, with two tie rods"),
     },
     notes: ["225 hp is the total. The weight is the lightest trim of a 3,450 to 3,649 lb range.", "The gear teeth are from the 2007 Camry. The 2025 unit, its motor torque and its battery size are not confirmed."],
   },
@@ -207,6 +219,7 @@ export const VEHICLES: readonly VehicleData[] = [
     curbLb: e(4400, "lb"), frontShare: e(0.48, "of weight"), wheelbaseIn: e(114, "in"), trackIn: e(64, "in"),
     cgHeightIn: e(20, "in"), tyreDiameterIn: e(28, "in"), efficiency: e(0.92, "of power"),
     rollStiffness: e(900, "lb-ft per degree"), barStiffness: e(520, "lb-ft per degree"), discLb: disc(24, 20), towingLb: null, gcwrLb: null,
+    steering: { circleFt: noted(s(39.8, "ft", SOURCES.teslaManual), `5 seats. ${SEARCH}`), ratio: null, turns: noted(s(2.4, "turns", SOURCES.teslaManual), SEARCH), layout: "rack" },
     compare: {
       chassis: g("One-piece body with a flat battery pack bolted under it"),
       engineDirection: g("No engine"),
@@ -217,6 +230,7 @@ export const VEHICLES: readonly VehicleData[] = [
       brakes: g("Motors slow the car first, friction discs do the rest"),
       weight: e2("48 / 52"),
       path: f("Battery, two motors, two gear sets, four short shafts", SOURCES.teslaManual),
+      steering: f("Electric rack across the car", SOURCES.teslaManual),
     },
     notes: ["This car's pack uses 2170 cells and is not structural: it is a flat box under a normal floor.", "Some Texas-built cars had a structural pack with 4680 cells, where the pack is the floor.", "The EPA rates the car at 390 hp (291 kW) in all. How that splits between front and rear is our guess, and so is the motor torque."],
   },
@@ -241,6 +255,7 @@ export const VEHICLES: readonly VehicleData[] = [
     curbLb: s(3821, "lb", SOURCES.mustangData), frontShare: e(0.54, "of weight"), wheelbaseIn: s(107.05, "in", SOURCES.mustangData),
     trackIn: s(63.5, "in", SOURCES.mustangData), cgHeightIn: e(20, "in"), tyreDiameterIn: e(27, "in"), efficiency: e(0.85, "of power"),
     rollStiffness: e(850, "lb-ft per degree"), barStiffness: e(650, "lb-ft per degree"), discLb: disc(28, 18), towingLb: null, gcwrLb: null,
+    steering: { circleFt: noted(s(37.8, "ft", SOURCES.mustangSpecs), `With 18 or 19 in wheels; 40.0 ft with 20 in. 2026 sheet. ${SEARCH}`), ratio: noted(s(15.5, ":1", SOURCES.mustangSpecs), SEARCH), turns: null, layout: "rack" },
     compare: {
       chassis: g("One-piece body (unibody)"),
       engineDirection: g("Lengthways, in front"),
@@ -251,6 +266,7 @@ export const VEHICLES: readonly VehicleData[] = [
       brakes: g("Friction discs only"),
       weight: e2("54 / 46"),
       path: f("Engine, gearbox, one long driveshaft, limited-slip rear", SOURCES.mustangSpecs),
+      steering: f("Electric rack across the car", SOURCES.mustangSpecs),
     },
     notes: ["Power is from the 2024 car and gearing from Ford's 2026 sheet.", "What the driveshaft is made of was not confirmed, so it is left out."],
   },
@@ -274,6 +290,7 @@ export const COMPARE_ROWS: readonly { key: keyof VehicleData["compare"]; label: 
   { key: "brakes", label: "Brakes and energy recovery", why: "A motor can turn motion back into charge. Friction brakes can only turn it into heat." },
   { key: "weight", label: "Weight front / rear, %", why: "Weight over the driven wheels helps them grip when you set off." },
   { key: "path", label: "Path of the power", why: "Every extra shaft and gear adds weight and loses a little power, but lets the drive reach more wheels." },
+  { key: "steering", label: "Steering", why: "A rack is light and direct. A box and long rods suit a solid axle, because the rods can follow it as it moves." },
 ];
 
 /** Every Spec inside a value, with its path. The test walks this so no number slips in unmarked. */
