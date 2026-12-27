@@ -7,9 +7,9 @@
  */
 import { create } from "zustand";
 import { HELPER_ORIGIN } from "@/features/agents/context";
-import { restoreSmall, saveSmall } from "@/core/keepSmall";
+import { fitSmall, restoreSmall, saveSmall } from "@/core/keepSmall";
 import { iteratePress, iterateNote, addTag, moveTag, removeTag, giveVerdict, pickAnswer, tagsLine, tagsOrSeed, verdictNote, verdictPress, type Level, type Tag, type Verdict, type Verdicts } from "./verdictRules";
-import { iterateRow, keepSent, OUTBOX_KEY, outgoing, readList, SENT_KEY, sendOne, type Outgoing, type SentRow, type Step } from "./outbox";
+import { isList, iterateRow, joinRows, keepSent, leftIds, OUTBOX_KEY, outgoing, putRow, rowsIn, saysNotKept, SENT_KEY, sendOne, stillWaiting, type Outgoing, type SentRow, type Step } from "./outbox";
 
 const KEY = "polio.verdicts", TAGS_KEY = "polio.verdict.tags";
 
@@ -131,9 +131,58 @@ async function post(path: string, body: Record<string, unknown>): Promise<Step> 
 
 /* ❓ QFIX item 6: the outbox (sent again until it lands) and what landed today (`outbox.ts`). */
 const store = (k: string) => { try { return typeof window === "undefined" ? null : localStorage.getItem(k); } catch { return null; } };
-const save = (k: string, v: unknown) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* this page only */ } };
-export const useVerdictLog = create<{ outbox: Outgoing[]; sent: SentRow[]; sending: boolean }>()(() => ({ outbox: readList<Outgoing>(store(OUTBOX_KEY)), sent: readList<SentRow>(store(SENT_KEY)), sending: false }));
-const setLog = (p: { outbox?: Outgoing[]; sent?: SentRow[] }) => { useVerdictLog.setState(p); if (p.outbox) save(OUTBOX_KEY, p.outbox); if (p.sent) save(SENT_KEY, p.sent); };
+/** Rows the small store does not hold as they are now, the ids that are over, and when J last took an option back. */
+const mine = { [OUTBOX_KEY]: new Map<string, Outgoing>(), [SENT_KEY]: new Map<string, SentRow>() }, gone = new Set<string>(), takenAt = new Map<string, number>();
+const sentNow = () => joinRows(rowsIn<SentRow>(store(SENT_KEY)), mine[SENT_KEY].values()).sort((a, b) => a.at - b.at);
+const waitingNow = () => stillWaiting(joinRows(rowsIn<Outgoing>(store(OUTBOX_KEY)), mine[OUTBOX_KEY].values(), gone), sentNow());
+export const useVerdictLog = create<{ outbox: Outgoing[]; sent: SentRow[]; sending: boolean }>()(() => ({ outbox: waitingNow(), sent: sentNow(), sending: false }));
+/** Shows both lists as they are stored now, writing nothing. */
+const showLog = () => useVerdictLog.setState({ outbox: waitingNow(), sent: sentNow() });
+function save<T extends { id: string }>(key: string, rows: T[], unkept: Map<string, T>) {
+  const text = JSON.stringify(rows);
+  try {
+    /* No room for all of it: at least the rows that are over leave the small store, so no other tab sends them again. */
+    if (!fitSmall(localStorage, key, text)) {
+      const held = new Set(rowsIn(store(key)).map((r) => r.id));
+      fitSmall(localStorage, key, JSON.stringify(rows.filter((r) => held.has(r.id))));
+    }
+  } catch { /* storage is shut */ }
+  saveSmall(key, text);
+  const held = new Map(rowsIn(store(key)).map((r) => [r.id, JSON.stringify(r)]));
+  unkept.clear();
+  for (const r of rows) if (held.get(r.id) !== JSON.stringify(r)) unkept.set(r.id, r);
+}
+const saveWaiting = (rows: Outgoing[]) => { save(OUTBOX_KEY, rows, mine[OUTBOX_KEY]); showLog(); };
+const saveSent = (row: SentRow) => { save(SENT_KEY, keepSent(sentNow(), row), mine[SENT_KEY]); showLog(); };
+/* The big store tells no other tab of a change, so the ids that are over are said out loud. */
+const tabs = typeof window !== "undefined" && typeof BroadcastChannel !== "undefined" ? new BroadcastChannel(OUTBOX_KEY) : null;
+if (tabs) tabs.onmessage = (e: MessageEvent<unknown>) => { if (Array.isArray(e.data)) { for (const id of e.data) gone.add(String(id)); showLog(); } };
+function over(ids: string[]) {
+  if (!ids.length) return;
+  for (const id of ids) gone.add(id);
+  tabs?.postMessage(ids);
+  saveWaiting(waitingNow());
+}
+/** The rows the small store had no room for, unless they landed or were taken back meanwhile. */
+function joinBig() {
+  restoreSmall(SENT_KEY, (t) => { for (const r of joinRows(rowsIn<SentRow>(t), mine[SENT_KEY].values())) mine[SENT_KEY].set(r.id, r); showLog(); });
+  restoreSmall(OUTBOX_KEY, (t) => {
+    const late = rowsIn<Outgoing>(t).filter((o) => o.at > (takenAt.get(tickedKey(o.question, o.option)) ?? -1));
+    for (const r of joinRows(late, mine[OUTBOX_KEY].values(), gone)) mine[OUTBOX_KEY].set(r.id, r);
+    showLog();
+  });
+}
+/** Whether a reload would find the row: in the small store, else in the big one (its write may still be under way). */
+async function isKept(id: string): Promise<boolean> {
+  if (rowsIn(store(OUTBOX_KEY)).some((r) => r.id === id)) return true;
+  if (typeof indexedDB === "undefined") return false;
+  let found = false;
+  for (let i = 0; i < 10 && !found; i++) {
+    restoreSmall(OUTBOX_KEY, (t) => { found ||= rowsIn(t).some((r) => r.id === id); });
+    await new Promise((ok) => setTimeout(ok, 50));
+  }
+  return found;
+}
 const verdictBody = (o: Outgoing) => o.iterate ? iteratePress(o.question, o.option, o.tags) : verdictPress(o.question, o.option, o.level, o.words, o.tags, o.score, o.more);
 const noteBody = (o: Outgoing) => ({ kind: "note", target: o.question, text: o.iterate ? iterateNote(o.option, o.tags) : verdictNote(o.option, o.level, o.words, o.tags, o.score, o.more) });
 const answerOf = (o: Outgoing) => ({ id: o.question, answer: [pickAnswer(o.option, o.words), tagsLine(o.tags)].filter(Boolean).join("\n") });
@@ -142,23 +191,65 @@ const answerPost = (b: Record<string, unknown>) => post("/lanes/answer", b);
 
 /** One row through the Helper; what is left goes (back) in the outbox, what landed in the day's list. */
 const flying = new Set<string>();
-async function deliver(o: Outgoing): Promise<string> {
+async function deliver(id: string): Promise<string> {
   /* One row is never on its way twice (a press and the outbox's resend at the same moment would write it twice). */
-  if (flying.has(o.id)) return "";
-  flying.add(o.id);
-  const r = await sendOne(o, press, answerOf, answerPost, verdictBody, noteBody, Date.now()).finally(() => flying.delete(o.id));
-  const s = useVerdictLog.getState();
-  const rest = s.outbox.filter((x) => x.id !== o.id);
-  setLog({ outbox: r.left ? [...rest, r.left] : rest, ...(r.sent ? { sent: keepSent(s.sent, r.sent) } : {}) });
-  return r.says;
+  if (flying.has(id)) return "";
+  flying.add(id);
+  try {
+    if (!(await hold())) return ""; /* another tab is sending: it takes this row too, or the next resend does */
+    let r: Awaited<ReturnType<typeof sendOne>>;
+    try {
+      const o = waitingNow().find((x) => x.id === id);
+      if (!o) { showLog(); return ""; } /* another tab sent it, or J took it back */
+      r = await sendOne(o, press, answerOf, answerPost, verdictBody, noteBody, Date.now());
+      const still = waitingNow().some((x) => x.id === id);
+      if (r.left && still) saveWaiting(putRow(waitingNow(), r.left));
+      if (r.sent) saveSent(r.sent);
+      if (!r.left) over([id]);
+      if (!still) return "";
+    } finally { letGo(); }
+    if (!r.left || (await isKept(id))) return r.says;
+    const says = saysNotKept(r.says), now = waitingNow().find((x) => x.id === id);
+    if (now) saveWaiting(putRow(waitingNow(), { ...now, last: says }));
+    return says;
+  } finally { flying.delete(id); }
 }
+
+/**
+ * One tab sends at a time, or each would post the same waiting row. Sends of this tab share the lock, so a new press
+ * never waits for an earlier one. Without `navigator.locks` every tab sends, as before.
+ */
+let holds = 0, locked = false, open = () => {}, asking: Promise<boolean> | null = null, freed: Promise<unknown> = Promise.resolve();
+async function hold(): Promise<boolean> {
+  const locks = typeof navigator === "undefined" ? undefined : navigator.locks;
+  holds++;
+  if (locked || !locks) return true;
+  asking ??= freed.then(() => new Promise<boolean>((ok) => {
+    freed = locks.request(OUTBOX_KEY, { ifAvailable: true }, (lock) => {
+      locked = !!lock;
+      ok(locked);
+      return lock ? new Promise<void>((done) => { open = done; }) : undefined;
+    }).catch(() => ok(true)); /* locks are shut here: send as before */
+  })).finally(() => { asking = null; });
+  const mayGo = await asking;
+  if (!mayGo) holds--;
+  return mayGo;
+}
+function letGo() { if (!--holds && locked) { locked = false; open(); } }
 
 /** Sends every row still waiting, oldest first; stops at the first that does not land (the Helper is still away). */
 export async function flushVerdicts(): Promise<number> {
   if (useVerdictLog.getState().sending) return useVerdictLog.getState().outbox.length;
   useVerdictLog.setState({ sending: true });
   try {
-    for (const o of [...useVerdictLog.getState().outbox].sort((a, b) => a.at - b.at)) if (await deliver(o)) break;
+    /* Read again after each one: another tab may have added a row, or taken one. */
+    const tried = new Set<string>();
+    for (;;) {
+      const o = waitingNow().sort((a, b) => a.at - b.at).find((x) => !tried.has(x.id));
+      if (!o) break;
+      tried.add(o.id);
+      if (await deliver(o.id)) break;
+    }
   } finally { useVerdictLog.setState({ sending: false }); }
   return useVerdictLog.getState().outbox.length;
 }
@@ -176,14 +267,14 @@ export async function sendVerdict(question: string, option: string, level: Level
   keep(giveVerdict(useVerdicts.getState().all, question, option, level, words, undefined, opts.score, opts.several));
   const score = useVerdicts.getState().all[question]?.[option]?.score;
   const o = outgoing(question, option, level, words, opts.tags ?? [], opts.answer !== false, Date.now(), score, opts.more ?? moreOf(question, option));
-  setLog({ outbox: [...useVerdictLog.getState().outbox, o] });
-  return deliver(o);
+  saveWaiting([...waitingNow(), o]);
+  return deliver(o.id);
 }
 
 if (typeof window !== "undefined") {
   const again = () => { if (useVerdictLog.getState().outbox.length) void flushVerdicts(); };
   setInterval(again, 15_000);
-  window.addEventListener("focus", again);
+  window.addEventListener("focus", () => { joinBig(); again(); });
   window.addEventListener("online", again);
   setTimeout(again, 3000);
   (window as unknown as { __verdicts?: unknown }).__verdicts = { log: () => useVerdictLog.getState(), flush: flushVerdicts };
@@ -192,7 +283,11 @@ if (typeof window !== "undefined") {
 /** 🎚 RATESEND: one press through the Helper; "" when it landed, else why not (never kept to go later). */
 export async function postPlain(body: Record<string, unknown>): Promise<string> { const r = await post("/lanes/press", body); return r.ok ? "" : r.says.replace(/ ?Kept here;.*$/, ""); }
 /** 🎚 RATESEND: rows taken back before they left never leave; the options read as they did before that Send. */
-export const dropOutbox = (rows: readonly { question: string; option: string }[]) => setLog({ outbox: useVerdictLog.getState().outbox.filter((o) => !rows.some((r) => r.question === o.question && r.option === o.option)) });
+export function dropOutbox(rows: readonly { question: string; option: string }[]) {
+  const keys = new Set(rows.map((r) => tickedKey(r.question, r.option)));
+  for (const k of keys) takenAt.set(k, Date.now());
+  over(waitingNow().filter((o) => keys.has(tickedKey(o.question, o.option))).map((o) => o.id));
+}
 export function putVerdicts(rows: readonly { question: string; option: string; was: Verdict | null }[]) {
   const all = { ...useVerdicts.getState().all };
   for (const r of rows) {
@@ -206,13 +301,24 @@ export function putVerdicts(rows: readonly { question: string; option: string; w
 /** 🎯 ROUNDS3: "3 new + polish this": one press on a picked option; returns "" when it went, else the words to show. */
 export async function sendIterate(question: string, option: string, tags: readonly Tag[] = []): Promise<string> {
   const o = iterateRow(question, option, tags, Date.now());
-  setLog({ outbox: [...useVerdictLog.getState().outbox, o] });
-  return deliver(o);
+  saveWaiting([...waitingNow(), o]);
+  return deliver(o.id);
 }
 
 if (typeof window !== "undefined") {
   restoreSmall(TAGS_KEY, (t) => { try { useTags.setState({ tags: tagsOrSeed(JSON.parse(t) as Tag[]) }); } catch { /* none */ } });
   restoreSmall(TICKED_KEY, (t) => { try { useTicked.setState({ all: JSON.parse(t) as Record<string, Tag[]> }); } catch { /* none */ } });
   restoreSmall(KEY, (t) => { try { useVerdicts.setState({ all: JSON.parse(t) as Verdicts }); } catch { /* none */ } });
+  joinBig();
+  window.addEventListener("storage", (e) => {
+    if (e.key !== OUTBOX_KEY && e.key !== SENT_KEY) return;
+    if (e.newValue !== null && !isList(e.newValue)) {
+      /* Unreadable: what is shown stays, and the next change here writes it back. */
+      const s = useVerdictLog.getState();
+      for (const o of s.outbox) mine[OUTBOX_KEY].set(o.id, o);
+      for (const r of s.sent) mine[SENT_KEY].set(r.id, r);
+    } else if (e.key === OUTBOX_KEY) for (const id of leftIds(e.oldValue, e.newValue)) gone.add(id);
+    showLog();
+  });
   window.addEventListener("storage", (e) => { if (e.key === KEY) useVerdicts.setState({ all: read() }); if (e.key === TAGS_KEY) useTags.setState({ tags: readTags() }); if (e.key === TICKED_KEY) useTicked.setState({ all: readTicked() }); });
 }
