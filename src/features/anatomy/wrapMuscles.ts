@@ -6,10 +6,10 @@ import { closeSheet, faceOut, read, type Knots } from "./trunkMuscles.ts";
 const DEG = Math.PI / 180;
 
 /** The skull with its thin cover of muscle at each height: half its width, and how far forward it reaches. */
-const HEAD_WIDTH: Knots = [
+export const HEAD_WIDTH: Knots = [
   [1.585, 0.06], [1.61, 0.067], [1.64, 0.071], [1.66, 0.076], [1.68, 0.076], [1.7, 0.068], [1.715, 0.056], [1.725, 0.045],
 ];
-const HEAD_FRONT: Knots = [
+export const HEAD_FRONT: Knots = [
   [1.585, 0.08], [1.64, 0.083], [1.652, 0.088], [1.665, 0.0895], [1.68, 0.0865], [1.7, 0.074], [1.715, 0.06], [1.725, 0.048],
 ];
 

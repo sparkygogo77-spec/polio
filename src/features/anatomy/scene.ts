@@ -35,6 +35,7 @@ import type {
 import { outwardFrom, pressUnderSkin, segmentProfile, tuckUnderSkin } from "./bodyOutline.ts";
 import { drawerShift, fitBoxDistance, freeWidth, type DrawerCover } from "./cameraFit.ts";
 import { buildTrunkSheet, pressUnderTrunk, tuckUnderTrunk } from "./trunkMuscles.ts";
+import { buildSkullBone } from "./skullBones.ts";
 import { buildEyeRing, buildHeadSheet, buildShoulderCap } from "./wrapMuscles.ts";
 import {
   SliceIndicatorRig,
@@ -3051,7 +3052,15 @@ export class AnatomyStage {
         curveLength = Math.max(0.01, curve.getLength());
       }
 
-      if (structure.organShape) {
+      const fitted = buildSkullBone(structure.id);
+      if (fitted) {
+        /* Built in body coordinates, so it meets its neighbours. */
+        const mesh = new THREE.Mesh(ensureFiniteAttributes(fitted), mainMaterial);
+        mesh.renderOrder = structure.organShape ? 3 : 4;
+        group.add(mesh);
+        mainMeshes.push(mesh);
+        hitObjects.push(mesh);
+      } else if (structure.organShape) {
         const organ = structure.organShape;
         group.position.set(organ.center[0], organ.center[1], organ.center[2]);
         basePosition.copy(group.position);
@@ -3533,9 +3542,9 @@ export class AnatomyStage {
       v.peelAlpha = this.computePeelAlpha(v.effectiveLayerDepth);
       v.isPeeledOut = v.peelAlpha <= 0.03;
 
-      const id = v.structure.id;
+      const partId = v.structure.id;
       const doubled =
-        BONE_DOUBLES.has(id) && this.visibleSystems.skeletal !== false && id !== this.selectedId && id !== this.injuryTargetId;
+        BONE_DOUBLES.has(partId) && this.visibleSystems.skeletal !== false && partId !== this.selectedId && partId !== this.injuryTargetId;
       const visible = sysVisible && !v.isPeeledOut && !doubled;
       v.group.visible = visible;
       if (!visible) continue;
