@@ -5,7 +5,7 @@
  */
 import * as THREE from "three";
 import { tagSpot } from "@/features/creatures/guest";
-import { doingWords, sayPlain } from "@/features/creatures/plainName";
+import { doingWords, plainName, sayPlain } from "@/features/creatures/plainName";
 import type { ModelStage } from "../viewer";
 import { isItem } from "@/features/creatures/behave";
 
@@ -39,7 +39,7 @@ export function drawThoughts(this: ModelStage) {
   for (const g of this.guests) if (!g.item) all.push({ id: g.id, at: spot(g.id, (out) => g.tagAt(out), g.base, Math.max(1.5, g.radius * 1.8)), text: g.thinks() });
   /* 🎬 ANIMPLAY (J, 3 Dec, on "winding up at creatures-croc-croc-r1-t1-glb"): thoughts say words, never file names. */
   const names = thoughtNames.call(this);
-  for (const m of all) m.text = sayPlain(m.text, names, m.id);
+  for (const m of all) m.text = tagWords(sayPlain(m.text, names, m.id), names[m.id] ?? "");
   /* 🔨 ANVIL: the villager's name over his head (not a thought: it stays his name). */
   if (w.person.userData.name && w.person.visible) all.push({ id: "villager", at: overVillager.copy(w.person.position).setY(w.person.position.y + 2.25), text: String(w.person.userData.name) });
   const wide = this.camera.fov, fov = THREE.MathUtils.degToRad(Number.isFinite(wide) ? THREE.MathUtils.clamp(wide, 1, 179) : 50);
@@ -80,6 +80,13 @@ export function drawThoughts(this: ModelStage) {
   for (const id of this.tagSpots.keys()) if (!seen.has(id)) this.tagSpots.delete(id);
   const hidden = covers.get(this);
   if (hidden) for (const id of hidden.keys()) if (!seen.has(id)) hidden.delete(id);
+}
+
+/** The words on a tag. It stands alone over a body, so a dead one says who it was ("mammoth: dead"); a pane has the name over it already. */
+export function tagWords(text: string, name: string): string {
+  if (text !== "dead") return text;
+  const who = plainName(name).replace(/^the /, "");
+  return who === "it" ? text : `${who}: dead`;
 }
 
 /** 💬 SANDWORDS: the first creature's thought, never "waking up" over one asleep for minutes: what it does, in words. */

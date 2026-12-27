@@ -1386,11 +1386,31 @@ export function buildPresetPlace(presetId: ModHubPresetId, seedOverride?: string
         }
       }
     }
+    /* Two ways to go (J: "within a cave as doom so i can get out or go deeper"). `top`: the block walked on; three clear over it. */
+    const carve = (x: number, z: number, top: number, clearTo = top + 3) => {
+      for (let y = top + 1; y <= clearTo; y++) G.set(cx + x, y, cz + z, "air");
+    };
+    /* Out: level through the west wall to a ledge under the open sky, a two-block lip at the world's edge. */
+    for (let x = -28; x <= -22; x++) for (let z = -1; z <= 1; z++) {
+      G.set(cx + x, SEA - 1, cz + z, "stone");
+      carve(x, z, SEA - 1);
+    }
+    for (let x = -31; x <= -29; x++) for (let z = -2; z <= 2; z++) carve(x, z, SEA - 1, y0 + H - 1);
+    for (let z = -2; z <= 2; z++) carve(-32, z, SEA + 1, y0 + H - 1);
+    /* Deeper: a ramp down inside the south-east wall, one block a step, to a room on the lowest floor there is. */
+    for (let x = 15; x <= 20; x++) for (let z = 16; z <= 18; z++) {
+      const top = SEA - 1 - (x - 15);
+      G.set(cx + x, top, cz + z, "stone");
+      carve(x, z, top, top + 4);
+    }
+    for (let x = 21; x <= 28; x++) for (let z = 13; z <= 20; z++) carve(x, z, y0);
+    G.set(cx - 25, SEA + 3, cz, "glowstone");
+    G.set(cx + 24, y0 + 4, cz + 17, "glowstone");
     mobs.push(
       { kind: "creeper", x: -8.5, z: 6.5, biome: "cave" },
       { kind: "creeper", x: 9.5, z: -7.5, biome: "cave" },
     );
-    features.push("vaulted_cavern", "stalactites", "glow_pockets", "cavern_pillars");
+    features.push("vaulted_cavern", "stalactites", "glow_pockets", "cavern_pillars", "way_out", "lower_room");
   } else if (presetId === "moon_crater_low_g") {
     // Multi-ring lunar regolith impact crater + north lunar monolith
     for (let k = 0; k < D; k++) {
@@ -1627,6 +1647,9 @@ export type LiveSandboxAdapters = {
   kit?: LiveKitLike | null;
   setDay?: (patch: { hour?: number; run?: boolean }) => void;
   setZombies?: (patch: { on: boolean; startRound?: number; gameSpeed?: number }) => void;
+  /** Reset: J's own time and zombie sliders come back. Without these the defaults are set. */
+  clearDay?: () => void;
+  clearZombies?: () => void;
   preserveCamera?: boolean;
   /** When false, skips writing to global zustand stores (used for isolated dry-runs). Defaults to true. */
   syncStores?: boolean;
@@ -2000,8 +2023,9 @@ export function resetLiveSandbox(adapters: LiveSandboxAdapters = {}): ApplySandb
     appliedSystems.push("physics", "movement", "wallJump", "powerSlam", "pixelGore", "sky", "ballistics");
   }
 
-  if (adapters.setDay) {
-    adapters.setDay({ hour: START_HOUR, run: false });
+  if (adapters.clearDay || adapters.setDay) {
+    if (adapters.clearDay) adapters.clearDay();
+    else adapters.setDay?.({ hour: START_HOUR, run: false });
     appliedSystems.push("daylight");
   }
 
@@ -2038,8 +2062,9 @@ export function resetLiveSandbox(adapters: LiveSandboxAdapters = {}): ApplySandb
     appliedSystems.push("defenseBudget", "nightMobs", "loadout");
   }
 
-  if (adapters.setZombies) {
-    adapters.setZombies({ on: false, startRound: 1, gameSpeed: 1 });
+  if (adapters.clearZombies || adapters.setZombies) {
+    if (adapters.clearZombies) adapters.clearZombies();
+    else adapters.setZombies?.({ on: false, startRound: 1, gameSpeed: 1 });
     appliedSystems.push("zombies");
   }
 

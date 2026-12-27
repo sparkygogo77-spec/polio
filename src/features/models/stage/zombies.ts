@@ -18,7 +18,8 @@ import { postFeel } from "@/features/playtest/feel/bus";
 import * as R from "@/features/zombies/rules";
 import { ZOMBIES } from "@/features/zombies/numbers";
 import { buildFlow, flowDir, flowStale, flowSteps, groundKey, type Flow } from "@/features/zombies/flow";
-import { floorNear } from "@/features/play/nightMobs";
+import { clearLine, EditedGround } from "@/features/zombies/standing";
+import { floorNear, floorOnWay } from "@/features/play/nightMobs";
 import { Wounds } from "@/features/play/wounds";
 import { matterOf } from "@/features/play/woundRules";
 import { poseFigure, zombieFigure, ZOMBIE_TALL, type Figure } from "@/features/zombies/figure";
@@ -31,6 +32,8 @@ import { crawlStroke, zombieLegLoss } from "@/features/creatures/brain";
 const SPAWN_OUT = 20;
 const FLOW_RADIUS = 32;
 const HALF = 0.3;
+/** Roofed blocks you can walk to that make a place beside you a cave: more than a house or an overhang has. */
+const CAVE_CELLS = 256;
 const EYE = 1.62;
 
 /** What J sets with the HUD's sliders (sandbox only; the game reads zombies.json). */
@@ -181,27 +184,29 @@ export class ZombieMode {
   }
   /** In a cave or a building: each one stands on the floor at its own height, not on the highest block over it. */
   private roofed = false;
-  private floors = new Map<number, number>();
+  private floors = new Map<number, number | null>();
   private madeIn: unknown = null;
   /** The ground at a spot, for whoever stands at height `near` (you, when nobody is named). */
-  private ground(x: number, z: number, near = this.level): number | null { return this.roofed ? this.floorAt(x, z, near) : this.stage.groundAt(x, z); }
+  private ground(x: number, z: number, near = this.level): number | null { return this.roofed || this.edited.has(x, z) ? this.floorAt(x, z, near) : this.stage.groundAt(x, z); }
+  /** The blocks J placed and dug: a wall he builds is a wall to them, a doorway he digs is a way in. */
+  private edited = new EditedGround();
   /** Your own height, for the path finding (one field for all). */
   private level = 0;
   /** A block column's floor by height, kept until the next look at the ground (a second at most). */
-  private floorAt(x: number, z: number, near: number): number {
+  private floorAt(x: number, z: number, near: number): number | null {
     const i = Math.floor(x), k = Math.floor(z), h = Math.floor(near + 1e-3), key = ((i + 1e4) * 2e4 + k + 1e4) * 1024 + h + 512;
     let y = this.floors.get(key);
     if (y === undefined) {
-      const w = this.stage.oneWorld();
-      y = floorNear(w, i + 0.5, k + 0.5, h);
-      /* a rise of two or three blocks on the way is floor too, not a wall */
-      if (y > h + 4) { const up = floorNear(w, i + 0.5, k + 0.5, h + 3); if (up <= h + 4) y = up; }
+      if (this.edited.has(x, z)) y = this.edited.floor(x, z, h, this.stage.groundAt(i + 0.5, k + 0.5));
+      else y = floorOnWay(this.stage.oneWorld(), i + 0.5, k + 0.5, h);
       this.floors.set(key, y);
     }
     return y;
   }
   /** Rock or a ceiling over you, or over most of what is round you (a cave with a hole in its roof). A tree is neither. */
-  private underRoof(me: THREE.Vector3): boolean {
+  /** Out on a ledge or a step from the mouth of a cave you were in counts as in it: they follow you out.
+   *  So does starting there (`first`), when a cave's worth of floor under that roof can be walked to from where you stand. */
+  private underRoof(me: THREE.Vector3, was: boolean, first: boolean): boolean {
     const w = this.stage.oneWorld?.();
     if (!w?.solid) return false;
     const over = (x: number, z: number) => {
@@ -210,19 +215,52 @@ export class ZombieMode {
       return /leaves|_log|_wood|stem|mushroom_block/.test(w.blockAt?.(i, top - 0.5, k) ?? "") ? 0 : 1;
     };
     if (over(me.x, me.z)) return true;
+    const beside = () => { for (let a = 0; a < 8; a++) for (const r of [2, 4, 6]) { const t = a / 8 * Math.PI * 2; if (over(me.x + Math.cos(t) * r, me.z + Math.sin(t) * r)) return true; } return false; };
+    if ((was || first) && beside() && (was || this.caveFrom(me, over))) return true;
     let under = 0;
     for (let a = 0; a < 16; a++) { const t = a / 16 * Math.PI * 2; under += over(me.x + Math.cos(t) * 13, me.z + Math.sin(t) * 13); }
     return under >= 8;
   }
-  private lookRound(me: THREE.Vector3) { this.floors.clear(); this.level = me.y; this.roofed = this.underRoof(me); }
+  /** Whether a cave's worth of roofed floor can be walked to from here. */
+  private caveFrom(me: THREE.Vector3, over: (x: number, z: number) => number): boolean {
+    const was = this.roofed;
+    this.roofed = true; // the floors under the roof, not the hill over them
+    const way = this.makeFlow(me);
+    this.roofed = was;
+    let cells = 0;
+    for (let c = 0; c < way.dist.length; c++) {
+      if (way.dist[c]! < 0) continue;
+      cells += over(way.x0 + c % way.size + 0.5, way.z0 + Math.floor(c / way.size) + 0.5);
+      if (cells >= CAVE_CELLS) return true;
+    }
+    return false;
+  }
+  private lookRound(me: THREE.Vector3, first = false) {
+    this.floors.clear();
+    this.level = me.y;
+    this.edited.look(this.stage.oneWorld?.(), this.stage.playKit?.()?.edits);
+    this.roofed = this.underRoof(me, this.roofed, first);
+  }
+  /** Nothing solid between its chest and yours: no swipe through a wall. */
+  private sees(z: Z, me: THREE.Vector3) {
+    const solid = this.edited.solid;
+    return !solid || clearLine(solid, { x: z.p.x, y: z.p.y + 1.2, z: z.p.z }, { x: me.x, y: me.y + EYE - 0.4, z: me.z });
+  }
+  /** Two blocks meeting at a corner leave no gap to slip through (only where J has changed the ground). */
+  private cutsCorner(z: Z, nx: number, nz: number) {
+    if (!this.edited.any || Math.floor(nx) === Math.floor(z.p.x) || Math.floor(nz) === Math.floor(z.p.z)) return false;
+    const shut = (x: number, k: number) => { const y = this.ground(x, k, z.p.y); return y === null || y - z.p.y > 1.05; };
+    return shut(nx, z.p.z) && shut(z.p.x, nz);
+  }
   private wet(x: number, z: number, near?: number): boolean { const g = this.stage.gen; if (!g || !("waterAt" in g)) return false; const w = (g as { waterAt: (x: number, z: number) => number | null }).waterAt(x, z); const h = this.ground(x, z, near); return w !== null && h !== null && w > h + 0.3; }
 
   /** Six spawn spots on a ring at the sandbox's edge round the player, each on dry ground. */
   placeSpawners() {
     const p = this.playerAt();
     this.spawners = [];
+    if (this.madeIn !== this.stage.gen) this.roofed = false;
     this.madeIn = this.stage.gen;
-    this.lookRound(p);
+    this.lookRound(p, true);
     if (this.roofed) { this.placeInside(p); return; }
     for (let i = 0; i < 6; i++) {
       for (let r = SPAWN_OUT; r >= 8; r -= 2) {
@@ -339,12 +377,14 @@ export class ZombieMode {
     if (z.swipeT > 0) z.swipeT = Math.max(0, z.swipeT - dt * 2.5);
     const dx = me.x - z.p.x, dz = me.z - z.p.z, gap = Math.hypot(dx, dz);
     const reach = N.zombie.reach;
-    if (gap > reach - 0.05 + 1e-6) {
+    /* in reach but behind a wall it keeps walking, round to the way in */
+    const near = gap <= reach - 0.05 + 1e-6, walled = gap <= 2.5 && !this.sees(z, me);
+    if (!near || walled) {
       const field = this.flow && flowDir(this.flow, z.p.x, z.p.z);
-      const [fx, fz] = field ?? [dx / gap, dz / gap];
+      const [fx, fz] = field ?? [dx / (gap || 1), dz / (gap || 1)];
       const flank = gap > 2.2 ? z.flankBias * 0.48 * Math.min(1, gap - 2.2) : 0;
       let x = fx - fz * flank, y = fz + fx * flank;
-      if (gap <= 2.5) {
+      if (gap <= 2.5 && !walled) {
         // Aim inside swipe range so even a slot on the far side keeps closing.
         const blend = Math.min(1, (2.5 - gap) * 3);
         x += ((dx + Math.cos(z.slotAngle) * reach * 0.8) / gap - x) * blend;
@@ -362,7 +402,7 @@ export class ZombieMode {
       /* 🧟 WAVE23: a crawler drags itself on in pulls (each arm's stroke surges it on, the reach between slows it) */
       const limp = !z.body.crawling && (z.body.legL <= 0 || z.body.legR <= 0);
       const surge = z.body.crawling ? crawlStroke(z.fig.phase).surge : 1 + (limp ? 0.2 : 0.08) * Math.sin(z.fig.phase + z.gaitSeed);
-      const want = Math.min(z.speed * (limp ? 0.72 : 1) * surge * dt, gap - (reach - 0.05));
+      const want = Math.min(z.speed * (limp ? 0.72 : 1) * surge * dt, walled ? Infinity : gap - (reach - 0.05));
       let nx = z.p.x + x / length * want, nz = z.p.z + y / length * want;
       /* Keep 0.6 apart: no zombie walks into another. */
       for (const o of live) {
@@ -378,7 +418,7 @@ export class ZombieMode {
         if (live.some((o) => o !== z && Math.hypot(nx - o.p.x, nz - o.p.z) < 2 * HALF)) return;
       }
       /* Up a block at most, down three at most, never into water. */
-      if (gy !== null && gy - z.p.y <= 1.05 && z.p.y - gy <= 3.05 && !this.wet(nx, nz, z.p.y)) {
+      if (gy !== null && gy - z.p.y <= 1.05 && z.p.y - gy <= 3.05 && !this.wet(nx, nz, z.p.y) && !this.cutsCorner(z, nx, nz)) {
         z.moved = Math.hypot(nx - z.p.x, nz - z.p.z);
         z.p.set(nx, gy, nz);
       }

@@ -6,6 +6,7 @@ import type { Standins } from "../creatures/standins";
 import { SLAM_NOTE, TUNE, type LandingImpact, type Vec3 } from "../playtest/physics.ts";
 import { plasmaSplash, playSound } from "./specialWeaponsAudio.ts";
 import { computePowerLanding, computeSlamCrater, computeSlamShockwave, createLandingEffect, usePowerSlam } from "./powerSlam.ts";
+import { EditedGround } from "../zombies/standing.ts";
 import { crushDefaults, crushRanges, landingCrush, underFeet } from "./landingCrush.ts";
 
 export { crushDefaults, crushRanges };
@@ -564,19 +565,28 @@ export function crushUnder(at: Vec, speed: number, mobs: readonly Crushable[], c
   return gone;
 }
 
+const TOO_SLOW = "Too slow to slam: hold Shift and Ctrl as you dive";
+/** Flying at the ground with W and Ctrl, looking down at least as steeply as a slam needs (`down`: the look's own drop). */
+export const triesToDive = (key: (code: string) => boolean, down: number, steep: number) =>
+  key("KeyW") && (key("ControlLeft") || key("ControlRight")) && !key("ShiftLeft") && !key("ShiftRight") && down <= -steep;
+
 /** 🛬 C129: the slam in the sandbox. Free flight here is the player's own (no ring flight), so the dive is found from its
  * speed; the landing itself is the shared body's. This digs, throws, draws the ring and says why a slam was refused. */
 function bindSlam(st: ModelStage, player: Player, toss: (root: THREE.Object3D, velocity: Vec, y: number) => void) {
   type Fx = { age: number; update(age: number): void; done: number; dispose(): void };
   const live: Fx[] = [];
   let seen = player.body.landing, impact: LandingImpact | null = null;
-  let warned = false, wasSuper = false, fall = 0, tried = false;
+  let warned = false, level = false, wasSuper = false, fall = 0, tried = false;
   const steep = Math.sin(THREE.MathUtils.degToRad(TUNE.slamPitch));
   const say = (note: string) => usePowerSlam.getState().say(note);
   const onImpact = (e: LandingImpact) => { impact = e; };
 
   function dive() {
     const v = player.body.vel, speed = Math.hypot(...v);
+    /* W flies level, so looking down with W and Ctrl never dives: say what does, once a try. */
+    if (triesToDive((c) => player.keys.has(c) || player.held.has(c), player.dir()[1], steep)) {
+      if (!level && v[1] > -4) { level = true; say(TOO_SLOW); }
+    } else level = false;
     if (v[1] > -4 || -v[1] < speed * steep) { warned = false; return; }
     const feet: Vec3 = [...player.body.pos];
     // With the holes already dug and the blocks placed.
@@ -594,7 +604,7 @@ function bindSlam(st: ModelStage, player: Player, toss: (root: THREE.Object3D, v
     if (feet[1] - floor > TUNE.slamHeight) return;
     if (speed < TUNE.slamSpeed) {
       // Coming down gently to land is no slam. Looking at the ground is. Said once a dive; speeding up still slams.
-      if (!warned && player.dir()[1] <= -steep) { warned = true; say("Too slow to slam: hold Ctrl as you dive"); }
+      if (!warned && player.dir()[1] <= -steep) { warned = true; say(TOO_SLOW); }
       return;
     }
     player.setMode("walk");
@@ -729,6 +739,7 @@ export function bindModPhysics(st: ModelStage, player: Player) {
     rate.set(slowed);
     restore.set(key, () => { if (rate.get() === slowed) rate.set(original); });
   }
+  let nightLook = 0;
   function frame(dt: number) {
     if (!runs(dt)) return;
     resetRates();
@@ -736,6 +747,11 @@ export function bindModPhysics(st: ModelStage, player: Player) {
     const night = st.playKit()?.night;
     if (night?.targets.length) {
       night.solid ??= (x, y, z) => st.playKit()?.edits.solid(st.oneWorld(), Math.floor(x), Math.floor(y), Math.floor(z)) ?? false;
+      nightLook -= dt;
+      if (!night.edited || nightLook <= 0) {
+        nightLook = 1;
+        (night.edited ??= new EditedGround()).look(st.oneWorld(), st.playKit()?.edits);
+      }
       for (const swipe of night.takeSwipes()) { st.shakeAmp = Math.max(st.shakeAmp, swipe.shake); st.isDirty = true; }
     }
     const cfg = useModPhysics.getState(), body = player.body;
