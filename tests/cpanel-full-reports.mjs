@@ -32,7 +32,7 @@ function load(path, modules) {
 }
 const base = { react: React, "react/jsx-runtime": jsx };
 const drawer = load("coordpanel/FullReportDrawer.tsx", base);
-const deck = load("coordpanel/UnifiedGroupDeck.tsx", { ...base, "./groupChatModel": model, "./tokenCostModel": cost, "./swarmStackModel": stacks, "./files/DocOver": { openDoc() {} }, "./FullReportDrawer": drawer });
+const deck = load("coordpanel/UnifiedGroupDeck.tsx", { ...base, "./groupChatModel": model, "./tokenCostModel": cost, "./swarmStackModel": stacks, "../desktopTitle": await import("../src/features/agents/desktopTitle.ts"), "./files/DocOver": { openDoc() {} }, "./FullReportDrawer": drawer });
 
 let passed = 0;
 const ok = async (name, fn) => { await fn(); passed++; console.log("  ✓ " + name); };

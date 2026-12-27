@@ -14,7 +14,7 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 
 /* ---- a page that draws nothing; for anvil.ts alone a three whose clip players and rays are kept count of ---- */
 const pen = new Proxy({}, { get: (_, k) => (k === "createRadialGradient" ? () => ({ addColorStop() {} }) : () => {}), set: () => true });
-globalThis.document = { createElement: () => ({ width: 0, height: 0, getContext: () => pen }) };
+globalThis.document = { createElement: () => ({ width: 0, height: 0, getContext: () => pen }), addEventListener() {} };
 const made = (globalThis.__made = { mixers: [], rays: 0 }), three = JSON.stringify(import.meta.resolve("three"));
 const counted = `import * as T from ${three}; export * from ${three};
 export class AnimationMixer extends T.AnimationMixer { constructor(...a) { super(...a); globalThis.__made.mixers.push(this); } }

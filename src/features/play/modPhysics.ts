@@ -232,20 +232,36 @@ function loadSettings() {
   catch { return defaults; }
 }
 type Store = Settings & {
+  /** What J sets himself: live now and saved, that change alone when a sandbox preset lies over his numbers. */
   update(patch: Partial<Settings>): void;
+  /** A sandbox preset's numbers: live now, never saved as J's own. */
+  override(patch: Partial<Settings>): void;
+  /** The sandbox is left: J's own numbers are live again. */
+  clearOverride(): void;
   resetSlide(): void;
   resetSlideSpeeds(): void;
   activeBlackHoles: number;
   dropBlackHole(): void;
 };
+/** J's own numbers while a sandbox preset lies over them. */
+let own: Settings | null = null;
 export const useModPhysics = create<Store>((set, get) => ({
   ...loadSettings(),
   resetSlide() { get().update(slideDefaults); },
   resetSlideSpeeds() { get().update(slideSpeedDefaults); },
   update(patch) {
     const next = settings({ ...get(), ...patch });
+    if (own) own = settings({ ...own, ...patch });
     set(next);
-    try { localStorage.setItem(storageKey, JSON.stringify(next)); } catch { /* session only */ }
+    try { localStorage.setItem(storageKey, JSON.stringify(own ?? next)); } catch { /* session only */ }
+  },
+  override(patch) {
+    own ??= settings(get());
+    set(settings({ ...own, ...patch }));
+  },
+  clearOverride() {
+    if (own) set(own);
+    own = null;
   },
   // A trigger sequence, never replayed from storage or on a new Play session.
   activeBlackHoles: 0,

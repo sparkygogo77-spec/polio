@@ -91,8 +91,9 @@ test("the moon's gravity is live but never saved as J's own", () => {
   assert.equal(P.getPhysicsSettings().gravityScale, 0.16, "still on the moon");
   assert.deepEqual(P.readPhysics(), { ...P.PHYSICS_DEFAULTS, gravityScale: 0.5, knockbackScale: 2 }, "only his change was added");
   H.resetLiveSandbox();
-  assert.deepEqual(P.getPhysicsSettings(), P.PHYSICS_DEFAULTS);
-  assert.equal(TUNE.gravity, DEFAULTS.gravity);
+  assert.deepEqual(P.getPhysicsSettings(), { ...P.PHYSICS_DEFAULTS, gravityScale: 0.5, knockbackScale: 2 }, "J's own values are back, not the defaults");
+  assert.deepEqual(P.readPhysics(), P.getPhysicsSettings());
+  assert.equal(TUNE.gravity, DEFAULTS.gravity * 0.5);
 });
 const primary = H.primaryGun(H.MOD_HUB_PRESETS.coop_boss_arena.config), id = primary.url ?? primary.id, key = "polio.ballistics.v1." + id;
 const store = () => useBallistics.getState();

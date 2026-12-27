@@ -69,6 +69,12 @@ export function overridePhysicsSettings(patch: Partial<PhysicsSettings>): Physic
   usePhysicsSettings.setState(next);
   return next;
 }
+/** The sandbox is left: J's own numbers are live again. */
+export function clearPhysicsOverride(): PhysicsSettings {
+  if (own) usePhysicsSettings.setState(own);
+  own = null;
+  return getPhysicsSettings();
+}
 export const applyPhysicsPreset = (name: PhysicsPreset) => updatePhysicsSettings(PHYSICS_PRESETS[name]);
 export function resetPhysicsSettings(): PhysicsSettings {
   const next = { ...PHYSICS_DEFAULTS };
@@ -177,13 +183,30 @@ export const getPixelGoreSettings = (): PixelGoreSettings => usePixelGoreSetting
 
 export function updatePixelGoreSettings(patch: Partial<PixelGoreSettings>): PixelGoreSettings {
   const next = validPixelGore(patch, getPixelGoreSettings());
+  if (ownGore) ownGore = validPixelGore(patch, ownGore);
   usePixelGoreSettings.setState(next);
-  try { localStorage.setItem(PIXELGORE_STORAGE_KEY, JSON.stringify(next)); } catch { /* session only */ }
+  try { localStorage.setItem(PIXELGORE_STORAGE_KEY, JSON.stringify(ownGore ?? next)); } catch { /* session only */ }
   return next;
+}
+/** J's own gore settings while a sandbox preset lies over them. */
+let ownGore: PixelGoreSettings | null = null;
+/** A preset's gore: live now, never saved as J's own. */
+export function overridePixelGoreSettings(patch: Partial<PixelGoreSettings>): PixelGoreSettings {
+  ownGore ??= getPixelGoreSettings();
+  const next = validPixelGore(patch, ownGore);
+  usePixelGoreSettings.setState(next);
+  return next;
+}
+/** The sandbox is left: J's own gore settings are live again. */
+export function clearPixelGoreOverride(): PixelGoreSettings {
+  if (ownGore) usePixelGoreSettings.setState(ownGore);
+  ownGore = null;
+  return getPixelGoreSettings();
 }
 
 export function resetPixelGoreSettings(): PixelGoreSettings {
   const next = { ...PIXELGORE_DEFAULTS };
+  ownGore = null;
   usePixelGoreSettings.setState(next);
   try { localStorage.removeItem(PIXELGORE_STORAGE_KEY); } catch { /* session only */ }
   return next;

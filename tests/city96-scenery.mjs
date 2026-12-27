@@ -17,7 +17,7 @@ import { checker } from "./header-lib.mjs";
 globalThis.self = globalThis;
 globalThis.window ??= { location: { search: "" }, setTimeout, clearTimeout, addEventListener() {}, removeEventListener() {}, localStorage: { getItem: () => null, setItem() {} } };
 globalThis.localStorage ??= globalThis.window.localStorage;
-registerHooks({ load(url, ctx, next) { return /\.json$/.test(url) ? { format: "module", source: `export default ${readFileSync(fileURLToPath(url), "utf8")}`, shortCircuit: true } : next(url, ctx); } });
+registerHooks({ resolve(spec, ctx, next) { return next(spec === "@site" ? new URL("../site.config.ts", import.meta.url).href : /^next\/[\w-]+$/.test(spec) ? spec + ".js" : spec, ctx); }, load(url, ctx, next) { return /\.json$/.test(url) ? { format: "module", source: `export default ${readFileSync(fileURLToPath(url), "utf8")}`, shortCircuit: true } : next(url, ctx); } });
 const { check, done } = checker();
 const src = (p) => import(new URL(`../src/features/${p}`, import.meta.url).href);
 const B = await src("creatures/behave.ts"), A = await src("models/anvil/items.ts");

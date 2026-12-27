@@ -175,6 +175,15 @@ export const WAKE_WORDS: Record<WakeKind, string> = {
   other: "a note from the app",
 };
 
+/** A chat's dot in words: its tip, and what a screen reader says for it. */
+export const nodeWords = (n: Pick<GNode, "emoji" | "label" | "total">) => `${`${n.emoji} ${n.label}`.trim()} · ${tok(n.total)} tokens`;
+/** Escape with a tip open closes the tip and goes no further (the page under it closes on Escape too); with none it passes on. */
+export function tipEscape(e: { key: string; stopPropagation(): void }, open: boolean, close: () => void) {
+  if (e.key !== "Escape" || !open) return;
+  e.stopPropagation();
+  close();
+}
+
 /** What an arrow is, in words: from → to, when, its tokens, and what woke it. */
 export function arrowWords(a: GArrow, name: (id: string) => string, clock: (t: number) => string): string {
   const head = a.from === a.to ? `${name(a.to)} woke itself` : `${name(a.from)} → ${name(a.to)}`;
