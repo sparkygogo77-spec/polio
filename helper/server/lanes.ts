@@ -45,7 +45,10 @@ import { foldAnswers, verdictsOf, type SyncedVerdicts } from "./answered.ts";
 import { triesOf } from "./tries.ts";
 import { tagWordsOfPresses } from "../../src/features/verdict/verdictRules.ts";
 import { LanesWriter } from "../../src/features/agents/lanesDelta.ts";
-import { readAllDesktopTitles, type DesktopTitleDirs, type DesktopTitleMap } from "./desktopTitles.ts";
+import { foldFile, plainWords } from "../feeds/tokens.ts";
+import { GONE_MS, QUIET_MS, claudeRuns, factsOf, newestTranscript, pidAlive, sessionsBeside, type ClaudeRun } from "./agentChats.ts";
+import { watchDirsFor } from "./watch.ts";
+import { clipCodePoints, maskKeys, readAllDesktopTitles, type DesktopTitleDirs, type DesktopTitleMap } from "./desktopTitles.ts";
 
 export type LanesFiles = { file: string; beats: string };
 /** `inbox` (📨 INBOX): the Since list, the guides and the Mark up pictures, read beside the feed (`inbox.ts`). */
@@ -70,7 +73,7 @@ export function readKept<T>(file: string, make: (text: string) => T): T {
   return value;
 }
 /** For the test: forget what is kept. */
-export const forgetKept = () => kept.clear();
+export const forgetKept = () => { kept.clear(); transcripts.clear(); };
 
 /**
  * 🧺 SWEEPUP (audit 5, 8d): the live numbers (steps, contextTokens, contextPct) come first from the hooks' own session
@@ -118,6 +121,109 @@ export function withLiveNumbers(feed: unknown, live: Map<string, LiveNumbers>): 
 /** Where the hooks keep their session files, beside the beats folder (agents/lanes → agents/hooks/sessions). */
 export const sessionsDirFor = (beats: string) => join(dirname(beats), "hooks", "sessions");
 
+/* ------------------------------------------------------------ headless runs, live from their transcripts */
+
+/**
+ * A chat Neon starts (`claude.exe -p --session-id <id>`) has no hooks here and its row is written twice: when it starts and
+ * when it ends. In between, all it does is in its transcript, `~/.claude/projects/<folder>/<id>.jsonl`, line by line.
+ *
+ *   live   its program runs, or nothing says otherwise and it wrote in the last 30 minutes
+ *   done   it ended its turn and its program is gone, but the row was never closed
+ *   dead   its program is gone in the middle of a step
+ *   quiet  nothing written for 30 minutes: not shown as working, whatever its row or a reused pid says
+ */
+export type RunState = "live" | "done" | "dead" | "quiet";
+export interface RunLive {
+  state: RunState;
+  /** What it does now, in the chat's own short words, never a command line or a path. */
+  doing: string;
+  /** When it last did anything (ms), and how long it has run (or ran). */
+  at: number; elapsedSec: number;
+  /** Requests so far, every token they cost, and what the last one read (its context). Null with no transcript yet. */
+  steps: number | null; tokens: number | null; contextTokens: number | null;
+  effort: string;
+}
+export const DEAD_WORDS = "Stopped before it finished: its program is gone";
+export const QUIET_RUN_WORDS = "Nothing new for over 30 minutes: it may have stopped";
+/** What a run's row says: what it does now, or why it is not working. */
+export const runWords = (r: RunLive) => (r.state === "dead" ? DEAD_WORDS : r.state === "quiet" ? QUIET_RUN_WORDS : r.doing);
+
+const msOf = (v: unknown) => (typeof v === "string" ? Date.parse(v) || 0 : 0);
+/** Where a session's transcript is: looked up again each minute, and every few seconds while there is none yet. */
+const transcripts = new Map<string, { file: string | null; until: number }>();
+function transcriptFor(projects: string, session: string): string | null {
+  const key = `${projects}|${session}`, had = transcripts.get(key), t = Date.now();
+  if (had && t < had.until && (!had.file || existsSync(had.file))) return had.file;
+  const file = newestTranscript(projects, session);
+  transcripts.delete(key);
+  transcripts.set(key, { file, until: t + (file ? 60_000 : 3000) });
+  if (transcripts.size > 500) transcripts.delete(transcripts.keys().next().value!);
+  return file;
+}
+
+/** One row's run, or null when it is not a working row with a session or a pid, or nothing can be said yet. */
+export function runOf(row: Record<string, unknown>, projects: string, runs: ReadonlyMap<string, ClaudeRun> | null, now = Date.now(), alive: (pid: number) => boolean = pidAlive): RunLive | null {
+  if (!/^work(?:ing)?$/i.test(String(row.state ?? "").trim()) || row.archived === true) return null;
+  const session = typeof row.sessionId === "string" ? row.sessionId : "";
+  const pid = typeof row.pid === "number" && Number.isInteger(row.pid) && row.pid > 0 ? row.pid : null;
+  if (!session && pid === null) return null;
+  const file = session ? transcriptFor(projects, session) : null, facts = file ? factsOf(file) : null, run = runs?.get(session);
+  const started = run?.startedAt || msOf(row.started) || facts?.startedAt || 0;
+  const at = Math.min(now, Math.max(facts?.at ?? 0, msOf(row.lastSeen), started));
+  if (!at) return null;
+  /* A dead pid is proof. A session on no program's file is not, until it has been quiet a while. */
+  const gone = run ? !run.alive : pid !== null ? !alive(pid) : !!runs && !!facts && now - at > GONE_MS;
+  const state: RunState = gone ? (facts?.ending === "over" ? "done" : "dead") : now - at >= QUIET_MS ? "quiet" : "live";
+  const fold = file ? foldFile(file)?.fold : undefined, last = fold ? [...fold.byId.keys()].pop() : undefined;
+  let doing = fold?.live?.doing ?? "";
+  if (doing === "think") doing = "Thinking";
+  /* A command with no description of its own: the program it runs. */
+  else if (/^(?:Bash|PowerShell)$/.test(doing)) { const cmd = [...(fold?.jobs?.values() ?? [])].pop()?.cmd; if (cmd) doing += `: ${cmd}`; }
+  else if (!doing) doing = (fold?.live?.said ?? "").split("\n").find((l) => l.trim())?.trim() ?? "";
+  return {
+    state, doing: clipCodePoints(maskKeys(plainWords(doing)), 160), at,
+    elapsedSec: started ? Math.max(0, Math.round(((state === "live" ? now : at) - started) / 1000)) : 0,
+    steps: fold ? fold.steps.length : null, tokens: fold ? fold.steps.reduce((a, s) => a + s.tokens, 0) : null,
+    contextTokens: (last && fold?.reads?.get(last)) || null, effort: facts?.effort ?? "",
+  };
+}
+
+/** Every working row's run, by the row's id. */
+export function runsOf(rows: Iterable<Record<string, unknown>>, projects: string, now = Date.now()): Map<string, RunLive> {
+  const out = new Map<string, RunLive>();
+  let runs: Map<string, ClaudeRun> | null | undefined;
+  for (const row of rows) {
+    if (typeof row?.id !== "string" || (!row.sessionId && !row.pid)) continue;
+    if (runs === undefined) runs = claudeRuns(sessionsBeside(projects));
+    const r = runOf(row, projects, runs, now);
+    if (r) out.set(row.id, r);
+  }
+  return out;
+}
+const chatRows = (feed: unknown): Record<string, unknown>[] => {
+  const list = (feed as { coordinators?: unknown } | null)?.coordinators;
+  return Array.isArray(list) ? list.flatMap((c: { chats?: unknown } | null) => (Array.isArray(c?.chats) ? c.chats.filter((x: unknown) => x && typeof x === "object") : [])) : [];
+};
+/** The feed with each run laid over its row (new objects; the kept feed is untouched). A run that is not live is not left working. */
+export function withRuns(feed: unknown, runs: ReadonlyMap<string, RunLive>): unknown {
+  const f = feed as { coordinators?: unknown } | null;
+  if (!runs.size || !f || !Array.isArray(f.coordinators)) return feed;
+  const over = (x: Record<string, unknown>): Record<string, unknown> => {
+    const r = typeof x?.id === "string" ? runs.get(x.id) : undefined;
+    if (!r) return x;
+    const seen = new Date(r.at).toISOString();
+    const said = runWords(r);
+    return {
+      ...x, lastSeen: seen, statusAt: seen, elapsedSec: r.elapsedSec,
+      ...(r.state === "live" ? {} : { state: r.state === "done" ? "done" : r.state === "dead" ? "need" : "park" }),
+      ...(said ? { last: said, statusLine: said, ...(r.state === "live" ? { toolStatus: said } : {}) } : {}),
+      ...(r.steps !== null ? { steps: r.steps } : {}), ...(r.tokens !== null ? { tokens: r.tokens } : {}), ...(r.contextTokens !== null ? { contextTokens: r.contextTokens } : {}),
+      ...(r.effort && !x.effort ? { effort: r.effort } : {}),
+    };
+  };
+  return { ...f, coordinators: (f.coordinators as { chats?: unknown }[]).map((c) => (c && Array.isArray(c.chats) && c.chats.some((x) => runs.has(x?.id)) ? { ...c, chats: c.chats.map(over) } : c)) };
+}
+
 /** Attach exact live Desktop App titles (Antigravity, Claude, Codex) onto feed rows without mutating the cached copy. */
 export function withDesktopTitles(feed: unknown, titles: DesktopTitleMap): unknown {
   const f = feed as { coordinators?: unknown } | null;
@@ -156,8 +262,8 @@ export function withDesktopTitles(feed: unknown, titles: DesktopTitleMap): unkno
   return changed ? { ...f, coordinators } : feed;
 }
 
-export function readLanes(at: LanesFiles, now = Date.now(), opts?: { desktopDirs?: Partial<DesktopTitleDirs> }): LanesRead {
-  let feed: unknown = null;
+export function readLanes(at: LanesFiles, now = Date.now(), opts?: { desktopDirs?: Partial<DesktopTitleDirs>; projects?: string }): LanesRead {
+  let feed: unknown = null, written: unknown = null;
   try {
     /* The desktop apps' names are found by session ids, which `forBuilder` drops: so on the rows as written, first. Made
        again only when the file or a name in an app changed. */
@@ -168,6 +274,7 @@ export function readLanes(at: LanesFiles, now = Date.now(), opts?: { desktopDirs
       lanes.stamp = titles.stamp;
     }
     feed = lanes.feed;
+    written = lanes.raw;
   } catch { /* not there, or caught mid-write: the board keeps what it has */ }
   /* 🧪 SANDBOXQ 3: every <lane>-try.json under handovers/open/ joins the feed's checks, so it reaches its chat's cube. */
       if (feed && typeof feed === "object") {
@@ -182,6 +289,8 @@ export function readLanes(at: LanesFiles, now = Date.now(), opts?: { desktopDirs
         } catch { /* no neon-prompts.json yet */ }
       }
   if (feed) feed = withLiveNumbers(feed, liveNumbersOf(sessionsDirFor(at.beats), now));
+  /* Found by the session ids on the rows as written, which never leave this PC. */
+  if (feed) try { feed = withRuns(feed, runsOf(chatRows(written), opts?.projects ?? watchDirsFor(at.file).projects, now)); } catch { /* the rows stand as written */ }
   /* ❓ QFIX item 7: J's own answer presses close their rounds and questions in what the Builder reads (`answered.ts`). */
   let tagWords: string[] = [];
   let verdicts: SyncedVerdicts | undefined;

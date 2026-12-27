@@ -8,17 +8,17 @@
  */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 import { postGroupChat, readGroupChat } from "../helper/server/groupchat.ts";
 import { isLiveRow, readUsage } from "../helper/server/usage.ts";
-import { forgetKept, readLanes } from "../helper/server/lanes.ts";
+import { DEAD_WORDS, QUIET_RUN_WORDS, forgetKept, readLanes } from "../helper/server/lanes.ts";
 import { readAgentChats } from "../helper/server/agentChats.ts";
 import { benchReader } from "../helper/server/bench.ts";
-import { forDisplay, freshen, stopProgram } from "../helper/server/chatsNow.ts";
+import { forDisplay, freshen, readChatsNow, stopProgram } from "../helper/server/chatsNow.ts";
 import { windowsReader } from "../helper/pcguard/guard.ts";
 import { chatSessions, isChatHost, isChatProgram, readSeats } from "../helper/pcguard/programs.ts";
 import { OLD_HELPER_WORDS, RETRY_WORDS, canAfter, canWords, jobName, keepsList, readRunning } from "../src/features/agents/running/running.ts";
@@ -123,6 +123,120 @@ try {
     const dirs = { projects: join(root, "none"), desktop: [], neonLog: join(root, "none.json"), codexHome: join(root, "none"), codexDb: join(root, "none.sqlite"), antigravityDb: db, antigravityAnnotations: join(root, "none") };
     const state = new Map(readAgentChats(dirs, 48, now).chats.map((c) => [c.sessionId, c.state]));
     assert.deepEqual([1, 2, 3, 4, 5].map((k) => state.get(uuid(k))), ["stopped", "working", "stopped", "stopped", "done"]);
+  });
+
+  /* A made-up `~/.claude`: transcripts in projects/, one <pid>.json per program in sessions/. */
+  const claude = (name) => {
+    const home = join(root, name), projects = join(home, "projects"), folder = join(projects, "C--work"), sessions = join(home, "sessions"), handovers = join(home, "pleo", "handovers");
+    for (const d of [folder, sessions, handovers]) mkdirSync(d, { recursive: true });
+    writeFileSync(join(handovers, "usage.json"), "{}");
+    const lanes = join(handovers, "lanes.json"), at = { file: lanes, beats: join(home, "pleo", "agents", "lanes") };
+    return {
+      home, projects, handovers, transcript: (k) => join(folder, `${uuid(k)}.jsonl`),
+      program: (pid, k, more = {}) => writeFileSync(join(sessions, `${pid}.json`), JSON.stringify({ pid, sessionId: uuid(k), startedAt: now - 300_000, ...more })),
+      rows: (chats) => writeFileSync(lanes, JSON.stringify({ coordinators: [{ id: "c1", name: "C1", chats }] })),
+      feed: () => Object.fromEntries(readLanes(at, now, { desktopDirs: noTitles, projects }).feed.coordinators[0].chats.map((c) => [c.id, c])),
+      usage: () => Object.fromEntries(readUsage(handovers, { desktopDirs: noTitles, codexHome: join(root, "no-codex"), projects }).chats.map((c) => [c.id, c])),
+    };
+  };
+  const line = (o) => JSON.stringify({ isSidechain: false, entrypoint: "sdk-cli", cwd: "C:\\work", effort: "medium", ...o }) + "\n";
+  const asked = (min) => line({ type: "user", timestamp: ago(min), message: { role: "user", content: "Build the panel" } });
+  const step = (id, min, content, read, out, stop = "tool_use") => line({ type: "assistant", timestamp: ago(min), message: { id, role: "assistant", model: "claude-opus-5-6", stop_reason: stop, content, usage: { input_tokens: 2, cache_creation_input_tokens: 0, cache_read_input_tokens: read, output_tokens: out } } });
+  const tool = (name, input) => [{ type: "tool_use", id: `t-${name}`, name, input }];
+  /* A pid that was real and is gone. */
+  const deadPid = await new Promise((done) => { const c = spawn(process.execPath, ["-e", ""]); c.on("exit", () => done(c.pid)); });
+  const run = (code, k, more = {}) => ({ id: `neon:${code}`, code, name: code, state: "work", sessionId: uuid(k), started: ago(5), lastSeen: ago(5), last: "Running Opus 5.6 (medium) via Antigravity Neon...", ...more });
+
+  await check("a headless run shows its step, tokens, seconds and last activity while it works", () => {
+    const c = claude("live"), t = c.transcript(21);
+    c.rows([run("LIVE", 21)]); c.program(process.pid, 21);
+    assert.equal(c.feed()["neon:LIVE"].state, "work", "no transcript yet: it is starting");
+    forgetKept(); // a transcript that is not there is looked for again every 3 s
+    writeFileSync(t, asked(5) + step("m1", 4, tool("Read", { file_path: "C:\\secret\\folder\\panel.ts" }), 1000, 50));
+    let row = c.feed()["neon:LIVE"];
+    assert.deepEqual([row.state, row.last, row.toolStatus, row.steps, row.tokens, row.contextTokens, row.elapsedSec, row.lastSeen, row.effort], ["work", "Read: panel.ts", "Read: panel.ts", 1, 1052, 1002, 300, ago(4), "medium"]);
+    /* The file grows: only lanes.json's rows are as before. One request over two lines is counted once. */
+    appendFileSync(t, step("m2", 1, [{ type: "text", text: "Now the tests." }], 2000, 10) + step("m2", 1, tool("Bash", { command: "cd /c/secret && node tests/panel.mjs" }), 2000, 90));
+    row = c.feed()["neon:LIVE"];
+    assert.deepEqual([row.last, row.steps, row.tokens, row.contextTokens, row.lastSeen], ["Bash: panel.mjs", 2, 1052 + 2092, 2002, ago(1)]);
+    const u = c.usage()["neon:LIVE"];
+    assert.deepEqual([u.live, u.statusLine, u.steps, u.tokens, u.contextEnd, u.lastSeen, u.effort], [true, "Bash: panel.mjs", 2, 3144, 2002, ago(1), "medium"]);
+    assert.ok(u.elapsedSec >= 300 && u.elapsedSec < 400, String(u.elapsedSec));
+    for (const said of [JSON.stringify(c.feed()), JSON.stringify(u)]) for (const secret of [uuid(21), "secret", "sessionId", String(c.home)]) assert.equal(said.includes(secret), false, secret);
+  });
+
+  await check("a run longer than 30 minutes is still working while it writes", () => {
+    const c = claude("long");
+    c.rows([run("LONG", 22, { started: ago(90), lastSeen: ago(90) })]); c.program(process.pid, 22, { startedAt: now - 90 * 60_000 });
+    writeFileSync(c.transcript(22), asked(90) + step("m1", 1, tool("Edit", { file_path: "a.ts" }), 10, 1));
+    assert.deepEqual([c.feed()["neon:LONG"].state, c.feed()["neon:LONG"].elapsedSec, c.usage()["neon:LONG"].live], ["work", 5400, true]);
+  });
+
+  await check("a last line still being written is waited for, never guessed at or counted twice", () => {
+    const c = claude("partial"), t = c.transcript(23);
+    c.rows([run("PART", 23)]); c.program(process.pid, 23);
+    const next = step("m2", 1, tool("Edit", { file_path: "café-⚡.ts" }), 500, 5), cut = next.indexOf("caf") + 2;
+    writeFileSync(t, asked(5) + step("m1", 3, tool("Grep", { pattern: "lanes" }), 100, 5) + "{broken}\n" + next.slice(0, cut));
+    for (let k = 0; k < 2; k++) assert.deepEqual([c.feed()["neon:PART"].last, c.feed()["neon:PART"].steps, c.usage()["neon:PART"].tokens], ["Grep: lanes", 1, 107]);
+    appendFileSync(t, next.slice(cut));
+    assert.deepEqual([c.feed()["neon:PART"].last, c.feed()["neon:PART"].steps, c.usage()["neon:PART"].tokens], ["Edit: café-⚡.ts", 2, 107 + 507]);
+    rmSync(t);
+    assert.equal(c.feed()["neon:PART"].state, "work", "a transcript that went away breaks nothing");
+  });
+
+  await check("a dead program, or a long silence, is never shown as working", () => {
+    const c = claude("dead"), open = (k, min) => writeFileSync(c.transcript(k), asked(min + 1) + step("m1", min, tool("Bash", { description: "Run the build" }), 10, 1));
+    const ended = (k, min) => writeFileSync(c.transcript(k), asked(min + 1) + step("m1", min, [{ type: "text", text: "All done." }], 10, 1, "end_turn"));
+    c.rows([run("CRASH", 31), run("LEFT", 32), run("JUST", 33), run("OVER", 34), run("HUNG", 35, { started: ago(60), lastSeen: ago(60) }), run("PID", 36, { pid: deadPid, sessionId: undefined }), run("OLD", 37, { started: ago(600), lastSeen: ago(600) }), run("SHUT", 38, { state: "done" })]);
+    open(31, 0); c.program(deadPid, 31);          // crashed a moment ago: its file is still there, its pid is not
+    open(32, 3);                                  // no program has it any more
+    open(33, 1);                                  // the same, but only just: it may be starting or ending
+    ended(34, 3);                                 // finished, and nobody closed its row
+    open(35, 45); c.program(process.pid, 35, { startedAt: now - 60 * 60_000 }); // a pid that lives (hung, or given to another program), silent for 45 minutes
+    open(38, 0);
+    const f = c.feed(), u = c.usage(), of = (k) => [f[`neon:${k}`].state, f[`neon:${k}`].last, u[`neon:${k}`]?.live];
+    assert.deepEqual(of("CRASH"), ["need", DEAD_WORDS, false]);
+    assert.deepEqual(of("LEFT"), ["need", DEAD_WORDS, false]);
+    assert.deepEqual(of("JUST"), ["work", "Bash: Run the build", true]);
+    assert.deepEqual(of("OVER"), ["done", "All done.", false]);
+    assert.deepEqual(of("HUNG"), ["park", QUIET_RUN_WORDS, false]);
+    assert.deepEqual(of("PID"), ["need", DEAD_WORDS, false]);
+    assert.deepEqual(of("OLD"), ["park", QUIET_RUN_WORDS, false]);
+    assert.equal(f["neon:SHUT"].state, "done", "a closed row is left as written");
+    assert.equal(f["neon:CRASH"].toolStatus, undefined);
+    assert.equal(u["neon:HUNG"].elapsedSec, 900, "the clock stops at its last activity");
+    /* A running program's file caught half written: nothing is called gone on that. */
+    writeFileSync(join(c.home, "sessions", `${process.ppid}.json`), '{"pid":');
+    assert.equal(c.feed()["neon:LEFT"].state, "work");
+  });
+
+  await check("every chat: names from all three apps, never an id or a placeholder; a dead chat is stopped", () => {
+    const c = claude("apps"), desk = join(root, "desk3"), notes = join(root, "notes3"), index = join(root, "index3.jsonl"), codexDb = join(root, "codex3.sqlite");
+    mkdirSync(join(desk, "org", "p"), { recursive: true }); mkdirSync(notes);
+    const app = (k, title) => writeFileSync(join(desk, "org", "p", `local_${k}.json`), JSON.stringify({ sessionId: `local_${k}`, cliSessionId: uuid(k), title }));
+    const chat = (k, name = "") => writeFileSync(c.transcript(k), (name ? JSON.stringify({ type: "custom-title", customTitle: name }) + "\n" : "") + asked(5) + step("m1", 4, tool("Read", { file_path: "a.ts" }), 10, 1));
+    chat(41); app(41, "🚪 Panel — door & names"); c.program(process.pid, 41);
+    chat(42, "⚡ OPUS_B18 · Opus Med"); app(42, "New Chat"); c.program(deadPid, 42);
+    chat(43); app(43, uuid(43));
+    writeFileSync(join(notes, `${uuid(44)}.pbtxt`), 'title:"⚡ Neon Bolt (C190)"\n');
+    writeFileSync(index, JSON.stringify({ id: uuid(45), thread_name: "Astra: check the café 🔥", updated_at: ago(1) }) + "\n");
+    const d = new DatabaseSync(codexDb);
+    d.exec("CREATE TABLE threads (id TEXT, rollout_path TEXT, created_at INTEGER, updated_at INTEGER, source TEXT, cwd TEXT, title TEXT, first_user_message TEXT, name TEXT, model TEXT, reasoning_effort TEXT, thread_source TEXT)");
+    d.prepare("INSERT INTO threads VALUES (?, '', ?, ?, 'vscode', '', 'x', 'Check it', 'New Chat', '', '', 'user')").run(uuid(45), Math.floor(now / 1000) - 60, Math.floor(now / 1000));
+    d.close();
+    const dirs = { projects: c.projects, sessions: join(c.home, "sessions"), desktop: [desk], neonLog: join(root, "none.json"), codexHome: join(root, "none"), codexDb, codexIndex: index, antigravityDb: join(root, "none.db"), antigravityAnnotations: notes };
+    const got = new Map(readAgentChats(dirs, 48).chats.map((x) => [x.sessionId, x]));
+    assert.deepEqual([41, 42, 43, 44, 45].map((k) => got.get(uuid(k))?.title), ["🚪 Panel — door & names", "⚡ OPUS_B18 · Opus Med", "Build the panel", "⚡ Neon Bolt (C190)", "Astra: check the café 🔥"]);
+    assert.deepEqual([41, 42, 43].map((k) => got.get(uuid(k)).state), ["working", "stopped", "stopped"]);
+    assert.equal(new Map(readAgentChats({ ...dirs, sessions: undefined }, 48).chats.map((x) => [x.sessionId, x.state])).get(uuid(43)), "working", "nothing known of its program: as before");
+  });
+
+  await check("running list: an old file lists only programs still there; an id is not a name", () => {
+    const file = join(root, "chats-now.json"), write = (min) => writeFileSync(file, JSON.stringify({ updated: ago(min), chats: [{ pid: process.pid, name: "Here", status: "busy" }, { pid: deadPid, name: "Gone", status: "busy" }] }));
+    write(10); assert.deepEqual(readChatsNow(file, "rest", now).chats.map((c) => c.name), ["Here"]);
+    write(1); assert.equal(readChatsNow(file, "on", now).chats.length, 2, "a fresh file is the watch's own word");
+    const base = { ...readChatsNow(file, "on", now), chats: [] }, live = { sessions: [{ pid: 1, chat: "local_a", name: "Its own name", status: "busy", since: now, sessionId: uuid(1) }], alive: new Set([1]), gone: new Set() };
+    assert.deepEqual([uuid(1), "New Chat", "🧭 Real name"].map((t) => freshen(base, live, now, () => t).chats[0].name), ["Its own name", "Its own name", "🧭 Real name"]);
   });
 
   if (process.platform === "win32") {

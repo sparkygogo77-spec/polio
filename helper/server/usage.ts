@@ -14,7 +14,8 @@
  */
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { liveNumbersOf } from "./lanes.ts";
+import { liveNumbersOf, runWords, runsOf, type RunLive } from "./lanes.ts";
+import { watchDirsFor } from "./watch.ts";
 import { readCodexTelemetry, type CodexPlan, type CodexTelemetry } from "./codexUsage.ts";
 import { maskKeys, clipCodePoints, readAllDesktopTitles, type DesktopTitleDirs } from "./desktopTitles.ts";
 import { isRealDesktopTitle, isSyntheticChatTitle } from "../../src/features/agents/desktopTitle.ts";
@@ -38,6 +39,8 @@ export type UsageChat = {
   /** 📊 USAGEKITS: the model its row names ("Opus 5.5"), its effort ("medium"), and when it last did a step (ISO); "" when the row has none. */
   model: string; effort: string; lastSeen: string;
   turnsJ: number; wakes: number; cost: number | null; notes: Note[];
+  /** A headless run, read from its transcript as it works: what it does now (or why it is not working), its requests so far, its seconds. */
+  statusLine?: string; steps?: number; elapsedSec?: number;
 };
 export type ProviderQuota = {
   id: string;
@@ -167,7 +170,7 @@ function readAstraLog(handovers: string) {
 
 export function readUsage(
   handovers: string,
-  opts?: { desktopDirs?: Partial<DesktopTitleDirs>; codexHome?: string },
+  opts?: { desktopDirs?: Partial<DesktopTitleDirs>; codexHome?: string; projects?: string },
 ): UsageRead {
   const at = usageFilesFor(handovers);
   const astraLog = readAstraLog(handovers);
@@ -220,6 +223,20 @@ export function readUsage(
     const r = rows.get(id);
     if (r && n.contextTokens !== undefined) rows.set(id, { ...r, contextTokens: n.contextTokens });
   }
+  /* Headless runs: their rows are written only at the start and the end, so what they do now comes from their transcripts. */
+  let runs = new Map<string, RunLive>();
+  try { runs = runsOf([...rows].map(([id, r]) => ({ ...r, id })), opts?.projects ?? watchDirsFor(at.lanes).projects); } catch { /* the rows stand as written */ }
+  for (const [id, r] of runs) {
+    const row = rows.get(id)!;
+    rows.set(id, { ...row, lastSeen: new Date(r.at).toISOString(), ...(r.contextTokens !== null ? { contextTokens: r.contextTokens } : {}), ...(r.effort && !row.effort ? { effort: r.effort } : {}) });
+  }
+  const liveOf = (id: string, row: Record<string, unknown>) => { const r = runs.get(id); return r ? r.state === "live" : isLiveRow(row); };
+  const runFields = (id: string): Pick<UsageChat, "statusLine" | "steps" | "elapsedSec"> => {
+    const r = runs.get(id);
+    if (!r) return {};
+    const said = runWords(r);
+    return { ...(said ? { statusLine: said } : {}), ...(r.steps !== null ? { steps: r.steps } : {}), elapsedSec: r.elapsedSec };
+  };
   /** A chat's row; Codex threads may stand on the list as `codex:<uuid>`. */
   const rowOf = (id: string): Record<string, unknown> => rows.get(id) ?? rows.get(`codex:${id}`) ?? {};
   const presentSeats = new Set<string>();
@@ -229,7 +246,8 @@ export function readUsage(
   }
   const resolveTitles = (id: string, c: Record<string, unknown>, row: Record<string, unknown>) => {
     const liveDesktop = desktopTitles.resolve(id, {
-      cli: typeof c.cli === "string" ? c.cli : undefined,
+      cli: [c.cli, row.cliSessionId, row.cli].find((v): v is string => typeof v === "string"),
+      desktopId: typeof row.desktopId === "string" ? row.desktopId : undefined,
       sessionId: typeof row.sessionId === "string" ? row.sessionId : undefined,
       conversationId: typeof c.conversationId === "string" ? c.conversationId : typeof row.conversationId === "string" ? row.conversationId : undefined,
     });
@@ -268,15 +286,15 @@ export function readUsage(
     const t = c.tokens as { total?: unknown } | undefined;
     /* The model and effort its calls really ran win over what its row asked for. */
     const asked = meta(row), seenMeta = { ...asked, model: clean(str(c.model)) || asked.model, effort: clean(str(c.effortUsed)) || asked.effort };
-    const resolved = resolveTitles(id, c, row);
+    const resolved = resolveTitles(id, c, row), run = runs.get(id);
     chats.push({
       id, kind: c.kind === "coordinator" ? "coordinator" : "lane", n: num(c.n), code: resolved.code, name: resolved.name, emoji: resolved.emoji,
       ...(resolved.namedAt ? { namedAt: resolved.namedAt } : {}),
       ...(resolved.desktopTitle ? { desktopTitle: resolved.desktopTitle } : {}),
       ...(resolved.title ? { title: resolved.title } : {}),
       colour: str(row.colour) || str(c.colour), runBy: str(c.runBy) || str(row.runBy) || null, from: str(c.from) || null, to: str(c.to) || null,
-      contextEnd: num(c.contextEnd), contextPeak: num(c.contextPeak), compactions: num(c.compactions) ?? 0, tokens: num(t?.total), live: isLiveRow(row), kit: clean(str(row.kit)), ...seenMeta,
-      turnsJ: num(c.jMessages) ?? 0, wakes: num((c.wakes as { total?: unknown } | undefined)?.total) ?? 0, cost: num((c.cost as { total?: unknown } | undefined)?.total), notes: briefNotes(handovers, row.brief, str(c.to)),
+      contextEnd: run?.contextTokens ?? num(c.contextEnd), contextPeak: num(c.contextPeak), compactions: num(c.compactions) ?? 0, tokens: run?.tokens ?? num(t?.total), live: liveOf(id, row), kit: clean(str(row.kit)), ...seenMeta,
+      turnsJ: num(c.jMessages) ?? 0, wakes: num((c.wakes as { total?: unknown } | undefined)?.total) ?? 0, cost: num((c.cost as { total?: unknown } | undefined)?.total), notes: briefNotes(handovers, row.brief, str(c.to)), ...runFields(id),
     });
   }
   /* A chat on lanes.json that usage.json has not read yet (all models: Opus, Fable, Codex/Astra, Neon, Dot). */
@@ -298,8 +316,8 @@ export function readUsage(
       ...(resolved.namedAt ? { namedAt: resolved.namedAt } : {}),
       ...(resolved.desktopTitle ? { desktopTitle: resolved.desktopTitle } : {}),
       ...(resolved.title ? { title: resolved.title } : {}),
-      colour: str(r.colour), runBy: str(r.runBy) || null, from: str(r.started) || null, to: str(r.lastSeen) || null, contextEnd: ctx, contextPeak: null, compactions: 0, tokens: null, live: isLiveRow(r), kit: clean(str(r.kit)), ...meta(r),
-      turnsJ: 0, wakes: 0, cost: null, notes: briefNotes(handovers, r.brief, str(r.lastSeen) || str(r.started)),
+      colour: str(r.colour), runBy: str(r.runBy) || null, from: str(r.started) || null, to: str(r.lastSeen) || null, contextEnd: ctx, contextPeak: null, compactions: 0, tokens: runs.get(id)?.tokens ?? null, live: liveOf(id, r), kit: clean(str(r.kit)), ...meta(r),
+      turnsJ: 0, wakes: 0, cost: null, notes: briefNotes(handovers, r.brief, str(r.lastSeen) || str(r.started)), ...runFields(id),
     });
   }
   /* Live Codex (Astra / GPT-6.3) Desktop & background exec sessions from ~/.codex/sessions */

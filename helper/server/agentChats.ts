@@ -14,11 +14,12 @@
  */
 import { closeSync, fstatSync, openSync, readdirSync, readFileSync, readSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, join, sep } from "node:path";
+import { dirname, join, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { toolWords } from "../feeds/tokens.ts";
 import { watchDirsFor } from "./watch.ts";
 export { maskKeys } from "./desktopTitles.ts";
+import { isRealDesktopTitle } from "../../src/features/agents/desktopTitle.ts";
 import { maskKeys, clipCodePoints, readAntigravityAnnotations, readCodexSessionIndex, type TitleEntry } from "./desktopTitles.ts";
 
 export type ChatApp = "claude" | "codex" | "antigravity";
@@ -38,6 +39,8 @@ export interface ChatDirs {
   antigravityAnnotations?: string;
   /** Optional Codex `~/.codex/session_index.jsonl` lock-free title index. */
   codexIndex?: string;
+  /** Claude's `~/.claude/sessions`: one `<pid>.json` per running program. Without it nothing is said about programs. */
+  sessions?: string;
 }
 
 /** Nothing written for this long is not working, whatever its last line says (a closed program writes no ending). */
@@ -62,10 +65,40 @@ export function chatDirsFor(lanesFile: string): ChatDirs {
   const { pleo, projects } = watchDirsFor(lanesFile), codexHome = join(home, ".codex");
   const agyHome = join(home, ".gemini", "antigravity");
   return {
-    projects, desktop: roaming.map((r) => join(r, "Claude", "claude-code-sessions")), neonLog: join(pleo, "handovers", "neon-prompts.json"),
+    projects, sessions: sessionsBeside(projects), desktop: roaming.map((r) => join(r, "Claude", "claude-code-sessions")), neonLog: join(pleo, "handovers", "neon-prompts.json"),
     codexHome, codexDb: join(codexHome, "state_5.sqlite"), codexIndex: join(codexHome, "session_index.jsonl"),
     antigravityDb: join(agyHome, "conversation_summaries.db"), antigravityAnnotations: join(agyHome, "annotations"),
   };
+}
+
+/* ------------------------------------------------------------ is its program still there */
+
+/** Is this program running. One Windows will not let us ask about is running. */
+export function pidAlive(pid: number): boolean {
+  try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === "EPERM"; }
+}
+/** A session with no program on the list is taken as ended only after this long quiet: one starting or ending has none for a moment. */
+export const GONE_MS = 2 * 60_000;
+export const sessionsBeside = (projects: string) => join(dirname(projects), "sessions");
+export interface ClaudeRun { pid: number; alive: boolean; startedAt: number }
+/**
+ * Every session with a `<pid>.json` in Claude's own folder. A program that ends takes its file away; one that crashed leaves it,
+ * and its pid is dead. Null when that cannot be told: no such folder, or a running program's file caught half written.
+ */
+export function claudeRuns(dir: string | undefined, alive: (pid: number) => boolean = pidAlive): Map<string, ClaudeRun> | null {
+  if (!dir || !stat(dir)?.isDirectory()) return null;
+  const out = new Map<string, ClaudeRun>();
+  for (const n of names(dir)) {
+    const pid = Number(/^(\d+)\.json$/.exec(n)?.[1]);
+    if (!pid) continue;
+    const up = alive(pid);
+    let j: Obj | null = null;
+    try { j = parse(readFileSync(join(dir, n), "utf8")); } catch { /* gone since, or being written */ }
+    if (!j) { if (up) return null; continue; }
+    const session = str(j.sessionId);
+    if (session && (up || !out.has(session))) out.set(session, { pid, alive: up, startedAt: typeof j.startedAt === "number" ? j.startedAt : 0 });
+  }
+  return out;
 }
 
 /* ------------------------------------------------------------ words that may be shown */
@@ -186,7 +219,7 @@ type Ending = "over" | "open" | "failed" | "stopped" | "";
 interface Head { startedAt: number; cwd: string; entry: string; prompt: string; custom: string; summary: string }
 /** `at`: when something last happened in the chat. The app touches old files for its own notes, so the file's time says too much. */
 interface Tail { custom: string; summary: string; model: string; effort: string; ending: Ending; at: number }
-interface Facts extends Head, Tail { key: string; size: number; at: number }
+export interface Facts extends Head, Tail { key: string; size: number; at: number }
 const facts = new Map<string, Facts>(), endings = new Map<string, { key: string; ending: Ending }>();
 function kept<V>(map: Map<string, V>, key: string, v: V, max: number): V {
   map.delete(key); map.set(key, v);
@@ -246,7 +279,15 @@ function readTail(fd: number, size: number): Tail {
   }
   return t;
 }
-function factsOf(file: string): Facts | null {
+/** The newest transcript of a session: one resumed from another folder has a second file. */
+export function newestTranscript(projects: string, session: string): string | null {
+  if (!SESSION.test(session)) return null;
+  let best: { file: string; at: number } | null = null;
+  for (const d of names(projects)) { const file = join(projects, d, `${session}.jsonl`), at = stat(file)?.mtimeMs ?? 0; if (at > (best?.at ?? 0)) best = { file, at }; }
+  return best?.file ?? null;
+}
+/** What a transcript's head and tail say, read again only when its size or time changes. A last line still being written is skipped. */
+export function factsOf(file: string): Facts | null {
   const st = stat(file);
   if (!st?.isFile()) return null;
   const key = `${st.size}:${st.mtimeMs}`, had = facts.get(file);
@@ -317,14 +358,20 @@ function neonFor(items: Neon[], session: string, prompt: string, startedAt: numb
 }
 const neonName = (n: Neon) => (n.role && n.code && !n.role.includes(n.code) ? `${n.code}: ${n.role}` : n.role || n.code);
 
+/** The first of these that is a name someone gave the chat: never an id or an app's placeholder ("New Chat"). */
+const realTitle = (...all: (string | undefined)[]) => all.find((t) => isRealDesktopTitle(t)) ?? "";
+
 const stateOf = (ending: Ending, at: number, now: number): ChatState =>
   ending === "over" ? "done" : ending === "failed" || ending === "stopped" ? ending : ending === "open" ? (now - at < QUIET_MS ? "working" : "stopped") : "unknown";
 
-function claudeChat(session: string, f: Facts, desk: Desk | undefined, neon: Neon[], now: number): AgentChat | null {
+function claudeChat(session: string, f: Facts, desk: Desk | undefined, neon: Neon[], now: number, runs: ReadonlyMap<string, ClaudeRun> | null): AgentChat | null {
   if (!f.prompt && !f.ending) return null; // opened and never used
   const hidden = f.entry === "sdk-cli" && !desk, n = hidden ? neonFor(neon, session, f.prompt, f.startedAt, /\b(?:astra|codex|gpt)/i) : null;
-  const app = desk?.title || f.custom || f.summary, fromNeon = n ? neonName(n) : "";
+  const app = realTitle(desk?.title, f.custom, f.summary), fromNeon = n ? neonName(n) : "";
   let state = stateOf(f.ending, f.at, now);
+  /* Stopped mid-step and its program is gone: it crashed or was closed. */
+  const run = runs?.get(session);
+  if (state === "working" && runs && (run ? !run.alive : now - f.at > GONE_MS)) state = "stopped";
   /* Neon's launcher knows how a run ended when the transcript stops mid-step; what was written after that wins. */
   if (n?.ended && f.at < n.ended + 60_000 && state !== "done") state = /error|fail/i.test(n.state) ? "failed" : /done|complete/i.test(n.state) ? "done" : state;
   return {
@@ -386,7 +433,7 @@ function codexChat(dirs: ChatDirs, r: Obj, neon: Neon[], now: number, codexIndex
   /* Prefer Codex Desktop's exact sidebar name (`session_index.jsonl` or `threads.name`), the index first: `updated_at` moves on every message, so it cannot say which name is newer. */
   const idx = codexIndex.get(session), sqlName = str(r.name).trim();
   const idxName = idx && !idx.generic ? idx.title : "";
-  const desktopName = idxName || sqlName;
+  const desktopName = realTitle(idxName, sqlName);
   /* Until a chat is named, Codex keeps the whole prompt as its title. */
   const own = desktopName || (title && !oneLine(prompt).startsWith(oneLine(title).slice(0, 60)) ? title : ""), fromNeon = n ? neonName(n) : "";
   return {
@@ -400,7 +447,7 @@ const sqlTime = (v: unknown) => time(str(v).replace(" ", "T").replace(/(\.\d{3})
 function geminiChat(r: Obj, pbtxt: ReadonlyMap<string, TitleEntry>, now: number): AgentChat | null {
   const session = str(r.conversation_id), at = sqlTime(r.last_modified_time), dbTitle = str(r.title).trim();
   if (!SESSION.test(session) || !at) return null;
-  const title = pbtxt.get(session)?.title || dbTitle;
+  const title = realTitle(pbtxt.get(session)?.title, dbTitle);
   let folder = "";
   try { folder = last(decodeURIComponent(str((JSON.parse(str(r.workspace_uris)) as unknown[])[0]))); } catch { /* no folder */ }
   const state: ChatState = num(r.killed) ? "stopped" : num(r.not_fully_idle) || /RUNNING/.test(str(r.status)) ? (now - at < QUIET_MS ? "working" : "stopped") : /IDLE/.test(str(r.status)) ? "done" : "unknown";
@@ -415,6 +462,7 @@ const within = (v: unknown, usual: number, max: number) => { const n = Number(v)
 export function readAgentChats(dirs: ChatDirs, hours?: unknown, now = Date.now()): AgentChatsRead {
   const since = now - within(hours, HOURS, HOURS_MAX) * 3_600_000, neon = neonItems(dirs.neonLog), desk = desktopChats(dirs.desktop, since), by = new Map<string, AgentChat>();
   const codexIndex = readCodexSessionIndex(dirs.codexIndex ?? join(dirs.codexHome, "session_index.jsonl"));
+  const runs = claudeRuns(dirs.sessions);
   const agyPbtxt = readAntigravityAnnotations(dirs.antigravityAnnotations ?? join(dirname(dirs.antigravityDb), "annotations"));
   const add = (c: AgentChat | null) => { if (c && c.at >= since && (by.get(c.id)?.at ?? -1) < c.at) by.set(c.id, c); };
   /* Only the files right inside a project's folder: helpers live deeper, under `<session>/subagents/`. */
@@ -422,7 +470,7 @@ export function readAgentChats(dirs: ChatDirs, hours?: unknown, now = Date.now()
     const session = n.endsWith(".jsonl") ? n.slice(0, -6) : "", file = join(dirs.projects, d, n);
     if (!SESSION.test(session) || (stat(file)?.mtimeMs ?? 0) < since) continue;
     const f = factsOf(file);
-    if (f) add(claudeChat(session, f, desk.get(session), neon, now));
+    if (f) add(claudeChat(session, f, desk.get(session), neon, now, runs));
   }
   for (const r of rows(dirs.codexDb, `${CODEX} WHERE updated_at >= ? ORDER BY updated_at DESC LIMIT 500`, Math.floor(since / 1000))) add(codexChat(dirs, r, neon, now, codexIndex));
   for (const r of rows(dirs.antigravityDb, `${GEMINI} ORDER BY last_modified_time DESC LIMIT 500`)) add(geminiChat(r, agyPbtxt, now));
@@ -474,11 +522,9 @@ export function readAgentChat(dirs: ChatDirs, ask: { id: string; limit?: unknown
       if (!file) return { ok: false, error: "Codex's record of this chat is not on this PC any more." };
       return { ok: true, id: chat.id, title: chat.title, at: chat.at, ...page(file, limit, before, codexLine, codexItems) };
     }
-    let best: { file: string; at: number } | null = null;
-    for (const d of names(dirs.projects)) { const file = join(dirs.projects, d, `${session}.jsonl`), at = stat(file)?.mtimeMs ?? 0; if (at > (best?.at ?? 0)) best = { file, at }; }
-    const f = best && basename(best.file) === `${session}.jsonl` ? factsOf(best.file) : null;
-    if (!best || !f) return { ok: false, error: "No such chat on this PC." };
-    const chat = claudeChat(session, f, deskNear(dirs.desktop, f.at).get(session), neon, now);
-    return { ok: true, id: `claude:${session}`, title: chat?.title ?? "Untitled chat", at: f.at, ...page(best.file, limit, before, claudeLine, claudeItems) };
+    const file = newestTranscript(dirs.projects, session), f = file ? factsOf(file) : null;
+    if (!file || !f) return { ok: false, error: "No such chat on this PC." };
+    const chat = claudeChat(session, f, deskNear(dirs.desktop, f.at).get(session), neon, now, claudeRuns(dirs.sessions));
+    return { ok: true, id: `claude:${session}`, title: chat?.title ?? "Untitled chat", at: f.at, ...page(file, limit, before, claudeLine, claudeItems) };
   } catch { return { ok: false, error: "This chat could not be read just now. Try again in a moment." }; }
 }
