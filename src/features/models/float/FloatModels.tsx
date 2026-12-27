@@ -29,6 +29,7 @@ import { useGalleryRating } from "./GalleryRating";
 import { noteCamera, notePlay, noteStill, noteStroke, startRecording, stopRecording, useRecording } from "./record";
 import { PlayBar } from "../PlayBar";
 import { startView } from "./startView";
+import { changeModel } from "./swapMain";
 import { ClipSounds } from "@/features/sound/ClipSounds";
 import { QuestionRow, useAskTone } from "@/features/agents/QuestionRow";
 import { useAsks } from "@/features/agents/askStore";
@@ -81,7 +82,7 @@ import { simFor } from "@/features/hub/hubData";
 import { pathOf } from "@/features/hub/simStudio";
 import { glowUrl } from "@/features/hub/glow";
 import { linkStep, shareFrames, trioStep, useCompare } from "../split/compare";
-import { addFloating, bringToCentre, centreOf, focusOf, readCameraWith, takeCarried, loadFloating, moveFloating, registerSink, removeFloating, replaceFloatingSource, selectFloating, setStageBg, settleFloating, keepView, readView, keepMarks, readMarks, takePendingView, useLostView, STAGE_BGS, bgFill, sourceOf, stepModel, stepHooks, quietly, useFloatModels, viewModel, type FloatModel, type FloatSource } from "./store";
+import { addFloating, bringToCentre, centreOf, focusOf, readCameraWith, takeCarried, loadFloating, moveFloating, registerSink, removeFloating, selectFloating, setStageBg, settleFloating, keepView, readView, keepMarks, readMarks, takePendingView, useLostView, STAGE_BGS, bgFill, sourceOf, stepModel, stepHooks, quietly, useFloatModels, viewModel, type FloatModel, type FloatSource } from "./store";
 import { boardHooks } from "./hooks/board";
 import { marksHooks } from "./hooks/marks";
 import { flyHooks } from "./hooks/fly";
@@ -101,7 +102,7 @@ import { useAnvil } from "../anvil/store";
 import { an94Name } from "../modelGrid";
 import { addStep, CycleDriver, cycleFrame, defaultCycle, loadCycle, MAX_SECONDS, MIN_SECONDS, moveStep, removeStep, saveCycle, setSeconds, STEP_KINDS, STEP_LABELS, type CycleAnvil, type CycleConfig, type CycleStage, type StepKind } from "./previewCycle";
 
-type Live = { stage: ModelStage; mark: Mark3d };
+type Live = { stage: ModelStage; mark: Mark3d; seat: typeof import("./seat") };
 const live = new Map<string, Live>();
 const MIN = 120;
 /** ✏️ MARKUP3: a right-click that moved under 5 px is a click (the menu), not a right-drag (moving the model). */
@@ -429,6 +430,22 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
   const rightAt = React.useRef<{ x: number; y: number } | null>(null);
   React.useEffect(() => { if (!ctrl) setDesk(false); }, [ctrl]);
   React.useEffect(() => { if (!desk) { setPart(null); getStage()?.mark(null); } }, [desk, getStage]);
+  /* Another version of this model: into the sandbox as it stands (the hotbar, the player, the blocks and the camera stay). */
+  const [modelRev, setModelRev] = React.useState(0);
+  const change = React.useCallback((next: FloatSource) => {
+    const st = getStage();
+    changeModel(m.id, next, {
+      stage: st, page: pageNow(), failed: setSaid,
+      fits: readBackdrop(ratingStorage, next.url || next.name, next.name, next.url) === backdropRef.current,
+      before: (s) => { setSaid(""); live.get(m.id)?.seat.watchSwap(s); },
+      shown: (s, now) => {
+        live.get(m.id)?.seat.seatMain(s, now.url!);
+        live.get(m.id)?.mark.setModel({ name: now.name });
+        s.mark(null); setPart(null);
+        setModelRev((n) => n + 1);
+      },
+    });
+  }, [m.id, getStage]);
   /* The colours J gave this take's parts come back with it. */
   React.useEffect(() => {
     const st = getStage();
@@ -437,7 +454,7 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
       /* 🚀 RENDERFIX: "part|#was" is one colour of one part; a bare name is a whole material. */
       if (isPartKey(mat)) { const [mesh, was] = mat.split("|"); st.recolourPart(mesh!, was!, hex); } else st.recolour(mat, hex);
     }
-  }, [session, getStage, m.name]);
+  }, [session, getStage, m.name, modelRev]);
   const [tuning, setTuning] = React.useState(false);
   React.useEffect(() => { setTuning(false); }, [m.url, ctrl]);
   const pickPart = (e: React.PointerEvent) => {
@@ -489,7 +506,7 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
     let queued = 0, saving = 0, saveMarks = () => {};
     let marker: Mark3d | null = null;
     void startView(async () => {
-      const [{ ModelStage }, { Mark3d }] = await Promise.all([import("../viewer"), import("@/features/markup/model/session")]);
+      const [{ ModelStage }, { Mark3d }, seat] = await Promise.all([import("../viewer"), import("@/features/markup/model/session"), import("./seat")]);
       const src = sourceOf(m.id);
       if (gone || !host.current || !src) { if (!src) setSaid("This model's file is gone: float it again."); return; }
       stage = new ModelStage(host.current, { floating: true });
@@ -532,7 +549,7 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
       const later = () => { if (!queued && !gone) queued = requestAnimationFrame(read); };
       stage.onChange = () => { mark.look(); if (mark.corrections.length) later(); noteCamera(m.id); };
       mark.subscribe(later);
-      live.set(m.id, { stage, mark });
+      live.set(m.id, { stage, mark, seat });
       setSession(mark);
       /* Part 7: a reload brings back the frame, the play state and the camera it was left on. */
       const back = takePendingView(m.id);
@@ -629,10 +646,8 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
     if (!next) return;
     /* 🔨 ANVIL (J, 11 Dec: "the button i imported doesnt work"): the sandbox goes with the step. Its scene still named the
        model before, so the view was put straight back on it. */
-    const sb = useSandbox.getState();
-    if (sb.view === m.id) sb.setMain(next.url);
-    stepModel(m.id, { ...next, project: m.project, ext: m.ext }, pageNow());
-  }, [m.id, m.url, m.project, m.ext, cycle]);
+    change({ ...next, project: m.project, ext: m.ext });
+  }, [m.url, m.project, m.ext, cycle, change]);
   /* 📡 FEEDIN 4: the Source card's ‹ ›: the next take of this round that has a model, through the Helper's Lanterns project. */
   const stepRound = React.useCallback((by: number) => {
     if (!round) return;
@@ -640,9 +655,9 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
     for (let i = 1; i <= opts.length; i++) {
       const o = opts[(((at + by * i) % opts.length) + opts.length) % opts.length]!;
       const t = modelTake(o, HELPER_ORIGIN);
-      if (t && o !== round.option) { const sb = useSandbox.getState(); if (sb.view === m.id) sb.setMain(t.url); stepModel(m.id, { name: t.name, url: t.url, project: m.project, ext: "glb" }, pageNow()); return; }
+      if (t && o !== round.option) { change({ name: t.name, url: t.url, project: m.project, ext: "glb" }); return; }
     }
-  }, [round, m.id, m.project]);
+  }, [round, m.project, change]);
   /* 🎬 SIMONE: the one right-hand pane, except while Round fills that side. 🗺 MINIMAP (J, 3 Dec: "my markup shouldnt hid
      the behaviour pane"): Mark up opens beside it instead, and takes the statuses set there with the markup. */
   const paneOn = ctrl && !desk;
@@ -714,16 +729,11 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
   React.useEffect(() => {
     const main = useSandbox.getState().main;
     if (!inSandbox || !main || !m.url || sameFile(main, m.url)) return;
-    const nextName = sceneFileName(main);
-    const st = getStage();
-    if (st && !st.disposed && replaceFloatingSource(m.id, { name: nextName, url: main })) {
-      void st.load(main, nextName).catch(() => {
-        stepModel(m.id, { name: nextName, url: main, project: m.project, ext: "glb" }, pageNow());
-      });
-      return;
-    }
-    stepModel(m.id, { name: nextName, url: main, project: m.project, ext: "glb" }, pageNow());
-  }, [inSandbox, sbMain, m.url, m.id, m.project, getStage]);
+    /* A pick that is already loading here set both at once: only a change from outside (a scene opened, a mob closed) loads. */
+    const now = useFloatModels.getState().models.find((x) => x.id === m.id)?.url;
+    if (now && sameFile(main, now)) return;
+    change({ name: sceneFileName(main), url: main, project: m.project, ext: "glb" });
+  }, [inSandbox, sbMain, m.url, m.id, m.project, change]);
   /* 💾 The scene's picks go on the stage when it is bound or opened; J's changes on the stage come back into the scene. */
   React.useEffect(() => {
     const st = getStage();
@@ -867,10 +877,8 @@ function FloatModelView({ m, zoom, selected, focused, side = false }: { m: Float
   const shown = (hover || selected) && !focused;
   const [drawerOpen, setDrawerOpen] = useRatingBox("rating");
   const openVersion = React.useCallback((v: Version) => {
-    const sb = useSandbox.getState();
-    if (sb.view === m.id) sb.setMain(v.url);
-    stepModel(m.id, { name: v.name, url: v.url, project: m.project, ext: "glb" }, pageNow());
-  }, [m.id, m.project]);
+    change({ name: v.name, url: v.url, project: m.project, ext: "glb" });
+  }, [m.project, change]);
   /* Focused, it fills the stage and stays put: no head to move it, no corner to size it. */
   const box: React.CSSProperties = focused
     ? { left: 0, top: 0, width: "100%", height: "100%", transition: "width .18s ease", zIndex: 1, cursor: "grab", background: backdrop === "void" ? VOID_FILL : bgFill(bg) ?? undefined }

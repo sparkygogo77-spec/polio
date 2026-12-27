@@ -17,7 +17,8 @@ import * as THREE from "three";
 import { postFeel } from "@/features/playtest/feel/bus";
 import * as R from "@/features/zombies/rules";
 import { ZOMBIES } from "@/features/zombies/numbers";
-import { buildFlow, flowDir, flowStale, groundKey, type Flow } from "@/features/zombies/flow";
+import { buildFlow, flowDir, flowStale, flowSteps, groundKey, type Flow } from "@/features/zombies/flow";
+import { floorNear } from "@/features/play/nightMobs";
 import { Wounds } from "@/features/play/wounds";
 import { matterOf } from "@/features/play/woundRules";
 import { poseFigure, zombieFigure, ZOMBIE_TALL, type Figure } from "@/features/zombies/figure";
@@ -178,13 +179,51 @@ export class ZombieMode {
     if (s.world?.person) return s.world.person.position.clone();
     return s.controls.target.clone();
   }
-  private ground(x: number, z: number): number | null { return this.stage.groundAt(x, z); }
-  private wet(x: number, z: number): boolean { const g = this.stage.gen; if (!g || !("waterAt" in g)) return false; const w = (g as { waterAt: (x: number, z: number) => number | null }).waterAt(x, z); const h = this.ground(x, z); return w !== null && h !== null && w > h + 0.3; }
+  /** In a cave or a building: each one stands on the floor at its own height, not on the highest block over it. */
+  private roofed = false;
+  private floors = new Map<number, number>();
+  private madeIn: unknown = null;
+  /** The ground at a spot, for whoever stands at height `near` (you, when nobody is named). */
+  private ground(x: number, z: number, near = this.level): number | null { return this.roofed ? this.floorAt(x, z, near) : this.stage.groundAt(x, z); }
+  /** Your own height, for the path finding (one field for all). */
+  private level = 0;
+  /** A block column's floor by height, kept until the next look at the ground (a second at most). */
+  private floorAt(x: number, z: number, near: number): number {
+    const i = Math.floor(x), k = Math.floor(z), h = Math.floor(near + 1e-3), key = ((i + 1e4) * 2e4 + k + 1e4) * 1024 + h + 512;
+    let y = this.floors.get(key);
+    if (y === undefined) {
+      const w = this.stage.oneWorld();
+      y = floorNear(w, i + 0.5, k + 0.5, h);
+      /* a rise of two or three blocks on the way is floor too, not a wall */
+      if (y > h + 4) { const up = floorNear(w, i + 0.5, k + 0.5, h + 3); if (up <= h + 4) y = up; }
+      this.floors.set(key, y);
+    }
+    return y;
+  }
+  /** Rock or a ceiling over you, or over most of what is round you (a cave with a hole in its roof). A tree is neither. */
+  private underRoof(me: THREE.Vector3): boolean {
+    const w = this.stage.oneWorld?.();
+    if (!w?.solid) return false;
+    const over = (x: number, z: number) => {
+      const i = Math.floor(x) + 0.5, k = Math.floor(z) + 0.5, top = w.heightAt(i, k);
+      if (!(top > me.y + 3) || floorNear(w, i, k, me.y) > me.y + 3) return 0;
+      return /leaves|_log|_wood|stem|mushroom_block/.test(w.blockAt?.(i, top - 0.5, k) ?? "") ? 0 : 1;
+    };
+    if (over(me.x, me.z)) return true;
+    let under = 0;
+    for (let a = 0; a < 16; a++) { const t = a / 16 * Math.PI * 2; under += over(me.x + Math.cos(t) * 13, me.z + Math.sin(t) * 13); }
+    return under >= 8;
+  }
+  private lookRound(me: THREE.Vector3) { this.floors.clear(); this.level = me.y; this.roofed = this.underRoof(me); }
+  private wet(x: number, z: number, near?: number): boolean { const g = this.stage.gen; if (!g || !("waterAt" in g)) return false; const w = (g as { waterAt: (x: number, z: number) => number | null }).waterAt(x, z); const h = this.ground(x, z, near); return w !== null && h !== null && w > h + 0.3; }
 
   /** Six spawn spots on a ring at the sandbox's edge round the player, each on dry ground. */
   placeSpawners() {
     const p = this.playerAt();
     this.spawners = [];
+    this.madeIn = this.stage.gen;
+    this.lookRound(p);
+    if (this.roofed) { this.placeInside(p); return; }
     for (let i = 0; i < 6; i++) {
       for (let r = SPAWN_OUT; r >= 8; r -= 2) {
         const a = (i / 6) * Math.PI * 2 + 0.3, x = p.x + Math.cos(a) * r, z = p.z + Math.sin(a) * r, y = this.ground(x, z);
@@ -193,6 +232,26 @@ export class ZombieMode {
     }
     if (!this.spawners.length) this.spawners.push(new THREE.Vector3(p.x + SPAWN_OUT, p.y, p.z));
   }
+
+  /** Under a roof: on your level, where a zombie fits and can walk to you from; nearer in when the ring is mostly rock. */
+  private placeInside(p: THREE.Vector3) {
+    const way = this.makeFlow(p);
+    const fits = (x: number, z: number) => {
+      const y = this.ground(x, z, p.y);
+      if (y === null || Math.abs(y - p.y) > 4 || this.wet(x, z, p.y) || flowSteps(way, x, z) < 0) return null;
+      return new THREE.Vector3(Math.floor(x) + 0.5, y, Math.floor(z) + 0.5);
+    };
+    const round = (from: number, to: number) => {
+      for (let i = 0; i < 6; i++) for (let r = from; r >= to; r--) {
+        const a = (i / 6) * Math.PI * 2 + 0.3, at = fits(p.x + Math.cos(a) * r, p.z + Math.sin(a) * r);
+        if (at && !this.spawners.some((s) => s.distanceTo(at) < 1)) { this.spawners.push(at); break; }
+      }
+    };
+    round(SPAWN_OUT, 8);
+    if (this.spawners.length < 2) round(7, 2);
+    if (!this.spawners.length) this.spawners.push(p.clone());
+  }
+  private makeFlow(me: THREE.Vector3) { return buildFlow(me.x, me.z, FLOW_RADIUS, (x, z) => this.ground(x, z), { water: (x, z) => this.wet(x, z) }); }
 
   private say(text: string, sub = "") { this.moment = { key: (this.moment?.key ?? 0) + 1, text, sub, at: performance.now() }; }
 
@@ -222,10 +281,13 @@ export class ZombieMode {
       if (this.gun.reload <= 0) { [this.gun.mag, this.gun.reserve] = R.reloadInto(this.gun.mag, this.gun.reserve, N.start_gun.magazine); this.gun.locked = false; this.gun.reload = 0; }
     }
     const me = this.playerAt();
+    /* another place under him: the old spots are inside its rock, or over it */
+    if (this.stage.gen !== this.madeIn) { this.placeSpawners(); this.flow = null; }
     /* The flow field: again when the player crosses a cell or the ground under it changes (checked each second). */
     this.flowCheck -= dt;
+    if (this.flowCheck <= 0 || !this.flow || flowStale(this.flow, me.x, me.z)) this.lookRound(me);
     if (!this.flow || flowStale(this.flow, me.x, me.z) || (this.flowCheck <= 0 && groundKey(this.flow, (x, z) => this.ground(x, z)) !== this.flowKey)) {
-      this.flow = buildFlow(me.x, me.z, FLOW_RADIUS, (x, z) => this.ground(x, z), { water: (x, z) => this.wet(x, z) });
+      this.flow = this.makeFlow(me);
       this.flowKey = groundKey(this.flow, (x, z) => this.ground(x, z));
       this.flowCheck = 1;
     } else if (this.flowCheck <= 0) this.flowCheck = 1;
@@ -239,13 +301,13 @@ export class ZombieMode {
     for (const z of this.zs) {
       const still = z.knock.lengthSq() < 1e-4;
       if (still && !z.air) continue;
-      const nx = z.p.x + z.knock.x * dt, nz = z.p.z + z.knock.z * dt, gy = this.ground(nx, nz);
-      if (gy !== null && gy - z.p.y <= 0.6 && !this.wet(nx, nz)) {
+      const nx = z.p.x + z.knock.x * dt, nz = z.p.z + z.knock.z * dt, gy = this.ground(nx, nz, z.p.y);
+      if (gy !== null && gy - z.p.y <= 0.6 && !this.wet(nx, nz, z.p.y)) {
         z.p.set(nx, Math.max(gy, z.p.y - FALL * g * dt), nz);
         z.air = z.p.y > gy;
       } else {
         /* stopped by a wall or water: standing on its own ground it is down, over a drop it goes on falling */
-        const here = this.ground(z.p.x, z.p.z);
+        const here = this.ground(z.p.x, z.p.z, z.p.y);
         z.knock.set(0, 0, 0);
         if (here !== null && z.p.y > here) z.p.y = Math.max(here, z.p.y - FALL * g * dt);
         z.air = here !== null && z.p.y > here;
@@ -308,15 +370,15 @@ export class ZombieMode {
         const ox = nx - o.p.x, oz = nz - o.p.z, od = Math.hypot(ox, oz);
         if (od < 2 * HALF && od > 1e-6) { nx = o.p.x + (ox / od) * 2 * HALF; nz = o.p.z + (oz / od) * 2 * HALF; }
       }
-      let gy = this.ground(nx, nz);
+      let gy = this.ground(nx, nz, z.p.y);
       // A flank can clip a wall even when the field's step is clear.
-      if (field && (gy === null || gy - z.p.y > 1.05 || z.p.y - gy > 3.05 || this.wet(nx, nz))) {
+      if (field && (gy === null || gy - z.p.y > 1.05 || z.p.y - gy > 3.05 || this.wet(nx, nz, z.p.y))) {
         nx = z.p.x + fx * want; nz = z.p.z + fz * want;
-        gy = this.ground(nx, nz);
+        gy = this.ground(nx, nz, z.p.y);
         if (live.some((o) => o !== z && Math.hypot(nx - o.p.x, nz - o.p.z) < 2 * HALF)) return;
       }
       /* Up a block at most, down three at most, never into water. */
-      if (gy !== null && gy - z.p.y <= 1.05 && z.p.y - gy <= 3.05 && !this.wet(nx, nz)) {
+      if (gy !== null && gy - z.p.y <= 1.05 && z.p.y - gy <= 3.05 && !this.wet(nx, nz, z.p.y)) {
         z.moved = Math.hypot(nx - z.p.x, nz - z.p.z);
         z.p.set(nx, gy, nz);
       }
@@ -342,7 +404,8 @@ export class ZombieMode {
     const fig = zombieFigure();
     const p = at.clone();
     p.x += (Math.random() - 0.5) * 1.2; p.z += (Math.random() - 0.5) * 1.2;
-    p.y = this.ground(p.x, p.z) ?? at.y;
+    p.y = this.ground(p.x, p.z, at.y) ?? at.y;
+    if (this.roofed && Math.abs(p.y - at.y) > 1.05) p.copy(at);
     fig.root.position.copy(p);
     this.group.add(fig.root);
     this.stage.sun?.dress?.(fig.root);

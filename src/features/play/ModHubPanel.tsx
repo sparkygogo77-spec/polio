@@ -11,6 +11,8 @@ import { createPortal } from "react-dom";
 import { GripVertical, Home, RotateCcw, Search, SlidersHorizontal, Sparkles, X } from "lucide-react";
 import { Badge, Button, Segmented, Slider, Switch } from "@/core/ui";
 import type { ModelStage } from "../models/viewer";
+import { useSandbox } from "../creatures/sandbox";
+import { mobOf, setKnob } from "../hub/mob/mobKnobs";
 import { setDay, useDay } from "../models/engine/day";
 import { clockOf } from "../models/engine/daylight";
 import { TUNE as PLAYER_TUNE } from "../playtest/physics";
@@ -138,6 +140,31 @@ function openingSpot(view: HTMLElement | null | undefined): PanelSpot {
   const bar = document.querySelector("[data-play-hotbar]")?.getBoundingClientRect();
   const under = bar?.height && bar.left < left + width && bar.right > left ? bar.top - 8 - top : 0;
   return { left, top, maxHeight: under >= 240 ? under : undefined };
+}
+
+/** Size and damage of the one mob J has selected: the same two controls as its own page. */
+function SelectedMob({ stage }: { stage: ModelStage | null }) {
+  const id = useSandbox((s) => s.selected);
+  const [, redraw] = React.useReducer((n: number) => n + 1, 0);
+  const mob = stage?.world && !(id === "main" && stage.mainIsItem()) ? mobOf(stage, id) : null;
+  if (!stage || !mob) return <p className="text-small text-fg-muted" data-mod-hub-mob="">Select a mob in the sandbox to set its size and damage.</p>;
+  const knob = (k: "size" | "damage", label: string, min: number, max: number, step: number) => (
+    <div>
+      <div className="flex justify-between text-small text-fg-muted">
+        <span>{label}</span>
+        <b className="text-fg tabular-nums">{mob[k].toFixed(2)}×</b>
+      </div>
+      <Slider aria-label={`${mob.name} ${label}`} min={min} max={max} step={step} value={[mob[k]]}
+        onValueChange={([v]) => { setKnob(stage, mob.id, k, v!); redraw(); }} />
+    </div>
+  );
+  return (
+    <div className="space-y-1.5" data-mod-hub-mob={mob.id}>
+      <h3 className="truncate text-small font-medium">{mob.name}</h3>
+      {knob("size", "Size", 0.1, 5, 0.05)}
+      {knob("damage", "Damage", 0, 10, 0.1)}
+    </div>
+  );
 }
 
 export function ModHubPanel({ stage, kit, onClose, onOpenLab }: Props) {
@@ -902,6 +929,7 @@ export function ModHubPanel({ stage, kit, onClose, onOpenLab }: Props) {
         {/* TAB 5: MOBS & BOSSES */}
         {hub.activeTab === "mobs" && (
           <div className="space-y-2.5" data-mod-hub-section="mobs">
+            <SelectedMob stage={liveStage} />
             <label className="flex items-center justify-between gap-2 text-small font-medium">
               <span>BO3 Zombies Wave Mode</span>
               <Switch

@@ -7,7 +7,7 @@ import { Button, Kbd, Segmented, Slider, Switch } from "@/core/ui";
 import { ctxProps } from "@/core/context-menu/ctx";
 import type { ModelStage } from "../models/viewer";
 import type { Player } from "../world/player";
-import { bindModPhysics, slideFov, slideRanges, slideSpeedRanges, useModPhysics, type SlideSettings } from "./modPhysics";
+import { bindModPhysics, crushDefaults, crushRanges, slideFov, slideRanges, slideSpeedRanges, useModPhysics, type SlideSettings } from "./modPhysics";
 import { WALL_JUMP_RANGES, useWallJump, type CameraFlipMode, type GunFlipStyle } from "./wallJump";
 import { bindPortalReflect, usePortalReflect } from "./portalReflect";
 import { bindTreePhysics } from "./treePhysics";
@@ -446,6 +446,13 @@ export function ModPhysicsPanel({ stage, hidden, speed, superSpeed, openPanels, 
       <Slider aria-label={label} min={min} max={max} step={1} value={[value]} onValueChange={([v]) => s.update({ [key]: v! / factor })} />
     </div>;
   };
+  const crush = (key: keyof typeof crushRanges, label: string) => {
+    const [min, max] = crushRanges[key];
+    return <div>
+      <div className="flex justify-between text-fg-muted">{label}<b className="text-fg">{s[key].toFixed(1)}×</b></div>
+      <Slider aria-label={label} min={min} max={max} step={.1} value={[s[key]]} onValueChange={([v]) => s.update({ [key]: v! })} />
+    </div>;
+  };
   if (hidden) return null;
   const contents = {
     Move: (
@@ -512,6 +519,15 @@ export function ModPhysicsPanel({ stage, hidden, speed, superSpeed, openPanels, 
         <p className="text-small text-fg-muted">Slam: fly, then dive with <Kbd>Ctrl</Kbd> + <Kbd>Shift</Kbd>. In a fall, look down and tap <Kbd>Shift</Kbd>. Or hold <Kbd>Shift</Kbd>, then <Kbd>Space</Kbd> for a super jump.</p>
         <Segmented size="xs" aria-label="Power Landing Mode" value={mode} onChange={selectLanding}
           options={landingModes.map(value => ({ value, label: value[0]!.toUpperCase() + value.slice(1) }))} />
+        <div data-landing-crush="" className="space-y-1 pt-1">
+          <div className="flex items-center justify-between gap-1">
+            <h4 className="font-medium">Crush what you land on</h4>
+            <Button size="xs" variant="subtle" onClick={() => s.update(crushDefaults)} title="Back to an ordinary body">Reset</Button>
+          </div>
+          {crush("crushDensity", "Density")}
+          {crush("crushStrength", "Strength")}
+          <p className="text-small text-fg-muted">At 1× a landing only throws mobs. Higher hurts, then splatters, the ones under your feet. Big mobs take more.</p>
+        </div>
       </section>
     </>,
   };
