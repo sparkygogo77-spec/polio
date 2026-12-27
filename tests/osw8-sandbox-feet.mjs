@@ -10,6 +10,9 @@ registerHooks({
   resolve(spec, ctx, next) {
     if (spec === "@site") spec = new URL("../site.config.ts", import.meta.url).href;
     if (/^next\/[\w-]+$/.test(spec)) spec += ".js";
+    /* "?tab=…" is another tab's own copy of a module */
+    const [file, tab] = spec.split("?tab=");
+    if (tab) { const r = next(file, ctx); return { ...r, url: `${r.url}?tab=${tab}` }; }
     return next(spec, ctx);
   },
   load(url, ctx, next) {
@@ -154,3 +157,89 @@ for (const [how, lift] of Object.entries(WAYS)) {
     n.pack.dispose();
   });
 }
+
+/* ---- 3. floating models with two tabs open */
+const LIST = "polio.float-models.v1", VIEW = "polio.model-view.v1";
+/** One browser: what is stored, the kept files, and the locks its open tabs hold. */
+function browser({ locks = true } = {}) {
+  disk.clear();
+  const files = new Map(), held = new Set();
+  let tabs = 0;
+  const later = (r, result) => { queueMicrotask(() => { r.result = result; r.onsuccess?.(); }); return r; };
+  const store = { put: (b, id) => void files.set(id, b), get: (id) => later({}, files.get(id)), delete: (id) => void files.delete(id) };
+  const idb = { transaction: () => { const t = { objectStore: () => store }; queueMicrotask(() => queueMicrotask(() => t.oncomplete?.())); return t; } };
+  Object.defineProperty(globalThis, "indexedDB", { configurable: true, value: { open: () => later({}, idb) } });
+  /** A tab: its own copy of the store. `close` lets its locks go, as the browser does. */
+  async function tab() {
+    const n = ++tabs, own = new Set();
+    const as = async (fn) => {
+      Object.defineProperty(globalThis, "navigator", { configurable: true, value: locks ? { locks: {
+        request: (name, _o, hold) => { const l = { name }; held.add(l); own.add(l); return hold().then(() => { held.delete(l); own.delete(l); }); },
+        query: async () => ({ held: [...held], pending: [] }) } } : {} });
+      const out = await fn(); await new Promise((ok) => setTimeout(ok, 5)); return out;
+    };
+    const S = await import(`../src/features/models/float/store.ts?tab=${tabs}-${Math.random()}`);
+    await as(() => S.loadFloating());
+    return { n, S, as, close: () => { for (const l of own) held.delete(l); },
+      add: (name, src = {}) => as(() => S.addFloating([{ name, files: [new File(["glb"], `${name}.glb`)], ...src }], { x: 0, y: 0 }, null)[0]),
+      move: (id, x) => as(() => { S.moveFloating(id, { x }); S.settleFloating(); }), remove: (id) => as(() => S.removeFloating(id)),
+      names: () => S.useFloatModels.getState().models.map((m) => m.name).sort() };
+  }
+  return { files, tab, list: () => JSON.parse(disk.get(LIST) ?? "[]"), at: (id) => JSON.parse(disk.get(LIST)).find((m) => m.id === id)?.x };
+}
+const SPIDER = { url: "https://helper.test/projects/model?project=x&path=creatures/spider/spider_a.glb" };
+const KRAKEN = { url: "https://helper.test/projects/model?project=x&path=creatures/kraken/kraken_b.glb" };
+
+test("two tabs: one added in A and one moved in B are both there after a reload", async () => {
+  const b0 = browser(), first = await b0.tab(), old = await first.add("old"); first.close();
+  const A = await b0.tab(), B = await b0.tab();
+  const fresh = await A.add("fresh");
+  await B.move(old, 777);
+  assert.deepEqual(B.names(), ["old"], "nothing pops up in the other tab");
+  await A.move(fresh, 55);
+  assert.deepEqual([b0.at(old), b0.at(fresh)], [777, 55], "A's save keeps B's move");
+  assert.deepEqual((await b0.tab()).names(), ["fresh", "old"]);
+});
+test("two tabs: a model removed in either stays removed, and only its own file goes", async () => {
+  const b0 = browser(), first = await b0.tab(), one = await first.add("one"), two = await first.add("two"), three = await first.add("three"); first.close();
+  const A = await b0.tab(), B = await b0.tab();
+  await A.remove(one);
+  await B.move(one, 9); await B.move(two, 300);
+  await B.remove(three);
+  await A.move(two, 400);
+  assert.deepEqual(b0.list().map((m) => [m.id, m.x]), [[two, 400]]);
+  assert.deepEqual([...b0.files.keys()], [two]);
+  assert.deepEqual((await b0.tab()).names(), ["two"]);
+});
+test("one tab: add, move and remove are kept as before, and so is a list that was cleared", async () => {
+  const b0 = browser(), A = await b0.tab(), a = await A.add("a"), b = await A.add("b");
+  await A.move(a, 12); await A.remove(b);
+  assert.deepEqual(b0.list().map((m) => [m.id, m.x]), [[a, 12]]);
+  disk.delete(LIST); await A.move(a, 13);
+  assert.equal(b0.at(a), 13);
+});
+test("a model whose file is gone is dropped, but not one another tab is still fetching", async () => {
+  const b0 = browser(), old = { id: "fm-abc-1", name: "gone", set: "s", take: 1, takes: 1, x: 0, y: 0, w: 1, h: 1, bytes: 1 };
+  disk.set(LIST, JSON.stringify([old, { ...old, id: `fm-${Date.now().toString(36)}-2`, name: "coming" }]));
+  const A = await b0.tab(); await A.add("mine");
+  assert.deepEqual(b0.list().map((m) => m.name), ["coming", "mine"]);
+});
+for (const locks of [true, false]) test(`a sandbox open in another tab keeps its file when a new tab loads${locks ? "; once that tab is closed it goes" : " (a browser with no locks)"}`, async () => {
+  const b0 = browser({ locks }), A = await b0.tab(), B = await b0.tab();
+  const spider = await A.add("spider", SPIDER), kraken = await B.add("kraken", KRAKEN);
+  assert.equal(JSON.parse(disk.get(VIEW)).id, kraken);
+  const C = await b0.tab();
+  assert.deepEqual(C.names(), ["kraken"], "only the sandbox in view comes back");
+  assert.ok(b0.files.has(spider), "the spider's file");
+  await C.add("plain");
+  assert.ok(b0.list().some((m) => m.id === spider), "still in the list");
+  A.close();
+  const D = await b0.tab(); await D.add("plain2");
+  assert.deepEqual([D.names().includes("spider"), b0.files.has(spider), b0.list().some((m) => m.id === spider)], [false, !locks, !locks]);
+});
+test("another file put in a sandbox after a second tab closed it is still there after a reload", async () => {
+  const b0 = browser(), A = await b0.tab(), id = await A.add("spider", SPIDER), B = await b0.tab();
+  await B.remove(id);
+  await A.as(() => { A.S.replaceFloatingSource(id, { name: "kraken", url: KRAKEN.url }); A.S.settleFloating(); });
+  assert.deepEqual(b0.list().map((m) => m.name), ["kraken"]);
+});

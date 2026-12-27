@@ -81,9 +81,49 @@ export const sourceOf = (id: string) => sources.get(id) ?? null;
 export type Column = { kind: "model"; id: string } | { kind: "piece"; build: string; piece: string; name: string };
 export const useFloatModels = create<{ models: FloatModel[]; selected: string | null; loaded: boolean; focused: string | null; columns: Column[]; sizes: number[]; bg: StageBg }>()(() => ({ models: [], selected: null, loaded: false, focused: null, columns: [], sizes: [], bg: STAGE_BG }));
 
+/**
+ * Two tabs share one stored list. `known` is each stored model as this tab last held it: a save starts from the list as
+ * it stands and changes only what differs from that, so another tab's models, moves and removals are kept.
+ */
+let known = new Map<string, { json: string; url?: string }>();
+const knownAs = (m: FloatModel) => ({ json: JSON.stringify(m), url: m.url });
+/** The stored list; null when there is none (never saved, cleared or unreadable). */
+function stored(): FloatModel[] | null {
+  try { const v = JSON.parse(localStorage.getItem(KEY) ?? "null") as unknown; return Array.isArray(v) ? (v as FloatModel[]) : null; } catch { return null; }
+}
 const save = () => {
-  try { localStorage.setItem(KEY, JSON.stringify(useFloatModels.getState().models)); } catch { /* this visit only */ }
+  const mine = useFloatModels.getState().models, there = stored(), ids = new Set(there?.map((m) => m?.id));
+  const list: FloatModel[] = [];
+  for (const m of there ?? []) {
+    const own = mine.find((x) => x.id === m?.id);
+    if (own) list.push(known.get(own.id)?.json === JSON.stringify(own) ? m : own);
+    else if (!known.has(m?.id)) list.push(m); // another tab's; one this tab knew and no longer has was removed here
+  }
+  for (const m of mine) {
+    const was = known.get(m.id);
+    /* stored once and gone now: removed in another tab, so it stays removed (unless another file was put in it since) */
+    if (!ids.has(m.id) && (!there || !was || was.url !== m.url)) list.push(m);
+  }
+  try { localStorage.setItem(KEY, JSON.stringify(list)); } catch { return; /* this visit only */ }
+  known = new Map(mine.map((m) => [m.id, knownAs(m)]));
 };
+
+/* Each model open in this tab holds a browser lock (let go of when the tab closes), so another tab can tell it is open. */
+const LOCK = "polio.float-models:";
+const locks = () => (typeof navigator === "undefined" ? undefined : navigator.locks);
+const holds = new Map<string, () => void>();
+function hold(id: string) {
+  if (holds.has(id) || !locks()) return;
+  const until = new Promise<void>((ok) => { holds.set(id, ok); });
+  void locks()!.request(LOCK + id, { mode: "shared" }, () => until).catch(() => {});
+}
+function letGo(id: string) { holds.get(id)?.(); holds.delete(id); }
+/** The models open in any tab; null when this browser cannot say. */
+async function openNow(): Promise<Set<string> | null> {
+  try { const q = await locks()?.query(); return q ? new Set((q.held ?? []).map((l) => l.name ?? "").filter((n) => n.startsWith(LOCK)).map((n) => n.slice(LOCK.length))) : null; } catch { return null; }
+}
+/** Its bytes may still be on their way (a fetch has 30 seconds): added in the last minute, by the time in its id. */
+const isFresh = (id: string) => Date.now() - parseInt(id.split("-")[1] ?? "", 36) < 60_000;
 
 /* ------------------------------------------------------------------ the bytes, kept */
 /* 🪟 SANDFACE2 (NEONMODELS): one connection for the visit, not a new one on every call. */
@@ -117,20 +157,25 @@ async function forget(id: string) {
 export async function loadFloating() {
   if (useFloatModels.getState().loaded) return;
   useFloatModels.setState({ loaded: true, bg: keptBg() });
-  let was: FloatModel[] = [];
-  try { was = JSON.parse(localStorage.getItem(KEY) ?? "[]") as FloatModel[]; } catch { was = []; }
-  if (!Array.isArray(was) || !was.length) { restoreView(); return; }
+  const was = stored();
+  if (!was?.length) { restoreView(); return; }
   const back: FloatModel[] = [];
   /* 🧊 ONESANDBOX: a sandbox left on the board last time goes; only the one that was in view comes back. */
   const inView = readView()?.id;
+  const open = await openNow(), canKeep = !!(await db());
   for (const m of was) {
     if (!m || typeof m.id !== "string" || ![m.x, m.y, m.w, m.h].every(Number.isFinite)) continue;
-    if (isSandbox(m) && (m.id !== inView || back.some(isSandbox))) { void forget(m.id); continue; }
+    if (isSandbox(m) && (m.id !== inView || back.some(isSandbox))) {
+      /* open in another tab (or no way to tell): it does not come back here, but its file is that tab's to keep */
+      if (open && !open.has(m.id)) { void forget(m.id); known.set(m.id, knownAs(m)); }
+      continue;
+    }
     const blob = await kept(m.id);
-    if (!blob) continue;
+    if (!blob) { if (canKeep && !isFresh(m.id)) known.set(m.id, knownAs(m)); continue; }
     sources.set(m.id, URL.createObjectURL(blob));
     back.push({ ...m, name: plainName(String(m.name ?? "")) || "Model" });
   }
+  for (const m of back) { known.set(m.id, knownAs(m)); hold(m.id); }
   useFloatModels.setState((s) => ({ models: [...back, ...s.models.filter((m) => !back.some((b) => b.id === m.id))] }));
   restoreView();
 }
@@ -210,6 +255,7 @@ export function addFloating(list: readonly FloatSource[], at: { x: number; y: nu
     return { id, name: plainName(src.name).slice(0, 60) || "Model", set, take: i + 1, takes: list.length, ...boxes[i]!, bytes, ...(src.url ? { url: src.url } : {}), ...(src.project ? { project: src.project } : {}), ...(src.ext ? { ext: src.ext } : {}) };
   });
   useFloatModels.setState((s) => ({ models: [...s.models, ...made], selected: made[0]!.id }));
+  for (const m of made) hold(m.id);
   save();
   /* 🧊 ONESANDBOX: a sandbox put on the board opens in view instead, alone (`stay`: the caller places it itself). */
   const sb = stay ? undefined : made.find(isSandbox);
@@ -227,6 +273,7 @@ export function removeFloating(id: string) {
   if (typeof src === "string" && src.startsWith("blob:")) URL.revokeObjectURL(src);
   sources.delete(id);
   void forget(id);
+  letGo(id);
   useFloatModels.setState((s) => ({ models: s.models.filter((m) => m.id !== id), selected: s.selected === id ? null : s.selected }));
   const at = useFloatModels.getState().columns.findIndex((c) => c.kind === "model" && c.id === id);
   if (at >= 0) closeColumn(at);
