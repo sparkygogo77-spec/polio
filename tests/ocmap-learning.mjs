@@ -774,6 +774,10 @@ for (const [w, h] of [[455, 648], [748, 570], [1050, 648]]) {
   for (let i = 0; i < 8; i++) frame();
   check("when the card goes away the selected name goes back to its place", measured === 2 && stage.selectionSprite.center.x === 0.5 && stage.selectionSprite.center.y === 0);
 
+  const tall = clearOfCards(label(300, -60), view, [card], { x: 300, y: 90 });
+  const gone = clearOfCards(label(300, -60), view, [card], { x: 300, y: -20 });
+  check("close up, a selected place on screen keeps its name in view; one off screen does not drag it in", -60 + tall.dy >= 15 && gone.dy === 0);
+
   // The hover line itself, over a grid of county spots.
   let probed = null;
   stage.callbacks.onProbe = (p) => (probed = p);

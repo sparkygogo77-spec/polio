@@ -34,10 +34,16 @@ const cutAcross = (l: Box, viewH: number, gap: number) => l.y - l.h / 2 < gap ||
  * How far to move a label that must show (the selected place) so it stands clear of the cards and whole in the view: the shortest
  * way there. No move when it is clear already, when the place itself is out of view, or when nowhere is free.
  */
-export function clearOfCards(l: Box, view: { w: number; h: number }, cards: readonly Rect[], gap = 6): { dx: number; dy: number } {
+export function clearOfCards(
+  l: Box,
+  view: { w: number; h: number },
+  cards: readonly Rect[],
+  /** Where the place itself is on screen: its label can stand well above it. */
+  place: { x: number; y: number } = { x: l.x, y: l.y + l.h / 2 },
+  gap = 6,
+): { dx: number; dy: number } {
   const stay = { dx: 0, dy: 0 };
-  const footY = l.y + l.h / 2;
-  if (l.x < 0 || l.x > view.w || footY < 0 || footY > view.h) return stay;
+  if (place.x < 0 || place.x > view.w || place.y < 0 || place.y > view.h) return stay;
   if (!underCard(l, cards, 0) && !cutAcross(l, view.h, 0)) return stay;
   const halfW = l.w / 2 + gap;
   const halfH = l.h / 2 + gap;

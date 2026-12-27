@@ -2281,7 +2281,9 @@ export class OcMapStage {
       const k = focal / distance;
       const box = { x: viewW / 2 + at.x * k, y: viewH / 2 - at.y * k - h / 2, w, h };
       if (p.keep) {
-        const { dx, dy } = clearOfCards(box, { w: viewW, h: viewH }, this.cardRects);
+        const spot = new THREE.Vector3().setFromMatrixPosition(this.selectionRing.matrixWorld).project(this.camera);
+        const place = { x: ((spot.x + 1) / 2) * viewW, y: ((1 - spot.y) / 2) * viewH };
+        const { dx, dy } = clearOfCards(box, { w: viewW, h: viewH }, this.cardRects, place);
         // The point of the sprite that stands on the place: moving it one way moves the label the other.
         p.sprite.center.set(0.5 - dx / w, dy / h);
         box.x += dx;
