@@ -39,6 +39,8 @@ export function readLine(points: Line["points"], x: number): number | null {
 
 export function LineChart({ label, lines, dots = [], xMin = 0, xMax, xTicks, xLabel, xUnit, yLabel, yUnit, now, height = 178, cursor, onCursor }: LineChartProps) {
   const H = height;
+  /* A few seconds across need tenths to be worth reading. */
+  const fmtX = (n: number) => (xMax - xMin < 50 ? n.toFixed(1) : fmt(n));
   const top = Math.max(1, ...lines.flatMap((l) => l.points.map((p) => p[1])));
   const stepY = [50, 100, 200, 500, 1000, 2000, 5000].find((s) => top / s <= 4) ?? 10000;
   const maxY = Math.ceil(top / stepY) * stepY;
@@ -52,7 +54,7 @@ export function LineChart({ label, lines, dots = [], xMin = 0, xMax, xTicks, xLa
     const value = readLine(l.points, at);
     return value === null ? [] : [{ l, value }];
   });
-  const said = at === null ? "" : `${fmt(at)} ${xUnit}: ${read.map((r) => `${r.l.name} ${fmt(r.value)} ${yUnit}`).join(", ") || "nothing here"}`;
+  const said = at === null ? "" : `${fmtX(at)} ${xUnit}: ${read.map((r) => `${r.l.name} ${fmt(r.value)} ${yUnit}`).join(", ") || "nothing here"}`;
 
   const onKey = (e: React.KeyboardEvent) => {
     const from = at ?? xMin;
@@ -89,7 +91,7 @@ export function LineChart({ label, lines, dots = [], xMin = 0, xMax, xTicks, xLa
         {read.map((r) => <circle key={r.l.name} cx={x(at!)} cy={y(r.value)} r="3" fill="#0b1322" stroke={r.l.color} strokeWidth="2" />)}
       </svg>
       <figcaption className="text-[11px] text-slate-300">
-        <span className="text-slate-400">{yLabel}{at !== null && `, at ${fmt(at)} ${xUnit}`}</span>
+        <span className="text-slate-400">{yLabel}{at !== null && `, at ${fmtX(at)} ${xUnit}`}</span>
         <span className="flex flex-wrap gap-x-3 gap-y-0.5">
           {lines.map((l) => {
             const value = at === null ? null : readLine(l.points, at);

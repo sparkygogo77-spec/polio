@@ -12,9 +12,10 @@ import {
   type SameTestRow,
 } from "./data/engineering";
 import { LineChart } from "./charts";
+import { LOCKERS_OFF, SLIP_BIAS, SURFACES, carTraction, differentialFact, iceTest, sceneGrip, type Lockers, type SurfaceId } from "./data/traction";
 import { COMPARE_ROWS, POWER_SPLIT, VEHICLES, getVehicle } from "./data/vehicles";
 import { LAYERS, SLOW_MOTION, SUSPENSION_TRAVEL_IN, VehiclesStage, leanDrawn, type Picked, type ViewId } from "./scene";
-import type { DriveSolution, Fact, LayerId, SceneState, Spec, VehicleData, VehicleId } from "./types";
+import type { CarGrip, DriveSolution, Fact, LayerId, SceneState, Spec, Result, SceneGrip, VehicleData, VehicleId, WheelId } from "./types";
 
 const REPORT = "/research/us-vehicle-engineering";
 /** From the rear axle back to the hitch. An estimate. */
@@ -102,6 +103,22 @@ function ForceChart({ v, other, gearboxId, axleRatio, mph }: { v: VehicleData; o
   );
 }
 
+/** Speed against time, from the same steps as the "0 to 60, worked out" number. */
+function SprintChart({ cars }: { cars: readonly { v: VehicleData; gearboxId: string; axleRatio?: number }[] }) {
+  const [cursor, setCursor] = React.useState<number | null>(null);
+  const runs = cars.map((c) => ({ v: c.v, run: accelerationRun(c.v, c.gearboxId, c.axleRatio) }));
+  const good = runs.flatMap(({ v, run }) => (run.ok ? [{ v, ...run.value }] : []));
+  if (!good.length) return <p className="text-xs text-amber-200">No answer for this car.</p>;
+  const end = Math.ceil(Math.max(...good.map((g) => g.seconds)));
+  const step = end > 8 ? 2 : 1;
+  return (
+    <LineChart label={`Speed against time, 0 to 60 mph, for ${good.map((g) => g.v.name).join(" and ")}`} xMax={end} xTicks={Array.from({ length: Math.floor(end / step) + 1 }, (_, i) => i * step)}
+      lines={good.map((g, i) => ({ name: g.v.name, color: g.v.color, dash: i > 0, points: g.steps.map((p) => [p.seconds, p.mph] as const) }))}
+      dots={good.map((g) => ({ x: g.seconds, y: 60, color: g.v.color, label: `${g.v.name}: ${g.seconds.toFixed(1)} s` }))}
+      xLabel="Time, seconds" xUnit="s" yLabel="Road speed, mph" yUnit="mph" cursor={cursor} onCursor={setCursor} />
+  );
+}
+
 /** Torque and power, one above the other because they need different scales. */
 function DynoChart({ v, rpm, mph }: { v: VehicleData; rpm: number; mph: number }) {
   const [cursor, setCursor] = React.useState<number | null>(null);
@@ -141,8 +158,59 @@ function testText(row: SameTestRow): string {
   return row.unit === "°" || row.unit === "%" ? `${n}${row.unit}` : `${n} ${row.unit}`;
 }
 
-function SameTest({ cars }: { cars: readonly { v: VehicleData; gearboxId: string; axleRatio?: number }[] }) {
-  const [a, b] = cars.map((c) => sameTest(c.v, c.gearboxId, c.axleRatio)) as [SameTestRow[], SameTestRow[]];
+const wheelNames = (ids: readonly WheelId[]) => (ids.length ? ids.map((id) => id.replace("-", " ")).join(", ") : "none");
+
+interface GripCar { v: VehicleData; grip: Result<CarGrip>; now: Result<SceneGrip | null> }
+
+/** Grip on each side: the road under each tyre, the Jeep's lockers, and what is left to pull with. */
+function GripSection({ cars, surface, onSurface, lockers, onLockers, mph }: {
+  cars: readonly GripCar[]; surface: SurfaceId; onSurface: (id: SurfaceId) => void; lockers: Lockers; onLockers: (l: Lockers) => void; mph: number;
+}) {
+  const icy = surface !== "dry";
+  return (
+    <Section title="Grip">
+      <div className="mb-1.5 flex flex-wrap gap-1.5">
+        {SURFACES.map((x) => <button key={x.id} type="button" aria-pressed={x.id === surface} onClick={() => onSurface(x.id)} className={x.id === surface ? BUTTON_ON : BUTTON}>{x.label}</button>)}
+      </div>
+      {cars.some((c) => c.v.id === "wrangler") && (
+        <div className="mb-1.5 flex flex-wrap gap-1.5">
+          {(["front", "rear"] as const).map((end) => (
+            <button key={end} type="button" aria-pressed={lockers[end]} onClick={() => onLockers({ ...lockers, [end]: !lockers[end] })} className={lockers[end] ? BUTTON_ON : BUTTON}>Jeep {end} locker {lockers[end] ? "on" : "off"}</button>
+          ))}
+        </div>
+      )}
+      {cars.map(({ v, grip, now }) => {
+        const diff = differentialFact(v);
+        return (
+          <div key={v.id} className="mt-2">
+            <p className="text-xs font-semibold text-slate-200">{v.name}<span className="ml-1.5 font-normal text-slate-400">{diff.text}</span><Est of={diff} /></p>
+            {grip.ok ? (
+              <>
+                <Row label="Left tyres can pull" value={`${whole(grip.value.leftLbf)} lbf`} est />
+                <Row label="Right tyres can pull" value={`${whole(grip.value.rightLbf)} lbf`} est />
+                <Row label="Both sides together" value={`${whole(grip.value.holdLbf)} lbf`} est />
+                <Row label={`Used at ${mph.toFixed(0)} mph, full throttle`} value={`${whole(grip.value.usableLbf)} lbf`} est />
+                <Row label="Steepest hill at this speed" value={`${grip.value.hillPct.toFixed(icy ? 1 : 0)}%`} est />
+                <Row label="Wheels that spin at full throttle" value={wheelNames(grip.value.spinning)} est />
+                {now.ok && now.value && <Row label="Wheels spinning at your throttle" value={wheelNames(now.value.spinning)} est />}
+              </>
+            ) : <p className="text-xs text-amber-200">{grip.error}</p>}
+          </div>
+        );
+      })}
+      <ul className="mt-1.5 list-disc space-y-1 pl-4 text-[11px] text-slate-400">
+        <li>Traction control is not counted. It brakes a spinning wheel so the other one can pull, which matters most on the Model Y, Civic and Camry.</li>
+        {cars.some((c) => c.v.driven === "all" && c.v.kind === "stepped") && <li>The transfer case is taken as locked, so front and rear shafts turn together.</li>}
+        {cars.some((c) => c.v.id === "mustang") && <li>The limited-slip lets the gripping wheel pull up to {SLIP_BIAS} times as hard as the slipping one<EstMark />.</li>}
+        {icy && <li>Dry grip is 0.9 and ice is 0.1<EstMark />. Only this section, the ice lines in Compare and the turning wheels use the ice. Every other number is still for a dry road.</li>}
+        {icy && <li>How much faster a spinning wheel turns is drawn, not worked out.</li>}
+      </ul>
+    </Section>
+  );
+}
+
+function SameTest({ cars, lockers }: { cars: readonly { v: VehicleData; gearboxId: string; axleRatio?: number }[]; lockers: Lockers }) {
+  const [a, b] = cars.map((c) => [...sameTest(c.v, c.gearboxId, c.axleRatio), ...iceTest(c.v, c.gearboxId, lockers, c.axleRatio)]) as [SameTestRow[], SameTestRow[]];
   return (
     <Section title="Same test, both cars">
       <table className="w-full table-fixed text-left text-xs">
@@ -160,7 +228,7 @@ function SameTest({ cars }: { cars: readonly { v: VehicleData; gearboxId: string
                 <tr>
                   {pair.map((r, k) => (
                     <td key={k} title={r.error} className="pb-1.5 pr-2 align-top font-medium tabular-nums text-slate-100">
-                      {testText(r)}{r.est && <EstMark />}{r.label.endsWith(", low range") && <span className="ml-1 text-[11px] font-normal text-slate-400">low range</span>}
+                      {testText(r)}{r.est && <EstMark />}{r.label.endsWith(", low range") && <span className="ml-1 text-[11px] font-normal text-slate-400">low range</span>}{r.note && <span className="ml-1 text-[11px] font-normal text-slate-400">{r.note}</span>}
                       <span aria-hidden className="mt-0.5 block h-1 rounded-sm bg-white/8">
                         <span className="block h-full rounded-sm" style={{ width: `${most > 0 ? ((r.value ?? 0) / most) * 100 : 0}%`, background: cars[k]!.v.color, opacity: 0.7 }} />
                       </span>
@@ -209,6 +277,8 @@ export function VehiclesPage(_props: RouteProps) {
   const [bumpIn, setBumpIn] = React.useState(0);
   const [cornerG, setCornerG] = React.useState(0);
   const [barOn, setBarOn] = React.useState(true);
+  const [surface, setSurface] = React.useState<SurfaceId>("dry");
+  const [lockers, setLockers] = React.useState<Lockers>(LOCKERS_OFF);
   const [trailerLb, setTrailerLb] = React.useState(3000);
   const [tonguePct, setTonguePct] = React.useState(12);
   const [gcwr, setGcwr] = React.useState(START.gcwrLb?.value ?? 10000);
@@ -272,12 +342,23 @@ export function VehiclesPage(_props: RouteProps) {
       },
     };
   }, [comparing, other, s.mph, drive.throttle, drive.loadLb, drive.brake, drive.gradePct, brakes, cornerG, barOn]);
+  /* Grip on each side, for each car on show. */
+  const gripCars = React.useMemo(() => {
+    const of = (c: VehicleData, gearboxId: string, now: DriveSolution, lowRange: boolean, axleRatio?: number): GripCar => ({
+      v: c, grip: carTraction(c, gearboxId, surface, lockers, { loadLb: drive.loadLb, mph: s.mph, lowRange, axleRatio }),
+      now: sceneGrip(c, gearboxId, surface, lockers, now, drive.loadLb, drive.gradePct, axleRatio),
+    });
+    const list = [of(v, drive.gearboxId, s, drive.lowRange, drive.axleRatio)];
+    if (beside) list.push(of(other, other.gearboxes[0]!.id, beside.solution, false));
+    return list;
+  }, [v, other, s, beside, surface, lockers, drive.gearboxId, drive.lowRange, drive.axleRatio, drive.loadLb, drive.gradePct]);
+  const gripOf = (i: number) => { const now = gripCars[i]?.now; return now?.ok ? now.value : null; };
   /* A part on a car that has left the view is no longer picked. */
   const onShow = (p: Picked | null) => (p && (p.vehicleId === vehicleId || p.vehicleId === beside?.car.vehicleId) ? p : null);
   const picked = onShow(selectedPart);
   const sceneState: SceneState = {
     vehicleId, layers, solution: s, bumpIn, cornerG, rollDeg: roll.ok ? roll.value : 0,
-    selectedId: picked?.id ?? null, selectedCar: picked?.vehicleId, second: beside?.car ?? null,
+    selectedId: picked?.id ?? null, selectedCar: picked?.vehicleId, second: beside?.car ?? null, secondGrip: gripOf(1), grip: gripOf(0),
     discF: stop.ok ? { front: stop.value.frontF, rear: stop.value.rearF } : { front: AIR_F, rear: AIR_F },
   };
   const stateRef = React.useRef(sceneState);
@@ -526,6 +607,8 @@ export function VehiclesPage(_props: RouteProps) {
             </label>
           </div>
 
+          <GripSection cars={gripCars} surface={surface} onSurface={setSurface} lockers={lockers} onLockers={setLockers} mph={s.mph} />
+
           {comparing ? (
             <>
             {beside && (
@@ -559,7 +642,7 @@ export function VehiclesPage(_props: RouteProps) {
                 </tbody>
               </table>
             </Section>
-            <SameTest cars={[{ v, gearboxId: box.id, axleRatio: drive.axleRatio }, { v: other, gearboxId: other.gearboxes[0]!.id }]} />
+            <SameTest cars={[{ v, gearboxId: box.id, axleRatio: drive.axleRatio }, { v: other, gearboxId: other.gearboxes[0]!.id }]} lockers={lockers} />
             </>
           ) : (
             <Section title="Right now">
@@ -638,6 +721,11 @@ export function VehiclesPage(_props: RouteProps) {
           <Section title="Most pull at each speed">
             <ForceChart v={v} other={other} gearboxId={drive.gearboxId} axleRatio={drive.axleRatio} mph={s.mph} />
             <p className="mt-1 text-[11px] text-slate-400">Full throttle in the best gear, cut to tyre grip (est.). Dotted line: your speed now. Yellow dot: where pull and drag meet. Point at the chart, or use the arrow keys, to read it.</p>
+          </Section>
+
+          <Section title="0 to 60, worked out">
+            <SprintChart cars={[{ v, gearboxId: box.id, axleRatio: drive.axleRatio }, ...(comparing ? [{ v: other, gearboxId: other.gearboxes[0]!.id }] : [])]} />
+            <p className="mt-1 text-[11px] text-slate-400">Dry road, {DRIVER_LB} lb driver, no pauses to change gear<EstMark />. The dot is where it reaches 60.</p>
           </Section>
 
           {!comparing && (
