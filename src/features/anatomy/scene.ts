@@ -36,6 +36,7 @@ import { outwardFrom, pressUnderSkin, segmentProfile, tuckUnderSkin } from "./bo
 import { drawerShift, fitBoxDistance, freeWidth, type DrawerCover } from "./cameraFit.ts";
 import { buildSideSheet, buildTrunkSheet, pressUnderTrunk, tuckUnderTrunk } from "./trunkMuscles.ts";
 import { buildPelvisBone } from "./pelvisBones.ts";
+import { buildShoulderPart } from "./shoulderBones.ts";
 import { buildSkullBone } from "./skullBones.ts";
 import { buildEyeRing, buildHeadSheet, buildShoulderCap } from "./wrapMuscles.ts";
 import {
@@ -3061,11 +3062,11 @@ export class AnatomyStage {
         curveLength = Math.max(0.01, curve.getLength());
       }
 
-      const fitted = buildSkullBone(structure.id) ?? buildPelvisBone(structure.id);
+      const fitted = buildSkullBone(structure.id) ?? buildPelvisBone(structure.id) ?? buildShoulderPart(structure.id);
       if (fitted) {
         /* Built in body coordinates, so it meets its neighbours. */
         const mesh = new THREE.Mesh(ensureFiniteAttributes(fitted), mainMaterial);
-        mesh.renderOrder = structure.organShape ? 3 : 4;
+        mesh.renderOrder = structure.organShape || structure.system === "muscular" ? 3 : 4;
         group.add(mesh);
         mainMeshes.push(mesh);
         hitObjects.push(mesh);
