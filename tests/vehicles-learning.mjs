@@ -1456,12 +1456,40 @@ check("rods, racks and half shafts meet both ends at every slider position, with
   }
 });
 
-check("no tyre cuts into anything at the most steering drawn, and each drawn limit is needed", () => {
+/** Points spread over the edges of every triangle in a mesh, in world space. */
+const skinOf = (o, step = 0.01) => {
+  const g = o.geometry, at = g.getAttribute("position"), ix = g.index, out = [], tri = [0, 1, 2].map(() => new THREE.Vector3());
+  for (let i = 0; i < (ix?.count ?? at.count); i += 3) {
+    tri.forEach((c, k) => c.fromBufferAttribute(at, ix ? ix.getX(i + k) : i + k).applyMatrix4(o.matrixWorld));
+    for (let k = 0; k < 3; k++) { const a = tri[k], b = tri[(k + 1) % 3], n = Math.max(1, Math.ceil(a.distanceTo(b) / step)); for (let j = 0; j <= n; j++) out.push(a.clone().lerp(b, j / n)); }
+  }
+  return out;
+};
+
+check("every tyre turns all the way without touching anything, with a bump and with the body leaning", () => {
+  const before = { f150: 0.55, wrangler: 0.6, civic: 0.65, camry: 0.65, "model-y": 0.65, mustang: 0.7 }, wrong = [];
   for (const v of D.VEHICLES) {
-    for (const steer of [0.3, 1]) { rig.apply(stateFor(v.id, { steer }), 0); assert.deepEqual(tyreTouches(v), [], `${v.id} at ${steer}`); }
-    const cap = Scene.STEER_DRAWN[v.id];
-    Scene.STEER_DRAWN[v.id] = 1;
-    try { rig.apply(stateFor(v.id, { steer: 1 }), 0); assert.ok(tyreTouches(v).includes("sway-bar"), `${v.id} would hit its sway bar`); } finally { Scene.STEER_DRAWN[v.id] = cap; }
+    /* Its own lean in a 0.6 g bend. The view draws lean three times larger, so the see-through shell dips over the tyres even with the wheels straight: only the shell is let off, and only while leaning. */
+    const lean = { cornerG: 0.6, rollDeg: must(M.bodyRoll(v.curbLb.value, 0.6, v.cgHeightIn.value, v.rollStiffness.value, v.barStiffness.value, true)) };
+    for (const steer of [0.3, 0.65, 1]) for (const patch of [{}, { bumpIn: 8 }, lean, { bumpIn: 8, ...lean }]) {
+      rig.apply(stateFor(v.id, { steer, ...patch }), 0); const hit = tyreTouches(v).filter((id) => !(patch.rollDeg && id === "body")); if (hit.length) wrong.push(`${v.id} at ${steer} ${JSON.stringify(patch)}: ${hit}`);
+    }
+    if (!(Scene.STEER_DRAWN[v.id] > before[v.id])) wrong.push(`${v.id} still stops at ${Scene.STEER_DRAWN[v.id]}`);
+  }
+  assert.deepEqual(wrong, []);
+  console.log(`       drawn limits: ${D.VEHICLES.map((v) => `${v.id} ${Scene.STEER_DRAWN[v.id] * 100}%`).join(", ")}`);
+  assert.doesNotMatch(code("vehicles", "SteeringSection.tsx"), /3D wheels stop/);
+});
+
+check("the front sway bar is one part, joined to its links or axle, and clear of the shafts and engine", () => {
+  for (const v of D.VEHICLES) {
+    rig.apply(stateFor(v.id), 0); rig.scene.updateMatrixWorld(true);
+    assert.equal(rig.cars[v.id].layered.filter((g) => g.userData.partId === "sway-bar").length, 1);
+    const skin = meshesOf(partGroup(v.id, "sway-bar")).flatMap((o) => skinOf(o)), hits = new Set();
+    for (const o of meshesOf(rig.cars[v.id].group)) { const id = Scene.partOf(o); if (id === "sway-bar" || id === "body") continue; const b = obbOf(o); for (const z of [1, -1]) if (skin.some((p) => p.z * z > 0.2 && b.containsPoint(p))) hits.add(`${id} ${z}`); }
+    const hold = v.id === "wrangler" ? "front-solid-axle" : "front-links";
+    assert.ok(hits.has(`${hold} 1`) && hits.has(`${hold} -1`), `${v.id}: ${[...hits]}`);
+    for (const id of ["engine", "gearbox", "front-half-shafts", "radiator", "steering-rack", "tie-rods"]) assert.ok(!hits.has(`${id} 1`) && !hits.has(`${id} -1`), `${v.id} bar hits ${id}`);
   }
 });
 

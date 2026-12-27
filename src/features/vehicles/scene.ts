@@ -235,6 +235,14 @@ function endAt(end: RodEnd, top: THREE.Object3D, to: THREE.Vector3): THREE.Vecto
   return to;
 }
 
+/** A square bar between two points, as a shape on its own so several can be joined into one. */
+function barShape(a: V3, b: V3, thick: number): THREE.BufferGeometry {
+  const from = new THREE.Vector3(...a), way = new THREE.Vector3(...b).sub(from), length = way.length();
+  return new THREE.BoxGeometry(length, thick, thick)
+    .applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(1, 0, 0), way.clone().divideScalar(length)))
+    .translate(from.x + way.x / 2, from.y + way.y / 2, from.z + way.z / 2);
+}
+
 /** Collects one car. Every mesh it makes is tagged with the part it belongs to. */
 class CarBuilder {
   readonly rig: CarRig;
@@ -364,6 +372,9 @@ class CarBuilder {
     this.rig.arrows.push({ mesh, curve, length, flow, phase: 0 });
   }
 }
+
+/** How far out from the middle of the car the front sway bar's arms run, metres, by eye: just inboard of a fully turned tyre. */
+const SWAY_IN: Record<VehicleId, number> = { f150: 0.477, wrangler: 0.4, civic: 0.42, camry: 0.42, "model-y": 0.42, mustang: 0.42 };
 
 /* ---- see-through shells ---- */
 
@@ -603,7 +614,12 @@ function buildCar(v: VehicleData, mats: Record<ColorId, THREE.MeshStandardMateri
   if (ladder) {
     const f = b.part("frame", "ladder-frame", "frame", "Ladder frame", "Two long steel rails with rungs between them. It carries the engine, the axles and whatever is being towed.");
     const y = r + 0.1;
-    for (const z of [0.42, -0.42]) b.box(f, [nose - tail - 0.1, 0.14, 0.09], "steel", [(nose + tail) / 2, y, z]);
+    /* The Jeep's wheels turn further, so its rails are slimmer on the outside beside them. */
+    const slim = v.id === "wrangler" ? half - r - 0.15 : null, end = slim ?? nose - 0.05;
+    for (const z of [1, -1]) {
+      b.box(f, [end - tail - 0.05, 0.14, 0.09], "steel", [(end + tail + 0.05) / 2, y, z * 0.42]);
+      if (slim !== null) b.box(f, [nose - 0.05 - slim, 0.14, 0.06], "steel", [(nose - 0.05 + slim) / 2, y, z * 0.405]);
+    }
     for (let i = 0; i < 6; i++) b.box(f, [0.09, 0.09, 0.78], "steel", [tail + 0.15 + ((nose - tail - 0.35) * i) / 5, y, 0]);
   } else {
     const f = b.part("frame", "unibody", "frame", "One-piece body structure", "Floor, sills, rails and strut towers welded together, so there is no separate frame to carry around.");
@@ -820,18 +836,18 @@ function buildCar(v: VehicleData, mats: Record<ColorId, THREE.MeshStandardMateri
     }
     for (const [id, name, job, mz, rad, key] of [
       ["generator", "Generator (MG1)", "Turns spare engine power into electricity, and sets the engine's speed by how fast it lets the sun gear turn.", z - 0.15, 0.13, "sunRpm"],
-      ["drive-motor", "Drive motor (MG2)", "Adds its pull to the ring gear. When you slow down it runs backwards as a generator.", z - 0.32, 0.16, "motorRpm"],
+      ["drive-motor", "Drive motor (MG2)", "Adds its pull to the ring gear. When you slow down it runs backwards as a generator.", z - 0.28, 0.16, "motorRpm"],
     ] as const) {
       const m = b.part(id, "motor", "driveline", name, job);
-      b.tube(m, rad, 0.12, "z", "motor", [at[0], at[1], mz], 12);
+      b.tube(m, rad, 0.1, "z", "motor", [at[0], at[1], mz], 12);
       const face = new THREE.Group();
-      face.position.set(at[0], at[1], mz - 0.07);
+      face.position.set(at[0], at[1], mz - 0.06);
       m.add(face);
       b.box(face, [rad * 1.6, 0.03, 0.03], "mark", [0, 0, 0]);
       b.rig.spinners.push({ node: face, axis: "z", key, sign: -1 });
     }
     b.arrows([engineAt, at], "engine", arrowGeo, arrowMat);
-    b.arrows([[-half + 0.45, floor + 0.2, -0.1], [0, floor + 0.12, -0.3], [half - 0.3, r + 0.1, -0.45], [at[0], at[1], z - 0.32]], "battery", arrowGeo, arrowMat);
+    b.arrows([[-half + 0.45, floor + 0.2, -0.1], [0, floor + 0.12, -0.3], [half - 0.3, r + 0.1, -0.45], [at[0], at[1], z - 0.28]], "battery", arrowGeo, arrowMat);
     b.arrows([at, [half, axleY, 0]], "drive", arrowGeo, arrowMat);
   } else if (v.motors) {
     for (const [x, end] of ends) {
@@ -893,7 +909,9 @@ function buildCar(v: VehicleData, mats: Record<ColorId, THREE.MeshStandardMateri
         kind === "solid" ? "Links stop the axle sliding forward or back. The track bar stops it sliding sideways." : "They let this wheel move up and down without moving the one across from it.");
       for (const z of [1, -1]) {
         if (kind === "solid") {
-          b.link(links, [x, r - 0.06, z * 0.46], [x + inward * 0.85, r + 0.06, z * 0.4], 0.05, "link");
+          /* In front they run a little closer together, clear of the turned tyres. */
+          const at = end === "front" ? 0.4 : 0.46;
+          b.link(links, [x, r - 0.06, z * at], [x + inward * 0.85, r + 0.06, z * (at - 0.06)], 0.05, "link");
           b.link(links, [x, r + 0.12, z * 0.25], [x + inward * 0.6, r + 0.16, z * 0.36], 0.04, "link");
         } else {
           b.link(links, [x, r - 0.12, z * hub], [x + 0.2, r - 0.1, z * 0.3], 0.04, "link");
@@ -908,8 +926,16 @@ function buildCar(v: VehicleData, mats: Record<ColorId, THREE.MeshStandardMateri
       const bar = b.part("sway-bar", "sway-bar", "suspension", v.id === "wrangler" ? "Front sway bar with electric disconnect" : "Front sway bar",
         v.id === "wrangler" ? "Twists to hold the body level in corners. A switch unhooks it so the axle can follow rough ground." : "A bar that twists when one side rises, to hold the body level in corners.");
       const bx = x + (strut || kind !== "solid" ? -0.32 : 0.34);
-      b.tube(bar, 0.022, hub * 1.7, "z", "bar", [bx, r + 0.02, 0], 8);
-      for (const z of [1, -1]) b.bar(bar, [bx, r + 0.02, z * hub * 0.85], [x, r - 0.04, z * hub * 0.85], 0.03, "bar");
+      /* The arms run inboard of the turned tyres and swing out only beside the links, through the open middle of the wheel. */
+      const inner = SWAY_IN[v.id], out = hub * 0.85, y = r + 0.02, part = (hub - out) / (hub - 0.3);
+      /* Under the half shaft, on to the rear leg of the lower arm; the Jeep's meet its axle. */
+      const [footX, footY] = kind === "solid" ? [x, r - 0.04] : [x - 0.2 * part, r - 0.12 + 0.02 * part], near = footX + Math.sign(bx - x) * 0.05;
+      b.tube(bar, 0.022, inner * 2, "z", "bar", [bx, y, 0], 8);
+      const pieces: THREE.BufferGeometry[] = [];
+      for (const z of [1, -1]) for (const [from, to] of [[[bx, y, z * inner], [near, footY + 0.01, z * inner]], [[near, footY + 0.01, z * inner], [footX, footY, z * out]]] as [V3, V3][]) pieces.push(barShape(from, to, 0.022));
+      const arms = mergeGeometries(pieces);
+      for (const g of pieces) g.dispose();
+      b.mesh(bar, arms, "bar", [0, 0, 0]);
     }
     for (const [z, sideName] of [[1, "left"], [-1, "right"]] as const) {
       /* A front corner turns about the middle of its tyre, so its own zero is there. */
@@ -971,14 +997,13 @@ function buildCar(v: VehicleData, mats: Record<ColorId, THREE.MeshStandardMateri
  * The rack lies low and just ahead of the front axle, and the wheels' steering arms point back, so both rods pass under
  * the shafts and links. Forward and up from the middle of the wheel, metres, by eye.
  */
-const RACK = { x: 0.24, y: -0.2, armX: -0.2, armY: -0.19 } as const;
+const RACK = { x: 0.24, y: -0.2, armX: -0.17, armY: -0.19 } as const;
 const RACK_HALF = 0.25;
 /** The Jeep's short arm under its steering box, pointing back from its own upright shaft. */
 const BOX_ARM = 0.22;
 
 function buildSteering(b: CarBuilder, v: VehicleData, d: { half: number; r: number; side: number; hub: number }, axle: THREE.Group): void {
   const { half, r, side, hub } = d, steer = b.rig.steer;
-  const inboard = side - hub + 0.045;
   const copy = (of: THREE.Group, to: THREE.Object3D) => {
     const g = new THREE.Group();
     g.userData = { ...of.userData };
@@ -986,8 +1011,8 @@ function buildSteering(b: CarBuilder, v: VehicleData, d: { half: number; r: numb
     to.add(g);
     return g;
   };
-  /** An arm on the wheel's own bracket, and the rod end at its tip. */
-  const arm = (of: THREE.Group, name: "left" | "right", x: number, y: number): RodEnd => {
+  /** An arm on the wheel's own bracket, and the rod end at its tip. Tips closer in to the wheel keep the rods nearer their true length. */
+  const arm = (of: THREE.Group, name: "left" | "right", x: number, y: number, inboard = side - hub + 0.045): RodEnd => {
     const z = name === "left" ? -1 : 1;
     b.bar(copy(of, steer[name]), [0, y * 0.5, z * (side - hub + 0.03)], [x, y, z * inboard], 0.03, "steer");
     return { on: steer[name], at: new THREE.Vector3(x, y, z * inboard) };
@@ -1000,7 +1025,7 @@ function buildSteering(b: CarBuilder, v: VehicleData, d: { half: number; r: numb
     rack.add(bar);
     b.tube(bar, 0.014, RACK_HALF * 2, "z", "steer", [0, 0, 0], 8);
     const rods = b.part("tie-rods", "steering", "suspension", "Tie rods", "Two short rods that pass the push of the rack on to the wheels.");
-    for (const [name, z] of [["left", 1], ["right", -1]] as const) b.rod(rods, { on: bar, at: new THREE.Vector3(0, 0, z * RACK_HALF) }, arm(rods, name, RACK.armX, RACK.armY), 0.013);
+    for (const [name, z] of [["left", 1], ["right", -1]] as const) b.rod(rods, { on: bar, at: new THREE.Vector3(0, 0, z * RACK_HALF) }, arm(rods, name, RACK.armX, RACK.armY, side - hub), 0.013);
     return;
   }
   const box = b.part("steering-box", "steering", "suspension", "Steering box", "Bolted to the frame. Gears inside turn the hand wheel's spin into a strong sideways swing of the arm below it.", b.rig.sprung);
@@ -1015,14 +1040,14 @@ function buildSteering(b: CarBuilder, v: VehicleData, d: { half: number; r: numb
   b.rod(long, { on: swing, at: new THREE.Vector3(-BOX_ARM, 0, 0) }, arm(long, "right", 0.2, -0.1), 0.016);
   /* The rod between the wheels hangs from the axle, so it follows every move of it. */
   const tie = b.part("tie-rod", "steering", "suspension", "Tie rod", "Joins the two front wheels, so they turn together.", axle);
-  b.rod(tie, arm(tie, "left", -0.17, -0.19), arm(tie, "right", -0.17, -0.19), 0.016);
+  b.rod(tie, arm(tie, "left", -0.17, -0.19, 0.12), arm(tie, "right", -0.17, -0.19, 0.12), 0.016);
 }
 
 /**
- * How far round each car's wheels are drawn at most, as a share of full steering. Past this a tyre would cut into a
- * simplified part beside it. Only the picture stops: the numbers never change.
+ * How far round each car's wheels are drawn at most, as a share of full steering: all the way, because the tests find
+ * every tyre clear of the parts beside it there. Lower a car's share only if a new part gets in its way, and say so on the page.
  */
-export const STEER_DRAWN: Record<VehicleId, number> = { f150: 0.55, wrangler: 0.6, civic: 0.65, camry: 0.65, "model-y": 0.65, mustang: 0.7 };
+export const STEER_DRAWN: Record<VehicleId, number> = { f150: 1, wrangler: 1, civic: 1, camry: 1, "model-y": 1, mustang: 1 };
 
 const RING_SIDES = 160, RING_WIDE = 0.05;
 /** The Top view backs off to fit turning circles up to this radius, metres. Wider ones run out of the picture. */
@@ -1196,7 +1221,7 @@ export function createVehicleRig(): VehicleRig {
     const span = (rod: Rod) => endAt(rod.from, car.group, now).distanceTo(endAt(rod.to, car.group, rest)) - rod.length;
     if (rack) {
       /* The rack stops where both rods have the same length, as they had at rest. */
-      let low = -0.2, high = 0.2;
+      let low = -0.3, high = 0.3;
       for (let i = 0; i < 40; i++) {
         rack.position.z = (low + high) / 2;
         if (span(rods[0]!) > span(rods[1]!)) low = rack.position.z; else high = rack.position.z;
@@ -1547,12 +1572,13 @@ export class VehiclesStage {
     f.on = true;
   }
 
-  /** Fit the camera to the view. A camera the user has not moved also stands as far back as the new shape needs. */
+  /** True while the camera still stands where the page put it. */
   private untouched(): boolean {
     const f = this.flight;
     return f.on || (this.camera.position.distanceTo(f.p1) < 1e-3 && this.controls.target.distanceTo(f.t1) < 1e-3);
   }
 
+  /** Fit the camera to the view. A camera the user has not moved also stands as far back as the new shape needs. */
   private frame(): void {
     const f = this.flight;
     const untouched = this.untouched();

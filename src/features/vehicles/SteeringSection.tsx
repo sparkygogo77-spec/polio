@@ -5,7 +5,6 @@ import * as React from "react";
 import { LineChart } from "./charts";
 import { DRY_GRIP } from "./data/engineering";
 import { averageAngleCheck, bendAtSpeed, carSteer } from "./data/steering";
-import { STEER_DRAWN } from "./scene";
 import type { Spec, VehicleData } from "./types";
 import { Est, EstMark, Row, Section } from "./ui";
 
@@ -73,7 +72,6 @@ export function SteeringSection({ cars, steer, radiusFt, rings, controls }: { ca
               </>
             ) : <p className="text-xs text-amber-200">{now.error}</p>}
             {check && <p className="text-[11px] text-slate-400">A check: the ratio and turns give {check.fromRatioDeg.toFixed(1)}° on average at full steering, and our sum gives {check.oursDeg.toFixed(1)}°<EstMark />.</p>}
-            {steer > STEER_DRAWN[v.id] && <p className="text-[11px] text-amber-200">The 3D wheels stop at {Math.round(STEER_DRAWN[v.id] * 100)}% of full steering, because our simple sway bar is in the way. The numbers and rings keep going.</p>}
             {bend.ok ? (
               <>
                 <Row label={`Sideways in the ${radiusFt} ft bend at ${mph.toFixed(0)} mph`} value={`${bend.value.g.toFixed(2)} g`} est warn={bend.value.tooFast} />
