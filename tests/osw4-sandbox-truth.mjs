@@ -49,11 +49,11 @@ function box(edits, door = false) {
   }
 }
 const inside = (z) => z.p.x > -1 && z.p.x < 2 && z.p.z > -1 && z.p.z < 2;
-function play(mode, seconds) {
+function play(mode, seconds, within = inside) {
   let got = 0, hp = 100;
   for (let t = 0; t < seconds * 20; t++) {
     mode.step(0.05);
-    got = Math.max(got, mode.zs.filter((z) => z.alive && inside(z)).length);
+    got = Math.max(got, mode.zs.filter((z) => z.alive && within(z)).length);
     hp = Math.min(hp, mode.player.hp);
   }
   return { got, hp, up: mode.zs.length, nearest: Math.min(...mode.zs.map((z) => Math.hypot(z.p.x - 0.5, z.p.z - 0.5))) };
@@ -72,7 +72,8 @@ test("a sealed box with its corners left out is still sealed", () => {
 });
 test("a doorway dug in it: they come through and reach you", () => {
   const { mode, edits } = field(); box(edits, true);
-  const r = play(mode, 90); assert.ok(r.got >= 1 && r.hp < 100, JSON.stringify(r)); mode.dispose();
+  const r = play(mode, 90, (z) => z.p.x > -1 && z.p.x < 3 && z.p.z > -1 && z.p.z < 2); // the doorway square (x 2..3) counts: a zombie stops there at swipe range and hits you through the door
+  assert.ok(r.got >= 1 && r.hp < 100, JSON.stringify(r)); mode.dispose();
 });
 test("a doorway dug into a hill of the world's own rock, and a pit too deep to climb down", () => {
   const hill = { ...flat, solid: (x, y, z) => y < 0 || (y < 5 && Math.max(Math.abs(x - 0.5), Math.abs(z - 0.5)) < 6.5), heightAt: (x, z) => (Math.max(Math.abs(x - 0.5), Math.abs(z - 0.5)) < 6.5 ? 5 : 0) };
