@@ -4,25 +4,63 @@
  * a pick always went; when they are not taken nothing else goes and the drafts stay. Take it back undoes the whole Send.
  */
 import { create } from "zustand";
-import { restoreSmall, saveSmall } from "@/core/keepSmall";
+import { restoreSmall } from "@/core/keepSmall";
 import { readLanes, unanswerHere } from "@/features/agents/feed";
 import { scaleScore } from "@/features/rounds/rates";
 import { noteSent } from "@/features/markup/model/noteWords";
 import { clearDrafts, restoreDrafts, setTookBack, useDrafts } from "./drafts";
 import { draftWords, picksOf, rowsOf, takeBackNote, type Draft, type DraftRow } from "./draftRules";
 import { levelOfScore, type Verdict } from "./verdictRules";
-import { dropOutbox, postPlain, putVerdicts, sendVerdict, tickedOf, useTicked, useVerdicts } from "./verdictStore";
+import { isList, rowsIn } from "./outbox";
+import { dropOutbox, postPlain, putVerdicts, save, sendVerdict, tickedOf, useTicked, useVerdicts } from "./verdictStore";
 
 /** Saves the picks (by question, `round` or `round/set`); says why when they were not taken (words that start with "Not"). */
 export type OnPicks = (picks: Record<string, string[]>, note: string) => Promise<string>;
 export interface RoundSend { id: string; title?: string; /** Several may win (every 10 is a pick); else the newest 10. */ several?: boolean; onPicks?: OnPicks }
 export interface SentRound { id: string; title: string; at: number; said: string; rows: { question: string; option: string; draft: Draft; was: Verdict | null }[] }
 
-const KEY = "polio.round.sent";
-const read = (): SentRound[] => { if (typeof window === "undefined") return []; try { const v = JSON.parse(localStorage.getItem(KEY) ?? "[]"); return Array.isArray(v) ? v : []; } catch { return []; } };
-export const useSentRounds = create<{ list: SentRound[]; busy: string }>()(() => ({ list: read(), busy: "" }));
-const keep = (list: SentRound[]) => { useSentRounds.setState({ list }); saveSmall(KEY, JSON.stringify(list)); };
-if (typeof window !== "undefined") restoreSmall(KEY, (t) => { try { useSentRounds.setState({ list: JSON.parse(t) as SentRound[] }); } catch { /* none */ } });
+const KEY = "polio.round.sent", ROUNDS_MAX = 40;
+const stored = (): string | null => { try { return typeof window === "undefined" ? null : localStorage.getItem(KEY); } catch { return null; } };
+/**
+ * Two tabs write this list, so the stored list is the list: a change reads it again and touches its own round only.
+ * `unkept` are rounds the small store does not hold (it was full); `back` when a round that was taken back had been sent,
+ * so that Send never returns and a later one of the same round still counts.
+ */
+const unkept = new Map<string, SentRound>(), back = new Map<string, number>();
+/** The newest Send of each round. One already on screen stays the same object: the rating panels take a new one for a new Send. */
+function join(rows: readonly SentRound[], shown: readonly SentRound[] = []): SentRound[] {
+  const all = new Map<string, SentRound>();
+  for (const r of [...shown.filter((s) => rows.some((x) => x.id === s.id && x.at === s.at)), ...rows]) {
+    const had = all.get(r.id);
+    if (r.at > (back.get(r.id) ?? -1) && (!had || r.at > had.at)) all.set(r.id, r);
+  }
+  return [...all.values()].sort((a, b) => a.at - b.at).slice(-ROUNDS_MAX);
+}
+export const useSentRounds = create<{ list: SentRound[]; busy: string }>()(() => ({ list: join(rowsIn<SentRound>(stored())), busy: "" }));
+function roundsNow(): SentRound[] {
+  const raw = stored(), shown = useSentRounds.getState().list;
+  return join([...(isList(raw) ? rowsIn<SentRound>(raw) : shown), ...unkept.values()], shown);
+}
+/* The big store tells no other tab of a change: rounds only it has, and rounds taken back, are said out loud. */
+const tabs = typeof window !== "undefined" && typeof BroadcastChannel !== "undefined" ? new BroadcastChannel(KEY) : null;
+function keep(list: SentRound[]) {
+  save(KEY, list, unkept);
+  if (unkept.size) tabs?.postMessage({ rows: [...unkept.values()] });
+  useSentRounds.setState({ list });
+}
+/** Rounds from the big store or the other tab, shown here and kept with this tab's next change. */
+function takeIn(rows: SentRound[]) {
+  for (const r of join([...unkept.values(), ...rows])) unkept.set(r.id, r);
+  useSentRounds.setState({ list: roundsNow() });
+}
+if (typeof window !== "undefined") {
+  restoreSmall(KEY, (t) => takeIn(rowsIn<SentRound>(t)));
+  window.addEventListener?.("storage", (e) => { if (e.key === KEY && isList(e.newValue)) useSentRounds.setState({ list: roundsNow() }); });
+  if (tabs) tabs.onmessage = (e: MessageEvent<{ rows?: SentRound[]; back?: { id: string; at: number } } | null>) => {
+    if (e.data?.back) back.set(e.data.back.id, e.data.back.at);
+    takeIn(rowsIn<SentRound>(JSON.stringify(e.data?.rows ?? [])));
+  };
+}
 
 /** Pictures on an option's words wait here too: each goes when the round is sent. */
 const pictures = new Map<string, () => Promise<string>>();
@@ -56,7 +94,7 @@ export async function sendRound({ id, title = id, several = true, onPicks }: Rou
     }
     clearDrafts(rows);
     noteSent([...rows.map((r) => r.words ?? ""), words]); /* 🖍 MARKNOTES: his words stay in the C-Panel's list as sent notes */
-    keep([...useSentRounds.getState().list.filter((x) => x.id !== id), sent].slice(-40));
+    keep([...roundsNow().filter((x) => x.id !== id), sent].slice(-ROUNDS_MAX));
     void readLanes();
     return waits ? "Sent. The Helper on your PC is away: it arrives when it is back." : "";
   } finally { useSentRounds.setState({ busy: "" }); }
@@ -73,7 +111,9 @@ export async function takeBack(id: string): Promise<string> {
   putVerdicts(s.rows);
   restoreDrafts(s.rows);
   setTookBack(id, true);
-  keep(useSentRounds.getState().list.filter((x) => x.id !== id));
+  back.set(id, s.at);
+  tabs?.postMessage({ back: { id, at: s.at } });
+  keep(roundsNow());
   unanswerHere(id);
   window.dispatchEvent(new CustomEvent(TOOK_BACK_EVENT, { detail: id }));
   void readLanes();

@@ -141,7 +141,8 @@ const waitingNow = () => stillWaiting(joinRows(rowsIn<Outgoing>(store(OUTBOX_KEY
 export const useVerdictLog = create<{ outbox: Outgoing[]; sent: SentRow[]; sending: boolean }>()(() => ({ outbox: waitingNow(), sent: sentNow(), sending: false }));
 /** Shows both lists as they are stored now, writing nothing. */
 const showLog = () => useVerdictLog.setState({ outbox: waitingNow(), sent: sentNow() });
-function save<T extends { id: string }>(key: string, rows: T[], unkept: Map<string, T>) {
+/** Stores a list whole, or what fits of it; `unkept` is then the rows the small store does not hold as they are. */
+export function save<T extends { id: string }>(key: string, rows: T[], unkept: Map<string, T>) {
   const text = JSON.stringify(rows);
   try {
     /* No room for all of it: at least the rows that are over leave the small store, so no other tab sends them again. */
@@ -155,11 +156,22 @@ function save<T extends { id: string }>(key: string, rows: T[], unkept: Map<stri
   unkept.clear();
   for (const r of rows) if (held.get(r.id) !== JSON.stringify(r)) unkept.set(r.id, r);
 }
-const saveWaiting = (rows: Outgoing[]) => { save(OUTBOX_KEY, rows, mine[OUTBOX_KEY]); showLog(); };
-const saveSent = (row: SentRow) => { save(SENT_KEY, keepSent(sentNow(), row), mine[SENT_KEY]); showLog(); };
-/* The big store tells no other tab of a change, so the ids that are over are said out loud. */
+const saveWaiting = (rows: Outgoing[]) => { save(OUTBOX_KEY, rows, mine[OUTBOX_KEY]); tellUnkept(OUTBOX_KEY); showLog(); };
+const saveSent = (row: SentRow) => { save(SENT_KEY, keepSent(sentNow(), row), mine[SENT_KEY]); tellUnkept(SENT_KEY); showLog(); };
+/**
+ * The big store tells no other tab of a change, so the ids that are over are said out loud. So are the rows only the big
+ * store has: a tab that did not know them would clear them there with its next save that fits the small store.
+ */
 const tabs = typeof window !== "undefined" && typeof BroadcastChannel !== "undefined" ? new BroadcastChannel(OUTBOX_KEY) : null;
-if (tabs) tabs.onmessage = (e: MessageEvent<unknown>) => { if (Array.isArray(e.data)) { for (const id of e.data) gone.add(String(id)); showLog(); } };
+if (tabs) tabs.onmessage = (e: MessageEvent<unknown>) => {
+  if (Array.isArray(e.data)) for (const id of e.data) gone.add(String(id));
+  else {
+    const said = e.data as { key?: unknown; rows?: unknown } | null, text = JSON.stringify(said?.rows ?? []);
+    if (said?.key === OUTBOX_KEY) takeWaiting(text); else if (said?.key === SENT_KEY) takeSent(text); else return;
+  }
+  showLog();
+};
+function tellUnkept(key: typeof OUTBOX_KEY | typeof SENT_KEY) { if (mine[key].size) tabs?.postMessage({ key, rows: [...mine[key].values()] }); }
 function over(ids: string[]) {
   if (!ids.length) return;
   for (const id of ids) gone.add(id);
@@ -167,13 +179,14 @@ function over(ids: string[]) {
   saveWaiting(waitingNow());
 }
 /** The rows the small store had no room for, unless they landed or were taken back meanwhile. */
+function takeSent(t: string) { for (const r of joinRows(rowsIn<SentRow>(t), mine[SENT_KEY].values())) mine[SENT_KEY].set(r.id, r); }
+function takeWaiting(t: string) {
+  const late = rowsIn<Outgoing>(t).filter((o) => o.at > (takenAt.get(tickedKey(o.question, o.option)) ?? -1));
+  for (const r of joinRows(late, mine[OUTBOX_KEY].values(), gone)) mine[OUTBOX_KEY].set(r.id, r);
+}
 function joinBig() {
-  restoreSmall(SENT_KEY, (t) => { for (const r of joinRows(rowsIn<SentRow>(t), mine[SENT_KEY].values())) mine[SENT_KEY].set(r.id, r); showLog(); });
-  restoreSmall(OUTBOX_KEY, (t) => {
-    const late = rowsIn<Outgoing>(t).filter((o) => o.at > (takenAt.get(tickedKey(o.question, o.option)) ?? -1));
-    for (const r of joinRows(late, mine[OUTBOX_KEY].values(), gone)) mine[OUTBOX_KEY].set(r.id, r);
-    showLog();
-  });
+  restoreSmall(SENT_KEY, (t) => { takeSent(t); showLog(); });
+  restoreSmall(OUTBOX_KEY, (t) => { takeWaiting(t); showLog(); });
 }
 /** Whether a reload would find the row: in the small store, else in the big one (its write may still be under way). */
 async function isKept(id: string): Promise<boolean> {
