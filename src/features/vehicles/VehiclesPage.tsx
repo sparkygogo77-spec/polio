@@ -8,11 +8,12 @@ import { usePageDrawers } from "@/features/ocmap/pageDrawers";
 import { placeTooltip } from "@/features/ocmap/stageKit";
 import { openFloatPaper } from "@/features/research/float";
 import {
-  accelerationRun, balanceSpeed, bodyRoll, brakeStop, bumpTilt, crawlRatio, emptyWeight, enginePowerCurve, forceCurve, getGearbox, motorPowerCurve, roadLoad, shiftPoints, solveDrive, towing, AIR_F, DRIVER_LB, DRY_GRIP, KW_PER_HP,
+  accelerationRun, balanceSpeed, bodyRoll, brakeStop, bumpTilt, crawlRatio, downhillHeat, driveAt, emptyWeight, enginePowerCurve, forceCurve, getGearbox, motorPowerCurve, roadLoad, sameTest, shiftPoints, solveDrive, steepestHill, towing, AIR_F, DRIVER_LB, DRY_GRIP, FIRM_STOP, KW_PER_HP,
+  type SameTestRow,
 } from "./data/engineering";
 import { LineChart } from "./charts";
 import { COMPARE_ROWS, POWER_SPLIT, VEHICLES, getVehicle } from "./data/vehicles";
-import { LAYERS, SLOW_MOTION, SUSPENSION_TRAVEL_IN, VehiclesStage, leanDrawn, type ViewId } from "./scene";
+import { LAYERS, SLOW_MOTION, SUSPENSION_TRAVEL_IN, VehiclesStage, leanDrawn, type Picked, type ViewId } from "./scene";
 import type { DriveSolution, Fact, LayerId, SceneState, Spec, VehicleData, VehicleId } from "./types";
 
 const REPORT = "/research/us-vehicle-engineering";
@@ -131,17 +132,63 @@ function DynoChart({ v, rpm, mph }: { v: VehicleData; rpm: number; mph: number }
   );
 }
 
+/** One line of the side-by-side table as it reads on the page. */
+function testText(row: SameTestRow): string {
+  if (row.value === null) return "no answer";
+  if (row.key === "share") return `${Math.round(row.value)} / ${100 - Math.round(row.value)}`;
+  if (row.key === "recovered" && row.value === 0) return "none";
+  const n = row.value.toLocaleString("en-US", { minimumFractionDigits: row.digits, maximumFractionDigits: row.digits });
+  return row.unit === "°" || row.unit === "%" ? `${n}${row.unit}` : `${n} ${row.unit}`;
+}
+
+function SameTest({ cars }: { cars: readonly { v: VehicleData; gearboxId: string; axleRatio?: number }[] }) {
+  const [a, b] = cars.map((c) => sameTest(c.v, c.gearboxId, c.axleRatio)) as [SameTestRow[], SameTestRow[]];
+  return (
+    <Section title="Same test, both cars">
+      <table className="w-full table-fixed text-left text-xs">
+        <thead><tr className="text-slate-100">{cars.map(({ v, gearboxId }) => (
+          <th key={v.id} className="w-1/2 py-1 pr-2 align-top">{v.name}<span className="block text-[11px] font-normal text-slate-400">{getGearbox(v, gearboxId).name}</span></th>
+        ))}</tr></thead>
+        <tbody>
+          {a.map((row, i) => {
+            const pair = [row, b[i]!];
+            const most = Math.max(...pair.map((r) => r.value ?? 0));
+            /* The Jeep's hill uses low range and says so in its own cell. */
+            return (
+              <React.Fragment key={row.key}>
+                <tr className="border-t border-white/10"><th colSpan={2} className="pt-1.5 font-normal text-slate-400">{row.label.replace(", low range", "")}</th></tr>
+                <tr>
+                  {pair.map((r, k) => (
+                    <td key={k} title={r.error} className="pb-1.5 pr-2 align-top font-medium tabular-nums text-slate-100">
+                      {testText(r)}{r.est && <EstMark />}{r.label.endsWith(", low range") && <span className="ml-1 text-[11px] font-normal text-slate-400">low range</span>}
+                      <span aria-hidden className="mt-0.5 block h-1 rounded-sm bg-white/8">
+                        <span className="block h-full rounded-sm" style={{ width: `${most > 0 ? ((r.value ?? 0) / most) * 100 : 0}%`, background: cars[k]!.v.color, opacity: 0.7 }} />
+                      </span>
+                    </td>
+                  ))}
+                </tr>
+              </React.Fragment>
+            );
+          })}
+        </tbody>
+      </table>
+      <p className="mt-1 text-[11px] text-slate-400">Both cars are empty and use the gearbox named above. A firm stop is {FIRM_STOP.brakeG} g. The bars only show the size of each number: longer is not better. For weight front / rear the bar is the front share.</p>
+    </Section>
+  );
+}
+
 /** Starting sliders for a car: a gentle pull at a speed where its layout shows. */
 function startDrive(v: VehicleData) {
   const box = v.gearboxes[0]!;
   return {
     gearboxId: box.id, gear: 1, rpm: v.engine ? Math.min(2500, v.engine.torqueRpm.value) : 0, mph: 30, throttle: 0.5, brake: 0,
-    loadLb: 200, lowRange: false, axleRatio: box.axle.value,
+    loadLb: 200, lowRange: false, axleRatio: box.axle.value, gradePct: 0,
   };
 }
 
 /** Starting sliders for the brake sum: one firm stop from 60 mph. */
-const startBrakes = (v: VehicleData) => ({ mph: 60, brakeG: 0.6, stops: 1, frontDiscLb: v.discLb.front.value, rearDiscLb: v.discLb.rear.value });
+const ownDiscs = (v: VehicleData) => ({ frontDiscLb: v.discLb.front.value, rearDiscLb: v.discLb.rear.value });
+const startBrakes = (v: VehicleData) => ({ ...FIRM_STOP as { mph: number; brakeG: number }, stops: 1, ...ownDiscs(v) });
 const degrees = (f: number) => `${whole(f)} °F (${whole((f - 32) / 1.8)} °C)`;
 
 const START = VEHICLES[0]!;
@@ -165,8 +212,8 @@ export function VehiclesPage(_props: RouteProps) {
   const [trailerLb, setTrailerLb] = React.useState(3000);
   const [tonguePct, setTonguePct] = React.useState(12);
   const [gcwr, setGcwr] = React.useState(START.gcwrLb?.value ?? 10000);
-  const [selectedId, setSelectedId] = React.useState<string | null>(null);
-  const [hover, setHover] = React.useState<{ id: string; x: number; y: number } | null>(null);
+  const [selectedPart, setSelectedPart] = React.useState<Picked | null>(null);
+  const [hover, setHover] = React.useState<(Picked & { x: number; y: number }) | null>(null);
   const [stageDown, setStageDown] = React.useState<null | "lost" | "none">(null);
   const [stageKey, setStageKey] = React.useState(0);
   const { leftOpen, rightOpen, setLeftOpen, setRightOpen } = usePageDrawers(rootRef, { left: true, right: true });
@@ -185,7 +232,7 @@ export function VehiclesPage(_props: RouteProps) {
     setDrive(startDrive(next));
     setBrakes(startBrakes(next));
     setGcwr(next.gearboxes[0]!.gcwrLb?.value ?? next.gcwrLb?.value ?? 10000);
-    setSelectedId(null);
+    setSelectedPart(null);
     setHover(null);
     setBarOn(true);
   };
@@ -208,20 +255,42 @@ export function VehiclesPage(_props: RouteProps) {
   /* The 3D view reads this ref every frame, so moving a slider never rebuilds it. */
   const roll = bodyRoll(weight.lb + drive.loadLb, cornerG, v.cgHeightIn.value, v.rollStiffness.value, v.barStiffness.value, barOn);
   const stop = React.useMemo(() => brakeStop(v, { ...brakes, gearboxId: drive.gearboxId, loadLb: drive.loadLb }), [v, brakes, drive.gearboxId, drive.loadLb]);
+  /* The second car: same road speed, throttle, brake, load, hill and bend, with its own gearbox, springs and discs. */
+  const beside = React.useMemo(() => {
+    if (!comparing) return null;
+    const gearboxId = other.gearboxes[0]!.id;
+    const now = driveAt(other, gearboxId, s.mph, drive.throttle, drive.loadLb, { brake: drive.brake, gradePct: drive.gradePct });
+    const rest = now.ok ? now : driveAt(other, gearboxId, 0, 0, drive.loadLb);
+    const heat = brakeStop(other, { ...brakes, ...ownDiscs(other), gearboxId, loadLb: drive.loadLb });
+    const lean = bodyRoll(emptyWeight(other, other.gearboxes[0]!).lb + drive.loadLb, cornerG, other.cgHeightIn.value, other.rollStiffness.value, other.barStiffness.value, barOn);
+    if (!rest.ok) return null;
+    return {
+      error: now.ok ? null : now.error, gear: rest.value.gear, solution: rest.value,
+      car: {
+        vehicleId: other.id, solution: rest.value, rollDeg: lean.ok ? lean.value : 0,
+        discF: heat.ok ? { front: heat.value.frontF, rear: heat.value.rearF } : { front: AIR_F, rear: AIR_F },
+      },
+    };
+  }, [comparing, other, s.mph, drive.throttle, drive.loadLb, drive.brake, drive.gradePct, brakes, cornerG, barOn]);
+  /* A part on a car that has left the view is no longer picked. */
+  const onShow = (p: Picked | null) => (p && (p.vehicleId === vehicleId || p.vehicleId === beside?.car.vehicleId) ? p : null);
+  const picked = onShow(selectedPart);
   const sceneState: SceneState = {
-    vehicleId, layers, solution: s, bumpIn, cornerG, rollDeg: roll.ok ? roll.value : 0, selectedId,
+    vehicleId, layers, solution: s, bumpIn, cornerG, rollDeg: roll.ok ? roll.value : 0,
+    selectedId: picked?.id ?? null, selectedCar: picked?.vehicleId, second: beside?.car ?? null,
     discF: stop.ok ? { front: stop.value.frontF, rear: stop.value.rearF } : { front: AIR_F, rear: AIR_F },
   };
   const stateRef = React.useRef(sceneState);
   stateRef.current = sceneState;
 
+  const namesRef = React.useRef<VehiclesStage["names"]>([]);
   React.useEffect(() => {
     const host = hostRef.current;
     if (!host) return;
     let stage: VehiclesStage;
     try {
       stage = new VehiclesStage(host, {
-        onSelect: setSelectedId,
+        onSelect: setSelectedPart,
         onHover: setHover,
         onContextLost: (lost) => setStageDown(lost ? "lost" : null),
       }, stateRef.current);
@@ -232,6 +301,7 @@ export function VehiclesPage(_props: RouteProps) {
     }
     setStageDown(null);
     stageRef.current = stage;
+    stage.names = namesRef.current;
     let raf = 0;
     let last = performance.now();
     const tick = (now: number) => {
@@ -263,10 +333,20 @@ export function VehiclesPage(_props: RouteProps) {
     tip.style.transform = `translate(${at.left}px, ${at.top}px)`;
   }, [hover]);
 
+  /* The stage moves these two names itself, every frame. */
+  const nameA = React.useRef<HTMLDivElement | null>(null), nameB = React.useRef<HTMLDivElement | null>(null);
+  const besideId = beside?.car.vehicleId ?? null;
+  React.useLayoutEffect(() => {
+    namesRef.current = besideId && nameA.current && nameB.current ? [{ vehicleId, el: nameA.current }, { vehicleId: besideId, el: nameB.current }] : [];
+    if (stageRef.current) stageRef.current.names = namesRef.current;
+  });
+
   const stage = stageRef.current;
-  const partInfo = (id: string | null) => (id ? stage?.partInfo(vehicleId, id) ?? null : null);
-  const selected = partInfo(selectedId);
-  const hovered = partInfo(hover?.id ?? null);
+  const partInfo = (p: Picked | null) => (p ? stage?.partInfo(p.vehicleId, p.id) ?? null : null);
+  const selected = partInfo(picked);
+  const hovered = partInfo(onShow(hover));
+  const pickedCar = picked && picked.vehicleId !== vehicleId ? other : v;
+  const carName = (p: Picked) => (besideId ? `, ${getVehicle(p.vehicleId)!.name}` : "");
 
   const lowRatio = drive.lowRange && v.lowRange ? v.lowRange.value : 1;
   const crawl = v.kind === "stepped" ? crawlRatio(box.ratios[0]!.value, v.lowRange?.value ?? 1, drive.axleRatio) : null;
@@ -277,8 +357,20 @@ export function VehiclesPage(_props: RouteProps) {
     truckLb: weight.lb, frontShare: weight.frontShare, cargoLb: drive.loadLb, trailerLb, tongueShare: tonguePct / 100,
     wheelbaseIn: v.wheelbaseIn.value, hitchBehindAxleIn: HITCH_BEHIND_AXLE_IN, gcwrLb: gcwr,
   }) : null;
+  const hilly = drive.gradePct > 0;
+  const steepest = steepestHill(v, box.id, s.mph, drive.loadLb, drive.lowRange, drive.axleRatio);
+  const downhill = hilly ? downhillHeat(v, { gearboxId: box.id, loadLb: drive.loadLb, mph: s.mph, gradePct: drive.gradePct, frontDiscLb: brakes.frontDiscLb }) : null;
   const dragEst = box.roadLoad.a.status === "estimated";
   const towLimit = box.towingLb ?? v.towingLb;
+  const speedLabel = () => {
+    const taken = hilly ? "drag and hill" : "drag";
+    if (s.netG >= 0) return `Speeding up, after ${taken}`;
+    if (!hilly || drive.brake > 0) return `Slowing, with ${taken}`;
+    if (s.mph === 0) return "Rolling back";
+    const flatOut = drive.throttle < 1 ? solveDrive(v, { ...drive, throttle: 1 }) : null;
+    if (flatOut?.ok && flatOut.value.netG >= 0) return "Slowing: needs more throttle";
+    return v.kind === "stepped" ? "Slowing: this gear is not enough" : "Slowing: full pull is not enough";
+  };
   const canRecover = v.batteryChargeKw !== null;
 
   const specs: { label: string; spec: Spec; shown?: string }[] = [
@@ -334,6 +426,8 @@ export function VehiclesPage(_props: RouteProps) {
             )}
             <Slider label="Brake" value={drive.brake * 100} shown={`${Math.round(drive.brake * 100)}%`} min={0} max={100} step={1} onChange={(n) => set({ brake: n / 100 })} />
             <Slider label="People and cargo" value={drive.loadLb} shown={`${whole(drive.loadLb)} lb`} min={0} max={1200} step={50} onChange={(loadLb) => set({ loadLb })} />
+            <Slider label="Hill, going up" value={drive.gradePct} shown={`${drive.gradePct}%`} min={0} max={30} step={1} onChange={(gradePct) => set({ gradePct })} />
+            {hilly && <p className="text-[11px] text-slate-400">Hill is in the numbers only. A {drive.gradePct}% hill climbs {drive.gradePct} ft in every 100.</p>}
             {v.lowRange && <button type="button" aria-pressed={drive.lowRange} onClick={() => set({ lowRange: !drive.lowRange })} className={`mt-1 ${drive.lowRange ? BUTTON_ON : BUTTON}`}>Low range {v.lowRange.value}:1</button>}
             {v.id === "f150" && (
               <>
@@ -369,6 +463,13 @@ export function VehiclesPage(_props: RouteProps) {
 
       <main className="relative h-full min-w-0 flex-1 overflow-hidden">
         <div ref={hostRef} data-vehicles-canvas className="absolute inset-0" />
+        {besideId && (
+          <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden text-xs font-medium">
+            {([[nameA, v], [nameB, other]] as const).map(([ref, c], i) => (
+              <div key={i} ref={ref} style={{ visibility: "hidden", borderColor: c.color }} className="absolute left-0 top-0 whitespace-nowrap rounded border bg-[#0b1322]/85 px-1.5 py-0.5">{c.name}</div>
+            ))}
+          </div>
+        )}
         <div className="pointer-events-none absolute inset-x-2 top-2 z-10 flex flex-wrap items-start justify-center gap-1.5 [&>*]:pointer-events-auto">
           {!leftOpen && <button type="button" onClick={() => setLeftOpen(true)} className={`${BUTTON} bg-[#0b1322]`}><ChevronRight className="h-3.5 w-3.5" />Controls</button>}
           {VIEW_BUTTONS.map((b) => <button key={b.id} type="button" onClick={() => stageRef.current?.showView(b.id)} className={`${BUTTON} bg-[#0b1322]`}>{b.label}</button>)}
@@ -377,21 +478,21 @@ export function VehiclesPage(_props: RouteProps) {
         </div>
 
         {hover && hovered && (
-          <div ref={tipRef} className="pointer-events-none absolute left-0 top-0 z-20 rounded-md border border-white/15 bg-[#0b1322] px-2 py-1 text-xs">{hovered.name}</div>
+          <div ref={tipRef} className="pointer-events-none absolute left-0 top-0 z-20 rounded-md border border-white/15 bg-[#0b1322] px-2 py-1 text-xs">{hovered.name}{carName(hover)}</div>
         )}
 
         <div className="pointer-events-none absolute inset-x-2 bottom-2 z-10 flex justify-center">
           <div onWheel={stopWheel} className="pointer-events-auto max-w-[520px] rounded-xl border border-white/10 bg-[#0b1322]/95 px-3 py-2 text-xs">
             {selected ? (
               <>
-                <p className="flex items-center justify-between gap-3 font-semibold text-sky-100">{selected.name}<button type="button" onClick={() => setSelectedId(null)} className="font-normal text-slate-400 hover:text-white">Close</button></p>
+                <p className="flex items-center justify-between gap-3 font-semibold text-sky-100"><span>{selected.name}<span className="font-normal text-slate-300">{carName(picked!)}</span></span><button type="button" onClick={() => setSelectedPart(null)} className="font-normal text-slate-400 hover:text-white">Close</button></p>
                 <p className="text-slate-300">{selected.job}</p>
-                <PartSpecs v={v} kind={selected.kind} id={selected.id} gears={box.name} />
+                <PartSpecs v={pickedCar} kind={selected.kind} id={selected.id} gears={pickedCar === v ? box.name : other.gearboxes[0]!.name} />
               </>
             ) : (
               <>
-                <p className="font-semibold">{v.exact}</p>
-                <p className="text-slate-300">{v.oneLine} Click a part to see what it does.</p>
+                <p className="font-semibold">{besideId ? `${v.name} and ${other.name}, side by side at true scale` : v.exact}</p>
+                <p className="text-slate-300">{besideId ? "The bump, cornering, brake and throttle sliders act on both." : v.oneLine} Click a part to see what it does.</p>
               </>
             )}
             <p className="text-[11px] text-slate-400">Turning is shown {SLOW_MOTION} times slower than life. Shapes are simplified.</p>
@@ -426,6 +527,20 @@ export function VehiclesPage(_props: RouteProps) {
           </div>
 
           {comparing ? (
+            <>
+            {beside && (
+              <Section title={`Both at ${s.mph.toFixed(0)} mph`}>
+                {beside.error
+                  ? <p role="alert" className="text-xs text-amber-200">{beside.error} It is shown at rest.</p>
+                  : (
+                    <>
+                      <Row label={other.name} value={[other.kind === "stepped" ? `gear ${beside.gear}` : null, other.engine ? (beside.solution.engineRpm > 0 ? `engine ${whole(beside.solution.engineRpm)} rpm` : "engine off") : `motors ${whole(beside.solution.motorRpm)} rpm`].filter(Boolean).join(", ")} est />
+                      <Row label={v.name} value={[v.kind === "stepped" ? `gear ${drive.gear}` : null, v.engine ? (s.engineRpm > 0 ? `engine ${whole(s.engineRpm)} rpm` : "engine off") : `motors ${whole(s.motorRpm)} rpm`].filter(Boolean).join(", ")} est={v.kind !== "stepped"} />
+                      {other.kind === "stepped" && <p className="text-[11px] text-slate-400">The page picks the {other.name}&apos;s gear: the highest that keeps its engine at 1,500 rpm or more, or first.</p>}
+                    </>
+                  )}
+              </Section>
+            )}
             <Section title="Architecture compare">
               <table className="w-full table-fixed text-left text-xs">
                 <thead><tr className="text-slate-100"><th className="w-1/2 py-1 pr-2">{v.name}</th><th className="py-1">{other.name}</th></tr></thead>
@@ -444,6 +559,8 @@ export function VehiclesPage(_props: RouteProps) {
                 </tbody>
               </table>
             </Section>
+            <SameTest cars={[{ v, gearboxId: box.id, axleRatio: drive.axleRatio }, { v: other, gearboxId: other.gearboxes[0]!.id }]} />
+            </>
           ) : (
             <Section title="Right now">
               {!solved.ok && <p role="alert" className="mb-1 text-xs text-amber-200">{solved.error}</p>}
@@ -455,9 +572,11 @@ export function VehiclesPage(_props: RouteProps) {
               <Row label="Pull at the road" value={`${whole(s.forceLbf)} lbf`} est />
               <Row label="Most the tyres can hold" value={`${whole(s.gripLimitLbf)} lbf`} est />
               {s.slipping && <p className="text-[11px] text-amber-200">The wheels would spin: the pull is cut to what the tyres can hold.</p>}
-              <Row label={s.netG < 0 ? "Slowing, with drag" : "Speeding up, after drag"} value={`${Math.abs(s.netG).toFixed(2)} g`} est />
+              <Row label={speedLabel()} value={`${Math.abs(s.netG).toFixed(2)} g`} est />
               <Row label="Air and rolling drag" value={`${whole(s.dragLbf)} lbf`} est={dragEst} />
-              <Row label="Power to hold this speed" value={`${s.dragHp.toFixed(1)} hp`} est={dragEst} />
+              {hilly && <Row label="Hill pulls back with" value={`${whole(s.gradeLbf)} lbf`} est={(box.curbLb ?? v.curbLb).status === "estimated"} />}
+              <Row label={hilly ? "Power to hold this speed on the hill" : "Power to hold this speed"} value={`${s.holdHp.toFixed(1)} hp`} est={dragEst || (hilly && (box.curbLb ?? v.curbLb).status === "estimated")} />
+              {steepest.ok && <Row label="Steepest hill at this speed, best gear" value={`${steepest.value.percent.toFixed(0)}%${steepest.value.heldBy === "grip" ? ", held by grip" : ""}`} est />}
               <Row label="Weight on front / rear" value={`${whole(s.frontLb)} / ${whole(s.rearLb)} lb`} est />
               {shiftAt !== undefined && drive.gear < box.ratios.length && <Row label={`Best change up from gear ${drive.gear}`} value={`${whole(shiftAt)} rpm`} est />}
               {crawl?.ok && v.lowRange && <Row label="Crawl ratio, first gear in low range" value={`${crawl.value.toFixed(1)}:1`} />}
@@ -498,6 +617,21 @@ export function VehiclesPage(_props: RouteProps) {
                   <p className="text-[11px] text-slate-400">This car has no drive motor, so all of it turns to heat.</p>
                 </>
               )}
+            </Section>
+          )}
+
+          {!comparing && downhill && (
+            <Section title={`Long downhill, ${drive.gradePct}%`}>
+              {downhill.ok ? (
+                <>
+                  <Row label={`To hold ${s.mph.toFixed(0)} mph, shed`} value={`${downhill.value.totalKw.toFixed(1)} kW`} est />
+                  {canRecover && <Row label="Motors put back" value={`${downhill.value.motorsKw.toFixed(1)} kW`} est />}
+                  <Row label="Heat into the brakes" value={`${downhill.value.brakesKw.toFixed(1)} kW`} est />
+                  <Row label="Front discs after 1 mile" value={degrees(downhill.value.frontF)} est warn={downhill.value.frontF >= 900} />
+                  {downhill.value.totalKw === 0 && <p className="text-[11px] text-slate-400">{s.mph === 0 ? "A parked car makes no heat." : "Drag alone holds this speed, so the brakes can rest."}</p>}
+                </>
+              ) : <p className="text-xs text-amber-200">{downhill.error}</p>}
+              <p className="mt-1 text-[11px] text-slate-400">The same hill, going down. A worst case: no cooling, and no engine braking is counted.{canRecover && " The battery is taken to have room."}</p>
             </Section>
           )}
 

@@ -623,18 +623,20 @@ check("hidden parts cannot be picked, and the see-through shell never blocks wha
   rig.apply(stateFor("model-y"), 0);
   rig.scene.updateMatrixWorld(true);
   const ray = new THREE.Raycaster(new THREE.Vector3(0.05, 5, 0.05), new THREE.Vector3(0, -1, 0));
-  const first = rig.pick(ray);
+  /* pick() now names the car too, because two can be on show; these lines only look at the part. */
+  const pickId = () => rig.pick(ray)?.id ?? null;
+  const first = pickId();
   assert.equal(first, "battery-floor", "nothing but the shell may cover the Tesla's battery from above");
   const layers = { ...ALL };
   const seen = [];
   for (let i = 0; i < 8; i++) {
-    const id = rig.pick(ray);
+    const id = pickId();
     if (!id) break;
     seen.push(id);
     layers[rig.cars["model-y"].parts.get(id).layer] = false;
     rig.apply(stateFor("model-y", { layers }), 0);
     assert.equal(isShownInScene(partGroup("model-y", id)), false);
-    assert.notEqual(rig.pick(ray), id, `${id} was picked while hidden`);
+    assert.notEqual(pickId(), id, `${id} was picked while hidden`);
   }
   assert.ok(seen.includes("battery-floor") && seen.at(-1) === "body", seen.join(", "));
   assert.equal(rig.pick(ray), null);
@@ -684,6 +686,255 @@ check("every car stays whole and large in all four views, from a phone strip to 
     }
   }
   assert.deepEqual(wrong, []);
+});
+
+/* ---------- two cars side by side ---------- */
+
+const PAIRS = D.VEHICLES.flatMap((a, i) => D.VEHICLES.slice(i + 1).map((b) => [a.id, b.id]));
+const at = (id, mph, throttle = 0.5, extra) => must(M.driveAt(car(id), car(id).gearboxes[0].id, mph, throttle, 0, extra));
+const besideOf = (id, patch = {}) => ({ vehicleId: id, solution: at(id, 40), rollDeg: 0, discF: { front: 70, rear: 70 }, ...patch });
+const boxOf = (o) => new THREE.Box3().setFromObject(o, true);
+
+check("two cars stand side by side: exactly two on show, on the road, 0.8 m apart, never touching even at full lean", () => {
+  for (const [a, b] of [...PAIRS, ...PAIRS.map(([x, y]) => [y, x])]) {
+    for (const lean of [0, 12]) {
+      rig.apply(stateFor(a, { cornerG: lean ? 0.8 : 0, rollDeg: lean, second: besideOf(b) }), 0);
+      rig.scene.updateMatrixWorld(true);
+      assert.deepEqual(D.VEHICLES.map((v) => v.id).filter((id) => rig.cars[id].group.visible).sort(), [a, b].sort());
+      const A = boxOf(rig.cars[a].group), B = boxOf(rig.cars[b].group);
+      assert.ok(!A.intersectsBox(B), `${a} + ${b} overlap at lean ${lean}`);
+      if (lean) continue;
+      for (const id of [a, b]) near(boxOf(partGroup(id, "front-left-wheel")).min.y, 0, 0.05, `${id} on the road`);
+      const gap = boxOf(partGroup(a, "body")).min.z - boxOf(partGroup(b, "body")).max.z;
+      near(gap, 0.8, 0.001, `${a} + ${b} gap`);
+      near(A.max.z + B.min.z, 0, 0.02, `${a} + ${b} centred`);
+    }
+  }
+});
+
+check("each car turns at its own wheel and engine speed, and the bump lifts a wheel on both", () => {
+  const st = stateFor("mustang", { second: besideOf("f150"), bumpIn: 4 });
+  rig.apply(st, 0);
+  const turned = (id, key) => { const s = rig.cars[id].spinners.find((x) => x.key === key); return [s, s.node.rotation[s.axis]]; };
+  const before = [["mustang", st.solution], ["f150", st.second.solution]].flatMap(([id, sol]) => ["wheelRpm", "engineRpm"].map((k) => [...turned(id, k), sol[k], `${id} ${k}`]));
+  rig.apply(st, 0.01);
+  for (const [s, was, rpm, name] of before) { assert.ok(rpm > 0, name); near(Math.abs(s.node.rotation[s.axis] - was), (rpm * 2 * Math.PI * 0.01) / 60 / Scene.SLOW_MOTION, 1e-9, name); }
+  assert.notEqual(before[1][2], before[3][2]);
+  rig.scene.updateMatrixWorld(true);
+  const tilt = (id) => Math.abs(new THREE.Vector3(0, 1, 0).applyQuaternion(partGroup(id, "rear-right-wheel").parent.parent.getWorldQuaternion(new THREE.Quaternion())).z);
+  assert.ok(tilt("f150") > 0.01 && tilt("mustang") < 1e-9, "solid axle tilts its far wheel, independent does not");
+});
+
+check("each car leans and heats its discs by its own numbers", () => {
+  rig.apply(stateFor("civic", { cornerG: 0.5, rollDeg: 2, second: besideOf("wrangler", { rollDeg: 5, discF: { front: 1400, rear: 70 } }) }), 0);
+  rig.scene.updateMatrixWorld(true);
+  near(-leanOf("civic"), Math.sin((Scene.leanDrawn(2) * Math.PI) / 180), 1e-9, "civic");
+  near(-leanOf("wrangler"), Math.sin((Scene.leanDrawn(5) * Math.PI) / 180), 1e-9, "wrangler");
+  assert.ok(rig.cars.wrangler.discs.front.emissive.r > 0.4 && rig.cars.civic.discs.front.emissive.r === 0);
+});
+
+check("taking the second car away puts every piece of the first back exactly", () => {
+  for (const [a, b] of PAIRS) {
+    rig.apply(stateFor(a), 0);
+    const before = poses(a);
+    rig.apply(stateFor(a, { second: besideOf(b), cornerG: 0.5, rollDeg: 4, bumpIn: 3 }), 0);
+    rig.apply(stateFor(a), 0);
+    rig.cars[a].group.updateMatrixWorld(true);
+    for (const [o, m] of before) assert.deepEqual(o.matrixWorld.toArray(), m, `${a} after ${b}`);
+    assert.equal(rig.cars[b].group.visible, false);
+  }
+});
+
+check("every pair fits in all four views, from a phone strip to a wide screen", () => {
+  const point = new THREE.Vector3(), wrong = [];
+  for (const [a, b] of PAIRS) {
+    rig.apply(stateFor(a, { second: besideOf(b) }), 0);
+    rig.scene.updateMatrixWorld(true);
+    /* A box round each mesh is a little larger than the mesh, so this is the stricter check. */
+    const points = [];
+    for (const id of [a, b]) rig.cars[id].group.traverse((o) => {
+      if (!o.isMesh || o.isInstancedMesh) return;
+      const x = boxOf(o);
+      for (let i = 0; i < 8; i++) points.push(new THREE.Vector3(i & 1 ? x.max.x : x.min.x, i & 2 ? x.max.y : x.min.y, i & 4 ? x.max.z : x.min.z));
+    });
+    const { center, half } = rig.fit;
+    for (const [view, dir] of Object.entries(Scene.VIEWS)) for (const [w, h] of [[285, 650], [405, 650], [700, 650], [1000, 650], [1600, 600]]) {
+      const camera = new THREE.PerspectiveCamera(38, w / h, 0.1, 120);
+      const back = Scene.fitDistance(half, dir, 38, w / h);
+      camera.position.set(...dir).normalize().multiplyScalar(back).add(center);
+      camera.lookAt(center);
+      camera.updateMatrixWorld(true);
+      let far = 0;
+      for (const p of points) { point.copy(p).project(camera); far = Math.max(far, Math.abs(point.x), Math.abs(point.y)); }
+      if (!(far <= 1 && far >= 0.6 && back < 40)) wrong.push(`${a}+${b} ${view} ${w}x${h}: ${far.toFixed(2)} at ${back.toFixed(1)} m`);
+    }
+  }
+  assert.deepEqual(wrong, []);
+});
+
+check("a click names the right car when both have a part with the same id, and lights only that one", () => {
+  const layers = { ...ALL, body: false };
+  rig.apply(stateFor("civic", { layers, second: besideOf("camry") }), 0);
+  rig.scene.updateMatrixWorld(true);
+  for (const id of ["civic", "camry"]) for (const part of ["front-left-wheel", "engine"]) {
+    const from = boxOf(partGroup(id, part)).getCenter(new THREE.Vector3());
+    /* Straight down on a wheel's tread or the engine block. */
+    const got = rig.pick(new THREE.Raycaster(new THREE.Vector3(from.x, 6, from.z), new THREE.Vector3(0, -1, 0)));
+    assert.equal(got?.vehicleId, id, part);
+    if (part === "front-left-wheel") assert.equal(got.id, part);
+  }
+  const paint = (id) => { const out = []; partGroup(id, "engine").traverse((o) => { if (o.isMesh) out.push(o.material); }); return out; };
+  const [one, two] = [paint("civic"), paint("camry")];
+  rig.apply(stateFor("civic", { selectedId: "engine", selectedCar: "camry", second: besideOf("camry") }), 0);
+  assert.deepEqual(paint("civic"), one);
+  assert.ok(paint("camry").every((m, i) => m !== two[i]));
+  rig.apply(stateFor("civic"), 0);
+  assert.ok(paint("camry").every((m, i) => m === two[i]));
+  /* From the side, a click on the near car's shell is the near car, not the one behind it. */
+  rig.apply(stateFor("mustang", { second: besideOf("f150") }), 0);
+  rig.scene.updateMatrixWorld(true);
+  const box = boxOf(partGroup("mustang", "body"));
+  for (let x = box.min.x + 0.2; x < box.max.x; x += 0.1) for (let y = 0.3; y < box.max.y; y += 0.1) {
+    const ray = new THREE.Raycaster(new THREE.Vector3(x, y, 9), new THREE.Vector3(0, 0, -1));
+    if (ray.intersectObject(partGroup("mustang", "body"), true).length) assert.equal(rig.pick(ray).vehicleId, "mustang", `${x} ${y}`);
+  }
+});
+
+check("names stay inside the view, hide when they would leave it, and never cover each other", () => {
+  const view = { w: 400, h: 300 }, tag = (x, y, ahead = true) => ({ x, y, w: 80, h: 20, ahead });
+  assert.deepEqual(Scene.placeNames([tag(100, 100), tag(300, 100)], view), [{ left: 60, top: 80 }, { left: 260, top: 80 }]);
+  assert.deepEqual(Scene.placeNames([tag(20, 100), tag(300, 10)], view), [null, null]);
+  assert.deepEqual(Scene.placeNames([tag(100, 100, false), tag(NaN, 100)], view), [null, null]);
+  const [a, b] = Scene.placeNames([tag(200, 100), tag(205, 95)], view);
+  assert.ok(b.top + 20 < a.top, "stacked");
+});
+
+check("the page shows the second car only while comparing, and says which car a part is on", () => {
+  const page = code("vehicles", "VehiclesPage.tsx");
+  assert.match(page, /if \(!comparing\) return null;/);
+  assert.match(page, /second: beside\?\.car \?\? null/);
+  assert.match(page, /\{selected\.name\}.*carName\(picked!\)/);
+  assert.match(page, /Hill is in the numbers only/);
+  assert.match(page, /no engine braking is counted/);
+  assert.doesNotMatch(page, /winner|better car/i);
+});
+
+/* ---------- same speed, same test, hills ---------- */
+
+check("driveAt: first gear when parked, never lugs above first, never passes the redline, and says so when a car cannot go that fast", () => {
+  let refusedOnce = false;
+  for (const v of D.VEHICLES) for (const box of v.gearboxes) for (const throttle of [0, 0.5, 1]) {
+    const parked = must(M.driveAt(v, box.id, 0, throttle, 0));
+    assert.equal(parked.gear, 1); assert.equal(parked.mph, 0); assert.equal(parked.wheelRpm, 0);
+    for (let mph = 0; mph <= 320; mph += 2) {
+      const r = M.driveAt(v, box.id, mph, throttle, 200);
+      if (!r.ok) { refusedOnce = true; assert.match(r.error, /cannot go/); continue; }
+      near(r.value.mph, mph, 1e-9, v.id);
+      for (const n of Object.values(r.value)) if (typeof n === "number") assert.ok(Number.isFinite(n));
+      if (v.kind !== "stepped") continue;
+      if (r.value.gear > 1) assert.ok(r.value.engineRpm >= 1500, `${v.id} ${mph}`);
+      assert.ok(r.value.engineRpm <= v.engine.redlineRpm.value + 1e-9, `${v.id} ${mph}`);
+      const next = box.ratios[r.value.gear];
+      if (next) assert.ok(r.value.wheelRpm * next.value * box.axle.value < 1500, `${v.id} could use a higher gear at ${mph}`);
+      near(r.value.shaftRpm, r.value.wheelRpm * box.axle.value, 1e-6, "shaft follows the wheels");
+    }
+  }
+  assert.ok(refusedOnce);
+  refused(M.driveAt(car("wrangler"), "manual", 260, 1, 0), "a Jeep at 260 mph");
+  for (const x of BAD) { refused(M.driveAt(car("civic"), "cvt", x, 1, 0), "speed"); refused(M.driveAt(car("f150"), "auto", 30, x, 0), "throttle"); refused(M.driveAt(car("f150"), "auto", 30, 1, x), "load"); }
+});
+
+check("every number in the same-test table is a direct call to its own sum", () => {
+  for (const v of D.VEHICLES) for (const box of v.gearboxes) {
+    const rows = Object.fromEntries(M.sameTest(v, box.id).map((r) => [r.key, r]));
+    const empty = M.emptyWeight(v, box), drag = must(M.roadLoad(box.roadLoad, 70));
+    const stop = must(M.brakeStop(v, { gearboxId: box.id, loadLb: 0, mph: 60, brakeG: 0.6, stops: 1, frontDiscLb: v.discLb.front.value, rearDiscLb: v.discLb.rear.value }));
+    const want = {
+      weight: empty.lb, share: empty.frontShare * 100, pull: must(M.driveAt(v, box.id, 0, 1, 0)).forceLbf, sixty: must(M.accelerationRun(v, box.id)).seconds,
+      drag: drag.lbf, hold: drag.hp, lean: must(M.bodyRoll(empty.lb, 0.5, v.cgHeightIn.value, v.rollStiffness.value, v.barStiffness.value, true)),
+      disc: stop.frontF, recovered: stop.recoveredKj, hill: must(M.steepestHill(v, box.id, 5, 0, v.lowRange !== null)).percent,
+    };
+    assert.deepEqual(Object.keys(rows), Object.keys(want));
+    for (const [k, n] of Object.entries(want)) assert.equal(rows[k].value, n, `${v.id} ${k}`);
+    for (const k of ["pull", "sixty", "lean", "disc", "hill"]) assert.equal(rows[k].est, true, k);
+    assert.equal(rows.drag.est, v.id === "wrangler");
+  }
+  assert.equal(M.sameTest(car("civic"), "cvt")[0].est, false);
+  assert.equal(M.sameTest(car("f150"), "auto")[0].est, true);
+});
+
+check("a hill pulls back by weight x sin(atan(grade)), and the Civic needs 52.6 hp at 70 mph on 6%", () => {
+  near(must(M.gradePull(2877, 6)), 172.3, 172.3 * 0.005, "Civic hill");
+  const s = must(M.solveDrive(car("civic"), drive(car("civic"), { mph: 70, gradePct: 6 })));
+  near(s.gradeLbf, 172.3, 0.9, "in the whole car"); near(s.dragLbf, 109.6, 0.55, "drag"); near(s.holdHp, 52.6, 0.26, "power");
+  assert.equal(must(M.gradePull(4000, 0)), 0);
+  for (const x of BAD) { refused(M.gradePull(4000, x), "hill"); refused(M.solveDrive(car("civic"), drive(car("civic"), { gradePct: x })), "hill"); }
+});
+
+check("0% changes nothing, more hill never means more speed, and every slider still gives real numbers", () => {
+  for (const v of D.VEHICLES) for (const box of v.gearboxes) for (const throttle of [0, 0.5, 1]) for (const brake of [0, 0.05, 0.6]) for (const f of [0, 0.4, 1]) for (const lowRange of [false, true]) {
+    const rpm = v.engine ? v.engine.idleRpm.value + f * (v.engine.redlineRpm.value - v.engine.idleRpm.value) : 0;
+    const i = drive(v, { gearboxId: box.id, throttle, brake, rpm, mph: f * 100, loadLb: 400, lowRange });
+    const flat = must(M.solveDrive(v, i));
+    assert.deepEqual(must(M.solveDrive(v, { ...i, gradePct: 0 })), flat);
+    assert.equal(flat.holdHp, flat.dragHp);
+    let last = flat.netG;
+    for (let gradePct = 1; gradePct <= 30; gradePct++) {
+      const s = must(M.solveDrive(v, { ...i, gradePct }));
+      for (const [k, n] of Object.entries(s)) if (typeof n === "number") assert.ok(Number.isFinite(n), `${v.id} ${k}`);
+      assert.ok(s.netG <= last + 1e-12, `${v.id} ${gradePct}%`);
+      last = s.netG;
+    }
+  }
+  /* Parked on its brakes a car stays put; parked with weak brakes on a steep hill it rolls. */
+  const c = car("civic");
+  near(must(M.solveDrive(c, drive(c, { mph: 0, brake: 0.6, gradePct: 20 }))).netG, 0, 1e-12, "held");
+  assert.ok(must(M.solveDrive(c, drive(c, { mph: 0, brake: 0.1, gradePct: 30 }))).netG < -0.1);
+});
+
+check("the steepest hill never beats grip, balances the pull it uses, and the Jeep climbs more in low range", () => {
+  for (const v of D.VEHICLES) for (const box of v.gearboxes) for (let mph = 0; mph <= 120; mph += 5) for (const low of [false, true]) {
+    const h = must(M.steepestHill(v, box.id, mph, 0, low)), empty = M.emptyWeight(v, box), lb = empty.lb;
+    const grip = must(M.gripLimitedPull(v.driven, lb, empty.frontShare, v.cgHeightIn.value, v.wheelbaseIn.value, 0.9));
+    assert.ok(h.percent >= 0 && h.percent <= (grip / lb) * 100 + 1e-9, `${v.id} ${mph}`);
+    if (h.heldBy === "pull" && h.percent > 0 && mph > 0 && !low) {
+      const pull = M.forceCurve(v, box.id, undefined, mph, mph).at(-1).lbf;
+      if (pull < grip * 0.98) near(must(M.gradePull(lb, h.percent)) + must(M.roadLoad(box.roadLoad, mph)).lbf, pull, 0.5, `${v.id} ${mph}`);
+    }
+  }
+  for (const box of car("wrangler").gearboxes) {
+    const high = must(M.steepestHill(car("wrangler"), box.id, 5, 0, false)), low = must(M.steepestHill(car("wrangler"), box.id, 5, 0, true));
+    assert.ok(low.percent > high.percent || low.heldBy === "grip", box.id);
+  }
+  assert.ok(must(M.steepestHill(car("wrangler"), "manual", 5, 0, true)).percent > must(M.steepestHill(car("wrangler"), "manual", 5, 0, false)).percent);
+  for (const x of BAD) refused(M.steepestHill(car("civic"), "cvt", x, 0), "speed");
+});
+
+check("a long downhill: the heat matches a hand sum, and motors take some of it", () => {
+  /* Civic, 6%, 70 mph: (172.3 - 109.6) lbf x 70 mph x 1.98848 W = 8.73 kW. */
+  const down = (id, patch = {}) => must(M.downhillHeat(car(id), { gearboxId: car(id).gearboxes[0].id, loadLb: 0, mph: 70, gradePct: 6, frontDiscLb: 16, ...patch }));
+  const c = down("civic");
+  near(c.totalKw, 8.73, 0.05, "kW"); assert.equal(c.motorsKw, 0);
+  /* 0.0626 g moves 2877 x 0.0218 x 21 / 107.7 = 12 lb: the front share is 0.614. 8.73 kW for 51.43 s into 14.515 kg of iron. */
+  near(c.frontF - 70, ((8.73 * 51.43 * 0.614 * 1000) / (14.515 * 460)) * 1.8, 1.5, "disc");
+  for (const id of ["camry", "model-y"]) { const d = down(id, { gradePct: 15 }); near(d.motorsKw + d.brakesKw, d.totalKw, 1e-9, id); assert.ok(d.motorsKw > 0 && d.motorsKw <= car(id).batteryChargeKw.value + 1e-9); }
+  assert.deepEqual(down("f150", { gradePct: 1 }), { totalKw: 0, motorsKw: 0, brakesKw: 0, frontF: 70 });
+  for (const v of D.VEHICLES) for (const mph of [0, 1, 40, 100]) for (const gradePct of [0, 10, 30]) for (const n of Object.values(down(v.id, { mph, gradePct }))) assert.ok(Number.isFinite(n) && n >= 0, v.id);
+});
+
+check("front lamps lie on the shell instead of sticking out past the nose, and the Jeep keeps its round ones", () => {
+  for (const v of D.VEHICLES) {
+    rig.apply(stateFor(v.id), 0);
+    rig.scene.updateMatrixWorld(true);
+    const lamps = [];
+    partGroup(v.id, "body").traverse((o) => { if (o.userData.headlamp) lamps.push(boxOf(o)); });
+    assert.equal(lamps.length, v.id === "wrangler" ? 0 : 4, v.id);
+    const { lower } = rig.cars[v.id].outline, nose = Math.max(...lower.map((p) => p[0]));
+    for (const l of lamps) {
+      assert.ok(l.max.x <= nose + 0.006, `${v.id} past the nose by ${l.max.x - nose}`);
+      assert.ok(l.max.x > nose - 0.25 && l.max.x - l.min.x < 0.25, `${v.id} lamp depth`);
+    }
+  }
 });
 
 check("disposing twice is safe and frees every shape once", () => {

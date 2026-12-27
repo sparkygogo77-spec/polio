@@ -269,6 +269,11 @@ export function roadLoad(load: RoadLoad, mph: number): Result<{ lbf: number; hp:
   return ok({ lbf, hp: (lbf * mph) / 375 });
 }
 
+/** The share of a car's weight that pulls it back down a hill. */
+export function gradePull(weightLb: number, percent: number): Result<number> {
+  return bad({ Weight: weightLb }) ?? bad({ Hill: percent }, "zero-or-more") ?? ok(weightLb * Math.sin(Math.atan(percent / 100)));
+}
+
 /* ---------------------------- The whole car at one moment ---------------------------- */
 
 export function getGearbox(v: VehicleData, id: string): Gearbox {
@@ -323,19 +328,27 @@ export function solveDrive(v: VehicleData, i: DriveInput): Result<DriveSolution>
   const err = bad({ Throttle: i.throttle, Brake: i.brake, "Engine speed": i.rpm, "Road speed": i.mph, Load: i.loadLb }, "zero-or-more");
   if (err) return err;
   if (i.throttle > 1 || i.brake > 1) return no("Throttle and brake go from 0 to 1.");
+  const gradePct = i.gradePct ?? 0;
+  const slip = i.slipMph;
+  const err2 = bad({ Hill: gradePct, "Road speed": slip ?? 0 }, "zero-or-more");
+  if (err2) return err2;
   const box = getGearbox(v, i.gearboxId);
   const axle = i.axleRatio ?? box.axle.value;
   const tyre = v.tyreDiameterIn.value;
   const radiusFt = tyre / 24;
   const empty = emptyWeight(v, box);
   const weight = empty.lb + i.loadLb;
+  /* A slope presses the car into the road a little less than flat ground does. Exactly the full weight at 0%. */
+  const pressing = weight * Math.cos(Math.atan(gradePct / 100));
+  const grade = gradePull(weight, gradePct);
+  if (!grade.ok) return grade;
   const throttle = i.brake > 0 ? 0 : i.throttle;
   const out: DriveSolution = {
     mph: i.mph, engineRpm: 0, engineTorqueLbFt: 0, engineHp: 0, ratio: axle, wheelTorqueLbFt: 0, forceLbf: 0, gripLimitLbf: 0,
-    slipping: false, accelG: 0, dragLbf: 0, dragHp: 0, netG: 0, frontLb: 0, rearLb: 0, wheelRpm: 0, shaftRpm: 0, sunRpm: 0, carrierRpm: 0, ringRpm: 0, motorRpm: 0,
+    slipping: false, accelG: 0, dragLbf: 0, dragHp: 0, gradeLbf: grade.value, holdHp: 0, netG: 0, frontLb: 0, rearLb: 0, wheelRpm: 0, shaftRpm: 0, sunRpm: 0, carrierRpm: 0, ringRpm: 0, motorRpm: 0,
     generatorKw: 0, motorKw: 0, batteryKw: 0, wheelKw: 0, regenLbf: 0, frictionLbf: 0, flow: { engine: 0, drive: 0, battery: 0 },
   };
-  const pull = gripLimitedPull(v.driven, weight, empty.frontShare, v.cgHeightIn.value, v.wheelbaseIn.value, DRY_GRIP);
+  const pull = gripLimitedPull(v.driven, pressing, empty.frontShare, v.cgHeightIn.value, v.wheelbaseIn.value, DRY_GRIP);
   if (!pull.ok) return pull;
   out.gripLimitLbf = pull.value;
 
@@ -349,11 +362,13 @@ export function solveDrive(v: VehicleData, i: DriveInput): Result<DriveSolution>
     if (!mph.ok) return mph;
     const torque = engineTorque(v.engine, i.rpm);
     if (!torque.ok) return torque;
-    out.mph = mph.value;
+    out.mph = slip ?? mph.value;
     out.engineRpm = i.rpm;
     out.engineTorqueLbFt = torque.value * throttle;
     out.ratio = crawl.value;
-    out.shaftRpm = i.rpm / (gear * low);
+    const slipping = wheelRpmAt(out.mph, tyre);
+    if (!slipping.ok) return slipping;
+    out.shaftRpm = slip === undefined ? i.rpm / (gear * low) : slipping.value * axle;
     const wt = wheelTorque(out.engineTorqueLbFt, gear, low, axle, v.efficiency.value);
     if (!wt.ok) return wt;
     out.wheelTorqueLbFt = wt.value;
@@ -404,13 +419,16 @@ export function solveDrive(v: VehicleData, i: DriveInput): Result<DriveSolution>
   const kwPerLbf = (N_PER_LBF * out.mph * MPS_PER_MPH) / 1000;
   out.wheelKw = out.forceLbf * kwPerLbf;
 
+  /* Force between tyres and road, as a share of weight. It is what shifts weight from axle to axle, on a hill too. */
+  let roadG = out.accelG;
   if (i.brake > 0) {
-    const demand = i.brake * DRY_GRIP * weight;
+    const demand = i.brake * DRY_GRIP * pressing;
     /* A parked car has nothing to slow, so its axles keep their resting loads. */
     out.accelG = out.mph > 0 ? -demand / weight : 0;
+    roadG = out.mph > 0 ? out.accelG : Math.min(demand, grade.value) / weight;
     out.frictionLbf = demand;
     if (v.batteryChargeKw && v.motors) {
-      const loads = axleLoads(weight, empty.frontShare, out.accelG, v.cgHeightIn.value, v.wheelbaseIn.value);
+      const loads = axleLoads(pressing, empty.frontShare, roadG * (weight / pressing), v.cgHeightIn.value, v.wheelbaseIn.value);
       if (!loads.ok) return loads;
       const split = splitBraking({ demandLbf: demand, mph: out.mph, ...motorBraking(v, loads.value), batteryKw: v.batteryChargeKw.value });
       if (!split.ok) return split;
@@ -445,20 +463,55 @@ export function solveDrive(v: VehicleData, i: DriveInput): Result<DriveSolution>
   }
   if (v.kind === "stepped" || v.kind === "cvt") out.engineHp = (out.engineTorqueLbFt * out.engineRpm) / HP_RPM;
 
-  const loads = axleLoads(weight, empty.frontShare, out.accelG, v.cgHeightIn.value, v.wheelbaseIn.value);
+  const loads = axleLoads(pressing, empty.frontShare, roadG * (weight / pressing), v.cgHeightIn.value, v.wheelbaseIn.value);
   if (!loads.ok) return loads;
   const drag = roadLoad(box.roadLoad, out.mph);
   if (!drag.ok) return drag;
   out.dragLbf = drag.value.lbf;
   out.dragHp = drag.value.hp;
-  out.netG = out.accelG - out.dragLbf / weight;
+  out.holdHp = ((out.gradeLbf + out.dragLbf) * out.mph) / 375;
+  /* A parked car with its brakes on stays put, unless the hill is stronger than they are. */
+  out.netG = i.brake > 0 && out.mph === 0 ? roadG - grade.value / weight : out.accelG - out.dragLbf / weight - grade.value / weight;
   out.frontLb = loads.value.frontLb;
   out.rearLb = loads.value.rearLb;
   return ok(out);
 }
 
+/** Setting off, a stepped gearbox's clutch or converter slips and lets the engine turn at least this fast. An estimate. */
+export const PULL_AWAY_RPM = 1500;
+
+export interface DriveAtExtra { brake?: number; gradePct?: number; axleRatio?: number }
+
+/**
+ * Any car at a chosen road speed, in a gear a calm driver would use: the highest one that keeps the engine at or
+ * above 1,500 rpm, else first gear. Low range is left out.
+ */
+export function driveAt(v: VehicleData, gearboxId: string, mph: number, throttle: number, loadLb: number, extra: DriveAtExtra = {}): Result<DriveSolution & { gear: number }> {
+  const err = bad({ "Road speed": mph }, "zero-or-more");
+  if (err) return err;
+  const box = getGearbox(v, gearboxId);
+  const axle = extra.axleRatio ?? box.axle.value;
+  const input: DriveInput = { throttle, brake: extra.brake ?? 0, rpm: 0, mph, gear: 1, gearboxId: box.id, lowRange: false, loadLb, axleRatio: axle, gradePct: extra.gradePct };
+  const wheel = wheelRpmAt(mph, v.tyreDiameterIn.value);
+  if (!wheel.ok) return wheel;
+  if (v.engine && (v.kind === "stepped" || v.kind === "cvt")) {
+    const top = box.ratios[box.ratios.length - 1]!.value;
+    if (wheel.value * top * axle > v.engine.redlineRpm.value) return no(`The ${v.name} cannot go ${Math.round(mph)} mph: its engine would pass its redline in top gear.`);
+  }
+  if (v.kind === "stepped" && v.engine) {
+    const at = (n: number) => wheel.value * box.ratios[n]!.value * axle;
+    let n = box.ratios.length - 1;
+    while (n > 0 && at(n) < PULL_AWAY_RPM) n--;
+    input.gear = n + 1;
+    input.rpm = Math.max(at(n), throttle > 0 && input.brake === 0 ? PULL_AWAY_RPM : v.engine.idleRpm.value);
+    input.slipMph = mph;
+  }
+  const r = solveDrive(v, input);
+  return r.ok ? ok({ ...r.value, gear: input.gear }) : r;
+}
+
 /** Most pull at the road at one speed, in the best gear, cut to tyre grip. Zero where the car has run out of gearing. */
-function mostPull(v: VehicleData, box: Gearbox, axle: number, mph: number, loadLb: number): number {
+function mostPull(v: VehicleData, box: Gearbox, axle: number, mph: number, loadLb: number, low = 1): number {
   if (v.kind !== "stepped" || !v.engine) {
     const r = solveDrive(v, { throttle: 1, brake: 0, loadLb, gearboxId: box.id, lowRange: false, axleRatio: axle, rpm: 0, mph, gear: 1 });
     return r.ok ? r.value.forceLbf : 0;
@@ -467,14 +520,37 @@ function mostPull(v: VehicleData, box: Gearbox, axle: number, mph: number, loadL
   if (!wheel.ok) return 0;
   let best = 0;
   box.ratios.forEach((r, n) => {
-    const rpm = wheel.value * r.value * axle;
+    const rpm = wheel.value * r.value * low * axle;
     /* Setting off, the clutch or converter slips, so first gear can be used from 1,500 rpm up. */
-    const torque = engineTorque(v.engine!, n === 0 ? Math.max(1500, rpm) : rpm);
-    if (torque.ok) best = Math.max(best, (torque.value * r.value * axle * v.efficiency.value) / (v.tyreDiameterIn.value / 24));
+    const torque = engineTorque(v.engine!, n === 0 ? Math.max(PULL_AWAY_RPM, rpm) : rpm);
+    if (torque.ok) best = Math.max(best, (torque.value * r.value * low * axle * v.efficiency.value) / (v.tyreDiameterIn.value / 24));
   });
   const empty = emptyWeight(v, box);
   const grip = gripLimitedPull(v.driven, empty.lb + loadLb, empty.frontShare, v.cgHeightIn.value, v.wheelbaseIn.value, DRY_GRIP);
   return grip.ok ? Math.min(best, grip.value) : best;
+}
+
+export interface Hill { percent: number; heldBy: "pull" | "grip" }
+
+/**
+ * The steepest hill this car can hold a speed on, full throttle in its best gear. The pull left after drag gives the
+ * sine of the angle; grip-limited pull over weight is already the tangent of the steepest angle the tyres allow.
+ */
+export function steepestHill(v: VehicleData, gearboxId: string, mph: number, loadLb: number, lowRange = false, axleRatio?: number): Result<Hill> {
+  const err = bad({ "Road speed": mph, Load: loadLb }, "zero-or-more");
+  if (err) return err;
+  const box = getGearbox(v, gearboxId);
+  const empty = emptyWeight(v, box);
+  const weight = empty.lb + loadLb;
+  const drag = roadLoad(box.roadLoad, mph);
+  if (!drag.ok) return drag;
+  const grip = gripLimitedPull(v.driven, weight, empty.frontShare, v.cgHeightIn.value, v.wheelbaseIn.value, DRY_GRIP);
+  if (!grip.ok) return grip;
+  const pull = mostPull(v, box, axleRatio ?? box.axle.value, mph, loadLb, lowRange && v.lowRange ? v.lowRange.value : 1);
+  const sine = Math.max(0, (pull - drag.value.lbf) / weight);
+  const byPull = sine >= 1 ? Infinity : Math.tan(Math.asin(sine));
+  const byGrip = grip.value / weight;
+  return ok(byPull < byGrip ? { percent: byPull * 100, heldBy: "pull" } : { percent: byGrip * 100, heldBy: "grip" });
 }
 
 /** Most pull at the road for each speed, for the chart. Stops where the car runs out of gearing. */
@@ -640,4 +716,85 @@ export function brakeStop(v: VehicleData, i: BrakeStopInput): Result<BrakeStop> 
   /* Two discs share each axle's heat. */
   const hot = (kj: number, discLb: number) => AIR_F + ((i.stops * kj * 1000) / (2 * discLb * KG_PER_LB * IRON_J_PER_KG_C)) * 1.8;
   return ok({ energyKj: energy.value, recoveredKj, frontKj, rearKj, frontF: hot(frontKj, i.frontDiscLb), rearF: hot(rearKj, i.rearDiscLb) });
+}
+
+/* ---------------------------- 10. The same test for two cars ---------------------------- */
+
+/** One firm stop: from 60 mph at 0.6 g. */
+export const FIRM_STOP = { mph: 60, brakeG: 0.6 } as const;
+export const TEST_MPH = 70;
+export const TEST_CORNER_G = 0.5;
+export const TEST_HILL_MPH = 5;
+
+export type SameTestKey = "weight" | "share" | "pull" | "sixty" | "drag" | "hold" | "lean" | "disc" | "recovered" | "hill";
+/** `value` is null when the sum has no answer; `error` then says why. For "share" it is the front share in percent. */
+export interface SameTestRow { key: SameTestKey; label: string; unit: string; value: number | null; error?: string; digits: number; est: boolean }
+
+/** Every line of the side-by-side table for one car, with nobody and nothing in it. */
+export function sameTest(v: VehicleData, gearboxId: string, axleRatio?: number): SameTestRow[] {
+  const box = getGearbox(v, gearboxId);
+  const empty = emptyWeight(v, box);
+  const drag = roadLoad(box.roadLoad, TEST_MPH);
+  const dragEst = [box.roadLoad.a, box.roadLoad.b, box.roadLoad.c].some((x) => x.status === "estimated");
+  const off = driveAt(v, box.id, 0, 1, 0, { axleRatio });
+  const sixty = accelerationRun(v, box.id, axleRatio);
+  const lean = bodyRoll(empty.lb, TEST_CORNER_G, v.cgHeightIn.value, v.rollStiffness.value, v.barStiffness.value, true);
+  const stop = brakeStop(v, { gearboxId: box.id, loadLb: 0, ...FIRM_STOP, stops: 1, frontDiscLb: v.discLb.front.value, rearDiscLb: v.discLb.rear.value });
+  const hill = steepestHill(v, box.id, TEST_HILL_MPH, 0, v.lowRange !== null, axleRatio);
+  const row = <T>(key: SameTestKey, label: string, unit: string, digits: number, est: boolean, r: Result<T>, of: (x: T) => number): SameTestRow =>
+    r.ok ? { key, label, unit, digits, est, value: of(r.value) } : { key, label, unit, digits, est, value: null, error: r.error };
+  return [
+    row("weight", "Empty weight", "lb", 0, (box.curbLb ?? v.curbLb).status === "estimated", ok(empty.lb), (x) => x),
+    row("share", "Weight front / rear", "%", 0, (box.frontLb ?? v.frontShare).status === "estimated", ok(empty.frontShare * 100), (x) => x),
+    row("pull", "Pull setting off, full throttle", "lbf", 0, true, off, (x) => x.forceLbf),
+    row("sixty", `0 to 60, worked out, ${DRIVER_LB} lb driver`, "s", 1, true, sixty, (x) => x.seconds),
+    row("drag", `Drag at ${TEST_MPH} mph`, "lbf", 0, dragEst, drag, (x) => x.lbf),
+    row("hold", `Power to hold ${TEST_MPH} mph`, "hp", 1, dragEst, drag, (x) => x.hp),
+    row("lean", `Lean at ${TEST_CORNER_G} g, sway bar on`, "°", 1, true, lean, (x) => x),
+    row("disc", `Front disc after one firm stop from ${FIRM_STOP.mph} mph`, "°F", 0, true, stop, (x) => x.frontF),
+    row("recovered", "Energy taken back in that stop", "kJ", 0, v.motors !== null, stop, (x) => x.recoveredKj),
+    row("hill", `Steepest hill at ${TEST_HILL_MPH} mph${v.lowRange ? ", low range" : ""}`, "%", 0, true, hill, (x) => x.percent),
+  ];
+}
+
+/* ---------------------------- 11. A long downhill ---------------------------- */
+
+export interface Downhill {
+  /** Everything the car must shed to keep a steady speed. */
+  totalKw: number;
+  motorsKw: number;
+  brakesKw: number;
+  /** After one mile with no cooling, from a 70 F day. */
+  frontF: number;
+}
+
+/** Holding a steady speed down a hill. Engine braking is not counted, and the battery is taken to have room. */
+export function downhillHeat(v: VehicleData, i: { gearboxId: string; loadLb: number; mph: number; gradePct: number; frontDiscLb: number }): Result<Downhill> {
+  const err = bad({ "Road speed": i.mph, Load: i.loadLb }, "zero-or-more") ?? bad({ "Front disc weight": i.frontDiscLb });
+  if (err) return err;
+  const box = getGearbox(v, i.gearboxId);
+  const empty = emptyWeight(v, box);
+  const weight = empty.lb + i.loadLb;
+  const grade = gradePull(weight, i.gradePct);
+  if (!grade.ok) return grade;
+  const drag = roadLoad(box.roadLoad, i.mph);
+  if (!drag.ok) return drag;
+  const demandLbf = Math.max(0, grade.value - drag.value.lbf);
+  if (i.mph === 0 || demandLbf === 0) return ok({ totalKw: 0, motorsKw: 0, brakesKw: 0, frontF: AIR_F });
+  const pressing = weight * Math.cos(Math.atan(i.gradePct / 100));
+  if (demandLbf > DRY_GRIP * pressing) return no("The tyres cannot hold a steady speed down this hill.");
+  const loads = axleLoads(pressing, empty.frontShare, -demandLbf / pressing, v.cgHeightIn.value, v.wheelbaseIn.value);
+  if (!loads.ok) return loads;
+  let regenLbf = 0;
+  if (v.motors && v.batteryChargeKw) {
+    const split = splitBraking({ demandLbf, mph: i.mph, ...motorBraking(v, loads.value), batteryKw: v.batteryChargeKw.value });
+    if (!split.ok) return split;
+    regenLbf = split.value.regenLbf;
+  }
+  const kwPerLbf = (N_PER_LBF * i.mph * MPS_PER_MPH) / 1000;
+  const brakesKw = (demandLbf - regenLbf) * kwPerLbf;
+  /* One mile takes 3600 / mph seconds. Two discs share the front axle's heat. */
+  const frontKj = (brakesKw * (3600 / i.mph) * loads.value.frontLb) / pressing;
+  const frontF = AIR_F + ((frontKj * 1000) / (2 * i.frontDiscLb * KG_PER_LB * IRON_J_PER_KG_C)) * 1.8;
+  return ok({ totalKw: demandLbf * kwPerLbf, motorsKw: regenLbf * kwPerLbf, brakesKw, frontF });
 }
