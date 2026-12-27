@@ -1,6 +1,7 @@
 // Covers: src/features/agents/swarmData.ts, src/features/agents/SwarmPanel.tsx, src/app/api/swarm/route.ts, src/features/agents/cpages/AllInOneCoordPanel.tsx, src/features/models/stage/kit.ts
 // The Harness Control Center: the runner's files read, the 15-minute stall, who may press, the STOP file, what comes first (and what stays
-// last), putting finished lanes away, what is drawn, and that the C-Panel holds it.
+// last), putting finished lanes away, starting a new chat (checked, this PC only, never a real chat started here), a running
+// chat's step and timer, what is drawn, and that the C-Panel holds it.
 // Also: a 3D view with no next frame coming is drawn again when the browser gives its picture back.
 // Works in a folder of its own: the real swarm's files and the real lanes.json are never touched.
 // node tests/swarm-panel.mjs
@@ -165,6 +166,9 @@ const dir = mkdtempSync(join(tmpdir(), "swarm-panel-"));
 process.env.SWARM_DIR = dir;
 const lanesDir = mkdtempSync(join(tmpdir(), "swarm-lanes-")), lanesPath = join(lanesDir, "lanes.json");
 process.env.LANES_FILE = lanesPath;
+/* Every start in this file lands here: no test starts a real chat. */
+const spawned = [];
+globalThis.__swarmSpawn = (command, args, options) => { const child = { unrefs: 0, unref() { this.unrefs++; } }; spawned.push({ command, args, options, child }); return child; };
 try {
   const stop = join(dir, "STOP");
   const post = async (body, h = {}) => { const r = await route.POST(new Request("http://localhost:3000/api/swarm", { method: "POST", headers: headers(h), body: typeof body === "string" ? body : JSON.stringify(body) })); return { status: r.status, body: await r.json() }; };
@@ -309,6 +313,87 @@ try {
     const s = await get();
     assert.deepEqual([s.activityAt, s.alive], [later * 1000, false]);
   });
+  console.log("starting a new chat");
+  const GOOD = { action: "launch", model: "fable", effort: "medium", title: "  Fix the   water shader ", prompt: "Make the water look right.\nLine two with \"quotes\" & --flags.\n" };
+  const launchFiles = () => readdirSync(dir).filter((n) => n.startsWith("launch-"));
+  await test("launch: what is asked for is checked, in words", () => {
+    assert.deepEqual(D.checkLaunch(GOOD), { model: "fable", effort: "medium", title: "Fix the water shader", prompt: GOOD.prompt.trim() }, "trimmed, and nothing else carried on");
+    assert.deepEqual(Object.keys(D.checkLaunch({ ...GOOD, cwd: "C:/", allowedTools: "x" })), ["model", "effort", "title", "prompt"]);
+    for (const [bad, why] of [
+      [null, /model, an effort/], ["launch", /model, an effort/], [[], /model, an effort/],
+      [{ ...GOOD, model: "sonnet" }, /opus or fable/], [{ ...GOOD, model: "toString" }, /opus or fable/], [{ ...GOOD, model: ["opus"] }, /opus or fable/],
+      [{ ...GOOD, effort: "high" }, /low or medium/], [{ ...GOOD, effort: undefined }, /low or medium/],
+      [{ ...GOOD, title: "   " }, /title/], [{ ...GOOD, title: 7 }, /title/], [{ ...GOOD, title: "x".repeat(81) }, /at most 80/],
+      [{ ...GOOD, title: "--visible" }, /dash/], [{ ...GOOD, title: "a\u0007b" }, /dash/],
+      [{ ...GOOD, prompt: " \n " }, /what the chat should do/], [{ ...GOOD, prompt: {} }, /what the chat should do/], [{ ...GOOD, prompt: "x".repeat(20_001) }, /at most 20000/],
+    ]) assert.match(D.checkLaunch(bad), why, JSON.stringify(bad)?.slice(0, 60));
+    assert.equal(typeof D.checkLaunch({ ...GOOD, title: "x".repeat(80), prompt: "x".repeat(20_000) }), "object", "the longest allowed");
+  });
+  await test("launch: the lane's code comes from the title and is never twice the same", () => {
+    assert.equal(D.launchCode("Fix the water shader", "m4k2x9ab"), "FIX_THE_WATER_SHADER_K2X9AB");
+    assert.equal(D.launchCode("¿¡!?", "abc"), "CHAT_ABC");
+    assert.match(D.launchCode("a very long title that goes on and on and on and on", "zzzzzz"), /^[A-Z0-9_]{1,32}_ZZZZZZ$/);
+    assert.notEqual(D.launchCode("Same", "aaaaa1"), D.launchCode("Same", "aaaaa2"));
+  });
+  await test("launch: the prompt is written first, then node starts the dispatcher on its own", () => {
+    const steps = [], child = { unref() { steps.push("unref"); }, on(e) { steps.push(`on ${e}`); } };
+    const out = D.launchChat(D.checkLaunch(GOOD), {
+      id: "m4k2x9ab", node: "NODE", script: "S/dispatch-opus.mjs", cwd: "W", promptFile: "P/launch-m4k2x9ab.md",
+      write: (file, words) => steps.push(["write", file, words]),
+      spawnFn: (...a) => { steps.push(["spawn", ...a]); return child; },
+    });
+    assert.deepEqual(out, { id: "m4k2x9ab", code: "FIX_THE_WATER_SHADER_K2X9AB", title: "Fix the water shader" });
+    assert.deepEqual(steps, [
+      ["write", "P/launch-m4k2x9ab.md", `${GOOD.prompt.trim()}\n`],
+      ["spawn", "NODE", ["S/dispatch-opus.mjs", "--code", "FIX_THE_WATER_SHADER_K2X9AB", "--role", "Fix the water shader", "--model", "claude-fable-5-2", "--effort", "medium", "--prompt-file", "P/launch-m4k2x9ab.md", "--allowedTools", "Read,Write,Edit,Glob,Grep,Bash", "--force-long"],
+        { cwd: "W", detached: true, stdio: "ignore", windowsHide: true }],
+      "on error", "unref",
+    ]);
+    assert.deepEqual(D.launchArgs("s", { ...D.checkLaunch(GOOD), model: "opus", effort: "low" }, "C", "p").slice(5, 9), ["--model", "claude-opus-5-6", "--effort", "low"]);
+    assert.ok(!steps.flat(3).some((x) => typeof x === "string" && x !== `${GOOD.prompt.trim()}\n` && x.includes("water look right")), "the prompt's words are never on the command line");
+    assert.throws(() => D.launchChat(D.checkLaunch(GOOD), { id: "a", node: "N", script: "s", cwd: "w", promptFile: "p", write() { throw new Error("disk full"); }, spawnFn() { assert.fail("started without its prompt"); } }), /disk full/);
+  });
+  await test("launch: everyone else gets 403, and nothing is written or started", async () => {
+    process.env.SWARM_DISPATCH = join(dir, "state.json"); /* any file that is there */
+    for (const [name, h] of Object.entries(REMOTE)) assert.equal((await post(GOOD, h)).status, 403, name);
+    assert.equal((await post(JSON.stringify(GOOD), { "content-type": "text/plain" })).status, 415, "a form on another page");
+    assert.deepEqual([launchFiles(), spawned.length], [[], 0]);
+  });
+  await test("launch: a bad request is 400 with the reason, and nothing is written or started", async () => {
+    for (const [bad, why] of [[{ model: "gpt" }, /opus or fable/], [{ effort: "max" }, /low or medium/], [{ title: "" }, /title/], [{ prompt: "" }, /what the chat should do/]]) {
+      const r = await post({ ...GOOD, ...bad });
+      assert.equal(r.status, 400); assert.match(r.body.error, why);
+    }
+    assert.match((await post({ action: "start" })).body.error, /tidy or launch/);
+    assert.deepEqual([launchFiles(), spawned.length], [[], 0]);
+  });
+  await test("launch: no dispatcher on this computer is 404, and nothing is written", async () => {
+    process.env.SWARM_DISPATCH = join(dir, "not-there.mjs");
+    assert.equal((await post(GOOD)).status, 404);
+    assert.deepEqual([launchFiles(), spawned.length], [[], 0]);
+  });
+  await test("launch: this PC's Builder writes launch-<id>.md and starts the dispatcher detached", async () => {
+    process.env.SWARM_DISPATCH = join(dir, "state.json");
+    const r = await post(GOOD);
+    assert.equal(r.status, 200);
+    const { id, code, title } = r.body.launched, files = launchFiles();
+    assert.deepEqual([files, title, r.body.available], [[`launch-${id}.md`], "Fix the water shader", true]);
+    assert.match(id, /^[a-z0-9]{8,}$/); assert.equal(code, D.launchCode(title, id));
+    assert.equal(readFileSync(join(dir, files[0]), "utf8"), `${GOOD.prompt.trim()}\n`);
+    assert.equal(spawned.length, 1);
+    const [{ command, args, options, child }] = spawned;
+    assert.equal(command, process.execPath);
+    assert.deepEqual(args, D.launchArgs(process.env.SWARM_DISPATCH, D.checkLaunch(GOOD), code, join(dir, files[0])));
+    assert.deepEqual([options.detached, options.stdio, options.windowsHide, child.unrefs], [true, "ignore", true, 1], "on its own: it outlives the request");
+    await post({ ...GOOD, model: "opus", effort: "low" });
+    assert.deepEqual([launchFiles().length, spawned.length, spawned[1].args.slice(5, 9)], [2, 2, ["--model", "claude-opus-5-6", "--effort", "low"]]);
+  });
+  await test("launch: a start that fails is a 500 in words, not a crash", async () => {
+    const { __swarmSpawn } = globalThis;
+    globalThis.__swarmSpawn = () => { throw Object.assign(new Error("no"), { code: "ENOENT" }); };
+    try { const r = await post(GOOD); assert.equal(r.status, 500); assert.match(r.body.error, /could not be started \(ENOENT\)/); }
+    finally { globalThis.__swarmSpawn = __swarmSpawn; }
+  });
   await test("no swarm folder: GET says so, POST makes nothing", async () => {
     process.env.SWARM_DIR = join(dir, "missing");
     const s = await get();
@@ -319,6 +404,7 @@ try {
 } finally {
   delete process.env.SWARM_DIR;
   delete process.env.LANES_FILE;
+  delete process.env.SWARM_DISPATCH;
   rmSync(dir, { recursive: true, force: true });
   rmSync(lanesDir, { recursive: true, force: true });
 }
@@ -367,6 +453,14 @@ await test("tidy: there for this PC, dead for a visitor, says what it did", () =
   assert.equal(tidy(draw(snap({ available: false, state: null, priority: { order: [], strictLast: [] } }))), "");
   assert.ok(draw(snap(), { note: "3 finished lanes put away" }).includes("3 finished lanes put away"));
 });
+await test("Start New Chat: one button for this PC, nothing for a visitor, and what was started", () => {
+  const h = draw(snap());
+  assert.match(h, /data-swarm-launch="closed"/); assert.match(h, /<button[^>]*data-swarm-launch-open[^>]*>.*Start New Chat/);
+  assert.ok(!h.includes("data-swarm-launch-title"), "the form stays shut until asked for");
+  assert.ok(!draw(snap({ canControl: false })).includes("data-swarm-launch"));
+  assert.ok(!draw(snap({ available: false, state: null, canControl: false })).includes("data-swarm-launch"));
+  assert.match(draw(snap(), { started: "Started “Fix it”." }), /data-swarm-started=""[^>]*>Started “Fix it”\./);
+});
 await test("not on this PC, not read yet, an error", () => {
   const h = draw(snap({ available: false, state: null }));
   assert.ok(h.includes("only in the Builder on the PC") && !button(h));
@@ -380,7 +474,8 @@ const ts = require("typescript");
 const dom = new JSDOM("<main></main>", { url: "http://localhost:3000/builder", pretendToBeVisual: true });
 Object.assign(globalThis, { window: dom.window, document: dom.window.document, localStorage: dom.window.localStorage, HTMLFormElement: dom.window.HTMLFormElement, IS_REACT_ACT_ENVIRONMENT: true });
 const { createRoot } = require("react-dom/client");
-await test("the real C-Panel holds it once, on top of All-PC Lanes: live, pausable, and gone when folded", async () => {
+const made = {};
+await test("the real C-Panel holds it once, on top of All-PC Lanes: live, pausable, a chat started from it, gone when folded; and running chats show their step and timer", async () => {
   /* The panel and the swarm card are the real ones; the panel's other parts are empty. */
   const nothing = () => null;
   const parts = {
@@ -390,15 +485,21 @@ await test("the real C-Panel holds it once, on top of All-PC Lanes: live, pausab
     "../coordpanel/RedundantPruner": { LayoutControls: nothing, LaneSwitch: nothing }, "./Conversation": { Conversation: nothing },
     "../panel/compact": await jiti.import(join(src, "features/agents/panel/compact.ts")), "../coordpanel/UsageStrip": { useUsageSnapshot: () => ({}) },
     "../coordpanel/CoordGroupChat": { CoordGroupChat: nothing, useHighlightListener() {} }, "../coordpanel/groupChatModel": { OPEN_PANEL_EVENT: "x", withPinnedProviders: (p) => p },
-    "@/features/home/helperWatch": { useHelperWatch: () => null, watchHelper: () => () => {} }, "../desktopTitle": {}, "./modelUsage": {},
+    "@/features/home/helperWatch": { useHelperWatch: () => null, watchHelper: () => () => {} },
+    "../desktopTitle": { displayChatTitle: (c) => c.title, secondaryCodeBadge: () => null },
+    "./modelUsage": { isRunning: (c) => c.live === true, classifyModel: () => "opus", models: { opus: { name: "Opus", colour: "#fff" }, other: {} }, pct: () => null, valid: () => false },
   };
+  /* What the Helper says is running: empty until the end of this test. The list draws every row. */
+  const usage = {};
+  parts["../coordpanel/UsageStrip"] = { useUsageSnapshot: () => usage };
+  parts["@/core/ui"].VirtualList = ({ items, renderItem }) => React.createElement("div", null, ...items.map(renderItem));
   const code = ts.transpileModule(readFileSync(join(src, "features/agents/cpages/AllInOneCoordPanel.tsx"), "utf8"), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX } }).outputText;
-  const made = {};
   new Function("exports", "require", code)(made, (k) => { assert.ok(k in parts, `a part this test does not know: ${k}`); return parts[k]; });
 
   const calls = [], { fetch } = globalThis;
   let stop = false, order = RANKED, gate = null, refuse = false;
-  const sent = [], three = { builder: domain(), systems: domain(idle), modsys: domain(idle) };
+  const sent = [], launches = [], three = { builder: domain(), systems: domain(idle), modsys: domain(idle) };
+  let refuseLaunch = false;
   globalThis.fetch = async (url, o) => {
     calls.push([String(url), o?.method ?? "GET", o?.body ? JSON.parse(o.body).action : null]);
     const b = o?.method === "POST" ? JSON.parse(o.body) : null;
@@ -409,7 +510,11 @@ await test("the real C-Panel holds it once, on top of All-PC Lanes: live, pausab
       if (refuse) return { ok: false, json: async () => ({ error: "The order could not be saved." }) };
       order = { order: b.order, strictLast: b.strictLast };
     }
-    return { ok: true, json: async () => snap({ stop, priority: order, ...(b?.action === "tidy" ? { tidied: 2 } : {}), readAt: Date.now(), state: D.parseSwarmState(raw({ heartbeatAt: iso(Date.now()), domains: three })) }) };
+    if (b?.action === "launch") {
+      launches.push(b);
+      if (refuseLaunch) return { ok: false, json: async () => ({ error: "The chat could not be started (ENOENT)." }) };
+    }
+    return { ok: true, json: async () => snap({ stop, priority: order, ...(b?.action === "tidy" ? { tidied: 2 } : {}), ...(b?.action === "launch" ? { launched: { id: "x1", code: "FIX_IT_X1", title: b.title } } : {}), readAt: Date.now(), state: D.parseSwarmState(raw({ heartbeatAt: iso(Date.now()), domains: three })) }) };
   };
   const main = document.querySelector("main"), root = createRoot(main);
   const settle = () => React.act(async () => { for (let i = 0; i < 10; i++) await new Promise((r) => setTimeout(r, 0)); });
@@ -448,12 +553,61 @@ await test("the real C-Panel holds it once, on top of All-PC Lanes: live, pausab
     await click(card().querySelector("[data-swarm-tidy]"));
     assert.equal(card().querySelector("[data-swarm-note]").textContent, "2 finished lanes put away");
     assert.equal(card().querySelector("[data-swarm-error]"), null);
+
+    /* Start New Chat: opened, filled in, sent once, and shut again with what it started. */
+    const q = (sel) => card().querySelector(sel);
+    const type = (el, v) => React.act(async () => { Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value").set.call(el, v); el.dispatchEvent(new dom.window.Event("input", { bubbles: true })); });
+    await click(q("[data-swarm-launch-open]"));
+    assert.ok(q("[data-swarm-launch-start]").disabled, "nothing to start yet");
+    await type(q("[data-swarm-launch-title] input, input[data-swarm-launch-title]"), "Fix it");
+    assert.ok(q("[data-swarm-launch-start]").disabled, "a title alone is not enough");
+    await type(q("textarea"), "Make it work.");
+    assert.equal(q("[data-swarm-launch-start]").disabled, false);
+    refuseLaunch = true;
+    await click(q("[data-swarm-launch-start]"));
+    assert.equal(q("[data-swarm-error]").textContent, "The chat could not be started (ENOENT).");
+    assert.equal(q("textarea").value, "Make it work.", "a start that failed keeps what he wrote");
+    refuseLaunch = false;
+    await click(q("[data-swarm-launch-start]"));
+    assert.deepEqual(launches.at(-1), { action: "launch", model: "opus", effort: "low", title: "Fix it", prompt: "Make it work." });
+    assert.equal(launches.length, 2, "one press, one start");
+    assert.equal(q("[data-swarm-launch]").dataset.swarmLaunch, "closed");
+    assert.match(q("[data-swarm-started]").textContent, /^Started “Fix it”/);
+    assert.equal(q("[data-swarm-error]"), null);
+
     await click(box.querySelector('[title="Collapse"]'));
     assert.equal(card(), null, "folded: not there, so it asks nothing");
+
+    /* Live Running LLMs: each running chat's step and its timer, on a row of their own. */
+    assert.equal(main.querySelector('[data-allinone-box="live"]'), null, "nothing running: no box");
+    usage.chats = [
+      { id: "a", kind: "lane", code: "A", title: "Water shader", live: true, statusLine: "Running  npm test\n(3 of 5)", elapsedSec: 249, lastSeen: iso(Date.now()), kit: "", tokens: 1200 },
+      { id: "b", kind: "lane", code: "B", title: "Idle one", live: true, lastSeen: iso(Date.now()), kit: "", tokens: 5 },
+      { id: "c", kind: "lane", code: "C", title: "Long one", live: true, statusLine: "x".repeat(400), elapsedSec: 3900.7, lastSeen: iso(Date.now()), kit: "", tokens: 5 },
+      { id: "d", kind: "lane", code: "D", title: "Done one", live: false, statusLine: "Finished", elapsedSec: 9, lastSeen: iso(Date.now()), kit: "", tokens: 5 },
+    ];
+    await React.act(async () => root.render(React.createElement(made.AllInOneCoordPanel, { key: "again" })));
+    await settle();
+    const live = main.querySelector('[data-allinone-box="live"]'), steps = [...live.querySelectorAll("[data-live-step]")];
+    assert.deepEqual(steps.map((r) => [r.querySelector("[data-live-status]").textContent.slice(0, 30), r.querySelector("[data-live-timer]")?.textContent]),
+      [["▸ Running npm test (3 of 5)", "⏱ 4m 09s"], [`▸ ${"x".repeat(28)}`, "⏱ 1h 05m"]], "the step on one line, the time beside it; a chat that says neither has no row; a stopped one is not here");
+    for (const r of steps) {
+      assert.match(r.querySelector("[data-live-status]").className, /min-w-0.*truncate/, "the step gives way");
+      assert.match(r.querySelector("[data-live-timer]").className, /shrink-0.*whitespace-nowrap/, "the timer is never squeezed");
+      assert.equal(r.parentElement.style.flexDirection, "column", "a row of its own under the name");
+    }
+    assert.equal(steps[1].querySelector("[data-live-status]").title, "x".repeat(400), "the whole step on hover");
   } finally {
     await React.act(async () => root.unmount());
     globalThis.fetch = fetch;
   }
+});
+await test("a running chat's timer and step, on their own", () => {
+  assert.deepEqual([0, 12, 59.9, 60, 249, 3599, 3900, 90000, -1, NaN, null, undefined, "9"].map(made.elapsedWords), ["0s", "12s", "59s", "1m 00s", "4m 09s", "59m 59s", "1h 05m", "25h 00m", "", "", "", "", ""]);
+  const step = (p) => renderToStaticMarkup(React.createElement(made.LiveStep, p));
+  assert.equal(step({}), ""); assert.equal(step({ statusLine: "  ", elapsedSec: null }), "");
+  assert.ok(step({ statusLine: "Reading files" }).includes("▸ Reading files") && !step({ statusLine: "Reading files" }).includes("data-live-timer"));
+  assert.match(step({ elapsedSec: 5 }), /data-live-timer[^>]*>⏱ (<!-- -->)?5s/);
 });
 await test("nothing in its head is squeezed when narrow: the row wraps", () => assert.match(draw(snap({ stop: true }), { now: NOW + 20 * MIN }), /<header class="[^"]*flex-wrap/));
 await test("nor in its rows: a rank's buttons go under its name", () => {

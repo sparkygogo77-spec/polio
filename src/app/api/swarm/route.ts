@@ -1,6 +1,7 @@
-import { existsSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { actionOf, checkReorder, readPriority, readSwarmFiles, remoteReason, tidyLanes, type SwarmSnapshot } from "@/features/agents/swarmData";
+import { actionOf, checkLaunch, checkReorder, launchChat, readPriority, readSwarmFiles, remoteReason, tidyLanes, type SpawnFn, type SwarmSnapshot } from "@/features/agents/swarmData";
 
 /**
  * The swarm's live state, where the Builder runs on the PC that has it (a checkout sits next to `handovers/`).
@@ -11,8 +12,11 @@ import { actionOf, checkReorder, readPriority, readSwarmFiles, remoteReason, tid
  *         { action: "pause" | "resume" }                    puts the STOP file there or takes it away
  *         { action: "reorder", order, strictLast? }         writes priority.json; without strictLast it stays as it was
  *         { action: "tidy" }                                archives stale finished lanes in handovers/lanes.json
+ *         { action: "launch", model, effort, title, prompt } starts a new Opus or Fable chat: the prompt goes to
+ *                                                           launch-<id>.md, then `agents/neon/dispatch-opus.mjs` runs on its own
  *
- * It touches those three files and starts or ends no process. `SWARM_DIR` and `LANES_FILE` point elsewhere (tests).
+ * Launch is the only one that starts a process; nothing here ends one. `SWARM_DIR`, `LANES_FILE` and `SWARM_DISPATCH`
+ * point elsewhere, and `globalThis.__swarmSpawn` stands in for `spawn` (tests: no test starts a real chat).
  */
 
 export const runtime = "nodejs";
@@ -20,6 +24,8 @@ export const dynamic = "force-dynamic";
 
 const dirOf = () => process.env.SWARM_DIR || join(/* turbopackIgnore: true */ process.cwd(), "..", "handovers", "open", "opus-swarm");
 const lanesFile = () => process.env.LANES_FILE || join(/* turbopackIgnore: true */ process.cwd(), "..", "handovers", "lanes.json");
+const workspace = () => join(/* turbopackIgnore: true */ process.cwd(), "..");
+const dispatchScript = () => process.env.SWARM_DISPATCH || join(/* turbopackIgnore: true */ workspace(), "agents", "neon", "dispatch-opus.mjs");
 const at = (name: string) => join(/* turbopackIgnore: true */ dirOf(), name);
 const answer = (body: unknown, status = 200) => Response.json(body, { status, headers: { "cache-control": "no-store" } });
 const codeOf = (e: unknown) => (e as NodeJS.ErrnoException | null)?.code;
@@ -119,6 +125,25 @@ async function tidy() {
   } finally { release?.(); }
 }
 
+function launch(body: unknown) {
+  const cmd = checkLaunch(body);
+  if (typeof cmd === "string") return answer({ error: cmd }, 400);
+  const script = dispatchScript();
+  if (!existsSync(/* turbopackIgnore: true */ script)) return answer({ error: "The chat starter is not on this computer." }, 404);
+  const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  try {
+    mkdirSync(/* turbopackIgnore: true */ dirOf(), { recursive: true });
+    const launched = launchChat(cmd, {
+      id, node: process.execPath, script, cwd: workspace(), promptFile: at(`launch-${id}.md`),
+      write: (file, words) => writeFileSync(/* turbopackIgnore: true */ file, words, { flag: "wx" }),
+      spawnFn: (globalThis as { __swarmSpawn?: SpawnFn }).__swarmSpawn ?? ((command, args, options) => spawn(command, args, options)),
+    });
+    return answer({ ...snapshot(true), launched });
+  } catch (e) {
+    return answer({ error: `The chat could not be started (${codeOf(e) ?? "unknown"}).` }, 500);
+  }
+}
+
 export async function GET(req: Request) {
   return answer(snapshot(remoteReason(req.headers) === null));
 }
@@ -130,8 +155,9 @@ export async function POST(req: Request) {
   if (!/^application\/json\b/i.test(req.headers.get("content-type") ?? "")) return answer({ error: "Send JSON." }, 415);
   const body: unknown = await req.json().catch(() => null);
   const action = actionOf(body);
-  if (!action) return answer({ error: "The action is pause, resume, reorder or tidy." }, 400);
+  if (!action) return answer({ error: "The action is pause, resume, reorder, tidy or launch." }, 400);
   if (action === "tidy") return tidy();
+  if (action === "launch") return launch(body);
   if (!existsSync(/* turbopackIgnore: true */ dirOf())) return answer({ error: "There is no swarm on this computer." }, 404);
 
   if (action === "reorder") return reorder(body as { order: unknown; strictLast?: unknown });
