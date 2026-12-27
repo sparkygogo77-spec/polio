@@ -21,6 +21,8 @@ import { dirname, join } from "node:path";
 import { stopTree } from "../pcguard/stopTree.ts";
 import { CHAT_NAMES, chatKind, isChatProgram, isCoordinatorName, readSeats, type ChatKind } from "../pcguard/programs.ts";
 import { kindOf, type JobKind } from "../pcguard/decide.ts";
+import { isRealDesktopTitle } from "../../src/features/agents/desktopTitle.ts";
+import { pidAlive } from "./agentChats.ts";
 export { isChatProgram, isCoordinatorName, type JobKind };
 
 /** Older than this, the watch is taken as not running. */
@@ -115,7 +117,9 @@ export function freshen(base: ChatsNow, live: LiveChats, now = base.now, titleOf
     const row = rows.get(s.pid);
     if (live.alive ? !live.alive.has(s.pid) : !row) continue;
     seen.add(s.pid);
-    const status = words(s.status, 20) || "unknown", title = s.host ? "" : words(titleOf?.(s.chat, s.sessionId ?? null), 200);
+    const status = words(s.status, 20) || "unknown", said = s.host ? "" : words(titleOf?.(s.chat, s.sessionId ?? null), 200);
+    /* An id or an app's placeholder is no name: the program's own stays. */
+    const title = isRealDesktopTitle(said) ? said : "";
     chats.push({
       pid: s.pid, chat: s.chat && /^[\w-]{1,80}$/.test(s.chat) ? s.chat : row?.chat ?? null, name: title || words(s.name, 200) || row?.name || "(unnamed)", status,
       idleMin: status === "idle" && s.since ? Math.max(0, Math.floor((now - s.since) / 60_000)) : 0,
@@ -213,13 +217,14 @@ export function ageOfFile(file: string, now = Date.now()): number | null {
   try { return Math.max(0, now - statSync(file).mtimeMs); } catch { return null; }
 }
 
-export function readChatsNow(file: string, watcher: WatcherState, now = Date.now()): ChatsNow {
+/** An old file still names what ran when it was written: then only a chat whose program is still there is listed. */
+export function readChatsNow(file: string, watcher: WatcherState, now = Date.now(), alive: (pid: number) => boolean = pidAlive): ChatsNow {
   const raw = existsSync(file) ? readRaw(file) : null;
-  const age = ageOfFile(file, now);
+  const age = ageOfFile(file, now), stale = age === null || age > STALE_MS;
   return {
-    ok: true, now, updated: raw?.updated ?? null, stale: age === null || age > STALE_MS, watcher,
+    ok: true, now, updated: raw?.updated ?? null, stale, watcher,
     idleLimitMin: raw?.idleLimitMin ?? 10, idleWithWorkLimitMin: raw?.idleWithWorkLimitMin ?? 60,
-    chats: raw?.chats ?? [], servers: raw?.servers ?? [], ...(raw?.jobs ? { jobs: raw.jobs } : {}),
+    chats: (raw?.chats ?? []).filter((c) => !stale || alive(c.pid)), servers: raw?.servers ?? [], ...(raw?.jobs ? { jobs: raw.jobs } : {}),
   };
 }
 
