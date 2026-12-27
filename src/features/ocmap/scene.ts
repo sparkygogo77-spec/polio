@@ -90,7 +90,8 @@ interface PillarRecord {
   label: string;
   lat: number;
   lng: number;
-  elevationFt: number;
+  /** The drawn ground under the tower; the listed height can be the top of a canyon road. */
+  groundFt: number;
   population: number;
   densityPerSqMi: number;
   worldX: number;
@@ -119,6 +120,8 @@ interface PolylineRecord {
   samples: Array<{ lat: number; lng: number; x: number; z: number; elevFt: number }>;
   liftY: number;
   radius: number;
+  /** Freeways only: the dark edge around the road. */
+  casing: THREE.Mesh<THREE.TubeGeometry, THREE.MeshBasicMaterial> | null;
 }
 
 interface CloudClusterRecord {
@@ -163,6 +166,11 @@ interface BeaconRecord {
 
 const RAIN_COUNT = 3600;
 /** Station rates adding up to this many inches an hour use every drop; a drizzle uses its share. */
+/** Labels are drawn at 22 and 17 px type, then shown at this scale: 14.5 and 11.2 px on screen. */
+const LABEL_SCALE = 0.66;
+const CITY_LABELS = 9;
+/** Gap between a tower's top and the selected place's label. */
+const LABEL_GAP = 0.9;
 const FULL_RAIN = 2.4;
 const RAIN_SPREAD = 8.5;
 const SKIRT_BOTTOM_Y = -2.4;
@@ -201,7 +209,6 @@ function createPillSprite(
   title: string,
   subtitle: string | undefined,
   accentHex: string,
-  scaleWorld: number,
   bgColor = "rgba(8, 13, 24, 0.88)",
 ): { sprite: THREE.Sprite; texture: THREE.CanvasTexture } {
   const dpr = 2;
@@ -274,10 +281,13 @@ function createPillSprite(
     transparent: true,
     depthTest: false,
     depthWrite: false,
+    // The same size on screen however far away; declutterPills sets that size.
+    sizeAttenuation: false,
   });
   const sprite = new THREE.Sprite(material);
-  const aspect = logicalW / logicalH;
-  sprite.scale.set(scaleWorld * aspect, scaleWorld, 1);
+  // Stands on its anchor, so the label never covers the thing it names.
+  sprite.center.set(0.5, 0);
+  sprite.userData.px = { w: logicalW * LABEL_SCALE, h: logicalH * LABEL_SCALE };
   sprite.renderOrder = 30;
   return { sprite, texture };
 }
@@ -361,6 +371,8 @@ export class OcMapStage {
   private coastTube: THREE.Mesh<THREE.TubeGeometry, THREE.MeshStandardMaterial> | null = null;
   private readonly landmarkRecords: LandmarkRecord[] = [];
   private pillarRecords: PillarRecord[] = [];
+  private readonly cityLabelGroup = new THREE.Group();
+  private readonly cityLabels: Array<{ city: OcCity; sprite: THREE.Sprite; groundFt: number }> = [];
   private cloudRecords: CloudClusterRecord[] = [];
   private beaconRecords: BeaconRecord[] = [];
 
@@ -558,6 +570,7 @@ export class OcMapStage {
     this.scene.add(this.riverGroup);
     this.scene.add(this.landmarkGroup);
     this.scene.add(this.populationGroup);
+    this.scene.add(this.cityLabelGroup);
     this.scene.add(this.weatherCloudGroup);
     this.scene.add(this.rainGroup);
     this.scene.add(this.fogGroup);
@@ -615,6 +628,7 @@ export class OcMapStage {
     this.initPolylineRecords(OC_FREEWAYS, this.freewayRecords, this.freewayGroup, 0.2, 0.105, true);
     this.initPolylineRecords(OC_RIVERS, this.riverRecords, this.riverGroup, 0.14, 0.088, false);
     this.initLandmarks();
+    this.initCityLabels();
 
     this.updateTerrainGeometry();
     this.updateTerrainColors();
@@ -785,6 +799,7 @@ export class OcMapStage {
     this.clearGroupChildren(this.freewayGroup);
     this.clearGroupChildren(this.riverGroup);
     this.clearGroupChildren(this.landmarkGroup);
+    this.clearGroupChildren(this.cityLabelGroup);
 
     disposeObjectResources(this.scene);
     this.waterAlbedoTex.dispose();
@@ -1006,8 +1021,8 @@ export class OcMapStage {
         if (showContours && ft > 100) {
           const climb = Math.hypot(this.slopes[i * 2]!, this.slopes[i * 2 + 1]!) * cell;
           const line = Math.round(ft / 400) * 400;
-          const width = Math.min(70, Math.max(5, climb * 0.6));
-          const k = line > 0 ? Math.max(0, 1 - Math.abs(ft - line) / width) * Math.min(1, 160 / Math.max(1, climb)) : 0;
+          const width = Math.min(130, Math.max(5, climb * 0.85));
+          const k = line > 0 ? Math.max(0, 1 - Math.abs(ft - line) / width) * Math.min(1, 110 / Math.max(1, climb)) : 0;
           if (line % 1200 === 0) mixInto(c, CONTOUR_MAJOR, k * 0.4);
           else mixInto(c, CONTOUR_MINOR, k * 0.32);
         }
@@ -1016,7 +1031,7 @@ export class OcMapStage {
         c.r = Math.min(1, c.r * shade);
         c.g = Math.min(1, c.g * shade);
         c.b = Math.min(1, c.b * shade);
-        if (beach) mixInto(c, BEACH, inside ? 0.6 : 0.3);
+        if (beach) mixInto(c, BEACH, inside ? 0.38 : 0.2);
         if (border && mode !== "weather_radar") mixInto(c, BORDER, ft > 2500 ? 0.3 : 0.6);
         colorAttr.setXYZ(i, srgbToLinear(c.r), srgbToLinear(c.g), srgbToLinear(c.b));
       }
@@ -1104,10 +1119,12 @@ export class OcMapStage {
       }
 
       const baseColor = new THREE.Color(feature.color || (isFreeway ? "#fbbf24" : "#38bdf8"));
+      // Water is a deep matte blue, roads are bright: at a glance they are not the same kind of line.
+      if (!isFreeway) baseColor.lerp(new THREE.Color(0x0b3a8c), 0.55);
       const mat = new THREE.MeshStandardMaterial({
         color: baseColor,
         emissive: baseColor,
-        emissiveIntensity: isFreeway ? 0.55 : 0.85,
+        emissiveIntensity: isFreeway ? 0.3 : 0.12,
         roughness: 0.35,
         metalness: 0.15,
       });
@@ -1120,7 +1137,13 @@ export class OcMapStage {
       );
       const tube = new THREE.Mesh(dummyGeo, mat);
       group.add(tube);
-      targetArr.push({ feature, tube, samples, liftY, radius });
+      let casing: PolylineRecord["casing"] = null;
+      if (isFreeway) {
+        // Only its far side is drawn, so it shows as an edge and never covers the road.
+        casing = new THREE.Mesh(dummyGeo.clone(), new THREE.MeshBasicMaterial({ color: 0x0b1220, side: THREE.BackSide }));
+        group.add(casing);
+      }
+      targetArr.push({ feature, tube, samples, liftY, radius, casing });
     }
   }
 
@@ -1133,15 +1156,13 @@ export class OcMapStage {
         return new THREE.Vector3(s.x, y, s.z);
       });
       const curve = new THREE.CatmullRomCurve3(vecs);
-      const newGeo = new THREE.TubeGeometry(
-        curve,
-        Math.min(140, Math.max(24, vecs.length * 2)),
-        rec.radius,
-        6,
-        false,
-      );
+      const steps = Math.min(140, Math.max(24, vecs.length * 2));
       rec.tube.geometry.dispose();
-      rec.tube.geometry = newGeo;
+      rec.tube.geometry = new THREE.TubeGeometry(curve, steps, rec.radius, 6, false);
+      if (rec.casing) {
+        rec.casing.geometry.dispose();
+        rec.casing.geometry = new THREE.TubeGeometry(curve, steps, rec.radius * 1.9, 6, false);
+      }
     }
   }
 
@@ -1200,7 +1221,6 @@ export class OcMapStage {
         lm.name,
         labelText,
         accent,
-        lm.kind === "peak" ? 2.15 : 1.72,
       );
       group.add(sprite);
 
@@ -1215,6 +1235,25 @@ export class OcMapStage {
         worldX: w.x,
         worldZ: w.z,
       });
+    }
+  }
+
+  private initCityLabels(): void {
+    const biggest = [...OC_CITIES].sort((a, b) => b.population - a.population).slice(0, CITY_LABELS);
+    for (const city of biggest) {
+      const w = latLngToWorld(city.lat, city.lng);
+      const { sprite } = createPillSprite(city.name, undefined, "#cbd5e1", "rgba(8, 13, 24, 0.72)");
+      sprite.position.set(w.x, 0, w.z);
+      this.cityLabelGroup.add(sprite);
+      this.cityLabels.push({ city, sprite, groundFt: this.groundFtAt(w.x, w.z) });
+    }
+  }
+
+  /** City names sit on their tower, or just above the ground when the city towers are off. */
+  private placeCityLabels(): void {
+    for (const l of this.cityLabels) {
+      const tower = this.pillarRecords.find((p) => p.entity.kind === "city" && p.entity.id === l.city.id);
+      l.sprite.position.y = elevationFtToWorldY(l.groundFt, this.currentExag) + (tower ? tower.currentHeight + 0.3 : 0.5);
     }
   }
 
@@ -1239,7 +1278,7 @@ export class OcMapStage {
       stemPos.needsUpdate = true;
       rec.diamond.position.y = pinHeight + 0.2;
       rec.hitMesh.position.y = pinHeight + 0.2;
-      rec.labelSprite.position.y = pinHeight + (rec.landmark.kind === "peak" ? 2.0 : 1.6);
+      rec.labelSprite.position.y = pinHeight + 1.05;
     }
   }
 
@@ -1316,7 +1355,7 @@ export class OcMapStage {
         label,
         lat,
         lng,
-        elevationFt: item.data.elevationFt,
+        groundFt: this.groundFtAt(w.x, w.z),
         population: item.data.population,
         densityPerSqMi: item.data.densityPerSqMi,
         worldX: w.x,
@@ -1355,7 +1394,7 @@ export class OcMapStage {
         p.currentHeight = p.targetHeight;
       }
 
-      const groundY = Math.max(0.02, elevationFtToWorldY(p.elevationFt, exag));
+      const groundY = Math.max(0.02, elevationFtToWorldY(p.groundFt, exag));
       p.mesh.scale.set(1, p.currentHeight, 1);
       p.mesh.position.set(p.worldX, groundY + p.currentHeight * 0.5, p.worldZ);
       p.capMesh.position.set(p.worldX, groundY + p.currentHeight + 0.05, p.worldZ);
@@ -1536,10 +1575,9 @@ export class OcMapStage {
         title,
         detail,
         accent,
-        2.35,
         "rgba(6, 12, 24, 0.90)",
       );
-      sprite.position.y = heightOffset + 1.1;
+      sprite.position.y = heightOffset + 0.1;
       group.add(sprite);
 
       this.weatherBeaconGroup.add(group);
@@ -1635,7 +1673,7 @@ export class OcMapStage {
       const heavy = clamp(st.rainInPerHr / 0.6, 0, 1);
       const speed = 11 + heavy * 13;
       const slant = clamp(st.windMph / 10, 0.2, 2.8) / speed;
-      const alpha = lerp(0.2, 0.6, heavy);
+      const alpha = lerp(0.26, 0.66, heavy);
 
       for (let i = 0; i < count; i++) {
         // Thickest in the middle and thinning out with no edge, so neighbouring storms run into each other.
@@ -1661,7 +1699,7 @@ export class OcMapStage {
 
         // Blue-grey, fading to nothing at the tail.
         const ci = this.rainDrops.length * 8;
-        this.rainColors.set([0.36, 0.45, 0.56, 0, 0.42, 0.52, 0.64, alpha], ci);
+        this.rainColors.set([0.4, 0.5, 0.62, 0, 0.5, 0.61, 0.74, alpha], ci);
         this.rainDrops.push(drop);
       }
     });
@@ -1769,9 +1807,9 @@ export class OcMapStage {
       const w = latLngToWorld(city.lat, city.lng);
       x = w.x;
       z = w.z;
-      elevationFt = city.elevationFt;
+      elevationFt = this.groundFtAt(x, z);
       const pillar = this.pillarRecords.find((p) => p.key === `city:${city.id}`);
-      labelY = (pillar ? pillar.targetHeight : 0.8) + 2.4;
+      labelY = (pillar ? pillar.targetHeight : 0.8) + LABEL_GAP;
       title = city.name;
       subtitle =
         this.layers.populationMetric === "population"
@@ -1788,9 +1826,9 @@ export class OcMapStage {
       const w = latLngToWorld(zip.lat, zip.lng);
       x = w.x;
       z = w.z;
-      elevationFt = zip.elevationFt;
+      elevationFt = this.groundFtAt(x, z);
       const pillar = this.pillarRecords.find((p) => p.key === `zip:${zip.zip}`);
-      labelY = (pillar ? pillar.targetHeight : 0.8) + 2.4;
+      labelY = (pillar ? pillar.targetHeight : 0.8) + LABEL_GAP;
       title = `ZIP ${zip.zip} · ${zip.city}`;
       subtitle =
         this.layers.populationMetric === "population"
@@ -1809,7 +1847,7 @@ export class OcMapStage {
       z = w.z;
       elevationFt = Math.max(lm.elevationFt, sampleElevationFt(lm.lat, lm.lng));
       minGroundY = 0.08;
-      labelY = 5.4;
+      labelY = 4.4;
       title = lm.name;
       subtitle = `${lm.elevationFt.toLocaleString("en-US")} ft · ${lm.kind}`;
       accent = "#fbbf24";
@@ -1827,7 +1865,6 @@ export class OcMapStage {
       title,
       subtitle,
       accent,
-      2.35,
       "rgba(7, 11, 20, 0.94)",
     );
     sprite.position.set(x, 0, z);
@@ -2077,7 +2114,7 @@ export class OcMapStage {
       const diff = p.targetHeight - p.currentHeight;
       if (Math.abs(diff) > 0.01) {
         p.currentHeight = lerp(p.currentHeight, p.targetHeight, clamp(dt * 7.5, 0, 1));
-        const groundY = Math.max(0.02, elevationFtToWorldY(p.elevationFt, exag));
+        const groundY = Math.max(0.02, elevationFtToWorldY(p.groundFt, exag));
         p.mesh.scale.set(1, p.currentHeight, 1);
         p.mesh.position.set(p.worldX, groundY + p.currentHeight * 0.5, p.worldZ);
         p.capMesh.position.set(p.worldX, groundY + p.currentHeight + 0.05, p.worldZ);
@@ -2088,8 +2125,8 @@ export class OcMapStage {
       const selKey = entityKey(this.selected);
       const selPillar = this.pillarRecords.find((p) => p.key === selKey);
       if (selPillar) {
-        const groundY = Math.max(0.06, elevationFtToWorldY(selPillar.elevationFt, exag));
-        this.selectionSprite.position.y = groundY + selPillar.currentHeight + 2.4;
+        const groundY = Math.max(0.06, elevationFtToWorldY(selPillar.groundFt, exag));
+        this.selectionSprite.position.y = groundY + selPillar.currentHeight + LABEL_GAP;
       }
     }
 
@@ -2177,15 +2214,24 @@ export class OcMapStage {
         pills.push({ sprite: l.labelSprite, rank: l.landmark.elevationFt + (l.landmark.kind === "peak" ? 1e4 : 0) });
       }
     }
+    this.placeCityLabels();
+    for (const l of this.cityLabels) {
+      // The selected city already has its own label.
+      if (this.selected?.kind === "city" && this.selected.id === l.city.id) l.sprite.visible = false;
+      else pills.push({ sprite: l.sprite, rank: 2e4 + l.city.population / 1000 });
+    }
     if (pills.length === 0) return;
     this.camera.updateMatrixWorld();
     const viewW = this.lastRenderW;
     const viewH = this.lastRenderH;
     const focal = viewH / (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)));
     const at = new THREE.Vector3();
+    const perPx = 1 / focal;
     const live: typeof pills = [];
     const boxes: LabelBox[] = [];
     for (const p of pills) {
+      const { w, h } = p.sprite.userData.px as { w: number; h: number };
+      p.sprite.scale.set(w * perPx, h * perPx, 1);
       p.sprite.updateWorldMatrix(true, false);
       at.setFromMatrixPosition(p.sprite.matrixWorld).applyMatrix4(this.camera.matrixWorldInverse);
       const distance = -at.z;
@@ -2194,9 +2240,9 @@ export class OcMapStage {
       live.push(p);
       boxes.push({
         x: viewW / 2 + at.x * k,
-        y: viewH / 2 - at.y * k,
-        w: p.sprite.scale.x * k,
-        h: p.sprite.scale.y * k,
+        y: viewH / 2 - at.y * k - h / 2,
+        w,
+        h,
         rank: p.rank,
         distance,
         shown: p.sprite.visible,
