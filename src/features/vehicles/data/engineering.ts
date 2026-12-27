@@ -8,7 +8,7 @@ import { POWER_SPLIT } from "./vehicles.ts";
 /** Horsepower = lb-ft x rpm / 5252. */
 export const HP_RPM = 5252;
 export const KW_PER_HP = 0.745699872;
-const NM_PER_LBFT = 1.3558179483;
+export const NM_PER_LBFT = 1.3558179483;
 export const N_PER_LBF = 4.4482216153;
 export const MPS_PER_MPH = 0.44704;
 const RAD_PER_RPM = Math.PI / 30;
@@ -748,7 +748,7 @@ export const TEST_MPH = 70;
 export const TEST_CORNER_G = 0.5;
 export const TEST_HILL_MPH = 5;
 
-export type SameTestKey = "weight" | "share" | "pull" | "sixty" | "drag" | "hold" | "lean" | "disc" | "recovered" | "hill" | "ice-pull" | "ice-hill" | "use" | "stop-loss" | "circle" | "cut-in" | "spread" | "rpm";
+export type SameTestKey = "weight" | "share" | "pull" | "sixty" | "drag" | "hold" | "lean" | "disc" | "recovered" | "hill" | "ice-pull" | "ice-hill" | "use" | "stop-loss" | "circle" | "cut-in" | "spread" | "rpm" | "push" | "piston";
 /** `value` is null when the sum has no answer; `error` then says why. For "share" it is the front share in percent. */
 export interface SameTestRow { key: SameTestKey; label: string; unit: string; value: number | null; error?: string; digits: number; est: boolean; /** Said beside the number: a switch that was on for it. */ note?: string; /** Said instead of a number, where the figure does not apply to this car. */ says?: string }
 
