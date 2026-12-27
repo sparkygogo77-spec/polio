@@ -180,7 +180,7 @@ function Models({ on }: { on: boolean }) {
   );
 }
 
-type Link = { ok: boolean; on: boolean; tailscale: string | null; url: string | null; code: string | null; paired: boolean; draw?: boolean; builder?: boolean; phone?: boolean; error?: string };
+type Link = { ok: boolean; on: boolean; tailscale: string | null; url: string | null; code: string | null; paired: boolean; devices?: number; draw?: boolean; builder?: boolean; localBuilder?: boolean; phone?: boolean; error?: string };
 /**
  * 📱 PHONE 2: J's own switch for the phone link (off until he presses it), the address to open on his phone and the
  * 6-digit code to type there. Read from this PC's Helper; a Helper from before this shows nothing.
@@ -243,11 +243,17 @@ function YourPhone() {
         <div style={{ marginTop: 12 }}>
           {l.code
             ? <div style={{ fontSize: 13, color: SOFT }}><Square text={`${l.url}#code=${l.code}`} />Point your phone&rsquo;s camera at the square. Or open the address above and type <b data-phone-code style={{ display: "block", margin: "6px 0", color: INK, font: "800 30px/1 ui-monospace, monospace", letterSpacing: "0.25em" }}>{l.code.slice(0, 3)} {l.code.slice(3)}</b>It lasts 5 minutes.</div>
-            : <div style={{ fontSize: 13, color: SOFT }}>{l.paired ? "Your phone is paired." : "No code waiting."}</div>}
+            : <div style={{ fontSize: 13, color: SOFT }}>{l.paired ? (l.devices && l.devices > 1 ? `${l.devices} devices paired (laptop & phone).` : "Your device is paired.") : "No code waiting."}</div>}
           {l.builder !== undefined ? (
             <div style={{ display: "flex", alignItems: "center", gap: 10, margin: "12px 0" }}>
-              <span style={{ flex: 1, fontSize: 13.5 }}><b style={{ display: "block" }}>The Builder on your phone</b><span style={{ color: SOFT }}>{l.builder ? "On: panel, questions, models, sandbox and starting chats, at the same address." : "Off. Your phone shows pictures and chats only."}</span></span>
+              <span style={{ flex: 1, fontSize: 13.5 }}><b style={{ display: "block" }}>The Builder on your phone or laptop</b><span style={{ color: SOFT }}>{l.builder ? "On: panel, notes, questions, models, sandbox and starting chats, at the same address." : "Off. Remote devices show pictures, notes and chats only."}</span></span>
               <button type="button" data-phone-builder={l.builder ? "on" : "off"} disabled={busy} onClick={() => void press("/phone/builder", { on: !l.builder })} style={pressStyle(!l.builder)}>{l.builder ? "Turn off" : "Turn on"}</button>
+            </div>
+          ) : null}
+          {l.builder && l.localBuilder !== undefined ? (
+            <div style={{ display: "flex", alignItems: "center", gap: 10, margin: "12px 0" }}>
+              <span style={{ flex: 1, fontSize: 13.5 }}><b style={{ display: "block" }}>Use this PC&rsquo;s local Builder</b><span style={{ color: SOFT }}>{l.localBuilder ? "On: opens this PC's live local Builder (:3000) directly — no files copied." : "Off: opens the published online Builder."}</span></span>
+              <button type="button" data-phone-local-builder={l.localBuilder ? "on" : "off"} disabled={busy} onClick={() => void press("/phone/switch", { localBuilder: !l.localBuilder })} style={pressStyle(!l.localBuilder)}>{l.localBuilder ? "Turn off" : "Turn on"}</button>
             </div>
           ) : null}
           {l.draw !== undefined ? (
