@@ -1,10 +1,11 @@
 /**
  * Marks with the Builder open in two tabs, what a send that got no answer says, and the account's saved settings.
  *   1. a change to the sent marks in one tab shows in the other, with one listener and nothing written back;
+ *   2. a send we stopped waiting for says the Helper is slow and to check first; a refused one keeps its words;
  *
  *   node --import ./tests/lib/ts-resolve.mjs tests/osw7-markup-tabs.mjs
  *
- * Covers: src/features/markup/pending.ts
+ * Covers: src/features/markup/pending.ts, src/features/markup/MarkupLayer.tsx
  */
 let bad = 0;
 const check = (name, ok, extra = "") => { if (ok !== true) bad++; console.log(`${ok === true ? "  ok  " : " FAIL "} ${name}${ok === true ? "" : ` (${extra})`}`); };
@@ -57,6 +58,16 @@ const check = (name, ok, extra = "") => { if (ok !== true) bad++; console.log(`$
     try { tell(b); b.run((m) => m.settle(1)); } catch (e) { threw = String(e); }
     check(`1 a kept value ${what} does not crash and is not written over`, !threw && Array.isArray(b.state().ghosts) && b.writes === before, threw || `${b.writes - before} written`);
   }
+}
+
+/* ------------------------------------------------------------------ 2. what a send with no answer says */
+{
+  const { unansweredWords: words } = await import("../src/features/markup/pending.ts");
+  const slow = words?.(true, true) ?? "";
+  check("2 our own time limit: slow, check before sending again, nothing cleared", /slow to answer/.test(slow) && /check the chat before sending again/.test(slow) && /Nothing you marked is cleared/.test(slow) && !/Not saved|isn't running|press again/.test(slow), slow);
+  check("2 the time limit says so on any Builder", words?.(true, false) === slow && !!slow);
+  check("2 not running keeps its words", words?.(false, true) === "Not saved: the Helper isn't running, or is older than this Builder. Start it from the dock's Helper tab, then press again.");
+  check("2 not the live Builder keeps its words", words?.(false, false) === "Not saved: the Helper takes presses from the live Builder only.");
 }
 
 console.log(bad ? `\n${bad} failed` : "\nAll passed");

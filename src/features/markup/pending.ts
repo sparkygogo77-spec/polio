@@ -121,6 +121,13 @@ usePending.subscribe((s, was) => {
   try { window.localStorage.setItem(KEY, JSON.stringify({ ghosts: s.ghosts, shown: s.shown })); } catch { /* the ghosts stay in this tab */ }
 });
 
+/** A send that got no whole answer, said plainly. `timedOut`: we stopped waiting, so the Helper may have saved it all the same. */
+export function unansweredWords(timedOut: boolean, liveBuilder: boolean): string {
+  if (timedOut) return "The Helper is slow to answer, so this may have been saved: check the chat before sending again. Nothing you marked is cleared.";
+  if (!liveBuilder) return "Not saved: the Helper takes presses from the live Builder only.";
+  return "Not saved: the Helper isn't running, or is older than this Builder. Start it from the dock's Helper tab, then press again.";
+}
+
 /** A send went through: its edits stay on the board as ghosts. */
 export function keepSent(edits: readonly Edit[], at: string | undefined, toPage?: (b: Box) => Box | undefined) {
   loadPending();
