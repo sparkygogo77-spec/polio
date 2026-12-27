@@ -87,13 +87,14 @@ import {
 import { SEA_GLSL, patchSeaShader, secondWaveUv, waveFade } from "../src/features/ocmap/seaPattern.ts";
 import { createWaterNormalTexture } from "../src/features/ocmap/surfaceTextures.ts";
 import { clearOfCards, declutterLabels, placeRovingLabels } from "../src/features/ocmap/declutter.ts";
+import { pierLines } from "../src/features/ocmap/piers.ts";
 import { roundedLine } from "../src/features/ocmap/lines.ts";
 import { CLOSE_WIDTH, standsBetween, towerWidth } from "../src/features/ocmap/towers.ts";
-import { OC_LAKES, lakeAt } from "../src/features/ocmap/lakes.ts";
+import { OC_LAKES, lakeAt, lakeShapes } from "../src/features/ocmap/lakes.ts";
 import { DETAIL_GLSL, DETAIL_LIMIT, landDetail } from "../src/features/ocmap/landDetail.ts";
 import { CASING_SHARE, CLOSE_LINE_WIDTH, LINE_LIFT, ROAD_RADIUS, clearBedFt, patchLineShader } from "../src/features/ocmap/lineTubes.ts";
 import { fogDensityAt } from "../src/features/ocmap/weatherFx.ts";
-import { kmToHarbor, OC_HARBORS, harborAt, harborKm, placeById } from "../src/features/ocmap/harbors.ts";
+import { kmToHarbor, kmToListedShape, OC_HARBORS, harborAt, harborKm, harborShapes, placeById } from "../src/features/ocmap/harbors.ts";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -1887,6 +1888,168 @@ function groundPoints(points) {
   const santaAna = stage.riverRecords.find((r) => r.feature.id === "santa-ana-river").samples.map((s) => worldToLatLng(s.x, s.z));
   check("San Diego Creek still ends in the Back Bay and Santiago Creek in the Santa Ana River", harborAt(bay.lat, bay.lng)?.id === "upper-newport-bay" && Math.min(...santaAna.map((s) => Math.hypot((s.lat - join.lat) * 110.916, (s.lng - join.lng) * 92.42))) < 0.3);
   stage.dispose();
+}
+
+// ---------------------------------------------------------------------------
+// 23. Rounded water edges, one shape for drawing, clicks and heights, and water all round the islands
+// ---------------------------------------------------------------------------
+{
+  const M_LNG = 92420, M_LAT = 110916;
+  const apart = (a, b) => Math.hypot((a.lat - b.lat) * M_LAT, (a.lng - b.lng) * M_LNG);
+  /** The outline of a drawn water: triangle sides that only one triangle has, in order, as threes of neighbouring points. */
+  const outline = (p) => {
+    const spots = new Map();
+    const sides = new Set();
+    const key = (i) => { const k = `${p[i].toFixed(4)},${p[i + 2].toFixed(4)}`; if (!spots.has(k)) spots.set(k, worldToLatLng(p[i], p[i + 2])); return k; };
+    for (let i = 0; i < p.length; i += 9) {
+      const t = [key(i), key(i + 3), key(i + 6)];
+      t.forEach((a, n) => { const b = t[(n + 1) % 3]; if (a !== b && !sides.delete(`${b}|${a}`)) sides.add(`${a}|${b}`); });
+    }
+    const next = new Map();
+    for (const s of sides) { const [a, b] = s.split("|"); next.set(a, [...(next.get(a) ?? []), b]); }
+    const threes = [];
+    for (const [a, bs] of next) for (const b of bs) for (const c of next.get(b) ?? []) threes.push([a, b, c].map((k) => spots.get(k)));
+    return threes;
+  };
+  const shapes = [...harborShapes().map((s) => ({ ...s, km: harborKm, at: harborAt })), ...lakeShapes().map((s) => ({ ...s, km: (lat, lng) => Math.min(...OC_LAKES.map((l) => kmToHarbor(l, lat, lng))), at: lakeAt }))];
+  const worst = [];
+  const edge = [];
+  let moved = 0;
+  for (const { harbor, positions, km, at } of shapes) {
+    const joins = OC_HARBORS.find((h) => h.id === harbor.meets);
+    // Where Newport Harbor and the Back Bay touch there is no shore, only the seam between two drawings.
+    const shore = outline(positions).filter((t) => t.every((s) => Math.abs(km(s.lat, s.lng)) < 0.006 && !(joins && kmToHarbor(joins, s.lat, s.lng) < 0.008)));
+    const turns = shore.map(([a, b, c]) => {
+      const d = Math.atan2((c.lat - b.lat) * M_LAT, (c.lng - b.lng) * M_LNG) - Math.atan2((b.lat - a.lat) * M_LAT, (b.lng - a.lng) * M_LNG);
+      return (Math.abs(Math.atan2(Math.sin(d), Math.cos(d))) * 180) / Math.PI;
+    });
+    worst.push({ id: harbor.id, turn: Math.max(...turns), points: turns.length });
+    for (const [a, b, c] of shore) {
+      edge.push({ a, b, c, at });
+      // The islands' own edges are not part of the listed outline.
+      if (Math.abs(kmToHarbor(harbor, b.lat, b.lng)) < 0.006) moved = Math.max(moved, Math.abs(kmToListedShape(harbor, b.lat, b.lng)));
+    }
+  }
+  check("no corner of any harbor's or lake's drawn edge turns more than 20 degrees", worst.every((w) => w.points > 100 && w.turn <= 20), worst.map((w) => `${w.id} ${w.turn.toFixed(1)}`).join(", ") + "; before: 53.8, 27.4, 10.7, 48.4, 16.7");
+  check("rounding moves no outline by more than 60 m", moved <= 0.06, `${(moved * 1000).toFixed(0)} m`);
+  // 30 m to either side of the drawn edge at 200 spots: on the water one way, off it the other, and a click says the same.
+  const step = Math.floor(edge.length / 200);
+  const bad = Array.from({ length: 200 }, (_, i) => edge[i * step]).filter(({ a, b, c, at }) => {
+    const len = apart(a, c) || 1;
+    const out = (m) => [b.lat - (((c.lng - a.lng) * M_LNG) / len) * (m / M_LAT), b.lng + (((c.lat - a.lat) * M_LAT) / len) * (m / M_LNG)];
+    return at(...out(30)) !== null || at(...out(-30)) === null;
+  });
+  check("the drawn edge, the height test and a click agree within 30 m at 200 spots", edge.length > 1000 && bad.length === 0, `${bad.length} differ of 200`);
+
+  const drawn = shapes.slice(0, 3).map((s) => s.positions);
+  const wetAt = (lat, lng) => {
+    const w = latLngToWorld(lat, lng);
+    return drawn.some((p) => {
+      for (let i = 0; i < p.length; i += 9) {
+        const side = (a, b) => (p[i + b] - p[i + a]) * (w.z - p[i + a + 2]) - (p[i + b + 2] - p[i + a + 2]) * (w.x - p[i + a]);
+        const s = [side(0, 3), side(3, 6), side(6, 0)];
+        if (s.every((v) => v >= -1e-9) || s.every((v) => v <= 1e-9)) return true;
+      }
+      return false;
+    });
+  };
+  for (const [name, lat, lng, half, round, turn] of [["Lido Isle", 33.611, -117.916, 0.45, 0.1, -23], ["Balboa Island", 33.606, -117.889, 0.45, 0.11, -20]]) {
+    const [cos, sin] = [Math.cos((turn * Math.PI) / 180), Math.sin((turn * Math.PI) / 180)];
+    /** Spots `km` outside the island's edge, all the way round. */
+    const ring = (km) => Array.from({ length: 72 }, (_, i) => {
+      const t = (i * Math.PI) / 36;
+      const along = Math.cos(t) * (round + km) + Math.sign(Math.cos(t)) * (half - round) * Math.min(1, Math.abs(Math.cos(t)) * 3);
+      const over = Math.sin(t) * (round + km);
+      return [lat + (along * sin + over * cos) / 110.916, lng + (along * cos - over * sin) / 92.42];
+    });
+    const wet = [0.02, 0.04, 0.06].map((km) => ring(km).filter((s) => !wetAt(...s)).length);
+    const dry = [-0.02, -0.05, -0.09].map((km) => ring(km).filter((s) => wetAt(...s) || harborAt(...s)).length);
+    check(`${name} has at least 60 m of water on every side and is dry inside`, [...wet, ...dry].every((n) => n === 0), `${wet.join("/")} dry around it, ${dry.join("/")} wet on it`);
+  }
+  check("both harbor cards still say simplified", ["newport-harbor", "huntington-harbour"].every((id) => /simpl/.test(placeById(id).description)));
+}
+
+// ---------------------------------------------------------------------------
+// 23b. The piers
+// ---------------------------------------------------------------------------
+{
+  const { stage, frame } = makeStage();
+  const piers = pierLines();
+  const kmAt = (p) => signedCoastDistanceKm(p.lat, p.lng);
+  check("four piers start on the sand and end over the sea, past the surf", piers.length === 4 && piers.every((p) => kmAt(p.from) > SURF_AT_KM + 0.06 && kmAt(p.from) < 0 && kmAt(p.to) < SURF_AT_KM - 0.06), piers.map((p) => `${p.name} ${(-kmAt(p.from) * 1000).toFixed(0)} to ${(-kmAt(p.to) * 1000).toFixed(0)} m out`).join(", "));
+  const road = Math.min(...stage.freewayRecords.flatMap((r) => r.samples).map((s) => worldToLatLng(s.x, s.z)).flatMap((s) => piers.map((p) => Math.hypot((s.lat - p.from.lat) * 110.916, (s.lng - p.from.lng) * 92.42))));
+  check("no pier touches a road", road > 0.15, `${(road * 1000).toFixed(0)} m at the nearest`);
+  const over = [1, 2.8, 6].map((exag) => {
+    stage.setLayers({ ...LAYERS, verticalExaggeration: exag });
+    for (let i = 0; i < 200; i++) frame(50);
+    const p = stage.piers.geometry.getAttribute("position");
+    return Math.min(...Array.from({ length: p.count }, (_, i) => p.getY(i) - Math.max(-0.05, elevationFtToWorldY(gridElevationFt(stage.grid, p.getX(i), p.getZ(i)), exag))));
+  });
+  const n = new THREE.Vector3().fromBufferAttribute(stage.piers.geometry.toNonIndexed().getAttribute("position"), 0);
+  const [q, r] = [1, 2].map((i) => new THREE.Vector3().fromBufferAttribute(stage.piers.geometry.toNonIndexed().getAttribute("position"), i));
+  check("each deck faces up and is clear of water and sand at 1x, 2.8x and 6x", over.every((v) => v > 0.03) && q.sub(n).cross(r.sub(n)).y > 0, over.map((v) => v.toFixed(3)).join(", "));
+  let freed = 0;
+  for (const part of [stage.piers.geometry, stage.piers.material]) part.addEventListener("dispose", () => freed++);
+  stage.dispose();
+  stage.dispose();
+  check("the piers are one mesh, freed once", freed === 2, `${freed}`);
+}
+
+// ---------------------------------------------------------------------------
+// 24. Flights to the coast look at land, not at open sea
+// ---------------------------------------------------------------------------
+{
+  const COAST = [["Huntington Beach Pier", 33.658, -118.002, 22], ["Seal Beach", 33.741, -118.105, 15], ["Newport Harbor", 33.607, -117.905, 0], ["Laguna Beach", 33.542, -117.785, 45], ["Dana Point", 33.467, -117.698, 150], ["San Clemente", 33.427, -117.612, 165]];
+  const INLAND = [["Anaheim", 33.837, -117.914, 158], ["Irvine", 33.684, -117.826, 56], ["Santiago Peak", 33.7106, -117.5342, 5689]];
+  const report = [];
+  let off = 0;
+  let inlandMoved = 0;
+  // Panels closed, a card along the top and bottom, and wide panels on both sides.
+  const sides = () => ({ x: 300, y: 60, w: 430, h: 520 });
+  for (const [panels, free] of [["closed", null], ["cards", freeOf], ["sides", sides]]) {
+    for (const exag of [1, 2.8, 6]) {
+      const { stage, container } = makeStage({ free, layers: { verticalExaggeration: exag } });
+      const r = free ? free(container) : { x: 0, y: 0, w: container.clientWidth, h: container.clientHeight };
+      const pos = stage.terrainGeo.getAttribute("position");
+      const drawn = { ...stage.grid, elevationsFt: Float32Array.from({ length: pos.count }, (_, i) => pos.getY(i)) };
+      const cam = stage.camera.clone();
+      const look = (goal) => { cam.position.copy(goal.position); cam.lookAt(goal.target); cam.updateMatrixWorld(); };
+      for (const [name, lat, lng, ft] of COAST) {
+        stage.flyToLatLng(lat, lng, ft);
+        look(stage.cameraGoal);
+        const w = latLngToWorld(lat, lng);
+        const v = new THREE.Vector3(w.x, Math.max(0.25, elevationFtToWorldY(ft, exag)), w.z).project(cam);
+        const [u, d] = [(((v.x + 1) / 2) * container.clientWidth - r.x) / r.w, (((1 - v.y) / 2) * container.clientHeight - r.y) / r.h];
+        if (Math.min(u, d) < 0.25 || Math.max(u, d) > 0.75) off++;
+        let sea = 0;
+        for (let i = 0; i < 24; i++) for (let k = 0; k < 24; k++) {
+          const dir = new THREE.Vector3(((r.x + (r.w * (i + 0.5)) / 24) / container.clientWidth) * 2 - 1, 1 - ((r.y + (r.h * (k + 0.5)) / 24) / container.clientHeight) * 2, 0.5).unproject(cam).sub(cam.position).normalize();
+          // March to the drawn ground; the sea is wherever it is met off the shore line.
+          for (let t = 4; t < 160; t += 0.4) {
+            const x = cam.position.x + dir.x * t, y = cam.position.y + dir.y * t, z = cam.position.z + dir.z * t;
+            if (Math.abs(x) > 60 || Math.abs(z) > 57) continue; // the camera itself may stand off the map's edge
+            if (y > Math.max(-0.05, gridElevationFt(drawn, x, z))) continue;
+            const at = worldToLatLng(x, z);
+            if (isOcean(at.lat, at.lng)) sea++;
+            break;
+          }
+        }
+        report.push({ name, panels, exag, share: sea / 576 });
+      }
+      for (const [, lat, lng, ft] of INLAND) {
+        stage.flyToLatLng(lat, lng, ft);
+        const w = latLngToWorld(lat, lng);
+        const y = Math.max(0.25, elevationFtToWorldY(ft, exag)) + 0.6;
+        const goal = stage.cameraGoal;
+        inlandMoved = Math.max(inlandMoved, goal.target.distanceTo(new THREE.Vector3(w.x, y, w.z)), goal.position.distanceTo(new THREE.Vector3(w.x - 19, y + 18, w.z + 22)));
+      }
+      stage.dispose();
+    }
+  }
+  const most = COAST.map(([name]) => `${name} ${(100 * Math.max(...report.filter((q) => q.name === name).map((q) => q.share))).toFixed(0)}%`);
+  check("open sea fills 36% or less of the free view at six coast places, panels open or closed, at 1x, 2.8x and 6x", report.length === 54 && report.every((q) => q.share <= 0.36), `at most: ${most.join(", ")}`);
+  check("and the chosen place stays in the middle half of it", off === 0, `${off} of 54 outside`);
+  check("a flight inland is the same as before", inlandMoved < 1e-6, `${inlandMoved}`);
 }
 
 // ---------------------------------------------------------------------------

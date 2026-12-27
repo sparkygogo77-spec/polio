@@ -29,6 +29,7 @@ import {
   isOcean,
   latLngToWorld,
   sampleElevationFt,
+  signedCoastDistanceKm,
   worldToLatLng,
 } from "./data/terrain.ts";
 import { OC_CITIES } from "./data/cities.ts";
@@ -45,12 +46,13 @@ import {
   srgbToLinear,
   topoColor,
 } from "./palette.ts";
-import { fitCamera, type Vec3 } from "./framing.ts";
+import { COAST_VIEW_KM, coastCamera, fitCamera, type Vec3 } from "./framing.ts";
 import type { Rect } from "./stageKit.ts";
 import { easeRoadFt, gradeRoadFt, gridElevationFt, gridSlopes, hillShade, rayToGround } from "./relief.ts";
 import { roundedLine } from "./lines.ts";
 import { addLandLines } from "./contours.ts";
 import { patchSeaShader } from "./seaPattern.ts";
+import { pierMesh, placePiers } from "./piers.ts";
 import { runToSurf, shoreDistances } from "./shore.ts";
 import { CASING_SHARE, CLOSE_LINE_WIDTH, LINE_LIFT, RIVER_RADIUS, ROAD_RADIUS, clearBedFt, lineTube, slimWithZoom } from "./lineTubes.ts";
 import { detailStrength } from "./landDetail.ts";
@@ -423,6 +425,7 @@ export class OcMapStage {
   private readonly cloudSoftTex: THREE.DataTexture;
 
   private readonly harborGroup = new THREE.Group();
+  private readonly piers = pierMesh();
   private readonly lakeGroup = new THREE.Group();
   private readonly freewayGroup = new THREE.Group();
   private readonly riverGroup = new THREE.Group();
@@ -632,7 +635,7 @@ export class OcMapStage {
     this.scene.add(oceanMesh);
 
     this.initHarbors();
-    this.scene.add(this.harborGroup, this.lakeGroup);
+    this.scene.add(this.harborGroup, this.lakeGroup, this.piers);
 
     // Subtle deep-ocean reference frame ring & base slab
     const basePlateGeo = new THREE.BoxGeometry(OC_WORLD_WIDTH + 0.6, 0.6, OC_WORLD_DEPTH + 0.6);
@@ -852,6 +855,19 @@ export class OcMapStage {
     const ring = this.selectionRing;
     const picked = ring.visible && Math.hypot(ring.position.x - w.x, ring.position.z - w.z) < 1;
     this.flownTo = picked ? null : new THREE.Vector3(w.x, targetY - 0.5, w.z);
+    if (signedCoastDistanceKm(lat, lng) < COAST_VIEW_KM) {
+      const view = { w: this.lastRenderW, h: this.lastRenderH };
+      const seaAt = (x: number, z: number) => {
+        const at = worldToLatLng(x, z);
+        return isOcean(at.lat, at.lng);
+      };
+      const goal = coastCamera(target, { x: -19, y: 18, z: 22 }, this.camera.fov, view, this.callbacks.freeRect?.() ?? null, seaAt);
+      this.cameraGoal = {
+        position: new THREE.Vector3(goal.position.x, goal.position.y, goal.position.z),
+        target: new THREE.Vector3(goal.target.x, goal.target.y, goal.target.z),
+      };
+      return;
+    }
     // Flattering coastal-facing 3/4 view angle
     const offset = new THREE.Vector3(-19, 18, 22);
     const pos = target.clone().add(offset);
@@ -981,6 +997,7 @@ export class OcMapStage {
   }
 
   private moveHarbors(): void {
+    placePiers(this.piers, (x, z) => Math.max(WATER_LEVEL_Y, elevationFtToWorldY(this.groundFtAt(x, z), this.currentExag)));
     this.harborGroup.position.y = elevationFtToWorldY(HARBOR_GROUND_FT, this.currentExag) + HARBOR_LIFT_Y;
     this.lakeGroup.children.forEach((mesh, i) => {
       const { lat, lng } = OC_LAKES[i]!.line[1]!;

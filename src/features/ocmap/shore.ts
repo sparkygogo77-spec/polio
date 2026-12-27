@@ -113,20 +113,24 @@ export const SURF_INNER_KM = SURF_AT_KM + 0.06;
 export function runToSurf(points: readonly LatLng[]): readonly LatLng[] {
   const end = points[points.length - 1]!;
   if (Math.abs(signedCoastDistanceKm(end.lat, end.lng)) > 0.03) return points;
-  // Of all ways out, the one that gets furthest from the shore is the straight one.
-  let best = end;
+  return [...points, seaward(end, -SURF_INNER_KM)];
+}
+
+/** The spot this far straight out to sea: of all ways to go, the one that gets furthest from the shore. */
+export function seaward(from: LatLng, km: number): LatLng {
+  let best = from;
   let least = Infinity;
   for (let i = 0; i < 72; i++) {
     const at = {
-      lat: end.lat + (Math.sin((i * Math.PI) / 36) * -SURF_INNER_KM) / KM_PER_DEG_LAT,
-      lng: end.lng + (Math.cos((i * Math.PI) / 36) * -SURF_INNER_KM) / KM_PER_DEG_LNG,
+      lat: from.lat + (Math.sin((i * Math.PI) / 36) * km) / KM_PER_DEG_LAT,
+      lng: from.lng + (Math.cos((i * Math.PI) / 36) * km) / KM_PER_DEG_LNG,
     };
-    const km = signedCoastDistanceKm(at.lat, at.lng);
-    if (km >= least) continue;
-    least = km;
+    const coastKm = signedCoastDistanceKm(at.lat, at.lng);
+    if (coastKm >= least) continue;
+    least = coastKm;
     best = at;
   }
-  return [...points, best];
+  return best;
 }
 
 /** Sand, 0 to 1: whole from the surf up to the shore, easing off over the first 250 m of land. */

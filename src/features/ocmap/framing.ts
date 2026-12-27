@@ -76,3 +76,59 @@ export function fitCamera(
   });
   return { position: at(c), target: at(Math.max(depth, c + 10)) };
 }
+
+/** Within this of the shore a flight is framed for land. */
+export const COAST_VIEW_KM = 3;
+/** The most of the free view that open sea should fill, a little under the third that is asked for. */
+const SEA_SHARE = 0.32;
+
+/**
+ * Where to stand to look at a place by the shore without half the view being open sea: `from` is the usual way of looking at it.
+ * The place moves down the free part of the view, never out of its middle half, and the camera turns only when that is not enough.
+ */
+export function coastCamera(
+  place: Vec3,
+  from: Vec3,
+  fovDeg: number,
+  view: ViewSize,
+  free: Rect | null,
+  isSea: (x: number, z: number) => boolean,
+): { position: Vec3; target: Vec3 } {
+  const rect = usableRect(view, free);
+  const perPx = (2 * Math.tan((fovDeg * Math.PI) / 360)) / view.h;
+  const away = Math.hypot(from.x, from.y, from.z);
+  let best: { position: Vec3; target: Vec3 } | null = null;
+  let least = Infinity;
+  for (const turn of [0, 20, -20, 40, -40, 60, -60, 80, -80, 100, -100, 120, -120, 140, -140, 160, -160, 180]) {
+    const cos = Math.cos((turn * Math.PI) / 180);
+    const sin = Math.sin((turn * Math.PI) / 180);
+    const f = { x: -(from.x * cos - from.z * sin) / away, y: -from.y / away, z: -(from.x * sin + from.z * cos) / away };
+    const flat = Math.hypot(f.x, f.z);
+    const right = { x: -f.z / flat, y: 0, z: f.x / flat };
+    const up = { x: -right.z * f.y, y: flat, z: right.x * f.y };
+    /** The way a ray goes through a spot of the free part, both 0 to 1 from its top left. */
+    const through = (u: number, v: number): Vec3 => {
+      const a = (rect.x + rect.w * u - view.w / 2) * perPx;
+      const b = (view.h / 2 - rect.y - rect.h * v) * perPx;
+      return { x: f.x + right.x * a + up.x * b, y: f.y + right.y * a + up.y * b, z: f.z + right.z * a + up.z * b };
+    };
+    for (const down of [0.6, 0.66, 0.72]) {
+      const ray = through(0.5, down);
+      const position = { x: place.x - ray.x * away, y: place.y - ray.y * away, z: place.z - ray.z * away };
+      let sea = 0;
+      for (let i = 0; i < 12; i++) {
+        for (let k = 0; k < 12; k++) {
+          const r = through((i + 0.5) / 12, (k + 0.5) / 12);
+          if (r.y < 0 && isSea(position.x - (r.x * position.y) / r.y, position.z - (r.z * position.y) / r.y)) sea++;
+        }
+      }
+      if (sea >= least) continue;
+      least = sea;
+      // Turning the map by hand goes round this spot, so it lies on the ground, straight ahead.
+      const k = (place.y - position.y) / f.y;
+      best = { position, target: { x: position.x + f.x * k, y: place.y, z: position.z + f.z * k } };
+      if (sea <= SEA_SHARE * 144) return best;
+    }
+  }
+  return best!;
+}
