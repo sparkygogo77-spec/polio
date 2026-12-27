@@ -79,6 +79,13 @@ export function gunFit(all: Box, parts: Readonly<Record<string, Box>>): GunFit {
   };
 }
 
+/** Where the shot leaves with the parts that show now. `all`, `parts`: the boxes without what is taken off. `can`: the box of what is
+ *  screwed on the muzzle, or null: past its end when there is one. Only the muzzle: the hands and the sights stay where they are. */
+export function muzzleNow(all: Box, parts: Readonly<Record<string, Box>>, can: Box | null): V3 {
+  const m = gunFit(all, parts).muzzle;
+  return can ? [Math.max(m[0], can.max[0]), m[1], m[2]] : m;
+}
+
 /* ------------------------------------------------------------------------------------------------------------- its moves */
 
 /** One thing to watch: what the body does, and the item's own clip with it. */

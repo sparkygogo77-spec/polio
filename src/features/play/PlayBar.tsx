@@ -9,10 +9,14 @@ import { ModPhysicsPanel, openPanel, type PanelId } from "./ModPhysicsPanel";
 import { ModHubPanel } from "./ModHubPanel";
 import { applyPendingPlay, useModHubHost, type LiveStageLike } from "./modHubPresets";
 import { HandPanel, GunFinish } from "./HandPanel";
+import { hotbarLift } from "./handRules";
 import { Inventory, ItemIcon } from "./InventoryOverlay";
 import { NIGHT_MOB_SPAWN_EGGS as eggs, type Egg } from "./nightMobs";
 import { SLOTS, type HeldItem } from "./hotbar";
 import "./review.css";
+
+/** Laid over the view, but the view still shows through it. */
+const LOOK_THROUGH = "[data-mark-words-3d],[data-play-inventory],[data-mod-physics],[data-small-wheel],[data-sandui-menu-shade],[data-sandui-placed],[data-sandui-placed]+span,[data-mod-hub-panel]";
 
 export type HotbarState = { item: HeldItem; slots: (HeldItem | null)[]; inventory: boolean; selected: number; breaking: { t: number; total: number } | null; sprinting: boolean; ammo?: string | null } | null;
 
@@ -39,16 +43,7 @@ export function PlayHotbar({ stage, host, read, press }: { stage: () => ModelSta
       if (performance.now() - measured > 400) {
         measured = performance.now();
         const r = host.getBoundingClientRect(), cx = r.left + r.width / 2;
-        /* The highest covered spot in the view's lower third (the hotbar itself is looked through). */
-        let covered = r.bottom;
-        /* 🖍 MARKNOTES: bars that wrap (the C-Panel open) reach past the lower third, and the hotbar lay on the note box.
-           So on up to the middle, as long as each next bar starts within 24 px of the last; a note's own box is looked through. */
-        for (let y = r.bottom - 2; y > r.bottom - r.height * 0.6; y -= 4) {
-          if (y < r.bottom - r.height / 3 && covered - y > 24) break;
-          const el = document.elementsFromPoint(cx, y).find((e) => !self.current?.contains(e) && !e.closest("[data-mark-words-3d],[data-play-inventory],[data-mod-physics],[data-small-wheel],[data-sandui-menu-shade],[data-sandui-placed],[data-sandui-placed]+span,[data-mod-hub-panel]"));
-          if (el && el !== host && el.tagName !== "CANVAS") covered = y;
-        }
-        const want = Math.round(r.bottom - covered) + 6;
+        const want = hotbarLift(r, host, (y) => document.elementsFromPoint(cx, y), LOOK_THROUGH, (e) => !!self.current?.contains(e as Element));
         setLift((l) => (Math.abs(l - want) > 3 ? want : l));
         const root = host.closest<HTMLElement>("[data-float-model]") ?? host, cs = getComputedStyle(root);
         const px = (n: string) => parseFloat(cs.getPropertyValue(n)) || 0;

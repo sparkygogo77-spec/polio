@@ -15,6 +15,7 @@ import { useMobCtx } from "../hub/mob/mobCtx";
 import { applyLook } from "../models/anvil/partLook";
 import { partOff, partValues, setOff } from "../models/anvil/tune";
 import { moves as heldMoves } from "./handMoves";
+import { overDrag } from "./lookOver";
 import { moveOf, triesFor, viewsFor, type HandKind } from "./handRules";
 import { Button } from "@/core/ui";
 import { AttachmentRoundTuning, HandToggle } from "../models/held/GunTune";
@@ -226,9 +227,7 @@ export function HandPanel() {
     </div>);
   return (
     <>
-      {over ? <div data-hand-over="" onPointerDown={(e) => { e.stopPropagation(); e.currentTarget.setPointerCapture(e.pointerId); drag.current = { x: e.clientX, y: e.clientY }; }}
-        onPointerMove={(e) => { const d = drag.current; if (!d) return; look({ ...over, yaw: over.yaw + (e.clientX - d.x) * 0.5, pitch: Math.max(-89, Math.min(89, over.pitch + (e.clientY - d.y) * 0.5)) }); drag.current = { x: e.clientX, y: e.clientY }; }}
-        onPointerUp={() => { drag.current = null; }} onWheel={(e) => { e.stopPropagation(); look({ ...over, zoom: Math.max(0.6, Math.min(3, over.zoom * Math.exp(-e.deltaY * 0.001))) }); }}
+      {over ? <div data-hand-over="" {...overDrag(drag, () => kit.lookOver, look)}
         style={{ position: "absolute", inset: 0, zIndex: 3, cursor: "grab", touchAction: "none" }} /> : null}
       <FeelToast />
       <div ref={panel} data-hand-panel={shape} data-hand-open={cat?.id ?? ""} data-hand-item={item.name} onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()}

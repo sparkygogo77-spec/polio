@@ -11,7 +11,9 @@ import { carried, keepCarried, sigOf, usePartRates } from "../models/held/partRa
 import { setPart } from "../rounds/rateRules";
 import { keepRates, ratesOf, useRates } from "../rounds/rates";
 import { isEffect, partName } from "../sandrounds/rules";
+import { boundStage } from "@/features/tune/stageSettings";
 import type { PlayKit } from "./kit";
+import { floatHeld, overDrag, type Over } from "./lookOver";
 
 const priority = ["sight", "sight_rear", "sight_front", "barrel", "mag", "grip", "muzzle", "rail", "stock", "receiver"];
 const aliases = new Map([["rear_sight", "sight_rear"], ["front_sight", "sight_front"], ["magazine", "mag"]]);
@@ -20,19 +22,39 @@ function rank(id: string) {
   return index < 0 ? priority.length : index;
 }
 
+/** Which part of the gun a mesh belongs to. */
+function partOf(mesh: THREE.Object3D, root: THREE.Object3D) {
+  let id = "", detachable = false;
+  for (let node: THREE.Object3D | null = mesh; node; node = node.parent) {
+    const slot = slotOf(node.name);
+    if (slot) { id = groupOf(slot.slot); detachable = true; break; }
+    const name = partName(node.name);
+    if (name && !/^mesh\d*$/i.test(name) && (!id || (rank(id) === priority.length && rank(name) < priority.length))) id = name;
+    if (node === root) break;
+  }
+  return { id: id || "root", detachable };
+}
+
+/** The picked part glows blue on the gun until what this gives back is called. The gun's own meshes and materials are left as they are. */
+export function lightPart(root: THREE.Object3D, id: string) {
+  const own: THREE.Mesh[] = [], glow: THREE.Mesh[] = [];
+  root.traverse(o => {
+    if (o instanceof THREE.Mesh && !(o as THREE.SkinnedMesh).isSkinnedMesh && !o.name.startsWith("__") && !isEffect(o.name) && partOf(o, root).id === id) own.push(o);
+  });
+  const mat = new THREE.MeshBasicMaterial({ color: 0x3d8bff, transparent: true, opacity: 0.38, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1, fog: false, toneMapped: false });
+  for (const mesh of own) {
+    const over = new THREE.Mesh(mesh.geometry, mat);
+    over.name = "__part_lit"; over.renderOrder = 4; over.frustumCulled = false; over.raycast = () => {};
+    mesh.add(over); glow.push(over);
+  }
+  return () => { for (const m of glow) m.removeFromParent(); mat.dispose(); };
+}
+
 export function heldParts(root: THREE.Object3D) {
   const groups = new Map<string, { meshes: THREE.Group; detachable: boolean }>();
   root.traverse(mesh => {
     if (!(mesh instanceof THREE.Mesh) || mesh.name.startsWith("__") || isEffect(mesh.name)) return;
-    let id = "", detachable = false;
-    for (let node: THREE.Object3D | null = mesh; node; node = node.parent) {
-      const slot = slotOf(node.name);
-      if (slot) { id = groupOf(slot.slot); detachable = true; break; }
-      const name = partName(node.name);
-      if (name && !/^mesh\d*$/i.test(name) && (!id || (rank(id) === priority.length && rank(name) < priority.length))) id = name;
-      if (node === root) break;
-    }
-    id ||= "root";
+    const { id, detachable } = partOf(mesh, root);
     const group = groups.get(id) ?? { meshes: new THREE.Group(), detachable: false };
     // Match the round stand's geometry signature without reparenting live meshes.
     group.meshes.add(new THREE.Mesh(mesh.geometry, mesh.material));
@@ -64,6 +86,15 @@ export function useInHandParts(flyer: Flyer | null | undefined, kit: PlayKit | n
     };
     return () => { kit.onTogglePartRate = undefined; };
   }, [kit, flyer, enabled, open, setTuneOpen]);
+
+  /* The gun floats for as long as the list is open, whichever way it closes: key, Close, gun put away, another kit, off the page. */
+  React.useLayoutEffect(() => {
+    if (!open || !kit) return;
+    kit.gun.aimDown(false);
+    const back = floatHeld(kit);
+    boundStage()?.wakeFights();
+    return () => { back(); boundStage()?.wakeFights(); };
+  }, [open, kit]);
 
   // Register before Play installs its window capture handlers. Flyer only forwards R/T/V.
   const handle = React.useRef<(e: KeyboardEvent) => void>(() => {});
@@ -112,6 +143,15 @@ export function InHandPartRateOverlay({ kit, round, onClose, left, top }: {
   const parts = React.useMemo(() => root ? heldParts(root) : [], [root]);
   const [picked, pick] = React.useState("");
   const selected = parts.find(p => p.id === picked) ?? parts[0];
+  const lit = selected?.id;
+  React.useEffect(() => {
+    if (!root || !lit) return;
+    const out = lightPart(root, lit);
+    boundStage()?.wakeFights();
+    return () => { out(); boundStage()?.wakeFights(); };
+  }, [root, lit]);
+  const drag = React.useRef<{ x: number; y: number } | null>(null);
+  const turn = overDrag(drag, () => kit.lookOver, (o: Over) => { kit.lookOver = o; boundStage()?.wakeFights(); });
   const scores = usePartRates(s => s.all);
   const own = useRates(s => round ? ratesOf(s.all, round.question, round.option).parts : null);
   useTune(s => s.all);
@@ -128,10 +168,12 @@ export function InHandPartRateOverlay({ kit, round, onClose, left, top }: {
     } else keepCarried(word, sig, score(selected) === n ? null : n);
   }
   return (
-    <div data-inhand-parts="" className="absolute inset-0 z-20 bg-bg/20 pointer-events-auto"
-      onPointerDown={stop} onPointerUp={stop} onPointerMove={stop} onClick={stop} onWheel={stop}
+    <div data-inhand-parts="" className="absolute inset-0 z-20 cursor-grab touch-none bg-bg/20 pointer-events-auto active:cursor-grabbing"
+      onPointerDown={e => { stop(e); turn.onPointerDown(e); }} onPointerMove={e => { stop(e); turn.onPointerMove(e); }}
+      onPointerUp={e => { stop(e); turn.onPointerUp(); }} onPointerCancel={turn.onPointerCancel} onWheel={turn.onWheel} onClick={stop}
       onContextMenu={e => { e.preventDefault(); stop(e); }} onKeyDown={stop} onKeyUp={stop}>
-      <section role="dialog" aria-label="Rate gun parts" className="absolute w-80 max-w-full overflow-y-auto overscroll-contain rounded-xl border border-border bg-panel/90 p-3 text-large text-fg shadow-xl backdrop-blur-md"
+      <section role="dialog" aria-label="Rate gun parts" onPointerDown={stop} onPointerMove={stop} onPointerUp={stop} onWheel={stop}
+        className="absolute w-80 cursor-default touch-auto max-w-full overflow-y-auto overscroll-contain rounded-xl border border-border bg-panel/90 p-3 text-large text-fg shadow-xl backdrop-blur-md"
         style={{ left: Math.max(0, left), top, maxHeight: `calc(100% - ${top + 8}px)`, maxWidth: `calc(100% - ${left}px)` }}>
         <header className="mb-2 flex items-center gap-2">
           <strong className="flex-1 truncate">{name} · Parts</strong>

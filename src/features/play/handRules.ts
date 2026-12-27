@@ -13,6 +13,7 @@ export const TRIES: Try[] = [
   { id: "reload_empty", label: "Reload empty", key: "R", icon: "reload_empty", part: "mag", only: ["gun"] },
   { id: "dry", label: "Pull it empty", key: "Left", icon: "dry", part: "gun", only: ["gun"] },
   { id: "inspect", label: "Look it over", key: "T", icon: "inspect", part: "gun", only: ["gun"] },
+  { id: "parts", label: "Float it, rate its parts", key: "U", icon: "inspect", part: "gun", only: ["gun"] },
   { id: "use", label: "Use it", key: "Left", icon: "fire", part: "gun", only: ["glove", "ring", "thing", "hand", "block"] },
   { id: "raise", label: "Raise it", key: "Right", icon: "aim", part: "gun", only: ["glove", "ring", "thing"] },
   /* 🎭 DOOMBEAM: how to use the Doom powers, on the panel */
@@ -59,3 +60,20 @@ export const DESIGNS: { id: string; label: string; show: string; values: Record<
 ];
 /** A chosen colour always shows: at no strength it starts at 80%. */
 export const colourSet = (hex: string, much: number | undefined) => ({ tint: parseInt(hex.slice(1), 16), much: much && much > 0.05 ? much : 0.8 });
+
+/** The clear sheets a gun is dragged on. Only the sheet itself: a panel standing on one still counts. */
+const CLEAR_SHEET = "[data-inhand-parts],[data-hand-over]";
+type Spot = Pick<Element, "tagName" | "closest" | "matches">;
+/** How far up the hotbar stands to clear what covers the view's bottom edge. `at`: what lies at a height, topmost first; `through`: what is looked through, with all in it. */
+export function hotbarLift(view: { bottom: number; height: number }, host: unknown, at: (y: number) => readonly Spot[], through: string, own: (e: Spot) => boolean = () => false) {
+  /* The highest covered spot in the view's lower third (the hotbar itself is looked through). */
+  let covered = view.bottom;
+  /* 🖍 MARKNOTES: bars that wrap (the C-Panel open) reach past the lower third, and the hotbar lay on the note box.
+     So on up to the middle, as long as each next bar starts within 24 px of the last; a note's own box is looked through. */
+  for (let y = view.bottom - 2; y > view.bottom - view.height * 0.6; y -= 4) {
+    if (y < view.bottom - view.height / 3 && covered - y > 24) break;
+    const el = at(y).find((e) => !own(e) && !e.closest(through) && !e.matches(CLEAR_SHEET));
+    if (el && el !== host && el.tagName !== "CANVAS") covered = y;
+  }
+  return Math.round(view.bottom - covered) + 6;
+}

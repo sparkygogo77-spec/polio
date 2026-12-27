@@ -6,6 +6,7 @@ import { Shot } from "@/features/sandrounds/shot";
 import { reloadShakeOffset } from "./handling";
 import { isEffect, partName } from "@/features/sandrounds/rules";
 
+import { groupOf, slotOf } from "@/features/models/anvil/forgeRules";
 import { gunFit, heldKind, isGlowPart, type Box, type GunFit, type HeldKind, type V3 } from "./fit";
 
 export type HeldModel = { url: string; kind: HeldKind; scene: THREE.Object3D; clips: THREE.AnimationClip[]; all: THREE.Box3; gun: GunFit | null; /** the wrist of a glove, up its own length */ wrist: number; /** copies of it in use */ refs?: number; /** no longer kept open: freed once no copy uses it */ evicted?: boolean };
@@ -16,12 +17,12 @@ const flat = (b: THREE.Box3): Box => ({ min: b.min.toArray() as V3, max: b.max.t
  *  was measured near twice as long and drawn half as big in the hand ("im not sure if the gun got smaller in the biulder"). */
 function inBeam(o: THREE.Object3D): boolean { for (let x: THREE.Object3D | null = o; x; x = x.parent) if (/^a_(beam|glow)/i.test(x.name)) return true; return false; }
 /** The parts' boxes as the model rests, in its own space. A gun's grip and magazine are told from its part names. */
-export function measure(root: THREE.Object3D): { all: THREE.Box3; parts: Record<string, Box> } {
+export function measure(root: THREE.Object3D, counts: (o: THREE.Object3D) => boolean = () => true): { all: THREE.Box3; parts: Record<string, Box> } {
   root.updateMatrixWorld(true);
   const inv = root.matrixWorld.clone().invert(), all = new THREE.Box3(), boxes = new Map<string, THREE.Box3>();
   root.traverse((o) => {
     const m = o as THREE.Mesh;
-    if (!m.isMesh) return;
+    if (!m.isMesh || !counts(m)) return;
     const b = new THREE.Box3().setFromObject(m, true).applyMatrix4(inv);
     if (b.isEmpty()) return;
     const p = partName(m.name), had = boxes.get(p);
@@ -29,6 +30,38 @@ export function measure(root: THREE.Object3D): { all: THREE.Box3; parts: Record<
   });
   if (all.isEmpty()) all.setFromObject(root).applyMatrix4(inv);
   return { all, parts: Object.fromEntries([...boxes].map(([k, b]) => [k, flat(b)])) };
+}
+
+/** The groups whose own box counts (a node of many materials carries its name on the group, not on its meshes). */
+const NAMED = /^(sight_front|sight_rear|front_sight|rear_sight|barrel|slide|trigger|grip|mag|magazine|handguard)$/;
+/** A gun's boxes with the parts taken off left out, in its own space, and the box of what is on its muzzle. Null for a gun with nothing that comes off. */
+export function shownBoxes(root: THREE.Object3D): { all: Box; parts: Record<string, Box>; can: Box | null } | null {
+  let slots = false;
+  root.traverse((o) => { slots ||= !!slotOf(o.name); });
+  if (!slots) return null;
+  const worn = (o: THREE.Object3D) => {
+    if (o.name.startsWith("__")) return false;
+    for (let x: THREE.Object3D | null = o; x && x !== root.parent; x = x.parent) if (!x.visible && slotOf(x.name)) return false;
+    return true;
+  };
+  const { all, parts } = measure(root, worn), inv = root.matrixWorld.clone().invert(), can = new THREE.Box3();
+  root.traverse((o) => {
+    const name = o.name.toLowerCase().replace(/^g_/, ""), slot = slotOf(o.name), onMuzzle = !!slot && groupOf(slot.slot) === "muzzle";
+    if (!NAMED.test(name) && !onMuzzle) return;
+    const b = new THREE.Box3(), one = new THREE.Box3(), rel = new THREE.Matrix4();
+    o.traverse((c) => {
+      const m = c as THREE.Mesh, at = m.isMesh && worn(m) && !(onMuzzle && (isEffect(m.name) || inBeam(m))) ? m.geometry.attributes.position as THREE.BufferAttribute | undefined : undefined;
+      if (at) b.union(preciseBox(at, rel.multiplyMatrices(inv, m.matrixWorld), one));
+    });
+    if (b.isEmpty()) return;
+    if (onMuzzle) can.union(b); else parts[name] = flat(b);
+  });
+  return { all: flat(all), parts, can: can.isEmpty() ? null : flat(can) };
+}
+function preciseBox(at: THREE.BufferAttribute, by: THREE.Matrix4, out: THREE.Box3) {
+  out.makeEmpty();
+  for (let i = 0; i < at.count; i++) out.expandByPoint(V.fromBufferAttribute(at, i).applyMatrix4(by));
+  return out;
 }
 
 /** 💍 RINGTEN2: a ring's glow parts add their light to what is behind them (no grey film, never hiding the ring), keep their

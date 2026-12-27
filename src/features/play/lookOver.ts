@@ -8,6 +8,31 @@ import type { SkinArm } from "@/features/skins/body";
 
 /** Turns in degrees (0 0: its left side to you), and how near. */
 export type Over = { yaw: number; pitch: number; zoom: number };
+/** As it first comes up: its left side to you. */
+export const OVER_START: Readonly<Over> = { yaw: 0, pitch: 0, zoom: 1 };
+/** Turned by a drag of `dx`, `dy` pixels. */
+export const turnOver = (o: Over, dx: number, dy: number): Over => ({ ...o, yaw: o.yaw + dx * 0.5, pitch: Math.max(-89, Math.min(89, o.pitch + dy * 0.5)) });
+/** Nearer or further by a turn of the wheel. */
+export const zoomOver = (o: Over, wheel: number): Over => ({ ...o, zoom: Math.max(0.6, Math.min(3, o.zoom * Math.exp(-wheel * 0.001))) });
+type Press = { clientX: number; clientY: number; pointerId: number; stopPropagation(): void; currentTarget: { setPointerCapture(id: number): void } };
+/** Drag to turn, wheel to come nearer: the one set of handlers for whatever lies over the view. `held` keeps the drag between redraws. */
+export function overDrag(held: { current: { x: number; y: number } | null }, read: () => Over | null, write: (o: Over) => void) {
+  const end = () => { held.current = null; };
+  return {
+    onPointerDown(e: Press) { e.stopPropagation(); e.currentTarget.setPointerCapture(e.pointerId); held.current = { x: e.clientX, y: e.clientY }; },
+    onPointerMove(e: Pick<Press, "clientX" | "clientY">) {
+      const d = held.current, o = read(); if (!d || !o) return;
+      held.current = { x: e.clientX, y: e.clientY }; write(turnOver(o, e.clientX - d.x, e.clientY - d.y));
+    },
+    onPointerUp: end, onPointerCancel: end,
+    onWheel(e: { deltaY: number; stopPropagation(): void }) { e.stopPropagation(); const o = read(); if (o) write(zoomOver(o, e.deltaY)); },
+  };
+}
+/** Brings what `kit` holds up before your eyes; call what it gives back to put it in the hand again. */
+export function floatHeld(kit: { lookOver: Over | null }) {
+  kit.lookOver = { ...OVER_START };
+  return () => { kit.lookOver = null; };
+}
 export class LookOver {
   /** 0 in the hand, 1 before your eyes. */
   k = 0;
