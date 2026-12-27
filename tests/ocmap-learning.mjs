@@ -45,6 +45,7 @@ import {
   OC_ZIPS,
   OC_ZIP_TOTAL_POPULATION,
   getZipByCode,
+  nearPlaceText,
 } from "../src/features/ocmap/data/zips.ts";
 import {
   getRainingStations,
@@ -61,7 +62,10 @@ import {
   linearToSrgb,
   srgbToLinear,
 } from "../src/features/ocmap/palette.ts";
-import { ROAD_MAX_FILL_FT, gradeRoadFt, gridElevationFt } from "../src/features/ocmap/relief.ts";
+import { CONTOUR_GLSL, ROAD_MAX_FILL_FT, contourStrength, gradeRoadFt, gridElevationFt, rayToGround } from "../src/features/ocmap/relief.ts";
+import { patchLandShader } from "../src/features/ocmap/contours.ts";
+import { clearOfCards, declutterLabels } from "../src/features/ocmap/declutter.ts";
+import { roundedLine } from "../src/features/ocmap/lines.ts";
 import { fogDensityAt } from "../src/features/ocmap/weatherFx.ts";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -426,7 +430,10 @@ check(
 // ---------------------------------------------------------------------------
 const FAKES = `
   class FakeRenderer {
-    domElement = Object.assign(new EventTarget(), { style: {} });
+    debug = {};
+    domElement = Object.assign(new EventTarget(), {
+      style: {}, getBoundingClientRect() { return { left: 0, top: 0, width: this.parentElement.clientWidth, height: this.parentElement.clientHeight }; },
+    });
     setPixelRatio() {} setSize() {} dispose() {} forceContextLoss() {}
     render(scene, camera) { scene.updateMatrixWorld(); camera.updateMatrixWorld(); }
   }
@@ -628,6 +635,270 @@ for (const [w, h] of [[455, 648], [748, 570], [1050, 648]]) {
   const once = freed;
   stage.dispose();
   check("everything new is freed once, and a second dispose is harmless", once >= 2 + 9 * 3 && freed === once, `${once} freed`);
+}
+
+// ---------------------------------------------------------------------------
+// 9. Contour lines, drawn per pixel
+// ---------------------------------------------------------------------------
+{
+  const at = contourStrength;
+  check("a contour line is full on 400 and 1,200 ft, stronger at 1,200, and gone halfway between", at(400, 4) === 0.32 && at(800, 4) === 0.32 && at(1200, 4) === 0.4 && at(3600, 4) === 0.4 && at(600, 4) === 0 && at(1000, 4) === 0);
+  check("no line under 100 ft or on the sea", [-800, -400, -1, 0, 5, 99].every((ft) => at(ft, 0.5) === 0 && at(ft, 200) === 0));
+  // Pixels inked across one line, however fast the ground climbs.
+  const widths = [0.5, 3, 12].map((perPx) => {
+    let px = 0;
+    for (let d = -5; d <= 5; d += 0.01) px += (at(800 + d * perPx, perPx) / 0.32) * 0.01;
+    return px;
+  });
+  check("a line is about 1.2 px wide at any zoom", widths.every((w) => w > 1 && w < 1.4), widths.map((w) => w.toFixed(2)).join(", "));
+  check("lines fade where they crowd: whole at 10 px apart, gone at 5", at(800, 40) === 0.32 && at(800, 60) > 0 && at(800, 60) < 0.32 && at(800, 80) === 0 && at(1200, 240) === 0);
+
+  // The graphics card's own text, read as JavaScript, against the function.
+  const asJs = CONTOUR_GLSL.replace(/float contourStrength\(float ft, float ftPerPx\)/, "")
+    .replace(/\b(float|bool) (?=\w+ =)/g, "const ").replace(/\b(floor|max|min|abs)\(/g, "Math.$1(");
+  const card = new Function("ft", "ftPerPx", "mod", asJs);
+  let apart = 0;
+  for (let ft = -500; ft < 5700; ft += 3.7) for (const perPx of [0, 0.3, 5, 45, 70, 200]) apart = Math.max(apart, Math.abs(card(ft, perPx, (a, b) => a - b * Math.floor(a / b)) - at(ft, perPx)));
+  check("the shader's line sum is the tested one", apart < 1e-12, `worst ${apart}`);
+
+  const { stage, frame } = makeStage();
+  frame();
+  const color = stage.terrainGeo.getAttribute("color");
+  const lined = color.array.slice();
+  const version = color.version;
+  stage.setLayers({ ...LAYERS, showContours: false });
+  const off = stage.contoursOn.value;
+  frame();
+  check("the contour switch flips one number and recolours nothing", off === 0 && color.version === version && !stage.needsTerrainColorsUpdate);
+  const { stage: plain } = makeStage({ layers: { showContours: false } });
+  check("the land's colours are the same with contours on and off", plain.contoursOn.value === 0 && plain.terrainGeo.getAttribute("color").array.every((v, i) => v === lined[i]));
+
+  const height = stage.terrainGeo.getAttribute("heightFt");
+  const same = () => height?.count === stage.grid.elevationsFt.length && height.array.every((v, i) => v === Math.fround(stage.grid.elevationsFt[i]));
+  const before = same();
+  stage.setLayers({ ...LAYERS, verticalExaggeration: 6 });
+  for (let i = 0; i < 200; i++) frame(50);
+  check("the lines' heights are the grid's, and stretching the land leaves them alone", before && same() && stage.currentExag === 6);
+
+  const std = THREE.ShaderLib.standard;
+  const shader = { uniforms: {}, vertexShader: std.vertexShader, fragmentShader: std.fragmentShader };
+  stage.terrainMat.onBeforeCompile(shader);
+  check("the lines go into this Three.js version's land shader", shader.uniforms.contoursOn === stage.contoursOn && /vHeightFt = heightFt/.test(shader.vertexShader) && /fwidth\(vHeightFt\)/.test(shader.fragmentShader));
+  const odd = { uniforms: {}, vertexShader: "void main(){}", fragmentShader: "void main(){}" };
+  check("a shader without the expected places is left alone", !patchLandShader(odd, { value: 1 }) && odd.vertexShader === "void main(){}" && odd.fragmentShader === "void main(){}");
+
+  const said = console.error;
+  console.error = () => {};
+  const broken = (text) => stage.renderer.debug.onShaderError({ getProgramInfoLog: () => "", getShaderInfoLog: () => "", getShaderSource: () => text }, {}, {}, {});
+  const asked = stage.terrainMat.version;
+  broken("some other material");
+  frame();
+  const calm = stage.terrainMat.version === asked;
+  broken(shader.fragmentShader);
+  console.error = said;
+  frame();
+  const bare = { uniforms: {}, vertexShader: std.vertexShader, fragmentShader: std.fragmentShader };
+  stage.terrainMat.onBeforeCompile(bare);
+  check("if the line shader cannot be built, the next frame draws the land without it", calm && stage.terrainMat.version === asked + 1 && bare.fragmentShader === std.fragmentShader && stage.terrainMat.customProgramCacheKey() !== plain.terrainMat.customProgramCacheKey());
+
+  let freed = 0;
+  stage.terrainGeo.addEventListener("dispose", () => freed++);
+  stage.terrainMat.addEventListener("dispose", () => freed++);
+  stage.dispose();
+  stage.dispose();
+  check("the land and its line heights are freed once", freed === 2, `${freed}`);
+}
+
+// ---------------------------------------------------------------------------
+// 10. Place names keep clear of the cards; city and ZIP agree
+// ---------------------------------------------------------------------------
+{
+  const label = (x, y, more) => ({ x, y, w: 100, h: 30, rank: 1, distance: 1, shown: false, ...more });
+  const card = { x: 600, y: 12, w: 380, h: 120 };
+  const show = (l, cards = [card]) => declutterLabels([l], 1000, 16, 600, cards)[0];
+  check("a name under a card, or cut by the top or bottom edge, waits", !show(label(700, 60)) && !show(label(580, 60)) && !show(label(300, 10)) && !show(label(300, 592)) && show(label(300, 60)) && show(label(700, 200)));
+  const near = label(700, card.y + card.h + 15 + 5);
+  check("a name close to a card stays if it was drawn and waits if it was not: no blinking", show({ ...near, shown: true }) && !show(near));
+  let shown = true;
+  let changes = 0;
+  for (let i = 0; i < 40; i++) {
+    const next = show({ ...near, shown }, [{ ...card, h: card.h + (i % 2 ? 4 : 0) }]);
+    if (next !== shown) changes++;
+    shown = next;
+  }
+  check("a card that keeps changing size does not make a name blink", changes <= 1, `${changes} changes in 40`);
+
+  const view = { w: 1000, h: 600 };
+  const overlaps = (l, c) => Math.abs(l.x - c.x - c.w / 2) < (l.w + c.w) / 2 && Math.abs(l.y - c.y - c.h / 2) < (l.h + c.h) / 2;
+  let bad = 0;
+  for (let x = 0; x <= 1000; x += 20) {
+    for (let y = -15; y <= 585; y += 15) {
+      const l = label(x, y);
+      const { dx, dy } = clearOfCards(l, view, [card]);
+      const at = { ...l, x: x + dx, y: y + dy };
+      if (overlaps(at, card) || at.y < 15 || at.y > 585) bad++;
+    }
+  }
+  const still = clearOfCards(label(300, 300), view, [card]);
+  check("the selected name is moved just clear of the card, wherever it is, and not at all when it is clear", bad === 0 && still.dx === 0 && still.dy === 0, `${bad} still covered`);
+
+  const { stage, container, frame } = makeStage({ w: 1050, h: 648 });
+  frame();
+  const place = () => {
+    const s = stage.selectionSprite;
+    const { w, h } = s.userData.px;
+    const v = new THREE.Vector3().setFromMatrixPosition(s.matrixWorld).project(stage.camera);
+    return { x: ((v.x + 1) / 2) * 1050 + (0.5 - s.center.x) * w, y: ((1 - v.y) / 2) * 648 + s.center.y * h - h / 2, w, h };
+  };
+  const free = place();
+  let size = { left: free.x - 150, top: free.y - 60, width: 300, height: 120 };
+  let measured = 0;
+  const onStageResize = onResize;
+  stage.setCards([{ getBoundingClientRect: () => (measured++, size) }]);
+  const onCardResize = onResize;
+  onResize = onStageResize;
+  const once = measured;
+  for (let i = 0; i < 12; i++) frame();
+  const toRect = (r) => ({ x: r.left, y: r.top, w: r.width, h: r.height });
+  const others = [...stage.landmarkRecords.map((l) => l.labelSprite), ...stage.beaconRecords.map((b) => b.sprite), ...stage.cityLabels.map((l) => l.sprite)];
+  const coveredNames = () => others.filter((s) => {
+    if (!s.visible) return false;
+    const { w, h } = s.userData.px;
+    const v = new THREE.Vector3().setFromMatrixPosition(s.matrixWorld).project(stage.camera);
+    return overlaps({ x: ((v.x + 1) / 2) * 1050, y: ((1 - v.y) / 2) * 648 - h / 2, w, h }, toRect(size));
+  }).length;
+  check("on the map: the selected name is drawn clear of the card and no other name is under it", stage.selectionSprite.visible && !overlaps(place(), toRect(size)) && overlaps(free, toRect(size)) && coveredNames() === 0);
+  check("the cards are measured when they change, not every frame", once === 1 && measured === 1, `${measured} in 12 frames`);
+  size = { ...size, left: 0, width: 40, height: 40, top: 0 };
+  onCardResize();
+  for (let i = 0; i < 8; i++) frame();
+  check("when the card goes away the selected name goes back to its place", measured === 2 && stage.selectionSprite.center.x === 0.5 && stage.selectionSprite.center.y === 0);
+
+  const tall = clearOfCards(label(300, -60), view, [card], { x: 300, y: 90 });
+  const gone = clearOfCards(label(300, -60), view, [card], { x: 300, y: -20 });
+  check("close up, a selected place on screen keeps its name in view; one off screen does not drag it in", -60 + tall.dy >= 15 && gone.dy === 0);
+
+  // The hover line itself, over a grid of county spots.
+  let probed = null;
+  stage.callbacks.onProbe = (p) => (probed = p);
+  let spots = 0;
+  let apart = 0;
+  for (let px = 25; px < 1050; px += 50) {
+    for (let py = 150; py < 648; py += 50) {
+      stage.lastProbeMs = -1e9;
+      probed = null;
+      stage.handlePointerMove({ clientX: px, clientY: py });
+      if (!probed?.isInsideOc) continue;
+      spots++;
+      if (getZipByCode(probed.nearestZip).city !== probed.nearestCityName) apart++;
+    }
+  }
+  check("the hover line's city is always the shown ZIP's own city", spots > 40 && apart === 0, `${apart} of ${spots} spots disagree`);
+  check("the hover line says it is a guess", nearPlaceText({ nearestCityName: "Irvine", nearestZip: "92620" }) === "Near Irvine · ZIP 92620");
+  let off = 0;
+  stage.cardObserver.disconnect = () => off++;
+  stage.dispose();
+  stage.dispose();
+  check("the card watcher is let go once", off === 1 && stage.cardObserver === null);
+}
+
+// ---------------------------------------------------------------------------
+// 11. Rounded corners, and the hover ray
+// ---------------------------------------------------------------------------
+{
+  const KM = ((OC_BOUNDS.maxLat - OC_BOUNDS.minLat) * 110.916) / 114;
+  const corner = [{ x: 0, z: 0 }, { x: 10, z: 0 }, { x: 10, z: 10 }];
+  const rules = { step: 0.5, reach: 1, maxShift: 1 };
+  const kept = (line) => line.some((p) => p.x === 10 && p.z === 0);
+  check("a corner whose curve would climb the bank stays sharp", !kept(roundedLine(corner, rules)) && kept(roundedLine(corner, { ...rules, allow: () => false })));
+  const { stage, frame } = makeStage();
+  frame();
+  const toLine = (p, line) => Math.min(...line.slice(1).map((b, i) => {
+    const a = line[i];
+    const u = Math.min(1, Math.max(0, ((p.x - a.x) * (b.x - a.x) + (p.z - a.z) * (b.z - a.z)) / ((b.x - a.x) ** 2 + (b.z - a.z) ** 2)));
+    return Math.hypot(p.x - a.x - (b.x - a.x) * u, p.z - a.z - (b.z - a.z) * u);
+  }));
+  const turn = (a, b, c) => {
+    const d = Math.atan2(c.z - b.z, c.x - b.x) - Math.atan2(b.z - a.z, b.x - a.x);
+    return (Math.abs(Math.atan2(Math.sin(d), Math.cos(d))) * 180) / Math.PI;
+  };
+  let moved = 0;
+  let farBend = 0;
+  let corners = 0;
+  const sharp = { road: [], river: [] };
+  let worstClimb = 0;
+  for (const [kind, records] of [["road", stage.freewayRecords], ["river", stage.riverRecords]]) {
+    for (const rec of records) {
+      const old = rec.feature.points.map((p) => latLngToWorld(p.lat, p.lng));
+      const now = rec.samples;
+      // The drawn tube's middle, not only the points it is strung on.
+      const p = rec.tube.geometry.getAttribute("position");
+      const drawn = [];
+      for (let i = 0; i + 6 < p.count; i += 7) {
+        let x = 0, z = 0;
+        for (let k = 0; k < 6; k++) { x += p.getX(i + k) / 6; z += p.getZ(i + k) / 6; }
+        drawn.push({ x, z });
+      }
+      for (const q of drawn) {
+        const off = toLine(q, old) * KM;
+        moved = Math.max(moved, off);
+        if (off > 0.02) farBend = Math.max(farBend, Math.min(...old.map((o) => Math.hypot(o.x - q.x, o.z - q.z))) * KM);
+      }
+      for (const o of old) moved = Math.max(moved, toLine(o, drawn) * KM);
+      old.slice(1, -1).forEach((b, i) => {
+        const was = turn(old[i], b, old[i + 2]);
+        if (was < 2) return;
+        corners++;
+        const nearby = now.map((q, n) => [q, n]).filter(([q, n]) => n > 0 && n < now.length - 1 && Math.hypot(q.x - b.x, q.z - b.z) * KM < 0.42);
+        const is = Math.max(...nearby.map(([, n]) => turn(now[n - 1], now[n], now[n + 1])));
+        if (is > was * 0.5) sharp[kind].push(`${rec.feature.name} ${was.toFixed(0)} deg`);
+      });
+      if (kind === "river") {
+        let low = Infinity;
+        for (const s of now) {
+          low = Math.min(low, s.elevFt);
+          worstClimb = Math.max(worstClimb, s.elevFt - low);
+        }
+      }
+    }
+  }
+  check("no rounded line is more than 150 m from the old one, and only near its bends", moved <= 0.15 && farBend <= 0.42, `${(moved * 1000).toFixed(0)} m at most, within ${farBend.toFixed(2)} km of a bend`);
+  check("every road bend is at least twice as gentle as before", sharp.road.length === 0 && corners > 40, `${corners} corners; ${sharp.road.join(", ")}`);
+  check("river bends are too, but for the few that would climb the bank", sharp.river.length <= 6, `left sharp: ${sharp.river.join(", ") || "none"}`);
+  check("rounded rivers still run downhill: no climb over 15 ft", worstClimb <= 15, `${worstClimb.toFixed(1)} ft`);
+
+  const ray = new THREE.Raycaster();
+  const drawnY = stage.terrainGeo.getAttribute("position");
+  let worst = 0;
+  let split = 0;
+  let hits = 0;
+  let slow = 0;
+  let quick = 0;
+  const views = [stage.camera.position.clone(), new THREE.Vector3(20, 12, 30), new THREE.Vector3(-50, 6, 40), new THREE.Vector3(0, 90, 0.01)];
+  for (const from of views) {
+    stage.camera.position.copy(from);
+    stage.camera.lookAt(from.x === 20 ? 40 : 0, 2, 0);
+    stage.camera.updateMatrixWorld();
+    for (let x = -0.95; x < 1; x += 0.27) for (let y = -0.95; y < 1; y += 0.31) {
+      ray.setFromCamera(new THREE.Vector2(x, y), stage.camera);
+      let t0 = performance.now();
+      const was = ray.intersectObject(stage.terrainMesh, false)[0]?.point;
+      slow += performance.now() - t0;
+      t0 = performance.now();
+      const is = rayToGround(stage.grid, (i) => drawnY.getY(i), ray.ray.origin, ray.ray.direction);
+      quick += performance.now() - t0;
+      if (!was !== !is) split++;
+      else if (is) {
+        hits++;
+        worst = Math.max(worst, Math.hypot(was.x - is.x, was.z - is.z) * KM * 1000);
+      }
+    }
+  }
+  const down = rayToGround(stage.grid, (i) => drawnY.getY(i), { x: 3, y: 90, z: 4 }, { x: 0, y: -1, z: 0 });
+  check("the quick hover ray lands where the slow one did, to within 20 m", hits > 80 && split === 0 && worst < 20 && down?.x === 3 && down?.z === 4, `${hits} hits, worst ${worst.toFixed(3)} m, ${split} disagree`);
+  const tries = views.length * 8 * 7;
+  check("and takes a fraction of the time", quick * 5 < slow, `${(slow / tries).toFixed(2)} ms before, ${(quick / tries).toFixed(3)} ms now`);
+  stage.dispose();
 }
 
 // ---------------------------------------------------------------------------

@@ -67,3 +67,102 @@ export function hillShade(slopes: Float32Array, unitsPerFt: number): Float32Arra
   }
   return out;
 }
+
+/**
+ * How strongly a contour line shows (0 to 0.4) at a height, where one screen pixel covers `ftPerPx` feet of climb.
+ * Lines stand every 400 ft, stronger every 1,200 ft, about 1.2 px wide, and fade out when they would come within 5 px of each other.
+ * CONTOUR_GLSL is this same sum for the graphics card: change both together.
+ */
+export function contourStrength(ft: number, ftPerPx: number): number {
+  const line = Math.floor(ft / 400 + 0.5) * 400;
+  if (ft < 100 || line < 400) return 0;
+  const major = line % 1200 < 1;
+  const px = Math.max(ftPerPx, 0.0001);
+  const ink = Math.min(1, Math.max(0, 1.1 - Math.abs(ft - line) / px));
+  const room = Math.min(1, Math.max(0, ((major ? 1200 : 400) / px - 5) / 5));
+  return ink * room * (major ? 0.4 : 0.32);
+}
+
+export const CONTOUR_GLSL = `
+float contourStrength(float ft, float ftPerPx) {
+  float line = floor(ft / 400.0 + 0.5) * 400.0;
+  if (ft < 100.0 || line < 400.0) return 0.0;
+  bool major = mod(line, 1200.0) < 1.0;
+  float px = max(ftPerPx, 0.0001);
+  float ink = min(1.0, max(0.0, 1.1 - abs(ft - line) / px));
+  float room = min(1.0, max(0.0, ((major ? 1200.0 : 400.0) / px - 5.0) / 5.0));
+  return ink * room * (major ? 0.4 : 0.32);
+}
+`;
+
+/**
+ * Where a ray from above first meets the drawn ground, walking only the grid cells under it instead of trying every triangle.
+ * `heightAt` is the drawn height of a grid point. Null when it misses the land.
+ */
+export function rayToGround(
+  grid: TerrainGrid,
+  heightAt: (i: number) => number,
+  from: { x: number; y: number; z: number },
+  dir: { x: number; y: number; z: number },
+): { x: number; z: number } | null {
+  const { resX, resZ } = grid;
+  // In cells: u east, v south.
+  const kx = (resX - 1) / grid.worldWidth;
+  const kz = (resZ - 1) / grid.worldDepth;
+  const u0 = (from.x + grid.worldWidth / 2) * kx;
+  const v0 = (from.z + grid.worldDepth / 2) * kz;
+  const du = dir.x * kx;
+  const dv = dir.z * kz;
+
+  let t = 0;
+  let end = Infinity;
+  for (const [at, d, size] of [[u0, du, resX - 1], [v0, dv, resZ - 1]] as const) {
+    if (d === 0) {
+      if (at < 0 || at > size) return null;
+      continue;
+    }
+    t = Math.max(t, Math.min(-at / d, (size - at) / d));
+    end = Math.min(end, Math.max(-at / d, (size - at) / d));
+  }
+  if (t >= end) return null;
+
+  let ix = Math.min(resX - 2, Math.max(0, Math.floor(u0 + du * t)));
+  let iz = Math.min(resZ - 2, Math.max(0, Math.floor(v0 + dv * t)));
+  for (let steps = resX + resZ + 4; steps > 0; steps--) {
+    const at = iz * resX + ix;
+    const a = heightAt(at);
+    const d = heightAt(at + 1);
+    const b = heightAt(at + resX);
+    const c = heightAt(at + resX + 1);
+    // How far the ray is above each of the cell's two triangles (the planes PlaneGeometry draws).
+    const above = (k: number, first: boolean) => {
+      const fx = u0 + du * k - ix;
+      const fz = v0 + dv * k - iz;
+      return from.y + dir.y * k - (first ? a + (d - a) * fx + (b - a) * fz : c + (b - c) * (1 - fx) + (d - c) * (1 - fz));
+    };
+    const nextU = du === 0 ? Infinity : (ix + (du > 0 ? 1 : 0) - u0) / du;
+    const nextV = dv === 0 ? Infinity : (iz + (dv > 0 ? 1 : 0) - v0) / dv;
+    const leave = Math.min(nextU, nextV, end);
+    // Straight down the ray never leaves its cell: go past the lowest corner instead.
+    const out = Number.isFinite(leave) ? leave : (from.y - Math.min(a, b, c, d) + 1) / Math.max(1e-9, -dir.y);
+    const turn = du + dv === 0 ? out : (1 + ix + iz - u0 - v0) / (du + dv);
+    const mid = turn > t && turn < out ? turn : out;
+    for (const [k0, k1] of [[t, mid], [mid, out]] as const) {
+      if (k1 < k0) continue;
+      const half = (k0 + k1) / 2;
+      const first = u0 + du * half - ix + (v0 + dv * half - iz) <= 1;
+      const h0 = above(k0, first);
+      const h1 = above(k1, first);
+      if (h0 >= 0 && h1 <= 0) {
+        const k = h0 === h1 ? k0 : k0 + ((k1 - k0) * h0) / (h0 - h1);
+        return { x: from.x + dir.x * k, z: from.z + dir.z * k };
+      }
+    }
+    if (leave >= end || !Number.isFinite(leave)) return null;
+    if (nextU <= nextV) ix += du > 0 ? 1 : -1;
+    else iz += dv > 0 ? 1 : -1;
+    if (ix < 0 || iz < 0 || ix > resX - 2 || iz > resZ - 2) return null;
+    t = leave;
+  }
+  return null;
+}

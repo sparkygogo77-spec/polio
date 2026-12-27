@@ -33,8 +33,8 @@ import {
   sampleElevationFt,
   worldToLatLng,
 } from "./data/terrain.ts";
-import { OC_CITIES, findNearestCity } from "./data/cities.ts";
-import { OC_ZIPS, findNearestZip } from "./data/zips.ts";
+import { OC_CITIES } from "./data/cities.ts";
+import { OC_ZIPS, nearestPlace } from "./data/zips.ts";
 import { interpolateWeatherAt } from "./data/weather.ts";
 import {
   PILLAR_STOPS,
@@ -50,10 +50,12 @@ import {
 } from "./palette.ts";
 import { fitCamera, type Vec3 } from "./framing.ts";
 import type { Rect } from "./stageKit.ts";
-import { gradeRoadFt, gridElevationFt, gridSlopes, hillShade } from "./relief.ts";
+import { gradeRoadFt, gridElevationFt, gridSlopes, hillShade, rayToGround } from "./relief.ts";
+import { roundedLine } from "./lines.ts";
+import { addContourLines } from "./contours.ts";
 import { WindStreaks, createFogSheets } from "./weatherFx.ts";
 import { windToward } from "./wind.ts";
-import { declutterLabels, type LabelBox } from "./declutter.ts";
+import { clearOfCards, declutterLabels, type LabelBox } from "./declutter.ts";
 import {
   createSoftCloudTexture,
   createWaterAlbedoTexture,
@@ -118,7 +120,7 @@ interface LandmarkRecord {
 interface PolylineRecord {
   feature: OcPolylineFeature;
   tube: THREE.Mesh<THREE.TubeGeometry, THREE.MeshStandardMaterial>;
-  samples: Array<{ lat: number; lng: number; x: number; z: number; elevFt: number }>;
+  samples: Array<{ x: number; z: number; elevFt: number }>;
   liftY: number;
   radius: number;
   /** Freeways only: the dark edge around the road. */
@@ -173,8 +175,13 @@ const CITY_LABELS = 9;
 const LABEL_GAP = 0.9;
 /** Station rates adding up to this many inches an hour use every drop; a drizzle uses its share. */
 const FULL_RAIN = 2.4;
-/** Roads and rivers read the drawn ground this often, about one grid cell, so they follow it between bends. */
-const LINE_STEP_UNITS = 0.45;
+/** Roads and rivers read the drawn ground this often, under one grid cell, so they follow it between bends. */
+const LINE_STEP_UNITS = 0.32;
+/** A corner's curve starts and ends within this of the bend, and moves the bend itself by no more than the second. */
+const CORNER_REACH_KM = 0.4;
+const CORNER_SHIFT_KM = 0.13;
+/** A rounded river may stand this far above its bed; past that the corner stays sharp. */
+const BANK_CLIMB_FT = 15;
 const RAIN_SPREAD = 8.5;
 const SKIRT_BOTTOM_Y = -2.4;
 const WATER_LEVEL_Y = -0.05;
@@ -182,8 +189,6 @@ const GRID_RES = 256;
 /** The height scale the baked hill shading is worked out for; it does not change with the height slider. */
 const SHADE_EXAGGERATION = 2.4;
 const BEACH: Rgb = { r: 0.86, g: 0.82, b: 0.68 };
-const CONTOUR_MAJOR: Rgb = { r: 0.97, g: 0.98, b: 1 };
-const CONTOUR_MINOR: Rgb = { r: 0.09, g: 0.13, b: 0.19 };
 const BORDER: Rgb = { r: 0.55, g: 0.9, b: 1 };
 const FT_TO_M = 0.3048;
 
@@ -337,6 +342,10 @@ export class OcMapStage {
   private readonly camera: THREE.PerspectiveCamera;
   private readonly controls: OrbitControls;
   private readonly resizeObserver: ResizeObserver;
+  /** The page's cards lying over the map, and where they are in the view: measured when one changes size, not every frame. */
+  private cards: readonly HTMLElement[] = [];
+  private cardRects: Rect[] = [];
+  private cardObserver: ResizeObserver | null = null;
   private readonly raycaster = new THREE.Raycaster();
   private readonly pointerNdc = new THREE.Vector2();
 
@@ -346,6 +355,9 @@ export class OcMapStage {
   private readonly shade: Float32Array;
   private readonly terrainGeo: THREE.PlaneGeometry;
   private readonly terrainMat: THREE.MeshStandardMaterial;
+  /** 1 draws the contour lines, 0 leaves them out: the switch only turns this over. */
+  private readonly contoursOn = { value: 1 };
+  private contoursFailed = false;
   private readonly terrainMesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshStandardMaterial>;
   private readonly skirtGeo: THREE.BufferGeometry;
   private readonly skirtMesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
@@ -498,6 +510,15 @@ export class OcMapStage {
       metalness: 0.08,
       flatShading: false,
     });
+    // The grid's own heights, so stretching the land does not move the lines. The shade dims them like the land under them.
+    this.terrainGeo.setAttribute("heightFt", new THREE.BufferAttribute(Float32Array.from(this.grid.elevationsFt), 1));
+    this.terrainGeo.setAttribute(
+      "lineShade",
+      new THREE.BufferAttribute(this.shade.map((k, i) => k * (this.grid.ocMask[i]! > 0.5 ? 1 : 0.5)), 1),
+    );
+    this.contoursOn.value = this.layers.showContours ? 1 : 0;
+    addContourLines(this.terrainMat, this.contoursOn);
+    this.guardContourShader();
     this.terrainMesh = new THREE.Mesh(this.terrainGeo, this.terrainMat);
     this.terrainMesh.name = "oc-terrain";
     this.scene.add(this.terrainMesh);
@@ -673,12 +694,8 @@ export class OcMapStage {
 
     this.targetExag = clamp(layers.verticalExaggeration, 0.5, 6.0);
 
-    if (
-      prev.shadingMode !== layers.shadingMode ||
-      prev.showContours !== layers.showContours
-    ) {
-      this.needsTerrainColorsUpdate = true;
-    }
+    if (prev.shadingMode !== layers.shadingMode) this.needsTerrainColorsUpdate = true;
+    this.contoursOn.value = layers.showContours ? 1 : 0;
 
     if (prev.populationMode !== layers.populationMode) {
       this.rebuildPopulationPillars();
@@ -725,6 +742,25 @@ export class OcMapStage {
     if (this.heldPreset) this.cameraGoal = this.computePresetGoal(this.heldPreset);
   }
 
+  /** The cards lying over the map: place names keep clear of them. Call again when a card comes, goes or moves. */
+  public setCards(cards: readonly HTMLElement[]): void {
+    if (this.disposed) return;
+    this.cards = cards;
+    this.cardObserver ??= new ResizeObserver(() => this.measureCards());
+    this.cardObserver.disconnect();
+    for (const card of cards) this.cardObserver.observe(card);
+    this.measureCards();
+  }
+
+  private measureCards(): void {
+    if (this.disposed) return;
+    const view = this.renderer.domElement.getBoundingClientRect();
+    this.cardRects = this.cards
+      .map((card) => card.getBoundingClientRect())
+      .filter((r) => r.width > 0 && r.height > 0)
+      .map((r) => ({ x: r.left - view.left, y: r.top - view.top, w: r.width, h: r.height }));
+  }
+
   public flyToLatLng(lat: number, lng: number, elevFt?: number): void {
     this.heldPreset = null;
     const w = latLngToWorld(lat, lng);
@@ -764,6 +800,8 @@ export class OcMapStage {
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(width, height, false);
     this.callbacks.onViewWidth?.(width);
+    // Cards pinned to the right or bottom moved with the edge.
+    this.measureCards();
     if (this.heldPreset) {
       const goal = this.computePresetGoal(this.heldPreset);
       // Mid-flight, only the destination changes.
@@ -780,6 +818,9 @@ export class OcMapStage {
     cancelAnimationFrame(this.rafId);
 
     this.resizeObserver.disconnect();
+    this.cardObserver?.disconnect();
+    this.cardObserver = null;
+    this.cards = [];
     this.controls.removeEventListener("start", this.handleControlStart);
     this.controls.dispose();
 
@@ -828,6 +869,24 @@ export class OcMapStage {
     }
     geo.setAttribute("color", new THREE.BufferAttribute(colors, 4));
     return geo;
+  }
+
+  /** A graphics card that cannot build the line shader would draw no land at all: note it, and draw the next frame without lines. */
+  private guardContourShader(): void {
+    // The tests' stand-in renderer has no `debug`.
+    const debug = this.renderer.debug as THREE.WebGLRenderer["debug"] | undefined;
+    if (!debug) return;
+    debug.onShaderError = (gl, program, _vertex, fragment) => {
+      console.error("OC Map shader error:", gl.getProgramInfoLog(program), gl.getShaderInfoLog(fragment));
+      if (gl.getShaderSource(fragment)?.includes("contourStrength")) this.contoursFailed = true;
+    };
+  }
+
+  private dropContourLines(): void {
+    this.contoursFailed = false;
+    this.terrainMat.onBeforeCompile = () => {};
+    this.terrainMat.customProgramCacheKey = () => "oc-land-plain";
+    this.terrainMat.needsUpdate = true;
   }
 
   private setupLightingAndBackdrop(): void {
@@ -977,9 +1036,7 @@ export class OcMapStage {
     const colorAttr = this.terrainGeo.getAttribute("color");
     const posAttr = this.terrainGeo.getAttribute("position");
     const mode = this.layers.shadingMode;
-    const showContours = this.layers.showContours;
     const { resX, resZ, elevationsFt, landMask, ocMask } = this.grid;
-    const cell = this.grid.worldWidth / (resX - 1);
     const c = this.tmpColor;
 
     const stationCache = this.weather.stations.map((st) => {
@@ -1018,16 +1075,6 @@ export class OcMapStage {
           populationColor(ft, this.popDensityGrid[i] ?? 0, c);
         } else {
           topoColor(ft, this.popDensityGrid[i] ?? 0, c);
-        }
-
-        // Contours every 400 ft, stronger every 1,200 ft: as wide as one cell climbs, and fainter where they would run together.
-        if (showContours && ft > 100) {
-          const climb = Math.hypot(this.slopes[i * 2]!, this.slopes[i * 2 + 1]!) * cell;
-          const line = Math.round(ft / 400) * 400;
-          const width = Math.min(130, Math.max(5, climb * 0.85));
-          const k = line > 0 ? Math.max(0, 1 - Math.abs(ft - line) / width) * Math.min(1, 110 / Math.max(1, climb)) : 0;
-          if (line % 1200 === 0) mixInto(c, CONTOUR_MAJOR, k * 0.4);
-          else mixInto(c, CONTOUR_MINOR, k * 0.32);
         }
 
         const shade = this.shade[i]! * (inside ? 1 : 0.5);
@@ -1093,28 +1140,17 @@ export class OcMapStage {
   ): void {
     for (const feature of features) {
       if (feature.points.length < 2) continue;
-      // Densify points so ribbons hug mountain passes & canyons smoothly
-      const sampleAt = (lat: number, lng: number) => {
-        const w = latLngToWorld(lat, lng);
-        samples.push({ lat, lng, x: w.x, z: w.z, elevFt: this.groundFtAt(w.x, w.z) });
-      };
-      const samples: PolylineRecord["samples"] = [];
-      for (let i = 0; i < feature.points.length - 1; i++) {
-        const a = feature.points[i];
-        const b = feature.points[i + 1];
-        if (!a || !b) continue;
-        const from = latLngToWorld(a.lat, a.lng);
-        const to = latLngToWorld(b.lat, b.lng);
-        const steps = Math.max(4, Math.ceil(Math.hypot(to.x - from.x, to.z - from.z) / LINE_STEP_UNITS));
-        for (let s = 0; s < steps; s++) {
-          const u = s / steps;
-          sampleAt(lerp(a.lat, b.lat, u), lerp(a.lng, b.lng, u));
-        }
-      }
-      const last = feature.points[feature.points.length - 1];
-      if (last) sampleAt(last.lat, last.lng);
+      // Close enough together to hug passes and canyons, with every corner rounded.
+      const kmPerUnit = ((OC_BOUNDS.maxLat - OC_BOUNDS.minLat) * 110.916) / OC_WORLD_DEPTH;
+      const line = roundedLine(feature.points.map((p) => latLngToWorld(p.lat, p.lng)), {
+        step: LINE_STEP_UNITS,
+        reach: CORNER_REACH_KM / kmPerUnit,
+        maxShift: CORNER_SHIFT_KM / kmPerUnit,
+        // Creek beds follow the sharp line: a curve that would climb the bank is not drawn.
+        allow: isFreeway ? undefined : (at, bed) => this.groundFtAt(at.x, at.z) - this.groundFtAt(bed.x, bed.z) <= BANK_CLIMB_FT,
+      });
+      const samples: PolylineRecord["samples"] = line.map(({ x, z }) => ({ x, z, elevFt: this.groundFtAt(x, z) }));
       if (isFreeway) {
-        const kmPerUnit = ((OC_BOUNDS.maxLat - OC_BOUNDS.minLat) * 110.916) / OC_WORLD_DEPTH;
         const alongKm = [0];
         for (let i = 1; i < samples.length; i++) {
           const p = samples[i - 1]!;
@@ -2036,14 +2072,14 @@ export class OcMapStage {
     this.lastProbeMs = now;
 
     this.raycaster.setFromCamera(this.pointerNdc, this.camera);
-    const hits = this.raycaster.intersectObject(this.terrainMesh, false);
-    const hit = hits[0];
-    if (!hit) {
+    const drawn = this.terrainGeo.getAttribute("position");
+    const { origin, direction } = this.raycaster.ray;
+    const pt = rayToGround(this.grid, (i) => drawn.getY(i), origin, direction);
+    if (!pt) {
       this.callbacks.onProbe?.(null);
       return;
     }
 
-    const pt = hit.point;
     const ll = worldToLatLng(pt.x, pt.z);
     const ocean = isOcean(ll.lat, ll.lng);
     const rawElevFt = Math.round(sampleElevationFt(ll.lat, ll.lng));
@@ -2056,8 +2092,6 @@ export class OcMapStage {
       Math.max(0, elevFt),
       this.weather,
     );
-    const nearestCity = findNearestCity(ll.lat, ll.lng);
-    const nearestZip = findNearestZip(ll.lat, ll.lng);
 
     this.callbacks.onProbe?.({
       lat: ll.lat,
@@ -2068,8 +2102,7 @@ export class OcMapStage {
       isInsideOc: insideOc,
       microclimateZone,
       weather: weatherSample,
-      nearestCityName: nearestCity.name,
-      nearestZip: nearestZip.zip,
+      ...nearestPlace(ll.lat, ll.lng),
     });
   };
 
@@ -2092,6 +2125,7 @@ export class OcMapStage {
       this.needsOverlaysReposition = true;
     }
 
+    if (this.contoursFailed) this.dropContourLines();
     if (this.needsTerrainVertsUpdate) {
       this.updateTerrainGeometry();
     }
@@ -2245,19 +2279,26 @@ export class OcMapStage {
       const distance = -at.z;
       if (distance <= this.camera.near) continue;
       const k = focal / distance;
+      const box = { x: viewW / 2 + at.x * k, y: viewH / 2 - at.y * k - h / 2, w, h };
+      if (p.keep) {
+        const spot = new THREE.Vector3().setFromMatrixPosition(this.selectionRing.matrixWorld).project(this.camera);
+        const place = { x: ((spot.x + 1) / 2) * viewW, y: ((1 - spot.y) / 2) * viewH };
+        const { dx, dy } = clearOfCards(box, { w: viewW, h: viewH }, this.cardRects, place);
+        // The point of the sprite that stands on the place: moving it one way moves the label the other.
+        p.sprite.center.set(0.5 - dx / w, dy / h);
+        box.x += dx;
+        box.y += dy;
+      }
       live.push(p);
       boxes.push({
-        x: viewW / 2 + at.x * k,
-        y: viewH / 2 - at.y * k - h / 2,
-        w,
-        h,
+        ...box,
         rank: p.rank,
         distance,
         shown: p.sprite.visible,
         keep: p.keep,
       });
     }
-    const show = declutterLabels(boxes, viewW);
+    const show = declutterLabels(boxes, viewW, 16, viewH, this.cardRects);
     live.forEach((p, i) => {
       p.sprite.visible = show[i]!;
     });
