@@ -243,3 +243,36 @@ test("another file put in a sandbox after a second tab closed it is still there 
   await A.as(() => { A.S.replaceFloatingSource(id, { name: "kraken", url: KRAKEN.url }); A.S.settleFloating(); });
   assert.deepEqual(b0.list().map((m) => m.name), ["kraken"]);
 });
+
+/* ---- 4. a fall through a portal is counted from the far portal */
+const { Player } = await import("../src/features/world/player.ts");
+const { feelOf } = await import("../src/features/playtest/feel/index.ts");
+const { bindPortalReflect } = await import("../src/features/play/portalReflect.ts");
+/** You drop five blocks into a portal in a floor 40 up and come out of `out`; until you land. */
+function fallThrough(out) {
+  const player = new Player(), felt = [], hole = { pos: new THREE.Vector3(0.5, 40, 0.5), normal: new THREE.Vector3(0, 1, 0) };
+  let aim = hole;
+  const stage = { scene: new THREE.Scene(), paused: false, guests: [], root: null, world: null, status: {}, gen: null, loop: { running: true }, wakeLoop: noop, groundAt: () => 0, oneWorld: () => null,
+    playKit: () => ({ doom: { shots: [] }, edits: { target: (_w, eye) => { eye.copy(aim.pos); return { face: aim.normal.toArray(), dist: 0 }; } } }) };
+  const { feel, watch } = feelOf(stage), post = feel.post.bind(feel);
+  feel.post = (kind, ...rest) => { if (kind === "land") felt.push(rest[0]); return post(kind, ...rest); };
+  player.mode = "walk"; player.place(0.5, 45 + EYE, 0.5, 0, 0);
+  const bound = bindPortalReflect(stage, player); bound.place(); aim = out; bound.place();
+  let through = 0;
+  for (let i = 0; i < 60 * 8 && !player.onGround; i++) {
+    const y = player.y; player.step(1 / 60, flat);
+    if (y - player.y > 5) through++;
+    if (i % 3 === 0) watch.tick(player.body);
+  }
+  watch.tick(player.body); bound.dispose();
+  assert.equal(through, 1, "went through once"); assert.ok(player.onGround, "landed");
+  return { felt, crater: player.body.landing?.crater ?? 0 };
+}
+test("in high, out of a wall just over the ground: that is a small drop, not a forty block fall", () => {
+  const r = fallThrough({ pos: new THREE.Vector3(20, 2.2, 0.5), normal: new THREE.Vector3(1, 0, 0) });
+  assert.deepEqual(r.felt, [], "no landing thump");
+});
+test("in high, out of a ceiling 12 up: a hard landing, sized by the 12 and not by the 45", () => {
+  const r = fallThrough({ pos: new THREE.Vector3(20, 12, 0.5), normal: new THREE.Vector3(0, -1, 0) });
+  near(r.crater, 3 * 0.7, "crater"); assert.ok(r.felt[0] > 0 && r.felt[0] < 0.6, `thump ${r.felt}`);
+});

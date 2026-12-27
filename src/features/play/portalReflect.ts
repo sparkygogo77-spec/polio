@@ -3,6 +3,7 @@ import { create } from "zustand";
 import type { ModelStage } from "../models/viewer";
 import type { Player } from "../world/player";
 import type { Standins } from "../creatures/standins";
+import { feelIfAny } from "../playtest/feel/index.ts";
 
 const V = T.Vector3;
 type Vec = T.Vector3;
@@ -276,6 +277,10 @@ export function bindPortalReflect(stage: ModelStage, player: Player) {
           player.x = b.pos[0]; player.y = b.pos[1] + lift; player.z = b.pos[2];
           player.vy = b.vel[1];
           b.onGround = player.onGround = false;
+          // A fall is counted from the far portal: the body sizes its crater by it, the feel its thump.
+          b.peak = b.pos[1];
+          const watch = feelIfAny(stage)?.watch;
+          if (watch) watch["peakY"] = NaN;
           ready = time + cooldown;
           updateShield();
         }
