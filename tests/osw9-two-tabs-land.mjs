@@ -59,7 +59,7 @@ async function two(path, had = {}) {
   const out = [];
   for (const name of ["a", "b"]) {
     const tab = newTab(name);
-    await tab.wait(async () => { tab.m = await import(new URL(`../src/${path}?tab=${name}`, import.meta.url).href); });
+    await tab.wait(async () => { tab.m = await import(new URL(`../src/${path}${path.includes("?") ? "&" : "?"}tab=${name}`, import.meta.url).href); });
     out.push(tab);
   }
   return out;
@@ -160,6 +160,50 @@ const press = (f) => { try { return f(); } catch { return undefined; } };
   a.run(() => S(a).note({ draftId: null, level: "info", title: "room again" }));
   check("1 what could not be saved is saved once there is room", () => onDisk("builder.tweets").state.drafts.find((d) => d.id === off).posts[0].text === "taken off, edited" && onDisk("builder.tweets").state.drafts.some((d) => d.id === held));
 }
-//@@
+
+/* ------------------------------------------------------------------ 2. a round's marks, mixes and seeds */
+{
+  const MARKS = "polio.sandrounds.marks.v1", MIX = "polio.sandrounds.mix.v1", SEEDS = "polio.sandrounds.seeds.v1";
+  const M = (n) => ({ saved: { n }, n, turn: [0, 0, 0] });
+  const [a, b] = await two("features/sandrounds/store.ts", { [MARKS]: { "r0/A": M(1), "r0/B": M(2) } });
+  const marks = (t) => t.m.useSandRounds.getState().marks;
+  a.run((m) => m.keepMarksOf("r1", "A", M(3)));
+  const w = b.writes;
+  check("2 marks drawn in the other tab show here, unwritten", () => marks(b)["r1/A"]?.n === 3 && b.writes === w && w === 0);
+  b.run((m) => m.keepMarksOf("r2", "A", M(4)));
+  check("2 marks from both tabs are kept", () => Object.keys(onDisk(MARKS)).sort().join() === "r0/A,r0/B,r1/A,r2/A", () => disk.get(MARKS));
+  a.run((m) => m.keepMarksOf("r0", "A", null));
+  b.run((m) => m.keepMarksOf("r2", "B", M(5)));
+  check("2 marks taken off in one tab stay off", () => !("r0/A" in onDisk(MARKS)) && !("r0/A" in marks(b)) && !("r0/A" in marks(a)), () => disk.get(MARKS));
+  late = true;
+  a.run((m) => m.keepMarksOf("r3", "A", M(6))); b.run((m) => m.keepMarksOf("r3", "B", M(7)));
+  check("2 also when this tab had not heard yet", () => !!onDisk(MARKS)["r3/A"] && !!onDisk(MARKS)["r3/B"], () => disk.get(MARKS));
+  catchUp();
+  full = "b"; b.run((m) => m.keepMarksOf("r4", "A", M(8))); b.run((m) => m.keepMarksOf("r0", "B", null)); full = false;
+  a.run((m) => m.keepMarksOf("r5", "A", M(9)));
+  check("2 marks a full browser refused stay in this tab, and one taken off here stays off", () => marks(b)["r4/A"]?.n === 8 && !!marks(b)["r5/A"] && !("r0/B" in marks(b)), () => js(marks(b)));
+  a.run((m) => m.keepMarksOf("r5", "A", null));
+  b.run((m) => m.keepMarksOf("r6", "A", M(1)));
+  check("2 and are saved with the next ones there is room for", () => { const d = onDisk(MARKS); return !!d["r4/A"] && !!d["r6/A"] && !d["r0/B"] && !d["r5/A"]; }, () => disk.get(MARKS));
+  const was = js(marks(b)), n = b.writes;
+  for (const text of [null, "{", "[]", "7"]) { if (text === null) disk.delete(MARKS); else disk.set(MARKS, text); tell(b, MARKS, null); }
+  check("2 a removed or broken list changes nothing here", () => js(marks(b)) === was && b.writes === n);
+
+  a.run((m) => m.pressMix("r1", "shape", "A")); b.run((m) => m.pressMix("r2", "shape", "B"));
+  check("2 mixes from both tabs are kept", () => js(onDisk(MIX)) === js({ r1: { shape: "A" }, r2: { shape: "B" } }), () => disk.get(MIX));
+  late = true;
+  a.run((m) => m.pressMix("r1", "feel", "B")); b.run((m) => m.pressMix("r1", "sound", "C"));
+  check("2 two qualities of one round, mixed at once, too", () => js(onDisk(MIX).r1) === js({ shape: "A", feel: "B", sound: "C" }), () => disk.get(MIX));
+  catchUp();
+  a.run((m) => m.pressMix("r1", "shape", "A"));
+  check("2 a mix taken off in one tab is off in the other", () => !b.m.useSandRounds.getState().mix.r1.shape && b.m.useSandRounds.getState().mix.r1.feel === "B");
+
+  a.run((m) => m.newSeed("pond", 11)); b.run((m) => m.newSeed("cave", 22));
+  check("2 seeds from both tabs are kept", () => js(onDisk(SEEDS)) === js({ pond: 11, cave: 22 }), () => disk.get(SEEDS));
+  late = true;
+  const seed = a.run((m) => m.placeSeed("hill"));
+  check("2 a place first seen in both tabs is one place", () => b.run((m) => m.placeSeed("hill")) === seed && onDisk(SEEDS).hill === seed, () => disk.get(SEEDS));
+  catchUp();
+}
 console.log(bad ? `\n${bad} failed` : "\nall ok");
 process.exit(bad ? 1 : 0);

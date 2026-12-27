@@ -112,3 +112,39 @@ export function rebase<T>(base: Readonly<Record<string, T>>, mine: Readonly<Reco
   }
   return out;
 }
+
+/** How entries are kept under a key when that is not a plain record of them. `from`: undefined when it is none. */
+interface Shape<T> { from: (kept: unknown) => Record<string, T> | undefined; to: (all: Record<string, T>) => unknown }
+const asIs: Shape<never> = { from: (v) => (isPlain(v) ? (v as Record<string, never>) : undefined), to: (all) => all };
+/**
+ * Entries by id kept under one key and shared by the tabs. A save changes only what this tab changed; another tab's save is
+ * taken in and nothing is written back. What a full browser refuses stays in this tab and goes with its next save.
+ * `now` and `put` read and set the store's entries. A key removed or broken from outside changes nothing here.
+ */
+export function keptEntries<T>(key: string, now: () => Record<string, T>, put: (all: Record<string, T>) => void, shape: Shape<T> = asIs as unknown as Shape<T>) {
+  const read = (): Record<string, T> | undefined => {
+    try { return shape.from(parsed(window.localStorage.getItem(key))); } catch { return undefined; }
+  };
+  /** The last copy this tab shared with the browser. */
+  let base: Record<string, T> = {};
+  hearOtherTabs(key, () => {
+    const saved = read();
+    if (!saved) return;
+    const next = rebase(base, now(), saved);
+    base = saved;
+    put(next);
+  });
+  return {
+    /** What the browser holds, as the store opens. */
+    load: (): Record<string, T> => (base = typeof window === "undefined" ? {} : read() ?? {}),
+    /** The entries with another tab's latest, before its event is here. */
+    latest: (): Record<string, T> => rebase(base, now(), read() ?? base),
+    /** This tab's entries after a change: shown, and saved over what the browser holds. */
+    save: (mine: Record<string, T>): void => {
+      const saved = read() ?? base, next = rebase(base, mine, saved);
+      base = saved;
+      put(next);
+      try { window.localStorage.setItem(key, JSON.stringify(shape.to(next))); base = next; } catch { /* too full: this visit, or the next save there is room for */ }
+    },
+  };
+}
