@@ -93,3 +93,36 @@ export function declutterLabels(
   }
   return out;
 }
+
+/** A name that may stand in any of several places along a line (a freeway): `at` is the place it has now, -1 for none. */
+export interface RovingLabel {
+  spots: ReadonlyArray<Pick<LabelBox, "x" | "y" | "w" | "h">>;
+  at: number;
+}
+
+/**
+ * The place each roving name gets among the labels already drawn, or -1. It stays where it is while that place is clear, and only
+ * then looks for the first other one with room to spare: names do not hop to and fro as the map turns.
+ */
+export function placeRovingLabels(
+  names: readonly RovingLabel[],
+  drawn: ReadonlyArray<Pick<LabelBox, "x" | "y" | "w" | "h">>,
+  viewW: number,
+  viewH: number,
+  cards: readonly Rect[] = [],
+  edge = 16,
+): number[] {
+  const taken = [...drawn];
+  const clear = (l: Box, gap: number, side: number) =>
+    l.x - l.w / 2 >= side &&
+    l.x + l.w / 2 <= viewW - side &&
+    !cutAcross(l, viewH, gap) &&
+    !underCard(l, cards, gap) &&
+    !taken.some((t) => Math.abs(t.x - l.x) < (t.w + l.w) / 2 + gap && Math.abs(t.y - l.y) < (t.h + l.h) / 2 + gap);
+  return names.map(({ spots, at }) => {
+    const now = spots[at];
+    const next = now && clear(now, 2, edge) ? at : spots.findIndex((s) => clear(s, 8, edge + 6));
+    if (next >= 0) taken.push(spots[next]!);
+    return next;
+  });
+}

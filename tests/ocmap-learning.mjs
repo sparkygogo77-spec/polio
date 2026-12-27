@@ -1157,6 +1157,95 @@ for (const [w, h] of [[455, 648], [748, 570], [1050, 648]]) {
 }
 
 // ---------------------------------------------------------------------------
+// 14. Freeway names
+// ---------------------------------------------------------------------------
+{
+  // Real type widths, near enough: without them every short name would be the same narrow size.
+  const plainDocument = globalThis.document;
+  const pen = new Proxy({}, {
+    get: (own, key) => (key in own ? own[key] : key === "measureText" ? (text) => ({ width: text.length * (own.font.includes("22px") ? 12.6 : 10.4) }) : () => {}),
+    set: (own, key, value) => { own[key] = value; return true; },
+  });
+  globalThis.document = { createElement: () => ({ getContext: () => pen }) };
+  const { stage, frame } = makeStage({ w: 1600, h: 900 });
+  const names = stage.roadNames;
+  const others = () => [stage.selectionSprite, ...stage.landmarkRecords.map((l) => l.labelSprite), ...stage.beaconRecords.map((b) => b.sprite), ...stage.cityLabels.map((l) => l.sprite)].filter((s) => s?.visible);
+  const boxOf = (s) => {
+    s.updateWorldMatrix(true, false);
+    const { w, h } = s.userData.px;
+    const v = new THREE.Vector3().setFromMatrixPosition(s.matrixWorld).project(stage.camera);
+    return { x: ((v.x + 1) / 2) * 1600 + (0.5 - s.center.x) * w, y: ((1 - v.y) / 2) * 900 + s.center.y * h - h / 2, w, h };
+  };
+  const meet = (a, b) => Math.abs(a.x - b.x) < (a.w + b.w) / 2 && Math.abs(a.y - b.y) < (a.h + b.h) / 2;
+  const clashes = () => {
+    const mine = names.filter((n) => n.sprite.visible).map((n) => boxOf(n.sprite));
+    const rest = others().map(boxOf);
+    return mine.filter((b, i) => rest.some((o) => meet(b, o)) || mine.some((o, k) => k !== i && meet(b, o)) || stage.cardRects.some((c) => meet(b, { x: c.x + c.w / 2, y: c.y + c.h / 2, w: c.w, h: c.h }))).length;
+  };
+  const unnamed = () => OC_FREEWAYS.filter((f) => !names.some((n) => n.road.feature.id === f.id && n.sprite.visible)).map((f) => f.label);
+  const run = (n = 8) => { for (let i = 0; i < n; i++) frame(); };
+  run();
+  check("every freeway shows its name in the full-county view at 1600x900", unnamed().length === 0, unnamed().join(", ") || `${names.filter((n) => n.sprite.visible).length} names on ${OC_FREEWAYS.length} roads`);
+  check("no freeway name lies on another name", clashes() === 0);
+  const px = Math.min(...names.map((n) => (n.sprite.userData.px.h / 38) * 22));
+  check("freeway names are at least 11 px type", px >= 11, `${px.toFixed(1)} px`);
+  const offRoad = () => Math.max(...names.filter((n) => n.sprite.visible).map((n) => {
+    const p = n.road.tube.geometry.getAttribute("position");
+    let best = Infinity;
+    for (let i = 0; i < p.count; i++) best = Math.min(best, Math.hypot(p.getX(i) - n.sprite.position.x, p.getY(i) - n.sprite.position.y, p.getZ(i) - n.sprite.position.z));
+    return best;
+  }));
+  const flat = offRoad();
+  stage.setLayers({ ...LAYERS, verticalExaggeration: 6 });
+  for (let i = 0; i < 200; i++) frame(50);
+  check("they stand on the drawn road, stretched land or not", flat < 0.25 && offRoad() < 0.25, `${flat.toFixed(2)}, ${offRoad().toFixed(2)} units from the road's skin`);
+  stage.setLayers(LAYERS);
+  for (let i = 0; i < 200; i++) frame(50);
+
+  const rect = { left: 1180, top: 12, width: 400, height: 860 };
+  const onStageResize = onResize;
+  stage.setCards([{ getBoundingClientRect: () => rect }]);
+  onResize = onStageResize;
+  run();
+  check("with a card over the map no freeway name is under it", clashes() === 0 && names.some((n) => n.sprite.visible));
+  stage.setCards([]);
+  onResize = onStageResize;
+  run();
+
+  // A slow half turn: count names that go and come back, or leave a place and return to it, within half a second.
+  const from = stage.camera.position.clone().sub(stage.controls.target);
+  stage.cameraGoal = null;
+  let blinks = 0;
+  let clash = 0;
+  const past = names.map(() => []);
+  for (let i = 0; i < 1800; i++) {
+    stage.camera.position.copy(from).applyAxisAngle(new THREE.Vector3(0, 1, 0), (i / 1800) * Math.PI).add(stage.controls.target);
+    frame();
+    if (i % 4) continue;
+    if (i % 60 === 0) clash += clashes();
+    names.forEach((n, k) => {
+      const seen = past[k];
+      if (seen.length && seen.at(-1).at === n.at) return;
+      const back = seen.at(-2);
+      if (back && back.at === n.at && i - seen.at(-1).i < 30) blinks++;
+      seen.push({ at: n.at, i });
+    });
+  }
+  check("a slow half turn of the map makes no freeway name blink or hop to and fro", blinks === 0, `${blinks} blinks, ${past.reduce((n, p) => n + p.length - 1, 0)} moves in 30 seconds`);
+  check("and none lies on another name on the way round", clash === 0, `${clash}`);
+
+  stage.setLayers({ ...LAYERS, showFreeways: false });
+  run();
+  check("Freeways off takes the names away, and on brings them back", !stage.roadNameGroup.visible && (stage.setLayers(LAYERS), run(), stage.roadNameGroup.visible));
+  let freed = 0;
+  for (const n of names) for (const part of [n.sprite.material, n.sprite.material.map]) part.addEventListener("dispose", () => freed++);
+  stage.dispose();
+  stage.dispose();
+  check("each freeway name is freed once", freed === names.length * 2, `${freed} of ${names.length * 2}`);
+  globalThis.document = plainDocument;
+}
+
+// ---------------------------------------------------------------------------
 // Summary
 // ---------------------------------------------------------------------------
 const passed = results.filter(Boolean).length;

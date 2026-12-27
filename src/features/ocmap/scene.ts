@@ -53,7 +53,7 @@ import { patchSeaShader } from "./seaPattern.ts";
 import { shoreDistances } from "./shore.ts";
 import { WindStreaks, createFogSheets } from "./weatherFx.ts";
 import { windToward } from "./wind.ts";
-import { clearOfCards, declutterLabels, type LabelBox } from "./declutter.ts";
+import { clearOfCards, declutterLabels, placeRovingLabels, type LabelBox } from "./declutter.ts";
 import {
   createSoftCloudTexture,
   createWaterAlbedoTexture,
@@ -125,6 +125,15 @@ interface PolylineRecord {
   casing: THREE.Mesh<THREE.TubeGeometry, THREE.MeshBasicMaterial> | null;
 }
 
+/** One name of a freeway, and the places along the drawn road it may stand. */
+interface RoadNameRecord {
+  road: PolylineRecord;
+  sprite: THREE.Sprite;
+  spots: Array<{ x: number; z: number; elevFt: number }>;
+  /** The place it has now; -1 while none is free. */
+  at: number;
+}
+
 interface CloudClusterRecord {
   station: WeatherStationReading;
   group: THREE.Group;
@@ -169,6 +178,12 @@ const RAIN_COUNT = 3600;
 /** Labels are drawn at 22 and 17 px type, then shown at this scale: 14.5 and 11.2 px on screen. */
 const LABEL_SCALE = 0.66;
 const CITY_LABELS = 9;
+/** Freeway names: 22 px type shown at 11.4 px, the smallest names on the map. */
+const ROAD_LABEL_SCALE = 0.52;
+/** A road longer than this has a name on each half. */
+const TWO_NAMES_KM = 40;
+/** Places tried for each name, spread along its stretch of road. */
+const ROAD_NAME_SPOTS = 13;
 /** Gap between a tower's top and the selected place's label. */
 const LABEL_GAP = 0.9;
 /** Station rates adding up to this many inches an hour use every drop; a drizzle uses its share. */
@@ -220,6 +235,7 @@ function createPillSprite(
   subtitle: string | undefined,
   accentHex: string,
   bgColor = "rgba(8, 13, 24, 0.88)",
+  scale = LABEL_SCALE,
 ): { sprite: THREE.Sprite; texture: THREE.CanvasTexture } {
   const dpr = 2;
   const padX = 16;
@@ -297,7 +313,7 @@ function createPillSprite(
   const sprite = new THREE.Sprite(material);
   // Stands on its anchor, so the label never covers the thing it names.
   sprite.center.set(0.5, 0);
-  sprite.userData.px = { w: logicalW * LABEL_SCALE, h: logicalH * LABEL_SCALE };
+  sprite.userData.px = { w: logicalW * scale, h: logicalH * scale };
   sprite.renderOrder = 30;
   return { sprite, texture };
 }
@@ -391,6 +407,8 @@ export class OcMapStage {
   private readonly landmarkRecords: LandmarkRecord[] = [];
   private pillarRecords: PillarRecord[] = [];
   private readonly cityLabelGroup = new THREE.Group();
+  private readonly roadNameGroup = new THREE.Group();
+  private readonly roadNames: RoadNameRecord[] = [];
   private readonly cityLabels: Array<{ city: OcCity; sprite: THREE.Sprite; groundFt: number }> = [];
   private cloudRecords: CloudClusterRecord[] = [];
   private beaconRecords: BeaconRecord[] = [];
@@ -603,6 +621,7 @@ export class OcMapStage {
     this.scene.add(this.landmarkGroup);
     this.scene.add(this.populationGroup);
     this.scene.add(this.cityLabelGroup);
+    this.scene.add(this.roadNameGroup);
     this.scene.add(this.weatherCloudGroup);
     this.scene.add(this.rainGroup);
     this.scene.add(this.fogGroup);
@@ -660,6 +679,7 @@ export class OcMapStage {
     this.initPolylineRecords(OC_RIVERS, this.riverRecords, this.riverGroup, 0.14, 0.11, false);
     this.initLandmarks();
     this.initCityLabels();
+    this.initRoadNames();
 
     this.updateTerrainGeometry();
     this.updateTerrainColors();
@@ -852,6 +872,7 @@ export class OcMapStage {
     this.clearGroupChildren(this.riverGroup);
     this.clearGroupChildren(this.landmarkGroup);
     this.clearGroupChildren(this.cityLabelGroup);
+    this.clearGroupChildren(this.roadNameGroup);
 
     disposeObjectResources(this.scene);
     this.waterAlbedoTex.dispose();
@@ -1156,14 +1177,22 @@ export class OcMapStage {
     }
   }
 
+  /** The height a road or river is drawn at, where its own height is `elevFt`. */
+  private lineY(rec: PolylineRecord, elevFt: number): number {
+    return Math.max(WATER_LEVEL_Y + 0.08, elevationFtToWorldY(elevFt, this.currentExag)) + rec.liftY;
+  }
+
+  private moveRoadNames(): void {
+    for (const r of this.roadNames) {
+      const s = r.spots[r.at];
+      if (s) r.sprite.position.y = this.lineY(r.road, s.elevFt);
+    }
+  }
+
   private rebuildPolylineGeometries(records: PolylineRecord[]): void {
-    const exag = this.currentExag;
     for (const rec of records) {
       if (rec.samples.length < 2) continue;
-      const vecs = rec.samples.map((s) => {
-        const y = Math.max(WATER_LEVEL_Y + 0.08, elevationFtToWorldY(s.elevFt, exag)) + rec.liftY;
-        return new THREE.Vector3(s.x, y, s.z);
-      });
+      const vecs = rec.samples.map((s) => new THREE.Vector3(s.x, this.lineY(rec, s.elevFt), s.z));
       const curve = new THREE.CatmullRomCurve3(vecs);
       const steps = Math.max(24, vecs.length * 2);
       curve.arcLengthDivisions = steps * 2;
@@ -1257,6 +1286,31 @@ export class OcMapStage {
       this.cityLabelGroup.add(sprite);
       this.cityLabels.push({ city, sprite, groundFt: this.groundFtAt(w.x, w.z) });
     }
+  }
+
+  private initRoadNames(): void {
+    const kmPerUnit = ((OC_BOUNDS.maxLat - OC_BOUNDS.minLat) * 110.916) / OC_WORLD_DEPTH;
+    for (const road of this.freewayRecords) {
+      const { samples, feature } = road;
+      const km = samples.slice(1).reduce((sum, s, i) => sum + Math.hypot(s.x - samples[i]!.x, s.z - samples[i]!.z), 0) * kmPerUnit;
+      const names = km > TWO_NAMES_KM ? 2 : 1;
+      for (let n = 0; n < names; n++) {
+        const { sprite } = createPillSprite(feature.label, undefined, feature.color, "rgba(30, 22, 8, 0.86)", ROAD_LABEL_SCALE);
+        // Under the place names, should the two ever meet mid-move.
+        sprite.renderOrder = 29;
+        sprite.visible = false;
+        // The middle of its stretch first, then further and further out to both sides.
+        const spots = Array.from({ length: ROAD_NAME_SPOTS }, (_, i) => {
+          const out = (Math.ceil(i / 2) * (i % 2 ? 1 : -1)) / (ROAD_NAME_SPOTS + 1);
+          return samples[Math.round(((n + 0.5 + out) / names) * (samples.length - 1))]!;
+        });
+        this.roadNameGroup.add(sprite);
+        this.roadNames.push({ road, sprite, spots, at: -1 });
+      }
+    }
+    // Every road gets its first name before any gets a second.
+    const first = this.roadNames.filter((r, i) => this.roadNames[i - 1]?.road !== r.road);
+    this.roadNames.splice(0, Infinity, ...first, ...this.roadNames.filter((r) => !first.includes(r)));
   }
 
   /** City names sit on their tower, or just above the ground when the city towers are off. */
@@ -1765,6 +1819,7 @@ export class OcMapStage {
 
   private applyVisibilityFlags(): void {
     this.freewayGroup.visible = this.layers.showFreeways;
+    this.roadNameGroup.visible = this.layers.showFreeways;
     this.riverGroup.visible = this.layers.showRivers;
     this.landmarkGroup.visible = this.layers.showPeaks;
     this.weatherCloudGroup.visible = this.layers.showRainAndClouds;
@@ -2101,6 +2156,7 @@ export class OcMapStage {
     if (this.needsOverlaysReposition) {
       this.rebuildPolylineGeometries(this.freewayRecords);
       this.rebuildPolylineGeometries(this.riverRecords);
+      this.moveRoadNames();
       this.repositionLandmarks();
       this.repositionWeatherOverlays();
       this.updatePillarTargets(false);
@@ -2237,7 +2293,6 @@ export class OcMapStage {
       if (this.selected?.kind === "city" && this.selected.id === l.city.id) l.sprite.visible = false;
       else pills.push({ sprite: l.sprite, rank: 2e4 + l.city.population / 1000 });
     }
-    if (pills.length === 0) return;
     this.camera.updateMatrixWorld();
     const viewW = this.lastRenderW;
     const viewH = this.lastRenderH;
@@ -2276,6 +2331,35 @@ export class OcMapStage {
     const show = declutterLabels(boxes, viewW, 16, viewH, this.cardRects);
     live.forEach((p, i) => {
       p.sprite.visible = show[i]!;
+    });
+    if (this.roadNameGroup.visible) this.placeRoadNames(boxes.filter((_, i) => show[i]), focal);
+  }
+
+  /** Freeway names take the room the places leave: each stands on the first free spot along its road. */
+  private placeRoadNames(drawn: LabelBox[], focal: number): void {
+    const viewW = this.lastRenderW;
+    const viewH = this.lastRenderH;
+    const at = new THREE.Vector3();
+    const names = this.roadNames.map((r) => {
+      const { w, h } = r.sprite.userData.px as { w: number; h: number };
+      const spots = r.spots.map((s) => {
+        at.set(s.x, this.lineY(r.road, s.elevFt), s.z).applyMatrix4(this.camera.matrixWorldInverse);
+        const k = focal / -at.z;
+        // Behind the camera: nowhere on screen.
+        if (-at.z <= this.camera.near) return { x: -1e6, y: -1e6, w, h };
+        return { x: viewW / 2 + at.x * k, y: viewH / 2 - at.y * k - h / 2, w, h };
+      });
+      return { spots, at: r.at };
+    });
+    placeRovingLabels(names, drawn, viewW, viewH, this.cardRects).forEach((spot, i) => {
+      const r = this.roadNames[i]!;
+      const s = r.spots[spot];
+      r.at = spot;
+      r.sprite.visible = !!s;
+      if (!s) return;
+      const { w, h } = r.sprite.userData.px as { w: number; h: number };
+      r.sprite.scale.set(w / focal, h / focal, 1);
+      r.sprite.position.set(s.x, this.lineY(r.road, s.elevFt), s.z);
     });
   }
 }
