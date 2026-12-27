@@ -12,12 +12,14 @@ import { GripVertical, Home, RotateCcw, Search, SlidersHorizontal, Sparkles, X }
 import { Badge, Button, Segmented, Slider, Switch } from "@/core/ui";
 import type { ModelStage } from "../models/viewer";
 import { useSandbox } from "../creatures/sandbox";
-import { mobOf, setKnob } from "../hub/mob/mobKnobs";
-import { setDay, useDay } from "../models/engine/day";
+import { HUB_GROUPS } from "../hub/mob/mobGroups";
+import { followHelpers, mobOf } from "../hub/mob/mobKnobs";
+import { MobGroups } from "../hub/mob/MobTools";
+import { clearDayOverride, overrideDay, setDay, useDay } from "../models/engine/day";
 import { clockOf } from "../models/engine/daylight";
 import { TUNE as PLAYER_TUNE } from "../playtest/physics";
 import { boundStage } from "../tune/stageSettings";
-import { useZombies } from "../zombies/ZombiesHud";
+import { clearZombiesOverride, overrideZombies, useZombies } from "../zombies/tune";
 import { HIGHLIGHT_EVENT, type HighlightDetail } from "../agents/coordpanel/groupChatModel";
 import { defaultsFor, deriveBallistics, useBallistics, type FireMode } from "./ballistics";
 import { createDefenseBuild } from "./defenseBuild";
@@ -142,27 +144,25 @@ function openingSpot(view: HTMLElement | null | undefined): PanelSpot {
   return { left, top, maxHeight: under >= 240 ? under : undefined };
 }
 
-/** Size and damage of the one mob J has selected: the same two controls as its own page. */
+/** The one mob J has selected: the same folded settings as its own page. */
 function SelectedMob({ stage }: { stage: ModelStage | null }) {
   const id = useSandbox((s) => s.selected);
   const [, redraw] = React.useReducer((n: number) => n + 1, 0);
-  const mob = stage?.world && !(id === "main" && stage.mainIsItem()) ? mobOf(stage, id) : null;
-  if (!stage || !mob) return <p className="text-small text-fg-muted" data-mod-hub-mob="">Select a mob in the sandbox to set its size and damage.</p>;
-  const knob = (k: "size" | "damage", label: string, min: number, max: number, step: number) => (
-    <div>
-      <div className="flex justify-between text-small text-fg-muted">
-        <span>{label}</span>
-        <b className="text-fg tabular-nums">{mob[k].toFixed(2)}×</b>
-      </div>
-      <Slider aria-label={`${mob.name} ${label}`} min={min} max={max} step={step} value={[mob[k]]}
-        onValueChange={([v]) => { setKnob(stage, mob.id, k, v!); redraw(); }} />
-    </div>
-  );
+  const mob = stage?.world && !(id === "main" ? stage.mainIsItem() : stage.guest(id ?? "")?.item) ? mobOf(stage, id ?? "") : null;
+  const shown = !!mob;
+  /* its health moves by itself, and a hitbox ring follows it */
+  React.useEffect(() => {
+    if (!stage || !shown) return;
+    const t = window.setInterval(() => { followHelpers(stage); redraw(); }, 400);
+    return () => window.clearInterval(t);
+  }, [stage, shown]);
+  if (!stage || !mob) return <p className="text-small text-fg-muted" data-mod-hub-mob="">Select a mob in the sandbox to change its settings.</p>;
   return (
     <div className="space-y-1.5" data-mod-hub-mob={mob.id}>
       <h3 className="truncate text-small font-medium">{mob.name}</h3>
-      {knob("size", "Size", 0.1, 5, 0.05)}
-      {knob("damage", "Damage", 0, 10, 0.1)}
+      <div className="flex flex-col gap-2 rounded-lg p-1.5 text-small" style={{ background: "#120c22" }}>
+        <MobGroups key={mob.id} st={stage} mob={mob} item={false} only={HUB_GROUPS} done={redraw} />
+      </div>
     </div>
   );
 }
@@ -226,16 +226,16 @@ export function ModHubPanel({ stage, kit, onClose, onOpenLab }: Props) {
     stage: liveStage as unknown as LiveStageLike | null,
     kit: liveKit as unknown as LiveKitLike | null,
     preserveCamera: true,
-    setDay: (patch) => setDay(patch),
+    /* over J's own time and sliders for this session, never saved as his */
+    setDay: overrideDay,
+    clearDay: clearDayOverride,
     setZombies: ({ on, startRound, gameSpeed }) => {
-      const z = useZombies.getState();
-      if (startRound !== undefined || gameSpeed !== undefined) {
-        z.setTune({
-          ...(startRound !== undefined ? { startRound } : {}),
-          ...(gameSpeed !== undefined ? { gameSpeed } : {}),
-        });
-      }
-      z.set({ on, tuneOpen: false });
+      overrideZombies({ ...(startRound !== undefined ? { startRound } : {}), ...(gameSpeed !== undefined ? { gameSpeed } : {}) });
+      useZombies.getState().set({ on, tuneOpen: false });
+    },
+    clearZombies: () => {
+      clearZombiesOverride();
+      useZombies.getState().set({ on: false, tuneOpen: false });
     },
   }), [liveStage, liveKit]);
 

@@ -1627,6 +1627,9 @@ export type LiveSandboxAdapters = {
   kit?: LiveKitLike | null;
   setDay?: (patch: { hour?: number; run?: boolean }) => void;
   setZombies?: (patch: { on: boolean; startRound?: number; gameSpeed?: number }) => void;
+  /** Reset: J's own time and zombie sliders come back. Without these the defaults are set. */
+  clearDay?: () => void;
+  clearZombies?: () => void;
   preserveCamera?: boolean;
   /** When false, skips writing to global zustand stores (used for isolated dry-runs). Defaults to true. */
   syncStores?: boolean;
@@ -2000,8 +2003,9 @@ export function resetLiveSandbox(adapters: LiveSandboxAdapters = {}): ApplySandb
     appliedSystems.push("physics", "movement", "wallJump", "powerSlam", "pixelGore", "sky", "ballistics");
   }
 
-  if (adapters.setDay) {
-    adapters.setDay({ hour: START_HOUR, run: false });
+  if (adapters.clearDay || adapters.setDay) {
+    if (adapters.clearDay) adapters.clearDay();
+    else adapters.setDay?.({ hour: START_HOUR, run: false });
     appliedSystems.push("daylight");
   }
 
@@ -2038,8 +2042,9 @@ export function resetLiveSandbox(adapters: LiveSandboxAdapters = {}): ApplySandb
     appliedSystems.push("defenseBudget", "nightMobs", "loadout");
   }
 
-  if (adapters.setZombies) {
-    adapters.setZombies({ on: false, startRound: 1, gameSpeed: 1 });
+  if (adapters.clearZombies || adapters.setZombies) {
+    if (adapters.clearZombies) adapters.clearZombies();
+    else adapters.setZombies?.({ on: false, startRound: 1, gameSpeed: 1 });
     appliedSystems.push("zombies");
   }
 

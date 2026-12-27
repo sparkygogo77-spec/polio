@@ -11,19 +11,12 @@
  * `window.__zombies` (tests and scripts): state, shoot, reload, restart, tune.
  */
 import * as React from "react";
-import { create } from "zustand";
 import type { ModelStage } from "@/features/models/viewer";
-import { ZombieMode, TUNE_DEFAULT, type ZombieState, type ZombieTune } from "@/features/models/stage/zombies";
+import { ZombieMode, type ZombieState, type ZombieTune } from "@/features/models/stage/zombies";
 import type { Part } from "./rules";
+import { loadZombies, useZombies } from "./tune";
 
-const KEY = "polio.sandbox.zombies.v1";
-const readTune = (): ZombieTune => { try { return { ...TUNE_DEFAULT, ...(JSON.parse(localStorage.getItem(KEY) ?? "{}") as Partial<ZombieTune>) }; } catch { return TUNE_DEFAULT; } };
-
-export const useZombies = create<{ on: boolean; tuneOpen: boolean; st: ZombieState | null; act: { reload: () => void; restart: () => void } | null; tune: ZombieTune; set: (p: Partial<{ on: boolean; tuneOpen: boolean }>) => void; setTune: (t: Partial<ZombieTune>) => void }>((set, get) => ({
-  on: false, tuneOpen: false, st: null, act: null, tune: TUNE_DEFAULT,
-  set: (p) => set(p),
-  setTune: (t) => { const tune = { ...get().tune, ...t }; set({ tune }); try { localStorage.setItem(KEY, JSON.stringify(tune)); } catch { /* private window */ } },
-}));
+export { useZombies };
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", RED = "#ff5a4d", BG = "rgba(10,6,20,.84)", EDGE = "rgba(255,255,255,.18)";
 const btn: React.CSSProperties = { height: 24, color: "#fff", background: "rgba(255,255,255,.08)", border: `1px solid ${EDGE}` };
@@ -72,7 +65,7 @@ export function ZombiesHud({ stage }: { stage: () => ModelStage | null }) {
   const [st, setSt] = React.useState<ZombieState | null>(null);
   const [now, setNow] = React.useState(0);
 
-  React.useEffect(() => { useZombies.setState({ tune: readTune() }); return () => useZombies.getState().set({ on: false, tuneOpen: false }); }, []);
+  React.useEffect(() => { loadZombies(); return () => useZombies.getState().set({ on: false, tuneOpen: false }); }, []);
 
   /* The mode lives on the stage while the switch is on. */
   React.useEffect(() => {

@@ -10,7 +10,15 @@ const KEY = "polio.sandbox.day.v1";
 type Day = { hour: number; /** the sun goes round by itself, a game day in 20 minutes */ run: boolean };
 const read = (): Day => { try { const v = JSON.parse(localStorage.getItem(KEY) ?? "null") as Partial<Day> | null; return { hour: typeof v?.hour === "number" && v.hour >= 0 && v.hour < 24 ? v.hour : START_HOUR, run: v?.run === true }; } catch { return { hour: START_HOUR, run: false }; } };
 export const useDay = create<Day>()(() => (typeof window === "undefined" ? { hour: START_HOUR, run: false } : read()));
-export const setDay = (p: Partial<Day>) => { useDay.setState(p); try { const { hour, run } = useDay.getState(); localStorage.setItem(KEY, JSON.stringify({ hour, run })); } catch { /* this visit only */ } };
+/** J's own time of day while a sandbox's lies over it. */
+let own: Day | null = null;
+/** The hour or the moving sun as J sets it: his, and saved (a sandbox's time lying over his is not). */
+export const setDay = (p: Partial<Day>) => { if (own) own = { ...own, ...p }; useDay.setState(p); try { const { hour, run } = own ?? useDay.getState(); localStorage.setItem(KEY, JSON.stringify({ hour, run })); } catch { /* this visit only */ } };
+
+/** A sandbox's own time: live now, never saved. */
+export function overrideDay(p: Partial<Day>) { const { hour, run } = useDay.getState(); own ??= { hour, run }; useDay.setState({ ...own, ...p }); }
+/** The sandbox is left: J's own time is back. */
+export function clearDayOverride() { if (own) useDay.setState(own); own = null; }
 
 type Was = { at: number; set?: string; hour: number; dim: number; ambient: [THREE.Light, number][]; env: number };
 const was = new WeakMap<ModelStage, Was>();
@@ -28,7 +36,7 @@ export function dayFrame(st: ModelStage): boolean {
   if (s.run && !st.paused) {
     const next = (s.hour + (Math.min(0.5, (now - w.at) / 1000) * 24) / DAY_S) % 24;
     useDay.setState({ hour: next });
-    if (Math.floor(next * 2) !== Math.floor(s.hour * 2)) setDay({});
+    if (!own && Math.floor(next * 2) !== Math.floor(s.hour * 2)) setDay({});
   }
   w.at = now;
   const set = `${SKYSET.turn}|${SKYSET.sky}`; if (set !== w.set) { w.set = set; w.hour = NaN; }
