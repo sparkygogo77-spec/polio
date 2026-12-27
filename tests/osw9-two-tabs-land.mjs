@@ -257,5 +257,23 @@ const press = (f) => { try { return f(); } catch { return undefined; } };
   c.run(() => S(c).keepLayout("l", "rows"));
   check("3 a choice made before the first read keeps what was saved", () => onDisk(KEY).ratings.x === 5 && onDisk(KEY).windows[0].id === "kept" && onDisk(KEY).layouts.l === "rows", () => disk.get(KEY));
 }
+/* ------------------------------------------------------------------ 4. scrapped models */
+{
+  const KEY = "polio.hub.scrapped.v1";
+  const [a, b] = await two("features/hub/scrap.ts", { [KEY]: [{ id: "old", name: "Old", at: 5 }] });
+  const ids = (t) => t.m.useScrapped.getState().list.map((s) => s.id).join();
+  a.run((m) => m.scrap("a1", "A"));
+  const w = b.writes;
+  check("4 a model scrapped in the other tab goes here, unwritten", () => ids(b) === "a1,old" && b.writes === w, () => ids(b));
+  b.run((m) => m.scrap("b1", "B"));
+  check("4 scraps from both tabs are kept, as the list it was", () => onDisk(KEY).map((s) => s.id).sort().join() === "a1,b1,old" && ids(a).endsWith("old"), () => disk.get(KEY));
+  a.run((m) => m.unscrap("old")); b.run((m) => m.scrap("b2", "B2"));
+  check("4 one brought back in either tab stays back", () => !onDisk(KEY).some((s) => s.id === "old") && !ids(b).includes("old"), () => disk.get(KEY));
+  full = "b"; b.run((m) => m.scrap("b3", "B3")); full = false;
+  a.run((m) => m.scrap("a2", "A2"));
+  check("4 one a full browser refused stays scrapped in this tab", () => ids(b).includes("b3") && ids(b).includes("a2"), () => ids(b));
+  b.run((m) => m.unscrap("a2"));
+  check("4 and is saved once there is room", () => onDisk(KEY).some((s) => s.id === "b3") && !ids(a).includes("a2") && ids(a).includes("b3"), () => disk.get(KEY));
+}
 console.log(bad ? `\n${bad} failed` : "\nall ok");
 process.exit(bad ? 1 : 0);
