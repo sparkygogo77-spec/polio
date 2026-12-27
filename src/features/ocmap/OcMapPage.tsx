@@ -205,6 +205,9 @@ type SearchResult =
       elevFt: number;
     };
 
+/** Under this the weather cards would cover the map, so they fold into one line. */
+const TIGHT_VIEW_PX = 520;
+
 type DirectoryTab = "cities" | "zips" | "peaks";
 
 function fmtInt(n: number): string {
@@ -262,6 +265,9 @@ export function OcMapPage(_props: RouteProps) {
   const pageRef = React.useRef<HTMLDivElement | null>(null);
   const stageContainerRef = React.useRef<HTMLDivElement | null>(null);
   const stageRef = React.useRef<OcMapStage | null>(null);
+  const weatherCardsRef = React.useRef<HTMLDivElement | null>(null);
+  const weatherLineRef = React.useRef<HTMLButtonElement | null>(null);
+  const bottomStripRef = React.useRef<HTMLDivElement | null>(null);
 
   const [layers, setLayers] = React.useState<OcMapLayerState>(DEFAULT_LAYERS);
   const [scenarioId, setScenarioId] = React.useState<WeatherScenarioId>("live");
@@ -286,6 +292,9 @@ export function OcMapPage(_props: RouteProps) {
     left: true,
     right: true,
   });
+  const [tightView, setTightView] = React.useState(false);
+  const [weatherOpen, setWeatherOpen] = React.useState(false);
+  const weatherFolds = narrow || tightView;
   const [activePreset, setActivePreset] = React.useState<CameraPresetId>("full_county");
   const [stageError, setStageError] = React.useState<string | null>(null);
   const [contextLost, setContextLost] = React.useState(false);
@@ -324,6 +333,14 @@ export function OcMapPage(_props: RouteProps) {
           onContextLost: (lost) => {
             setContextLost(lost);
           },
+          onViewWidth: (width) => setTightView(width < TIGHT_VIEW_PX),
+          // Folded weather counts as its one line, also while the user has it open over the map.
+          freeRect: () => {
+            const view = container.getBoundingClientRect();
+            const above = (weatherLineRef.current ?? weatherCardsRef.current)?.getBoundingClientRect().bottom ?? view.top;
+            const below = bottomStripRef.current?.getBoundingClientRect().top ?? view.bottom;
+            return { x: 0, y: above - view.top, w: view.width, h: below - above };
+          },
         },
       });
       stageRef.current = stage;
@@ -361,6 +378,11 @@ export function OcMapPage(_props: RouteProps) {
   React.useEffect(() => {
     stageRef.current?.setWeather(weather);
   }, [weather]);
+
+  // The weather cards changed height: frame the map for the space that is left now
+  React.useEffect(() => {
+    stageRef.current?.refit();
+  }, [weather, weatherFolds]);
 
   React.useEffect(() => {
     stageRef.current?.setSelected(selected);
@@ -1124,10 +1146,37 @@ export function OcMapPage(_props: RouteProps) {
 
         {/* TOP-RIGHT FLOATING "ACTIVE RAIN & HIGH-ELEVATION WEATHER" CHIPS */}
         <div
+          ref={weatherCardsRef}
           className={`absolute ${
             narrow ? "top-12 left-3 right-3" : rightOpen ? "top-3 right-3" : "top-3 right-28"
           } z-10 flex flex-col items-end gap-2 max-w-[380px] pointer-events-none`}
         >
+          {weatherFolds && (
+            <button
+              ref={weatherLineRef}
+              type="button"
+              data-oc-weather-line=""
+              aria-expanded={weatherOpen}
+              onClick={() => setWeatherOpen((open) => !open)}
+              className="pointer-events-auto flex max-w-full items-center gap-1.5 rounded-md bg-slate-950/88 backdrop-blur-md border border-slate-700/80 hover:border-cyan-400/60 px-2.5 py-1.5 text-[11px] text-slate-100 shadow-lg"
+            >
+              {rainingStations.length > 0 ? (
+                <CloudRain className="w-3.5 h-3.5 shrink-0 text-sky-400" />
+              ) : (
+                <Sun className="w-3.5 h-3.5 shrink-0 text-amber-300" />
+              )}
+              <span className="truncate">
+                {rainingStations.length > 0
+                  ? `Rain in ${rainingStations.length} zone${rainingStations.length === 1 ? "" : "s"}`
+                  : "Dry"}
+                {coastReading && ` · Coast ${Math.round(coastReading.tempF)}°F`}
+                {santiagoReading && ` · Peak ${Math.round(santiagoReading.tempF)}°F`}
+              </span>
+              <ChevronRight className={`w-3.5 h-3.5 shrink-0 text-cyan-300 transition-transform ${weatherOpen ? "rotate-90" : ""}`} />
+            </button>
+          )}
+          {(!weatherFolds || weatherOpen) && (
+          <>
           {/* Rain Watch Chip */}
           <div className="pointer-events-auto rounded-lg bg-slate-950/82 backdrop-blur-md border border-slate-700/75 shadow-xl px-3 py-2 text-[11px] w-full">
             <div className="flex items-center justify-between gap-2 mb-1">
@@ -1252,6 +1301,8 @@ export function OcMapPage(_props: RouteProps) {
               )}
             </div>
           )}
+          </>
+          )}
         </div>
 
         {/* Hover Entity Floating Tag */}
@@ -1281,7 +1332,7 @@ export function OcMapPage(_props: RouteProps) {
         )}
 
         {/* BOTTOM LIVE TELEMETRY STRIP */}
-        <div className="absolute bottom-3 left-3 right-3 z-10 pointer-events-none flex flex-wrap items-end justify-between gap-2">
+        <div ref={bottomStripRef} className="absolute bottom-3 left-3 right-3 z-10 pointer-events-none flex flex-wrap items-end justify-between gap-2">
           <div className="rounded-lg bg-slate-950/85 backdrop-blur-md border border-slate-800/90 px-3 py-1.5 shadow-xl text-[11px] flex flex-wrap items-center gap-x-3 gap-y-1 max-w-[78%]">
             {probe ? (
               <>

@@ -17,6 +17,7 @@ import type {
 } from "./types";
 import {
   OC_COASTLINE_POINTS,
+  OC_COUNTY_POLYGON,
   OC_FREEWAYS,
   OC_LANDMARKS,
   OC_RIVERS,
@@ -46,6 +47,8 @@ import {
   topoColor,
   type Rgb,
 } from "./palette.ts";
+import { fitCamera, type Vec3 } from "./framing.ts";
+import type { Rect } from "./stageKit.ts";
 import { gridElevationFt, gridSlopes, hillShade } from "./relief.ts";
 import { windToward } from "./wind.ts";
 import { declutterLabels, type LabelBox } from "./declutter.ts";
@@ -61,6 +64,10 @@ export interface OcMapStageCallbacks {
   onProbe?: (probe: TerrainProbeResult | null) => void;
   onHoverEntity?: (entity: SelectedMapEntity) => void;
   onContextLost?: (lost: boolean) => void;
+  /** The view got a new width: at the start and on every resize. */
+  onViewWidth?: (width: number) => void;
+  /** The part of the view the page's cards leave free, in pixels. Asked for whenever a preset is framed. */
+  freeRect?: () => Rect | null;
 }
 
 export interface OcMapStageOptions {
@@ -310,6 +317,7 @@ export class OcMapStage {
   private readonly callbacks: OcMapStageCallbacks;
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene: THREE.Scene;
+  private readonly haze = new THREE.FogExp2(0x070b14, 0.0028);
   private readonly camera: THREE.PerspectiveCamera;
   private readonly controls: OrbitControls;
   private readonly resizeObserver: ResizeObserver;
@@ -376,6 +384,8 @@ export class OcMapStage {
   private currentExag: number;
   private targetExag: number;
   private cameraGoal: CameraGoal | null = null;
+  /** The preset on show; null once the user has moved the camera or flown to a place. */
+  private heldPreset: CameraPresetId | null = "full_county";
   private rafId = 0;
   private disposed = false;
   private contextLost = false;
@@ -427,16 +437,16 @@ export class OcMapStage {
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x070b14);
-    this.scene.fog = new THREE.FogExp2(0x070b14, 0.0028);
+    this.scene.fog = this.haze;
 
-    this.camera = new THREE.PerspectiveCamera(42, width / height, 0.5, 520);
+    this.camera = new THREE.PerspectiveCamera(42, width / height, 0.5, 900);
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.07;
     this.controls.maxPolarAngle = Math.PI * 0.47;
     this.controls.minPolarAngle = 0.08;
     this.controls.minDistance = 14;
-    this.controls.maxDistance = 210;
+    this.controls.maxDistance = 420;
     this.controls.panSpeed = 0.9;
     this.controls.rotateSpeed = 0.72;
     this.controls.addEventListener("start", this.handleControlStart);
@@ -613,10 +623,8 @@ export class OcMapStage {
     this.updateSelectionVisuals();
 
     // Start on panoramic full_county view immediately
-    const startGoal = this.computePresetGoal("full_county");
-    this.camera.position.copy(startGoal.position);
-    this.controls.target.copy(startGoal.target);
-    this.controls.update();
+    this.callbacks.onViewWidth?.(width);
+    this.placeCamera(this.computePresetGoal("full_county"));
 
     // Pointer, WebGL context-loss & Resize bindings
     this.renderer.domElement.addEventListener("pointerdown", this.handlePointerDown);
@@ -686,10 +694,17 @@ export class OcMapStage {
   }
 
   public focusCamera(preset: CameraPresetId): void {
+    this.heldPreset = preset;
     this.cameraGoal = this.computePresetGoal(preset);
   }
 
+  /** The cards over the map changed size: glide to the new framing, unless the user has moved the camera. */
+  public refit(): void {
+    if (this.heldPreset) this.cameraGoal = this.computePresetGoal(this.heldPreset);
+  }
+
   public flyToLatLng(lat: number, lng: number, elevFt?: number): void {
+    this.heldPreset = null;
     const w = latLngToWorld(lat, lng);
     const e = elevFt ?? sampleElevationFt(lat, lng);
     const targetY = Math.max(0.25, elevationFtToWorldY(e, this.targetExag)) + 0.6;
@@ -726,6 +741,13 @@ export class OcMapStage {
     this.camera.updateProjectionMatrix();
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(width, height, false);
+    this.callbacks.onViewWidth?.(width);
+    if (this.heldPreset) {
+      const goal = this.computePresetGoal(this.heldPreset);
+      // Mid-flight, only the destination changes.
+      if (this.cameraGoal) this.cameraGoal = goal;
+      else this.placeCamera(goal);
+    }
     this.declutterPills();
     if (!this.contextLost) this.renderer.render(this.scene, this.camera);
   }
@@ -1846,60 +1868,68 @@ export class OcMapStage {
     if (this.selectionSprite) this.selectionSprite.position.y = groundY + at.labelY;
   }
 
+  private placeCamera(goal: CameraGoal): void {
+    this.camera.position.copy(goal.position);
+    this.controls.target.copy(goal.target);
+    this.controls.update();
+  }
+
   private computePresetGoal(preset: CameraPresetId): CameraGoal {
-    const aim = (lat: number, lng: number, y: number): THREE.Vector3 => {
+    const exag = this.targetExag;
+    const place = (lat: number, lng: number, y: number): Vec3 => {
       const w = latLngToWorld(lat, lng);
-      return new THREE.Vector3(w.x, y, w.z);
+      return { x: w.x, y, z: w.z };
+    };
+    /** A disc of ground to keep in view around one spot. */
+    const around = (lat: number, lng: number, y: number, radius: number): Vec3[] => {
+      const c = place(lat, lng, y);
+      return Array.from({ length: 8 }, (_, i) => ({
+        x: c.x + Math.cos((i * Math.PI) / 4) * radius,
+        y,
+        z: c.z + Math.sin((i * Math.PI) / 4) * radius,
+      }));
     };
 
+    let points: Vec3[];
+    let from: Vec3;
     switch (preset) {
-      case "saddleback": {
-        const t = aim(33.711, -117.534, elevationFtToWorldY(4200, this.targetExag));
-        return {
-          position: t.clone().add(new THREE.Vector3(-28, 17, 25)),
-          target: t,
-        };
-      }
-      case "coastal_bluffs": {
-        const t = aim(33.545, -117.785, 1.2);
-        return {
-          position: t.clone().add(new THREE.Vector3(-24, 10.5, 22)),
-          target: t,
-        };
-      }
-      case "central_basin": {
-        const t = aim(33.76, -117.91, 1.2);
-        return {
-          position: t.clone().add(new THREE.Vector3(-20, 26, 28)),
-          target: t,
-        };
-      }
-      case "south_foothills": {
-        const t = aim(33.56, -117.64, elevationFtToWorldY(800, this.targetExag));
-        return {
-          position: t.clone().add(new THREE.Vector3(-26, 20, 24)),
-          target: t,
-        };
-      }
-      case "top_down": {
-        const t = aim(33.72, -117.77, 0.5);
-        return {
-          position: t.clone().add(new THREE.Vector3(-2, 92, 16)),
-          target: t,
-        };
-      }
-      case "full_county":
+      case "saddleback":
+        points = around(33.711, -117.534, elevationFtToWorldY(4200, exag), 13);
+        from = { x: -28, y: 17, z: 25 };
+        break;
+      case "coastal_bluffs":
+        points = around(33.545, -117.785, 1.2, 12);
+        from = { x: -24, y: 10.5, z: 22 };
+        break;
+      case "central_basin":
+        points = around(33.76, -117.91, 1.2, 14);
+        from = { x: -20, y: 26, z: 28 };
+        break;
+      case "south_foothills":
+        points = around(33.56, -117.64, elevationFtToWorldY(800, exag), 13);
+        from = { x: -26, y: 20, z: 24 };
+        break;
       default: {
-        const t = aim(33.71, -117.75, 1.8);
-        return {
-          position: t.clone().add(new THREE.Vector3(-62, 59, 68)),
-          target: t,
-        };
+        // The border runs along the coast and over Santiago Peak; the peak also gets room for its pin.
+        points = OC_COUNTY_POLYGON.map((p) => {
+          const at = place(p.lat, p.lng, 0);
+          at.y = elevationFtToWorldY(Math.max(0, this.groundFtAt(at.x, at.z)), exag);
+          return at;
+        });
+        points.push(place(33.7106, -117.5342, elevationFtToWorldY(5689, exag) + 3.5));
+        from = preset === "top_down" ? { x: -2, y: 92, z: 16 } : { x: -62, y: 59, z: 68 };
       }
     }
+    const view = { w: this.lastRenderW, h: this.lastRenderH };
+    const fit = fitCamera(points, from, this.camera.fov, view, this.callbacks.freeRect?.() ?? null);
+    return {
+      position: new THREE.Vector3(fit.position.x, fit.position.y, fit.position.z),
+      target: new THREE.Vector3(fit.target.x, fit.target.y, fit.target.z),
+    };
   }
 
   private readonly handleControlStart = (): void => {
+    this.heldPreset = null;
     this.cameraGoal = null;
   };
 
@@ -2155,6 +2185,9 @@ export class OcMapStage {
     }
 
     this.controls.update();
+    // A tall narrow view stands further back; the haze must not swallow the land from there.
+    const away = this.camera.position.distanceTo(this.controls.target);
+    this.haze.density = Math.min(0.0028, 0.3 / away);
     if (this.labelFrame++ % 4 === 0) this.declutterPills();
     if (!this.contextLost) this.renderer.render(this.scene, this.camera);
   };
