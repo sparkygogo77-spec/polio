@@ -9,7 +9,7 @@ export const RIVER_RADIUS = 0.11;
 export const CASING_SHARE = 1.9;
 /** The middle of every line runs this far over its bed: at the closest zoom its underside is 0.02 units clear of it. */
 export const LINE_LIFT = ROAD_RADIUS * CLOSE_LINE_WIDTH + 0.02;
-/** The dark edge is this flat, so that it shows beside a road that lies on the ground instead of being buried under it. */
+/** The lower half of the dark edge is this flat, so that it shows beside a road that lies on the ground instead of being buried under it. */
 const CASING_FLATNESS = 0.15;
 /** Steepest a line leans to match the ground beside it, in units up for each unit across. */
 const MAX_LEAN = 1.5;
@@ -62,7 +62,8 @@ export function lineTube(curve: THREE.Curve<THREE.Vector3>, steps: number, radiu
       const i = r * ring + k;
       const x = pos.getX(i) - mid.x;
       const z = pos.getZ(i) - mid.z;
-      const y = (pos.getY(i) - mid.y) * (flat ? CASING_FLATNESS : 1) + (x * sideX + z * sideZ) * lean;
+      const up = pos.getY(i) - mid.y;
+      const y = (flat && up < 0 ? up * CASING_FLATNESS : up) + (x * sideX + z * sideZ) * lean;
       across.set([x, y, z], i * 3);
       pos.setY(i, mid.y + y);
     }

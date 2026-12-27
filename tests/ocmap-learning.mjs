@@ -1720,10 +1720,10 @@ for (const [w, h] of [[455, 648], [748, 570], [1050, 648]]) {
   const ringOf = (mesh, r, w) => {
     const p = mesh.geometry.getAttribute("position");
     const a = mesh.geometry.getAttribute("acrossLine");
-    const mid = new THREE.Vector3();
-    const at = Array.from({ length: 6 }, (_, k) => new THREE.Vector3().fromBufferAttribute(p, r * 7 + k).sub(new THREE.Vector3().fromBufferAttribute(a, r * 7 + k).multiplyScalar(1 - w)));
-    at.forEach((v) => mid.add(v));
-    mid.divideScalar(6);
+    const out = Array.from({ length: 6 }, (_, k) => new THREE.Vector3().fromBufferAttribute(a, r * 7 + k));
+    const at = out.map((o, k) => new THREE.Vector3().fromBufferAttribute(p, r * 7 + k).addScaledVector(o, w - 1));
+    // The spot all six points close in on.
+    const mid = at[0].clone().addScaledVector(out[0], -w);
     return { mid, half: Math.max(...at.map((v) => Math.hypot(v.x - mid.x, v.z - mid.z))) };
   };
   const widest = (mesh, w) => { const n = mesh.geometry.getAttribute("position").count / 7; return Math.max(...Array.from({ length: Math.ceil(n / 9) }, (_, i) => ringOf(mesh, i * 9, w).half)); };
@@ -1750,8 +1750,14 @@ for (const [w, h] of [[455, 648], [748, 570], [1050, 648]]) {
   check("they ease to 40% at the closest zoom, the edge keeping its share", Math.abs(seen[2].w - 0.4) < 1e-9 && seen[1].w > 0.6 && seen[1].w < 0.8 && seen.every((s) => close(s.road, seen[0].road * s.w) && close(s.creek, seen[0].creek * s.w) && Math.abs(s.edge / s.road - CASING_SHARE) < 0.001), seen.map((s) => s.w.toFixed(2)).join(", "));
   check("a freeway with its edge is wider than a creek at every zoom", seen.every((s) => s.edge > s.creek * 1.5));
   let shifted = 0;
-  for (const r of lines) for (const mesh of [r.tube, r.casing].filter(Boolean)) for (let i = 0; i < mesh.geometry.getAttribute("position").count / 7; i += 11) shifted = Math.max(shifted, ringOf(mesh, i, 1).mid.distanceTo(ringOf(mesh, i, 0.4).mid));
-  check("slimming never moves a line's middle", shifted < 1e-5, `${shifted.toExponential(1)} units`);
+  let offMiddle = 0;
+  for (const r of lines) for (const mesh of [r.tube, r.casing].filter(Boolean)) for (let i = 0; i < mesh.geometry.getAttribute("position").count / 7; i += 11) {
+    const slim = ringOf(mesh, i, 0.4).mid;
+    shifted = Math.max(shifted, ringOf(mesh, i, 1).mid.distanceTo(slim));
+    const { path: middle, tubularSegments } = mesh.geometry.parameters;
+    offMiddle = Math.max(offMiddle, middle.getPointAt(i / tubularSegments).distanceTo(slim));
+  }
+  check("slimming never moves a line's middle", shifted < 1e-5 && offMiddle < 2e-5, `${shifted.toExponential(1)} units, ${offMiddle.toExponential(1)} off the line it is strung on`);
   const madeOnce = lines.map((r) => r.tube.geometry);
   zoomTo(near);
   frame();

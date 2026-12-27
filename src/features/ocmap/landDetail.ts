@@ -48,8 +48,8 @@ function folds(x: number, z: number, size: number, turnCos: number, turnSin: num
 /** What to multiply the land's colour by. `grade` is its steepness (1 is 45 degrees in life) and `strength` how much shows. */
 export function landDetail(x: number, z: number, grade: number, unitsPerPx: number, strength: number): number {
   const all =
-    folds(x, z, 0.9, 0.8, 0.6, unitsPerPx) * 0.9 + folds(x, z, 0.41, 0.28, 0.96, unitsPerPx) * 0.7 + folds(x, z, 0.19, -0.6, 0.8, unitsPerPx) * 0.5;
-  const steep = 0.05 + 0.95 * ramp(0.06, 0.35, grade);
+    folds(x, z, 0.9, 0.8, 0.6, unitsPerPx) * 2.2 + folds(x, z, 0.41, 0.28, 0.96, unitsPerPx) * 1.7 + folds(x, z, 0.19, -0.6, 0.8, unitsPerPx) * 1.1;
+  const steep = 0.05 + 0.95 * ramp(0.05, 0.25, grade);
   return 1 + DETAIL_LIMIT * Math.min(1, Math.max(-1, all)) * steep * strength;
 }
 
@@ -77,8 +77,8 @@ float folds(float x, float z, float size, float turnCos, float turnSin, float un
   return (bumps(u + du, v + dv) - bumps(u - du, v - dv)) * (1.0 - smoothstep(0.25, 0.5, unitsPerPx / size));
 }
 float landDetail(float x, float z, float grade, float unitsPerPx, float strength) {
-  float all = folds(x, z, 0.9, 0.8, 0.6, unitsPerPx) * 0.9 + folds(x, z, 0.41, 0.28, 0.96, unitsPerPx) * 0.7 + folds(x, z, 0.19, -0.6, 0.8, unitsPerPx) * 0.5;
-  float steep = 0.05 + 0.95 * smoothstep(0.06, 0.35, grade);
+  float all = folds(x, z, 0.9, 0.8, 0.6, unitsPerPx) * 2.2 + folds(x, z, 0.41, 0.28, 0.96, unitsPerPx) * 1.7 + folds(x, z, 0.19, -0.6, 0.8, unitsPerPx) * 1.1;
+  float steep = 0.05 + 0.95 * smoothstep(0.05, 0.25, grade);
   return 1.0 + ${DETAIL_LIMIT} * min(1.0, max(-1.0, all)) * steep * strength;
 }
 `;
