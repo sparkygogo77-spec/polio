@@ -289,10 +289,72 @@ export function tidyLanes(lanes: unknown, now: number, busy: readonly string[] =
   return out;
 }
 
+/* ------------------------------------------------------------------ starting a new chat */
+
+/** The two J picks between, and the model each one runs. */
+export const LAUNCH_MODELS = { opus: "claude-opus-5-6", fable: "claude-fable-5-2" } as const;
+export const LAUNCH_EFFORTS = ["low", "medium"] as const;
+export const LAUNCH_TITLE_MAX = 80, LAUNCH_PROMPT_MAX = 20_000;
+export type SwarmLaunch = { model: keyof typeof LAUNCH_MODELS; effort: (typeof LAUNCH_EFFORTS)[number]; title: string; prompt: string };
+/** What a start answers with: the lane's code is how the C-Panel will name the chat. */
+export type SwarmLaunched = { id: string; code: string; title: string };
+
+/** A start request, trimmed, or in words why it cannot start. Nothing else in the request is carried on. */
+export function checkLaunch(body: unknown): SwarmLaunch | string {
+  if (!isObj(body)) return "Send a model, an effort, a title and a prompt.";
+  const { model, effort } = body;
+  if (typeof model !== "string" || !Object.hasOwn(LAUNCH_MODELS, model)) return "The model is opus or fable.";
+  if (typeof effort !== "string" || !LAUNCH_EFFORTS.some((e) => e === effort)) return "The effort is low or medium.";
+  const title = typeof body.title === "string" ? body.title.replace(/\s+/g, " ").trim() : "";
+  if (!title) return "Give the chat a title.";
+  if (title.length > LAUNCH_TITLE_MAX) return `The title is at most ${LAUNCH_TITLE_MAX} characters.`;
+  /* The starter reads "--word" as one of its own options, and a control character has no place in a name. */
+  if (title.startsWith("-") || /[\u0000-\u001f\u007f]/.test(title)) return "The title cannot start with a dash.";
+  const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
+  if (!prompt) return "Write what the chat should do.";
+  if (prompt.length > LAUNCH_PROMPT_MAX) return `The prompt is at most ${LAUNCH_PROMPT_MAX} characters.`;
+  return { model: model as SwarmLaunch["model"], effort: effort as SwarmLaunch["effort"], title, prompt };
+}
+
+/** "Fix the water shader", "m4k2x9" → "FIX_THE_WATER_SHADER_M4K2X9": the title in a lane's letters, and never twice the same. */
+export function launchCode(title: string, id: string): string {
+  const words = title.toUpperCase().replace(/[^A-Z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 32).replace(/_+$/, "");
+  return `${words || "CHAT"}_${id.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(-6)}`;
+}
+
+/** What node is given to start the chat. The prompt travels as a file: no shell, no quoting, any length. */
+export function launchArgs(script: string, cmd: SwarmLaunch, code: string, promptFile: string): string[] {
+  return [
+    script, "--code", code, "--role", cmd.title, "--model", LAUNCH_MODELS[cmd.model], "--effort", cmd.effort,
+    "--prompt-file", promptFile, "--allowedTools", "Read,Write,Edit,Glob,Grep,Bash", "--force-long",
+  ];
+}
+
+export type SpawnOptions = { cwd: string; detached: true; stdio: "ignore"; windowsHide: true };
+export type SpawnFn = (command: string, args: string[], options: SpawnOptions) => { unref?: () => void; on?: (event: "error", fn: (e: unknown) => void) => unknown };
+export type LaunchIo = {
+  id: string;
+  /** node itself, the starter script, the folder it runs in, and where this chat's prompt is kept. */
+  node: string; script: string; cwd: string; promptFile: string;
+  write: (file: string, text: string) => void;
+  /** `child_process.spawn` in the route; a recorder in tests, so a test never starts a real chat. */
+  spawnFn: SpawnFn;
+};
+
+/** Writes the prompt, then starts the chat on its own: it outlives the request and the Builder. Throws what `write` or `spawnFn` throw. */
+export function launchChat(cmd: SwarmLaunch, io: LaunchIo): SwarmLaunched {
+  const code = launchCode(cmd.title, io.id);
+  io.write(io.promptFile, `${cmd.prompt}\n`);
+  const child = io.spawnFn(io.node, launchArgs(io.script, cmd, code, io.promptFile), { cwd: io.cwd, detached: true, stdio: "ignore", windowsHide: true });
+  child.on?.("error", () => { /* it could not start: the lane never shows, and the Builder stays up */ });
+  child.unref?.();
+  return { id: io.id, code, title: cmd.title };
+}
+
 /* ------------------------------------------------------------------ who may press */
 
-export type SwarmCommand = { action: "pause" | "resume" | "tidy" } | ({ action: "reorder" } & SwarmPriority);
-const ACTIONS = ["pause", "resume", "reorder", "tidy"] as const;
+export type SwarmCommand = { action: "pause" | "resume" | "tidy" } | ({ action: "reorder" } & SwarmPriority) | ({ action: "launch" } & SwarmLaunch);
+const ACTIONS = ["pause", "resume", "reorder", "tidy", "launch"] as const;
 export const actionOf = (body: unknown): SwarmCommand["action"] | null => (isObj(body) && ACTIONS.find((a) => a === body.action)) || null;
 
 const LOOPBACK_IP = /^(?:127(?:\.\d{1,3}){3}|::1|::ffff:127(?:\.\d{1,3}){3})$/i;

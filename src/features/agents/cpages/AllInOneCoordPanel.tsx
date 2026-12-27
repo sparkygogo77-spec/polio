@@ -30,6 +30,8 @@ type UsageChat = Session & {
   id: string; kind: "coordinator" | "lane"; code: string; name: string; desktopTitle?: string; title?: string; emoji: string;
   colour: string; model: string; live: Session["live"]; state?:string; status?:string; tokens: number | null; contextEnd: number | null;
   to?: string; lastSeen: string; kit: string;
+  /** The step it is on and how long this turn has run, from the Helper's live reading of the chat's own log. */
+  statusLine?: string | null; elapsedSec?: number | null;
 };
 type Mode = "deck" | "studio" | "rail" | "lanes";
 type BoxId = "pclanes" | "live" | "quotas" | "groupchat" | "panes";
@@ -68,6 +70,24 @@ const agoShort = (iso?: string | null) => {
   const m = Math.max(0, Math.floor((Date.now() - Date.parse(iso)) / 60_000));
   return !Number.isFinite(m) ? "" : m < 1 ? "now" : m < 60 ? `${m}m` : m < 1440 ? `${Math.floor(m / 60)}h` : `${Math.floor(m / 1440)}d`;
 };
+
+/** A running turn's time: "12s", "4m 09s", "1h 05m". Empty when the Helper gave no number. */
+export function elapsedWords(sec: unknown): string {
+  if (typeof sec !== "number" || !Number.isFinite(sec) || sec < 0) return "";
+  const s = Math.floor(sec), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), two = (n: number) => String(n).padStart(2, "0");
+  return h ? `${h}h ${two(m)}m` : m ? `${m}m ${two(s % 60)}s` : `${s}s`;
+}
+/** A running chat's own row for its step and its timer: the step gives way (one line, cut with …), the timer never shrinks. Nothing when neither is known. */
+export function LiveStep({ statusLine, elapsedSec }: { statusLine?: string | null; elapsedSec?: number | null }) {
+  const step = typeof statusLine === "string" ? statusLine.replace(/\s+/g, " ").trim() : "", time = elapsedWords(elapsedSec);
+  if (!step && !time) return null;
+  return (
+    <div data-live-step="" className="flex items-center gap-2" style={{ fontSize: 11, minWidth: 0, color: "#cbd5e1" }}>
+      <span data-live-status="" className="min-w-0 flex-1 truncate" title={step}>{step ? `▸ ${step}` : ""}</span>
+      {time ? <span data-live-timer="" className="shrink-0 whitespace-nowrap tabular-nums" title="How long this turn has been running" style={{ color: "#34e3a2", fontWeight: 700 }}>⏱ {time}</span> : null}
+    </div>
+  );
+}
 
 type StatusRow = { id: "pushed" | "helper" | "working"; tone: "ok" | "wait" | "unknown"; text: string };
 /** The checklist behind the header badge. `lag` is the Helper's look at GitHub against the live site, every 5 minutes. A look
@@ -257,7 +277,7 @@ export function AllInOneCoordPanel({ children }: { children?: React.ReactNode })
     if (id === "live") {
       if (!activeNow.length) return null;
       return shell("rgba(52,227,162,.42)", <span style={{ color: "#34e3a2" }}>● {activeNow.length} running</span>, (
-        <VirtualList className="h-auto max-h-[42vh]" items={activeNow} estimateSize={60} getKey={c => c.id} renderItem={c => {
+        <VirtualList className="h-auto max-h-[42vh]" items={activeNow} estimateSize={78} getKey={c => c.id} renderItem={c => {
             const family = models[classifyModel(c)];
             const col = c.colour || family.colour;
             const ctxPct = pct(c.contextPct) ?? (valid(c.contextEnd) && c.contextWindow && c.contextWindow > 0
@@ -277,6 +297,7 @@ export function AllInOneCoordPanel({ children }: { children?: React.ReactNode })
                   <span className="truncate" title={c.kit || label}>{c.kit || (c.name && c.name !== label ? c.name : "")}</span>
                   <span className="shrink-0 tabular-nums" style={{ color: "#93c5fd" }}>{fmtTok(c.total ?? c.tokens)} tok{ctxPct != null ? ` · ${Math.round(ctxPct)}% ctx` : ""}</span>
                 </div>
+                <LiveStep statusLine={c.statusLine} elapsedSec={c.elapsedSec} />
               </div>
             );
           }} />

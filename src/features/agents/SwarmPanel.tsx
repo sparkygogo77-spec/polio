@@ -1,22 +1,25 @@
 "use client";
 /**
  * THE HARNESS CONTROL CENTER: what the swarm works on first (move up, move down, keep last), who is working, what the
- * workers run on, the countdown while Claude's limit resets, a warning when it has gone quiet, and the buttons to pause
- * it and to put finished lanes away. It reads `/api/swarm`, which answers only where the Builder runs on the PC the
+ * workers run on, the countdown while Claude's limit resets, a warning when it has gone quiet, the buttons to pause
+ * it and to put finished lanes away, and Start New Chat: a new Opus or Fable chat started from here, with no other app open. It reads `/api/swarm`, which answers only where the Builder runs on the PC the
  * swarm runs on; anywhere else the panel says so in a line.
  *
  * `<SwarmPanel />` needs nothing and fills the width it is given (it tops the C-Panel's All-PC Lanes box). `SwarmView` is the drawing alone (tests).
  */
 import * as React from "react";
-import { ArrowDown, ArrowUp, Pause, Play, TriangleAlert } from "lucide-react";
+import { ArrowDown, ArrowUp, Pause, Play, Plus, TriangleAlert } from "lucide-react";
 import { Badge, type BadgeProps } from "@/core/ui/badge";
 import { Button } from "@/core/ui/button";
+import { Input } from "@/core/ui/input";
+import { Segmented } from "@/core/ui/segmented";
+import { Textarea } from "@/core/ui/textarea";
 import { Switch } from "@/core/ui/switch";
 import { atRest, onRest } from "@/core/lib/atRest";
 import { useClock } from "@/core/lib/useClock";
 import {
-  PHASE_WORDS, keepLast, labelOf, laneWords, movePriority, phaseLine, spanWords, specLines, swarmHealth,
-  type SwarmCommand, type SwarmDomain, type SwarmPhase, type SwarmPriority, type SwarmSnapshot,
+  LAUNCH_PROMPT_MAX, LAUNCH_TITLE_MAX, PHASE_WORDS, checkLaunch, keepLast, labelOf, laneWords, movePriority, phaseLine, spanWords, specLines, swarmHealth,
+  type SwarmCommand, type SwarmDomain, type SwarmLaunch, type SwarmLaunched, type SwarmPhase, type SwarmPriority, type SwarmSnapshot,
 } from "./swarmData";
 
 const POLL_MS = 5000;
@@ -75,6 +78,46 @@ function DomainRow({ id, rank, priority, d, canControl, onOrder }: DomainRowProp
   );
 }
 
+const MODEL_OPTIONS = [{ value: "opus", label: "Opus" }, { value: "fable", label: "Fable" }];
+const EFFORT_OPTIONS = [{ value: "low", label: "Low" }, { value: "medium", label: "Medium" }];
+
+/** Start New Chat: one button until pressed, then a title, what to do, and who does it. It keeps its words when a start fails. */
+function LaunchForm({ busy, started, onStart }: { busy: boolean; started: string | null; onStart: (cmd: SwarmLaunch) => void }) {
+  const [open, setOpen] = React.useState(false);
+  const [title, setTitle] = React.useState("");
+  const [prompt, setPrompt] = React.useState("");
+  const [model, setModel] = React.useState("opus");
+  const [effort, setEffort] = React.useState("low");
+  const cmd = checkLaunch({ model, effort, title, prompt });
+  const why = typeof cmd === "string" ? cmd : null;
+  if (!open) {
+    return (
+      <div data-swarm-launch="closed" className="flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-border px-3 py-2 text-plain text-fg-muted">
+        <span role="status" data-swarm-started="" className="min-w-0 flex-1">{started ?? "A new Opus or Fable chat, started from here"}</span>
+        <Button size="xs" variant="primary" data-swarm-launch-open="" onClick={() => setOpen(true)}><Plus />Start New Chat</Button>
+      </div>
+    );
+  }
+  return (
+    <form
+      data-swarm-launch="open" aria-label="Start New Chat" className="flex flex-col gap-2 border-t border-border px-3 py-2.5"
+      onSubmit={(e) => { e.preventDefault(); if (typeof cmd !== "string" && !busy) onStart(cmd); }}
+    >
+      <div className="text-xs font-medium text-fg">Start New Chat</div>
+      <Input data-swarm-launch-title="" aria-label="Chat title" placeholder="Title, e.g. Fix the water shader" maxLength={LAUNCH_TITLE_MAX} value={title} onChange={(e) => setTitle(e.target.value)} autoFocus />
+      <Textarea data-swarm-launch-prompt="" aria-label="What the chat should do" placeholder="What should it do?" rows={4} maxLength={LAUNCH_PROMPT_MAX} value={prompt} onChange={(e) => setPrompt(e.target.value)} />
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+        <Segmented size="xs" aria-label="Model" value={model} onChange={setModel} options={MODEL_OPTIONS} />
+        <Segmented size="xs" aria-label="Effort" value={effort} onChange={setEffort} options={EFFORT_OPTIONS} />
+        <span className="ml-auto flex items-center gap-1">
+          <Button type="button" size="xs" variant="ghost" data-swarm-launch-cancel="" disabled={busy} onClick={() => setOpen(false)}>Cancel</Button>
+          <Button type="submit" size="xs" variant="primary" data-swarm-launch-start="" loading={busy} disabled={why !== null} title={why ?? "Start this chat on this PC"}>Start</Button>
+        </span>
+      </div>
+    </form>
+  );
+}
+
 export interface SwarmViewProps {
   /** null: not read yet. */
   snap: SwarmSnapshot | null;
@@ -85,10 +128,15 @@ export interface SwarmViewProps {
   error?: string | null;
   /** What the last press did, when that needs saying. */
   note?: string | null;
+  launching?: boolean;
+  /** The chat just started, in words. */
+  started?: string | null;
+  /** Goes up with each chat started: the form closes and empties. */
+  launchCount?: number;
   onAct?: (command: SwarmCommand) => void;
 }
 
-export function SwarmView({ snap, now, busy = false, tidying = false, error = null, note = null, onAct }: SwarmViewProps) {
+export function SwarmView({ snap, now, busy = false, tidying = false, error = null, note = null, launching = false, started = null, launchCount = 0, onAct }: SwarmViewProps) {
   const h = snap ? swarmHealth(snap, now) : null;
   const s = snap?.state ?? null;
   const live = !!h && h.phase !== "paused" && h.phase !== "off";
@@ -134,6 +182,7 @@ export function SwarmView({ snap, now, busy = false, tidying = false, error = nu
           {spec.map((l) => <div key={l.name} className="flex flex-wrap gap-x-2"><dt className="text-fg-faint">{l.name}</dt><dd className="text-fg-muted">{l.words}</dd></div>)}
         </dl>
       ) : null}
+      {snap?.canControl ? <LaunchForm key={launchCount} busy={launching} started={started} onStart={(cmd) => onAct?.({ action: "launch", ...cmd })} /> : null}
       {snap?.available ? (
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-border px-3 py-2 text-plain text-fg-muted">
           <span role="status" data-swarm-note="">{note ?? "Finished lanes"}</span>
@@ -157,7 +206,7 @@ export function SwarmView({ snap, now, busy = false, tidying = false, error = nu
   );
 }
 
-type Answer = SwarmSnapshot & { error?: string; tidied?: number };
+type Answer = SwarmSnapshot & { error?: string; tidied?: number; launched?: SwarmLaunched };
 const SILENT = "The Builder did not answer about the swarm.";
 
 export function SwarmPanel() {
@@ -166,6 +215,8 @@ export function SwarmPanel() {
   /* A press that failed says so until the next press; a good read in between must not wipe it. */
   const [pressError, setPressError] = React.useState<string | null>(null);
   const [note, setNote] = React.useState<string | null>(null);
+  const [started, setStarted] = React.useState<string | null>(null);
+  const [launchCount, setLaunchCount] = React.useState(0);
   const [busy, setBusy] = React.useState<SwarmCommand["action"] | null>(null);
   /** The order just pressed, shown at once and until the PC has it. */
   const [want, setWant] = React.useState<SwarmPriority | null>(null);
@@ -208,6 +259,7 @@ export function SwarmPanel() {
     else setBusy(action);
     setPressError(null);
     setNote(null);
+    setStarted(null);
     waiting.current++;
     line.current = line.current.then(async () => {
       /* Three quick presses on Up are one write: only the last order is sent. */
@@ -215,6 +267,7 @@ export function SwarmPanel() {
       if (!stale()) {
         const out = await ask(command);
         if (typeof out === "string") setPressError(out);
+        else if (action === "launch") { setStarted(`Started “${out.launched?.title ?? command.title}”. It shows under Live Running LLMs in a moment.`); setLaunchCount((n) => n + 1); }
         else if (action === "tidy") setNote(out.tidied ? `${out.tidied} finished ${out.tidied === 1 ? "lane" : "lanes"} put away` : "Nothing to put away");
       }
       waiting.current--;
@@ -227,7 +280,7 @@ export function SwarmPanel() {
   return (
     <SwarmView
       snap={snap} now={Math.max(clock + (got?.skew ?? 0), got?.snap.readAt ?? 0)} error={pressError ?? readError} note={note}
-      busy={busy === "pause" || busy === "resume"} tidying={busy === "tidy"} onAct={act}
+      busy={busy === "pause" || busy === "resume"} tidying={busy === "tidy"} launching={busy === "launch"} started={started} launchCount={launchCount} onAct={act}
     />
   );
 }
