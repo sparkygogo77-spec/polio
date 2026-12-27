@@ -16,6 +16,7 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import {
   ADULT_BODY_SEGMENTS,
   ALL_ANATOMY_STRUCTURES,
+  ALL_SYSTEMS,
   CAMERA_PRESETS,
   getConnectedStructures,
   getStructureBounds,
@@ -23,6 +24,7 @@ import {
 import type {
   AnatomyOrganShape,
   AnatomyPhysiologyState,
+  AnatomyRegion,
   AnatomySliceState,
   AnatomyStructure,
   AnatomySystem,
@@ -37,6 +39,7 @@ import {
   VIEW_MODE_THEMES,
   createRadiographStructureMaterial,
   createXrayBodyShellMaterial,
+  getSoloSystemTuning,
   type XraySystemProfile,
 } from "./xrayMaterials.ts";
 
@@ -72,6 +75,8 @@ interface PathwayVisual {
   baseColor: THREE.Color;
   xrayCoreBase: THREE.Color;
   xrayRimBase: THREE.Color;
+  baseXrayDensity: number;
+  baseXrayRimPower: number;
   profile: XraySystemProfile;
   mainMeshes: THREE.Mesh[];
   mainMaterial: THREE.MeshStandardMaterial;
@@ -120,7 +125,7 @@ interface CameraFlight {
   duration: number;
 }
 
-const MAX_PULSE_INSTANCES = 960;
+const MAX_PULSE_INSTANCES = 1800;
 const CLICK_DRAG_THRESHOLD_PX = 6;
 const UP_AXIS = new THREE.Vector3(0, 1, 0);
 
@@ -223,16 +228,55 @@ function resolveLayerDepth(structure: AnatomyStructure): number {
  * Merge multiple BufferGeometries (positions + normals) into one single draw-call geometry,
  * disposing all temporary source geometries immediately so zero GPU buffers leak.
  */
+function ensureFiniteAttributes(geo: THREE.BufferGeometry): THREE.BufferGeometry {
+  if (!geo.attributes.position) {
+    geo.dispose();
+    const fallback = new THREE.SphereGeometry(0.012, 10, 8);
+    fallback.computeVertexNormals();
+    return fallback;
+  }
+  if (!geo.attributes.normal) {
+    geo.computeVertexNormals();
+  }
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) {
+      pos.setXYZ(i, 0, 0, 0);
+    }
+  }
+  const norm = geo.attributes.normal;
+  if (norm) {
+    for (let i = 0; i < norm.count; i++) {
+      const nx = norm.getX(i);
+      const ny = norm.getY(i);
+      const nz = norm.getZ(i);
+      const lenSq = nx * nx + ny * ny + nz * nz;
+      if (
+        !Number.isFinite(nx) ||
+        !Number.isFinite(ny) ||
+        !Number.isFinite(nz) ||
+        lenSq < 1e-10
+      ) {
+        norm.setXYZ(i, 0, 1, 0);
+      }
+    }
+  }
+  geo.computeBoundingSphere();
+  return geo;
+}
+
 function mergeBufferGeometries(
   inputs: THREE.BufferGeometry[]
 ): THREE.BufferGeometry {
   if (inputs.length === 0) {
-    return new THREE.BufferGeometry();
+    const fallback = new THREE.SphereGeometry(0.012, 10, 8);
+    return ensureFiniteAttributes(fallback);
   }
   if (inputs.length === 1 && inputs[0]) {
-    const single = inputs[0];
-    if (!single.attributes.normal) single.computeVertexNormals();
-    return single;
+    return ensureFiniteAttributes(inputs[0]);
   }
 
   const normalized: THREE.BufferGeometry[] = [];
@@ -255,7 +299,8 @@ function mergeBufferGeometries(
   }
 
   if (totalVertices === 0) {
-    return new THREE.BufferGeometry();
+    const fallback = new THREE.SphereGeometry(0.012, 10, 8);
+    return ensureFiniteAttributes(fallback);
   }
 
   const positions = new Float32Array(totalVertices * 3);
@@ -283,8 +328,7 @@ function mergeBufferGeometries(
   const merged = new THREE.BufferGeometry();
   merged.setAttribute("position", new THREE.BufferAttribute(positions, 3));
   merged.setAttribute("normal", new THREE.BufferAttribute(normals, 3));
-  merged.computeBoundingSphere();
-  return merged;
+  return ensureFiniteAttributes(merged);
 }
 
 function buildLatheProfile(
@@ -714,14 +758,19 @@ function buildFloorReference(): FloorReferenceHandles {
 }
 
 /**
- * Sculpted anatomical geometry builder for all 28 `AnatomyOrganShape["kind"]` variants.
+ * Sculpted anatomical geometry builder for all 40 `AnatomyOrganShape["kind"]` variants.
  * Merges composite parts into one clean single-draw-call BufferGeometry per structure.
  */
 export function buildOrganShapeGeometry(shape: AnatomyOrganShape): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
-  const [sx, sy, sz] = shape.scale;
-  const cx = shape.center[0];
-  const cz = shape.center[2];
+  const rawSx = Number.isFinite(shape.scale[0]) ? Math.abs(shape.scale[0]) : 0.015;
+  const rawSy = Number.isFinite(shape.scale[1]) ? Math.abs(shape.scale[1]) : 0.015;
+  const rawSz = Number.isFinite(shape.scale[2]) ? Math.abs(shape.scale[2]) : 0.015;
+  const sx = Math.max(0.004, rawSx);
+  const sy = Math.max(0.004, rawSy);
+  const sz = Math.max(0.004, rawSz);
+  const cx = Number.isFinite(shape.center[0]) ? shape.center[0] : 0;
+  const cz = Number.isFinite(shape.center[2]) ? shape.center[2] : 0;
   const side: 1 | -1 = cx < -0.005 ? -1 : 1;
 
   const add = (
@@ -1420,9 +1469,838 @@ export function buildOrganShapeGeometry(shape: AnatomyOrganShape): THREE.BufferG
       }
       break;
     }
+
+    case "vertebra": {
+      /* Individual sculpted vertebra: kidney-shaped cylindrical body + posterior neural arch
+         (pedicles + laminae) + angled spinous process + bilateral transverse processes + facets. */
+      const bodyGeo = new THREE.CylinderGeometry(sx * 0.62, sx * 0.65, sy * 1.12, 16);
+      bodyGeo.scale(1.16, 1.0, 0.86);
+      add(bodyGeo, [0, 0, sz * 0.28]);
+      /* Subtle raised superior & inferior epiphyseal rims. */
+      const topRim = new THREE.TorusGeometry(sx * 0.58, Math.max(0.0018, sy * 0.14), 6, 16);
+      topRim.scale(1.16, 0.86, 1.0);
+      add(topRim, [0, sy * 0.52, sz * 0.28], [Math.PI * 0.5, 0, 0]);
+      const botRim = new THREE.TorusGeometry(sx * 0.60, Math.max(0.0018, sy * 0.14), 6, 16);
+      botRim.scale(1.16, 0.86, 1.0);
+      add(botRim, [0, -sy * 0.52, sz * 0.28], [Math.PI * 0.5, 0, 0]);
+      /* Posterior vertebral arch enclosing vertebral foramen (pedicles + laminae). */
+      const archCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-sx * 0.48, sy * 0.08, -sz * 0.04),
+        new THREE.Vector3(-sx * 0.50, sy * 0.04, -sz * 0.46),
+        new THREE.Vector3(0, -sy * 0.02, -sz * 0.68),
+        new THREE.Vector3(sx * 0.50, sy * 0.04, -sz * 0.46),
+        new THREE.Vector3(sx * 0.48, sy * 0.08, -sz * 0.04),
+      ]);
+      add(
+        buildProfiledSweepGeometry(archCurve, {
+          tubularSegments: 16,
+          radialSegments: 8,
+          radiusFn: () => Math.max(0.0028, Math.min(sx, sy) * 0.30),
+          aspectU: 0.78,
+          aspectV: 1.28,
+        })
+      );
+      /* Angled posterior spinous process. */
+      const spinousCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0, 0, -sz * 0.64),
+        new THREE.Vector3(0, -sy * 0.20, -sz * 1.02),
+        new THREE.Vector3(0, -sy * 0.44, -sz * 1.28),
+      ]);
+      add(
+        buildProfiledSweepGeometry(spinousCurve, {
+          tubularSegments: 8,
+          radialSegments: 7,
+          radiusFn: (u) => Math.max(0.0024, sx * (0.20 - u * 0.06)),
+          aspectU: 0.62,
+          aspectV: 1.48,
+        })
+      );
+      /* Bilateral transverse processes + superior articular facets. */
+      for (const s of [-1, 1]) {
+        const tpCurve = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(s * sx * 0.46, sy * 0.04, -sz * 0.38),
+          new THREE.Vector3(s * sx * 0.92, sy * 0.08, -sz * 0.50),
+          new THREE.Vector3(s * sx * 1.26, sy * 0.02, -sz * 0.58),
+        ]);
+        add(
+          buildProfiledSweepGeometry(tpCurve, {
+            tubularSegments: 8,
+            radialSegments: 7,
+            radiusFn: (u) => Math.max(0.0022, sy * (0.26 - u * 0.08)),
+            aspectU: 1.05,
+            aspectV: 0.78,
+          })
+        );
+        add(
+          new THREE.SphereGeometry(Math.max(0.0026, sx * 0.16), 8, 8),
+          [s * sx * 0.46, sy * 0.46, -sz * 0.40],
+          undefined,
+          [0.85, 1.32, 0.62]
+        );
+      }
+      break;
+    }
+
+    case "hand_bones": {
+      /* Sculpted hand skeleton: curved carpal arch (proximal + distal row),
+         5 splayed metacarpals, and articulated proximal/middle/distal phalanges. */
+      const s = side;
+      /* Carpal arch (8 rounded wrist bones arranged in two gentle crescent rows). */
+      const carpalR = Math.max(0.0032, Math.min(sx, sy) * 0.14);
+      for (let i = 0; i < 4; i++) {
+        const u = i / 3;
+        const xOff = (u - 0.5) * sx * 1.12;
+        const arcZ = -Math.pow(u - 0.5, 2) * sz * 0.95;
+        add(
+          new THREE.SphereGeometry(carpalR, 8, 7),
+          [xOff, sy * 0.68, arcZ],
+          undefined,
+          [1.05, 0.85, 0.82]
+        );
+        add(
+          new THREE.SphereGeometry(carpalR * 0.95, 8, 7),
+          [xOff * 1.06, sy * 0.52, arcZ + sz * 0.08],
+          undefined,
+          [1.0, 0.88, 0.84]
+        );
+      }
+      /* Five digits: [xBase, xTipSpread, metaLen, proxLen, midLen, distLen, zCurl, isThumb] */
+      const digits: readonly [number, number, number, number, number, number, number, boolean][] = [
+        [-s * 0.56, -s * 1.14, 0.42, 0.30, 0.0, 0.22, 0.48, true],   // Thumb (1st)
+        [-s * 0.30, -s * 0.46, 0.56, 0.36, 0.24, 0.18, 0.18, false], // Index (2nd)
+        [-s * 0.02, -s * 0.02, 0.58, 0.40, 0.28, 0.20, 0.14, false], // Middle (3rd)
+        [s * 0.26, s * 0.34, 0.54, 0.36, 0.24, 0.18, 0.18, false],   // Ring (4th)
+        [s * 0.52, s * 0.72, 0.48, 0.28, 0.19, 0.16, 0.24, false],   // Pinky (5th)
+      ];
+      for (const d of digits) {
+        const [xB, xT, mLen, pLen, midLen, distLen, zCurl, isThumb] = d;
+        const rBase = Math.max(0.0022, Math.min(sx, sy) * (isThumb ? 0.088 : 0.068));
+        const y0 = sy * 0.46;
+        const y1 = y0 - sy * mLen;
+        const y2 = y1 - sy * pLen;
+        const y3 = isThumb ? y2 : y2 - sy * midLen;
+        const y4 = y3 - sy * distLen;
+        const p0 = new THREE.Vector3(xB * sx, y0, 0);
+        const p1 = new THREE.Vector3(((xB + xT) * 0.5) * sx, y1, zCurl * sz * 0.32);
+        const p2 = new THREE.Vector3((xB * 0.2 + xT * 0.8) * sx, y2, zCurl * sz * 0.58);
+        const p3 = new THREE.Vector3(xT * sx * 0.96, y3, zCurl * sz * 0.78);
+        const p4 = new THREE.Vector3(xT * sx, y4, zCurl * sz * 0.92);
+
+        const segs: readonly [THREE.Vector3, THREE.Vector3, number][] = isThumb
+          ? [
+              [p0, p1, rBase * 1.08],
+              [p1, p2, rBase * 0.94],
+              [p2, p4, rBase * 0.76],
+            ]
+          : [
+              [p0, p1, rBase * 1.02],
+              [p1, p2, rBase * 0.86],
+              [p2, p3, rBase * 0.72],
+              [p3, p4, rBase * 0.56],
+            ];
+        for (const [a, b, r] of segs) {
+          const mid = a.clone().add(b).multiplyScalar(0.5);
+          const boneCurve = new THREE.CatmullRomCurve3([a, mid, b]);
+          add(
+            buildProfiledSweepGeometry(boneCurve, {
+              tubularSegments: 6,
+              radialSegments: 7,
+              radiusFn: (u) => r * (0.72 + 0.52 * Math.pow(Math.abs(u - 0.5) * 2, 1.8)),
+            })
+          );
+        }
+      }
+      break;
+    }
+
+    case "foot_bones": {
+      /* Sculpted foot skeleton: calcaneus heel + talus dome + tarsal arch + 5 metatarsals + toes. */
+      const s = side;
+      /* Calcaneus heel bone extending posteriorly (-Z) and downward. */
+      add(
+        new THREE.CapsuleGeometry(Math.max(0.006, sx * 0.34), sz * 0.54, 6, 12),
+        [s * sx * 0.08, -sy * 0.22, -sz * 0.60],
+        [Math.PI * 0.5 - 0.14, s * 0.06, 0],
+        [0.88, 1.0, 1.08]
+      );
+      /* Talus dome sitting above calcaneus to form the ankle mortise. */
+      add(
+        new THREE.SphereGeometry(Math.max(0.006, sx * 0.36), 12, 10),
+        [0, sy * 0.42, -sz * 0.42],
+        [0.12, 0, 0],
+        [0.92, 0.78, 1.18]
+      );
+      /* Midfoot tarsal arch bridge (navicular, cuboid, 3 cuneiforms). */
+      const tarsalR = Math.max(0.0045, sx * 0.22);
+      for (let i = 0; i < 4; i++) {
+        const u = i / 3;
+        const xOff = -s * sx * 0.42 + s * sx * 0.88 * u;
+        const archY = sy * (0.24 - Math.abs(u - 0.35) * 0.32);
+        add(
+          new THREE.SphereGeometry(tarsalR, 8, 7),
+          [xOff, archY, -sz * (0.04 + u * 0.10)],
+          undefined,
+          [0.95, 0.88, 1.12]
+        );
+      }
+      /* 5 metatarsals + articulated toe phalanges fanning anteriorly (+Z). */
+      const toes: readonly [number, number, number, number, boolean][] = [
+        [-s * 0.44, 0.52, 0.22, 0.18, true],  // Hallux (1st, medial)
+        [-s * 0.18, 0.56, 0.20, 0.16, false], // 2nd
+        [s * 0.06, 0.54, 0.18, 0.14, false],  // 3rd
+        [s * 0.28, 0.50, 0.16, 0.12, false],  // 4th
+        [s * 0.50, 0.46, 0.14, 0.10, false],  // 5th (lateral)
+      ];
+      for (const [xRel, mLen, pLen, dLen, isHallux] of toes) {
+        const r = Math.max(0.0026, sx * (isHallux ? 0.145 : 0.095));
+        const z0 = -sz * 0.04;
+        const z1 = z0 + sz * mLen;
+        const z2 = z1 + sz * pLen;
+        const z3 = z2 + sz * dLen;
+        const y0 = sy * 0.12 - Math.abs(xRel) * sy * 0.24;
+        const y1 = -sy * 0.34;
+        const p0 = new THREE.Vector3(xRel * sx * 0.78, y0, z0);
+        const p1 = new THREE.Vector3(xRel * sx, y1, z1);
+        const p2 = new THREE.Vector3(xRel * sx * 1.02, y1 + sy * 0.02, z2);
+        const p3 = new THREE.Vector3(xRel * sx * 1.04, y1 - sy * 0.02, z3);
+
+        const segs: readonly [THREE.Vector3, THREE.Vector3, number][] = [
+          [p0, p1, r],
+          [p1, p2, r * 0.84],
+          [p2, p3, r * 0.66],
+        ];
+        for (const [a, b, rad] of segs) {
+          const mid = a.clone().add(b).multiplyScalar(0.5);
+          add(
+            buildProfiledSweepGeometry(new THREE.CatmullRomCurve3([a, mid, b]), {
+              tubularSegments: 6,
+              radialSegments: 7,
+              radiusFn: (u) => rad * (0.74 + 0.48 * Math.pow(Math.abs(u - 0.5) * 2, 1.8)),
+            })
+          );
+        }
+      }
+      break;
+    }
+
+    case "thyroid": {
+      /* Butterfly-shaped gland: bilateral conical lateral lobes hugging trachea,
+         joined anteriorly by a compact isthmus + subtle superior pyramidal lobe. */
+      for (const s of [-1, 1]) {
+        const lobeProfile: [number, number][] = [
+          [0.002, -0.56],
+          [0.82, -0.44],
+          [1.0, -0.18],
+          [0.90, 0.12],
+          [0.58, 0.40],
+          [0.24, 0.56],
+          [0.002, 0.62],
+        ];
+        const lobe = buildLatheProfile(lobeProfile, 16);
+        add(
+          lobe,
+          [s * sx * 0.62, sy * 0.02, -sz * 0.10],
+          [0.08, s * 0.28, s * 0.18],
+          [sx * 0.44, sy * 1.55, sz * 0.72]
+        );
+      }
+      /* Anterior horizontal isthmus bridging the two lobes across midline. */
+      const isthmus = new THREE.CapsuleGeometry(sy * 0.28, sx * 0.86, 6, 10);
+      add(isthmus, [0, -sy * 0.14, sz * 0.34], [0, 0, Math.PI * 0.5], [1.0, 1.0, 0.52]);
+      /* Subtle pyramidal lobe rising slightly left of midline. */
+      add(
+        new THREE.ConeGeometry(sx * 0.14, sy * 0.62, 8),
+        [sx * 0.12, sy * 0.36, sz * 0.30],
+        [0.06, 0, -0.10]
+      );
+      break;
+    }
+
+    case "adrenal": {
+      /* Pyramidal/crescentic suprarenal gland cap sitting atop the superior renal pole. */
+      const cap = new THREE.SphereGeometry(1, 16, 12);
+      const pos = cap.attributes.position;
+      if (pos) {
+        for (let i = 0; i < pos.count; i++) {
+          let x = pos.getX(i);
+          let y = pos.getY(i);
+          let z = pos.getZ(i);
+          /* Taper upward into a triangular/crescentic apex ridge. */
+          const taper = y > 0 ? Math.max(0.22, 1 - y * 0.72) : 1.0 + Math.abs(y) * 0.16;
+          /* Gently concave inferior base to cup the kidney apex. */
+          if (y < -0.15) {
+            y += 0.28 * Math.max(0, 1 - (x * x + z * z) * 0.9);
+          }
+          x = x * taper * 1.08 + side * y * 0.14;
+          z = z * taper * 0.52;
+          pos.setXYZ(i, x, y, z);
+        }
+        cap.computeVertexNormals();
+      }
+      add(cap, [0, 0, 0], [0.06, side * 0.12, side * -0.18], [sx, sy, sz]);
+      break;
+    }
+
+    case "hippocampus": {
+      /* Curved seahorse-like C-shaped medial temporal arch: wider anterior pes hippocampi
+         head curving posteriorly and upward into tapering body and fimbria tail. */
+      const s = side;
+      const hCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(s * sx * 0.26, -sy * 0.46, sz * 0.68),
+        new THREE.Vector3(s * sx * 0.54, -sy * 0.28, sz * 0.24),
+        new THREE.Vector3(s * sx * 0.62, sy * 0.08, -sz * 0.34),
+        new THREE.Vector3(s * sx * 0.42, sy * 0.52, -sz * 0.48),
+        new THREE.Vector3(s * sx * 0.10, sy * 0.66, -sz * 0.06),
+      ]);
+      const baseR = Math.max(0.0032, Math.min(sx, sy, sz) * 0.42);
+      add(
+        buildProfiledSweepGeometry(hCurve, {
+          tubularSegments: 24,
+          radialSegments: 10,
+          radiusFn: (u) => baseR * (1.42 - u * 0.92 + 0.14 * Math.sin(u * Math.PI * 5)),
+          aspectU: 1.15,
+          aspectV: 0.85,
+        })
+      );
+      /* Subtle digitated pes hippocampi head bulb. */
+      add(
+        new THREE.SphereGeometry(baseR * 1.48, 12, 10),
+        [s * sx * 0.24, -sy * 0.46, sz * 0.72],
+        [0.12, s * 0.22, 0],
+        [1.18, 0.88, 1.02]
+      );
+      break;
+    }
+
+    case "corpus_callosum": {
+      /* Wide C-shaped commissural arch spanning hemispheres:
+         rostrum -> anterior genu -> arched body/trunk -> thickened posterior splenium. */
+      const ccCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0, -sy * 0.32, sz * 0.44), // rostrum
+        new THREE.Vector3(0, sy * 0.06, sz * 0.88),  // anterior genu
+        new THREE.Vector3(0, sy * 0.62, sz * 0.38),  // anterior body
+        new THREE.Vector3(0, sy * 0.68, -sz * 0.22), // mid-posterior body
+        new THREE.Vector3(0, sy * 0.18, -sz * 0.84), // splenium curve
+        new THREE.Vector3(0, -sy * 0.14, -sz * 0.64),
+      ]);
+      const thick = Math.max(0.0045, Math.min(sy, sz) * 0.30);
+      add(
+        buildProfiledSweepGeometry(ccCurve, {
+          tubularSegments: 28,
+          radialSegments: 10,
+          radiusFn: (u) =>
+            thick * (u < 0.12 ? 0.65 + u * 3.0 : u > 0.78 ? 1.28 - (u - 0.78) * 1.1 : 0.94),
+          aspectU: Math.max(1.2, sx / Math.max(0.004, thick)),
+          aspectV: 0.72,
+          fluteAmp: 0.04,
+          fluteFreq: 10,
+        })
+      );
+      break;
+    }
+
+    case "ventricles": {
+      /* Paired C-shaped lateral ventricles (anterior, body, atrium, occipital & temporal horns)
+         + midline slit-like 3rd ventricle + cerebral aqueduct + diamond-shaped 4th ventricle. */
+      const baseR = Math.max(0.0026, Math.min(sx, sy, sz) * 0.24);
+      for (const s of [-1, 1]) {
+        /* Main C-arch from frontal horn through body & atrium into inferior temporal horn. */
+        const latCurve = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(s * sx * 0.26, sy * 0.36, sz * 0.72),   // frontal horn
+          new THREE.Vector3(s * sx * 0.32, sy * 0.56, sz * 0.16),   // body
+          new THREE.Vector3(s * sx * 0.52, sy * 0.38, -sz * 0.38),  // atrium / trigone
+          new THREE.Vector3(s * sx * 0.68, -sy * 0.08, -sz * 0.18), // curving down
+          new THREE.Vector3(s * sx * 0.62, -sy * 0.24, sz * 0.36),  // temporal horn
+        ]);
+        add(
+          buildProfiledSweepGeometry(latCurve, {
+            tubularSegments: 24,
+            radialSegments: 9,
+            radiusFn: (u) => baseR * (u > 0.35 && u < 0.60 ? 1.35 : 0.92 - 0.24 * Math.abs(u - 0.45)),
+            aspectU: 0.85,
+            aspectV: 1.18,
+          })
+        );
+        /* Posterior occipital horn prong. */
+        const occCurve = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(s * sx * 0.50, sy * 0.36, -sz * 0.36),
+          new THREE.Vector3(s * sx * 0.42, sy * 0.28, -sz * 0.86),
+        ]);
+        add(
+          buildProfiledSweepGeometry(occCurve, {
+            tubularSegments: 10,
+            radialSegments: 7,
+            radiusFn: (u) => baseR * (0.95 - u * 0.60),
+          })
+        );
+      }
+      /* Midline slit-like 3rd ventricle. */
+      add(
+        new THREE.SphereGeometry(baseR * 1.45, 10, 10),
+        [0, sy * 0.06, sz * 0.04],
+        undefined,
+        [0.42, 1.35, 1.65]
+      );
+      /* Cerebral aqueduct descending obliquely to the 4th ventricle. */
+      const aqCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0, -sy * 0.04, -sz * 0.06),
+        new THREE.Vector3(0, -sy * 0.38, -sz * 0.26),
+        new THREE.Vector3(0, -sy * 0.64, -sz * 0.38),
+      ]);
+      add(
+        buildProfiledSweepGeometry(aqCurve, {
+          tubularSegments: 10,
+          radialSegments: 7,
+          radiusFn: () => baseR * 0.38,
+        })
+      );
+      /* Diamond-shaped 4th ventricle dorsal to pons/medulla. */
+      const v4 = new THREE.OctahedronGeometry(baseR * 1.55, 0);
+      add(v4, [0, -sy * 0.66, -sz * 0.36], [0.24, 0, 0], [1.15, 1.25, 0.72]);
+      break;
+    }
+
+    case "larynx": {
+      /* V-shaped shield thyroid cartilage + signet-ring cricoid cartilage + leaf-shaped epiglottis. */
+      /* Paired thyroid cartilage laminae meeting anteriorly at the laryngeal prominence (Adam's apple). */
+      for (const s of [-1, 1]) {
+        const lamina = new THREE.BoxGeometry(sx * 0.96, sy * 0.66, sz * 0.20);
+        add(lamina, [s * sx * 0.42, sy * 0.04, sz * 0.14], [0.06, s * -0.68, 0]);
+        /* Superior cornu horn rising toward hyoid. */
+        add(
+          new THREE.CapsuleGeometry(sx * 0.09, sy * 0.38, 4, 7),
+          [s * sx * 0.78, sy * 0.44, -sz * 0.16],
+          [-0.08, 0, s * -0.06]
+        );
+      }
+      /* Cricoid cartilage signet-ring base below thyroid shield. */
+      const cricoidArch = new THREE.TorusGeometry(sx * 0.66, Math.max(0.0028, sy * 0.14), 8, 18);
+      add(cricoidArch, [0, -sy * 0.46, 0], [Math.PI * 0.5, 0, 0], [1.0, 0.94, 1.0]);
+      /* Tall posterior signet lamina of cricoid cartilage. */
+      add(
+        new THREE.CylinderGeometry(sx * 0.62, sx * 0.66, sy * 0.42, 12, 1, false, Math.PI * 0.65, Math.PI * 0.70),
+        [0, -sy * 0.34, 0]
+      );
+      /* Leaf-shaped epiglottis rising superoposteriorly above laryngeal inlet. */
+      const epi = new THREE.SphereGeometry(1, 14, 12);
+      const ePos = epi.attributes.position;
+      if (ePos) {
+        for (let i = 0; i < ePos.count; i++) {
+          const x = ePos.getX(i);
+          const y = ePos.getY(i);
+          const z = ePos.getZ(i);
+          const taper = y < 0 ? 1 + y * 0.48 : 1 - y * 0.22;
+          ePos.setXYZ(i, x * taper, y, z * 0.26 - x * x * 0.22);
+        }
+        epi.computeVertexNormals();
+      }
+      add(epi, [0, sy * 0.62, sz * 0.04], [-0.36, 0, 0], [sx * 0.44, sy * 0.56, sz * 0.48]);
+      break;
+    }
+
+    case "pelvic_floor": {
+      /* Hammock-like concave muscular sling (levator ani: puborectalis + iliococcygeus)
+         with central urogenital/anal contour and midline tendinous raphe. */
+      const sling = new THREE.SphereGeometry(1, 24, 14, 0, Math.PI * 2, Math.PI * 0.46, Math.PI * 0.54);
+      const pos = sling.attributes.position;
+      if (pos) {
+        for (let i = 0; i < pos.count; i++) {
+          const x = pos.getX(i);
+          let y = pos.getY(i);
+          const z = pos.getZ(i);
+          const radialStriation = 1 + 0.045 * Math.cos(Math.atan2(z, x) * 14);
+          /* Gentle midline funnel groove along anococcygeal raphe. */
+          const midline = -0.14 * Math.exp(-(x * x) * 10);
+          y = (y + 0.56) * radialStriation + midline;
+          pos.setXYZ(i, x * 1.04, y, z * 0.96);
+        }
+        sling.computeVertexNormals();
+      }
+      add(sling, [0, 0, 0], [0.10, 0, 0], [sx, sy * 1.25, sz]);
+      /* Thickened U-shaped puborectalis sling collar anteriorly. */
+      const puboCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-sx * 0.54, sy * 0.14, sz * 0.66),
+        new THREE.Vector3(-sx * 0.42, -sy * 0.18, 0),
+        new THREE.Vector3(0, -sy * 0.34, -sz * 0.46),
+        new THREE.Vector3(sx * 0.42, -sy * 0.18, 0),
+        new THREE.Vector3(sx * 0.54, sy * 0.14, sz * 0.66),
+      ]);
+      add(
+        buildProfiledSweepGeometry(puboCurve, {
+          tubularSegments: 20,
+          radialSegments: 8,
+          radiusFn: () => Math.max(0.004, Math.min(sx, sy) * 0.22),
+          aspectU: 1.2,
+          aspectV: 0.72,
+        })
+      );
+      break;
+    }
+
+    case "muscle_fusiform": {
+      /* Sculpted fusiform/pennate skeletal muscle belly tapering smoothly into tendon tips at both ends. */
+      const mCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0, sy * 0.96, 0),
+        new THREE.Vector3(sx * 0.08, sy * 0.38, sz * 0.14),
+        new THREE.Vector3(0, -sy * 0.32, sz * 0.10),
+        new THREE.Vector3(0, -sy * 0.96, 0),
+      ]);
+      const baseR = Math.max(0.005, (sx + sz) * 0.46);
+      add(
+        buildProfiledSweepGeometry(mCurve, {
+          tubularSegments: 24,
+          radialSegments: 12,
+          radiusFn: (u) => {
+            /* Narrow fibrous tendons at ends, plump tapered contractile belly in middle. */
+            if (u < 0.16) return baseR * (0.28 + (u / 0.16) * 0.22);
+            if (u > 0.84) return baseR * (0.28 + ((1 - u) / 0.16) * 0.22);
+            const bellyU = (u - 0.16) / 0.68;
+            return baseR * (0.50 + 0.62 * Math.pow(Math.sin(bellyU * Math.PI), 0.78));
+          },
+          aspectU: clamp(sx / Math.max(0.004, sz), 0.65, 1.55),
+          aspectV: 0.92,
+          fluteAmp: 0.075,
+          fluteFreq: 10,
+          capScale: 0.5,
+        })
+      );
+      break;
+    }
+
+    case "cranial_nerve_root": {
+      /* Ganglionic root bulb with radiating rootlets entering brainstem/foramen + distal nerve trunk. */
+      const s = side;
+      const bulbR = Math.max(0.0036, Math.min(sx, sy, sz) * 0.55);
+      /* Central sensory/motor ganglion bulb. */
+      add(
+        new THREE.SphereGeometry(bulbR, 14, 12),
+        [0, 0, 0],
+        [0, 0, s * -0.18],
+        [1.18, 0.84, 0.92]
+      );
+      /* Fan of 5 fine radiating rootlets emerging medially/posteriorly toward brainstem. */
+      for (let i = 0; i < 5; i++) {
+        const u = i / 4 - 0.5;
+        const rCurve = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(-s * bulbR * 0.4, u * sy * 0.22, u * sz * 0.20),
+          new THREE.Vector3(-s * sx * 0.55, u * sy * 0.52, -sz * 0.26 + u * sz * 0.34),
+          new THREE.Vector3(-s * sx * 0.98, u * sy * 0.78, -sz * 0.58 + u * sz * 0.46),
+        ]);
+        add(
+          buildProfiledSweepGeometry(rCurve, {
+            tubularSegments: 10,
+            radialSegments: 6,
+            radiusFn: (t) => Math.max(0.0012, bulbR * (0.28 - t * 0.08)),
+          })
+        );
+      }
+      /* Coalesced distal cranial nerve trunk stub exiting anteriorly/laterally. */
+      const trunkCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(s * bulbR * 0.65, 0, sz * 0.08),
+        new THREE.Vector3(s * sx * 0.68, -sy * 0.14, sz * 0.46),
+        new THREE.Vector3(s * sx * 1.02, -sy * 0.26, sz * 0.78),
+      ]);
+      add(
+        buildProfiledSweepGeometry(trunkCurve, {
+          tubularSegments: 10,
+          radialSegments: 7,
+          radiusFn: (t) => Math.max(0.0018, bulbR * (0.48 - t * 0.12)),
+        })
+      );
+      break;
+    }
+
+    case "eye_globe": {
+      /* Scleral sphere + anterior corneal dome + limbal iris collar + posterior optic stalk. */
+      const rGlobe = Math.max(0.006, Math.min(sx, sy, sz));
+      const sclera = new THREE.SphereGeometry(rGlobe, 24, 18);
+      sclera.scale(1.0, 0.98, 0.96);
+      add(sclera, [0, 0, 0]);
+
+      /* Anterior protruding corneal dome centered on +Z axis. */
+      const cornea = new THREE.SphereGeometry(rGlobe * 0.56, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.58);
+      cornea.rotateX(Math.PI / 2);
+      cornea.scale(1.0, 1.0, 0.72);
+      add(cornea, [0, 0, rGlobe * 0.74]);
+
+      /* Raised limbal / ciliary iris ring framing the anterior cornea. */
+      const limbus = new THREE.TorusGeometry(rGlobe * 0.50, rGlobe * 0.065, 10, 24);
+      add(limbus, [0, 0, rGlobe * 0.80]);
+
+      /* Posterior optic nerve stalk angling slightly medially toward the optic canal. */
+      const opticCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-side * rGlobe * 0.16, 0, -rGlobe * 0.82),
+        new THREE.Vector3(-side * rGlobe * 0.34, -rGlobe * 0.06, -rGlobe * 1.48),
+        new THREE.Vector3(-side * rGlobe * 0.58, -rGlobe * 0.12, -rGlobe * 2.15),
+      ]);
+      add(
+        buildProfiledSweepGeometry(opticCurve, {
+          tubularSegments: 12,
+          radialSegments: 10,
+          radiusFn: (u) => rGlobe * (0.24 - u * 0.06),
+        })
+      );
+      /* Dural optic disc collar where the stalk enters the posterior sclera. */
+      const disc = new THREE.TorusGeometry(rGlobe * 0.22, rGlobe * 0.055, 8, 16);
+      add(disc, [-side * rGlobe * 0.18, 0, -rGlobe * 0.88], [0, side * 0.22, 0]);
+      break;
+    }
+
+    case "inner_ear": {
+      /* Spiral cochlea coil + vestibule bulb + 3 orthogonal semicircular canals with ampullae. */
+      const base = Math.max(0.006, Math.min(sx, sy, sz));
+      const s = side;
+
+      /* Central vestibule bulb (utricle + saccule). */
+      add(
+        new THREE.SphereGeometry(base * 0.44, 16, 12),
+        [0, 0, 0],
+        undefined,
+        [1.15, 0.92, 0.98]
+      );
+
+      /* Spiral cochlea coil (2.5 tapering turns curving anteriorly & slightly inferiorly). */
+      const cochleaPts: THREE.Vector3[] = [];
+      const turns = 2.5;
+      const steps = 34;
+      for (let i = 0; i <= steps; i++) {
+        const u = i / steps;
+        const angle = u * turns * Math.PI * 2;
+        const rad = base * (0.68 * (1 - u * 0.68) + 0.08);
+        cochleaPts.push(
+          new THREE.Vector3(
+            s * (base * 0.48 + Math.cos(angle) * rad * 0.62),
+            -base * 0.14 + Math.sin(angle) * rad * 0.72,
+            base * (0.42 + u * 0.68)
+          )
+        );
+      }
+      const cochleaCurve = new THREE.CatmullRomCurve3(cochleaPts);
+      add(
+        buildProfiledSweepGeometry(cochleaCurve, {
+          tubularSegments: 40,
+          radialSegments: 9,
+          radiusFn: (u) => Math.max(0.0014, base * (0.20 * (1 - u * 0.56))),
+        })
+      );
+
+      /* Helper to build one semicircular canal arch + basal ampulla swelling. */
+      const addCanal = (pts: THREE.Vector3[], ampIdx: number): void => {
+        const cCurve = new THREE.CatmullRomCurve3(pts);
+        add(
+          buildProfiledSweepGeometry(cCurve, {
+            tubularSegments: 20,
+            radialSegments: 8,
+            radiusFn: (u) => {
+              const dist = Math.abs(u - ampIdx);
+              const amp = Math.exp(-Math.pow(dist / 0.14, 2));
+              return Math.max(0.0012, base * (0.095 + 0.095 * amp));
+            },
+          })
+        );
+      };
+
+      /* Superior (anterior) semicircular canal — vertical arched loop. */
+      addCanal(
+        [
+          new THREE.Vector3(0, base * 0.24, base * 0.14),
+          new THREE.Vector3(s * base * 0.22, base * 0.92, base * 0.24),
+          new THREE.Vector3(0, base * 1.18, -base * 0.16),
+          new THREE.Vector3(-s * base * 0.16, base * 0.78, -base * 0.46),
+          new THREE.Vector3(0, base * 0.22, -base * 0.24),
+        ],
+        0.16
+      );
+
+      /* Posterior semicircular canal — orthogonal vertical loop projecting posteriorly. */
+      addCanal(
+        [
+          new THREE.Vector3(-s * base * 0.12, base * 0.18, -base * 0.22),
+          new THREE.Vector3(-s * base * 0.56, base * 0.46, -base * 0.76),
+          new THREE.Vector3(-s * base * 0.50, -base * 0.18, -base * 0.98),
+          new THREE.Vector3(-s * base * 0.24, -base * 0.48, -base * 0.62),
+          new THREE.Vector3(0, -base * 0.24, -base * 0.22),
+        ],
+        0.82
+      );
+
+      /* Lateral (horizontal) semicircular canal — axial plane loop projecting laterally. */
+      addCanal(
+        [
+          new THREE.Vector3(s * base * 0.14, base * 0.06, base * 0.22),
+          new THREE.Vector3(s * base * 0.82, base * 0.12, base * 0.10),
+          new THREE.Vector3(s * base * 0.96, 0.0, -base * 0.38),
+          new THREE.Vector3(s * base * 0.54, -base * 0.06, -base * 0.64),
+          new THREE.Vector3(s * base * 0.08, -base * 0.04, -base * 0.28),
+        ],
+        0.18
+      );
+
+      /* Vestibulocochlear nerve root stub exiting medially. */
+      const nerveCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-s * base * 0.28, -base * 0.04, base * 0.04),
+        new THREE.Vector3(-s * base * 0.92, -base * 0.08, -base * 0.08),
+      ]);
+      add(
+        buildProfiledSweepGeometry(nerveCurve, {
+          tubularSegments: 8,
+          radialSegments: 7,
+          radiusFn: () => Math.max(0.0014, base * 0.13),
+        })
+      );
+      break;
+    }
+
+    case "joint_capsule": {
+      /* Fibrous articular collar + meniscal/labral rings + collateral/oblique ligament bands. */
+      const rX = sx;
+      const rY = sy;
+      const rZ = sz;
+      const collarPts: [number, number][] = [
+        [0.002, -0.52],
+        [rX * 0.86, -0.46],
+        [rX * 0.96, -0.26],
+        [rX * 0.74, -0.05],
+        [rX * 0.72, 0.05],
+        [rX * 0.96, 0.26],
+        [rX * 0.88, 0.46],
+        [0.002, 0.52],
+      ];
+      const collar = buildLatheProfile(collarPts, 24);
+      collar.scale(1.0, rY * 1.95, clamp(rZ / Math.max(0.004, rX), 0.72, 1.32));
+      add(collar, [0, 0, 0]);
+
+      /* Paired intra-articular meniscal / labral fibrocartilage rings hugging the waist. */
+      const rWaist = rX * 0.78;
+      const meniscusUpper = new THREE.TorusGeometry(rWaist, Math.max(0.002, rWaist * 0.14), 10, 24);
+      meniscusUpper.rotateX(Math.PI / 2);
+      meniscusUpper.scale(1.04, 0.62, clamp(rZ / Math.max(0.004, rX), 0.74, 1.28));
+      add(meniscusUpper, [0, rY * 0.11, 0]);
+
+      const meniscusLower = new THREE.TorusGeometry(rWaist, Math.max(0.002, rWaist * 0.14), 10, 24);
+      meniscusLower.rotateX(Math.PI / 2);
+      meniscusLower.scale(1.04, 0.62, clamp(rZ / Math.max(0.004, rX), 0.74, 1.28));
+      add(meniscusLower, [0, -rY * 0.11, 0]);
+
+      /* Four external collateral & oblique ligament reinforcement bands spanning across the capsule. */
+      const bandAngles = [0, Math.PI * 0.5, Math.PI, Math.PI * 1.5];
+      for (let i = 0; i < bandAngles.length; i++) {
+        const ang = bandAngles[i] ?? 0;
+        const twist = i % 2 === 0 ? 0.24 : -0.18;
+        const bandCurve = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(Math.cos(ang - twist) * rX * 0.94, -rY * 0.92, Math.sin(ang - twist) * rZ * 0.94),
+          new THREE.Vector3(Math.cos(ang) * rX * 0.80, 0, Math.sin(ang) * rZ * 0.80),
+          new THREE.Vector3(Math.cos(ang + twist) * rX * 0.94, rY * 0.92, Math.sin(ang + twist) * rZ * 0.94),
+        ]);
+        add(
+          buildProfiledSweepGeometry(bandCurve, {
+            tubularSegments: 14,
+            radialSegments: 7,
+            radiusFn: (u) => Math.max(0.0018, rWaist * (0.14 + 0.05 * Math.sin(u * Math.PI))),
+            aspectU: 1.55,
+            aspectV: 0.45,
+          })
+        );
+      }
+      break;
+    }
+
+    case "heart_chamber": {
+      /* Sculpted chamber cutaway shell + valve annulus ring + cusps + papillary struts. */
+      const rChamber = Math.max(0.008, Math.min(sx, sy, sz));
+      /* Posterior/lateral curved myocardial cutaway cup (open anteriorly so interior is readable). */
+      const shell = new THREE.SphereGeometry(
+        1,
+        24,
+        18,
+        Math.PI * 0.62,
+        Math.PI * 1.38,
+        Math.PI * 0.14,
+        Math.PI * 0.84
+      );
+      const posAttr = shell.attributes.position;
+      if (posAttr) {
+        for (let i = 0; i < posAttr.count; i++) {
+          const x = posAttr.getX(i);
+          const y = posAttr.getY(i);
+          const z = posAttr.getZ(i);
+          const taper = y < 0 ? 1 + y * 0.34 : 1;
+          posAttr.setXYZ(i, x * taper, y * 1.12, z * taper * 0.92);
+        }
+        shell.computeVertexNormals();
+      }
+      add(shell, [0, -sy * 0.06, 0], undefined, [sx * 0.92, sy * 0.90, sz * 0.86]);
+
+      /* Thickened rounded cutaway rim framing the open face of the chamber. */
+      const rimPts: THREE.Vector3[] = [];
+      for (let i = 0; i <= 16; i++) {
+        const u = i / 16;
+        const theta = Math.PI * 0.18 + u * Math.PI * 1.64;
+        rimPts.push(
+          new THREE.Vector3(
+            Math.cos(theta) * sx * 0.62,
+            Math.sin(theta) * sy * 0.78 - sy * 0.04,
+            sz * 0.30
+          )
+        );
+      }
+      add(
+        buildProfiledSweepGeometry(new THREE.CatmullRomCurve3(rimPts), {
+          tubularSegments: 22,
+          radialSegments: 8,
+          radiusFn: () => Math.max(0.0022, rChamber * 0.15),
+        })
+      );
+
+      /* Superior fibrous valve annulus ring. */
+      const annulus = new THREE.TorusGeometry(rChamber * 0.54, Math.max(0.0022, rChamber * 0.11), 10, 24);
+      annulus.rotateX(Math.PI / 2);
+      add(annulus, [0, sy * 0.42, 0]);
+
+      /* Three valve cusps/leaflets angled inward inside the annulus. */
+      for (let i = 0; i < 3; i++) {
+        const ang = (i / 3) * Math.PI * 2 + 0.35;
+        const cusp = new THREE.SphereGeometry(rChamber * 0.28, 10, 8);
+        cusp.scale(1.15, 0.22, 0.85);
+        add(
+          cusp,
+          [Math.cos(ang) * rChamber * 0.24, sy * 0.36, Math.sin(ang) * rChamber * 0.24],
+          [Math.sin(ang) * 0.48, -ang, -Math.cos(ang) * 0.48]
+        );
+        /* Papillary muscle ridge + chordae tendineae linking cusp margin down to chamber floor. */
+        const chordCurve = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(Math.cos(ang) * rChamber * 0.16, sy * 0.31, Math.sin(ang) * rChamber * 0.16),
+          new THREE.Vector3(Math.cos(ang) * rChamber * 0.28, -sy * 0.04, Math.sin(ang) * rChamber * 0.20 - sz * 0.12),
+          new THREE.Vector3(Math.cos(ang) * rChamber * 0.36, -sy * 0.42, -sz * 0.18),
+        ]);
+        add(
+          buildProfiledSweepGeometry(chordCurve, {
+            tubularSegments: 10,
+            radialSegments: 6,
+            radiusFn: (u) => Math.max(0.0014, rChamber * (0.045 + u * 0.095)),
+          })
+        );
+      }
+      break;
+    }
+
+    default: {
+      /* Safe anatomical fallback so unrecognized kinds never return undefined or degenerate buffers. */
+      add(
+        new THREE.SphereGeometry(1, 14, 12),
+        [0, 0, 0],
+        undefined,
+        [sx, sy, sz]
+      );
+      break;
+    }
   }
 
-  return mergeBufferGeometries(parts);
+  if (parts.length === 0) {
+    parts.push(transformGeo(new THREE.SphereGeometry(1, 12, 10), [0, 0, 0], undefined, [sx, sy, sz]));
+  }
+
+  return ensureFiniteAttributes(mergeBufferGeometries(parts));
 }
 
 /**
@@ -1446,11 +2324,23 @@ export function buildCurveStructureGeometry(
       id.includes("vertebra") ||
       id === "bone-sacrum" ||
       id === "bone-coccyx";
-    const isLongBone =
-      id.includes("radius") ||
-      id.includes("ulna") ||
-      id.includes("tibia") ||
-      id.includes("fibula");
+    const isFlatPlate =
+      id.includes("parietal") ||
+      id.includes("frontal") ||
+      id.includes("temporal") ||
+      id.includes("occipital") ||
+      id.includes("sphenoid") ||
+      id.includes("ethmoid") ||
+      id.includes("nasal") ||
+      id.includes("maxilla") ||
+      id.includes("palatine") ||
+      id.includes("zygomatic") ||
+      id.includes("ilium") ||
+      id.includes("ischium") ||
+      id.includes("pubis") ||
+      id.includes("sternum") ||
+      id.includes("patella") ||
+      id.includes("scapula");
 
     if (isVertebral) {
       const count = id.includes("c1") || id.includes("c2") || id === "bone-coccyx"
@@ -1485,105 +2375,204 @@ export function buildCurveStructureGeometry(
 
     if (isRib) {
       const rRib = clamp(structure.radiusMm * 0.00072, 0.0036, 0.0062);
-      const geo = buildProfiledSweepGeometry(curve, {
+      const ribSweep = buildProfiledSweepGeometry(curve, {
         tubularSegments: clamp(Math.round(curveLength * 75), 14, 30),
         radialSegments: 8,
-        radiusFn: (u) => rRib * (1.10 - 0.24 * u),
-        aspectU: 0.66,
-        aspectV: 1.52,
+        radiusFn: (u) => {
+          const headFlare = u < 0.12 ? 1.32 - (u / 0.12) * 0.28 : 1.04 - 0.20 * u;
+          return rRib * headFlare;
+        },
+        aspectU: 0.64,
+        aspectV: 1.58,
       });
-      return { geometry: geo, pickRadius: Math.max(0.010, rRib * 2.2), wantsHalo: true };
+      const headPt = curve.getPointAt(0);
+      const headKnob = transformGeo(
+        new THREE.SphereGeometry(rRib * 1.15, 8, 7),
+        [headPt.x, headPt.y, headPt.z],
+        undefined,
+        [1.1, 1.25, 0.95]
+      );
+      return {
+        geometry: mergeBufferGeometries([ribSweep, headKnob]),
+        pickRadius: Math.max(0.010, rRib * 2.2),
+        wantsHalo: true,
+      };
     }
 
-    if (isLongBone) {
-      const rBone = clamp(structure.radiusMm * 0.00095, 0.0055, 0.0145);
-      const geo = buildProfiledSweepGeometry(curve, {
-        tubularSegments: clamp(Math.round(curveLength * 72), 16, 32),
-        radialSegments: 10,
-        /* Sleek diaphysis shaft flaring smoothly to articular epiphyses at both joint ends. */
-        radiusFn: (u) => rBone * (0.78 + 0.62 * Math.pow(Math.abs(u - 0.5) * 2, 2.3)),
-        aspectU: 1.04,
-        aspectV: 0.96,
-      });
-      return { geometry: geo, pickRadius: Math.max(0.013, rBone * 1.6), wantsHalo: true };
+    if (isFlatPlate) {
+      /* Contoured cranial/facial/pelvic bone plates with thickened articular rims. */
+      const rPlate = clamp(structure.radiusMm * 0.00105, 0.0045, 0.016);
+      const geo = ensureFiniteAttributes(
+        buildProfiledSweepGeometry(curve, {
+          tubularSegments: clamp(Math.round(curveLength * 80), 12, 28),
+          radialSegments: 10,
+          radiusFn: (u) => {
+            const rimFlare = 0.88 + 0.28 * Math.pow(Math.abs(u - 0.5) * 2, 2.0);
+            return rPlate * rimFlare;
+          },
+          aspectU: 1.48,
+          aspectV: 0.58,
+        })
+      );
+      return { geometry: geo, pickRadius: Math.max(0.013, rPlate * 1.5), wantsHalo: false };
     }
 
-    /* Cranial vault plates, mandible, zygomatic arch, hyoid, ischium, pubis, patella, hand/foot bones. */
-    const rPlate = clamp(structure.radiusMm * 0.00105, 0.0045, 0.016);
-    const geo = buildProfiledSweepGeometry(curve, {
-      tubularSegments: clamp(Math.round(curveLength * 80), 12, 28),
-      radialSegments: 9,
-      radiusFn: (u) => rPlate * (0.86 + 0.26 * Math.sin(u * Math.PI)),
-      aspectU: 1.32,
-      aspectV: 0.72,
+    /* Long & appendicular bones: narrower cortical shaft flaring sharply into epiphyseal joint ends + paired condyles. */
+    const rBone = clamp(structure.radiusMm * 0.00095, 0.0050, 0.0145);
+    const shaftGeo = buildProfiledSweepGeometry(curve, {
+      tubularSegments: clamp(Math.round(curveLength * 78), 18, 36),
+      radialSegments: 12,
+      radiusFn: (u) => {
+        const edge = Math.abs(u - 0.5) * 2; // 0 at midshaft, 1 at joint ends
+        return rBone * (0.66 + 0.82 * Math.pow(edge, 2.6));
+      },
+      aspectU: 1.08,
+      aspectV: 0.92,
+      capScale: 0.35,
     });
-    return { geometry: geo, pickRadius: Math.max(0.013, rPlate * 1.5), wantsHalo: false };
+    const parts: THREE.BufferGeometry[] = [shaftGeo];
+    const quat = new THREE.Quaternion();
+    const condyleOffset = new THREE.Vector3();
+    for (const endU of [0, 1] as const) {
+      const endPt = curve.getPointAt(endU);
+      const endTan = curve.getTangentAt(endU).normalize();
+      const ref = Math.abs(endTan.y) < 0.9 ? UP_AXIS : new THREE.Vector3(1, 0, 0);
+      const sideAxis = new THREE.Vector3().crossVectors(endTan, ref).normalize();
+      quat.setFromUnitVectors(UP_AXIS, endTan);
+      const euler = new THREE.Euler().setFromQuaternion(quat);
+      const cRad = rBone * (endU === 0 ? 0.92 : 0.86);
+      for (const sgn of [-1, 1] as const) {
+        condyleOffset.copy(endPt).addScaledVector(sideAxis, sgn * cRad * 0.56);
+        const knob = new THREE.SphereGeometry(cRad, 10, 8);
+        knob.scale(0.95, 0.82, 1.05);
+        parts.push(
+          transformGeo(
+            knob,
+            [condyleOffset.x, condyleOffset.y, condyleOffset.z],
+            [euler.x, euler.y, euler.z]
+          )
+        );
+      }
+    }
+    return {
+      geometry: mergeBufferGeometries(parts),
+      pickRadius: Math.max(0.013, rBone * 1.75),
+      wantsHalo: true,
+    };
   }
 
-  /* 2. Striated fusiform skeletal muscles & major tendons. */
+  /* 2. Striated fusiform skeletal muscles tapering smoothly into narrow tendon ends. */
   if (kind === "muscle" || sys === "muscular") {
-    const isTendon = id.includes("achilles") || id.includes("tendon");
+    const isTendon =
+      id.includes("achilles") || id.includes("tendon") || id.includes("aponeurosis");
     const rBelly = clamp(
-      structure.radiusMm * (isTendon ? 0.00095 : 0.00138),
-      isTendon ? 0.0055 : 0.0095,
-      isTendon ? 0.012 : 0.028
+      structure.radiusMm * (isTendon ? 0.00095 : 0.00142),
+      isTendon ? 0.0050 : 0.0095,
+      isTendon ? 0.012 : 0.029
     );
-    const geo = buildProfiledSweepGeometry(curve, {
-      tubularSegments: clamp(Math.round(curveLength * 80), 16, 36),
-      radialSegments: 10,
-      radiusFn: isTendon
-        ? (u) => rBelly * (0.75 + 0.45 * Math.sin(u * Math.PI))
-        : (u) => rBelly * (0.36 + 0.98 * Math.pow(Math.sin(u * Math.PI), 0.78)),
-      aspectU: 1.24,
-      aspectV: 0.78,
-      fluteAmp: isTendon ? 0.025 : 0.06,
-      fluteFreq: 8,
-      capScale: 0.45,
-    });
-    return { geometry: geo, pickRadius: Math.max(0.014, rBelly * 1.2), wantsHalo: false };
+    const geo = ensureFiniteAttributes(
+      buildProfiledSweepGeometry(curve, {
+        tubularSegments: clamp(Math.round(curveLength * 88), 18, 40),
+        radialSegments: 12,
+        radiusFn: isTendon
+          ? (u) => {
+              const edge = Math.abs(u - 0.5) * 2;
+              return rBelly * (0.64 + 0.42 * Math.pow(edge, 2.2));
+            }
+          : (u) => {
+              /* Narrow tendinous ends (0..0.18, 0.82..1.0) swelling into a central striated fusiform belly. */
+              if (u < 0.18) {
+                const k = smoothstep01(u / 0.18);
+                return rBelly * (0.22 + 0.28 * k);
+              }
+              if (u > 0.82) {
+                const k = smoothstep01((1 - u) / 0.18);
+                return rBelly * (0.22 + 0.28 * k);
+              }
+              const bellyU = (u - 0.18) / 0.64;
+              return rBelly * (0.50 + 0.78 * Math.pow(Math.sin(bellyU * Math.PI), 0.72));
+            },
+        aspectU: isTendon ? 1.32 : 1.28,
+        aspectV: isTendon ? 0.62 : 0.72,
+        fluteAmp: isTendon ? 0.03 : 0.105,
+        fluteFreq: isTendon ? 6 : 10,
+        capScale: 0.40,
+      })
+    );
+    return { geometry: geo, pickRadius: Math.max(0.014, rBelly * 1.25), wantsHalo: false };
   }
 
-  /* 3. Integumentary limb/neck/pelvic outer skin sleeves & pleural membranes. */
+  /* 3. Smooth flattened contoured surface ribbon plates for skin, deep fascia & pleural sheets. */
   if (kind === "shell" || sys === "integumentary") {
     const isPleura = sys === "pulmonary";
     const rShell = isPleura
       ? clamp(structure.radiusMm * 0.0016, 0.009, 0.022)
-      : clamp(structure.radiusMm * 0.00235, 0.018, 0.056);
-    const geo = buildProfiledSweepGeometry(curve, {
-      tubularSegments: clamp(Math.round(curveLength * 55), 14, 30),
-      radialSegments: 14,
-      radiusFn: (u) => rShell * (0.76 + 0.28 * Math.sin(u * Math.PI)),
-      aspectU: isPleura ? 1.45 : 1.04,
-      aspectV: isPleura ? 0.65 : 0.96,
-    });
-    return { geometry: geo, pickRadius: rShell, wantsHalo: false };
+      : clamp(structure.radiusMm * 0.00225, 0.017, 0.052);
+    const geo = ensureFiniteAttributes(
+      buildProfiledSweepGeometry(curve, {
+        tubularSegments: clamp(Math.round(curveLength * 64), 16, 36),
+        radialSegments: 16,
+        radiusFn: (u) => rShell * (0.34 + 0.76 * Math.pow(Math.sin(u * Math.PI), 0.52)),
+        aspectU: isPleura ? 1.68 : 1.88,
+        aspectV: isPleura ? 0.42 : 0.28,
+        fluteAmp: 0.04,
+        fluteFreq: 4,
+        capScale: 0.28,
+      })
+    );
+    return { geometry: geo, pickRadius: Math.max(0.016, rShell * 1.05), wantsHalo: false };
   }
 
-  /* 4. Lymphatic capillary ducts punctuated by glowing ovoid lymph node clusters. */
+  /* 4. Beaded ovoid lymph-node swellings clustered along a slender valved lymphatic channel. */
   if (kind === "node_chain") {
-    const rDuct = clamp(structure.radiusMm * 0.00042, 0.0020, 0.0038);
+    const rDuct = clamp(structure.radiusMm * 0.00038, 0.0018, 0.0034);
     const ductGeo = buildProfiledSweepGeometry(curve, {
-      tubularSegments: clamp(Math.round(curveLength * 95), 14, 34),
+      tubularSegments: clamp(Math.round(curveLength * 96), 16, 36),
       radialSegments: 7,
       radiusFn: () => rDuct,
+      ringAmp: 0.12,
+      ringFreq: Math.max(6, Math.round(curveLength * 36)),
     });
     const parts: THREE.BufferGeometry[] = [ductGeo];
-    const nodeCount = clamp(Math.round(curveLength * 24) + 2, 3, 7);
-    const nodeR = clamp(structure.radiusMm * 0.00105, 0.0046, 0.0085);
+    const nodeCount = clamp(Math.round(curveLength * 28) + 2, 4, 9);
+    const nodeR = clamp(structure.radiusMm * 0.00112, 0.0046, 0.0088);
     const quat = new THREE.Quaternion();
+    const latOffset = new THREE.Vector3();
     for (let i = 0; i < nodeCount; i++) {
-      const u = 0.08 + (0.84 * i) / Math.max(1, nodeCount - 1);
+      const u = 0.06 + (0.88 * i) / Math.max(1, nodeCount - 1);
       const pt = curve.getPointAt(u);
       const tan = curve.getTangentAt(u).normalize();
+      const ref = Math.abs(tan.y) < 0.9 ? UP_AXIS : new THREE.Vector3(1, 0, 0);
+      const sideAxis = new THREE.Vector3().crossVectors(tan, ref).normalize();
       quat.setFromUnitVectors(UP_AXIS, tan);
       const euler = new THREE.Euler().setFromQuaternion(quat);
-      const node = new THREE.SphereGeometry(nodeR, 10, 8);
-      node.scale(0.82, 1.38, 0.72);
-      parts.push(transformGeo(node, [pt.x, pt.y, pt.z], [euler.x, euler.y, euler.z]));
+      const stagger = (i % 2 === 0 ? 1 : -1) * nodeR * 0.34;
+      const swell = 0.88 + 0.28 * Math.sin(u * Math.PI);
+      latOffset.copy(pt).addScaledVector(sideAxis, stagger);
+      const node = new THREE.SphereGeometry(nodeR * swell, 12, 9);
+      const nPos = node.attributes.position;
+      if (nPos) {
+        for (let k = 0; k < nPos.count; k++) {
+          const x = nPos.getX(k);
+          const y = nPos.getY(k);
+          const z = nPos.getZ(k);
+          /* Subtle concave hilum pinch on the medial side facing the vessel duct. */
+          const inward = x * (i % 2 === 0 ? -1 : 1) > 0 ? 0.82 : 1.04;
+          nPos.setXYZ(k, x * 0.78 * inward, y * 1.44, z * 0.68);
+        }
+        node.computeVertexNormals();
+      }
+      parts.push(
+        transformGeo(
+          node,
+          [latOffset.x, latOffset.y, latOffset.z],
+          [euler.x, euler.y, euler.z]
+        )
+      );
     }
     return {
       geometry: mergeBufferGeometries(parts),
-      pickRadius: Math.max(0.012, nodeR * 1.9),
+      pickRadius: Math.max(0.013, nodeR * 2.0),
       wantsHalo: true,
     };
   }
@@ -1962,6 +2951,12 @@ export class AnatomyStage {
       const xrayRimBase = (
         xrayMaterial.uniforms["uColorRim"]?.value as THREE.Color | undefined
       )?.clone() ?? new THREE.Color(0x93e5ff);
+      const baseXrayDensity = Number(
+        xrayMaterial.uniforms["uDensity"]?.value ?? profile.xrayDensity
+      );
+      const baseXrayRimPower = Number(
+        xrayMaterial.uniforms["uRimPower"]?.value ?? profile.xrayRimPower
+      );
 
       const mainMeshes: THREE.Mesh[] = [];
       const hitObjects: THREE.Object3D[] = [];
@@ -2116,6 +3111,8 @@ export class AnatomyStage {
         baseColor,
         xrayCoreBase,
         xrayRimBase,
+        baseXrayDensity,
+        baseXrayRimPower,
         profile,
         mainMeshes,
         mainMaterial,
@@ -2163,7 +3160,21 @@ export class AnatomyStage {
     return smoothstep01(1 - over / fadeWindow);
   }
 
-  private getBaseModeAppearance(v: PathwayVisual): {
+  private getSoloSystem(): AnatomySystem | null {
+    let active: AnatomySystem | null = null;
+    for (const sys of ALL_SYSTEMS) {
+      if (this.visibleSystems[sys] !== false) {
+        if (active !== null) return null;
+        active = sys;
+      }
+    }
+    return active;
+  }
+
+  private getBaseModeAppearance(
+    v: PathwayVisual,
+    soloSystem: AnatomySystem | null
+  ): {
     opacity: number;
     emissive: number;
     color: THREE.Color;
@@ -2171,54 +3182,69 @@ export class AnatomyStage {
   } {
     const p = v.profile;
     const isBoneLandmark = v.isBoneLandmark;
+    const isSolo = soloSystem !== null && soloSystem === v.structure.system;
+    const solo = isSolo ? getSoloSystemTuning(soloSystem) : null;
+
+    let result: {
+      opacity: number;
+      emissive: number;
+      color: THREE.Color;
+      depthWrite: boolean;
+    };
 
     if (this.viewMode === "xray") {
       const xrayOp = isBoneLandmark ? SYSTEM_XRAY_PROFILES.skeletal.xrayOpacity : p.xrayOpacity;
-      return {
+      result = {
         opacity: xrayOp,
         emissive: isBoneLandmark ? 0.32 : p.baseEmissive,
         color: v.baseColor,
         depthWrite: isBoneLandmark ? true : p.xrayDepthWrite,
       };
-    }
-
-    if (this.viewMode === "ct_slice") {
+    } else if (this.viewMode === "ct_slice") {
       const op = isBoneLandmark ? 0.98 : p.ctOpacity;
-      return {
+      result = {
         opacity: op,
         emissive: isBoneLandmark ? 0.36 : p.ctEmissive,
         color: isBoneLandmark ? CT_BONE_COLOR : v.baseColor,
         depthWrite: op > 0.78,
       };
-    }
-
-    if (this.viewMode === "peel") {
+    } else if (this.viewMode === "peel") {
       const op = isBoneLandmark ? 1.0 : p.peelOpacity;
-      return {
+      result = {
         opacity: op,
         emissive: isBoneLandmark ? 0.08 : p.baseEmissive * 0.72,
         color: isBoneLandmark ? PEEL_BONE_COLOR : v.baseColor,
         depthWrite: op > 0.78,
       };
-    }
-
-    if (this.viewMode === "wireframe") {
-      return {
+    } else if (this.viewMode === "wireframe") {
+      result = {
         opacity: v.structure.system === "integumentary" ? 0.32 : 0.88,
         emissive: 0.58,
         color: v.baseColor,
         depthWrite: false,
       };
+    } else {
+      /* "solid" mode — clean bright anatomical textbook shading. */
+      const op = isBoneLandmark ? 0.96 : p.solidOpacity;
+      result = {
+        opacity: op,
+        emissive: p.baseEmissive,
+        color: isBoneLandmark ? PEEL_BONE_COLOR : v.baseColor,
+        depthWrite: op > 0.80,
+      };
     }
 
-    /* "solid" mode — clean bright anatomical textbook shading. */
-    const op = isBoneLandmark ? 0.96 : p.solidOpacity;
-    return {
-      opacity: op,
-      emissive: p.baseEmissive,
-      color: isBoneLandmark ? PEEL_BONE_COLOR : v.baseColor,
-      depthWrite: op > 0.80,
-    };
+    if (solo) {
+      result.opacity = clamp(
+        Math.max(result.opacity * solo.opacityMult, solo.minOpacity),
+        0.1,
+        1.0
+      );
+      result.emissive = clamp(result.emissive + solo.emissiveAdd, 0.0, 1.35);
+      result.depthWrite = result.depthWrite || (result.opacity > 0.88 && this.viewMode !== "wireframe");
+    }
+
+    return result;
   }
 
   private getConnectedIdSet(id: string | null): Set<string> {
@@ -2366,6 +3392,8 @@ export class AnatomyStage {
     const hasInjury = this.injuryTargetId !== null;
     const connectedIds = this.getConnectedIdSet(this.selectedId);
     const hasSelection = this.selectedId !== null;
+    const soloSystem = this.getSoloSystem();
+    const soloTuning = soloSystem ? getSoloSystemTuning(soloSystem) : null;
 
     for (const v of this.visuals) {
       const sysVisible = this.visibleSystems[v.structure.system] !== false;
@@ -2375,6 +3403,20 @@ export class AnatomyStage {
       const visible = sysVisible && !v.isPeeledOut;
       v.group.visible = visible;
       if (!visible) continue;
+
+      const uDensity = v.xrayMaterial.uniforms["uDensity"];
+      const uRimPower = v.xrayMaterial.uniforms["uRimPower"];
+      if (soloTuning && v.structure.system === soloSystem) {
+        if (uDensity) {
+          uDensity.value = clamp(v.baseXrayDensity * soloTuning.densityMult, 0.04, 1.15);
+        }
+        if (uRimPower) {
+          uRimPower.value = clamp(v.baseXrayRimPower * soloTuning.rimPowerMult, 0.85, 3.2);
+        }
+      } else {
+        if (uDensity) uDensity.value = v.baseXrayDensity;
+        if (uRimPower) uRimPower.value = v.baseXrayRimPower;
+      }
 
       const id = v.structure.id;
       const isSelected = id === this.selectedId;
@@ -2409,7 +3451,7 @@ export class AnatomyStage {
       }
 
       v.currentTier = tier;
-      const base = this.getBaseModeAppearance(v);
+      const base = this.getBaseModeAppearance(v, soloSystem);
       const peel = v.peelAlpha;
 
       const uHighlightColor = v.xrayMaterial.uniforms["uHighlightColor"]?.value as
@@ -2754,6 +3796,7 @@ export class AnatomyStage {
 
     let effectiveMode: BodyShellMode = this.shellMode;
     let opacityScale = 1.0;
+    const soloSystem = this.getSoloSystem();
 
     if (this.viewMode === "wireframe") {
       effectiveMode = "wireframe";
@@ -2769,6 +3812,10 @@ export class AnatomyStage {
           : 0.92);
     } else if (this.viewMode === "xray") {
       opacityScale = 0.42 + 0.58 * peelFactor;
+    }
+
+    if (soloSystem) {
+      opacityScale *= getSoloSystemTuning(soloSystem).shellOpacityMult;
     }
 
     const scaledOpacity = clamp(this.shellOpacity * opacityScale, 0.03, 0.95);
@@ -3265,8 +4312,9 @@ export class AnatomyStage {
    * ========================================================================= */
 
   public setVisibleSystems(
-    systems: Partial<Record<AnatomySystem, boolean>>
+    systems: Partial<Record<AnatomySystem, boolean>> | null | undefined
   ): void {
+    if (!systems || typeof systems !== "object") return;
     this.visibleSystems = {
       ...this.visibleSystems,
       ...systems,
@@ -3345,6 +4393,76 @@ export class AnatomyStage {
 
   public resetCamera(): void {
     this.goToPreset("full_body");
+  }
+
+  public focusRegion(region: AnatomyRegion): void {
+    const regionPresetMap: Record<AnatomyRegion, CameraPresetId | null> = {
+      head_neck: "head_brain",
+      thorax: "heart_thorax",
+      abdomen_pelvis: "abdomen_pelvis",
+      upper_limb: "arm_plexus",
+      lower_limb: "leg_sciatic",
+      spine_trunk: null,
+    };
+
+    const visibleInRegion = this.visuals.filter(
+      (v) => v.group.visible && !v.isPeeledOut && v.structure.region === region
+    );
+    if (visibleInRegion.length > 0) {
+      const box = new THREE.Box3();
+      const ptVec = new THREE.Vector3();
+      for (const v of visibleInRegion) {
+        const organ = v.structure.organShape;
+        if (organ) {
+          ptVec.set(
+            organ.center[0] - Math.abs(organ.scale[0]),
+            organ.center[1] - Math.abs(organ.scale[1]),
+            organ.center[2] - Math.abs(organ.scale[2])
+          );
+          box.expandByPoint(ptVec);
+          ptVec.set(
+            organ.center[0] + Math.abs(organ.scale[0]),
+            organ.center[1] + Math.abs(organ.scale[1]),
+            organ.center[2] + Math.abs(organ.scale[2])
+          );
+          box.expandByPoint(ptVec);
+        }
+        for (const p of v.structure.points) {
+          ptVec.set(p[0], p[1], p[2]);
+          box.expandByPoint(ptVec);
+        }
+      }
+      if (!box.isEmpty()) {
+        const center = new THREE.Vector3();
+        const size = new THREE.Vector3();
+        box.getCenter(center);
+        box.getSize(size);
+        const radius = Math.max(0.14, size.length() * 0.5);
+        const fovRad = THREE.MathUtils.degToRad(this.camera.fov);
+        const dist = clamp((radius / Math.sin(fovRad * 0.5)) * 1.12, 0.42, 2.55);
+        const dir =
+          region === "spine_trunk"
+            ? new THREE.Vector3(0.42, 0.08, -0.90).normalize()
+            : region === "head_neck"
+              ? new THREE.Vector3(0.30, 0.06, 0.95).normalize()
+              : region === "upper_limb"
+                ? new THREE.Vector3(0.42, 0.14, 0.89).normalize()
+                : new THREE.Vector3(0.22, 0.10, 0.97).normalize();
+        this.flyTo(center.clone().addScaledVector(dir, dist), center, 0.55);
+        return;
+      }
+    }
+
+    const presetId = regionPresetMap[region];
+    if (presetId) {
+      this.goToPreset(presetId);
+      return;
+    }
+    this.flyTo(
+      new THREE.Vector3(0.42, 1.18, -1.10),
+      new THREE.Vector3(0, 1.12, -0.04),
+      0.55
+    );
   }
 
   public focusStructure(id: string): void {

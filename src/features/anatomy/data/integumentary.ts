@@ -1,13 +1,16 @@
 import type { AnatomyStructure } from "../types.ts";
 
 /**
- * Integumentary System & Superficial Fascia — 15 peelable cutaneous zones (`layerDepth: 0`).
+ * Integumentary System & Superficial/Deep Fascial Sheets — 38 peelable cutaneous
+ * regions, nail matrices, appendageal gland zones (hair/sebaceous, eccrine,
+ * apocrine), and deep fibrous aponeuroses/fasciae (`layerDepth: 0`).
  *
  * Coordinate convention (Adult 1.75 m standing human, facing +Z):
  *   - Y: 0.00 (soles) to 1.75 (crown)
  *   - X: anatomical RIGHT = -X (viewer's left), anatomical LEFT = +X (viewer's right)
  *   - Z: anterior = +Z, posterior = -Z
- * All control points remain strictly within y ∈ [0.01, 1.75], |x| <= 0.39, |z| <= 0.15.
+ * All control points remain strictly within y ∈ [0.01, 1.75], |x| <= 0.40, |z| <= 0.16.
+ * Pure TypeScript data module — zero DOM, window, or Three.js imports.
  */
 export const INTEGUMENTARY_STRUCTURES: AnatomyStructure[] = [
   {
@@ -15,7 +18,7 @@ export const INTEGUMENTARY_STRUCTURES: AnatomyStructure[] = [
     name: "Cranial Scalp & Epicranial Aponeurosis",
     latinName: "Cutis capitis et galea aponeurotica",
     system: "integumentary",
-    subsystem: "Cranial Cutaneous Vault",
+    subsystem: "Head & Neck Skin",
     region: "head_neck",
     color: "#d4a373",
     radiusMm: 14,
@@ -35,6 +38,7 @@ export const INTEGUMENTARY_STRUCTURES: AnatomyStructure[] = [
       "Arches smoothly from the brow ridge (supraorbital margin) up across the frontal and parietal vault down to the superior nuchal line at the back of the skull, tethered to the frontalis and occipitalis muscles through the fibrous galea aponeurotica.",
     connectedTo: [
       "skin-facial-epidermis",
+      "skin-hair-sebaceous-scalp",
       "bone-frontal",
       "bone-parietal-left",
       "bone-parietal-right",
@@ -48,6 +52,11 @@ export const INTEGUMENTARY_STRUCTURES: AnatomyStructure[] = [
     funFact:
       "Medical trainees remember all five tissue sheets of the scalp simply by spelling the word SCALP: Skin, Connective tissue, Aponeurosis, Loose connective tissue, and Pericranium.",
     researchSectionId: "integumentary-barrier",
+    researchKey: "cranial-scalp",
+    histology: "Thin epidermis over dense vascular dermis packed with deep terminal hair follicles and sebaceous glands, fibrous galea aponeurosis, loose emissary-vein areolar danger plane, and pericranium.",
+    biologyTopics: ["Five-layer SCALP anatomy", "Danger-space emissary spread", "Thermal radiation loss"],
+    bloodSupply: "Supratrochlear, supraorbital, superficial temporal, posterior auricular, and occipital arteries.",
+    innervation: "Trigeminal (CN V1/V2/V3) anteriorly; greater/lesser occipital and great auricular (C2–C3) posteriorly.",
     layerDepth: 0,
     shapeKind: "shell",
     organShape: {
@@ -71,11 +80,61 @@ export const INTEGUMENTARY_STRUCTURES: AnatomyStructure[] = [
     ],
   },
   {
+    id: "skin-hair-sebaceous-scalp",
+    name: "Scalp Hair Follicles & Sebaceous Glands",
+    latinName: "Folliculi pili et glandulae sebaceae capitis",
+    system: "integumentary",
+    subsystem: "Epidermal Appendages",
+    region: "head_neck",
+    color: "#b4835a",
+    radiusMm: 9.0,
+    points: [
+      [-0.044, 1.728, 0.008],
+      [0.0, 1.744, 0.016],
+      [0.044, 1.728, 0.008],
+    ],
+    flowDirection: 0,
+    signalOrFlowSpeed: "~100,000 scalp follicles growing ~1 cm/month in staggered cycles",
+    whatItDoes:
+      "Mini-organs buried deep in the dermis and subcutis growing insulating keratin hair shafts while paired oil-making sebaceous glands release lipid-rich sebum to waterproof shafts, suppress bacteria, and keep epidermis supple.",
+    pathwaySummary:
+      "Dense across the cranial vault, eyebrows, and face (sparing palms and soles); arrector pili smooth muscles tether each angled hair sheath to the papillary dermis.",
+    connectedTo: ["skin-cranial-scalp", "skin-facial-epidermis"],
+    clinicalRelevance:
+      "Blocked sebaceous ducts colonized by skin bacteria drive acne vulgaris, while autoimmune targeting of follicle bulbs causes patchy hair loss (alopecia areata).",
+    clinicalImpact:
+      "Deep full-thickness burns destroying dermal follicle stem cells eliminate natural hair regrowth and dramatically slow skin self-healing.",
+    funFact:
+      "Each hair follicle cycles independently through growth (anagen, 2–7 years), transition (catagen), and rest (telogen)—so you shed ~50–100 hairs daily without ever going bald all at once!",
+    researchSectionId: "integumentary-barrier",
+    researchKey: "hair-follicles-sebaceous",
+    histology: "Keratinized hair shaft wrapped by internal/external root sheaths, dermal papilla stem niche, holocrine lipid-rich sebaceous acini, and arrector pili smooth muscle.",
+    biologyTopics: ["Anagen-catagen-telogen hair cycle", "Holocrine sebum secretion", "Follicular stem-cell wound repair"],
+    bloodSupply: "Perifollicular dermal capillary plexus feeding the vascular dermal papilla.",
+    innervation: "Free sensory nerve endings wrapping hair bulbs detect the tiniest breeze or brush deflection.",
+    layerDepth: 0,
+    shapeKind: "node_chain",
+    sources: [
+      {
+        title: "5.2 Accessory Structures of the Skin",
+        publisher: "OpenStax Anatomy and Physiology 2e",
+        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/5-2-accessory-structures-of-the-skin",
+        note: "Covers hair follicle growth phases and sebaceous gland secretion.",
+      },
+      {
+        title: "Hair Disorders",
+        publisher: "MedlinePlus (NIH)",
+        url: "https://medlineplus.gov/hairproblems.html",
+        note: "Plain-English overview of hair follicle biology and disorders.",
+      },
+    ],
+  },
+  {
     id: "skin-facial-epidermis",
     name: "Facial Epidermis & Superficial Fascia (SMAS)",
     latinName: "Cutis faciei et fascia superficialis faciei",
     system: "integumentary",
-    subsystem: "Facial Cutaneous Mask",
+    subsystem: "Head & Neck Skin",
     region: "head_neck",
     color: "#e2b58b",
     radiusMm: 12,
@@ -112,6 +171,11 @@ export const INTEGUMENTARY_STRUCTURES: AnatomyStructure[] = [
     funFact:
       "Unlike limb skin that glides loosely over deep fascia, facial muscles insert directly into the dermis—which is why tiny contractions instantly fold the skin into thousands of recognizable expressions.",
     researchSectionId: "integumentary-barrier",
+    researchKey: "facial-epidermis-smas",
+    histology: "Thin 4-layer stratified squamous keratinized epidermis (0.5 mm eyelids) fused directly to fibromuscular SMAS plane with dense pilosebaceous units.",
+    biologyTopics: ["Langer relaxed skin tension lines", "Trigeminal sensory density", "UV photoaging collagen breakdown"],
+    bloodSupply: "Facial, transverse facial, infraorbital, and supraorbital arterial anastomoses.",
+    innervation: "Trigeminal (CN V1/V2/V3) sensory; facial nerve (CN VII) motor to embedded expression muscles.",
     layerDepth: 0,
     shapeKind: "shell",
     organShape: {
@@ -138,7 +202,7 @@ export const INTEGUMENTARY_STRUCTURES: AnatomyStructure[] = [
     name: "Cervical Skin & Platysma Fascia",
     latinName: "Cutis colli et fascia cervicalis superficialis",
     system: "integumentary",
-    subsystem: "Cervical Cutaneous Collar",
+    subsystem: "Head & Neck Skin",
     region: "head_neck",
     color: "#d4a373",
     radiusMm: 12,
@@ -174,6 +238,11 @@ export const INTEGUMENTARY_STRUCTURES: AnatomyStructure[] = [
     funFact:
       "When you clench your jaw tightly and pull the corners of your mouth downward, the tight vertical cords rippling under your neck skin are the edges of the platysma embedded right inside this superficial fascial layer.",
     researchSectionId: "integumentary-barrier",
+    researchKey: "cervical-platysma-skin",
+    histology: "Thin elastic dermis over loose subcutis enclosing striated platysma sheet and superficial veins.",
+    biologyTopics: ["Platysma trauma depth boundary", "Horizontal Langer crease healing"],
+    bloodSupply: "Transverse cervical, facial, and superior thyroid cutaneous perforators.",
+    innervation: "Cervical plexus cutaneous nerves (C2–C4) sensory; CN VII cervical branch motor to platysma.",
     layerDepth: 0,
     shapeKind: "shell",
     sources: [
@@ -195,7 +264,7 @@ export const INTEGUMENTARY_STRUCTURES: AnatomyStructure[] = [
     name: "Anterior Thoracic Skin & Pectoral Fascia",
     latinName: "Cutis thoracis anterior et fascia pectoralis",
     system: "integumentary",
-    subsystem: "Thoracic Cutaneous Shield",
+    subsystem: "Trunk & Pelvic Skin",
     region: "thorax",
     color: "#d4a373",
     radiusMm: 16,
@@ -217,6 +286,7 @@ export const INTEGUMENTARY_STRUCTURES: AnatomyStructure[] = [
       "Extends from the collarbones and sternal notch across the pectoral contour down to the lower costal margin, wrapping laterally toward the armpits and blending inferiorly into the anterior abdominal cutaneous sheet.",
     connectedTo: [
       "skin-cervical-platysma",
+      "skin-eccrine-sweat-thorax",
       "skin-abdominal-wall",
       "musc-pec-major-left",
       "musc-pec-major-right",
@@ -230,6 +300,11 @@ export const INTEGUMENTARY_STRUCTURES: AnatomyStructure[] = [
     funFact:
       "The skin across your chest wall shifts and stretches several centimeters with every deep inhale and arm reach, yet returns cleanly to its resting shape thanks to woven dermal elastin fibers.",
     researchSectionId: "integumentary-barrier",
+    researchKey: "anterior-thorax-skin",
+    histology: "Four-layer thin skin over elastic reticular dermis, adipose hypodermis, and thin pectoral investing fascia.",
+    biologyTopics: ["T4 nipple-line dermatome", "Vitamin D UVB synthesis", "Circumferential burn escharotomy"],
+    bloodSupply: "Internal thoracic perforators, thoracoacromial, and lateral thoracic arteries.",
+    innervation: "Anterior and lateral cutaneous branches of intercostal nerves (T2–T6) and supraclavicular nerves (C3–C4).",
     layerDepth: 0,
     shapeKind: "shell",
     organShape: {
@@ -252,11 +327,159 @@ export const INTEGUMENTARY_STRUCTURES: AnatomyStructure[] = [
     ],
   },
   {
+    id: "skin-eccrine-sweat-thorax",
+    name: "Eccrine Sweat Gland Network (Thermoregulation)",
+    latinName: "Glandulae sudoriferae merocrinae (eccrinae)",
+    system: "integumentary",
+    subsystem: "Epidermal Appendages",
+    region: "thorax",
+    color: "#e9c49a",
+    radiusMm: 10.0,
+    points: [
+      [-0.088, 1.320, 0.116],
+      [0.0, 1.300, 0.124],
+      [0.088, 1.320, 0.116],
+    ],
+    flowDirection: 0,
+    signalOrFlowSpeed: "Up to 2–4 million glands evaporating up to ~1–2 L/hour cooling sweat",
+    whatItDoes:
+      "Coiled tubular cooling units releasing clear watery, hypotonic sweat directly onto the skin surface via merocrine exocytosis—evaporating heat efficiently during exercise or fever to hold core body temperature safely near 37 °C.",
+    pathwaySummary:
+      "Distributed across almost the entire skin surface—highest density on palms, soles, forehead, and torso—with helical ducts opening straight through epidermal pores independent of hair follicles.",
+    connectedTo: ["skin-thorax-anterior", "skin-abdominal-wall", "skin-palmar-left", "skin-palmar-right"],
+    clinicalRelevance:
+      "Cholinergic sympathetic fibers trigger eccrine cooling; heatstroke occurs when extreme humidity stops sweat evaporation or dehydration exhausts sweat volume. Elevated sweat chloride is the classic diagnostic test for cystic fibrosis.",
+    clinicalImpact:
+      "Loss of eccrine sweating (anhidrosis) across wide skin areas—such as after deep burns—severely raises overheating risk during exertion.",
+    funFact:
+      "Human eccrine glands are unusual among mammals: our brain uses acetylcholine (not adrenaline!) as the sympathetic neurotransmitter commanding sweat cooling.",
+    researchSectionId: "integumentary-barrier",
+    researchKey: "eccrine-sweat-glands",
+    histology: "Coiled simple tubular secretory base (clear, dark, and myoepithelial cells) rising via cuboidal stratified duct directly to surface sweat pore.",
+    biologyTopics: ["Evaporative thermoregulation", "CFTR chloride reabsorption", "Cholinergic sympathetic quirk"],
+    bloodSupply: "Deep and superficial dermal capillary plexuses.",
+    innervation: "Postganglionic sympathetic fibers uniquely releasing acetylcholine (muscarinic M3).",
+    layerDepth: 0,
+    shapeKind: "node_chain",
+    sources: [
+      {
+        title: "5.2 Accessory Structures of the Skin",
+        publisher: "OpenStax Anatomy and Physiology 2e",
+        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/5-2-accessory-structures-of-the-skin",
+        note: "Contrasts eccrine vs apocrine sweat glands.",
+      },
+      {
+        title: "Sweating",
+        publisher: "MedlinePlus (NIH)",
+        url: "https://medlineplus.gov/sweat.html",
+        note: "Plain-English guide to thermoregulation and sweating disorders.",
+      },
+    ],
+  },
+  {
+    id: "skin-apocrine-axilla-left",
+    name: "Left Axillary Apocrine Sweat Glands",
+    latinName: "Glandulae sudoriferae apocrinae axillae sinistrae",
+    system: "integumentary",
+    subsystem: "Epidermal Appendages",
+    region: "upper_limb",
+    color: "#c89666",
+    radiusMm: 6.8,
+    points: [
+      [0.194, 1.356, 0.028],
+      [0.178, 1.376, 0.030],
+    ],
+    flowDirection: 0,
+    signalOrFlowSpeed: "Puberty-activated viscous protein/lipid secretion into hair follicles",
+    whatItDoes:
+      "Larger coiled scent-related sweat glands clustered in the left armpit that activate at puberty, releasing milky protein- and lipid-rich fluid straight into hair follicle necks during emotional stress or warmth.",
+    pathwaySummary:
+      "Anchored deep inside the dermis/subcutis of the left axillary vault alongside terminal axillary hair follicles.",
+    connectedTo: ["skin-shoulder-left", "skin-thorax-anterior", "lymph-axillary-left"],
+    clinicalRelevance:
+      "Fresh apocrine fluid is completely odorless—natural skin bacteria break down its lipids and proteins into characteristic body odor. Chronic blocked inflammation of these glands causes hidradenitis suppurativa.",
+    clinicalImpact:
+      "Plugged inflamed follicles produce recurring painful axillary nodules and scarring.",
+    funFact:
+      "Your body's apocrine sweat actually contains zero smell until friendly Corynebacterium and Staphylococcus microbes living on your armpit skin dine on its fats!",
+    researchSectionId: "integumentary-barrier",
+    researchKey: "apocrine-glands-left",
+    histology: "Wide-lumen coiled tubular glands lined by eosinophilic cuboidal/columnar cells discharging into upper hair follicle canal.",
+    biologyTopics: ["Microbiome odor biochemistry", "Hidradenitis suppurativa", "Adrenergic stress sweating"],
+    bloodSupply: "Axillary cutaneous perforators.",
+    innervation: "Sympathetic adrenergic fibers activated by stress and emotion.",
+    layerDepth: 0,
+    shapeKind: "organ",
+    sources: [
+      {
+        title: "5.2 Accessory Structures of the Skin",
+        publisher: "OpenStax Anatomy and Physiology 2e",
+        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/5-2-accessory-structures-of-the-skin",
+        note: "Explains apocrine gland activation and duct opening into hair follicles.",
+      },
+      {
+        title: "Hidradenitis Suppurativa",
+        publisher: "MedlinePlus (NIH)",
+        url: "https://medlineplus.gov/hidradenitissuppurativa.html",
+        note: "Overview of chronic axillary apocrine gland inflammation.",
+      },
+    ],
+  },
+  {
+    id: "skin-apocrine-axilla-right",
+    name: "Right Axillary Apocrine Sweat Glands",
+    latinName: "Glandulae sudoriferae apocrinae axillae dextrae",
+    system: "integumentary",
+    subsystem: "Epidermal Appendages",
+    region: "upper_limb",
+    color: "#c89666",
+    radiusMm: 6.8,
+    points: [
+      [-0.194, 1.356, 0.028],
+      [-0.178, 1.376, 0.030],
+    ],
+    flowDirection: 0,
+    signalOrFlowSpeed: "Puberty-activated viscous protein/lipid secretion into hair follicles",
+    whatItDoes:
+      "Symmetric right axillary cluster of hormone-responsive coiled glands secreting odorless lipid-protein droplets into axillary hair canals under stress or adrenergic arousal.",
+    pathwaySummary:
+      "Embedded in the right axillary dermis/hypodermis superior to the right pectoral-latissimus fold.",
+    connectedTo: ["skin-shoulder-right", "skin-thorax-anterior", "lymph-axillary-right"],
+    clinicalRelevance:
+      "Antiperspirant aluminum salts reduce moisture across neighboring eccrine ducts while deodorants target the surface bacteria metabolizing apocrine lipids.",
+    clinicalImpact:
+      "Chronic follicular occlusion can drive recurrent painful cysts requiring dermatologic therapy.",
+    funFact:
+      "Despite being named 'apocrine' (meaning cells pinch off their tips), electron microscopes showed human apocrine glands mostly use clean merocrine bubble release just like eccrine glands!",
+    researchSectionId: "integumentary-barrier",
+    researchKey: "apocrine-glands-right",
+    histology: "Large-lumen coiled secretory tubules surrounded by myoepithelial cells draining into pilosebaceous canals.",
+    biologyTopics: ["Apocrine vs eccrine ducts", "Pubertal androgen sensitivity"],
+    bloodSupply: "Right axillary cutaneous perforators.",
+    innervation: "Adrenergic sympathetic fibers.",
+    layerDepth: 0,
+    shapeKind: "organ",
+    sources: [
+      {
+        title: "5.2 Accessory Structures of the Skin",
+        publisher: "OpenStax Anatomy and Physiology 2e",
+        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/5-2-accessory-structures-of-the-skin",
+        note: "Covers sweat gland histology and distribution.",
+      },
+      {
+        title: "Sweating",
+        publisher: "MedlinePlus (NIH)",
+        url: "https://medlineplus.gov/sweat.html",
+        note: "Plain-English reference on sweat and body odor.",
+      },
+    ],
+  },
+  {
     id: "skin-dorsal-thoracolumbar",
     name: "Posterior Dorsal Skin & Thoracolumbar Fascia",
     latinName: "Cutis dorsi et fascia thoracolumbalis",
     system: "integumentary",
-    subsystem: "Dorsal Cutaneous & Fascial Armor",
+    subsystem: "Trunk & Pelvic Skin",
     region: "spine_trunk",
     color: "#c89666",
     radiusMm: 16,
@@ -278,6 +501,7 @@ export const INTEGUMENTARY_STRUCTURES: AnatomyStructure[] = [
     pathwaySummary:
       "Runs from the base of the neck across the shoulder blades and thoracic back down into the dense lower-back thoracolumbar aponeurosis anchored to the lumbar spinous processes, iliac crests, and sacrum.",
     connectedTo: [
+      "skin-fascia-thoracolumbar",
       "skin-pelvic-gluteal",
       "musc-trapezius-left",
       "musc-trapezius-right",
@@ -294,6 +518,11 @@ export const INTEGUMENTARY_STRUCTURES: AnatomyStructure[] = [
     funFact:
       "The dermis across your upper back can reach roughly 4 millimeters thick—nearly eight times thicker than the delicate skin covering your eyelids.",
     researchSectionId: "integumentary-barrier",
+    researchKey: "dorsal-back-skin",
+    histology: "Thick collagen-dense reticular dermis with sparse tactile corpuscles overlying dense regular fibrous thoracolumbar sheet.",
+    biologyTopics: ["Two-point sensory acuity", "Dermal collagen density"],
+    bloodSupply: "Dorsal perforators of posterior intercostal, lumbar, and dorsal scapular arteries.",
+    innervation: "Medial and lateral branches of thoracic and lumbar dorsal primary rami.",
     layerDepth: 0,
     shapeKind: "shell",
     organShape: {
@@ -316,11 +545,72 @@ export const INTEGUMENTARY_STRUCTURES: AnatomyStructure[] = [
     ],
   },
   {
+    id: "skin-fascia-thoracolumbar",
+    name: "Thoracolumbar Deep Fascial Sheet",
+    latinName: "Fascia thoracolumbalis",
+    system: "integumentary",
+    subsystem: "Deep Fascial Sheets",
+    region: "spine_trunk",
+    color: "#cbd5e1",
+    radiusMm: 12.0,
+    points: [
+      [-0.088, 1.150, -0.090],
+      [0.0, 1.160, -0.098],
+      [0.088, 1.150, -0.090],
+      [0.080, 1.005, -0.092],
+      [0.0, 0.992, -0.098],
+      [-0.080, 1.005, -0.092],
+    ],
+    flowDirection: 0,
+    signalOrFlowSpeed: "Cross-body hydraulic tension girdle linking shoulder, core & hip",
+    whatItDoes:
+      "Multi-layered glistening white fibrous diamond sheathing the erector spinae and quadratus lumborum—converting deep abdominal tension (transversus abdominis) into hydraulic lumbar spine stiffness while coupling each latissimus dorsi to the opposite gluteus maximus during walking.",
+    pathwaySummary:
+      "Spans from the thoracic rib cage down to the iliac crests and sacrum; three distinct layers (anterior, middle, posterior) split to hug the deep paraspinal back muscles.",
+    connectedTo: [
+      "skin-dorsal-thoracolumbar",
+      "musc-latissimus-left",
+      "musc-latissimus-right",
+      "musc-erector-spinae-left",
+      "musc-erector-spinae-right",
+      "musc-transversus-abdominis",
+      "bone-spine-lumbar-l1-l5",
+    ],
+    clinicalRelevance:
+      "Packed with free pain nerve endings and Ruffini mechanoreceptors, reduced gliding shear between layers of the thoracolumbar fascia correlates closely with chronic non-specific low back pain.",
+    clinicalImpact:
+      "Loss of layered fascial glide stiffens bending and forces paraspinal muscles to overwork.",
+    funFact:
+      "Every time you swing your left arm forward while pushing off with your right hip, force zips diagonally straight across this diamond sheet like an internal X-brace!",
+    researchSectionId: "integumentary-barrier",
+    researchKey: "thoracolumbar-fascia",
+    histology: "Cross-ply dense regular collagen lamellae interleaved with hyaluronan-rich loose gliding zones, fibroblasts, and nociceptive nerve endings.",
+    biologyTopics: ["Posterior oblique sling biomechanics", "Hyaluronan layer gliding", "Myofascial low back pain"],
+    bloodSupply: "Lumbar and posterior intercostal segmental perforators.",
+    innervation: "Dense free nerve endings from lumbar dorsal rami.",
+    layerDepth: 0,
+    shapeKind: "shell",
+    sources: [
+      {
+        title: "Anatomy, Back, Thoracolumbar Fascia",
+        publisher: "NCBI StatPearls",
+        url: "https://www.ncbi.nlm.nih.gov/books/NBK557644/",
+        note: "Covers posterior, middle, and anterior lumbar layers.",
+      },
+      {
+        title: "5.1 Layers of the Skin",
+        publisher: "OpenStax Anatomy and Physiology 2e",
+        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/5-1-layers-of-the-skin",
+        note: "Context of deep fibrous connective sheets.",
+      },
+    ],
+  },
+  {
     id: "skin-abdominal-wall",
     name: "Abdominal Cutaneous Layer & Superficial Fascia",
     latinName: "Cutis abdominis (fascia superficialis Camper et Scarpa)",
     system: "integumentary",
-    subsystem: "Abdominal Cutaneous Wall",
+    subsystem: "Trunk & Pelvic Skin",
     region: "abdomen_pelvis",
     color: "#d4a373",
     radiusMm: 16,
@@ -356,6 +646,11 @@ export const INTEGUMENTARY_STRUCTURES: AnatomyStructure[] = [
     funFact:
       "Scarpa's fascia fuses tightly to the thigh's fascia just below the groin crease—creating a natural anatomical dam that stops fluid or bruising in the lower abdominal wall from tracking straight down the front of the thighs.",
     researchSectionId: "integumentary-barrier",
+    researchKey: "abdominal-wall-skin",
+    histology: "Thin epidermis over compliant elastic dermis, fatty Camper hypodermis, and membranous fibrous Scarpa layer.",
+    biologyTopics: ["T10 umbilical dermatome", "Camper vs Scarpa layers", "Striae dermal tearing"],
+    bloodSupply: "Superior/inferior epigastric perforators and superficial circumflex iliac arteries.",
+    innervation: "Thoracoabdominal anterior cutaneous branches (T7–T12) and iliohypogastric (L1).",
     layerDepth: 0,
     shapeKind: "shell",
     organShape: {
@@ -382,7 +677,7 @@ export const INTEGUMENTARY_STRUCTURES: AnatomyStructure[] = [
     name: "Pelvic & Gluteal Integument",
     latinName: "Cutis pelvis et regionis glutealis",
     system: "integumentary",
-    subsystem: "Pelvic Cushioning Mantle",
+    subsystem: "Trunk & Pelvic Skin",
     region: "abdomen_pelvis",
     color: "#c89666",
     radiusMm: 16,
@@ -420,6 +715,11 @@ export const INTEGUMENTARY_STRUCTURES: AnatomyStructure[] = [
     funFact:
       "Tough collagen septa tether the gluteal skin to the deep fascia in honeycomb-like pockets, keeping the protective fat cushion from sliding away from your sit-bones when you sit on hard benches.",
     researchSectionId: "integumentary-barrier",
+    researchKey: "pelvic-gluteal-skin",
+    histology: "Resilient dermis tethered by vertical fibrous retinacula cutis dividing dense adipose cushions over gluteal fascia.",
+    biologyTopics: ["Pressure-ulcer capillary occlusion", "Honeycomb adipose shock padding"],
+    bloodSupply: "Superior and inferior gluteal artery cutaneous perforators.",
+    innervation: "Superior/middle/inferior cluneal nerves (L1–S3) and posterior femoral cutaneous nerve.",
     layerDepth: 0,
     shapeKind: "shell",
     sources: [
@@ -437,11 +737,108 @@ export const INTEGUMENTARY_STRUCTURES: AnatomyStructure[] = [
     ],
   },
   {
+    id: "skin-shoulder-left",
+    name: "Left Shoulder (Deltoid) Skin & Fascia",
+    latinName: "Cutis regionis deltoideae sinistrae",
+    system: "integumentary",
+    subsystem: "Limb Cutaneous Zones",
+    region: "upper_limb",
+    color: "#d4a373",
+    radiusMm: 12.0,
+    points: [
+      [0.194, 1.430, -0.008],
+      [0.214, 1.404, 0.022],
+      [0.228, 1.356, 0.014],
+    ],
+    flowDirection: 0,
+    signalOrFlowSpeed: "High-mobility C5 regimental-badge sensory zone & IM vaccine site",
+    whatItDoes:
+      "Supple, elastic skin cap gliding across the left deltoid shoulder dome to allow full overhead arm rotation while signaling C5 axillary sensory touch over the lateral shoulder.",
+    pathwaySummary:
+      "Drapes from the outer left clavicle and acromion down across the curved deltoid belly to blend with the upper-arm sleeve.",
+    connectedTo: ["skin-upper-limb-left", "skin-thorax-anterior", "skin-apocrine-axilla-left", "musc-deltoid-left"],
+    clinicalRelevance:
+      "Testing light touch over the lateral shoulder 'regimental badge' patch immediately checks whether the axillary nerve (C5) survived a shoulder dislocation or humeral neck fracture.",
+    clinicalImpact:
+      "Loss of C5 sensory patch flags possible nerve stretching; thick keloid scars form slightly more readily over taut shoulder skin.",
+    funFact:
+      "Because it glides safely clear of major superficial nerves and arteries, the thick central deltoid skin patch is the world's favorite spot for routine vaccinations!",
+    researchSectionId: "integumentary-barrier",
+    researchKey: "shoulder-skin-left",
+    histology: "Four-layer thin skin over mobile elastic subcutis and deltoid deep fascia.",
+    biologyTopics: ["C5 axillary badge dermatome", "Intramuscular vaccination landmark"],
+    bloodSupply: "Posterior circumflex humeral and thoracoacromial deltoid perforators.",
+    innervation: "Superior lateral cutaneous nerve of arm (axillary C5–C6) and supraclavicular nerves (C3–C4).",
+    layerDepth: 0,
+    shapeKind: "shell",
+    sources: [
+      {
+        title: "5.1 Layers of the Skin",
+        publisher: "OpenStax Anatomy and Physiology 2e",
+        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/5-1-layers-of-the-skin",
+      },
+      {
+        title: "The Axillary Nerve",
+        publisher: "TeachMeAnatomy",
+        url: "https://teachmeanatomy.info/upper-limb/nerves/axillary-nerve/",
+        note: "Explains the regimental-badge sensory zone.",
+      },
+    ],
+  },
+  {
+    id: "skin-shoulder-right",
+    name: "Right Shoulder (Deltoid) Skin & Fascia",
+    latinName: "Cutis regionis deltoideae dextrae",
+    system: "integumentary",
+    subsystem: "Limb Cutaneous Zones",
+    region: "upper_limb",
+    color: "#d4a373",
+    radiusMm: 12.0,
+    points: [
+      [-0.194, 1.430, -0.008],
+      [-0.214, 1.404, 0.022],
+      [-0.228, 1.356, 0.014],
+    ],
+    flowDirection: 0,
+    signalOrFlowSpeed: "High-mobility C5 regimental-badge sensory zone & IM vaccine site",
+    whatItDoes:
+      "Covers the right shoulder ball-and-socket dome with flexible dermis and subcutaneous tissue permitting 360-degree throwing and reaching arcs.",
+    pathwaySummary:
+      "Wraps smoothly over the right acromioclavicular arch, deltoid tuberosity, and posterior scapular spine border.",
+    connectedTo: ["skin-upper-limb-right", "skin-thorax-anterior", "skin-apocrine-axilla-right", "musc-deltoid-right"],
+    clinicalRelevance:
+      "Irritation of the right central diaphragm (from gallbladder or liver inflammation) refers sharp aching right onto the top skin of the right shoulder via shared C3–C5 spinal roots!",
+    clinicalImpact:
+      "Numbness over the lateral badge area warns clinicians of possible axillary nerve injury after shoulder dislocation.",
+    funFact:
+      "Referred pain felt across your right shoulder tip after intense gallbladder colic is actually your brain misreading shared C3–C5 wiring coming from the diaphragm.",
+    researchSectionId: "integumentary-barrier",
+    researchKey: "shoulder-skin-right",
+    histology: "Thin keratinized epidermis over elastin-rich dermis and deltoid investing fascia.",
+    biologyTopics: ["C3–C5 phrenic referred shoulder pain", "Joint excursion skin compliance"],
+    bloodSupply: "Right circumflex humeral and thoracoacromial perforators.",
+    innervation: "Right axillary (C5–C6) and supraclavicular (C3–C4) cutaneous nerves.",
+    layerDepth: 0,
+    shapeKind: "shell",
+    sources: [
+      {
+        title: "5.1 Layers of the Skin",
+        publisher: "OpenStax Anatomy and Physiology 2e",
+        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/5-1-layers-of-the-skin",
+      },
+      {
+        title: "The Axillary Nerve",
+        publisher: "TeachMeAnatomy",
+        url: "https://teachmeanatomy.info/upper-limb/nerves/axillary-nerve/",
+      },
+    ],
+  },
+  {
     id: "skin-upper-limb-left",
     name: "Left Upper Limb Cutaneous Sleeve & Brachial Fascia",
     latinName: "Cutis et fascia membri superioris sinistri",
     system: "integumentary",
-    subsystem: "Appendicular Cutaneous Sleeve",
+    subsystem: "Limb Cutaneous Zones",
     region: "upper_limb",
     color: "#d4a373",
     radiusMm: 14,
@@ -461,6 +858,8 @@ export const INTEGUMENTARY_STRUCTURES: AnatomyStructure[] = [
     pathwaySummary:
       "Extends continuously from the left deltoid cap down the upper arm across the flexible elbow crease and forearm down to the transverse wrist skin creases where it meets the thick palmar skin.",
     connectedTo: [
+      "skin-shoulder-left",
+      "skin-forearm-left",
       "skin-thorax-anterior",
       "skin-palmar-left",
       "musc-deltoid-left",
@@ -475,6 +874,11 @@ export const INTEGUMENTARY_STRUCTURES: AnatomyStructure[] = [
     funFact:
       "The skin across the back of your elbow forms extra accordion-like folds so your arm can bend more than 140 degrees without stretching the epidermis tight.",
     researchSectionId: "integumentary-barrier",
+    researchKey: "upper-limb-skin-left",
+    histology: "Thin skin overlying loose subcutaneous venous planes and tough collagenous brachial/antebrachial deep fascia.",
+    biologyTopics: ["Acute compartment syndrome", "Superficial venous thermoregulation"],
+    bloodSupply: "Brachial, radial, and ulnar fasciocutaneous perforators.",
+    innervation: "C5–T1 brachial plexus cutaneous nerves (musculocutaneous, radial, medial antebrachial).",
     layerDepth: 0,
     shapeKind: "shell",
     sources: [
@@ -496,7 +900,7 @@ export const INTEGUMENTARY_STRUCTURES: AnatomyStructure[] = [
     name: "Right Upper Limb Cutaneous Sleeve & Brachial Fascia",
     latinName: "Cutis et fascia membri superioris dextri",
     system: "integumentary",
-    subsystem: "Appendicular Cutaneous Sleeve",
+    subsystem: "Limb Cutaneous Zones",
     region: "upper_limb",
     color: "#d4a373",
     radiusMm: 14,
@@ -516,6 +920,8 @@ export const INTEGUMENTARY_STRUCTURES: AnatomyStructure[] = [
     pathwaySummary:
       "Drapes from the right acromial shoulder contour down the outer and inner arm, over the cubital fossa, and along the forearm to the carpal wrist creases.",
     connectedTo: [
+      "skin-shoulder-right",
+      "skin-forearm-right",
       "skin-thorax-anterior",
       "skin-palmar-right",
       "musc-deltoid-right",
@@ -530,6 +936,11 @@ export const INTEGUMENTARY_STRUCTURES: AnatomyStructure[] = [
     funFact:
       "The outer forearm contains hundreds of eccrine sweat glands per square centimeter that evaporate water cleanly off the skin surface to shed excess heat during exercise.",
     researchSectionId: "integumentary-barrier",
+    researchKey: "upper-limb-skin-right",
+    histology: "Thin epidermis, elastin-rich dermis, superficial venous subcutis, and deep compartmental fascia.",
+    biologyTopics: ["C5–T1 dermatome exam", "Cutaneous venous return"],
+    bloodSupply: "Right brachial, radial, and ulnar perforators.",
+    innervation: "Right C5–T1 cutaneous branches.",
     layerDepth: 0,
     shapeKind: "shell",
     sources: [
@@ -546,11 +957,107 @@ export const INTEGUMENTARY_STRUCTURES: AnatomyStructure[] = [
     ],
   },
   {
+    id: "skin-forearm-left",
+    name: "Left Forearm Skin & Antebrachial Fascia",
+    latinName: "Cutis antebrachii et fascia antebrachii sinistra",
+    system: "integumentary",
+    subsystem: "Limb Cutaneous Zones",
+    region: "upper_limb",
+    color: "#e2b58b",
+    radiusMm: 10.5,
+    points: [
+      [0.278, 1.112, 0.022],
+      [0.304, 1.012, 0.028],
+      [0.326, 0.916, 0.030],
+    ],
+    flowDirection: 0,
+    signalOrFlowSpeed: "Primary venipuncture & forearm allergy patch testing site",
+    whatItDoes:
+      "Smooth, thin-haired skin wrapping the left forearm flexing/extending muscles inside tight antebrachial fascia while housing prominent superficial veins and fine hair/touch sensors.",
+    pathwaySummary:
+      "Extends from the antecubital elbow crease down over the radius and ulna to the wrist flexion creases.",
+    connectedTo: ["skin-upper-limb-left", "skin-palmar-left", "musc-forearm-flexors-left", "musc-forearm-extensors-left"],
+    clinicalRelevance:
+      "The inner volar forearm is the classic location for allergy skin-prick tests and TB PPD tests because its thin pale skin clearly displays subtle immune wheel-and-flare reactions.",
+    clinicalImpact:
+      "Tight antebrachial fascia limits expansion during deep forearm bleeding, necessitating prompt monitoring for compartment syndrome.",
+    funFact:
+      "Touch the inside of your wrist—notice how thin the skin is right there compared to the sun-weathered hairy back of your forearm!",
+    researchSectionId: "integumentary-barrier",
+    researchKey: "forearm-skin-left",
+    histology: "Thin epidermis over supple papillary/reticular dermis anchored lightly over dense antebrachial fascia.",
+    biologyTopics: ["Allergy skin-test immunology", "Forearm compartment boundaries"],
+    bloodSupply: "Radial and ulnar fasciocutaneous perforators.",
+    innervation: "Lateral (C6), medial (T1), and posterior (C7) antebrachial cutaneous nerves.",
+    layerDepth: 0,
+    shapeKind: "shell",
+    sources: [
+      {
+        title: "Anatomy, Shoulder and Upper Limb, Forearm Fascia",
+        publisher: "NCBI StatPearls",
+        url: "https://www.ncbi.nlm.nih.gov/books/NBK539784/",
+      },
+      {
+        title: "5.1 Layers of the Skin",
+        publisher: "OpenStax Anatomy and Physiology 2e",
+        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/5-1-layers-of-the-skin",
+      },
+    ],
+  },
+  {
+    id: "skin-forearm-right",
+    name: "Right Forearm Skin & Antebrachial Fascia",
+    latinName: "Cutis antebrachii et fascia antebrachii dextra",
+    system: "integumentary",
+    subsystem: "Limb Cutaneous Zones",
+    region: "upper_limb",
+    color: "#e2b58b",
+    radiusMm: 10.5,
+    points: [
+      [-0.278, 1.112, 0.022],
+      [-0.304, 1.012, 0.028],
+      [-0.326, 0.916, 0.030],
+    ],
+    flowDirection: 0,
+    signalOrFlowSpeed: "Primary venipuncture & forearm allergy patch testing site",
+    whatItDoes:
+      "Encases the right forearm tendons and muscles in flexible skin over sturdy deep fascia, shielding shallow cephalic/basilic veins and radial pulse landmarks.",
+    pathwaySummary:
+      "Spans from the right cubital fossa downward over the volar and dorsal forearm compartments to the distal wrist creases.",
+    connectedTo: ["skin-upper-limb-right", "skin-palmar-right", "musc-forearm-flexors-right", "musc-forearm-extensors-right"],
+    clinicalRelevance:
+      "The radial wrist skin is thin enough to count every heartbeat easily over the underlying radial artery.",
+    clinicalImpact:
+      "Sunlight exposure accumulates heavily across the dorsal forearms, making them a common zone for actinic damage and age-related thin skin bruising.",
+    funFact:
+      "Hold your right forearm out in bright sunlight—the hairless underside holds far fewer melanocytes than the tanned outer surface.",
+    researchSectionId: "integumentary-barrier",
+    researchKey: "forearm-skin-right",
+    histology: "Thin skin with higher sun-exposed elastosis on dorsal aspect versus supple hair-sparse volar surface.",
+    biologyTopics: ["Dorsal UV elastosis", "Radial pulse cutaneous landmark"],
+    bloodSupply: "Right radial and ulnar fasciocutaneous perforators.",
+    innervation: "Right lateral, medial, and posterior antebrachial cutaneous nerves.",
+    layerDepth: 0,
+    shapeKind: "shell",
+    sources: [
+      {
+        title: "Anatomy, Shoulder and Upper Limb, Forearm Fascia",
+        publisher: "NCBI StatPearls",
+        url: "https://www.ncbi.nlm.nih.gov/books/NBK539784/",
+      },
+      {
+        title: "5.1 Layers of the Skin",
+        publisher: "OpenStax Anatomy and Physiology 2e",
+        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/5-1-layers-of-the-skin",
+      },
+    ],
+  },
+  {
     id: "skin-palmar-left",
     name: "Left Palmar Thick Skin & Palmar Aponeurosis",
     latinName: "Cutis palmae et aponeurosis palmaris sinistra",
     system: "integumentary",
-    subsystem: "Glabrous High-Friction Skin",
+    subsystem: "Palmar & Plantar Skin",
     region: "upper_limb",
     color: "#e2b58b",
     radiusMm: 10,
@@ -568,6 +1075,9 @@ export const INTEGUMENTARY_STRUCTURES: AnatomyStructure[] = [
       "Begins at the distal wrist flexion crease, anchors firmly to the triangular palmar aponeurosis across the hollow of the palm, and wraps onto the fingertip pads and nail beds.",
     connectedTo: [
       "skin-upper-limb-left",
+      "skin-forearm-left",
+      "skin-aponeurosis-palmar-left",
+      "skin-nail-matrix-hand-left",
       "bone-hand-left",
       "pns-median-left",
       "pns-ulnar-left",
@@ -580,6 +1090,11 @@ export const INTEGUMENTARY_STRUCTURES: AnatomyStructure[] = [
     funFact:
       "Your fingertip pads pack thousands of Meissner and Merkel touch sensors per square centimeter—giving human hands tactile precision delicate enough to feel a single ridge barely a few micrometers tall.",
     researchSectionId: "integumentary-barrier",
+    researchKey: "palmar-skin-left",
+    histology: "Five-layer glabrous thick skin (including stratum lucidum), dense epidermal ridges (fingerprints), zero hair follicles/sebaceous glands, abundant eccrine sweat glands and Meissner/Pacinian corpuscles.",
+    biologyTopics: ["Stratum lucidum thick skin", "Meissner & Merkel tactile encoding", "Fingerprint ridge embryology"],
+    bloodSupply: "Superficial and deep palmar arterial arches (radial + ulnar).",
+    innervation: "Median nerve (lateral 3.5 digits) and ulnar nerve (medial 1.5 digits).",
     layerDepth: 0,
     shapeKind: "shell",
     sources: [
@@ -601,7 +1116,7 @@ export const INTEGUMENTARY_STRUCTURES: AnatomyStructure[] = [
     name: "Right Palmar Thick Skin & Palmar Aponeurosis",
     latinName: "Cutis palmae et aponeurosis palmaris dextra",
     system: "integumentary",
-    subsystem: "Glabrous High-Friction Skin",
+    subsystem: "Palmar & Plantar Skin",
     region: "upper_limb",
     color: "#e2b58b",
     radiusMm: 10,
@@ -619,6 +1134,9 @@ export const INTEGUMENTARY_STRUCTURES: AnatomyStructure[] = [
       "Spans from the right wrist crease across the thenar and hypothenar pads into the palmar surfaces of all five fingers, terminating in specialized keratinized fingernails that reinforce fingertip stability.",
     connectedTo: [
       "skin-upper-limb-right",
+      "skin-forearm-right",
+      "skin-aponeurosis-palmar-right",
+      "skin-nail-matrix-hand-right",
       "bone-hand-right",
       "pns-median-right",
       "pns-ulnar-right",
@@ -631,6 +1149,11 @@ export const INTEGUMENTARY_STRUCTURES: AnatomyStructure[] = [
     funFact:
       "Fingerprints form permanently in the womb around week 10–17 from tiny folding ridges in the dermis—and even identical twins who share 100% of their DNA develop completely different fingerprint whorls.",
     researchSectionId: "integumentary-barrier",
+    researchKey: "palmar-skin-right",
+    histology: "Glabrous 5-layer epidermis with thick stratum corneum, stratum lucidum, dermal friction papillae, and dense fibrous anchors.",
+    biologyTopics: ["Glabrous friction biomechanics", "Two-point fingertip acuity"],
+    bloodSupply: "Right superficial and deep palmar arterial arches.",
+    innervation: "Right median and ulnar palmar digital branches.",
     layerDepth: 0,
     shapeKind: "shell",
     sources: [
@@ -647,11 +1170,204 @@ export const INTEGUMENTARY_STRUCTURES: AnatomyStructure[] = [
     ],
   },
   {
+    id: "skin-aponeurosis-palmar-left",
+    name: "Left Palmar Aponeurosis",
+    latinName: "Aponeurosis palmaris sinistra",
+    system: "integumentary",
+    subsystem: "Deep Fascial Sheets",
+    region: "upper_limb",
+    color: "#cbd5e1",
+    radiusMm: 7.0,
+    points: [
+      [0.336, 0.844, 0.030],
+      [0.344, 0.808, 0.036],
+      [0.349, 0.776, 0.038],
+    ],
+    flowDirection: 0,
+    signalOrFlowSpeed: "Triangular fibrous tendon shield protecting palmar vessels & nerves",
+    whatItDoes:
+      "Tough triangular collagen sheet continuous with the palmaris longus tendon anchoring central palm skin firmly to deep metacarpals so heavy tool grips don't slide skin sideways—while shielding the superficial palmar arch and median/ulnar nerves directly underneath.",
+    pathwaySummary:
+      "Fans distally from the flexor retinaculum at the left wrist into four longitudinal slips heading into fingers 2–5.",
+    connectedTo: ["skin-palmar-left", "bone-hand-left", "pns-median-left", "pns-ulnar-left"],
+    clinicalRelevance:
+      "Fibrous thickening and contraction of this aponeurosis (Dupuytren contracture) progressively curls the ring and pinky fingers downward toward the palm.",
+    clinicalImpact:
+      "Loss of gliding flexibility prevents laying the hand flat on a tabletop.",
+    funFact:
+      "About 14% of humans are born without a palmaris longus tendon—yet their palmar aponeurosis still shields the palm completely on its own!",
+    researchSectionId: "integumentary-barrier",
+    researchKey: "palmar-aponeurosis-left",
+    histology: "Dense regular longitudinal and transverse collagen fiber bundles tethered directly to palmar dermis.",
+    biologyTopics: ["Dupuytren contracture myofibroblasts", "Grip shear stabilization"],
+    bloodSupply: "Perforating twigs of superficial palmar arch.",
+    innervation: "Palmar cutaneous branches of median and ulnar nerves.",
+    layerDepth: 0,
+    shapeKind: "shell",
+    sources: [
+      {
+        title: "Anatomy, Shoulder and Upper Limb, Hand Palmar Fascia",
+        publisher: "NCBI StatPearls",
+        url: "https://www.ncbi.nlm.nih.gov/books/NBK554504/",
+      },
+      {
+        title: "Dupuytren Contracture",
+        publisher: "MedlinePlus (NIH)",
+        url: "https://medlineplus.gov/ency/article/001233.htm",
+        note: "Plain-English guide to palmar aponeurosis thickening.",
+      },
+    ],
+  },
+  {
+    id: "skin-aponeurosis-palmar-right",
+    name: "Right Palmar Aponeurosis",
+    latinName: "Aponeurosis palmaris dextra",
+    system: "integumentary",
+    subsystem: "Deep Fascial Sheets",
+    region: "upper_limb",
+    color: "#cbd5e1",
+    radiusMm: 7.0,
+    points: [
+      [-0.336, 0.844, 0.030],
+      [-0.344, 0.808, 0.036],
+      [-0.349, 0.776, 0.038],
+    ],
+    flowDirection: 0,
+    signalOrFlowSpeed: "Triangular fibrous tendon shield protecting palmar vessels & nerves",
+    whatItDoes:
+      "Anchors the thick right palmar skin securely against twisting shear forces while forming an armored roof above the delicate palmar digital nerves and arterial arches.",
+    pathwaySummary:
+      "Spreads outward from the right transverse carpal ligament across the central palm into four slips toward digits 2–5.",
+    connectedTo: ["skin-palmar-right", "bone-hand-right", "pns-median-right", "pns-ulnar-right"],
+    clinicalRelevance:
+      "Forms natural compartments in the hand that help limit spread of deep palm infections—and explains why palmar abscesses often swell visibly on the looser BACK of the hand instead!",
+    clinicalImpact:
+      "Thickening contracture restricts flat-hand extension and precision grip spread.",
+    funFact:
+      "Because palmar fascia bolts skin down so tightly, swelling from a deep palm infection often pops out on the loose puffy back of your hand instead of the palm itself!",
+    researchSectionId: "integumentary-barrier",
+    researchKey: "palmar-aponeurosis-right",
+    histology: "Dense regular Type I collagen fiber fan with transverse fasciculi.",
+    biologyTopics: ["Palmar vs dorsal swelling mechanics", "Central palmar compartment"],
+    bloodSupply: "Right superficial palmar arch twigs.",
+    innervation: "Right median and ulnar palmar cutaneous branches.",
+    layerDepth: 0,
+    shapeKind: "shell",
+    sources: [
+      {
+        title: "Anatomy, Shoulder and Upper Limb, Hand Palmar Fascia",
+        publisher: "NCBI StatPearls",
+        url: "https://www.ncbi.nlm.nih.gov/books/NBK554504/",
+      },
+      {
+        title: "Dupuytren Contracture",
+        publisher: "MedlinePlus (NIH)",
+        url: "https://medlineplus.gov/ency/article/001233.htm",
+      },
+    ],
+  },
+  {
+    id: "skin-nail-matrix-hand-left",
+    name: "Left Fingernail Matrix & Nail Beds",
+    latinName: "Matrix unguis et lectus unguis manus sinistrae",
+    system: "integumentary",
+    subsystem: "Epidermal Appendages",
+    region: "upper_limb",
+    color: "#f5e1cc",
+    radiusMm: 5.5,
+    points: [
+      [0.348, 0.778, 0.032],
+      [0.352, 0.760, 0.034],
+    ],
+    flowDirection: 0,
+    signalOrFlowSpeed: "Continuous hard alpha-keratin growth (~3 mm/month on fingers)",
+    whatItDoes:
+      "Proliferative stem-cell pocket tucked beneath each left cuticle generating translucent hard alpha-keratin nail plates that act like rigid backing plates—amplifying fingertip touch precision and protecting terminal bone tufts.",
+    pathwaySummary:
+      "Crowning the dorsal distal phalanges of all five left fingers; the pale half-moon (lunula) reveals the front visible lip of the active living matrix.",
+    connectedTo: ["skin-palmar-left", "bone-hand-left"],
+    clinicalRelevance:
+      "Because the pink nail bed beneath displays dense parallel capillaries directly under transparent keratin, pressing and releasing a fingertip gives clinicians an instant 2-second bedside check of blood flow ('capillary refill').",
+    clinicalImpact:
+      "Crush injury to the germinal matrix causes permanent nail ridging or splitting; paronychia bacterial infection swells the surrounding nail fold painfully.",
+    funFact:
+      "Your fingernails grow roughly three times FASTER than your toenails—and even faster on your dominant hand and longer middle fingers!",
+    researchSectionId: "integumentary-barrier",
+    researchKey: "nail-matrix-hand-left",
+    histology: "Stratified squamous germinal nail matrix lacking stratum granulosum, producing compact hard alpha-keratin plate sliding over vascular longitudinally ridged nail bed.",
+    biologyTopics: ["Capillary refill perfusion check", "Hard alpha-keratin differentiation", "Lunula germinal zone"],
+    bloodSupply: "Dorsal arcade branches of proper palmar digital arteries.",
+    innervation: "Proper palmar/dorsal digital nerves (dense pain sensitivity).",
+    layerDepth: 0,
+    shapeKind: "node_chain",
+    sources: [
+      {
+        title: "5.2 Accessory Structures of the Skin",
+        publisher: "OpenStax Anatomy and Physiology 2e",
+        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/5-2-accessory-structures-of-the-skin",
+        note: "Covers nail root, matrix, lunula, nail bed, and hyponychium.",
+      },
+      {
+        title: "Nail Diseases",
+        publisher: "MedlinePlus (NIH)",
+        url: "https://medlineplus.gov/naildiseases.html",
+        note: "Plain-English reference on nail health and systemic clues.",
+      },
+    ],
+  },
+  {
+    id: "skin-nail-matrix-hand-right",
+    name: "Right Fingernail Matrix & Nail Beds",
+    latinName: "Matrix unguis et lectus unguis manus dextrae",
+    system: "integumentary",
+    subsystem: "Epidermal Appendages",
+    region: "upper_limb",
+    color: "#f5e1cc",
+    radiusMm: 5.5,
+    points: [
+      [-0.348, 0.778, 0.032],
+      [-0.352, 0.760, 0.034],
+    ],
+    flowDirection: 0,
+    signalOrFlowSpeed: "Continuous hard alpha-keratin growth (~3 mm/month on fingers)",
+    whatItDoes:
+      "Continuously produces rigid protective keratin shields crowning all five right fingertips—turning fleshy soft pads into precision pincers for peeling, tying, and detecting micro-textures.",
+    pathwaySummary:
+      "Anchored deep beneath the right eponychial cuticle folds over all five distal phalanges, extending forward to the free nail edge sealed underneath by the hyponychium.",
+    connectedTo: ["skin-palmar-right", "bone-hand-right"],
+    clinicalRelevance:
+      "Pulse oximeters clip straight onto a right or left fingernail bed to read blood oxygen saturation optically right through the transparent keratin plate!",
+    clinicalImpact:
+      "Deep matrix trauma disrupts smooth plate alignment; fungal infections or psoriasis thicken and lift the nail plate from its bed.",
+    funFact:
+      "A sharp illness or high fever can temporarily pause matrix cell division, leaving a tidy horizontal groove ('Beau's line') that marches slowly toward your fingertip months later!",
+    researchSectionId: "integumentary-barrier",
+    researchKey: "nail-matrix-hand-right",
+    histology: "Germinal nail matrix epithelium, translucent hard keratin plate, and rich longitudinal nail-bed capillary loops.",
+    biologyTopics: ["Pulse oximetry optical window", "Beau's lines growth record"],
+    bloodSupply: "Right digital arterial arcades.",
+    innervation: "Right digital sensory nerves.",
+    layerDepth: 0,
+    shapeKind: "node_chain",
+    sources: [
+      {
+        title: "5.2 Accessory Structures of the Skin",
+        publisher: "OpenStax Anatomy and Physiology 2e",
+        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/5-2-accessory-structures-of-the-skin",
+      },
+      {
+        title: "Nail Diseases",
+        publisher: "MedlinePlus (NIH)",
+        url: "https://medlineplus.gov/naildiseases.html",
+      },
+    ],
+  },
+  {
     id: "skin-lower-limb-left",
     name: "Left Lower Limb Cutaneous Sleeve & Fascia Lata",
     latinName: "Cutis membri inferioris et fascia lata sinistra",
     system: "integumentary",
-    subsystem: "Appendicular Cutaneous Sleeve",
+    subsystem: "Limb Cutaneous Zones",
     region: "lower_limb",
     color: "#d4a373",
     radiusMm: 16,
@@ -671,6 +1387,9 @@ export const INTEGUMENTARY_STRUCTURES: AnatomyStructure[] = [
     pathwaySummary:
       "Descends from the left inguinal ligament and gluteal fold around the thigh, across the kneecap and popliteal crease, and down the shin and calf to the ankle malleoli.",
     connectedTo: [
+      "skin-thigh-left",
+      "skin-leg-shin-calf-left",
+      "skin-fascia-lata-itband-left",
       "skin-pelvic-gluteal",
       "skin-plantar-left",
       "musc-rectus-femoris-left",
@@ -685,6 +1404,11 @@ export const INTEGUMENTARY_STRUCTURES: AnatomyStructure[] = [
     funFact:
       "The deep fascia wrapping your thigh and calf acts literally like a built-in compression stocking—preventing bulging calf muscles from pushing outward so every contraction drives blood forcefully upward toward your heart.",
     researchSectionId: "integumentary-barrier",
+    researchKey: "lower-limb-skin-left",
+    histology: "Thin epidermis over resilient dermis, superficial venous subcutis, and thick enveloping fascia lata/crural fascia.",
+    biologyTopics: ["Calf muscle venous pump", "Venous stasis dermatitis", "Lower-leg compartment syndrome"],
+    bloodSupply: "Femoral, popliteal, and tibial fasciocutaneous perforators.",
+    innervation: "L2–S2 lumbosacral cutaneous nerves.",
     layerDepth: 0,
     shapeKind: "shell",
     sources: [
@@ -706,7 +1430,7 @@ export const INTEGUMENTARY_STRUCTURES: AnatomyStructure[] = [
     name: "Right Lower Limb Cutaneous Sleeve & Fascia Lata",
     latinName: "Cutis membri inferioris et fascia lata dextra",
     system: "integumentary",
-    subsystem: "Appendicular Cutaneous Sleeve",
+    subsystem: "Limb Cutaneous Zones",
     region: "lower_limb",
     color: "#d4a373",
     radiusMm: 16,
@@ -726,6 +1450,9 @@ export const INTEGUMENTARY_STRUCTURES: AnatomyStructure[] = [
     pathwaySummary:
       "Extends seamlessly from the right pelvic brim and hip down over the quadriceps, hamstrings, patella, anterior shin, and gastrocnemius calf down to the ankle retinacula.",
     connectedTo: [
+      "skin-thigh-right",
+      "skin-leg-shin-calf-right",
+      "skin-fascia-lata-itband-right",
       "skin-pelvic-gluteal",
       "skin-plantar-right",
       "musc-rectus-femoris-right",
@@ -740,6 +1467,11 @@ export const INTEGUMENTARY_STRUCTURES: AnatomyStructure[] = [
     funFact:
       "The skin across the front of your shin sits almost directly on top of bare tibia bone with virtually no intervening muscle—which is why even a minor bump against a coffee table feels disproportionately sharp.",
     researchSectionId: "integumentary-barrier",
+    researchKey: "lower-limb-skin-right",
+    histology: "Thin keratinized epidermis, elastic dermis, adipose cushioning, and deep investing thigh/crural fascia.",
+    biologyTopics: ["Pitting edema inspection", "Pretibial periosteal sensitivity"],
+    bloodSupply: "Right femoral, popliteal, and tibial perforators.",
+    innervation: "Right L2–S2 cutaneous innervation.",
     layerDepth: 0,
     shapeKind: "shell",
     sources: [
@@ -756,11 +1488,306 @@ export const INTEGUMENTARY_STRUCTURES: AnatomyStructure[] = [
     ],
   },
   {
+    id: "skin-thigh-left",
+    name: "Left Thigh Skin & Subcutaneous Layer",
+    latinName: "Cutis femoris sinistra",
+    system: "integumentary",
+    subsystem: "Limb Cutaneous Zones",
+    region: "lower_limb",
+    color: "#d4a373",
+    radiusMm: 14.0,
+    points: [
+      [0.106, 0.820, 0.054],
+      [0.106, 0.680, 0.054],
+      [0.104, 0.540, 0.048],
+    ],
+    flowDirection: 0,
+    signalOrFlowSpeed: "Thick elastic skin & donor site for split-thickness skin grafts",
+    whatItDoes:
+      "Wraps the left quadriceps, adductors, and hamstrings with pliable, resilient skin and insulating adipose cushioning that adapts effortlessly across deep squats and running strides.",
+    pathwaySummary:
+      "Extends from the left inguinal crease and gluteal fold down over the entire thigh cylinder to just above the patella and popliteal fossa.",
+    connectedTo: ["skin-lower-limb-left", "skin-fascia-lata-itband-left", "musc-rectus-femoris-left"],
+    clinicalRelevance:
+      "Because it offers broad smooth surface area, thick healing dermis, and discreet clothing coverage, the lateral thigh is the #1 donor site for split-thickness skin grafts used to repair major burns elsewhere.",
+    clinicalImpact:
+      "Compression of the lateral femoral cutaneous nerve piercing beneath the inguinal ligament causes burning outer-thigh numbness (meralgia paresthetica).",
+    funFact:
+      "A paper-thin split-thickness skin graft shaved from your thigh heals back completely smooth on its own in ~2 weeks—powered by surviving hair-follicle stem cells tucked deeper inside the dermis!",
+    researchSectionId: "integumentary-barrier",
+    researchKey: "thigh-skin-left",
+    histology: "Durable four-layer epidermis over thick dermal collagen bed rich in regenerative hair-follicle stem niches.",
+    biologyTopics: ["Split-thickness skin graft healing", "Meralgia paresthetica LFCN map"],
+    bloodSupply: "Profunda femoris and femoral fasciocutaneous perforators.",
+    innervation: "Anterior/lateral/medial femoral cutaneous (L2–L3) and posterior femoral cutaneous (S1–S3).",
+    layerDepth: 0,
+    shapeKind: "shell",
+    sources: [
+      {
+        title: "5.1 Layers of the Skin",
+        publisher: "OpenStax Anatomy and Physiology 2e",
+        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/5-1-layers-of-the-skin",
+      },
+      {
+        title: "Skin Grafts",
+        publisher: "MedlinePlus (NIH)",
+        url: "https://medlineplus.gov/ency/article/002982.htm",
+        note: "Overview of thigh donor-site healing.",
+      },
+    ],
+  },
+  {
+    id: "skin-thigh-right",
+    name: "Right Thigh Skin & Subcutaneous Layer",
+    latinName: "Cutis femoris dextra",
+    system: "integumentary",
+    subsystem: "Limb Cutaneous Zones",
+    region: "lower_limb",
+    color: "#d4a373",
+    radiusMm: 14.0,
+    points: [
+      [-0.106, 0.820, 0.054],
+      [-0.106, 0.680, 0.054],
+      [-0.104, 0.540, 0.048],
+    ],
+    flowDirection: 0,
+    signalOrFlowSpeed: "Thick elastic skin & donor site for split-thickness skin grafts",
+    whatItDoes:
+      "Provides sturdy elastic protection and thermal fat insulation around the right upper leg muscles while transmitting L2–S3 cutaneous touch feedback.",
+    pathwaySummary:
+      "Spans from the right hip and groin fold downward to the anterior knee and posterior popliteal skin creases.",
+    connectedTo: ["skin-lower-limb-right", "skin-fascia-lata-itband-right", "musc-rectus-femoris-right"],
+    clinicalRelevance:
+      "The broad outer right thigh also serves as a safe, rapid intramuscular injection zone (vastus lateralis) for emergency epinephrine autoinjectors!",
+    clinicalImpact:
+      "Deep lacerations or burns risk substantial fluid loss across this large surface area (~9% total body surface area per leg anterior/posterior).",
+    funFact:
+      "Clinicians estimate total burn area using the 'Rule of Nines'—each entire lower limb accounts for a massive 18% of adult skin surface area!",
+    researchSectionId: "integumentary-barrier",
+    researchKey: "thigh-skin-right",
+    histology: "Thin keratinized epidermis over thick dermal matrix and adipose hypodermis.",
+    biologyTopics: ["Rule of Nines burn estimation", "Epinephrine IM autoinjector site"],
+    bloodSupply: "Right femoral and profunda femoris perforators.",
+    innervation: "Right femoral cutaneous nerves (L2–S3).",
+    layerDepth: 0,
+    shapeKind: "shell",
+    sources: [
+      {
+        title: "5.1 Layers of the Skin",
+        publisher: "OpenStax Anatomy and Physiology 2e",
+        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/5-1-layers-of-the-skin",
+      },
+      {
+        title: "Burns",
+        publisher: "MedlinePlus (NIH)",
+        url: "https://medlineplus.gov/burns.html",
+        note: "Covers surface-area estimation and wound care.",
+      },
+    ],
+  },
+  {
+    id: "skin-fascia-lata-itband-left",
+    name: "Left Fascia Lata & Iliotibial (IT) Band",
+    latinName: "Fascia lata et tractus iliotibialis sinister",
+    system: "integumentary",
+    subsystem: "Deep Fascial Sheets",
+    region: "lower_limb",
+    color: "#cbd5e1",
+    radiusMm: 8.5,
+    points: [
+      [0.146, 0.900, 0.008],
+      [0.152, 0.760, 0.004],
+      [0.142, 0.610, 0.004],
+      [0.130, 0.490, 0.008],
+    ],
+    flowDirection: 0,
+    signalOrFlowSpeed: "High-tensile lateral knee-stabilizing cable from iliac crest to tibia",
+    whatItDoes:
+      "Dense lateral thickening of the left thigh's deep stocking fascia receiving both tensor fasciae latae and gluteus maximus fibers to brace the femur like a suspension-bridge guy wire—saving muscle energy every time you stand on one leg.",
+    pathwaySummary:
+      "Descends straight down the outer left thigh from the iliac crest tubercle across the greater trochanter and lateral femoral epicondyle to insert onto Gerdy's tubercle on the anterolateral tibia.",
+    connectedTo: ["skin-lower-limb-left", "skin-thigh-left", "musc-gluteus-maximus-left", "musc-vastus-lateralis-left", "bone-tibia-left"],
+    clinicalRelevance:
+      "Repetitive knee bending in runners or cyclists can irritate the sensitive tissue underneath the IT band right where it snaps over the outer knee bone (IT band syndrome).",
+    clinicalImpact:
+      "Tight lateral tension causes sharp stinging pain on the outside of the left knee during downhill running or stairs.",
+    funFact:
+      "The iliotibial band is so strong—with tensile strength rivaling soft Kevlar cables—that humans can balance comfortably on one hip without firing big thigh muscles nonstop!",
+    researchSectionId: "integumentary-barrier",
+    researchKey: "it-band-fascia-lata-left",
+    histology: "Thickened longitudinal parallel bundles of dense regular Type I collagen fused with the outer fascia lata sheath.",
+    biologyTopics: ["Single-leg stance lateral tension", "IT band friction syndrome"],
+    bloodSupply: "Lateral circumflex femoral and superior lateral genicular arterial twigs.",
+    innervation: "Superior gluteal nerve (to TFL tensioner) and lateral femoral cutaneous sensory twigs.",
+    layerDepth: 0,
+    shapeKind: "shell",
+    sources: [
+      {
+        title: "Anatomy, Bony Pelvis and Lower Limb: Fascia Lata",
+        publisher: "NCBI StatPearls",
+        url: "https://www.ncbi.nlm.nih.gov/books/NBK554516/",
+        note: "Covers iliotibial tract insertion onto Gerdy's tubercle.",
+      },
+      {
+        title: "Iliotibial Band Syndrome",
+        publisher: "MedlinePlus (NIH)",
+        url: "https://medlineplus.gov/ency/patientinstructions/000683.htm",
+        note: "Plain-English guide to outer knee IT-band irritation.",
+      },
+    ],
+  },
+  {
+    id: "skin-fascia-lata-itband-right",
+    name: "Right Fascia Lata & Iliotibial (IT) Band",
+    latinName: "Fascia lata et tractus iliotibialis dexter",
+    system: "integumentary",
+    subsystem: "Deep Fascial Sheets",
+    region: "lower_limb",
+    color: "#cbd5e1",
+    radiusMm: 8.5,
+    points: [
+      [-0.146, 0.900, 0.008],
+      [-0.152, 0.760, 0.004],
+      [-0.142, 0.610, 0.004],
+      [-0.130, 0.490, 0.008],
+    ],
+    flowDirection: 0,
+    signalOrFlowSpeed: "High-tensile lateral knee-stabilizing cable from iliac crest to tibia",
+    whatItDoes:
+      "Works identically on the outer right thigh to anchor hip abductor power directly into the shin bone, resisting inward femur bending forces during walking, sprinting, and balancing.",
+    pathwaySummary:
+      "Spans from the right iliac crest tubercle downward over the outer hip and thigh straight onto Gerdy's tubercle on the right lateral tibia.",
+    connectedTo: ["skin-lower-limb-right", "skin-thigh-right", "musc-gluteus-maximus-right", "musc-vastus-lateralis-right", "bone-tibia-right"],
+    clinicalRelevance:
+      "Hip abductor weakness forces excess downward tug across the right IT band, amplifying compression over the outer femoral epicondyle.",
+    clinicalImpact:
+      "Persistent lateral knee soreness limits endurance running until hip control and mobility are restored.",
+    funFact:
+      "Unlike stretchy tendons you can elongate aggressively with foam rollers alone, your IT band behaves like a high-tensile architectural beam—built to stabilize force rather than stretch!",
+    researchSectionId: "integumentary-barrier",
+    researchKey: "it-band-fascia-lata-right",
+    histology: "Dense regular longitudinal Type I collagen reinforcement of the right fascia lata.",
+    biologyTopics: ["Gerdy's tubercle insertion", "Fascial tensile beam mechanics"],
+    bloodSupply: "Right lateral circumflex femoral and genicular twigs.",
+    innervation: "Local lateral periosteal/fat-pad nociceptors and lateral femoral cutaneous nerve.",
+    layerDepth: 0,
+    shapeKind: "shell",
+    sources: [
+      {
+        title: "Anatomy, Bony Pelvis and Lower Limb: Fascia Lata",
+        publisher: "NCBI StatPearls",
+        url: "https://www.ncbi.nlm.nih.gov/books/NBK554516/",
+      },
+      {
+        title: "Iliotibial Band Syndrome",
+        publisher: "MedlinePlus (NIH)",
+        url: "https://medlineplus.gov/ency/patientinstructions/000683.htm",
+      },
+    ],
+  },
+  {
+    id: "skin-leg-shin-calf-left",
+    name: "Left Lower Leg (Shin & Calf) Skin",
+    latinName: "Cutis cruris sinistra",
+    system: "integumentary",
+    subsystem: "Limb Cutaneous Zones",
+    region: "lower_limb",
+    color: "#d4a373",
+    radiusMm: 12.0,
+    points: [
+      [0.104, 0.430, 0.042],
+      [0.106, 0.285, 0.040],
+      [0.104, 0.140, 0.036],
+    ],
+    flowDirection: 0,
+    signalOrFlowSpeed: "High hydrostatic venous pressure zone above left ankle",
+    whatItDoes:
+      "Wraps the left shin, fibular flank, and bulging calf in protective skin snugly fitted over inelastic crural fascia—supporting upward venous blood pumping from the feet against standing gravity.",
+    pathwaySummary:
+      "Runs from below the knee joint and tibial tuberosity down to the medial and lateral ankle malleoli.",
+    connectedTo: ["skin-lower-limb-left", "skin-plantar-left", "musc-gastrocnemius-left", "bone-tibia-left"],
+    clinicalRelevance:
+      "Because standing column hydrostatic pressure peaks around the inner lower leg ('gaiter area'), chronic venous reflux causes rust-brown hemosiderin staining and fragile slow-healing ulcers here.",
+    clinicalImpact:
+      "Poor microcirculation or diabetic neuropathy turns minor shin scrapes into slow-healing wounds vulnerable to bacterial cellulitis.",
+    funFact:
+      "Gravity pulls fluid down to your shin and ankle skin all day—which is why your socks sometimes leave a neat tiny dent right above your ankle by bedtime!",
+    researchSectionId: "integumentary-barrier",
+    researchKey: "leg-skin-left",
+    histology: "Thin skin with sparse pretibial subcutis above firm collagenous crural fascia.",
+    biologyTopics: ["Gaiter-area venous stasis", "Hydrostatic ankle edema"],
+    bloodSupply: "Anterior/posterior tibial and fibular cutaneous perforators.",
+    innervation: "Saphenous (L4 medial), sural (S1 posterior-lateral), and superficial fibular (L5 anterior-lateral) nerves.",
+    layerDepth: 0,
+    shapeKind: "shell",
+    sources: [
+      {
+        title: "5.1 Layers of the Skin",
+        publisher: "OpenStax Anatomy and Physiology 2e",
+        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/5-1-layers-of-the-skin",
+      },
+      {
+        title: "Venous Ulcers",
+        publisher: "MedlinePlus (NIH)",
+        url: "https://medlineplus.gov/ency/patientinstructions/000744.htm",
+        note: "Plain-English guide to lower-leg skin perfusion and venous care.",
+      },
+    ],
+  },
+  {
+    id: "skin-leg-shin-calf-right",
+    name: "Right Lower Leg (Shin & Calf) Skin",
+    latinName: "Cutis cruris dextra",
+    system: "integumentary",
+    subsystem: "Limb Cutaneous Zones",
+    region: "lower_limb",
+    color: "#d4a373",
+    radiusMm: 12.0,
+    points: [
+      [-0.104, 0.430, 0.042],
+      [-0.106, 0.285, 0.040],
+      [-0.104, 0.140, 0.036],
+    ],
+    flowDirection: 0,
+    signalOrFlowSpeed: "High hydrostatic venous pressure zone above right ankle",
+    whatItDoes:
+      "Shields the right tibia crest, calf bellies, and ankle tendons inside taut crural fascia aiding gravity-defying venous return during every step.",
+    pathwaySummary:
+      "Envelopes the right lower leg cylinder from the infrapatellar zone downward to both ankle malleoli.",
+    connectedTo: ["skin-lower-limb-right", "skin-plantar-right", "musc-gastrocnemius-right", "bone-tibia-right"],
+    clinicalRelevance:
+      "Unilateral warm, red, swollen right calf skin warrants checking both for superficial bacterial cellulitis and deeper venous thrombosis beneath the fascia.",
+    clinicalImpact:
+      "Tight swelling beneath the inelastic crural sleeve can elevate compartment pressure sharply after tibial fracture.",
+    funFact:
+      "Just like an elastic sports sleeve, healthy right lower-leg dermis keeps your ankles slim overnight once gravity steps aside while you sleep flat.",
+    researchSectionId: "integumentary-barrier",
+    researchKey: "leg-skin-right",
+    histology: "Four-layer thin skin overlying variable adipose cushion and tight crural investing fascia.",
+    biologyTopics: ["Cellulitis vs DVT skin inspection", "Compartment rigidity"],
+    bloodSupply: "Right anterior/posterior tibial and fibular perforators.",
+    innervation: "Right saphenous, sural, and superficial fibular cutaneous nerves.",
+    layerDepth: 0,
+    shapeKind: "shell",
+    sources: [
+      {
+        title: "5.1 Layers of the Skin",
+        publisher: "OpenStax Anatomy and Physiology 2e",
+        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/5-1-layers-of-the-skin",
+      },
+      {
+        title: "Venous Ulcers",
+        publisher: "MedlinePlus (NIH)",
+        url: "https://medlineplus.gov/ency/patientinstructions/000744.htm",
+      },
+    ],
+  },
+  {
     id: "skin-plantar-left",
     name: "Left Plantar Thick Skin & Plantar Fascia",
     latinName: "Cutis plantae et aponeurosis plantaris sinistra",
     system: "integumentary",
-    subsystem: "Glabrous Weight-Bearing Sole",
+    subsystem: "Palmar & Plantar Skin",
     region: "lower_limb",
     color: "#e2b58b",
     radiusMm: 11,
@@ -778,6 +1805,9 @@ export const INTEGUMENTARY_STRUCTURES: AnatomyStructure[] = [
       "Anchors posteriorly beneath the left heel bone (calcaneus), spans forward under the longitudinal arch of the foot, and fans out into five fibrous slips attaching toward the bases of the toes.",
     connectedTo: [
       "skin-lower-limb-left",
+      "skin-leg-shin-calf-left",
+      "skin-aponeurosis-plantar-left",
+      "skin-nail-matrix-foot-left",
       "bone-foot-left",
       "musc-achilles-tendon-left",
       "pns-tibial-fibular-left",
@@ -789,6 +1819,11 @@ export const INTEGUMENTARY_STRUCTURES: AnatomyStructure[] = [
     funFact:
       "Under repetitive mechanical pressure, plantar epidermal stem cells automatically speed up cell division and stack extra keratin sheets—forming protective calluses right where your stride strikes hardest.",
     researchSectionId: "integumentary-barrier",
+    researchKey: "plantar-skin-left",
+    histology: "Thickest five-layer glabrous epidermis (including stratum lucidum), deep dermal ridges, fibrous fat-pad heel chambers, zero hair/oil glands.",
+    biologyTopics: ["Callus mechanotransduction", "Diabetic neuropathy ulcer risk", "Heel pad shock absorption"],
+    bloodSupply: "Medial and lateral plantar arteries (posterior tibial).",
+    innervation: "Medial/lateral plantar and calcaneal branches of tibial nerve.",
     layerDepth: 0,
     shapeKind: "shell",
     sources: [
@@ -810,7 +1845,7 @@ export const INTEGUMENTARY_STRUCTURES: AnatomyStructure[] = [
     name: "Right Plantar Thick Skin & Plantar Fascia",
     latinName: "Cutis plantae et aponeurosis plantaris dextra",
     system: "integumentary",
-    subsystem: "Glabrous Weight-Bearing Sole",
+    subsystem: "Palmar & Plantar Skin",
     region: "lower_limb",
     color: "#e2b58b",
     radiusMm: 11,
@@ -828,6 +1863,9 @@ export const INTEGUMENTARY_STRUCTURES: AnatomyStructure[] = [
       "Runs forward from the medial calcaneal tubercle under the right heel, cushions the instep and ball of the foot, and blends into the skin pads beneath all five toes.",
     connectedTo: [
       "skin-lower-limb-right",
+      "skin-leg-shin-calf-right",
+      "skin-aponeurosis-plantar-right",
+      "skin-nail-matrix-foot-right",
       "bone-foot-right",
       "musc-achilles-tendon-right",
       "pns-tibial-fibular-right",
@@ -839,6 +1877,11 @@ export const INTEGUMENTARY_STRUCTURES: AnatomyStructure[] = [
     funFact:
       "Every time your toes bend upward right before your foot leaves the ground, the plantar fascia wraps tighter around the toe joints like a winch cable—automatically lifting your arch for a springier step.",
     researchSectionId: "integumentary-barrier",
+    researchKey: "plantar-skin-right",
+    histology: "Five-layer glabrous sole skin with maximum stratum corneum depth and compartmentalized calcaneal fat pad.",
+    biologyTopics: ["Windlass arch biomechanics", "Heel-strike shear dissipation"],
+    bloodSupply: "Right medial and lateral plantar arteries.",
+    innervation: "Right tibial plantar cutaneous branches.",
     layerDepth: 0,
     shapeKind: "shell",
     sources: [
@@ -851,6 +1894,196 @@ export const INTEGUMENTARY_STRUCTURES: AnatomyStructure[] = [
         title: "Plantar Fasciitis",
         publisher: "MedlinePlus (NIH)",
         url: "https://medlineplus.gov/ency/article/007021.htm",
+      },
+    ],
+  },
+  {
+    id: "skin-aponeurosis-plantar-left",
+    name: "Left Plantar Aponeurosis",
+    latinName: "Aponeurosis plantaris sinistra",
+    system: "integumentary",
+    subsystem: "Deep Fascial Sheets",
+    region: "lower_limb",
+    color: "#cbd5e1",
+    radiusMm: 7.5,
+    points: [
+      [0.102, 0.026, -0.024],
+      [0.103, 0.022, 0.028],
+      [0.105, 0.020, 0.088],
+    ],
+    flowDirection: 0,
+    signalOrFlowSpeed: "High-stiffness arch bowstring carrying ~15% body weight per stride",
+    whatItDoes:
+      "Thick glistening cable band running underneath the left foot arch from heel bone to toes—acting like an elastic bowstring storing and releasing bounce energy on every running stride via the windlass mechanism.",
+    pathwaySummary:
+      "Originates on the medial tubercle of the left calcaneus and fans anteriorly into five slips blending with the flexor tendon sheaths of the toes.",
+    connectedTo: ["skin-plantar-left", "bone-foot-left", "musc-achilles-tendon-left"],
+    clinicalRelevance:
+      "Overuse degeneration at its heel-bone anchor causes plantar fasciopathy—sharp first-step morning pain relieved slightly after warming up.",
+    clinicalImpact:
+      "Chronic tearing or rupture flattens the longitudinal arch and destabilizes push-off leverage.",
+    funFact:
+      "Pulling your big toe upward literally winds your plantar aponeurosis tighter around the metatarsal head like anchor rope turning on a ship's windlass winch!",
+    researchSectionId: "integumentary-barrier",
+    researchKey: "plantar-aponeurosis-left",
+    histology: "Dense regular longitudinal Type I collagen cords with rich fibrocartilaginous enthesis at the calcaneus.",
+    biologyTopics: ["Windlass elastic energy storage", "Plantar fasciopathy enthesis"],
+    bloodSupply: "Medial and lateral plantar arterial twigs.",
+    innervation: "Medial calcaneal and lateral plantar branches (tibial nerve).",
+    layerDepth: 0,
+    shapeKind: "shell",
+    sources: [
+      {
+        title: "Anatomy, Bony Pelvis and Lower Limb: Plantar Fascia",
+        publisher: "NCBI StatPearls",
+        url: "https://www.ncbi.nlm.nih.gov/books/NBK554551/",
+      },
+      {
+        title: "Plantar Fasciitis",
+        publisher: "MedlinePlus (NIH)",
+        url: "https://medlineplus.gov/ency/article/007021.htm",
+      },
+    ],
+  },
+  {
+    id: "skin-aponeurosis-plantar-right",
+    name: "Right Plantar Aponeurosis",
+    latinName: "Aponeurosis plantaris dextra",
+    system: "integumentary",
+    subsystem: "Deep Fascial Sheets",
+    region: "lower_limb",
+    color: "#cbd5e1",
+    radiusMm: 7.5,
+    points: [
+      [-0.102, 0.026, -0.024],
+      [-0.103, 0.022, 0.028],
+      [-0.105, 0.020, 0.088],
+    ],
+    flowDirection: 0,
+    signalOrFlowSpeed: "High-stiffness arch bowstring carrying ~15% body weight per stride",
+    whatItDoes:
+      "Supports the medial longitudinal arch of the right foot, shields deep plantar vessels and nerves from sharp impacts, and stiffens the forefoot into a rigid propulsion lever.",
+    pathwaySummary:
+      "Stretches straight from the right medial calcaneal tubercle forward to the plantar plates of all five toes.",
+    connectedTo: ["skin-plantar-right", "bone-foot-right", "musc-achilles-tendon-right"],
+    clinicalRelevance:
+      "Waiters, runners, and anyone spending long hours on hard floors often strain the right or left heel attachment ('heel spur' sometimes forms silently beside it).",
+    clinicalImpact:
+      "Painful inflammation forces limping heel-off gait that stresses the ankle, knee, and hip.",
+    funFact:
+      "Humans evolved one of the springiest plantar aponeuroses among primates specifically to recycle elastic recoil during long-distance walking and running!",
+    researchSectionId: "integumentary-barrier",
+    researchKey: "plantar-aponeurosis-right",
+    histology: "Dense regular longitudinal collagen fiber sheet bonded directly to deep plantar fat pockets.",
+    biologyTopics: ["Human endurance running arch spring", "Calcaneal enthesopathy"],
+    bloodSupply: "Right medial and lateral plantar twigs.",
+    innervation: "Right tibial calcaneal and plantar nerves.",
+    layerDepth: 0,
+    shapeKind: "shell",
+    sources: [
+      {
+        title: "Anatomy, Bony Pelvis and Lower Limb: Plantar Fascia",
+        publisher: "NCBI StatPearls",
+        url: "https://www.ncbi.nlm.nih.gov/books/NBK554551/",
+      },
+      {
+        title: "Plantar Fasciitis",
+        publisher: "MedlinePlus (NIH)",
+        url: "https://medlineplus.gov/ency/article/007021.htm",
+      },
+    ],
+  },
+  {
+    id: "skin-nail-matrix-foot-left",
+    name: "Left Toenail Matrix & Nail Beds",
+    latinName: "Matrix unguis et lectus unguis pedis sinistri",
+    system: "integumentary",
+    subsystem: "Epidermal Appendages",
+    region: "lower_limb",
+    color: "#f5e1cc",
+    radiusMm: 5.5,
+    points: [
+      [0.104, 0.032, 0.094],
+      [0.106, 0.028, 0.116],
+    ],
+    flowDirection: 0,
+    signalOrFlowSpeed: "Thick slow-growing alpha-keratin shield (~1 mm/month on toes)",
+    whatItDoes:
+      "Generates thick, impact-resistant keratin plates over all five left toes to guard terminal phalanx bones against stubbing, downward shoe pressure, and friction during push-off.",
+    pathwaySummary:
+      "Embedded beneath the dorsal cuticle folds across all five distal toe phalanges of the left foot.",
+    connectedTo: ["skin-plantar-left", "bone-foot-left"],
+    clinicalRelevance:
+      "Tight footwear or curved lateral nail edges drive the plate sideways into surrounding fold tissue causing painful ingrown toenails (onychocryptosis).",
+    clinicalImpact:
+      "Thickened fungal nails (onychomycosis) or ingrown infections impair comfortable walking—especially risky in people with reduced diabetic foot circulation.",
+    funFact:
+      "Losing a full big toenail takes roughly 12 to 18 months to grow cleanly all the way back from root to tip—three times slower than a fingernail!",
+    researchSectionId: "integumentary-barrier",
+    researchKey: "nail-matrix-foot-left",
+    histology: "Thick compact hard alpha-keratin plate grown continuously by germinal dorsal matrix over vascular toe nail bed.",
+    biologyTopics: ["Ingrown nail mechanics", "Slow toenail growth cycle"],
+    bloodSupply: "Dorsal metatarsal and proper digital arteries of the foot.",
+    innervation: "Deep/superficial fibular and medial/lateral plantar digital nerves.",
+    layerDepth: 0,
+    shapeKind: "node_chain",
+    sources: [
+      {
+        title: "5.2 Accessory Structures of the Skin",
+        publisher: "OpenStax Anatomy and Physiology 2e",
+        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/5-2-accessory-structures-of-the-skin",
+      },
+      {
+        title: "Nail Diseases",
+        publisher: "MedlinePlus (NIH)",
+        url: "https://medlineplus.gov/naildiseases.html",
+      },
+    ],
+  },
+  {
+    id: "skin-nail-matrix-foot-right",
+    name: "Right Toenail Matrix & Nail Beds",
+    latinName: "Matrix unguis et lectus unguis pedis dextrae",
+    system: "integumentary",
+    subsystem: "Epidermal Appendages",
+    region: "lower_limb",
+    color: "#f5e1cc",
+    radiusMm: 5.5,
+    points: [
+      [-0.104, 0.032, 0.094],
+      [-0.106, 0.028, 0.116],
+    ],
+    flowDirection: 0,
+    signalOrFlowSpeed: "Thick slow-growing alpha-keratin shield (~1 mm/month on toes)",
+    whatItDoes:
+      "Hard dorsal keratin plates shielding the right toes from repetitive downward footwear pressure and sudden stubs while bracing the toe pads during stride push-off.",
+    pathwaySummary:
+      "Sit over the dorsal tips of all five right distal phalanges framed by eponychial and lateral nail folds.",
+    connectedTo: ["skin-plantar-right", "bone-foot-right"],
+    clinicalRelevance:
+      "Repeat downhill running can cause painless bruising beneath the big toenail plate (subungual hematoma) that occasionally lifts the nail temporarily.",
+    clinicalImpact:
+      "Chronic nail-fold inflammation or trauma causes uneven thickened growth and walking discomfort.",
+    funFact:
+      "Even though it looks solid and rigid, every toenail plate is actually made of densely packed dead keratinized epidermal cells—the exact same core protein found in your hair!",
+    researchSectionId: "integumentary-barrier",
+    researchKey: "nail-matrix-foot-right",
+    histology: "Compact alpha-keratin lamellae anchored over longitudinally grooved vascular dermis.",
+    biologyTopics: ["Subungual hematoma pressure", "Footwear shear protection"],
+    bloodSupply: "Right dorsal digital arterial arcades.",
+    innervation: "Right digital sensory nerves.",
+    layerDepth: 0,
+    shapeKind: "node_chain",
+    sources: [
+      {
+        title: "5.2 Accessory Structures of the Skin",
+        publisher: "OpenStax Anatomy and Physiology 2e",
+        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/5-2-accessory-structures-of-the-skin",
+      },
+      {
+        title: "Nail Diseases",
+        publisher: "MedlinePlus (NIH)",
+        url: "https://medlineplus.gov/naildiseases.html",
       },
     ],
   },

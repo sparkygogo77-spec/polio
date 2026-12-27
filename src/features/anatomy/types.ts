@@ -116,7 +116,23 @@ export type AnatomyOrganShapeKind =
   | "intestines"
   | "bladder"
   | "thymus"
-  | "lymph_nodes";
+  | "lymph_nodes"
+  | "vertebra"
+  | "hand_bones"
+  | "foot_bones"
+  | "thyroid"
+  | "adrenal"
+  | "hippocampus"
+  | "corpus_callosum"
+  | "ventricles"
+  | "larynx"
+  | "pelvic_floor"
+  | "muscle_fusiform"
+  | "cranial_nerve_root"
+  | "eye_globe"
+  | "inner_ear"
+  | "joint_capsule"
+  | "heart_chamber";
 
 export interface AnatomyOrganShape {
   kind: AnatomyOrganShapeKind;
@@ -144,6 +160,13 @@ export interface AnatomyStructure {
   clinicalImpact?: string;
   funFact: string;
   researchSectionId: string;
+  researchKey?: string;
+  histology?: string;
+  biologyTopics?: string[];
+  bloodSupply?: string;
+  innervation?: string;
+  originInsertion?: string;
+  articulations?: string;
   sources: AnatomySource[];
   organShape?: AnatomyOrganShape;
   layerDepth?: AnatomyLayerDepth;

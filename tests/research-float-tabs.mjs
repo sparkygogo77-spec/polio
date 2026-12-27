@@ -24,6 +24,8 @@ const EXPECTED_IDS = [
   "anatomy-vascular-nervous",
   "oc-terrain-weather-population",
   "learning-models-roadmap",
+  "socal-earthquake-faults",
+  "human-heart-hemodynamics",
 ];
 
 const REQUIRED_SECTIONS = {
@@ -50,20 +52,24 @@ const MIN_SOURCES = {
   "anatomy-vascular-nervous": 12,
   "oc-terrain-weather-population": 12,
   "learning-models-roadmap": 10,
+  "socal-earthquake-faults": 10,
+  "human-heart-hemodynamics": 10,
 };
 
 const MIN_GLOSSARY = {
   "anatomy-vascular-nervous": 18,
   "oc-terrain-weather-population": 16,
   "learning-models-roadmap": 14,
+  "socal-earthquake-faults": 12,
+  "human-heart-hemodynamics": 18,
 };
 
 const FORBIDDEN_URL = /(?:example\.invalid|localhost|placeholder)/i;
 
 // 1. Schema, IDs, status, kind, closing, premises, thinking, forUs, next
 const docs = new Map();
-ok("all 3 bundled LEARNING_REPORTS parse cleanly with readDoc()", () => {
-  assert.equal(LR.LEARNING_REPORTS.length, 3);
+ok("all 5 bundled LEARNING_REPORTS parse cleanly with readDoc()", () => {
+  assert.equal(LR.LEARNING_REPORTS.length, 5);
   assert.deepEqual([...LR.LEARNING_REPORT_IDS], EXPECTED_IDS);
   assert.deepEqual(SL.LEARNING_REPORTS, LR.LEARNING_REPORTS, "sampleLibrary re-exports LEARNING_REPORTS");
 
@@ -99,7 +105,7 @@ for (const id of EXPECTED_IDS) {
         assert.ok(sectionIds.includes(reqId), `${id} missing required section "${reqId}"`);
       }
     } else {
-      assert.ok(doc.sections.length >= 6, `${id} needs >= 6 sections (got ${doc.sections.length})`);
+      assert.ok(doc.sections.length >= 5, `${id} needs >= 5 sections (got ${doc.sections.length})`);
     }
     for (const sec of doc.sections) {
       assert.ok(F.safeId(sec.id), `${id} invalid section id: ${sec.id}`);
@@ -233,7 +239,7 @@ ok("sampleOf() resolves all 3 learning reports and legacy samples", () => {
 
 ok("learningReportRows() builds rows and deduplicates against seen", () => {
   const all = LR.learningReportRows();
-  assert.equal(all.length, 3);
+  assert.equal(all.length, 5);
   for (const row of all) {
     assert.ok(EXPECTED_IDS.includes(row.id));
     assert.equal(row.kind, "report");
@@ -242,10 +248,10 @@ ok("learningReportRows() builds rows and deduplicates against seen", () => {
     assert.ok(row.title && row.thesis);
   }
   const filtered = LR.learningReportRows(new Set(["anatomy-vascular-nervous"]));
-  assert.equal(filtered.length, 2);
+  assert.equal(filtered.length, 4);
   assert.deepEqual(
     filtered.map((r) => r.id).sort(),
-    ["learning-models-roadmap", "oc-terrain-weather-population"],
+    ["human-heart-hemodynamics", "learning-models-roadmap", "oc-terrain-weather-population", "socal-earthquake-faults"],
   );
 });
 

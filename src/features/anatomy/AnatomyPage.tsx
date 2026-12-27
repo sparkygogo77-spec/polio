@@ -24,7 +24,10 @@ import {
   getLayerStructures,
   getStructureById,
   getStructureLayerDepth,
+  getStructureResearchProfile,
+  getSubsystemsForSystem,
   getSystemCounts,
+  getSystemSoloCamera,
   searchAnatomyStructures,
   type AnatomyPreset,
   type AnatomyPresetId,
@@ -45,6 +48,7 @@ import {
   AlertTriangle,
   BookOpen,
   Brain,
+  CheckCircle2,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -56,6 +60,7 @@ import {
   EyeOff,
   GraduationCap,
   HeartPulse,
+  HelpCircle,
   Layers,
   Link2,
   MapPin,
@@ -66,8 +71,10 @@ import {
   Scissors,
   Search,
   ShieldAlert,
+  SkipForward,
   SlidersHorizontal,
   Sparkles,
+  Trophy,
   Wind,
   X,
   Zap,
@@ -182,6 +189,25 @@ const REGION_LABEL_MAP: Record<AnatomyRegion, string> = {
   upper_limb: "Upper Limb",
   lower_limb: "Lower Limb",
   spine_trunk: "Spine & Trunk",
+};
+
+const QUICK_REGION_JUMPS: readonly {
+  region: AnatomyRegion;
+  label: string;
+  presetId?: CameraPresetId;
+}[] = [
+  { region: "head_neck", label: "Head & Neck", presetId: "head_brain" },
+  { region: "thorax", label: "Thorax", presetId: "heart_thorax" },
+  { region: "abdomen_pelvis", label: "Abdomen & Pelvis", presetId: "abdomen_pelvis" },
+  { region: "upper_limb", label: "Upper Limb", presetId: "arm_plexus" },
+  { region: "lower_limb", label: "Lower Limb", presetId: "leg_sciatic" },
+  { region: "spine_trunk", label: "Spine" },
+];
+
+type QuizFeedback = {
+  kind: "correct" | "wrong";
+  message: string;
+  clickedId?: string;
 };
 
 const FEATURED_PATHWAY_IDS = [
@@ -347,9 +373,20 @@ export function AnatomyPage(_props: RouteProps) {
   const [injuryTargetId, setInjuryTargetId] = React.useState<string | null>(null);
   const [showAllSecondary, setShowAllSecondary] = React.useState(false);
 
+  /* Interactive Study & Self-Quiz Mode */
+  const [quizMode, setQuizMode] = React.useState(false);
+  const [quizTargetId, setQuizTargetId] = React.useState<string | null>(null);
+  const [quizScore, setQuizScore] = React.useState(0);
+  const [quizAttempts, setQuizAttempts] = React.useState(0);
+  const [quizStreak, setQuizStreak] = React.useState(0);
+  const [quizBestStreak, setQuizBestStreak] = React.useState(0);
+  const [quizHintOpen, setQuizHintOpen] = React.useState(false);
+  const [quizFeedback, setQuizFeedback] = React.useState<QuizFeedback | null>(null);
+
   /* Search, filtering & selection */
   const [searchQuery, setSearchQuery] = React.useState("");
   const [regionFilter, setRegionFilter] = React.useState<RegionFilter>("all");
+  const [subsystemFilter, setSubsystemFilter] = React.useState<string>("all");
   const [filterByVisibleSystems, setFilterByVisibleSystems] = React.useState(true);
 
   const [selectedId, setSelectedId] = React.useState<string | null>(getInitialSelectedId);
@@ -359,11 +396,26 @@ export function AnatomyPage(_props: RouteProps) {
   const [hoverInfo, setHoverInfo] = React.useState<HoverInfo | null>(null);
   const [contextLost, setContextLost] = React.useState(false);
 
-  /* Track injuryMode in a ref so Three.js click callback reads the freshest value without remounting. */
+  /* Track injury & quiz state in refs so Three.js click callback reads fresh values without remounting. */
   const injuryModeRef = React.useRef(injuryMode);
   React.useEffect(() => {
     injuryModeRef.current = injuryMode;
   }, [injuryMode]);
+
+  const quizModeRef = React.useRef(quizMode);
+  React.useEffect(() => {
+    quizModeRef.current = quizMode;
+  }, [quizMode]);
+
+  const quizTargetIdRef = React.useRef(quizTargetId);
+  React.useEffect(() => {
+    quizTargetIdRef.current = quizTargetId;
+  }, [quizTargetId]);
+
+  const quizFeedbackRef = React.useRef(quizFeedback);
+  React.useEffect(() => {
+    quizFeedbackRef.current = quizFeedback;
+  }, [quizFeedback]);
 
   /* Adapt drawer footprint cleanly when hosted in a narrow Builder floating tab. */
   React.useEffect(() => {
@@ -391,6 +443,37 @@ export function AnatomyPage(_props: RouteProps) {
     [visibleSystems]
   );
 
+  const soloSystem: AnatomySystem | null =
+    activeSystemsList.length === 1 ? activeSystemsList[0]! : null;
+
+  const soloSubsystems = React.useMemo(
+    () => (soloSystem ? getSubsystemsForSystem(soloSystem) : []),
+    [soloSystem]
+  );
+
+  const soloSubsystemCounts = React.useMemo(() => {
+    const map = new Map<string, number>();
+    if (!soloSystem) return map;
+    for (const s of ALL_ANATOMY_STRUCTURES) {
+      if (s.system !== soloSystem) continue;
+      const sub = s.subsystem?.trim();
+      if (!sub) continue;
+      map.set(sub, (map.get(sub) ?? 0) + 1);
+    }
+    return map;
+  }, [soloSystem]);
+
+  /* Reset subsystem pill when leaving solo mode or switching to a different solo system. */
+  React.useEffect(() => {
+    if (!soloSystem) {
+      setSubsystemFilter("all");
+      return;
+    }
+    if (subsystemFilter !== "all" && !soloSubsystems.includes(subsystemFilter)) {
+      setSubsystemFilter("all");
+    }
+  }, [soloSystem, soloSubsystems, subsystemFilter]);
+
   const exposedAtDepthCount = React.useMemo(
     () => getLayerStructures(layerPeelDepth).length,
     [layerPeelDepth]
@@ -404,21 +487,42 @@ export function AnatomyPage(_props: RouteProps) {
     }).length;
   }, [activeSystemsList, layerPeelDepth]);
 
+  const hasSearchQuery = searchQuery.trim().length > 0;
+  const searchOverridesRegion = hasSearchQuery && regionFilter !== "all";
+
   const filteredStructures = React.useMemo(() => {
     if (filterByVisibleSystems && activeSystemsList.length === 0) {
       return [];
     }
-    return searchAnatomyStructures({
+    const base = searchAnatomyStructures({
       query: searchQuery,
       systems: filterByVisibleSystems ? activeSystemsList : undefined,
-      region: regionFilter,
+      region: hasSearchQuery ? "all" : regionFilter,
       peelDepth: filterByVisibleSystems ? layerPeelDepth : undefined,
     });
-  }, [searchQuery, filterByVisibleSystems, activeSystemsList, regionFilter, layerPeelDepth]);
+    if (soloSystem && subsystemFilter !== "all") {
+      return base.filter((s) => s.subsystem?.trim() === subsystemFilter);
+    }
+    return base;
+  }, [
+    searchQuery,
+    hasSearchQuery,
+    filterByVisibleSystems,
+    activeSystemsList,
+    regionFilter,
+    layerPeelDepth,
+    soloSystem,
+    subsystemFilter,
+  ]);
 
   const selectedItem = React.useMemo(
     () => (selectedId ? getStructureById(selectedId) ?? null : null),
     [selectedId]
+  );
+
+  const researchProfile = React.useMemo(
+    () => (selectedItem ? getStructureResearchProfile(selectedItem) : null),
+    [selectedItem]
   );
 
   React.useEffect(() => {
@@ -453,8 +557,118 @@ export function AnatomyPage(_props: RouteProps) {
   const currentLayerMeta =
     ANATOMY_LAYERS[layerPeelDepth] ?? ANATOMY_LAYERS[0]!;
 
+  /* Pool of currently visible/scoped structures for Self-Quiz mode. */
+  const quizPool = React.useMemo(() => {
+    if (activeSystemsList.length === 0) return [];
+    const base = searchAnatomyStructures({
+      systems: activeSystemsList,
+      region: regionFilter,
+      peelDepth: layerPeelDepth,
+    });
+    if (soloSystem && subsystemFilter !== "all") {
+      return base.filter((s) => s.subsystem?.trim() === subsystemFilter);
+    }
+    return base;
+  }, [activeSystemsList, regionFilter, layerPeelDepth, soloSystem, subsystemFilter]);
+
+  const quizTarget = React.useMemo(
+    () => (quizTargetId ? getStructureById(quizTargetId) ?? null : null),
+    [quizTargetId]
+  );
+
+  const quizScopeLabel = React.useMemo(() => {
+    const parts: string[] = [];
+    if (soloSystem) {
+      parts.push(SYSTEM_META[soloSystem]?.shortLabel ?? soloSystem);
+      if (subsystemFilter !== "all") parts.push(subsystemFilter);
+    } else if (activeSystemsList.length === SYSTEM_ORDER.length) {
+      parts.push("All Visible Systems");
+    } else {
+      parts.push(`${activeSystemsList.length} Systems`);
+    }
+    if (regionFilter !== "all") {
+      parts.push(formatRegionLabel(regionFilter));
+    }
+    return parts.join(" · ");
+  }, [soloSystem, subsystemFilter, activeSystemsList.length, regionFilter]);
+
+  const pickRandomQuizTarget = React.useCallback(
+    (pool: readonly AnatomyStructure[], excludeId?: string | null): string | null => {
+      if (pool.length === 0) return null;
+      if (pool.length === 1) return pool[0]!.id;
+      const candidates = excludeId ? pool.filter((s) => s.id !== excludeId) : pool;
+      const source = candidates.length > 0 ? candidates : pool;
+      const idx = Math.floor(Math.random() * source.length);
+      return source[idx]?.id ?? source[0]!.id;
+    },
+    []
+  );
+
+  const advanceQuizTarget = React.useCallback(
+    (excludeId?: string | null) => {
+      const nextId = pickRandomQuizTarget(quizPool, excludeId ?? quizTargetIdRef.current);
+      setQuizTargetId(nextId);
+      setQuizHintOpen(false);
+      setQuizFeedback(null);
+      setSelectedId(null);
+    },
+    [pickRandomQuizTarget, quizPool]
+  );
+
+  /* Keep quiz target synchronized when solo system, subsystem, region, or peel depth changes. */
+  React.useEffect(() => {
+    if (!quizMode) return;
+    const inPool =
+      quizTargetId !== null && quizPool.some((s) => s.id === quizTargetId);
+    if (!inPool) {
+      const nextId = pickRandomQuizTarget(quizPool, quizTargetId);
+      setQuizTargetId(nextId);
+      setQuizHintOpen(false);
+      setQuizFeedback(null);
+    }
+  }, [quizMode, quizPool, quizTargetId, pickRandomQuizTarget]);
+
   // Keep latest callbacks accessible without remounting the 3D scene
   const handleSceneSelect = React.useCallback((id: string | null) => {
+    if (quizModeRef.current) {
+      const currentTargetId = quizTargetIdRef.current;
+      if (!id || !currentTargetId) return;
+      const target = getStructureById(currentTargetId);
+      const clicked = getStructureById(id);
+      if (!target) return;
+
+      /* If already answered correctly, clicking simply selects/inspects it. */
+      if (quizFeedbackRef.current?.kind === "correct") {
+        setSelectedId(id);
+        return;
+      }
+
+      setQuizAttempts((a) => a + 1);
+      if (id === target.id) {
+        setQuizScore((s) => s + 1);
+        setQuizStreak((st) => {
+          const next = st + 1;
+          setQuizBestStreak((best) => Math.max(best, next));
+          return next;
+        });
+        setQuizFeedback({
+          kind: "correct",
+          message: `Correct! That's the ${target.name} (${target.latinName}).`,
+          clickedId: id,
+        });
+        setSelectedId(id);
+      } else {
+        setQuizStreak(0);
+        setQuizFeedback({
+          kind: "wrong",
+          message: `Not quite — you clicked ${clicked?.name ?? "another structure"}. Try again or use Hint.`,
+          clickedId: id,
+        });
+        setSelectedId(null);
+      }
+      return;
+    }
+
     setSelectedId(id);
     setShowAllSecondary(false);
     if (id) {
@@ -607,24 +821,48 @@ export function AnatomyPage(_props: RouteProps) {
     }));
   };
 
-  const handleIsolateSystem = (system: AnatomySystem) => {
+  const handleIsolateSystem = (system: AnatomySystem, flyCamera = false) => {
     setActivePresetId(null);
     const next = makeAllSystemsVisibility(false);
     next[system] = true;
     setVisibleSystems(next);
+    setSubsystemFilter("all");
     const sysDepth = SYSTEM_META[system]?.layerDepth ?? 0;
     if (layerPeelDepth > sysDepth) {
       setLayerPeelDepth(sysDepth);
     }
+    if (flyCamera) {
+      const targetCam = getSystemSoloCamera(system);
+      setActiveCameraPreset(targetCam);
+      stageRef.current?.goToPreset(targetCam);
+    }
+  };
+
+  const handleSoloAtlasClick = (system: AnatomySystem) => {
+    if (soloSystem === system) {
+      handleAllSystemsOn();
+      setSubsystemFilter("all");
+      setActiveCameraPreset("full_body");
+      stageRef.current?.goToPreset("full_body");
+      return;
+    }
+    handleIsolateSystem(system, true);
   };
 
   const handleAllSystemsOn = () => {
     setVisibleSystems(makeAllSystemsVisibility(true));
     setLayerPeelDepth(0);
+    setSubsystemFilter("all");
     setActivePresetId(null);
   };
 
   const handleToggleInjuryMode = () => {
+    if (!injuryMode && quizMode) {
+      setQuizMode(false);
+      setQuizTargetId(null);
+      setQuizHintOpen(false);
+      setQuizFeedback(null);
+    }
     setInjuryMode(!injuryMode);
     const target = selectedId ?? searchAnatomyStructures({
       systems: activeSystemsList, peelDepth: layerPeelDepth,
@@ -636,6 +874,48 @@ export function AnatomyPage(_props: RouteProps) {
     } else {
       setInjuryTargetId(null);
     }
+  };
+
+  const handleToggleQuizMode = () => {
+    if (quizMode) {
+      setQuizMode(false);
+      setQuizTargetId(null);
+      setQuizHintOpen(false);
+      setQuizFeedback(null);
+      return;
+    }
+    setInjuryMode(false);
+    setInjuryTargetId(null);
+    setSelectedId(null);
+    setQuizScore(0);
+    setQuizAttempts(0);
+    setQuizStreak(0);
+    setQuizBestStreak(0);
+    setQuizHintOpen(false);
+    setQuizFeedback(null);
+    const nextId = pickRandomQuizTarget(quizPool, null);
+    setQuizTargetId(nextId);
+    setQuizMode(true);
+    if (singleDrawer) {
+      setDrawers({ left: false, right: false });
+    }
+  };
+
+  const handleQuickRegionJump = (
+    region: AnatomyRegion,
+    presetId?: CameraPresetId
+  ) => {
+    if (regionFilter === region) {
+      setRegionFilter("all");
+      setActiveCameraPreset("full_body");
+      stageRef.current?.goToPreset("full_body");
+      return;
+    }
+    setRegionFilter(region);
+    if (presetId) {
+      setActiveCameraPreset(presetId);
+    }
+    stageRef.current?.focusRegion(region);
   };
 
   const handleSimulateInjuryOnSelected = () => {
@@ -775,7 +1055,11 @@ export function AnatomyPage(_props: RouteProps) {
             <div className="truncate font-semibold text-slate-100">{hoverInfo.name}</div>
             <div className="text-[10px] uppercase tracking-wider text-slate-400">
               {getSystemDisplayLabel(hoverInfo.system)} ·{" "}
-              {injuryMode ? "Click to simulate injury" : "Click to inspect"}
+              {quizMode
+                ? "Click to answer quiz"
+                : injuryMode
+                  ? "Click to simulate injury"
+                  : "Click to inspect"}
             </div>
           </div>
         </div>
@@ -846,6 +1130,24 @@ export function AnatomyPage(_props: RouteProps) {
 
             {/* Right Quick Actions */}
             <div className="flex max-w-full shrink-0 items-center gap-1.5 overflow-x-auto [&>*]:shrink-0">
+              <button
+                type="button"
+                onClick={handleToggleQuizMode}
+                data-anatomy-quiz=""
+                aria-pressed={quizMode}
+                className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition ${
+                  quizMode
+                    ? "border-emerald-400/60 bg-emerald-500/28 text-emerald-50 shadow-[0_0_18px_rgba(16,185,129,0.28)]"
+                    : "border-white/12 bg-white/6 text-slate-200 hover:border-emerald-400/40 hover:bg-emerald-500/15"
+                }`}
+                title="Start interactive 3D find-and-click anatomy self-quiz scoped to visible systems"
+              >
+                <GraduationCap className="h-3.5 w-3.5 text-emerald-300" />
+                <span className="hidden sm:inline">
+                  {quizMode ? "Exit Quiz" : "Study Quiz"}
+                </span>
+              </button>
+
               <button
                 type="button"
                 onClick={handleToggleInjuryMode}
@@ -949,9 +1251,187 @@ export function AnatomyPage(_props: RouteProps) {
             </div>
           </div>
 
-          {/* Second Row: Region Camera Tabs */}
+          {/* Second Row: Solo System Atlas Bar (1-click isolate any of the 11 systems) */}
+          <div
+            className="mt-1.5 flex flex-wrap items-center gap-1 border-t border-white/8 pt-1.5"
+            data-anatomy-solo-bar=""
+            onWheel={(e) => e.stopPropagation()}
+          >
+            <span className="mr-0.5 shrink-0 text-[9.5px] font-semibold uppercase tracking-wider text-slate-500">
+              Solo:
+            </span>
+            <button
+              type="button"
+              onClick={handleAllSystemsOn}
+              className={`shrink-0 rounded-lg border px-1.5 py-0.5 text-[10px] font-semibold transition ${
+                soloSystem === null && visibleSystemCount === SYSTEM_ORDER.length
+                  ? "border-sky-400/50 bg-sky-500/24 text-sky-100"
+                  : "border-white/10 bg-white/[0.04] text-slate-300 hover:bg-white/10 hover:text-white"
+              }`}
+              title="Show all 11 systems together"
+            >
+              All ({SYSTEM_ORDER.length})
+            </button>
+            {SYSTEM_ORDER.map((sys) => {
+              const isSolo = soloSystem === sys;
+              const color = getSystemColor(sys);
+              const count = systemCounts[sys] ?? 0;
+              return (
+                <button
+                  key={sys}
+                  type="button"
+                  onClick={() => handleSoloAtlasClick(sys)}
+                  data-anatomy-solo-system={sys}
+                  aria-pressed={isSolo}
+                  title={
+                    isSolo
+                      ? `Exit Solo view for ${getSystemLabel(sys)} and show all systems`
+                      : `Solo ${getSystemLabel(sys)} (${count} structures)`
+                  }
+                  className={`inline-flex shrink-0 items-center gap-1 rounded-lg border px-1.5 py-0.5 text-[10px] font-medium transition ${
+                    isSolo
+                      ? "border-amber-300/60 bg-amber-500/24 text-amber-50 shadow-[0_0_12px_rgba(251,191,36,0.25)]"
+                      : "border-white/10 bg-white/[0.04] text-slate-200 hover:border-white/25 hover:bg-white/10 hover:text-white"
+                  }`}
+                >
+                  <span
+                    className="h-2 w-2 shrink-0 rounded-full"
+                    style={{
+                      backgroundColor: color,
+                      boxShadow: isSolo ? `0 0 8px ${color}` : "none",
+                    }}
+                  />
+                  <span>{SYSTEM_META[sys]?.shortLabel ?? sys}</span>
+                  <span className="tabular-nums text-[9px] text-slate-400">
+                    {count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Subsystem Filter Pills (appears automatically when a single system is soloed) */}
+          {soloSystem && soloSubsystems.length > 0 && (
+            <div
+              className="mt-1.5 flex flex-wrap items-center gap-1 border-t border-amber-400/20 pt-1.5"
+              data-anatomy-subsystem-pills=""
+              onWheel={(e) => e.stopPropagation()}
+            >
+              <span
+                className="mr-0.5 inline-flex shrink-0 items-center gap-1 text-[9.5px] font-semibold uppercase tracking-wider text-amber-200/90"
+              >
+                <span
+                  className="h-1.5 w-1.5 rounded-full"
+                  style={{ backgroundColor: getSystemColor(soloSystem) }}
+                />
+                {SYSTEM_META[soloSystem]?.shortLabel ?? soloSystem}:
+              </span>
+              <button
+                type="button"
+                onClick={() => setSubsystemFilter("all")}
+                className={`shrink-0 rounded-full border px-1.5 py-0.5 text-[10px] font-medium transition ${
+                  subsystemFilter === "all"
+                    ? "border-amber-300/55 bg-amber-500/25 text-amber-50"
+                    : "border-white/10 bg-white/[0.04] text-slate-300 hover:bg-white/12 hover:text-white"
+                }`}
+              >
+                All ({systemCounts[soloSystem] ?? 0})
+              </button>
+              {soloSubsystems.map((sub) => {
+                const active = subsystemFilter === sub;
+                const subCount = soloSubsystemCounts.get(sub) ?? 0;
+                return (
+                  <button
+                    key={sub}
+                    type="button"
+                    onClick={() => {
+                      setSubsystemFilter(active ? "all" : sub);
+                      setListExpanded(true);
+                      setLeftOpen(true);
+                    }}
+                    className={`shrink-0 rounded-full border px-1.5 py-0.5 text-[10px] font-medium transition ${
+                      active
+                        ? "border-sky-400/55 bg-sky-500/26 text-sky-100"
+                        : "border-white/10 bg-white/[0.04] text-slate-300 hover:border-white/25 hover:bg-white/10 hover:text-white"
+                    }`}
+                  >
+                    {sub} <span className="tabular-nums text-slate-400">{subCount}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Third Row: Quick Region Jump Pills + Camera Presets */}
           <div
             className="mt-1.5 flex items-center justify-between gap-2 border-t border-white/8 pt-1.5"
+            onWheel={(e) => e.stopPropagation()}
+          >
+            <div
+              data-anatomy-region-jumps=""
+              className="flex min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:thin]"
+            >
+              <span className="mr-0.5 hidden shrink-0 text-[9.5px] font-semibold uppercase tracking-wider text-slate-500 sm:inline">
+                Region:
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setRegionFilter("all");
+                  setActiveCameraPreset("full_body");
+                  stageRef.current?.goToPreset("full_body");
+                }}
+                className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-medium transition ${
+                  regionFilter === "all"
+                    ? "border-sky-400/45 bg-sky-500/20 text-sky-100"
+                    : "border-white/10 bg-white/[0.04] text-slate-300 hover:bg-white/10 hover:text-white"
+                }`}
+              >
+                All
+              </button>
+              {QUICK_REGION_JUMPS.map((jump) => {
+                const isActive = regionFilter === jump.region;
+                return (
+                  <button
+                    key={jump.region}
+                    type="button"
+                    data-anatomy-region-jump={jump.region}
+                    aria-pressed={isActive}
+                    onClick={() => handleQuickRegionJump(jump.region, jump.presetId)}
+                    title={`Jump straight to ${jump.label} in the currently visible systems`}
+                    className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-medium transition ${
+                      isActive
+                        ? "border-cyan-400/55 bg-cyan-500/24 text-cyan-50 shadow-[0_0_12px_rgba(34,211,238,0.22)]"
+                        : "border-white/10 bg-white/[0.04] text-slate-200 hover:border-cyan-400/35 hover:bg-cyan-500/12 hover:text-white"
+                    }`}
+                  >
+                    {jump.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="hidden shrink-0 items-center gap-2 text-[10px] text-slate-400 lg:flex">
+              <span className="inline-flex items-center gap-1 tabular-nums">
+                <HeartPulse className="h-3 w-3 text-rose-400" />
+                {physiology.bpm} BPM
+              </span>
+              <span className="inline-flex items-center gap-1 tabular-nums">
+                <Wind className="h-3 w-3 text-sky-400" />
+                {physiology.breathsPerMin}/min
+              </span>
+              {sliceState.enabled && (
+                <span className="inline-flex items-center gap-1 rounded bg-cyan-500/20 px-1.5 py-0.5 font-semibold text-cyan-200">
+                  <Scan className="h-3 w-3" />
+                  CT Active
+                </span>
+              )}
+            </div>
+          </div>
+
+          {/* Fourth Row: Region Camera Tabs */}
+          <div
+            className="mt-1 flex items-center justify-between gap-2 border-t border-white/6 pt-1"
             onWheel={(e) => e.stopPropagation()}
           >
             <div
@@ -979,23 +1459,6 @@ export function AnatomyPage(_props: RouteProps) {
                 );
               })}
             </div>
-
-            <div className="hidden shrink-0 items-center gap-2 text-[10px] text-slate-400 lg:flex">
-              <span className="inline-flex items-center gap-1 tabular-nums">
-                <HeartPulse className="h-3 w-3 text-rose-400" />
-                {physiology.bpm} BPM
-              </span>
-              <span className="inline-flex items-center gap-1 tabular-nums">
-                <Wind className="h-3 w-3 text-sky-400" />
-                {physiology.breathsPerMin}/min
-              </span>
-              {sliceState.enabled && (
-                <span className="inline-flex items-center gap-1 rounded bg-cyan-500/20 px-1.5 py-0.5 font-semibold text-cyan-200">
-                  <Scan className="h-3 w-3" />
-                  CT Active
-                </span>
-              )}
-            </div>
           </div>
         </header>
 
@@ -1018,7 +1481,7 @@ export function AnatomyPage(_props: RouteProps) {
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Search 330 structures, Latin, system, region..."
+                    placeholder={`Search ${ALL_ANATOMY_STRUCTURES.length} structures, Latin, system, region...`}
                     className="w-full rounded-xl border border-white/10 bg-black/40 py-1.5 pl-8 pr-8 text-xs text-slate-100 placeholder:text-slate-500 focus:border-sky-400/50 focus:outline-none focus:ring-1 focus:ring-sky-400/30"
                   />
                   {searchQuery && (
@@ -1032,6 +1495,18 @@ export function AnatomyPage(_props: RouteProps) {
                     </button>
                   )}
                 </div>
+                {searchOverridesRegion && (
+                  <div className="mt-1 flex items-center justify-between text-[10px] text-sky-300/90">
+                    <span>Searching (All regions)</span>
+                    <button
+                      type="button"
+                      onClick={() => setRegionFilter("all")}
+                      className="rounded px-1 text-[9.5px] text-slate-400 hover:bg-white/8 hover:text-slate-200"
+                    >
+                      Clear region
+                    </button>
+                  </div>
+                )}
               </div>
 
               {/* Scrollable Inspector Sections */}
@@ -1700,6 +2175,11 @@ export function AnatomyPage(_props: RouteProps) {
                   >
                     <span>Structures &amp; Pathways</span>
                     <span className="flex items-center gap-1.5">
+                      {searchOverridesRegion && (
+                        <span className="text-[9.5px] font-medium normal-case text-sky-300/90">
+                          (All regions)
+                        </span>
+                      )}
                       <span className="rounded bg-white/10 px-1.5 py-0.5 text-[9.5px] font-medium tabular-nums text-slate-300">
                         {filteredStructures.length}
                       </span>
@@ -1810,6 +2290,134 @@ export function AnatomyPage(_props: RouteProps) {
               className="pointer-events-auto min-h-0 w-full flex-1 cursor-grab active:cursor-grabbing"
               data-anatomy-canvas=""
             />
+
+            {/* Interactive Study & Self-Quiz Floating Prompt Overlay */}
+            {quizMode && (
+              <div
+                data-anatomy-quiz-card=""
+                className="pointer-events-auto absolute left-1/2 top-2 z-20 w-[min(460px,calc(100%-16px))] -translate-x-1/2 rounded-2xl border border-emerald-400/40 bg-[#08131d]/94 p-3 shadow-[0_14px_44px_rgba(0,0,0,0.62)] backdrop-blur-md"
+                onWheel={(e) => e.stopPropagation()}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <GraduationCap className="h-4 w-4 text-emerald-300" />
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-200">
+                      Study Quiz
+                    </span>
+                    <span className="max-w-[170px] truncate rounded-full border border-white/12 bg-white/6 px-2 py-0.5 text-[9.5px] font-medium text-slate-300">
+                      {quizScopeLabel}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2 text-[10.5px] font-semibold tabular-nums">
+                    <span className="text-emerald-200">
+                      Score {quizScore}/{quizAttempts}
+                    </span>
+                    <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/20 px-2 py-0.5 text-amber-200 ring-1 ring-amber-400/35">
+                      {quizBestStreak >= 2 && <Trophy className="h-2.5 w-2.5" />}
+                      Streak {quizStreak}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleToggleQuizMode}
+                      className="rounded-md p-0.5 text-slate-400 transition hover:bg-white/10 hover:text-white"
+                      aria-label="Exit Study Quiz"
+                      title="Exit Study Quiz"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                {quizTarget ? (
+                  <div className="mt-2 space-y-2">
+                    <div className="text-sm font-semibold leading-snug text-white">
+                      <span className="text-emerald-300">Find &amp; click: </span>
+                      <span>{quizTarget.name}</span>{" "}
+                      <span className="text-xs font-normal italic text-slate-300">
+                        ({quizTarget.latinName})
+                      </span>
+                    </div>
+
+                    {quizHintOpen && (
+                      <div className="rounded-xl border border-sky-400/30 bg-sky-500/12 px-2.5 py-1.5 text-[11px] leading-snug text-sky-100">
+                        <span className="font-semibold text-sky-200">Hint: </span>
+                        {formatRegionLabel(quizTarget.region)} · {quizTarget.subsystem} —{" "}
+                        {quizTarget.whatItDoes}
+                      </div>
+                    )}
+
+                    {quizFeedback && (
+                      <div
+                        className={`flex items-center gap-2 rounded-xl border px-2.5 py-1.5 text-[11px] font-medium ${
+                          quizFeedback.kind === "correct"
+                            ? "border-emerald-400/45 bg-emerald-500/18 text-emerald-100"
+                            : "border-rose-400/40 bg-rose-500/16 text-rose-100"
+                        }`}
+                      >
+                        {quizFeedback.kind === "correct" ? (
+                          <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-300" />
+                        ) : (
+                          <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-rose-300" />
+                        )}
+                        <span className="min-w-0 flex-1">{quizFeedback.message}</span>
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap items-center justify-between gap-1.5 pt-0.5">
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setQuizHintOpen((v) => !v)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-sky-400/35 bg-sky-500/15 px-2.5 py-1 text-[10.5px] font-medium text-sky-100 transition hover:bg-sky-500/28"
+                        >
+                          <HelpCircle className="h-3 w-3" />
+                          {quizHintOpen ? "Hide Hint" : "Hint"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => advanceQuizTarget(quizTarget.id)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-white/12 bg-white/6 px-2.5 py-1 text-[10.5px] font-medium text-slate-200 transition hover:bg-white/14"
+                        >
+                          <SkipForward className="h-3 w-3" />
+                          Skip
+                        </button>
+                      </div>
+
+                      <div className="flex items-center gap-1.5">
+                        {quizFeedback?.kind === "correct" && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedId(quizTarget.id);
+                                setRightOpen(true);
+                                stageRef.current?.focusStructure(quizTarget.id);
+                              }}
+                              className="inline-flex items-center gap-1 rounded-lg border border-white/14 bg-white/8 px-2.5 py-1 text-[10.5px] font-medium text-slate-100 transition hover:bg-white/16"
+                            >
+                              <Crosshair className="h-3 w-3" />
+                              Inspect
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => advanceQuizTarget(quizTarget.id)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-emerald-300/55 bg-emerald-500/30 px-3 py-1 text-[10.5px] font-semibold text-white transition hover:bg-emerald-500/42"
+                            >
+                              Next
+                              <ChevronRight className="h-3 w-3" />
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <p className="mt-2 text-xs text-slate-300">
+                    No visible structures match the current filters. Enable a system or clear filters to continue quizzing.
+                  </p>
+                )}
+              </div>
+            )}
             <div
               data-anatomy-legend=""
               className="pointer-events-auto flex max-h-[28%] max-w-full shrink-0 flex-col items-center gap-1 overflow-auto rounded-2xl border border-white/10 bg-[#0a101d]/84 px-3 py-1.5 shadow-[0_12px_36px_rgba(0,0,0,0.45)] backdrop-blur-md"
@@ -2190,6 +2798,132 @@ export function AnatomyPage(_props: RouteProps) {
                             );
                           })}
                         </div>
+                      </section>
+                    )}
+
+                    {/* Research-Tab-Ready Biology Profile */}
+                    {researchProfile && (
+                      <section
+                        className="space-y-2 rounded-xl border border-indigo-400/30 bg-indigo-950/35 p-3"
+                        data-anatomy-research-profile=""
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-1.5">
+                          <h3 className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-indigo-200">
+                            <GraduationCap className="h-3.5 w-3.5 text-indigo-300" />
+                            Research-Tab Biology Profile
+                          </h3>
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[9.5px] font-semibold ${
+                              researchProfile.readyForResearchTab
+                                ? "bg-emerald-500/22 text-emerald-200 ring-1 ring-emerald-400/40"
+                                : "bg-white/10 text-slate-300"
+                            }`}
+                          >
+                            {researchProfile.readyForResearchTab
+                              ? "Tab-Ready"
+                              : "Draft"}
+                          </span>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-[9.5px] uppercase tracking-wider text-slate-400">
+                            Key:
+                          </span>
+                          <code className="rounded bg-black/45 px-1.5 py-0.5 font-mono text-[10px] text-sky-200 ring-1 ring-white/10">
+                            {researchProfile.researchKey}
+                          </code>
+                        </div>
+
+                        {researchProfile.histology && (
+                          <div className="rounded-lg border border-white/8 bg-black/25 p-2">
+                            <div className="text-[9.5px] font-semibold uppercase tracking-wider text-indigo-300">
+                              Histology / Tissue Makeup
+                            </div>
+                            <p className="mt-0.5 text-[11.5px] leading-snug text-slate-100">
+                              {researchProfile.histology}
+                            </p>
+                          </div>
+                        )}
+
+                        {(researchProfile.originInsertion ||
+                          researchProfile.articulations ||
+                          researchProfile.bloodSupply ||
+                          researchProfile.innervation) && (
+                          <div className="grid grid-cols-1 gap-1.5">
+                            {researchProfile.originInsertion && (
+                              <div className="rounded-lg border border-white/8 bg-black/25 p-2">
+                                <div className="text-[9.5px] font-semibold uppercase tracking-wider text-rose-300">
+                                  Origin &amp; Insertion
+                                </div>
+                                <p className="mt-0.5 text-[11px] leading-snug text-slate-200">
+                                  {researchProfile.originInsertion}
+                                </p>
+                              </div>
+                            )}
+                            {researchProfile.articulations && (
+                              <div className="rounded-lg border border-white/8 bg-black/25 p-2">
+                                <div className="text-[9.5px] font-semibold uppercase tracking-wider text-slate-300">
+                                  Articulations &amp; Joints
+                                </div>
+                                <p className="mt-0.5 text-[11px] leading-snug text-slate-200">
+                                  {researchProfile.articulations}
+                                </p>
+                              </div>
+                            )}
+                            {researchProfile.bloodSupply && (
+                              <div className="rounded-lg border border-white/8 bg-black/25 p-2">
+                                <div className="text-[9.5px] font-semibold uppercase tracking-wider text-red-300">
+                                  Blood Supply
+                                </div>
+                                <p className="mt-0.5 text-[11px] leading-snug text-slate-200">
+                                  {researchProfile.bloodSupply}
+                                </p>
+                              </div>
+                            )}
+                            {researchProfile.innervation && (
+                              <div className="rounded-lg border border-white/8 bg-black/25 p-2">
+                                <div className="text-[9.5px] font-semibold uppercase tracking-wider text-amber-300">
+                                  Innervation
+                                </div>
+                                <p className="mt-0.5 text-[11px] leading-snug text-slate-200">
+                                  {researchProfile.innervation}
+                                </p>
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                        {researchProfile.biologyTopics.length > 0 && (
+                          <div className="space-y-1">
+                            <div className="text-[9.5px] font-semibold uppercase tracking-wider text-slate-400">
+                              Biology Topics
+                            </div>
+                            <div className="flex flex-wrap gap-1">
+                              {researchProfile.biologyTopics.map((topic) => (
+                                <span
+                                  key={topic}
+                                  className="rounded-full border border-indigo-300/25 bg-indigo-500/16 px-2 py-0.5 text-[10px] font-medium text-indigo-100"
+                                >
+                                  {topic}
+                                </span>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleOpenAnatomyPaper(
+                              selectedItem.researchSectionId,
+                              selectedItem.name
+                            )
+                          }
+                          className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-indigo-300/35 bg-indigo-500/18 px-2.5 py-1.5 text-[10.5px] font-semibold text-indigo-100 transition hover:bg-indigo-500/30"
+                        >
+                          <BookOpen className="h-3 w-3" />
+                          Open Research Paper for {selectedItem.name}
+                        </button>
                       </section>
                     )}
 

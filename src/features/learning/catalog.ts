@@ -79,7 +79,7 @@ export const LIVE_LEARNING_MODULES: readonly LiveLearningModule[] = [
   {
     id: "anatomy-3d",
     title: "Human Body 3D Anatomy",
-    subtitle: "Vascular Loops, Pulmonary Circuit & Nervous Pathways",
+    subtitle: "837-Structure 11-System Atlas with Solo System Mode & Biology Profiles",
     route: "/anatomy",
     reportId: "anatomy-vascular-nervous",
     domain: "Biology & Medicine",
@@ -87,15 +87,53 @@ export const LIVE_LEARNING_MODULES: readonly LiveLearningModule[] = [
     accent: "#f43f5e",
     accentSecondary: "#38bdf8",
     highlights: [
-      "Color-coded arterial (oxygenated), venous (deoxygenated), and pulmonary circuits with clickable vessel tracing",
-      "CNS brain/spinal core plus branching PNS and autonomic pathways paired with nerve function notes",
-      "Layer isolation sliders and synced floating research paper anchored to the selected anatomical system",
+      "837 adult human structures across all 11 systems (Skin 38, Muscles 138, Skeleton 169, Arteries 75, Veins 66, Pulmonary 55, CNS 62, PNS 60 incl. CN I–XII + Ear, Autonomic 41, Organs/Endocrine/GI/Urinary 93, Lymphatic 40)",
+      "One-click Solo System Atlas bar with subsystem pills plus 12 sculpted 3D organ, vertebra, hand/foot, thyroid, adrenal & deep-brain shapes",
+      "Research-Tab-Ready biology profiles (researchKey, histology, biologyTopics, bloodSupply, innervation, origin/insertion, articulations) on every piece",
     ],
     glbPath:
       "C:/Users/Josh/Documents/LanternLive/learning-models/anatomy/adult_body_vascular_nervous_v1.glb",
-    badge: "Vascular + Neural GLB",
+    badge: "837 Structures · All 11 Systems",
     description:
-      "Interactive adult human body GLB built for side-by-side spatial study of blood transport and neural signaling. Toggle translucent skin/shell layers, isolate arterial vs. venous flow lines, trace cranial and peripheral nerve trunks, and read structured clinical explanations inside the docked floating paper without losing your camera angle.",
+      "Interactive adult human body atlas built so every single system can be studied solo in depth or layered together in Fresnel X-Ray, 3-axis CT slice, and 0–5 peel modes. Every structure carries structured histology and biology-topic metadata ready to link directly into dedicated research tabs.",
+  },
+  {
+    id: "heart-hemodynamics-3d",
+    title: "Human Heart & Valve Hemodynamics Cutaway",
+    subtitle: "4 Animated Valves, Conduction Wave, 6 Clinical Presets & Live Wiggers/ECG",
+    route: "/heart",
+    reportId: "human-heart-hemodynamics",
+    domain: "Biology & Medicine",
+    status: "LIVE 3D",
+    accent: "#ef4444",
+    accentSecondary: "#60a5fa",
+    highlights: [
+      "7-phase cardiac cycle synced across 4 animated hinged valves, LV volume contraction, and crimson/cobalt blood-flow particles",
+      "SA → AV → His → Purkinje electrical conduction wave synced to a live interactive P-QRS-T ECG & Wiggers pressure chart",
+      "6 clinical presets (Normal Sinus, Athletic, Exercise, Aortic Stenosis, Mitral Regurgitation, AFib) with S1/S2 markers",
+    ],
+    badge: "4 Valves · Wiggers + ECG",
+    description:
+      "Interactive 4-chamber cutaway heart paired with synchronized pressure, volume, and ECG physiology. Scrub through systole and diastole, inspect valvular pathology effects in slow motion, and open the linked Research v2 cardiac-cycle paper beside the scene.",
+  },
+  {
+    id: "socal-faults-3d",
+    title: "SoCal Earthquake Faults & Plate Tectonics 3D",
+    subtitle: "7 Active Faults, 5 Rupture Scenarios, P/S Seismic Waves & 0–20 km Depth Slice",
+    route: "/faults",
+    reportId: "socal-earthquake-faults",
+    domain: "Earth & Space",
+    status: "LIVE 3D",
+    accent: "#f97316",
+    accentSecondary: "#22d3ee",
+    highlights: [
+      "Translucent OC/LA surface relief revealing 7 dipping fault ribbons (San Andreas, Newport–Inglewood, Elsinore, Whittier, San Jacinto, Palos Verdes, Puente Hills)",
+      "5 historic & scenario ruptures with animated P-wave (6.0 km/s) and S-wave (3.5 km/s) wavefronts plus S–P early-warning lag telemetry",
+      "Interactive 0–20 km brittle/ductile depth slice with basin amplification and live city Modified Mercalli Intensity (MMI) shaking table",
+    ],
+    badge: "7 Faults · P/S Waves",
+    description:
+      "Subsurface Southern California tectonic cutaway mounted beneath the Orange County elevation model. Launch historic or scenario ruptures, watch P- and S-waves race across bedrock vs. alluvial basins, and cross-reference USGS/SCEC data inside the floating Research v2 paper.",
   },
   {
     id: "oc-map-3d",

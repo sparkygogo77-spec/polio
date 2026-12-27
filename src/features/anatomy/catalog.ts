@@ -437,6 +437,104 @@ export function getStructuresBySystem(
   return ALL_ANATOMY_STRUCTURES.filter((item) => item.system === system);
 }
 
+/**
+ * Returns sorted unique subsystem names belonging to a given body system.
+ */
+export function getSubsystemsForSystem(system: AnatomySystem): string[] {
+  const unique = new Set<string>();
+  for (const item of ALL_ANATOMY_STRUCTURES) {
+    if (item.system !== system) continue;
+    const sub = item.subsystem?.trim();
+    if (sub) unique.add(sub);
+  }
+  return [...unique].sort((a, b) => a.localeCompare(b));
+}
+
+export interface StructureResearchProfile {
+  researchKey: string;
+  histology: string | null;
+  biologyTopics: string[];
+  bloodSupply: string | null;
+  innervation: string | null;
+  originInsertion: string | null;
+  articulations: string | null;
+  readyForResearchTab: boolean;
+}
+
+function cleanOptionalText(value: string | undefined): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+/**
+ * Normalizes a structure's biology and citation metadata into a research-tab-ready profile.
+ * Falls back cleanly to `anatomy-${structure.system}-${structure.id}` when no explicit
+ * `researchKey` has been assigned yet.
+ */
+export function getStructureResearchProfile(
+  structure: AnatomyStructure
+): StructureResearchProfile {
+  const researchKey =
+    cleanOptionalText(structure.researchKey) ??
+    `anatomy-${structure.system}-${structure.id}`;
+  const histology = cleanOptionalText(structure.histology);
+  const bloodSupply = cleanOptionalText(structure.bloodSupply);
+  const innervation = cleanOptionalText(structure.innervation);
+  const originInsertion = cleanOptionalText(structure.originInsertion);
+  const articulations = cleanOptionalText(structure.articulations);
+  const biologyTopics = Array.isArray(structure.biologyTopics)
+    ? structure.biologyTopics
+        .map((t) => (typeof t === "string" ? t.trim() : ""))
+        .filter((t) => t.length > 0)
+    : [];
+
+  const hasRichBiology =
+    Boolean(histology) ||
+    biologyTopics.length > 0 ||
+    Boolean(bloodSupply) ||
+    Boolean(innervation) ||
+    Boolean(originInsertion) ||
+    Boolean(articulations);
+  const hasCoreReferences =
+    Boolean(structure.researchSectionId?.trim()) &&
+    Array.isArray(structure.sources) &&
+    structure.sources.length >= 2;
+
+  return {
+    researchKey,
+    histology,
+    biologyTopics,
+    bloodSupply,
+    innervation,
+    originInsertion,
+    articulations,
+    readyForResearchTab:
+      researchKey.length > 0 && (hasRichBiology || hasCoreReferences),
+  };
+}
+
+const SYSTEM_SOLO_CAMERA_MAP: Record<AnatomySystem, CameraPresetId> = {
+  integumentary: "full_body",
+  muscular: "full_body",
+  skeletal: "full_body",
+  arterial: "full_body",
+  venous: "full_body",
+  pulmonary: "heart_thorax",
+  cns: "head_brain",
+  peripheral: "full_body",
+  autonomic: "heart_thorax",
+  organ: "abdomen_pelvis",
+  lymphatic: "heart_thorax",
+};
+
+/**
+ * Returns the optimal framing camera preset when isolating a single anatomy system.
+ */
+export function getSystemSoloCamera(system: AnatomySystem): CameraPresetId {
+  return SYSTEM_SOLO_CAMERA_MAP[system] ?? "full_body";
+}
+
 export function searchAnatomyStructures(opts: {
   query?: string;
   systems?: AnatomySystem[];

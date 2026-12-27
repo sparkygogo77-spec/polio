@@ -44,19 +44,19 @@ export interface XraySystemProfile {
 
 export const SYSTEM_XRAY_PROFILES: Record<AnatomySystem, XraySystemProfile> = {
   integumentary: {
-    xrayDensity: 0.05,
-    xrayRimPower: 2.65,
-    xrayOpacity: 0.13,
-    xrayCoreTintMix: 0.88,
-    xrayCoreTintHex: 0x0c2138,
-    xrayRimTintHex: 0x56ccf2,
-    xrayRimTintMix: 0.88,
-    peelOpacity: 0.88,
+    xrayDensity: 0.06,
+    xrayRimPower: 2.55,
+    xrayOpacity: 0.14,
+    xrayCoreTintMix: 0.85,
+    xrayCoreTintHex: 0x0e2540,
+    xrayRimTintHex: 0x67d4f7,
+    xrayRimTintMix: 0.86,
+    peelOpacity: 0.86,
     solidOpacity: 0.28,
     ctOpacity: 0.14,
-    baseEmissive: 0.04,
-    ctEmissive: 0.06,
-    roughness: 0.66,
+    baseEmissive: 0.05,
+    ctEmissive: 0.07,
+    roughness: 0.64,
     metalness: 0.04,
     xrayDepthWrite: false,
   },
@@ -78,19 +78,19 @@ export const SYSTEM_XRAY_PROFILES: Record<AnatomySystem, XraySystemProfile> = {
     xrayDepthWrite: false,
   },
   skeletal: {
-    xrayDensity: 0.54,
-    xrayRimPower: 1.50,
-    xrayOpacity: 0.88,
-    xrayCoreTintMix: 0.82,
-    xrayCoreTintHex: 0x8ccdf7,
-    xrayRimTintHex: 0xf2fbff,
+    xrayDensity: 0.58,
+    xrayRimPower: 1.46,
+    xrayOpacity: 0.90,
+    xrayCoreTintMix: 0.80,
+    xrayCoreTintHex: 0x94d2f9,
+    xrayRimTintHex: 0xf4fcff,
     xrayRimTintMix: 0.92,
     peelOpacity: 1.0,
     solidOpacity: 0.96,
     ctOpacity: 0.98,
-    baseEmissive: 0.10,
-    ctEmissive: 0.34,
-    roughness: 0.44,
+    baseEmissive: 0.11,
+    ctEmissive: 0.36,
+    roughness: 0.42,
     metalness: 0.08,
     xrayDepthWrite: true,
   },
@@ -163,19 +163,19 @@ export const SYSTEM_XRAY_PROFILES: Record<AnatomySystem, XraySystemProfile> = {
     xrayDepthWrite: true,
   },
   lymphatic: {
-    xrayDensity: 0.48,
-    xrayRimPower: 1.58,
-    xrayOpacity: 0.88,
+    xrayDensity: 0.52,
+    xrayRimPower: 1.52,
+    xrayOpacity: 0.90,
     xrayCoreTintMix: 0.12,
     xrayCoreTintHex: 0x4ade80,
     xrayRimTintHex: 0xd9f99d,
-    xrayRimTintMix: 0.54,
-    peelOpacity: 0.92,
-    solidOpacity: 0.90,
-    ctOpacity: 0.94,
-    baseEmissive: 0.42,
-    ctEmissive: 0.58,
-    roughness: 0.30,
+    xrayRimTintMix: 0.58,
+    peelOpacity: 0.94,
+    solidOpacity: 0.92,
+    ctOpacity: 0.95,
+    baseEmissive: 0.44,
+    ctEmissive: 0.60,
+    roughness: 0.28,
     metalness: 0.12,
     xrayDepthWrite: false,
   },
@@ -231,6 +231,116 @@ export const SYSTEM_XRAY_PROFILES: Record<AnatomySystem, XraySystemProfile> = {
     xrayDepthWrite: true,
   },
 };
+
+export interface SoloSystemTuning {
+  /** Multiplier on base opacity when this system is viewed alone. */
+  opacityMult: number;
+  /** Minimum opacity floor so thin isolated vessels/nerves stay clearly visible. */
+  minOpacity: number;
+  /** Extra emissive glow added when this system is isolated. */
+  emissiveAdd: number;
+  /** Multiplier on X-Ray optical density when this system is isolated. */
+  densityMult: number;
+  /** Multiplier on X-Ray Fresnel rim exponent (< 1 broadens glowing rim for delicate trees). */
+  rimPowerMult: number;
+  /** Multiplier on the faint outer silhouette shell opacity when soloed. */
+  shellOpacityMult: number;
+}
+
+export const SOLO_SYSTEM_TUNING: Record<AnatomySystem, SoloSystemTuning> = {
+  integumentary: {
+    opacityMult: 1.55,
+    minOpacity: 0.34,
+    emissiveAdd: 0.14,
+    densityMult: 1.9,
+    rimPowerMult: 0.84,
+    shellOpacityMult: 0.25,
+  },
+  muscular: {
+    opacityMult: 1.38,
+    minOpacity: 0.52,
+    emissiveAdd: 0.20,
+    densityMult: 2.1,
+    rimPowerMult: 0.82,
+    shellOpacityMult: 0.38,
+  },
+  skeletal: {
+    opacityMult: 1.08,
+    minOpacity: 0.90,
+    emissiveAdd: 0.16,
+    densityMult: 1.18,
+    rimPowerMult: 0.88,
+    shellOpacityMult: 0.42,
+  },
+  arterial: {
+    opacityMult: 1.06,
+    minOpacity: 0.94,
+    emissiveAdd: 0.24,
+    densityMult: 1.16,
+    rimPowerMult: 0.86,
+    shellOpacityMult: 0.46,
+  },
+  venous: {
+    opacityMult: 1.08,
+    minOpacity: 0.92,
+    emissiveAdd: 0.26,
+    densityMult: 1.22,
+    rimPowerMult: 0.85,
+    shellOpacityMult: 0.46,
+  },
+  pulmonary: {
+    opacityMult: 1.18,
+    minOpacity: 0.82,
+    emissiveAdd: 0.24,
+    densityMult: 1.28,
+    rimPowerMult: 0.86,
+    shellOpacityMult: 0.44,
+  },
+  organ: {
+    opacityMult: 1.32,
+    minOpacity: 0.72,
+    emissiveAdd: 0.22,
+    densityMult: 1.48,
+    rimPowerMult: 0.85,
+    shellOpacityMult: 0.42,
+  },
+  lymphatic: {
+    opacityMult: 1.16,
+    minOpacity: 0.92,
+    emissiveAdd: 0.34,
+    densityMult: 1.38,
+    rimPowerMult: 0.80,
+    shellOpacityMult: 0.48,
+  },
+  cns: {
+    opacityMult: 1.08,
+    minOpacity: 0.96,
+    emissiveAdd: 0.30,
+    densityMult: 1.26,
+    rimPowerMult: 0.82,
+    shellOpacityMult: 0.44,
+  },
+  peripheral: {
+    opacityMult: 1.10,
+    minOpacity: 0.94,
+    emissiveAdd: 0.34,
+    densityMult: 1.32,
+    rimPowerMult: 0.78,
+    shellOpacityMult: 0.48,
+  },
+  autonomic: {
+    opacityMult: 1.12,
+    minOpacity: 0.95,
+    emissiveAdd: 0.36,
+    densityMult: 1.38,
+    rimPowerMult: 0.76,
+    shellOpacityMult: 0.48,
+  },
+};
+
+export function getSoloSystemTuning(system: AnatomySystem): SoloSystemTuning {
+  return SOLO_SYSTEM_TUNING[system] ?? SOLO_SYSTEM_TUNING.organ;
+}
 
 export interface ViewModeTheme {
   background: number;
