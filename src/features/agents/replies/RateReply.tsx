@@ -6,27 +6,12 @@
  * A rating goes to the coordinator at once as a note it reads on its next turn; J may add why.
  */
 import * as React from "react";
-import { create } from "zustand";
 import { HELPER_ORIGIN } from "../context";
 import { RateTen } from "@/features/verdict/RateTen";
 import { scoreColour } from "@/features/verdict/verdictRules";
 import { altScore, rateWords } from "./coordLive";
+import { keep, load, useRates } from "./replyRates";
 import { post } from "../panel/MessageVoid";
-
-const KEY = "polio.replyRates.v1", KEEP = 200;
-type Rates = Record<string, number>;
-const useRates = create<{ rates: Rates; loaded: boolean; /** The older reply J opened to rate. */ open: string | null }>(() => ({ rates: {}, loaded: false, open: null }));
-function load() {
-  if (useRates.getState().loaded) return;
-  let rates: Rates = {};
-  try { const v = JSON.parse(localStorage.getItem(KEY) ?? "{}") as unknown; if (v && typeof v === "object" && !Array.isArray(v)) rates = v as Rates; } catch { /* none kept */ }
-  useRates.setState({ rates, loaded: true });
-}
-function keep(at: string, n: number) {
-  const rates = Object.fromEntries(Object.entries({ ...useRates.getState().rates, [at]: n }).slice(-KEEP));
-  useRates.setState({ rates });
-  try { localStorage.setItem(KEY, JSON.stringify(rates)); } catch { /* this visit only */ }
-}
 
 export function RateReply({ at, text, to, newest, live }: { at: string; text: string; to: string; newest: boolean; /** Whether the chat is on screen: the keys work only then. */ live: boolean }) {
   React.useEffect(() => load(), []);
