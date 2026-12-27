@@ -1,0 +1,94 @@
+// No server. node --import ./tests/lib/ts-resolve.mjs tests/osw7-crouch-build.mjs
+// Covers: src/features/models/fly.ts, src/features/models/float/hooks/fly.ts, src/features/play/kit.ts, src/features/play/gun.ts, src/features/play/debris.ts
+import test from "node:test";
+import assert from "node:assert/strict";
+import { registerHooks } from "node:module";
+import { readFileSync } from "node:fs";
+import * as THREE from "three";
+
+registerHooks({
+  resolve(spec, ctx, next) {
+    if (spec === "@site") spec = new URL("../site.config.ts", import.meta.url).href;
+    if (/^next\/[\w-]+$/.test(spec)) spec += ".js";
+    return next(spec, ctx);
+  },
+  load(url, ctx, next) {
+    return /\/src\/.*\.json$/.test(url) ? { format: "module", source: "export default " + readFileSync(new URL(url), "utf8"), shortCircuit: true } : next(url, ctx);
+  },
+});
+const noop = () => {};
+/** A place to listen on that can be pressed from here. */
+const ear = () => { const on = {}; return { on, addEventListener: (n, f) => (on[n] ??= []).push(f), removeEventListener: noop, dispatchEvent: noop }; };
+Object.defineProperty(globalThis, "localStorage", { configurable: true, writable: true, value: { getItem: () => null, setItem: noop, removeItem: noop } });
+const { Flyer } = await import("../src/features/models/fly.ts");
+const { BlockEdits } = await import("../src/features/play/blocks.ts");
+const { EYE } = await import("../src/features/world/player.ts");
+globalThis.window = ear();
+globalThis.document = { ...ear(), pointerLockElement: null, exitPointerLock: noop, querySelector: () => null, createElement: () => ({ style: {}, getContext: () => new Proxy({}, { get: () => noop }) }) };
+
+const flat = { solid: (_x, y) => y < 0, heightAt: () => 0, waterAt: () => null, blockAt: () => "stone" };
+const STONE = { id: "stone", kind: "block", colour: "#888" };
+const put = (edits, x, y, z) => edits.own.set(`${x},${y},${z}`, { x, y, z, kind: "stone", colour: "#888", placed: true });
+/** A floor of placed blocks (their tops at y = 1), and you standing on it at `at`, looking down -z. */
+function play(at = [0.5, 1, 0.5], floor = [-4, 4, -12, 4]) {
+  const edits = new BlockEdits(), el = { ...ear(), closest: () => null, querySelector: () => null };
+  for (let x = floor[0]; x <= floor[1]; x++) for (let z = floor[2]; z <= floor[3]; z++) put(edits, x, 0, z);
+  const kit = { edits, item: STONE, target: null, worldFor: (w, feet) => edits.world(w, feet), attack: noop, useUp: noop,
+    use(body) { this.body = body; return edits.place(this.target, this.item, body); } };
+  const f = new Flyer(el, noop), cam = new THREE.PerspectiveCamera(), aim = new THREE.Vector3(at[0], at[1] + EYE, at[2] - 10);
+  cam.position.set(at[0], at[1] + EYE, at[2]); cam.lookAt(aim); cam.updateMatrixWorld();
+  f.begin(cam, aim, "walk"); f.kit = kit;
+  const run = (seconds, ...keys) => { f.held = new Set(keys); for (let i = 0; i < Math.round(seconds * 60); i++) f.step(1 / 60, cam, aim, flat); return f.player; };
+  run(0.5);
+  return { f, el, kit, edits, run, cam, aim };
+}
+
+/* ---- 1. walking on blocks you placed */
+for (const crouch of [false, true]) {
+  const keys = crouch ? ["ShiftLeft"] : [], how = crouch ? "crouched" : "standing";
+  test(`${how}: W walks along the blocks you placed`, () => {
+    const g = play(); g.run(0.6, ...keys);
+    const z = g.f.player.z, p = g.run(1, "KeyW", ...keys);
+    assert.ok(z - p.z > (crouch ? 0.8 : 3.5), `moved ${(z - p.z).toFixed(2)}`);
+    assert.ok(Math.abs(g.f.feet - 1) < 1e-4, `feet ${g.f.feet}`);
+  });
+  for (const high of [1, 2]) test(`${how}: a placed wall ${high} high stops you, and you slide along it`, () => {
+    const g = play();
+    for (let x = -4; x <= 4; x++) for (let y = 1; y <= high; y++) put(g.edits, x, y, -2);
+    g.run(0.6, ...keys);
+    const p = g.run(3, "KeyW", ...keys);
+    assert.ok(p.z >= -1 + 0.29 && p.z < -0.5, `stopped at ${p.z}`);
+    const x = p.x; g.run(1, "KeyW", "KeyD", ...keys);
+    assert.ok(p.x - x > 0.5, `slid ${(p.x - x).toFixed(2)}`);
+    assert.ok(p.z >= -1 + 0.29, `went in to ${p.z}`);
+    assert.ok(Math.abs(g.f.feet - 1) < 1e-4, `feet ${g.f.feet}`);
+  });
+}
+test("crouch pressed and let go in mid-walk: the feet stay level and every step moves", () => {
+  const g = play(), p = g.f.player;
+  let low = EYE;
+  for (let i = 0; i < 90; i++) {
+    const z = p.z; g.run(1 / 60, "KeyW", ...(i >= 30 && i < 60 ? ["ShiftLeft"] : []));
+    if (i > 5) assert.ok(z - p.z > 0.005, `stuck on frame ${i}`);
+    assert.ok(Math.abs(g.f.feet - 1) < 1e-4, `feet ${g.f.feet} on frame ${i}`);
+    low = Math.min(low, p.eyeLift);
+  }
+  assert.ok(low < 1.3 && p.eyeLift > 1.6, `eye ${low} then ${p.eyeLift}`);
+});
+
+/* ---- 2. bridging while crouched, by a real right press */
+const rightPress = (g) => {
+  document.pointerLockElement = g.el;
+  g.el.on.pointerdown[0]({ button: 2, buttons: 2, preventDefault: noop, stopPropagation: noop, stopImmediatePropagation: noop });
+  document.pointerLockElement = null;
+};
+for (const keys of [[], ["ShiftLeft"]]) test(`${keys.length ? "crouched" : "standing"} at an edge: the next block of a bridge goes down, one in your own legs does not`, () => {
+  /* the floor ends at z = 0 and you lean 0.1 over it */
+  const g = play([0.5, 1, 0.1], [-4, 4, 0, 4]); g.run(0.6, ...keys);
+  g.kit.target = { at: [0, 0, 0], face: [0, 0, -1], kind: "stone" };
+  rightPress(g);
+  assert.ok(g.edits.own.has("0,0,-1"), `refused with feet at ${g.kit.body.feet}`);
+  g.kit.target = { at: [0, 0, 0], face: [0, 1, 0], kind: "stone" };
+  rightPress(g);
+  assert.ok(!g.edits.own.has("0,1,0"), "a block went into your legs");
+});
