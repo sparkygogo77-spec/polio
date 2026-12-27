@@ -115,7 +115,11 @@ async function tidy() {
     for (let i = 0; release && i < 5; i++) {
       const before = mark(), lanes = parsed(readFileSync(/* turbopackIgnore: true */ file, "utf8"));
       if (lanes === undefined) { await rest(40); continue; }
-      const busy = readSwarmFiles(text("state.json"), text("STATUS.md"))?.domains.flatMap((d) => d.activeCodes);
+      const st = readSwarmFiles(text("state.json"), text("STATUS.md"));
+      if (st?.domains.some((d) => (d.pendingReview > 0 || d.unmergedLanes > 0) && !d.unmergedCodes.length)) {
+        return answer({ ...snapshot(true), tidied: 0 });
+      }
+      const busy = st?.domains.flatMap((d) => [...d.activeCodes, ...d.unmergedCodes]);
       const tidied = tidyLanes(lanes, Date.now(), busy);
       if (!tidied.length || await writeWhole(file, `${JSON.stringify(lanes, null, 1)}\n`, () => mark() === before)) return answer({ ...snapshot(true), tidied: tidied.length });
     }

@@ -16,7 +16,7 @@ export const STALL_MS = 15 * 60_000;
 
 export type SwarmDomain = {
   id: string; label: string; wave: number | null;
-  activeWorkers: number; activeCodes: string[]; queuedLanes: number;
+  activeWorkers: number; activeCodes: string[]; unmergedCodes: string[]; queuedLanes: number;
   /** Finished lanes waiting for a review, and lanes not merged yet. */
   pendingReview: number; unmergedLanes: number;
   planning: boolean; reviewing: boolean;
@@ -77,6 +77,7 @@ export function parseSwarmState(raw: unknown): SwarmState | null {
       id, label: labelOf(id), wave: next > 1 ? next - 1 : null,
       activeWorkers: count(d.activeWorkers),
       activeCodes: Array.isArray(d.activeCodes) ? d.activeCodes.filter((c): c is string => typeof c === "string" && c !== "").map((c) => c.slice(0, 80)) : [],
+      unmergedCodes: Array.isArray(d.unmergedCodes) ? d.unmergedCodes.filter((c): c is string => typeof c === "string" && c !== "").map((c) => c.slice(0, 80)) : [],
       queuedLanes: count(d.queuedLanes), pendingReview: count(d.pendingReview), unmergedLanes: count(d.unmergedLanes),
       planning: d.planning === true, reviewing: d.reviewing === true,
     };
@@ -100,7 +101,7 @@ export function parseSwarmStatus(md: string): SwarmState | null {
   const domains: SwarmDomain[] = [];
   for (const m of md.matchAll(/^- \*\*([\w-]+):\*\* wave (\d+) · active workers=(\d+) · queued=(\d+) · planning=(\w+)[^·\n]*· reviewing=(\w+)/gm)) {
     domains.push({
-      id: m[1]!, label: labelOf(m[1]!), wave: orNull(m[2]), activeWorkers: count(m[3]), activeCodes: [], queuedLanes: count(m[4]),
+      id: m[1]!, label: labelOf(m[1]!), wave: orNull(m[2]), activeWorkers: count(m[3]), activeCodes: [], unmergedCodes: [], queuedLanes: count(m[4]),
       pendingReview: 0, unmergedLanes: 0, planning: m[5] === "yes", reviewing: m[6] === "yes",
     });
   }

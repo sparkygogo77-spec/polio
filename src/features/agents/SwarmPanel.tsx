@@ -150,7 +150,7 @@ export function SwarmView({ snap, now, busy = false, tidying = false, error = nu
         {snap && h && h.phase !== "none" ? (
           <Button
             size="sm" className="ml-auto" data-swarm-toggle={snap.stop ? "resume" : "pause"} variant={snap.stop ? "primary" : "default"} loading={busy}
-            disabled={!snap.canControl || h.phase === "off"}
+            disabled={!snap.canControl || h.phase === "off" || tidying || launching}
             title={!snap.canControl ? "Only the Builder on the swarm's own PC can do this" : snap.stop ? "Let the swarm start new work" : "Finish what is running, start nothing new"}
             onClick={() => onAct?.({ action: snap.stop ? "resume" : "pause" })}
           >

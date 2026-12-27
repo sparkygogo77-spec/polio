@@ -54,7 +54,7 @@ console.log("reading the files");
 await test("state.json: every field the panel uses", () => {
   const s = D.parseSwarmState(raw({ quotaWakeAt: NOW + 5 }));
   assert.deepEqual([s.perpetual, s.coordMode, s.maxWorkers, s.heartbeatAt, s.quotaWakeAt, s.integrated, s.dropped], [true, "fable-mix", 4, NOW, NOW + 5, 3, 1]);
-  assert.deepEqual(s.domains[0], { id: "builder", label: "Builder", wave: 13, activeWorkers: 1, activeCodes: ["LANE_A"], queuedLanes: 2, pendingReview: 0, unmergedLanes: 0, planning: true, reviewing: false });
+  assert.deepEqual(s.domains[0], { id: "builder", label: "Builder", wave: 13, activeWorkers: 1, activeCodes: ["LANE_A"], unmergedCodes: [], queuedLanes: 2, pendingReview: 0, unmergedLanes: 0, planning: true, reviewing: false });
   assert.equal(s.domains[1].label, "Minecraft");
 });
 await test("wrong shapes never throw", () => {
