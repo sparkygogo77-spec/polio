@@ -17,6 +17,7 @@
 import * as React from "react";
 import { Crosshair, PenLine } from "lucide-react";
 import { togglePick, usePick } from "@/features/studio/interface/pick/PickMode";
+import { linePress } from "./linePress";
 import { closeMarkup, openMarkup, useMarkup } from "./store";
 import { LineGrid, cellStyle } from "@/features/agents/panel/LineGrid";
 import { cellSize } from "@/features/agents/panel/cpanelBits";
@@ -25,9 +26,8 @@ export function LineMarkKeys({ height, queue, plus }: { tint: string; height: nu
   const marking = useMarkup((s) => s.on && s.mode === "builder");
   const picking = usePick((s) => s.on);
   const press = (model: boolean) => {
-    if (marking) closeMarkup();
-    else if (model && document.querySelector("[data-float-focused] [data-anvil-ui]")) openMarkup("model");
-    else openMarkup("builder");
+    const to = linePress(marking, model, () => !!document.querySelector("[data-float-focused] [data-anvil-ui]"));
+    if (to === "leave") closeMarkup(); else openMarkup(to);
   };
   /* 🎛 CPANELBAR: at rest the right end is the chips, then one grid of equal squares (LineGrid): the crosshair, Mark up and
      Notes on top; Research, Iterations and the + under them, the + bottom right. */

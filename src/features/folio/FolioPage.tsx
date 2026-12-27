@@ -1,6 +1,7 @@
 "use client";
 import dynamic from "next/dynamic";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { isTypingTarget } from "@/core/lib/env";
 import type { RouteProps } from "@/core/types";
 import { fetchDoc } from "../research/live";
 import { applyEdits, bytesOf, sectionsOf, shape, sourcesOf, toFolio, type Block, type Folio } from "./format";
@@ -108,6 +109,7 @@ function Slides({ folio }: { folio: Folio }) {
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
+      if (isTypingTarget(e.target)) return;
       if (e.key === "ArrowRight") go(1);
       if (e.key === "ArrowLeft") go(-1);
     };

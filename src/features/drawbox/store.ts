@@ -4,7 +4,7 @@
  * `on`: the tool is drawing (pointer goes to the layer); off, the boxes still show, faint, and the page works under them.
  */
 import { create } from "zustand";
-import type { DBox } from "./boxes";
+import { boxesLeft, boxKey, familyOf, type DBox } from "./boxes";
 
 const KEY = "polio.drawbox.v1";
 type State = { on: boolean; boxes: DBox[]; selected: number | null; note: string; said: string; nextId: number };
@@ -36,3 +36,19 @@ export const addBox = (b: Omit<DBox, "id">) => {
 };
 export const select = (id: number | null) => useDrawbox.setState({ selected: id });
 export const clearBoxes = () => useDrawbox.setState({ boxes: [], selected: null, note: "" });
+/** After a send went through: the boxes that went leave. The tool turns off only when none is left. */
+export const clearSent = (sent: readonly DBox[]) => useDrawbox.setState((s) => {
+  const boxes = boxesLeft(s.boxes, sent);
+  if (!boxes.length) return { boxes, selected: null, note: "", on: false, said: "Sent: the coordinator has the boxes and the picture." };
+  return { boxes, selected: boxes.some((b) => b.id === s.selected) ? s.selected : null, said: "Sent. What you drew or changed since is still here." };
+});
+/** The layer's keys. A key it uses goes no further, so Delete never takes the board's picked part as well. */
+export function onBoxKey(e: KeyboardEvent) {
+  const box = (e.target as HTMLElement | null)?.closest?.<HTMLElement>("input, textarea, select, [contenteditable]:not([contenteditable='false'])");
+  const id = useDrawbox.getState().selected, does = boxKey(e.key, !!box, id);
+  if (!does) return;
+  e.preventDefault(); e.stopPropagation();
+  if (does === "blur") box!.blur();
+  else if (does === "close") closeDrawbox();
+  else { setBoxes((bs) => { const fam = familyOf(bs, id!); return bs.filter((b) => !fam.includes(b.id)); }); select(null); }
+}

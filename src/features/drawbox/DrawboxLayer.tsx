@@ -8,7 +8,7 @@
 import * as React from "react";
 import { createPortal } from "react-dom";
 import { boxAt, familyOf, fromCentre, MAX_BOXES, MAX_ITER, moveBy, ordered, radiusOf, roundFrom, sizeTo, type DBox } from "./boxes";
-import { addBox, clearBoxes, closeDrawbox, patchBox, select, setBoxes, toggleDrawbox, useDrawbox } from "./store";
+import { addBox, clearBoxes, clearSent, closeDrawbox, onBoxKey, patchBox, select, setBoxes, toggleDrawbox, useDrawbox } from "./store";
 import { lookAt, sendBoxes, underOf } from "./send";
 
 const GOLD = "#ffcf4a";
@@ -35,16 +35,8 @@ export function DrawboxLayer() {
   /* Escape leaves the tool; Delete removes the picked box (not while typing in it). */
   React.useEffect(() => {
     if (!on) return;
-    const key = (e: KeyboardEvent) => {
-      const typing = (e.target as HTMLElement | null)?.closest?.("input, textarea");
-      if (e.key === "Escape") { e.preventDefault(); if (typing) (typing as HTMLElement).blur(); else closeDrawbox(); }
-      else if ((e.key === "Delete" || e.key === "Backspace") && !typing && useDrawbox.getState().selected !== null) {
-        const id = useDrawbox.getState().selected!;
-        setBoxes((bs) => { const fam = familyOf(bs, id); return bs.filter((b) => !fam.includes(b.id)); }); select(null);
-      }
-    };
-    window.addEventListener("keydown", key, true);
-    return () => window.removeEventListener("keydown", key, true);
+    window.addEventListener("keydown", onBoxKey, true);
+    return () => window.removeEventListener("keydown", onBoxKey, true);
   }, [on]);
 
   const onMove = React.useCallback((e: PointerEvent) => {
@@ -100,7 +92,7 @@ export function DrawboxLayer() {
     const r = await sendBoxes(boxes);
     setBusy(false);
     if (r) useDrawbox.setState({ said: r });
-    else { clearBoxes(); useDrawbox.setState({ said: "Sent: the coordinator has the boxes and the picture.", on: false }); }
+    else clearSent(boxes);
   };
 
   if (!mounted || (!on && !boxes.length)) return null;

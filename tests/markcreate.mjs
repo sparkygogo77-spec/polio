@@ -13,6 +13,7 @@ let pass = 0;
 const ok = (name, fn) => { fn(); pass++; console.log(`ok - ${name}`); };
 
 const create = await import(pathToFileURL(path.join(root, "src/features/markup/create.ts")).href);
+const { linePress } = await import(pathToFileURL(path.join(root, "src/features/markup/linePress.ts")).href);
 
 ok("a dragged rectangle is the same either way round, and a slip is not kept", () => {
   assert.deepEqual(create.dragBox([200, 150], [100, 50]), { x: 100, y: 50, w: 100, h: 100 });
@@ -66,8 +67,15 @@ ok("Create is a Mark up tool and a kind of edit that is sent, pictured and named
 ok("Mark up and the crosshair sit in the coordinator's key grid with the +; marking changes none of them, its own key leaves it", () => {
   const line = read("src/features/markup/LineMark.tsx"), mgr = read("src/features/agents/AgentsManager.tsx"), layer = read("src/features/markup/MarkupLayer.tsx");
   assert.match(mgr, /<LineMarkKeys tint=\{cc\.outer\}[^]{0,300}?plus=\{<PlusKey height=\{TERM_LINE_H\} open=\{termOpen\} onClick=\{\(\) => setTermOpen/);
-  assert.match(line, /const press = \(\) => \(marking \? closeMarkup\(\) : openMarkup\("builder"\)\);/);
-  assert.match(line, /data-line-markup="" aria-pressed=\{marking\}[^]{0,700}?onPointerDown=\{\(e\) => \{[^}]*press\(\); \}\}/);
+  // What the key does today: on, it leaves; off, it marks the Builder, or with Shift the model in front (the Builder when none is).
+  const yes = () => true, no = () => false;
+  assert.equal(linePress(true, false, no), "leave");
+  assert.equal(linePress(true, true, yes), "leave");
+  assert.equal(linePress(false, false, yes), "builder");
+  assert.equal(linePress(false, true, yes), "model");
+  assert.equal(linePress(false, true, no), "builder");
+  assert.match(line, /linePress\(marking, model, [^]{0,120}?if \(to === "leave"\) closeMarkup\(\); else openMarkup\(to\);/);
+  assert.match(line, /data-line-markup="" aria-pressed=\{marking\}[^]{0,700}?onPointerDown=\{\(e\) => \{[^}]*press\(e\.shiftKey\); \}\}/);
   assert.doesNotMatch(line.slice(line.indexOf("export function LineMarkKeys")), /if \(marking\)|data-markup-dock="line"|data-line-mark-back=""/);
   assert.match(layer, /docks\.filter\(\(d\) => d\.dataset\.markupDock === "line"\)/);
   // the line's own chips, then the grid: crosshair, Mark up, and the + the manager gives it

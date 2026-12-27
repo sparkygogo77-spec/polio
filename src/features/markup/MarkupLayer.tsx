@@ -42,6 +42,8 @@ import { GRIP_TITLE, INDENT, useRowDrag } from "@/features/editbatch/useRowDrag"
 import { boardParents, boxOfEl, copyOf, landingAt, holderOf, landingFrom, partOf, pickAt, refOf, scaleOf, type Over } from "./moves";
 import { boardFrame, boxOf, describe, elementMap, isClosed, LAYER, register, subjectOf, toPage, type Box, type Pt, type Registered, type Shape } from "./register";
 import { nameOf } from "./edits";
+import { takeBack } from "./undo";
+import { siteName } from "@/features/pasteup/store";
 import { closeMarkup, markSent, useMarkup, withIterations } from "./store";
 import { holdOutside, unfreeze } from "./freeze";
 import { useModelBrush } from "./ModelBrush";
@@ -799,20 +801,18 @@ function Layer() {
   const add = (e: NewEdit): number => {
     const id = e.id ?? newId();
     setEdits((all) => [...all, { note: "", after: [], ...e, id } as unknown as Edit]);
+    undoList.current.push(`e:${id}`);
     setSaid("");
     return id;
   };
   const patch = (id: number, f: (e: Edit) => Edit) => setEdits((all) => all.map((x) => (x.id === id ? f(x) : x)));
   const remove = (id: number) => { setEdits((all) => without(all, id)); parts.current.delete(id); setEditing(null); };
-  /* 🔦 LABFIX (J, 16 Dec: "i cant draw as easily"): one undo for every stroke, on the board or on a model (Ctrl+Z, or ↶) */
+  /* 🔦 LABFIX (J, 16 Dec: "i cant draw as easily"): one undo for every mark, on the board or on a model (Ctrl+Z, or ↶) */
   const undoList = React.useRef<string[]>([]);
   const undoLast = () => {
-    while (undoList.current.length) {
-      const k = undoList.current.pop()!;
-      if (k.startsWith("m:") && undoOnModel(k.slice(2))) return;
-      if (k.startsWith("e:") && editsRef.current.some((x) => x.id === Number(k.slice(2)))) { remove(Number(k.slice(2))); return; }
-    }
-    const last = Math.max(...editsRef.current.map((x) => x.id)); if (Number.isFinite(last)) remove(last);
+    const step = takeBack(undoList.current, editsRef.current, undoOnModel);
+    if (step?.does === "remove") remove(step.id);
+    else if (step?.does === "ink") patch(step.id, (c) => (c.kind === "create" ? { ...c, ink: c.ink.slice(0, -1) } : c));
   };
   const undoRef = React.useRef(undoLast); undoRef.current = undoLast;
   React.useEffect(() => {
@@ -863,7 +863,7 @@ function Layer() {
       : { kind: "move", target, from, drop: { x: Math.round(at[0]), y: Math.round(at[1]), w: from.w, h: from.h }, landing: landingFrom(over), ...(keep ?? { id: newId(), note: "", after: [] }) };
     parts.current.set(next.id, { el, ...(next.kind === "swap" ? { other: over.el } : {}) });
     if (old) patch(old.id, () => next);
-    else { setEdits((all) => [...all, next]); setSaid(""); }
+    else { setEdits((all) => [...all, next]); undoList.current.push(`e:${next.id}`); setSaid(""); }
   };
 
   /* ---------------------------------------------------------------- an area */
@@ -1132,6 +1132,7 @@ function Layer() {
     if (into !== null) {
       if (!pts || pts.length < 2) return;
       patch(into, (c) => (c.kind === "create" ? { ...c, ink: [...c.ink, pts.map((p) => clampTo(c.box, p))] } : c));
+      undoList.current.push(`i:${into}`);
       return;
     }
     if (!pts || pts.length < 2 || Math.hypot(boxOf(pts).w, boxOf(pts).h) < 4) return;
@@ -1143,7 +1144,7 @@ function Layer() {
     if (onModel) { undoList.current.push(`m:${onModel}`); return; }
     const r = register(pts, shape);
     /* The note no longer opens by itself (J did not like note boxes): "+ note" is a click away. */
-    undoList.current.push(`e:${add({ kind: "stroke", shape, points: pts, ...r })}`);
+    add({ kind: "stroke", shape, points: pts, ...r });
   };
 
   /* ---------------------------------------------------------------- the list: drag a row to change the order */
@@ -1182,7 +1183,10 @@ function Layer() {
     /* 🌱 GROW: what went stays on the board as ghosts until it is built. */
     keepSent(out, sentAt, (bx) => toPage(bx));
     const said = sentWords(out, wordsNow(), first);
-    clearKept(); setNote(""); markSent(said); parts.current.clear();
+    clearKept(edits); setNote((n) => (n === note ? "" : n)); markSent(said);
+    /* A mark made while this was on its way is still here, and keeps its part. */
+    const left = new Set(useKept.getState().edits.map((e) => e.id));
+    for (const id of [...parts.current.keys()]) if (!left.has(id)) parts.current.delete(id);
   };
 
   const snapshot = async () => {
@@ -1524,6 +1528,6 @@ function Layer() {
 }
 
 function viewOf() {
-  const site = (document.querySelector("[data-site-name]") as HTMLElement | null)?.dataset.siteName;
+  const site = siteName();
   return { w: window.innerWidth, h: window.innerHeight, page: window.location.pathname, ...(site ? { site } : {}) };
 }

@@ -8,7 +8,7 @@
  * - What went wrong is said in plain words, with what he can do (J, 23:20: "not sure what the warning means here").
  */
 import { HELPER_ORIGIN } from "@/features/agents/context";
-import { ownWords } from "./correction";
+import { noteSig, ownWords } from "./correction";
 import { liveSessions } from "./lines";
 import type { Mark3d } from "./session";
 import { noteSent, plainRefusal } from "./noteWords";
@@ -33,7 +33,7 @@ async function post(body: unknown, ns: number[]): Promise<string> {
 /** Sends one model's notes. True when they went. */
 export async function sendNotes(session: Mark3d): Promise<boolean> {
   if (session.busy) return false;
-  const went = session.corrections.map((c) => ({ c, words: c.words, strokes: c.strokes.length }));
+  const went = session.corrections.map((c) => ({ c, sig: noteSig(c) }));
   if (!went.length) { session.say(session.pendingWords.trim() ? "Mark something for this note first. Your words are kept." : "Nothing to send yet: mark something first."); return false; }
   const spare = session.noteNext ? session.pendingWords.trim() : "";
   session.working(true, "Sending…");

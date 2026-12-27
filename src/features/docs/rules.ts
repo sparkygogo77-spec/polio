@@ -1,11 +1,32 @@
 /** 📄 DOCOPEN: which opened documents are kept. Import-free, so node runs it in tests/docopen.mjs. */
-export interface KeptDoc { file: string; folder: string; text: string; edited: boolean; at: number }
+/** `back`: when J last put it back to the file; a copy edited before that is not his any more. */
+export interface KeptDoc { file: string; folder: string; text: string; edited: boolean; at: number; back?: number }
 export const READ_KEPT = 30;
 
 /** Every document J changed, and the newest `READ_KEPT` he only read. */
 export function keptDocs(docs: Readonly<Record<string, KeptDoc>>): Record<string, KeptDoc> {
   const read = Object.entries(docs).filter(([, d]) => !d.edited).sort((a, b) => b[1].at - a[1].at).slice(READ_KEPT).map(([id]) => id);
   return Object.fromEntries(Object.entries(docs).filter(([id]) => !read.includes(id)));
+}
+
+/** The one of two copies of a document that stands: his edited one, unless it was put back to the file after that edit; else the newest. */
+function standing(a: KeptDoc, b: KeptDoc): KeptDoc {
+  if (a.edited !== b.edited) { const [mine, plain] = a.edited ? [a, b] : [b, a]; return (plain.back ?? 0) >= mine.at ? plain : mine; }
+  return b.at > a.at ? b : a;
+}
+/** Two lists of the same documents (this tab's, and what the browser holds) as one: nothing J typed in either is lost. Equal copies stay `mine`. */
+export function mergeDocs(mine: Readonly<Record<string, KeptDoc>>, stored: Readonly<Record<string, KeptDoc>>): Record<string, KeptDoc> {
+  const out: Record<string, KeptDoc> = { ...mine };
+  for (const [id, theirs] of Object.entries(stored)) {
+    const own = mine[id];
+    if (!own) { out[id] = theirs; continue; }
+    let won = standing(own, theirs);
+    /* A document only read is stored without its words: the ones on screen stay. */
+    if (won === theirs && !won.edited && !won.text && !own.edited) won = { ...won, text: own.text };
+    const back = Math.max(own.back ?? 0, theirs.back ?? 0);
+    out[id] = back > (won.back ?? 0) ? { ...won, back } : won;
+  }
+  return out;
 }
 
 /** Where the preview card stands: beside the key, as wide as the workspace allows, opening upward to the workspace's top. */

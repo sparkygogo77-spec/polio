@@ -59,6 +59,12 @@ export type Edit = StrokeEdit | AreaEdit | CreateEdit | MoveEdit | SwapEdit | Re
 export type PartEdit = RenameEdit | LookEdit | RemoveEdit | ReshapeEdit | EdgeEdit;
 export const isPartEdit = (e: Edit): e is PartEdit => e.kind === "rename" || e.kind === "look" || e.kind === "remove" || e.kind === "reshape" || e.kind === "edge";
 
+/** What J put on `lines` himself, for the one line that takes their place: every note (one under the other) and every picture. */
+export function carried(lines: readonly Pick<Edit, "note" | "shots">[]): { note: string; shots?: NonNullable<Edit["shots"]> } {
+  const shots = lines.flatMap((e) => e.shots ?? []);
+  return { note: lines.map((e) => e.note).filter((n) => n.trim()).join("\n"), ...(shots.length ? { shots } : {}) };
+}
+
 /* ---------------------------------------------------------------- 🖍️ MARKUP4: the plain words for a look and a line */
 const LOOK_ORDER: LookKey[] = ["colours", "border", "corners", "shadow", "font", "spacing"];
 export const LOOK_WORDS: Record<LookKey, string> = { colours: "colours", border: "border", corners: "corner radius", shadow: "shadow", font: "font", spacing: "spacing" };

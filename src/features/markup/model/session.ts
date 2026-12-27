@@ -22,6 +22,7 @@ import { noteInk, useNoteBase } from "../noteInks";
 import {
   autoSentence, boxAnchors, directionWords, gaps, leadingZones, MAX_FACES, meter, round3, sentence, stopName, stopsOf, whereWords, zoneOf, ZONES,
   ADHERE, type Adhere, type Amount, type Anchor, type Camera, type Correction, type FaceHit, type Meter, type Shape, type Stop, type Stroke, type Toward, type V3, type Verb,
+  noteSig,
 } from "./correction";
 
 export const INKS = ["#ff3b6b", "#2fd67f", "#ffd23f", "#4fb6ff", "#ff8a3d", "#c38bff", "#ffffff"];
@@ -98,8 +99,8 @@ export class Mark3d {
   say(words: string) { this.said = words; this.changed(); }
   working(on: boolean, words?: string) { this.busy = on; if (words !== undefined) this.said = words; this.changed(); }
   /** The notes that went leave; one changed while they were on their way stays, as do words typed for the next. */
-  sentOff(went: { c: Correction; words: string; strokes: number }[], spare: string) {
-    for (const x of went) if (x.c.words === x.words && x.c.strokes.length === x.strokes) this.remove(x.c.n);
+  sentOff(went: { c: Correction; sig: string }[], spare: string) {
+    for (const x of went) { const now = this.get(x.c.n); if (now && noteSig(now) === x.sig) this.remove(now.n); }
     if (spare && this.pendingWords.trim() === spare) { this.pendingWords = ""; this.noteNext = false; }
     if (!this.corrections.length && !this.pendingWords) this.clear(); else this.changed();
   }
