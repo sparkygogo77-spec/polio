@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { gunKick } from "./shotPattern.ts";
 import { AN94, rifleDefaults } from "./rifleDefaults.ts";
 import type { GunState } from "./gunRules.ts";
+import { isPlain, parsed } from "../../core/otherTabs.ts";
 
 export type FireMode = "Semi" | "Burst" | "Auto";
 const tuningDefaults = { kickScale: 1, flashScale: 1, chipScale: 1, handX: 0, handY: 0, handZ: 0 };
@@ -102,12 +103,19 @@ function validated(name: string, input: Partial<Ballistics>): LoadedBallistics {
   };
 }
 
-const storageKey = (id: string) => "polio.ballistics.v1." + id;
-/** What the browser holds for a gun, over how it comes. */
-function readSaved(id: string, name: string): LoadedBallistics {
-  try { return validated(name, JSON.parse(localStorage.getItem(storageKey(id)) ?? "{}")); }
-  catch { return defaultsFor(name); /* unavailable or corrupt storage */ }
+const PREFIX = "polio.ballistics.v1.";
+const storageKey = (id: string) => PREFIX + id;
+/** What the browser holds for a gun, over how it comes; undefined when that is nothing, or not readable. */
+function readSaved(id: string, name: string): LoadedBallistics | undefined {
+  try {
+    const kept = parsed(localStorage.getItem(storageKey(id)));
+    return isPlain(kept) ? validated(name, kept as Partial<Ballistics>) : undefined;
+  } catch { return undefined; }
 }
+/** The name each gun was loaded under: another tab's save comes with its id alone. */
+const names = new Map<string, string>();
+/** J's changes a full browser refused: they stay in this tab and go with the gun's next save. */
+const unsaved = new Map<string, Partial<Ballistics>>();
 
 /** `own`: J's settings. `patch`: what a preset lays over them for this session. */
 type Override = { own: LoadedBallistics; patch: Partial<Ballistics> };
@@ -129,13 +137,17 @@ export const useBallistics = create<Store>((set, get) => ({
   load(id, name) {
     const current = get().guns[id];
     if (Object.hasOwn(get().guns, id) && current) return current;
-    const settings = readSaved(id, name);
+    names.set(id, name);
+    const settings = readSaved(id, name) ?? defaultsFor(name);
     set(({ guns }) => ({ guns: { ...guns, [id]: settings } }));
     return settings;
   },
   update(id, name, patch) {
     const over = Object.hasOwn(get().overrides, id) ? get().overrides[id] : undefined;
-    const own = validated(name, { ...(over?.own ?? get().load(id, name)), ...patch });
+    const mine = over?.own ?? get().load(id, name);
+    /* Only what J changed here goes over what the browser holds: another tab may have saved this gun's other numbers. */
+    const changes = { ...unsaved.get(id), ...patch };
+    const own = validated(name, { ...(readSaved(id, name) ?? mine), ...changes });
     if (over) {
       const left = Object.fromEntries(Object.entries(over.patch).filter(([key]) => !Object.hasOwn(patch, key))) as Partial<Ballistics>;
       set(({ guns, overrides }) => ({
@@ -143,7 +155,8 @@ export const useBallistics = create<Store>((set, get) => ({
         overrides: { ...overrides, [id]: { own, patch: left } },
       }));
     } else set(({ guns }) => ({ guns: { ...guns, [id]: own } }));
-    try { localStorage.setItem(storageKey(id), JSON.stringify(own)); } catch { /* session only */ }
+    try { localStorage.setItem(storageKey(id), JSON.stringify(own)); unsaved.delete(id); }
+    catch { unsaved.set(id, changes); }
   },
   override(id, name, patch) {
     const own = (Object.hasOwn(get().overrides, id) ? get().overrides[id]?.own : undefined) ?? get().load(id, name);
@@ -159,3 +172,19 @@ export const useBallistics = create<Store>((set, get) => ({
     }));
   },
 }));
+
+/** Another tab saved a gun this tab has loaded: its numbers become J's own here too, under any preset. Nothing is written back. */
+if (typeof window !== "undefined") window.addEventListener("storage", (e) => {
+  if (!e.key?.startsWith(PREFIX)) return;
+  const id = e.key.slice(PREFIX.length), name = names.get(id), { guns, overrides } = useBallistics.getState();
+  if (name === undefined || !Object.hasOwn(guns, id)) return;
+  /* Read now, not from the event: this tab may have saved since it was sent. */
+  const saved = readSaved(id, name);
+  if (!saved) return;
+  const own = validated(name, { ...saved, ...unsaved.get(id) });
+  const over = Object.hasOwn(overrides, id) ? overrides[id] : undefined;
+  useBallistics.setState({
+    guns: { ...guns, [id]: over ? validated(name, { ...own, ...over.patch }) : own },
+    ...(over ? { overrides: { ...overrides, [id]: { own, patch: over.patch } } } : {}),
+  });
+});
