@@ -2111,6 +2111,97 @@ check("Side of the chest: from straight outside no rib comes before a muscle; th
   }
   view.dispose();
 });
+/* Every fixed point's distance from the skin outline, to a thousandth of a millimetre, recorded on 25d014cbb. */
+const OUTLINE = "9925be639449";
+const TRUNK_SKIN = ["cranial-scalp", "facial-epidermis", "cervical-platysma", "thorax-anterior", "abdominal-wall", "dorsal-thoracolumbar", "pelvic-gluteal"].map((n) => `skin-${n}`);
+const LIMB_SKIN = ["shoulder", "upper-limb", "forearm", "thigh", "lower-limb", "leg-shin-calf"].map((n) => `skin-${n}`);
+check("Skin: the body outline that the muscles are fitted under has not moved", () => {
+  let seed = 7;
+  const next = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const off = Array.from({ length: 500 }, () => outsideSkin(new THREE.Vector3(next() * 0.7 - 0.35, next() * 1.75, next() * 0.36 - 0.18))?.toFixed(6) ?? "none");
+  assert.equal(createHash("sha256").update(off.join()).digest("hex").slice(0, 12), OUTLINE);
+});
+check("Skin alone covers the body: 97% from the front and from the back", () => {
+  const view = mount();
+  view.setVisibleSystems(only("integumentary"));
+  view.scene.updateMatrixWorld(true);
+  const meshes = view.visuals.filter((v) => v.group.visible).flatMap((v) => v.mainMeshes);
+  const ray = new THREE.Raycaster();
+  const p = new THREE.Vector3();
+  /* From straight in front or behind: where the outline starts, or null beside the body. */
+  const outline = (x, y, face) => {
+    for (let z = 0.16; z > -0.16; z -= 0.004) if ((outsideSkin(p.set(x, y, z * face)) ?? 1) <= 0) return z * face;
+    return null;
+  };
+  const shares = [1, -1].map((face) => {
+    let [covered, all] = [0, 0];
+    for (let y = 0.112; y < 1.745; y += 0.012) for (let x = -0.33; x <= 0.331; x += 0.012) {
+      if (y < 0.88 && Math.abs(x) > 0.26) continue;
+      const at = outline(x, y, face);
+      if (at === null || [[0.008, 0], [-0.008, 0], [0, 0.008], [0, -0.008]].some(([a, b]) => outline(x + a, y + b, face) === null)) continue;
+      all++;
+      ray.set(new THREE.Vector3(x + 0.0003, y, face), new THREE.Vector3(0, 0, -face));
+      const hit = ray.intersectObjects(meshes, false)[0];
+      /* The skin on this side, not the far side seen through a hole. */
+      if (hit && (hit.point.z - at) * face > -0.012) covered++;
+    }
+    return (100 * covered) / all;
+  });
+  console.log(`       front ${shares[0].toFixed(1)}%, back ${shares[1].toFixed(1)}%`);
+  assert.ok(Math.min(...shares) >= 97);
+  view.dispose();
+});
+check("Skin: every sheet and sleeve lies on the outline, is closed, faces out and matches the other side", () => {
+  const view = mount();
+  for (const id of [...TRUNK_SKIN, ...LIMB_SKIN.flatMap((n) => [`${n}-left`, `${n}-right`])]) {
+    const points = bodyPoints(view.visualById.get(id));
+    for (const p of points) {
+      const off = outsideSkin(p);
+      assert.ok(off !== null && off >= -0.001 && off <= 0.003, `${id} is ${mm(off)} mm off the skin at ${p.toArray().map(mm)}`);
+    }
+    sound(view, id);
+    const { index } = view.visualById.get(id).mainMeshes[0].geometry;
+    const edges = new Map();
+    for (let i = 0; i < index.count; i += 3) for (let k = 0; k < 3; k++) {
+      const edge = [index.getX(i + k), index.getX(i + ((k + 1) % 3))].sort((a, b) => a - b).join();
+      edges.set(edge, (edges.get(edge) ?? 0) + 1);
+    }
+    assert.ok([...edges.values()].every((n) => n === 2), `${id} has a hole`);
+    if (id.endsWith("-left")) mirrored(view, id);
+    else if (TRUNK_SKIN.includes(id)) for (const p of points) assert.ok(points.some((q) => Math.hypot(p.x + q.x, p.y - q.y, p.z - q.z) < 0.0005), `${id}: the sides differ`);
+  }
+  view.dispose();
+  view.dispose();
+});
+check("Skin: neighbours meet within 4 mm", () => {
+  const view = mount();
+  const get = (id) => view.visualById.get(`skin-${id}`);
+  const meets = (a, picked, others) => {
+    const edge = picked(bodyPoints(get(a)));
+    assert.ok(edge.length > 4, `${a}: no edge to test`);
+    for (const p of edge) {
+      const gap = Math.min(...others.map((b) => toSurface(p, get(b))));
+      assert.ok(gap <= 0.004, `${a} is ${mm(gap)} mm from ${others.join(" and ")} at ${p.toArray().map(mm)}`);
+    }
+  };
+  const low = (points) => { const y = Math.min(...points.map((p) => p.y)); return points.filter((p) => p.y < y + 0.0025); };
+  meets("cranial-scalp", (ps) => ps.filter((p) => p.z > 0.01 && p.y < 1.687), ["facial-epidermis"]);
+  meets("facial-epidermis", (ps) => ps.filter((p) => p.z < 0), ["cranial-scalp", "dorsal-thoracolumbar"]);
+  meets("facial-epidermis", low, ["cervical-platysma"]);
+  meets("cranial-scalp", low, ["dorsal-thoracolumbar"]);
+  meets("cervical-platysma", low, ["thorax-anterior"]);
+  meets("cervical-platysma", (ps) => ps.filter((p) => p.z < 0), ["dorsal-thoracolumbar"]);
+  meets("thorax-anterior", low, ["abdominal-wall"]);
+  meets("dorsal-thoracolumbar", low, ["pelvic-gluteal"]);
+  meets("abdominal-wall", (ps) => ps.filter((p) => p.z < 0 && p.y > 0.9), ["pelvic-gluteal", "dorsal-thoracolumbar"]);
+  /* The first row of a sleeve is its top edge, where the limb leaves the trunk. */
+  const top = (points) => points.slice(0, 19);
+  meets("upper-limb-left", top, ["thorax-anterior", "dorsal-thoracolumbar", "shoulder-left"]);
+  meets("lower-limb-left", top, ["abdominal-wall", "pelvic-gluteal"]);
+  meets("thigh-left", top, ["abdominal-wall", "pelvic-gluteal"]);
+  meets("shoulder-left", (ps) => ps, ["upper-limb-left"]);
+  view.dispose();
+});
 check("A drawer over the view: the body is centred beside it, picking still hits, closing clears it", () => {
   assert.equal(drawerShift(700, { left: 0, right: 0 }), 0);
   assert.equal(drawerShift(700, { left: 288, right: 0 }), -144);

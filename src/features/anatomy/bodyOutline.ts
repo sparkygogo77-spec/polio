@@ -64,7 +64,8 @@ export function segmentProfile(seg: BodySegmentSpec): { rows: [number, number][]
   }
 }
 
-interface LathedSkin {
+export interface LathedSkin {
+  part: BodySegmentSpec["part"];
   middle: THREE.Vector3;
   turn: THREE.Quaternion;
   unturn: THREE.Quaternion;
@@ -76,6 +77,8 @@ interface LathedSkin {
 
 const UP = new THREE.Vector3(0, 1, 0);
 const INWARD = new THREE.Vector3();
+const FROM = new THREE.Vector3();
+const AHEAD = new THREE.Vector3();
 const clamp01 = (n: number): number => Math.min(1, Math.max(0, n));
 
 const LATHED: LathedSkin[] = ADULT_BODY_SEGMENTS.flatMap((seg) => {
@@ -85,6 +88,7 @@ const LATHED: LathedSkin[] = ADULT_BODY_SEGMENTS.flatMap((seg) => {
   const to = new THREE.Vector3(...seg.to);
   const turn = new THREE.Quaternion().setFromUnitVectors(UP, to.clone().sub(from).normalize());
   return [{
+    part: seg.part,
     middle: from.clone().add(to).multiplyScalar(0.5),
     turn,
     unturn: turn.clone().invert(),
@@ -102,7 +106,7 @@ const CAPS = INTEGUMENTARY_STRUCTURES.flatMap((s) => {
   return [{ center: shape.center, scale: shape.scale, face: shape.center[2] >= 0 ? 1 : -1 }];
 });
 
-function radiusAt(rows: readonly [number, number][], y: number): number | null {
+export function radiusAt(rows: readonly [number, number][], y: number): number | null {
   for (let i = 1; i < rows.length; i++) {
     const [r0, y0] = rows[i - 1]!;
     const [r1, y1] = rows[i]!;
@@ -170,6 +174,84 @@ export function outsideSkin(p: THREE.Vector3, inward?: THREE.Vector3): number | 
     }
   }
   return least;
+}
+
+/** The lathed parts by name, for the skin sheets that lie on them. */
+export const lathedSkin = (part: BodySegmentSpec["part"]): LathedSkin => LATHED.find((s) => s.part === part)!;
+
+/** Where the line straight through the body at (x, y) leaves one lathed part, in front (1) or behind (-1). Null if it misses. `out` becomes the way out there. */
+export function lathedFace(s: LathedSkin, x: number, y: number, face: 1 | -1, out?: THREE.Vector3): number | null {
+  const local = FROM.set(x, y, 0).sub(s.middle).applyQuaternion(s.unturn);
+  const step = AHEAD.set(0, 0, 1).applyQuaternion(s.unturn);
+  let z = s.middle.z;
+  /* The parts stand nearly upright, so the slice they are cut at hardly changes with z. */
+  for (let turn = 0; turn < 4; turn++) {
+    const r = radiusAt(s.rows, (local.y + z * step.y) / s.length);
+    if (r === null) return null;
+    const [ax, az, bx, bz] = [local.x / s.sx, local.z / s.sz, step.x / s.sx, step.z / s.sz];
+    const a = bx * bx + bz * bz;
+    const b = ax * bx + az * bz;
+    const under = b * b - a * (ax * ax + az * az - r * r);
+    /* A hair past the widest place still counts as its edge. */
+    if (under < -0.004 * a * r * r) return null;
+    z = (-b + face * Math.sqrt(Math.max(0, under))) / a;
+  }
+  if (out) lathedOut(s, out.set(x, y, z));
+  return z;
+}
+
+/** Turns a point on a lathed part into the unit vector straight out of the skin there. */
+export function lathedOut(s: LathedSkin, p: THREE.Vector3): THREE.Vector3 {
+  p.sub(s.middle).applyQuaternion(s.unturn);
+  const h = 0.002;
+  const at = p.y / s.length;
+  const r = Math.hypot(p.x / s.sx, p.z / s.sz);
+  const slope = ((radiusAt(s.rows, at + h) ?? r) - (radiusAt(s.rows, at - h) ?? r)) / (2 * h * s.length);
+  return p.set(p.x / (s.sx * s.sx), -r * slope, p.z / (s.sz * s.sz)).normalize().applyQuaternion(s.turn);
+}
+
+const TRUNK = LATHED.filter((s) => ["head", "neck", "torso", "pelvis"].includes(s.part));
+
+/** The front (1) or back (-1) of head, neck and trunk at (x, y), without the limbs. `out` becomes the way out there. */
+export function trunkFace(x: number, y: number, face: 1 | -1, out?: THREE.Vector3): number | null {
+  let most: number | null = null;
+  const way = new THREE.Vector3();
+  for (const s of TRUNK) {
+    const z = lathedFace(s, x, y, face, out && way);
+    if (z === null || (most !== null && z * face <= most * face)) continue;
+    most = z;
+    out?.copy(way);
+  }
+  for (const cap of CAPS) {
+    if (cap.face !== face) continue;
+    const u = (x - cap.center[0]) / cap.scale[0];
+    const v = (y - cap.center[1]) / cap.scale[1];
+    const round = 1 - u * u - v * v;
+    if (round <= 0) continue;
+    const z = cap.center[2] + face * 1.35 * cap.scale[2] * (0.55 * Math.sqrt(round) - 0.34 * u * u - 0.08 * v * v);
+    if (most !== null && z * face <= most * face) continue;
+    most = z;
+    out?.set(0, 0, face);
+  }
+  return most;
+}
+
+/** Half the width of head, neck and trunk at height `y`. */
+export function trunkHalfWidth(y: number): number {
+  return Math.max(0, ...TRUNK.map((s) => (radiusAt(s.rows, (y - s.middle.y) / s.length) ?? 0) * s.sx));
+}
+
+export function insideLathed(s: LathedSkin, p: THREE.Vector3): boolean {
+  const local = FROM.copy(p).sub(s.middle).applyQuaternion(s.unturn);
+  const r = radiusAt(s.rows, local.y / s.length);
+  return r !== null && Math.hypot(local.x / s.sx, local.z / s.sz) < r;
+}
+
+/** True inside head, neck or trunk. */
+export function insideTrunk(p: THREE.Vector3): boolean {
+  if (TRUNK.some((s) => insideLathed(s, p))) return true;
+  const z = p.z === 0 ? null : trunkFace(p.x, p.y, p.z > 0 ? 1 : -1);
+  return z !== null && Math.abs(p.z) < Math.abs(z);
 }
 
 /** Moves one point to at least `under` below the skin. True if it had to move. */
