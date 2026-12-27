@@ -144,6 +144,9 @@ export class NightPack {
   solid?: (x: number, y: number, z: number) => boolean;
   /** The same blocks for walking: a wall J builds is walked along, not climbed. */
   edited?: EditedGround;
+  /** How high your eye is over your feet now (1.27 crouched, 0.4 swimming), when the kit tells it; else you stand. */
+  eyeLift?: number;
+  private yourFeet(ctx: PlayCtx) { return Math.round((ctx.eye.y-(this.eyeLift ?? 1.62))*1e6)/1e6; }
   /** The way to you round the walls: one search shared by the whole pack, made only when one of them is walled off. */
   private field: Flow | null = null;
   private fieldAge = Infinity;
@@ -162,7 +165,7 @@ export class NightPack {
       const life: Life = { way: "straight", look: own*LOOK_EVERY, phase: own*Math.PI*2, pace: .85+.3*((n*.7548777)%1), stunT: 0, swipeCd: 0, swipeT: 0, reach, limbs, head, jaw, jawRest: .3+.06*own };
       const yaw = bearing + (i-(eggs.length-1)/2)*.18;
       const x = ctx.eye.x + 8*Math.sin(yaw), z = ctx.eye.z + 8*Math.cos(yaw);
-      root.position.set(x, (floorNear(ctx.world,x,z,ctx.eye.y-1.62) ?? ctx.eye.y-1.62) + (egg.name === "Phantom" ? 2 : 0), z);
+      root.position.set(x, floorNear(ctx.world,x,z,this.yourFeet(ctx)) + (egg.name === "Phantom" ? 2 : 0), z);
       root.rotation.y = yaw + Math.PI;
       ctx.scene.add(root);
       let hp = 20;
@@ -199,7 +202,7 @@ export class NightPack {
       if (life) {
         life.swipeT = Math.max(0,life.swipeT-ctx.dt*2.5);
         life.swipeCd = Math.max(0,life.swipeCd-ctx.dt);
-        if (ctx.dt > 0 && life.swipeCd <= 0 && distance <= REACH && Math.abs(ctx.eye.y-1.62-feet) <= LEVEL && this.clear(ctx,p.x,feet,p.z)) {
+        if (ctx.dt > 0 && life.swipeCd <= 0 && distance <= REACH && Math.abs(this.yourFeet(ctx)-feet) <= LEVEL && this.clear(ctx,p.x,feet,p.z)) {
           life.swipeCd = SWIPE_EVERY; life.swipeT = 1;
           const right = new THREE.Vector3(1,0,0).applyQuaternion(ctx.camera.quaternion);
           const swipe: Swipe = { id: mob.id, name: mob.name ?? "", shake: SWIPE_SHAKE, side: dx*right.x+dz*right.z > 0 ? -1 : 1 };
@@ -270,7 +273,7 @@ export class NightPack {
     const wall = this.walledAt(ctx,x,feet,z,distance);
     if (wall === Infinity) return "straight";
     if (this.fieldAge >= LOOK_EVERY) {
-      const level = ctx.eye.y-1.62;
+      const level = this.yourFeet(ctx);
       this.field = buildFlow(ctx.eye.x,ctx.eye.z,SEARCH,(a,b) => this.edited?.has(a,b) ? this.floor(ctx,a,b,level) : floorOnWay(ctx.world,a,b,level));
       this.fieldAge = 0;
       this.searches++;

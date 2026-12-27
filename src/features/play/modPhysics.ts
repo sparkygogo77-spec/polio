@@ -7,6 +7,7 @@ import { SLAM_NOTE, TUNE, type LandingImpact, type Vec3 } from "../playtest/phys
 import { plasmaSplash, playSound } from "./specialWeaponsAudio.ts";
 import { computePowerLanding, computeSlamCrater, computeSlamShockwave, createLandingEffect, usePowerSlam } from "./powerSlam.ts";
 import { EditedGround } from "../zombies/standing.ts";
+import { sharedSet } from "./physicsSettings.ts";
 import { crushDefaults, crushRanges, landingCrush, underFeet } from "./landingCrush.ts";
 
 export { crushDefaults, crushRanges };
@@ -252,6 +253,10 @@ type Store = Settings & {
 };
 /** J's own numbers while a sandbox preset lies over them. */
 let own: Settings | null = null;
+/** Another tab's change: J's own numbers, so a sandbox preset lying over them stays as it is. */
+const shared = sharedSet<Settings>(storageKey, settings, (mine) => {
+  if (own) own = mine; else useModPhysics.setState(mine);
+});
 export const useModPhysics = create<Store>((set, get) => ({
   ...loadSettings(),
   resetSlide() { get().update(slideDefaults); },
@@ -260,7 +265,7 @@ export const useModPhysics = create<Store>((set, get) => ({
     const next = settings({ ...get(), ...patch });
     if (own) own = settings({ ...own, ...patch });
     set(next);
-    try { localStorage.setItem(storageKey, JSON.stringify(own ?? next)); } catch { /* session only */ }
+    shared.save(patch, own ?? next);
   },
   override(patch) {
     own ??= settings(get());

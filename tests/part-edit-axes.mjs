@@ -1,9 +1,11 @@
-// Covers: src/features/models/anvil/blocks.ts, src/features/models/anvil/AnvilUi.tsx, src/features/models/anvil/GunWheel.tsx, src/features/hub/sandui/SandUi.tsx
+// Covers: src/features/models/anvil/blocks.ts, src/features/models/anvil/AnvilUi.tsx, src/features/models/anvil/GunWheel.tsx, src/features/hub/sandui/SandUi.tsx, src/features/hub/sandui/sandboxMenu.ts
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { stripTypeScriptTypes } from "node:module";
 import { BoxGeometry } from "three";
 import { addStep, partAxes, shaped, sizeNow, workspaceAction } from "../src/features/models/anvil/blocks.ts";
+import "./lib/ts-resolve.mjs";
+
+const { bindSandboxMenu } = await import("../src/features/hub/sandui/sandboxMenu.ts");
 
 function box(name, x, y, width, height) {
   const g = new BoxGeometry(width, height, 2).translate(x, y, 0);
@@ -47,22 +49,19 @@ const source = path => readFileSync(new URL("../src/features/models/" + path, im
 const ui = source("anvil/AnvilUi.tsx");
 assert.match(source("viewer.ts"), /LEFT: THREE.MOUSE.ROTATE,.*RIGHT: THREE.MOUSE.PAN/);
 assert.match(ui, /workspaceAction\(e.button, hit\)/);
-assert.match(ui, /d\.moved[\s\S]*?return;\s*if \(d.menu\)[\s\S]*?openPartMenu\(st, e,/);
+assert.match(ui, /d\.moved[\s\S]*?return;\s*(?:let openedWheel = false;\s*)?if \(d.menu\)[\s\S]*?openPartMenu\(st, e,/);
 assert.match(ui, /partAxes\(name\).map[\s\S]*?type="range"/);
 assert.match(ui, /light.show\(root, on\)/);
 
-// Exercise the SandUi handlers with both browser contextmenu event orders.
-const sand = source("../hub/sandui/SandUi.tsx");
-const start = sand.indexOf("let down: PointerEvent | null = null, moved");
-const end = sand.indexOf('window.addEventListener("pointermove", track', start);
-assert.ok(start >= 0 && end > start);
-const handlers = stripTypeScriptTypes(sand.slice(start, end));
-const make = new Function("stage", "el", "onTheAnvil", "openPartMenu",
-  handlers + "\nreturn { pdown, track, ctx, finish };");
+// Exercise the sandbox's right-click handlers (sandboxMenu.ts) with both browser contextmenu event orders.
+assert.match(source("../hub/sandui/SandUi.tsx"), /const showMenu = [\s\S]*?openPartMenu\(st, e,[\s\S]*?return bindSandboxMenu\(el, stage, showMenu\)/);
+const on = {}, listen = { addEventListener: (n, f) => { (on[n] ??= []).push(f); }, removeEventListener() {} };
+const fire = (n, e) => { assert.ok(on[n]?.length, `nobody listens for ${n}`); for (const f of on[n]) f(e); };
 const canvas = {};
 let menus = 0;
-const mouse = make(() => ({ renderer: { domElement: canvas } }),
-  { getBoundingClientRect: () => ({ left: 0, top: 0 }) }, () => false, () => ++menus);
+bindSandboxMenu({ ...listen, ownerDocument: { defaultView: listen }, contains: () => true, closest: () => null },
+  () => ({ renderer: { domElement: canvas } }), () => ++menus);
+const mouse = { pdown: (e) => fire("pointerdown", e), track: (e) => fire("pointermove", e), ctx: (e) => fire("contextmenu", e), finish: (e) => fire("pointerup", e) };
 const event = { pointerId: 1, button: 2, target: canvas, clientX: 20, clientY: 30,
   preventDefault() {}, stopPropagation() {} };
 for (const early of [true, false]) {

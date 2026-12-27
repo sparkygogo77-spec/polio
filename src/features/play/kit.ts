@@ -312,6 +312,7 @@ export class PlayKit {
   private bobOn = { x: 0, y: 0, rz: 0, rx: 0 };
   readonly night = new NightPack();
   spawnNight(eggs: readonly Egg[]) {
+    this.night.eyeLift = this.eyeLift;
     if (this.ctx) this.night.spawn(this.ctx, eggs);
   }
   private nightQueue: readonly Egg[] = [];
@@ -904,6 +905,7 @@ export class PlayKit {
   /** One drawn frame. Returns true while something moves (the stage keeps drawing). */
   frame(ctx: PlayCtx): boolean {
     const { dt, camera } = ctx;
+    this.night.eyeLift = this.eyeLift;
     if (this.nightQueue.length) { this.night.spawn(ctx, this.nightQueue); this.nightQueue = []; }
     this.night.step(ctx, this.special.stunned);
     if (this.night.targets.length) {
