@@ -55,6 +55,8 @@ export interface PreviewTheme {
 
 export interface FutureLearningConcept {
   id: string;
+  /** Set once this blueprint is built: the LIVE_LEARNING_MODULES entry it became. */
+  liveModuleId?: string;
   title: string;
   domain: LearningDomain;
   tagline: string;
@@ -136,6 +138,25 @@ export const LIVE_LEARNING_MODULES: readonly LiveLearningModule[] = [
       "Subsurface Southern California tectonic cutaway mounted beneath the Orange County elevation model. Launch historic or scenario ruptures, watch P- and S-waves race across bedrock vs. alluvial basins, and cross-reference USGS/SCEC data inside the floating Research v2 paper.",
   },
   {
+    id: "circuits-rf-3d",
+    title: "Circuits & Radio Waves 3D",
+    subtitle: "Live Circuit Solver, 4 Experiments & a Half-Wave Antenna Field",
+    route: "/circuits",
+    reportId: "electronic-circuits-rf",
+    domain: "Engineering & Physics",
+    status: "LIVE 3D",
+    accent: "#0ea5e9",
+    accentSecondary: "#a3e635",
+    highlights: [
+      "Voltage divider, RC charge and discharge, LC radio tuning circuit and half-wave antenna, each with live sliders",
+      "Wires coloured by voltage, with beads that follow the solved current and flip between current and electrons",
+      "Live node voltages, branch currents, stored energy and Kirchhoff checks beside a scope trace",
+    ],
+    badge: "4 Experiments · Live Solver",
+    description:
+      "A 3D circuit bench where every colour, bead and energy bar comes from a real circuit solver. Charge a capacitor, tune a coil and capacitor to a radio frequency, then see the electric and magnetic waves that leave an antenna half a wavelength long.",
+  },
+  {
     id: "oc-map-3d",
     title: "Orange County 3D Terrain, Weather & Population",
     subtitle: "Elevation Relief, Rainfall Cells & 34-City Towers",
@@ -199,6 +220,7 @@ export const LIVE_LEARNING_MODULES: readonly LiveLearningModule[] = [
 export const FUTURE_LEARNING_CONCEPTS: readonly FutureLearningConcept[] = [
   {
     id: "socal-earthquake-faults",
+    liveModuleId: "socal-faults-3d",
     title: "SoCal Earthquake Faults & Plate Tectonics 3D",
     domain: "Earth & Space",
     tagline:
@@ -257,6 +279,7 @@ export const FUTURE_LEARNING_CONCEPTS: readonly FutureLearningConcept[] = [
   },
   {
     id: "human-heart-hemodynamics",
+    liveModuleId: "heart-hemodynamics-3d",
     title: "Human Heart & Valve Hemodynamics Cutaway",
     domain: "Biology & Medicine",
     tagline:
@@ -425,6 +448,7 @@ export const FUTURE_LEARNING_CONCEPTS: readonly FutureLearningConcept[] = [
   },
   {
     id: "electronic-circuit-rf",
+    liveModuleId: "circuits-rf-3d",
     title: "Electronic Circuit & Radio-Wave Field Visualizer",
     domain: "Engineering & Physics",
     tagline:
@@ -889,6 +913,21 @@ export const FUTURE_LEARNING_CONCEPTS: readonly FutureLearningConcept[] = [
   },
 ];
 
+/** The live module a blueprint became, or null while it is still to be built. */
+export function liveModuleFor(concept: FutureLearningConcept): LiveLearningModule | null {
+  return LIVE_LEARNING_MODULES.find((m) => m.id === concept.liveModuleId) ?? null;
+}
+
+/** Blueprints still to be built. */
+export const NEXT_LEARNING_CONCEPTS: readonly FutureLearningConcept[] =
+  FUTURE_LEARNING_CONCEPTS.filter((c) => !liveModuleFor(c));
+
+export const COMPLEXITY_RANK: Record<ConceptComplexity, number> = {
+  "Ready Next": 0,
+  "Medium Sprint": 1,
+  Flagship: 2,
+};
+
 function getSelectedConcepts(
   selectedIds: readonly string[],
 ): { concepts: FutureLearningConcept[]; usedDefault: boolean } {
@@ -904,16 +943,17 @@ function getSelectedConcepts(
   if (picked.length > 0) {
     return { concepts: picked, usedDefault: false };
   }
-  const defaults = FUTURE_LEARNING_CONCEPTS.filter(
-    (c) => c.complexity === "Ready Next",
-  ).slice(0, 3);
+  /* Easiest first, and never one that is already live. */
+  const defaults = [...NEXT_LEARNING_CONCEPTS]
+    .sort((a, b) => COMPLEXITY_RANK[a.complexity] - COMPLEXITY_RANK[b.complexity])
+    .slice(0, 3);
   return { concepts: defaults, usedDefault: true };
 }
 
 export function formatCoordinatorBrief(selectedIds: readonly string[]): string {
   const { concepts, usedDefault } = getSelectedConcepts(selectedIds);
   const headerNote = usedDefault
-    ? "No concepts were explicitly selected — defaulting to the top 3 'Ready Next' concepts:"
+    ? "No concepts were explicitly selected — defaulting to the 3 easiest concepts not built yet:"
     : `Selected ${concepts.length} concept${concepts.length === 1 ? "" : "s"} for the next Learning Studio sprint:`;
 
   const lines: string[] = [
