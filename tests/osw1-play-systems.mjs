@@ -122,6 +122,27 @@ test("a slider moved in a sandbox wins at once and is the only thing saved", () 
   H.resetLiveSandbox();
   assert.deepEqual(store().guns[id], { ...saved, rpm: 333, power: 2 });
 });
+test("a burst sandbox fires its own gun's burst, and only a burst sandbox touches it", () => {
+  const gunOf = (preset) => { const gun = H.primaryGun(H.MOD_HUB_PRESETS[preset].config); return { id: gun.url ?? gun.id, label: gun.label }; };
+  const burst = () => { const { mode, burstCount, gapMs } = store().guns[gunOf("nuketown_match").id]; return { mode, burstCount, gapMs }; };
+  const nuke = gunOf("nuketown_match"), cave = gunOf("hostile_cave_arena");
+  H.applyPresetToLiveSandbox("nuketown_match");
+  assert.deepEqual(burst(), { mode: "Burst", burstCount: 2, gapMs: 100 });
+  H.resetLiveSandbox();
+  for (const gun of [nuke, cave]) store().update(gun.id, gun.label, { burstCount: 4 });
+  const guns = () => [...disk].filter(([k]) => k.startsWith("polio.ballistics."));
+  const before = guns();
+  H.applyPresetToLiveSandbox("nuketown_match");
+  assert.deepEqual(burst(), { mode: "Burst", burstCount: 2, gapMs: 100 }, "over J's own 4");
+  assert.deepEqual(guns(), before);
+  H.resetLiveSandbox();
+  assert.equal(store().guns[nuke.id].burstCount, 4, "J's own is back");
+  H.applyPresetToLiveSandbox("hostile_cave_arena");
+  assert.notEqual(store().guns[cave.id].mode, "Burst");
+  assert.equal(store().guns[cave.id].burstCount, 4, "his own stays under a sandbox that is not Burst");
+  H.resetLiveSandbox();
+  assert.deepEqual(guns(), before);
+});
 
 /* ---- 5. blocks */
 test("ground, wood and snow stop bullets like what they are", () => {

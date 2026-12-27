@@ -16,7 +16,7 @@ import { preyFieldOf } from "../creatures/prey.ts";
 import { LOOK } from "../models/gameLook.ts";
 import { SKYSET, START_HOUR } from "../models/engine/daylight.ts";
 import { DEFAULTS as PLAYER_PHYSICS_DEFAULTS, TUNE as PLAYER_PHYSICS_TUNE } from "../playtest/physics.ts";
-import { useBallistics, type FireMode } from "./ballistics.ts";
+import { defaultsFor, useBallistics, type FireMode } from "./ballistics.ts";
 import { createDefenseBuild } from "./defenseBuild.ts";
 import { DOOM_EXTRA, GUNS, ITEMS, POWERS, corps, type Corps, type HeldItem } from "./hotbar.ts";
 import { DESTRUCTION_PRESETS, makeDestructionConfig, type DestructionPreset } from "./killstreakTablet.ts";
@@ -1703,6 +1703,8 @@ function syncPresetGuns(config: Readonly<ModHubSandboxConfig>) {
   if (!primary) return false;
   /* A sandbox's rifle may be drawn with a stock 1911's file: J's own settings there are the 1911's, not a rifle's. */
   const stock = GUNS.find((gun) => gun.url === primary.url) ?? primary;
+  /* How a burst fires belongs to the preset's own gun; outside Burst, J's own values stay. */
+  const { burstCount, gapMs } = defaultsFor(primary.label);
   override(gunKey(primary), stock.label, {
     mode: config.combat.fireMode,
     rpm: config.combat.rpm,
@@ -1710,6 +1712,7 @@ function syncPresetGuns(config: Readonly<ModHubSandboxConfig>) {
     power: config.combat.gunPower,
     chipScale: config.combat.chipScale,
     kickScale: config.combat.kickScale,
+    ...(config.combat.fireMode === "Burst" ? { burstCount, gapMs } : {}),
   });
   return true;
 }
