@@ -245,6 +245,8 @@ export type LayerId = "body" | "frame" | "power" | "driveline" | "suspension" | 
 
 export interface SceneState {
   vehicleId: VehicleId;
+  /** Which gearbox's works to show, on cars sold with two. The first one when left out. */
+  gearboxId?: string;
   layers: Record<LayerId, boolean>;
   solution: DriveSolution;
   /** Height of the bump under the left rear wheel, inches. */
@@ -272,6 +274,7 @@ export interface SceneState {
 
 export interface SecondCar {
   vehicleId: VehicleId;
+  gearboxId?: string;
   solution: DriveSolution;
   rollDeg: number;
   discF: { front: number; rear: number };
