@@ -218,8 +218,11 @@ async function sendDue(manual: boolean) {
 /** Send one draft through the API, with the queue's retry rules. */
 export async function sendOne(id: string, manual: boolean, ctx: { getSetting: <T>(id: string) => T; publish: (i: import("@/core/types").ToastInput) => void; play: (c: import("@/core/types").CueName) => void; openPanel: (p: "tweets") => void; copy: (t: string, l?: string) => Promise<void> }) {
   const st = useTweets.getState();
+  const shown = st.drafts.find((x) => x.id === id)?.status;
   const asked = draftNow(id);
   if (!asked || asked.status === "sending") return;
+  /* Another tab sent it and this one had not heard: it shows as sent now, and does not go twice. */
+  if (asked.status === "sent" && shown !== "sent") return;
   const sounds = ctx.getSetting<boolean>(s("sounds"));
   const toast = ctx.getSetting<boolean>(s("toastOnSend"));
   const status = await apiStatus();

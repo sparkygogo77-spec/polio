@@ -97,3 +97,18 @@ export function joinById<T>(saved: Record<string, T>, mine: Record<string, T>, w
 }
 /** The entries under `key` of what was saved before: none when it had no such list yet, undefined when that is not known. */
 export const wasUnder = (was: Plain | undefined, key: string): Plain | undefined => (was ? (isPlain(was[key]) ? (was[key] as Plain) : {}) : undefined);
+
+const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
+/**
+ * What this tab changed since `base` (the last copy it shared with the browser), put over what the browser holds now: each
+ * entry this tab added, changed or took out stands, every other one is as saved. An entry that is the same keeps this tab's object.
+ */
+export function rebase<T>(base: Readonly<Record<string, T>>, mine: Readonly<Record<string, T>>, saved: Readonly<Record<string, T>>): Record<string, T> {
+  const out: Record<string, T> = {};
+  for (const id of new Set([...Object.keys(mine), ...Object.keys(saved)])) {
+    const own = mine[id], theirs = saved[id];
+    if (!same(own, base[id])) { if (id in mine) out[id] = own as T; }
+    else if (id in saved) out[id] = (id in mine && same(own, theirs) ? own : theirs) as T;
+  }
+  return out;
+}
