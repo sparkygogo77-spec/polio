@@ -10,7 +10,8 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import "./lib/ts-resolve.mjs";
 
 const { gunFit } = await import("../src/features/models/held/fit.ts");
-const { sightLine, setPose, defaultAds, placeGun, posePreviewGun, PEEP_EYE } = await import("../src/features/models/held/place.ts");
+const { sightLine, setPose, defaultAds, placeGun, posePreviewGun, previewEye, PEEP_EYE } = await import("../src/features/models/held/place.ts");
+const { previewAdsPersp, solveAdsPerspective, solveAdsOptics } = await import("../src/features/play/adsViewmodelRules.ts");
 const near = (got, want, what, by = 1e-3) => assert.ok(Math.abs(got - want) <= by, `${what}: ${got} should be ${want}`);
 
 /** A gun of boxes: a stock behind, a receiver, a front post, and the rear sight asked for. */
@@ -22,7 +23,7 @@ function gun({ long = true, rear = "ring", optic = false, stock = true } = {}) {
   else { box("sight_rear", -0.1 * k, 0.03, 0, 0.01, 0.01, 0.03); for (const z of [-0.012, 0.012]) box("sight_rear", -0.1 * k, 0.045, z, 0.01, 0.02, 0.006); }
   if (stock) box("stock", -0.45 * k, -0.02, 0, 0.2 * k, 0.08, 0.03);
   box("sight_front", 0.3 * k, 0.04, 0, 0.005, 0.03, 0.004);
-  if (optic) box("scope", 0, 0.08, 0, 0.1, 0.04, 0.04);
+  if (optic) box(optic === true ? "scope" : optic, 0, 0.08, 0, 0.1, 0.04, 0.04);
   root.updateMatrixWorld(true);
   const b = (o) => { const s = new THREE.Box3().setFromObject(o); return { min: s.min.toArray(), max: s.max.toArray() }; };
   const union = (n) => { const s = new THREE.Box3(); root.children.filter((c) => c.name === n).forEach((c) => s.union(new THREE.Box3().setFromObject(c))); return { min: s.min.toArray(), max: s.max.toArray() }; };
@@ -66,7 +67,36 @@ setPose("ads"); near(aimed(ring).eye, a.eye, "Reset ADS");
 near(aimed(ring, { own: { adsDist: 0.1 } }).eye, a.eye + 0.1, "Distance 0.10");
 console.log("ok  the saved Reach and Distance sliders move it from there");
 
-// 5. The real files, where this PC has them.
+// 5. The whole of what the view does (view.ts: the same calls in the same order), rear shrink and saved numbers in: nothing is added twice.
+function inView(g, name, tune = {}, dot = false) {
+  const { peep, eye } = previewEye(g.root, g.fit, tune.adsDist, dot), persp = previewAdsPersp(tune, name, sightLine(g.root, g.fit).hasOptic, peep);
+  const { fov, extraDist } = solveAdsPerspective(70, eye, persp, 1);
+  return { ...aimed(g, { own: { adsDist: tune.adsDist, extraDist, dot } }), fov, extraDist };
+}
+/** Where a gun that is not a ring rifle was before this: held at 0.52 or 0.8 m, and pushed off by its rear shrink. */
+function before(g, persp) {
+  const hold = g.fit.long ? 0.52 : 0.8, p = sightLine(g.root, g.fit).point;
+  return hold + (p.x - g.fit.sight[0]) * g.fit.scale + 0.8 * persp * hold;
+}
+const M16 = "M16A2", m16 = inView(ring, M16);
+near(m16.eye, PEEP_EYE, "M16, sliders at default", 0.005); near(m16.fov, 70, "M16's lens at default");
+/* Reach and Distance: as far as Play moves the same gun with the same Rear shrink. */
+const play = (adsDist, adsPersp) => solveAdsOptics({ baseFov: 61.6, gun: "m16", long: true, name: M16, adsDist, adsPersp, aimBlend: 1 }).finalDist;
+for (const persp of [0, 0.5]) {
+  const from = inView(ring, M16, { adsPersp: persp }).eye;
+  setPose("ads", { ...defaultAds, reach: 20 }); near(inView(ring, M16, { adsPersp: persp }).eye - from, play(0.2, persp) - play(0, persp), `Reach 20 at Rear shrink ${persp}`); setPose("ads");
+  near(inView(ring, M16, { adsPersp: persp, adsDist: 0.1 }).eye - from, play(0.1, persp) - play(0, persp), `Distance 0.10 at Rear shrink ${persp}`);
+}
+setPose("ads", { ...defaultAds, reach: 20 }); near(inView(ring, M16).eye, m16.eye + 0.2, "Reach 20, gun never tuned"); setPose("ads");
+setPose("ads", { ...defaultAds, size: 30 }); near(inView(ring, M16).eye, m16.eye, "Size 30 keeps the distance"); setPose("ads");
+for (const [name, g, persp, dot] of [["M4A1 red dot", gun({ optic: "red_dot" }), 0], ["DSR 50 sniper scope", gun({ optic: "scope" }), 0], ["M1911 pistol", gun({ long: false }), 0.42],
+  ["Ray Gun", gun({ stock: false }), 0.42], ["M16A2", gun(), 0.74, true]]) {
+  assert.equal(previewEye(g.root, g.fit, 0, dot).peep, false, name);
+  near(inView(g, name, {}, dot).eye, before(g, persp), name + (dot ? " with a dot put on" : "") + " unchanged");
+}
+console.log("ok  in the view: M16 17 cm at default, Reach and Distance as in Play, red dot, scope, pistol, Ray Gun and worn dot unchanged");
+
+// 6. The real files, where this PC has them.
 const library = process.env.LANTERN_LIVE ?? "C:/Users/Josh/Documents/LanternLive";
 globalThis.self = globalThis; globalThis.createImageBitmap = async () => ({ width: 1, height: 1 });
 for (const [file, close] of [["neon-foundry/neon_gun_m16a2_c131_bo_v2.glb", true], ["exp-anim-v1/gun_vector_cqb_anim_v1.glb", false], ["neon-foundry/opus56low_gun_dsr50_p3.glb", false], ["neon-foundry/opus56low_gun_b23r_p3.glb", false], ["exp-anim-v1/gun_stg44_anim_v1.glb", false], ["neon-foundry/opus56low_gun_raygun_classic_p3.glb", false]]) {
