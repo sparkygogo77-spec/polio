@@ -42,8 +42,8 @@ export function handPieces(sx: number, sy: number, sz: number, s: 1 | -1, sweep:
     const u = i / 3 - 0.5;
     const arcZ = -u * u * sz * 0.5;
     /* The scaphoid is the one in the first row on the thumb's side. */
-    out.push({ part: i === (s === 1 ? 0 : 3) ? "scaphoid" : "carpals", geo: block([(u * 1.01 - s * 0.35) * sx, sy * 0.74, arcZ], [sx * 0.162, sy * 0.079, sz * 0.36]) });
-    out.push({ part: "carpals", geo: block([(u * 0.96 + s * 0.04) * sx, sy * 0.573, arcZ], [sx * 0.155, sy * 0.0795, sz * 0.33]) });
+    out.push({ part: i === (s === 1 ? 0 : 3) ? "scaphoid" : "carpals", geo: block([(u * 1.01 - s * 0.2) * sx, sy * 0.74, arcZ], [sx * 0.162, sy * 0.079, sz * 0.36]) });
+    out.push({ part: "carpals", geo: block([(u * 0.96 - s * 0.08) * sx, sy * 0.573, arcZ], [sx * 0.155, sy * 0.0795, sz * 0.33]) });
   }
   /* Five digits: [xBase, xTipSpread, metaLen, proxLen, midLen, distLen, zCurl, isThumb] */
   const digits: readonly [number, number, number, number, number, number, number, boolean][] = [
