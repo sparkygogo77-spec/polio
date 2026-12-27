@@ -397,13 +397,13 @@ function codexChat(dirs: ChatDirs, r: Obj, neon: Neon[], now: number, codexIndex
 }
 const GEMINI = "SELECT conversation_id, title, preview, last_modified_time, workspace_uris, status, not_fully_idle, killed FROM conversation_summaries WHERE nesting_depth = 0 AND parent_conversation_id = ''";
 const sqlTime = (v: unknown) => time(str(v).replace(" ", "T").replace(/(\.\d{3})\d+/, "$1"));
-function geminiChat(r: Obj, pbtxt: ReadonlyMap<string, TitleEntry>): AgentChat | null {
+function geminiChat(r: Obj, pbtxt: ReadonlyMap<string, TitleEntry>, now: number): AgentChat | null {
   const session = str(r.conversation_id), at = sqlTime(r.last_modified_time), dbTitle = str(r.title).trim();
   if (!SESSION.test(session) || !at) return null;
   const title = pbtxt.get(session)?.title || dbTitle;
   let folder = "";
   try { folder = last(decodeURIComponent(str((JSON.parse(str(r.workspace_uris)) as unknown[])[0]))); } catch { /* no folder */ }
-  const state: ChatState = num(r.killed) ? "stopped" : num(r.not_fully_idle) || /RUNNING/.test(str(r.status)) ? "working" : /IDLE/.test(str(r.status)) ? "done" : "unknown";
+  const state: ChatState = num(r.killed) ? "stopped" : num(r.not_fully_idle) || /RUNNING/.test(str(r.status)) ? (now - at < QUIET_MS ? "working" : "stopped") : /IDLE/.test(str(r.status)) ? "done" : "unknown";
   /* Its table has no start time, so the last change stands in for it. */
   return { id: `antigravity:${session}`, app: "antigravity", title: named(title) || firstWords(str(r.preview)) || "Untitled chat", titleFrom: title ? "app" : "words", desktopId: session, startedBy: "app", code: null, role: null, model: null, effort: null, state, startedAt: at, at, folder, readable: false, sessionId: session };
 }
@@ -425,7 +425,7 @@ export function readAgentChats(dirs: ChatDirs, hours?: unknown, now = Date.now()
     if (f) add(claudeChat(session, f, desk.get(session), neon, now));
   }
   for (const r of rows(dirs.codexDb, `${CODEX} WHERE updated_at >= ? ORDER BY updated_at DESC LIMIT 500`, Math.floor(since / 1000))) add(codexChat(dirs, r, neon, now, codexIndex));
-  for (const r of rows(dirs.antigravityDb, `${GEMINI} ORDER BY last_modified_time DESC LIMIT 500`)) add(geminiChat(r, agyPbtxt));
+  for (const r of rows(dirs.antigravityDb, `${GEMINI} ORDER BY last_modified_time DESC LIMIT 500`)) add(geminiChat(r, agyPbtxt, now));
   /* Primary Antigravity annotations (.pbtxt) also populate chats not yet indexed in conversation_summaries.db. */
   for (const [session, entry] of agyPbtxt) {
     if (by.has(`antigravity:${session}`)) continue;

@@ -339,16 +339,22 @@ export function windowsReader() {
   let buf = "";
   const waiting: ((s: string | null) => void)[] = [];
   const open = () => {
-    ps = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", Buffer.from(PS_LOOP, "utf16le").toString("base64")], { windowsHide: true });
-    ps.stdout.setEncoding("utf8");
-    ps.stdout.on("data", (d: string) => {
+    /* A closed one says goodbye late, when a new one may be open: only the one in use may touch what is shared. */
+    const child = ps = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", Buffer.from(PS_LOOP, "utf16le").toString("base64")], { windowsHide: true });
+    child.stdout.setEncoding("utf8");
+    child.stdout.on("data", (d: string) => {
+      if (ps !== child) return;
       buf += d;
       for (let i = buf.indexOf("\n"); i >= 0; i = buf.indexOf("\n")) { const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1); if (line.startsWith("{")) waiting.shift()?.(line); }
     });
-    ps.on("exit", () => { ps = null; buf = ""; for (const w of waiting.splice(0)) w(null); });
-    ps.on("error", () => { ps = null; });
+    const over = () => { if (ps === child) { ps = null; settle(); } };
+    child.on("exit", over);
+    child.on("error", over);
+    child.stdin.on("error", () => { /* it went as it was asked: its exit says so */ });
   };
-  const close = () => { ps?.stdin.end(); ps?.kill(); ps = null; };
+  /** Nobody is left waiting for an answer that will not come. */
+  const settle = () => { buf = ""; for (const w of waiting.splice(0)) w(null); };
+  const close = () => { const child = ps; ps = null; child?.stdin.end(); child?.kill(); settle(); };
   /** One question to the PowerShell, one JSON line back (answers come in the order asked). */
   const ask = (q: string) => new Promise<string | null>((ok) => {
     if (!ps) open();

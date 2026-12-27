@@ -4,8 +4,9 @@
  * quoted replies, reactions, work/audit refs, and active status-line layout inside the C-Panel.
  */
 import { picturesOf } from "./ext.ts";
-import { mkdirSync, existsSync, readFileSync, renameSync, writeFileSync, statSync } from "node:fs";
+import { mkdirSync, existsSync, readFileSync, renameSync, unlinkSync, writeFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { retryBusy, withFileLock } from "./fileLock.ts";
 import { safeDesktopTitle, readAllDesktopTitles, type DesktopTitleDirs, type DesktopTitleMap } from "./desktopTitles.ts";
 
 export type CoordRef = { kind: string; id: string; label: string };
@@ -67,18 +68,29 @@ function emptyState(): GroupChatState {
 
 export function readGroupChat(file: string): GroupChatState {
   if (!existsSync(file)) return emptyState();
-  try {
-    const raw = JSON.parse(readFileSync(file, "utf8").replace(/^\uFEFF/, "")) as Partial<GroupChatState>;
-    return {
-      version: typeof raw.version === "number" ? raw.version : 1,
-      updated: typeof raw.updated === "string" ? raw.updated : new Date().toISOString(),
-      layout: VALID_LAYOUTS.has(String(raw.layout)) ? (raw.layout as GroupChatState["layout"]) : "pills",
-      coordinators: Array.isArray(raw.coordinators) ? raw.coordinators.filter((c) => typeof c?.id === "string" && c.id.trim()) : [],
-      messages: Array.isArray(raw.messages) ? raw.messages : [],
-    };
-  } catch {
-    return emptyState();
-  }
+  try { return stateOf(JSON.parse(readFileSync(file, "utf8").replace(/^\uFEFF/, "")) as Partial<GroupChatState>); }
+  catch { return emptyState(); }
+}
+
+/** The read a write starts from: no file is an empty chat; one that is there but is not a whole chat throws, so nothing is written over it. */
+function readForWrite(file: string): GroupChatState {
+  let text: string;
+  try { text = readFileSync(file, "utf8"); }
+  catch (e) { if ((e as NodeJS.ErrnoException).code === "ENOENT") return emptyState(); throw e; }
+  const raw = JSON.parse(text.replace(/^\uFEFF/, "")) as Partial<GroupChatState> | null;
+  const listOrNone = (v: unknown) => v === undefined || Array.isArray(v);
+  if (!raw || typeof raw !== "object" || Array.isArray(raw) || !listOrNone(raw.messages) || !listOrNone(raw.coordinators)) throw new Error("not a group chat");
+  return stateOf(raw);
+}
+
+function stateOf(raw: Partial<GroupChatState>): GroupChatState {
+  return {
+    version: typeof raw.version === "number" ? raw.version : 1,
+    updated: typeof raw.updated === "string" ? raw.updated : new Date().toISOString(),
+    layout: VALID_LAYOUTS.has(String(raw.layout)) ? (raw.layout as GroupChatState["layout"]) : "pills",
+    coordinators: Array.isArray(raw.coordinators) ? raw.coordinators.filter((c) => typeof c?.id === "string" && c.id.trim()) : [],
+    messages: Array.isArray(raw.messages) ? raw.messages : [],
+  };
 }
 
 /** Enrich coordinator profiles with live verbatim Desktop titles (Antigravity, Claude, Codex). */
@@ -117,18 +129,35 @@ export function groupChatText(file: string, desktopDirs?: Partial<DesktopTitleDi
 
 function writeAtomic(file: string, data: GroupChatState): void {
   const tmp = `${file}.${process.pid}.${Math.random().toString(36).slice(2, 6)}.tmp`;
-  writeFileSync(tmp, JSON.stringify(data, null, 2) + "\n");
-  renameSync(tmp, file);
+  try {
+    writeFileSync(tmp, JSON.stringify(data, null, 2) + "\n");
+    retryBusy(() => renameSync(tmp, file));
+  } catch (e) {
+    try { unlinkSync(tmp); } catch { /* never made */ }
+    throw e;
+  }
 }
 
-export function postGroupChat(
-  file: string,
-  rawBody: unknown,
-): { ok: true; state: GroupChatState; message?: GroupMessage } | { ok: false; status: number; error: string } {
+export type GroupPost = { ok: true; state: GroupChatState; message?: GroupMessage } | { ok: false; status: number; error: string };
+/** One post: read, change and write under the file's lock, the same `<file>.lock` agents/neon/groupchat.mjs takes, so no post is lost. */
+export function postGroupChat(file: string, rawBody: unknown, waitMs?: number): GroupPost {
+  try {
+    return withFileLock(file, () => {
+      let cur: GroupChatState;
+      try { cur = readForWrite(file); }
+      catch { return { ok: false, status: 503, error: "the group chat file could not be read, so it was left alone: try again" }; }
+      return applyPost(file, cur, rawBody);
+    }, waitMs);
+  } catch (e) {
+    console.error(`Group chat post not saved: ${(e as Error).message}`);
+    return { ok: false, status: 503, error: "the group chat is busy: try again" };
+  }
+}
+
+function applyPost(file: string, cur: GroupChatState, rawBody: unknown): GroupPost {
   const b = (rawBody && typeof rawBody === "object" ? rawBody : null) as Record<string, unknown> | null;
   if (!b) return { ok: false, status: 400, error: "expected a JSON object" };
 
-  const cur = readGroupChat(file);
   const now = new Date().toISOString();
   const action = typeof b.action === "string" ? b.action : "message";
 

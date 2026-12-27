@@ -90,6 +90,14 @@ export function meta(row: Record<string, unknown>): { model: string; effort: str
   return { model: (m?.[1] ?? words).trim(), effort: clean(str(row.effort)).toLowerCase() || (m?.[2] ?? "").toLowerCase(), lastSeen: Number.isFinite(Date.parse(seen)) ? seen : "" };
 }
 
+/** A working chat writes to its row all the time: one quiet for this long is not working now, whatever its state says. */
+export const LIVE_MS = 30 * 60_000;
+/** Is this lanes.json row a chat working right now: its state says so, it is not archived, and it moved in the last 30 minutes. */
+export function isLiveRow(row: Record<string, unknown>, now = Date.now()): boolean {
+  if (!/^work(?:ing)?$/i.test(str(row.state).trim()) || row.archived === true) return false;
+  return now - Date.parse(str(row.lastSeen) || str(row.started)) < LIVE_MS; // no date, or a bad one, is NaN: not live
+}
+
 export const usageFilesFor = (handovers: string) => ({ usage: join(handovers, "usage.json"), lanes: join(handovers, "lanes.json") });
 
 /** J's notes in a brief: "Mark up (2026-12-11T19:20:15.360Z):" or "Said (…):", then his words on "> " lines. The first words of each. */
@@ -267,7 +275,7 @@ export function readUsage(
       ...(resolved.desktopTitle ? { desktopTitle: resolved.desktopTitle } : {}),
       ...(resolved.title ? { title: resolved.title } : {}),
       colour: str(row.colour) || str(c.colour), runBy: str(c.runBy) || str(row.runBy) || null, from: str(c.from) || null, to: str(c.to) || null,
-      contextEnd: num(c.contextEnd), contextPeak: num(c.contextPeak), compactions: num(c.compactions) ?? 0, tokens: num(t?.total), live: false, kit: clean(str(row.kit)), ...seenMeta,
+      contextEnd: num(c.contextEnd), contextPeak: num(c.contextPeak), compactions: num(c.compactions) ?? 0, tokens: num(t?.total), live: isLiveRow(row), kit: clean(str(row.kit)), ...seenMeta,
       turnsJ: num(c.jMessages) ?? 0, wakes: num((c.wakes as { total?: unknown } | undefined)?.total) ?? 0, cost: num((c.cost as { total?: unknown } | undefined)?.total), notes: briefNotes(handovers, row.brief, str(c.to)),
     });
   }
@@ -283,7 +291,6 @@ export function readUsage(
     const isRecent = Number.isFinite(recentMs) && Date.now() - recentMs < 48 * 3600_000;
     if (ctx === null && !isRecent) continue;
     seen.add(id);
-    const st = str(r.state).toLowerCase();
     const isCoord = r.kind === "coordinator" || /\bcoordinator\b/i.test(str(r.role) + " " + str(r.area) + " " + str(r.note));
     const resolved = resolveTitles(id, {}, r);
     chats.push({
@@ -291,7 +298,7 @@ export function readUsage(
       ...(resolved.namedAt ? { namedAt: resolved.namedAt } : {}),
       ...(resolved.desktopTitle ? { desktopTitle: resolved.desktopTitle } : {}),
       ...(resolved.title ? { title: resolved.title } : {}),
-      colour: str(r.colour), runBy: str(r.runBy) || null, from: str(r.started) || null, to: str(r.lastSeen) || null, contextEnd: ctx, contextPeak: null, compactions: 0, tokens: null, live: st === "working" || st === "work", kit: clean(str(r.kit)), ...meta(r),
+      colour: str(r.colour), runBy: str(r.runBy) || null, from: str(r.started) || null, to: str(r.lastSeen) || null, contextEnd: ctx, contextPeak: null, compactions: 0, tokens: null, live: isLiveRow(r), kit: clean(str(r.kit)), ...meta(r),
       turnsJ: 0, wakes: 0, cost: null, notes: briefNotes(handovers, r.brief, str(r.lastSeen) || str(r.started)),
     });
   }

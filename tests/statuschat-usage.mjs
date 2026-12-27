@@ -41,11 +41,9 @@ const source = chat.match(/export function formatStatusLine[^]*?\n\}/)[0];
 const { formatStatusLine } = await import("data:text/javascript," + encodeURIComponent(stripTypeScriptTypes(source)));
 assert.equal(formatStatusLine("STATUSCHAT: Fixed chat in src/ui.tsx\ncommit abcd1234"), "Fixed chat");
 assert.equal(formatStatusLine("CPANELCLEAN · C:\\repo\\panel.tsx Updated the UI. More details."), "Updated the UI.");
-for (const view of [chat, notes]) {
-  assert.match(view, /<StatusLineBadges stats=/);
-  assert.match(view, /formatStatusLine\(/);
-}
-assert.match(notes, /data-notes-conversation.*flex: "1 1 0%".*calc\(100dvh - 140px\).*overflow:"hidden"/);
+// 26 Dec 2026: C128/C130 swapped the views' formatStatusLine call for plain-English cards, and C120 Wave 1 bounded the chat by its parent, not 100dvh.
+for (const view of [chat, notes]) assert.match(view, /<StatusLineBadges stats=/);
+assert.match(notes, /data-notes-conversation.*flex: "1 1 auto", minHeight: 0, height: "100%", maxHeight: "100%", overflow:"hidden"/);
 assert.match(read("src/features/whatsnew/WhatsNew.tsx"), /<header[^]*?What&apos;s New[^]*?Latest Builder updates/);
 assert.match(read("helper/server/usage.ts"), /astra-usage-log\.json/);
 console.log("PASS status lines, chat layout, updates header and archived Astra usage");

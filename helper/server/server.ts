@@ -117,7 +117,8 @@ import { readMobs, saveMobs } from "./mobs.ts";
 import { handlePack } from "../pack/route.ts";
 import { benchRoute } from "./bench.ts";
 import { limitsFileFor, readLimits, readUsageLimits, setLimit } from "./limits.ts";
-import { KEEP_EVERY_MS, WatcherKeeper, chatsNowFileFor, freshen, readChatsNow, stopProgram, type Starter, type StopDeps } from "./chatsNow.ts";
+import { KEEP_EVERY_MS, WatcherKeeper, chatsNowFileFor, forDisplay, freshen, readChatsNow, stopProgram, type Starter, type StopDeps } from "./chatsNow.ts";
+import { readAllDesktopTitles } from "./desktopTitles.ts";
 import type { Pairing } from "./pairing.ts";
 import type { LookRead } from "./looks.ts";
 import type { PeekNo, PeekRead, PeekWords } from "./peek.ts";
@@ -611,8 +612,10 @@ export async function startHelperServer(opts: {
         if (method === "OPTIONS") { res.writeHead(204, { ...cors, "access-control-allow-methods": stop ? "POST" : "GET", "access-control-allow-headers": "content-type", "access-control-max-age": "600" }); return res.end(); }
         if (!opts.lanes || !keeper) return send(res, 404, { ok: false, error: "this helper has no Pleo folder" }, cors);
         // 🛑 RUNSTOP: with the guard, each chat's state is read now and a chat J just stopped is gone at once
-        const listNow = () => { const base = readChatsNow(chatsNowFileFor(opts.lanes!.file), opts.guard!.check()); return opts.guard!.liveChats ? freshen(base, opts.guard!.liveChats()) : base; };
-        if (!stop && method === "GET" && opts.guard) return send(res, 200, { ...listNow(), guard: opts.guard.view() }, cors);
+        const listNow = () => { const base = readChatsNow(chatsNowFileFor(opts.lanes!.file), opts.guard!.check()); if (!opts.guard!.liveChats) return base;
+          const titles = readAllDesktopTitles(dirname(opts.lanes!.file));
+          return freshen(base, opts.guard!.liveChats(), undefined, (chat, session) => titles.resolve(chat ?? "", { sessionId: session ?? undefined })); };
+        if (!stop && method === "GET" && opts.guard) return send(res, 200, { ...forDisplay(listNow()), guard: opts.guard.view() }, cors);
         if (!stop && method === "GET") return send(res, 200, readChatsNow(chatsNowFileFor(opts.lanes.file), opts.chats?.keep ? keeper.check() : keeper.look()), cors);
         if (stop && method === "POST") {
           let sb: unknown;

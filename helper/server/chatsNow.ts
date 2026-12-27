@@ -41,7 +41,9 @@ export const watcherLogFor = (lanesFile: string) => join(pleoOf(lanesFile), "age
  */
 export type ChatProgram = { pid: number; chat: string | null; name: string; status: string; idleMin: number; mb: number; running: string[]; startedAt: string | null; stopsAt: string | null; since?: string | null; coord?: boolean;
   /** 📊 USAGELINES: what an idle chat still has going ("shell", "test server", "helper"): it is waiting on it, not done. */
-  background?: string[]; kind?: ChatKind };
+  background?: string[]; kind?: ChatKind;
+  /** A chat app's background program, not a chat: known here (a Stop checks who owns a job), left out of what J sees (`forDisplay`). */
+  host?: boolean };
 /**
  * 🧹 SWEEP3: one test server = one tree (its starter, the server and its build workers), `pid` its top, `mb` all of it.
  * `owner` is the chat program's pid when the watch knows whose it is; `stopsAt` when the watch will stop it.
@@ -71,7 +73,7 @@ export type ChatsNow = {
 /** Only an idle chat may be stopped from the list; a busy or waiting one is working. */
 export const isWorking = (status: string) => status !== "idle";
 /** One chat program's own status file, as the guard reads it (helper/pcguard/guard.ts readSessions). */
-export type LiveSession = { pid: number; chat: string | null; name: string; status: string; since: number; kind?: ChatKind; coord?: boolean; helpers?: number };
+export type LiveSession = { pid: number; chat: string | null; name: string; status: string; since: number; kind?: ChatKind; coord?: boolean; helpers?: number; sessionId?: string | null; host?: boolean };
 /**
  * 📊 USAGELINES (J, 12 Dec 2026: "stop all idle stopped all my running chats and failed their background commands"): a chat
  * program says "idle" the moment its turn ends, also while a command it left running is about to wake it. So an idle chat
@@ -99,9 +101,10 @@ export type LiveChats = { sessions: LiveSession[]; alive: Set<number> | null; go
  * 🛑 RUNSTOP (J, 9 Dec: "i need these tasks to update properly"): the file only says what was running at the last look
  * (up to 90 s ago; with the old idle watch, hours ago). Each chat's state, how long it is idle and when it last moved are
  * read now from its own status file; a chat that has ended or that J just stopped is gone from the list at once.
+ * `titleOf` gives the name J sees in the desktop app, "" when the app has none.
  * Memory and what runs under it stay from the last look. No chat row carries a stop time: nothing stops chats on its own.
  */
-export function freshen(base: ChatsNow, live: LiveChats, now = base.now): ChatsNow {
+export function freshen(base: ChatsNow, live: LiveChats, now = base.now, titleOf?: (chat: string | null, sessionId: string | null) => string): ChatsNow {
   const rows = new Map(base.chats.map((c) => [c.pid, c]));
   const chats: ChatProgram[] = [];
   const seen = new Set<number>();
@@ -110,18 +113,21 @@ export function freshen(base: ChatsNow, live: LiveChats, now = base.now): ChatsN
     const row = rows.get(s.pid);
     if (live.alive ? !live.alive.has(s.pid) : !row) continue;
     seen.add(s.pid);
-    const status = words(s.status, 20) || "unknown";
+    const status = words(s.status, 20) || "unknown", title = s.host ? "" : words(titleOf?.(s.chat, s.sessionId ?? null), 200);
     chats.push({
-      pid: s.pid, chat: s.chat && /^[\w-]{1,80}$/.test(s.chat) ? s.chat : row?.chat ?? null, name: words(s.name, 200) || row?.name || "(unnamed)", status,
+      pid: s.pid, chat: s.chat && /^[\w-]{1,80}$/.test(s.chat) ? s.chat : row?.chat ?? null, name: title || words(s.name, 200) || row?.name || "(unnamed)", status,
       idleMin: status === "idle" && s.since ? Math.max(0, Math.floor((now - s.since) / 60_000)) : 0,
       mb: row?.mb ?? 0, running: row?.running ?? [], startedAt: row?.startedAt ?? null, stopsAt: null,
-      since: s.since ? new Date(s.since).toISOString() : null, coord: !!(s.coord || row?.coord || isCoordinatorName(s.name)), kind: s.kind ?? row?.kind,
+      since: s.since ? new Date(s.since).toISOString() : null, coord: !!(s.coord || row?.coord || isCoordinatorName(s.name) || isCoordinatorName(title)), ...(s.host ? { host: true } : {}), kind: s.kind ?? row?.kind,
       background: backgroundOf({ pid: s.pid, running: row?.running ?? [] }, (base.jobs ?? []).filter((j) => !live.gone.has(j.pid)), base.servers.filter((x) => !live.gone.has(x.pid)), s.helpers ?? 0),
     });
   }
   const kept = <T extends { pid: number; owner: number | null }>(x: T) => !live.gone.has(x.pid) && !(x.owner !== null && live.gone.has(x.owner));
   return { ...base, chats, servers: base.servers.filter(kept), ...(base.jobs ? { jobs: base.jobs.filter(kept) } : {}), live: true };
 }
+
+/** The list as J sees it: the chat apps' background programs are not chats. A Stop is still checked against the whole list. */
+export const forDisplay = (list: ChatsNow): ChatsNow => ({ ...list, chats: list.chats.filter((c) => !c.host) });
 
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.round(v) : 0);
 const pidOf = (v: unknown) => (typeof v === "number" && Number.isInteger(v) && v > 0 ? v : null);
