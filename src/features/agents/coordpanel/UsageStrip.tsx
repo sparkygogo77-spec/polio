@@ -12,7 +12,7 @@ import { useTokenStore, useTokensLive } from "../graph/useTokens";
 import { tok } from "../graph/tokenLay";
 import { aggregateUsage, recentUsage, usageFeedOf, usageIndex, type UsageFeed } from "../cpages/modelUsage";
 import { deskTitleOf } from "../cpages/agentchats/store";
-import { compactModels, usageTop } from "./usageTop";
+import { compactModels, hourWords, usageTop } from "./usageTop";
 
 const READ_MS = 4_000, RED = "#ff6b6b", INK = "#e9e4f5", DIM = "#8c85a0";
 
@@ -111,8 +111,10 @@ export function UsageStrip({ tone }: { tone: string }) {
   useTokensLive();
   const { raw, index } = useUsageFeed();
   const top = usageTop(raw.plan, raw.neon, Date.now());
+  /* The hour moves on by itself, also while the Helper's list stays the same. */
+  const minute = Math.floor(Date.now() / 60_000);
   const rows = React.useMemo(() =>
-    compactModels(aggregateUsage([...index.values()], Date.now(), raw.providers).rows), [raw, index]);
+    compactModels(aggregateUsage([...index.values()], Date.now(), raw.providers, "1h").rows), [raw, index, minute]);
   const runs = raw.astraLog?.runs;
   const totals = React.useMemo(() => raw.astraLog?.totals ?? (runs?.length ? {
     runs: runs.length,
@@ -134,15 +136,16 @@ export function UsageStrip({ tone }: { tone: string }) {
         <span className="shrink-0" style={{ color: top?.stale ? "var(--warn)" : tone }}>Usage{top?.stale ? " (old)" : ""}</span>
         <span className="min-w-0 flex-1 truncate text-left">
           {top?.wins.map(w => <span key={w.label} className="mr-2" style={{ color: w.hot ? RED : INK }}>{w.short} {w.pct}%</span>)}
-          {!top?.wins.length && (rows.length ? rows.map(r => r.name + " " + tok(r.total)).join(" · ") : totals && tok(totals.totalTokens) + " tokens")}
+          {!top?.wins.length && (rows.length ? hourWords(rows, tok) : totals && "Astra, all time: " + tok(totals.totalTokens) + " tokens")}
         </span>
         {top?.neon && <span className="shrink-0" style={{ color: top.neon.out ? RED : "var(--up)" }}>Neon {top.neon.out ? "out" : "on"}</span>}
         <span aria-hidden>{expanded ? "▴" : "▾"}</span>
       </Button>
       {expanded && <div className="flex max-h-[22dvh] flex-wrap items-center gap-x-2 gap-y-1 overflow-y-auto overscroll-contain px-2 py-1 [overflow-wrap:anywhere]">
+        {!!rows.length && <span className="text-fg-muted">Past hour</span>}
         {rows.map(r => (
           <span key={r.key} className="whitespace-normal tabular-nums" style={{ color: r.colour }}
-            title={`${r.active} active · ${r.idle} idle · ${r.returned} returned · ${r.total.toLocaleString()} tokens`}>
+            title={`${r.active} active · ${r.idle} idle · ${r.returned} returned · ${r.total.toLocaleString()} tokens in the past hour`}>
             {r.icon} {r.name} <b>{tok(r.total)}</b>{r.average !== null && (r.key === "medium" || r.key === "high") && <> · {Math.round(r.average)}% ctx</>}{r.weekly !== null ? ` · ${Math.round(r.weekly)}% wk` : r.active ? " · live" : ""}
           </span>
         ))}

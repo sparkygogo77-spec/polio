@@ -125,7 +125,7 @@ import {
 import {
   EFFORTS, KIND_WORD, MODELS, RING, asksOf, columnCost, columnWidth, columnsOf, costOf, cpuWords, cubeOf, cutAt, hasPictures, memWords, modelOf, pillShare, shareLines,
   slidesOf, stepSlide, unowned, upWords,
-  SAY_WHEN, LEGEND, areasIn, coordLabel, currentOf, endWords, labelOf as rowLabel, labelParts as rowParts, layoutOf, newestFirst, nucleusChats, paneCount, questionGroups, ringSlots, withoutDeleted,
+  SAY_WHEN, LEGEND, areasIn, askerName, askerWords, coordLabel, currentOf, endWords, labelOf as rowLabel, labelParts as rowParts, layoutOf, newestFirst, nucleusChats, paneCount, questionGroups, ringSlots, withoutDeleted,
   type Column, type CostKind, type OwnerCost, type PcCost, type QuestionGroups, type SayKind, type Slide,
   coordName,
 } from "./manager";
@@ -872,7 +872,7 @@ function Pane({ boxes, chat, asks, cube, checks = 0, cost, heaviest, now, priv, 
               in the pane; every one sits under the coordinator's newest message. (Mark 27's in-place question was here.) */}
           {boxes ? null : QUESTIONS_IN_PANES && q ? (
             <div data-manager-pane-question={q.id} data-in-place="1" onClick={(e) => e.stopPropagation()} style={{ background: "rgba(0,0,0,.34)", borderRadius: 8, padding: "8px 9px", borderLeft: "3px solid #fff" }}>
-              <QuestionPage key={q.id} d={q} at={list.indexOf(q)} of={list.length} label={chat.code || chat.name} who={labelOf(chat)} by={chat} now={now} width={width} back="▴ Fold"
+              <QuestionPage key={q.id} d={q} at={list.indexOf(q)} of={list.length} label={askerName(chat, priv)} who={labelOf(chat)} by={chat} now={now} width={width} back="▴ Fold"
                 onBack={() => onFold?.()} onStep={(by) => { const n = list[list.indexOf(q) + by]; if (n) onAsk(n.id); }} onAnswered={(d) => onAnswered?.(d)} onSlides={onSlides ? () => onSlides(q.id) : undefined} onDelete={onDelete} />
             </div>
           ) : newest ? (
@@ -1704,7 +1704,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
   /* ⭐ RATEPLUS (J, 12 Dec: "put an indicator of how many of the questions of a chat are answered"): what each chat asked, open and
      answered, under the name its open ones show. */
   const askTally = React.useMemo(() => {
-    const nameOf = new Map<string, string>(), who = (x: Slide) => (x.chat ? x.chat.code || x.chat.name : x.who);
+    const nameOf = new Map<string, string>(), who = (x: Slide) => (x.chat ? askerName(x.chat, priv) : x.who);
     for (const x of smallAsks) nameOf.set((x.kind === "question" ? x.d.about : x.r.lane).toLowerCase(), who(x));
     const open = new Set(smallAsks.map((x) => x.id));
     return tally([
@@ -1712,7 +1712,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
       ...(feed?.rounds ?? []).filter((r) => r.chosen && !open.has(r.id)).map((r) => ({ id: r.id, who: nameOf.get(r.lane.toLowerCase()) ?? "", open: false })),
       ...(feed?.questions ?? []).filter((d) => (d.answer || d.answeredAt) && !open.has(d.id)).map((d) => ({ id: d.id, who: nameOf.get(d.about.toLowerCase()) ?? "", open: false })),
     ]);
-  }, [smallAsks, feed]);
+  }, [smallAsks, feed, priv]);
   const pc: PcCost | null = cost.pc;
   const everyChat = React.useMemo(() => cols.flatMap((c) => [...(c.coord ? [c.coord] : []), ...c.panes, ...c.foot]), [cols]);
   /* 🧹 SWEEP: a chat program on the PC, by its chat id: its badge, in its coordinator's colour. */
@@ -1721,7 +1721,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
     for (const c of cols) {
       const x = [...(c.coord ? [c.coord] : []), ...c.panes, ...c.foot, ...c.archived, ...c.retired].find((y) => y.id === id);
       /* 🛑 RUNSTOP: a coordinator is never stopped from Running on this PC; a finished, archived or retired chat sits at its bottom. */
-      if (x) return { emoji: x.emoji ?? "", code: x.code ?? (x === c.coord ? c.label : ""), name: x.realName ?? x.name, colour: c.colours.inner, coord: x === c.coord || c.retired.includes(x), done: c.foot.includes(x) || c.archived.includes(x) || c.retired.includes(x) };
+      if (x) return { emoji: x.emoji ?? "", code: x.code ?? (x === c.coord ? c.label : ""), name: x.realName ?? x.name, desktopTitle: deskTitleOf(x), namedAt: x.namedAt, colour: c.colours.inner, coord: x === c.coord || c.retired.includes(x), done: c.foot.includes(x) || c.archived.includes(x) || c.retired.includes(x) };
       if (c.id === id) return { emoji: "", code: c.label, name: c.name, colour: c.colours.inner, coord: true };
     }
     return null;
@@ -1829,8 +1829,8 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
       return;
     }
     const mine = list ?? newestFirst(col.questions.filter((q) => (x ? chatsAbout(feed, q.about).some((y) => y.id === x.id) : !chatsAbout(feed, q.about).length)));
-    setOpened({ col: col.id, kind: "question", id, list: mine.map((q) => q.id), label: label ?? (x ? x.code || x.name : col.label) });
-  }, [cols, slides, feed, markSeen, isDocked, revealAsk]);
+    setOpened({ col: col.id, kind: "question", id, list: mine.map((q) => q.id), label: label ?? (x ? askerName(x, priv) : col.label) });
+  }, [cols, slides, feed, markSeen, isDocked, revealAsk, priv]);
   /* A slice of the pie, a moon or an orb asked for a question: it opens over its column here. */
   React.useEffect(() => { if (lit && Date.now() - lit.at < 2000) openQuestionHere(lit.id); }, [lit, openQuestionHere]);
   React.useEffect(() => {
@@ -1951,9 +1951,9 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
   React.useEffect(() => {
     setRoundFiles(roundsByChat(allRounds(feed?.rounds ?? [], feed?.questions ?? []), (lane) => {
       const c = feed ? chatsAbout(feed, lane)[0] : undefined;
-      return c ? { code: c.code || c.name, icon: c.emoji ? iconOf(c.emoji) : "💬", tone: tones.get(c.id) ?? "#9fe3ff" } : null;
+      return c ? { code: askerWords(c, priv), icon: c.emoji ? iconOf(c.emoji) : "💬", tone: tones.get(c.id) ?? "#9fe3ff" } : null;
     }));
-  }, [feed, tones]);
+  }, [feed, tones, priv]);
   /* ❓ QFIX2 item 7 (J, 03:33: "there is no proper question page for these questions from the chats"): a round's
      "Answer" in the Lanterns folder opens its whole question box (what it asks, every option with its picture, picks,
      Send, Scrap all, Mark answered) in its chat's "To look at", with Files shut so it is in view. */
@@ -2336,7 +2336,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
           /* 💬 COORDCHAT: the Questions page lists what the coordinator's chat lists, once each. */
           const pageAsks = isDocked ? smallAsks.map((x): AllAsk => {
             const opts = x.kind === "question" ? x.d.options : x.r.options, p = opts.find((o) => o.picture && pictureKind(o.picture) === "image")?.picture;
-            return { id: x.id, kind: x.kind, title: x.title, code: x.chat ? x.chat.code || x.chat.name : x.who, at: Date.parse((x.kind === "question" ? x.d.askedAt || x.d.asked : x.r.at) ?? "") || 0, tone: (x.chat && tones.get(x.chat.id)) || "#ff6fd8", mine: false, about: slideKind(x), options: optionsOf(x).map((o) => [rateKey(x, o), o.key]), chatDone: askTally.get(x.chat ? x.chat.code || x.chat.name : x.who), ...(p && base ? { pic: pictureUrl(base, p) } : {}) };
+            return { id: x.id, kind: x.kind, title: x.title, code: x.chat ? askerName(x.chat, priv) : x.who, at: Date.parse((x.kind === "question" ? x.d.askedAt || x.d.asked : x.r.at) ?? "") || 0, tone: (x.chat && tones.get(x.chat.id)) || "#ff6fd8", mine: false, about: slideKind(x), options: optionsOf(x).map((o) => [rateKey(x, o), o.key]), chatDone: askTally.get(x.chat ? askerName(x.chat, priv) : x.who), ...(p && base ? { pic: pictureUrl(base, p) } : {}) };
           }) : [];
           const pageLast = lastWrote([...(col.coord ? [col.coord] : []), ...everyChat]);
           const cpage = isDocked && cpages.open !== "chats" && cpages.open !== "start" ? cpages.open : null;

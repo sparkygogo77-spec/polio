@@ -17,6 +17,8 @@ import { useStudio } from "@/features/studio/board/store";
 import { designFromBoard, designWords, keepDesign, loadDesign, useCardDesign } from "./design";
 import { QUESTION_SORTS, askerOf, dayOf, guideBlocks, isMerged, isQuestionSort, openRounds, picturesByChat, picturesOf, roundChat, shelfOf, sortAsks, type Guide, type QuestionSort, type ShelfKey } from "./inbox";
 import { pressShelf, useInbox } from "./store";
+import { askerName } from "../manager";
+import { usePrivate } from "../feed";
 import { BoardLookBar, useBoardLook } from "./BoardLookBar";
 import { sizesOf } from "./qboardLook";
 
@@ -80,6 +82,7 @@ function SortKeys({ by, onPick }: { by: QuestionSort; onPick: (s: QuestionSort) 
 /** What the open inbox view holds, in the space right of the panel. `onAnswered` reads the feed again. */
 export function InboxPage({ feed, base, now, onAnswered, onRound }: { feed: LanesFeed | null; base: string; now: number; onAnswered: () => void; /** 🧩 SETPICK 2: open a picture round (by its id) in the round view. */ onRound?: (id: string) => void }) {
   const { inbox, open, guide, picture } = useInbox();
+  const priv = usePrivate((s) => s.on);
   /* What J answered here folds away at once, until the feed says the same. */
   const [answered, setAnswered] = React.useState<Record<string, string>>({});
   const [showDone, setShowDone] = React.useState(false);
@@ -119,7 +122,7 @@ export function InboxPage({ feed, base, now, onAnswered, onRound }: { feed: Lane
               {g.list.map((x) => {
                 if (x.kind === "round") {
                   const chat = g.chat ?? (feed ? roundChat(feed, x.r) : null);
-                  return <RoundCard key={`round:${x.id}`} r={x.r} who={chat ? `${chat.emoji ? `${chat.emoji} ` : ""}${chat.code || chat.name}` : x.r.lane} colour={chat ? STATE_COLOUR[chat.state] : STATE_COLOUR.need} base={base} now={now} onOpen={() => onRound?.(x.id)} />;
+                  return <RoundCard key={`round:${x.id}`} r={x.r} who={chat ? askerName(chat, priv) : x.r.lane} colour={chat ? STATE_COLOUR[chat.state] : STATE_COLOUR.need} base={base} now={now} onOpen={() => onRound?.(x.id)} />;
                 }
                 const d = x.d, asker = feed ? askerOf(feed, d) : null, chat = g.chat ?? asker?.chat ?? null;
                 return <QuestionCard key={d.id} d={d} who={by === "chat" ? g.who : asker?.who ?? g.who} colour={chat ? STATE_COLOUR[chat.state] : STATE_COLOUR.need} now={now} base={base} onPicture={onRound && d.options.some((o) => !!o.picture || !!o.glb) ? () => onRound(d.id) : undefined} onAnswered={(q, a) => { setAnswered((m) => ({ ...m, [q.id]: a })); onAnswered(); }} />;

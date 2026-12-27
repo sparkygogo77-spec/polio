@@ -11,7 +11,9 @@ import { pollHelper, readSince, sinceStart } from "../since";
 import { chooseIn, useSlides } from "@/features/hub/sandui/Questions";
 import { requestRound } from "@/features/previews/rounds";
 import { askRoundFor, wantRound } from "@/features/sandrounds/store";
-import { QuestionInChat } from "./QuestionInChat";
+import { QuestionInChat, answerInWords } from "./QuestionInChat";
+import { answerIn, fillAnswer, type AskFill } from "../askRow";
+import type { Slide } from "../manager";
 import { questionCards, LaneStrip, badge } from "../cpages/Conversation";
 import { useLive } from "../feed";
 import { useTokenStore } from "../graph/useTokens";
@@ -213,7 +215,7 @@ export const LiveDock=React.memo(function LiveDock({profiles = []}: {profiles?: 
   </div>;
 });
 
-export function StreamQuestions() {
+export function StreamQuestions({ onFill, filled }: { onFill?: (s: Slide, fill: AskFill) => void; filled?: AskFill | null }) {
   const { slides } = useSlides();
   const feed = useLive(s => s.lanes.feed);
   const tokens = useTokenStore(s => s.byId);
@@ -237,7 +239,7 @@ export function StreamQuestions() {
   }
   return <>
     <QuestionInChat slides={cards.map(c => c.s)} openAt={null} tone="var(--accent)" inLine
-      onShow={show} onChoose={chooseIn} onTweak={() => {}} onDone={() => {}} />
+      onShow={show} onChoose={chooseIn} onTweak={() => {}} onDone={() => {}} onFill={onFill} filled={filled} />
     {notice && <small role="status">{notice}</small>}
   </>;
 }
@@ -560,7 +562,12 @@ export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef, fill
   const [openThreads, setOpenThreads] = React.useState<Record<string, boolean>>({});
   const [colors, setColors] = React.useState<ColorMap>({});
   const [draft, setDraft] = React.useState("");
+  /* The question J's box answers now: Send goes to it, not to the group. */
+  const [answering, setAnswering] = React.useState<{ s: Slide; fill: AskFill } | null>(null);
+  const [sending, setSending] = React.useState(false);
+  const boxRef = React.useRef<HTMLTextAreaElement>(null);
   const [status, setStatus] = React.useState("");
+  const [answered, setAnswered] = React.useState("");
   const [pinned, setPinned] = React.useState(true);
   const [showGrid, setShowGrid] = React.useState(false);
   const [stackedView, setStackedView] = React.useState(true);
@@ -650,14 +657,35 @@ export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef, fill
     return false;
   }
 
+  function fillBox(s: Slide, fill: AskFill) {
+    setDraft((was) => fillAnswer(was, answering?.fill ?? null, fill));
+    setAnswering({ s, fill });
+    setReplyTo(null);
+    setStatus(""); setAnswered("");
+    boxRef.current?.focus();
+  }
+  const replyToMessage = (m: GroupMessage) => { setAnswering(null); setReplyTo(m); };
+
   async function onSend(e: React.FormEvent) {
     e.preventDefault();
     const text = draft.trim();
-    if (!text) return;
+    if (!text || sending) return;
+    setAnswered("");
+    if (answering) {
+      const { s, fill } = answering, a = answerIn(draft, fill);
+      if (!a) { setStatus("Say what to change first."); return; }
+      setSending(true);
+      const no = await ("key" in a ? chooseIn(s, a.key) : answerInWords(s, a.words, chooseIn)).catch(() => "Not saved. Your answer is still in the box.");
+      setSending(false);
+      if (no) { setStatus(no); return; }
+      setDraft(""); setAnswering(null); setStatus(""); setAnswered(`Answered: ${s.title}`);
+      return;
+    }
     const ok = await post({ fromId: "j", to: target, replyTo: replyTo?.id ?? null, text });
     if (ok) { setDraft(""); setReplyTo(null); setStatus(""); setPinned(true); }
   }
 
+  const asksShown = target === "all" && modelFilter === "all" && !onlyJ;
   const gridImages = React.useMemo(() => {
     const out: { id: string; src: string; title: string; subtitle: string; color: string; ref?: { kind: string; id: string; label: string } }[] = [];
     for (const m of shown) {
@@ -751,7 +779,7 @@ export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef, fill
   );
 
   const bubble = (m: GroupMessage, depth: number, t?: Thread<GroupMessage>) => <Bubble key={m.id} m={m} byId={byId} colors={colors} notes={notes} messages={messages} depth={depth}
-    onReply={setReplyTo} onReact={(x) => void post({ action: "react", messageId: x.id, emoji: "✅", by: "j" })} onOpenRef={onOpenRef} findIdea={findIdea} onZoom={setZoomImg}
+    onReply={replyToMessage} onReact={(x) => void post({ action: "react", messageId: x.id, emoji: "✅", by: "j" })} onOpenRef={onOpenRef} findIdea={findIdea} onZoom={setZoomImg}
     thread={t} threadOpen={t ? !!openThreads[t.root.id] : false} onThread={t ? () => setOpenThreads((o) => ({ ...o, [t.root.id]: !o[t.root.id] })) : undefined} />;
 
   return (
@@ -855,7 +883,7 @@ export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef, fill
             </div>
           ))}
         </div>
-      ) : stackedView ? (
+      ) : stackedView ? (<>
         <UnifiedGroupDeck
           messages={picked}
           feed={messages}
@@ -866,10 +894,11 @@ export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef, fill
           profiles={coords}
           usageSessions={usageSessions}
           colors={colors}
-          onReply={(m) => setReplyTo(m as GroupMessage)}
+          onReply={(m) => replyToMessage(m as GroupMessage)}
           onOpenRef={onOpenRef}
         />
-      ) : (
+        {asksShown && <div data-gc-questions="" className="shrink-0 overflow-y-auto overscroll-contain" style={{ maxHeight: "min(30%, 220px)" }}><StreamQuestions onFill={fillBox} filled={answering?.fill} /></div>}
+      </>) : (
       /* iPhone-style feed: fills the box and scrolls all the way to the last question */
       <div style={{ position: "relative", flex: fill ? "1 1 0%" : "0 1 auto", minHeight: 0, display: "flex", flexDirection: "column" }}>
         <div ref={feedRef} data-gc-feed="" role="log" aria-label="Messages and questions" onScroll={(e) => setPinned(atBottom(e.currentTarget))} onWheel={(e) => e.stopPropagation()} style={{ display: "flex", flexDirection: "column", gap: 9, flex: "1 1 0%", minHeight: 0, ...(fill ? null : { maxHeight: "min(56dvh, 460px)" }), overscrollBehavior: "contain", touchAction: "pan-y", overflowY: "auto", padding: header.compact ? "4px 2px 8px" : `8px 2px ${FEED_BOTTOM_PAD}px`, scrollPaddingBottom: FEED_BOTTOM_PAD }}>
@@ -886,7 +915,7 @@ export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef, fill
               </div> : null}
             </div>;
           })}
-          {target === "all" && modelFilter === "all" && !onlyJ && <div data-gc-questions="" style={{ flexShrink: 0 }}><StreamQuestions/></div>}
+          {asksShown && <div data-gc-questions="" style={{ flexShrink: 0 }}><StreamQuestions onFill={fillBox} filled={answering?.fill} /></div>}
           <div aria-hidden style={{ flexShrink: 0, height: 1 }} />
         </div>
         {!pinned && <button type="button" data-gc-to-bottom="" onClick={toBottom}
@@ -908,12 +937,22 @@ export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef, fill
             <button type="button" aria-label="Cancel reply" title="Cancel reply" onClick={() => setReplyTo(null)} style={{ background: "none", border: 0, color: "#fff", cursor: "pointer" }}>✕</button>
           </div>
         ) : null}
+        {answering ? (
+          <div data-gc-answering={answering.s.id} style={{ display: "flex", justifyContent: "space-between", fontSize: 10.5, color: "#86efac", padding: "2px 6px", background: "rgba(52,227,162,.12)", borderRadius: 6 }}>
+            <span className="truncate" title={answering.s.title}>Answering {answering.s.who}: {answering.s.title}</span>
+            <button type="button" aria-label="Don't send this as the answer" title="Don't send this as the answer: your words stay in the box" onClick={() => setAnswering(null)} style={{ background: "none", border: 0, color: "#fff", cursor: "pointer" }}>✕</button>
+          </div>
+        ) : null}
         <VoicePromptButton draft={draft} setDraft={setDraft} />
         <div style={{ display: "flex", gap: 5 }}>
-          <input value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => e.stopPropagation()} placeholder={target === "all" ? "Message all coordinators in group chat…" : `Message @${target}…`}
-            style={{ flex: 1, minWidth: 0, padding: "6px 10px", borderRadius: 999, border: "1px solid rgba(255,255,255,.18)", background: "rgba(0,0,0,.35)", color: "#fff", fontSize: 12 }} />
-          <button type="submit" style={{ padding: "6px 12px", borderRadius: 999, border: 0, background: "#2563eb", color: "#fff", fontWeight: 800, fontSize: 11.5, cursor: "pointer" }}>Send</button>
+          <textarea ref={boxRef} data-gc-box="" rows={Math.min(5, draft.split("\n").length)} value={draft}
+            onChange={(e) => { setDraft(e.target.value); if (!e.target.value.trim()) setAnswering(null); }}
+            onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); } }}
+            placeholder={target === "all" ? "Message all coordinators in group chat…" : `Message @${target}…`}
+            style={{ flex: 1, minWidth: 0, padding: "6px 10px", borderRadius: 14, border: "1px solid rgba(255,255,255,.18)", background: "rgba(0,0,0,.35)", color: "#fff", fontSize: 12, lineHeight: 1.35, resize: "none" }} />
+          <button type="submit" disabled={sending} style={{ padding: "6px 12px", borderRadius: 999, border: 0, background: "#2563eb", color: "#fff", fontWeight: 800, fontSize: 11.5, cursor: "pointer" }}>{answering ? "Answer" : "Send"}</button>
         </div>
+        {answered ? <div role="status" className="truncate" style={{ fontSize: 10.5, color: "#86efac" }}>{answered}</div> : null}
         {status ? <div style={{ fontSize: 10.5, color: "#ff9b9b" }}>{status}</div> : null}
       </form>
     </section>

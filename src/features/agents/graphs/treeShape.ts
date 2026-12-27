@@ -8,6 +8,15 @@
  * when the chat wears none of those). Each node carries the depth it sits at and its parent, nothing drawn.
  */
 
+import { lineAppearance } from "../../usage/live/chartEras.ts";
+
+/** A node's name shows, and its line stays bright, only for the one pointed at (else focused); with none, every line is alike. The chat itself has no line, so pointing at it dims none. */
+export function treeLook(nodes: readonly TreeNode[], id: string, pointed?: string, keyboard?: string): { showName: boolean; opacity: number } {
+  const there = (x?: string) => (nodes.some((n) => n.id === x) ? x : undefined);
+  const look = lineAppearance(id, there(pointed), there(keyboard)), active = there(pointed) ?? there(keyboard);
+  return active === "chat" ? { ...look, opacity: 1 } : look;
+}
+
 export type TreeNode = { id: string; depth: 0 | 1 | 2 | 3; parent: string | null };
 
 /**

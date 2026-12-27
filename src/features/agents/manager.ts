@@ -11,7 +11,8 @@
 import { askedChats, byLatest, chatsAbout, isNeonCoordinator, isOpen, type ChatState, type Check, type Decision, type LaneChat, type LaneCoordinator, type LanesFeed, type PictureRound } from "./lanes.ts";
 import { askTime, waitingOf, type Ask } from "./inbox/inbox.ts";
 import { plainWord as plain } from "./plainWord.ts";
-import { exactDesktopTitle, withSingleEmoji, withoutLeadingEmoji } from "./desktopTitle.ts";
+import { exactDesktopTitle, isRawChatId, isSyntheticChatTitle, withSingleEmoji, withoutLeadingEmoji } from "./desktopTitle.ts";
+import { NO_NAME } from "./cpages/agentchats/rules.ts";
 export type { Check, PictureRound, RoundOption } from "./lanes.ts";
 
 /* ------------------------------------------------------------ colour (rules §2) */
@@ -560,6 +561,20 @@ export function labelOf(x: { name: string; code?: string; emoji?: string; realNa
   if (!code || plain(code) === plain(name) || plain(x.name) === plain(badge)) return x.name;
   return `${badge} · ${name}`;
 }
+
+/**
+ * Who asks, on a question or a round: the name J typed, else `labelOf` (the desktop title, else badge and name). An id or a
+ * bare "Opus" is never put beside a code that says more. A private screen keeps the short code.
+ */
+export function askerName(x: Parameters<typeof labelOf>[0], priv = false): string {
+  if (priv) return x.code || x.name;
+  if (exactDesktopTitle(x)) return labelOf(x);
+  const own = (x.realName ?? x.name).trim(), code = isRawChatId(x.code ?? "") ? "" : x.code!.trim(), emoji = (x.emoji ?? "").trim();
+  if (code && (x.namedAt || isSyntheticChatTitle(own))) return withSingleEmoji(emoji, code);
+  return isRawChatId(own) ? NO_NAME : labelOf(x);
+}
+/** The same name for a row that draws the chat's icon itself. */
+export const askerWords = (x: Parameters<typeof labelOf>[0], priv = false): string => { const s = askerName(x, priv); return withoutLeadingEmoji(s, x.emoji) ?? s; };
 
 /** Mark 17 (GUESS, built first): a finished chat is archived once it finished more than a day ago and nothing about it waits on J. */
 export const ARCHIVE_AFTER_MS = 24 * 3600_000;

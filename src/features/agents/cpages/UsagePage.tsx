@@ -8,8 +8,9 @@
 import { useState } from "react";
 import { Button, VirtualList } from "@/core/ui";
 import { useUsageFeed } from "../coordpanel/UsageStrip";
-import { displayChatTitle } from "../desktopTitle";
-import { aggregateUsage, classifyModel, filters, matchesFilter, models, usageWindows, type UsageWindow, type Filter, type Session } from "./modelUsage";
+import { displayChatTitle, isRawChatId } from "../desktopTitle";
+import { NO_NAME } from "./agentchats/rules";
+import { aggregateUsage, classifyModel, comparison, filters, matchesFilter, models, usageWindows, type UsageWindow, type Filter, type Session } from "./modelUsage";
 import { cardFacts } from "../../usage/cardFacts";
 import { TokenBar } from "../../usage/live/Bars";
 import { openUsage } from "../../usage/UsageStrip";
@@ -42,9 +43,8 @@ export function mergeUsageChats(
   for (const [id, session] of index) {
     if (merged.has(id)) continue;
     const { icon, colour } = models[classifyModel(session)];
-    const meta = session as Session & { desktopTitle?: string; sessionName?: string; name?: string; title?: string; code?: string };
-    const name = meta.namedAt ? displayChatTitle(meta, id) : [meta.desktopTitle, meta.sessionName, meta.name, meta.title, meta.code].find(v => typeof v === "string" && v.trim())?.trim();
-    merged.set(id, { id, label: name || id, emoji: icon, colour });
+    const name = displayChatTitle(session, id);
+    merged.set(id, { id, label: isRawChatId(name) ? NO_NAME : name, emoji: icon, colour });
   }
   return Array.from(merged.values(), c => {
     const live = byId[c.id], summary = index.get(c.id);
@@ -59,12 +59,12 @@ const percent = (value: number | null) => value === null ? "—" : Math.round(va
 function Comparison({ data, tone, period, select }: {
   data: ReturnType<typeof aggregateUsage>; tone: string; period: UsageWindow; select: (value: UsageWindow) => void;
 }) {
-  const [expanded, setExpanded] = useState(true);
+  const [expanded, setExpanded] = useState(comparison.open);
   const [showIdle, setShowIdle] = useState(false);
   const idle = data.rows.filter(r => !r.total).length;
   return (
     <section aria-label="Cross-model comparison" className="shrink-0 tabular-nums" style={rowLook(tone)}>
-      <Button size="xs" variant="ghost" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}
+      <Button size="xs" variant="ghost" aria-expanded={expanded} onClick={() => { comparison.open = !expanded; setExpanded(!expanded); }}
         className="w-full justify-between gap-1 px-0 text-plain" title={data.total.toLocaleString() + " tokens"}>
         <span className="truncate">{expanded ? "▾" : "▸"} Cross-model comparison</span>
         <b className="shrink-0">{!expanded && period + " · "}{tok(data.total)} tokens</b>

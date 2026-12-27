@@ -17,6 +17,8 @@ export const filters = ["All", "Neon", "Helium", "Astra", "Opus", "Fable"] as co
 export type Filter = typeof filters[number];
 export const usageWindows = ["10m", "1h", "Session", "All"] as const;
 export type UsageWindow = typeof usageWindows[number];
+/** The Usage page's comparison: folded until J opens it, then as he left it until the page is loaded again. */
+export const comparison = { open: false };
 
 export interface Session {
   id?: string | null; model?: string | null; effort?: string | null;

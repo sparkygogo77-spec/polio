@@ -438,6 +438,20 @@ export function foldNeonTranscript(file: string, rowId = "antigravity-neon-1"): 
   return { id: rowId, at: mtimeMs, total, out: outTotal, turns, steps: thin(steps), ...(plan ? { plan } : {}), ...(live ? { live } : {}) };
 }
 
+/** 🏷 CPANELNAMES: each Antigravity conversation's seat, or null when there is no seats file to say. */
+function seatsByConversation(pleo: string): Map<string, string> | null {
+  const seats = json(join(pleo, "handovers", "seats.json"))?.seats;
+  if (!Array.isArray(seats)) return null;
+  const out = new Map<string, string>();
+  for (const s of seats as Record<string, unknown>[]) {
+    const id = str(s?.id, 80), conversation = str(s?.conversationId, 80).toLowerCase();
+    if (id && conversation) out.set(conversation, id);
+  }
+  return out;
+}
+/** A transcript folded once for each time it changed. */
+const neonFolds = new Map<string, { mtimeMs: number; size: number; row: string; chat: TokenChat | null }>();
+
 /** Every chat row (Claude `local_`, Neon `antigravity-neon-1`, and Astra `neon:*`) active in the last day, with live steps, turns & tasklist dots. */
 export function readTokens(dirs: TokenDirs, now = Date.now(), only: string[] | null = null): TokensRead {
   const sessions = join(dirs.pleo, "agents", "hooks", "sessions");
@@ -471,23 +485,28 @@ export function readTokens(dirs: TokenDirs, now = Date.now(), only: string[] | n
       ...(got.fold.live ? { live: { ...got.fold.live } } : {}),
     });
   }
-  // Automatically surface active Antigravity Neon coordinator transcript (tokens + update_steps dotted tasklist!)
-  if (!only || only.includes("antigravity-neon-1")) {
+  // Automatically surface active Antigravity Neon transcripts (tokens + update_steps dotted tasklist!), each under its own
+  // seat by its conversation id; one with no seat keeps its own id. With no seats file the newest is the coordinator's.
+  const seats = seatsByConversation(dirs.pleo);
+  {
     const brainDir = process.env.NEON_BRAIN_DIR || join(process.env.USERPROFILE || process.env.HOME || "", ".gemini", "antigravity", "brain");
-    let newestFile: string | null = null, newestAt = 0;
+    let found: { file: string; row: string; mtimeMs: number; size: number }[] = [];
     for (const d of names(brainDir)) {
       const f = join(brainDir, d, ".system_generated", "logs", "transcript.jsonl");
       try {
         const st = statSync(f);
-        if (now - st.mtimeMs <= TOKENS_KEEP_MS && st.mtimeMs > newestAt) { newestAt = st.mtimeMs; newestFile = f; }
+        if (now - st.mtimeMs <= TOKENS_KEEP_MS && st.size <= READ_MAX) found.push({ file: f, row: seats ? seats.get(d.toLowerCase()) ?? d : "antigravity-neon-1", mtimeMs: st.mtimeMs, size: st.size });
       } catch { /* ignore */ }
     }
-    if (newestFile) {
-      const folded = foldNeonTranscript(newestFile, "antigravity-neon-1");
-      if (folded) {
-        const had = byRow.get("antigravity-neon-1");
-        if (!had || folded.at >= had.at) byRow.set("antigravity-neon-1", folded);
-      }
+    found.sort((a, b) => b.mtimeMs - a.mtimeMs);
+    if (!seats) found = found.slice(0, 1);
+    for (const f of neonFolds.keys()) if (!found.some((x) => x.file === f)) neonFolds.delete(f);
+    for (const { file, row, mtimeMs, size } of found) {
+      if (only && !only.includes(row)) continue;
+      let kept = neonFolds.get(file);
+      if (!kept || kept.mtimeMs !== mtimeMs || kept.size !== size || kept.row !== row) neonFolds.set(file, (kept = { mtimeMs, size, row, chat: foldNeonTranscript(file, row) }));
+      const had = byRow.get(row);
+      if (kept.chat && (!had || kept.chat.at >= had.at)) byRow.set(row, kept.chat);
     }
   }
   const notes = only ? [] : readNotes(dirs.pleo, now);

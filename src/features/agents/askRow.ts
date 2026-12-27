@@ -166,6 +166,31 @@ export const tweakAnswer = (key: string, label: string, words: string): string =
   const k = key.trim().toUpperCase(), l = label.trim(), w = words.trim();
   return k ? `Tweak ${k}${l && l.toUpperCase() !== k ? ` (${l})` : ""}: ${w}` : `Tweak: ${w}`;
 };
+
+/** A suggested answer standing in J's message box: the question it answers, the option (none for a tweak) and its words. */
+export type AskFill = { id: string; key: string; text: string };
+/** "A: Matte black"; the letter alone when the option has no words of its own. */
+export const suggestAnswer = (id: string, key: string, label: string): AskFill => {
+  const k = key.trim().toUpperCase(), l = label.replace(/\s+/g, " ").trim();
+  return { id, key, text: l && l.toUpperCase() !== k ? `${k}: ${l}` : k };
+};
+/**
+ * J: "questions are answered by simply me clicking on it and it popping up into my box … to edit in my line". What the box
+ * holds after a letter: an untouched suggestion is swapped for the new one; J's own words always stay, with it below them.
+ */
+export function fillAnswer(draft: string, was: AskFill | null, next: AskFill): string {
+  const held = draft.trimEnd();
+  if (was && (held === was.text || held.endsWith(`\n${was.text}`))) return held.slice(0, held.length - was.text.length) + next.text;
+  return held ? `${held}\n${next.text}` : next.text;
+}
+/** What Send answers with: the option itself when its suggestion is untouched, else J's words; null when there is nothing to say yet. */
+export function answerIn(draft: string, fill: AskFill): { key: string } | { words: string } | null {
+  const words = draft.trim();
+  if (!words) return null;
+  if (words !== fill.text) return { words };
+  return fill.key ? { key: fill.key } : null;
+}
+
 /**
  * (J, 29 Nov 22:54: "some thing is automatically dragging my selection … back to the first option after like 3 seconds"):
  * a wanted option is followed once per press (its `n`), never again when the feed re-reads and rebuilds the options.

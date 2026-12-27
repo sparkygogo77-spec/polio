@@ -16,7 +16,7 @@ import "./cpanel-polish.mjs";
 const storage=new Map();
 globalThis.localStorage={getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v)};
 const modules={react:React,"react/jsx-runtime":jsx,"react-dom":{createPortal:children=>children},
-  "@/core/ui":{Button:"button"},"../context":{HELPER_ORIGIN:"http://helper"},"./inspoRegistry":wiki};
+  "@/core/ui":{Button:"button"},"@/core/shell/workspacePages":{useWorkspacePages:f=>f({shown:false,active:null})},"../context":{HELPER_ORIGIN:"http://helper"},"./inspoRegistry":wiki};
 function client(path){
   const source=readFileSync(new URL("../src/features/"+path+".tsx",import.meta.url),"utf8");
   const out={};
@@ -92,6 +92,8 @@ const state={queue:[],done:[],replay:false};
 let started=0;
 state.startNew=()=>{started++;state.queue=news.WHATS_NEW.slice(0,3).map(e=>e.id)};
 Object.assign(modules,{"@/features/studio/board/store":{useStudio:{getState:()=>({})}},"next/navigation":{usePathname:()=>"/"},"./registry":{...news,onScreen:()=>null},
+  "./summary":await import("../src/features/whatsnew/summary.ts"),
+  "./corner":{...await import("../src/features/whatsnew/corner.ts"),useNewsSpot:()=>({}),useFoldForPanel(){}},
   "./store":{autoAllowed:()=>true,useWhatsNew:Object.assign(f=>f(state),{getState:()=>state})}});
 const whats=client("whatsnew/WhatsNew");
 assert.deepEqual(["/","/builder","/builder/a","/studio/design","/home","/api","/phone","/builderish"].map(whats.builderRoute),[true,true,true,true,true,false,false,false]);
@@ -99,12 +101,16 @@ window.setTimeout=fn=>{fn();return 1};
 await mount(whats.WhatsNew);
 assert.equal(started,1);
 await mount(whats.WhatsNew);
+/* Home starts folded to the pill (shouldAutoExpandNews), so the list is one press away. */
+assert.match(document.body.textContent,/New \(3 updates\)/);
+assert.ok(!document.body.textContent.includes("Mark all seen"));
+await click("What's New");
 const summary=document.body.textContent;
 assert.match(summary,/Mark all seen/);
 for(const e of news.WHATS_NEW.slice(0,3))assert.ok(summary.includes(e.text));
 await click("Hide");
 assert.ok(!document.body.textContent.includes("Mark all seen"));
-assert.match(document.body.textContent,/New \(3\)/);
+assert.match(document.body.textContent,/New \(3 updates\)/); /* the pill counts "3 updates" now */
 await React.act(async()=>root.unmount());
 dom.window.close();
 console.log("PASS lane settings, zoom, duplicates, brush history, inspiration overrides and unseen summaries");

@@ -11,6 +11,7 @@
  * message to its last. The molecule: a coordinator's kits sit on an inner ring, each chat an atom bonded to the kits it
  * wears, placed between them, so a different mix of kits draws a different shape.
  */
+import { lineAppearance } from "../../usage/live/chartEras.ts";
 import type { NowStack } from "./now.ts";
 import { short } from "./model.ts";
 
@@ -39,6 +40,14 @@ export function costLine(dots: CostDot[]): CostLine | null {
   const b = den ? num / den : 0, a = avg - b * mx;
   const verdict = Math.abs(b) < avg * 0.03 ? "flat" : b < 0 ? "cheaper" : "dearer";
   return { avg, a, b, verdict, change: b };
+}
+
+/** The graph's lines, pointed at like its dots. */
+export const COST_LINES = { avg: "line:average", trend: "line:trend", joined: "line:joined" } as const;
+/** A dot's or a line's look: its name and value only while it is hovered, else focused, else pinned; all alike while none is. One that has left the graph counts for nothing. */
+export function costLook(dots: readonly Pick<CostDot, "id">[], id: string, on: { hover?: string | null; focus?: string | null; pin?: string | null }) {
+  const there = (x?: string | null) => (x && (dots.some((d) => d.id === x) || Object.values(COST_LINES).some((l) => l === x)) ? x : undefined);
+  return lineAppearance(id, there(on.hover), there(on.focus) ?? there(on.pin));
 }
 
 /** The sentence over the dots. */
