@@ -1,10 +1,12 @@
 "use client";
 import dynamic from "next/dynamic";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { hearOtherTabs } from "@/core/otherTabs";
 import { isTypingTarget } from "@/core/lib/env";
 import type { RouteProps } from "@/core/types";
 import { fetchDoc } from "../research/live";
 import { applyEdits, bytesOf, sectionsOf, shape, sourcesOf, toFolio, type Block, type Folio } from "./format";
+import { clearEdits, editBlock, editsKey, readEdits, type PaperEdits } from "./edits";
 import { SAMPLE } from "./sample";
 import { CSS } from "./styles";
 
@@ -14,36 +16,34 @@ const ObjectView = dynamic(() => import("./ObjectView").then((m) => m.ObjectView
 type View = "page" | "slides" | "object";
 const VIEWS: { id: View; label: string }[] = [{ id: "page", label: "Page" }, { id: "slides", label: "Slides" }, { id: "object", label: "Object" }];
 
+const store = () => window.localStorage;
+
 /** The paper for this address, with his edits (kept in this browser) laid over it. */
 function useFolio(id: string) {
   const [base, setBase] = useState<Folio | null>(null);
   const [missing, setMissing] = useState(false);
-  const [edits, setEdits] = useState<Record<string, string>>({});
-  const key = `folio:${id || "sample"}`;
+  const [{ edits, unsaved }, setKept] = useState<PaperEdits>({ edits: {}, unsaved: {} });
+  const key = editsKey(id);
 
   useEffect(() => {
     let live = true;
     setMissing(false);
     setBase(id ? null : SAMPLE);
-    try { setEdits(JSON.parse(localStorage.getItem(key) || "{}")); } catch { setEdits({}); }
+    setKept(readEdits(store, key));
+    /* The same paper edited, or reset, in another tab. */
+    const deaf = hearOtherTabs(key, () => setKept((k) => readEdits(store, key, k.unsaved)));
     if (id) void fetchDoc(id).then((d) => { if (live) { if (d) setBase(toFolio(d)); else setMissing(true); } });
-    return () => { live = false; };
+    return () => { live = false; deaf(); };
   }, [id, key]);
 
-  const save = (next: Record<string, string>) => {
-    setEdits(next);
-    try {
-      if (Object.keys(next).length) localStorage.setItem(key, JSON.stringify(next));
-      else localStorage.removeItem(key);
-    } catch { /* private window: the edit lasts until reload */ }
-  };
   const folio = useMemo(() => (base ? applyEdits(base, edits) : null), [base, edits]);
   return {
     folio,
     missing,
     edited: Object.keys(edits).length > 0,
-    edit: (b: string, text: string) => save({ ...edits, [b]: text }),
-    reset: () => save({}),
+    unsaved: Object.keys(unsaved).length > 0,
+    edit: (b: string, text: string) => setKept(editBlock(store, key, unsaved, b, text)),
+    reset: () => setKept(clearEdits(store, key)),
   };
 }
 
@@ -144,7 +144,7 @@ function Slides({ folio }: { folio: Folio }) {
 }
 
 export function FolioPage({ params }: RouteProps) {
-  const { folio, missing, edited, edit, reset } = useFolio(params.id ?? "");
+  const { folio, missing, edited, unsaved, edit, reset } = useFolio(params.id ?? "");
   const [view, setView] = useState<View>("page");
   const [picked, setPicked] = useState<string | null>(null);
   const parts = useMemo(() => (folio ? shape(folio) : []), [folio]);
@@ -157,6 +157,7 @@ export function FolioPage({ params }: RouteProps) {
           <button key={v.id} className="fo-btn" aria-pressed={view === v.id} onClick={() => { setView(v.id); setPicked(null); }}>{v.label}</button>
         ))}
         {folio && <span className="fo-quiet" data-folio-bytes>this paper: {bytesOf(folio).toLocaleString("en-GB")} bytes</span>}
+        {unsaved && <span className="fo-quiet" role="status" data-folio-unsaved>Not saved: this browser is full. Your edit goes when you reload.</span>}
         {edited && <button className="fo-btn" onClick={reset}>Reset</button>}
       </div>
       {!folio ? (
