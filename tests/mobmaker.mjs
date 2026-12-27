@@ -73,7 +73,7 @@ check("23. a bad call explains itself", (await run(["ask", "--lane", "glowmoth",
 
 // 5. Wiring: New → Mob opens the console; the picks float in the Builder; the Helper has the doors.
 const src = (p) => readFileSync(join(REPO, p), "utf8");
-check("24. New has a Mob option that opens the console", /id: "mob"/.test(src("src/features/hub/hubData.ts")) && /o\.id === "mob" \? openMobMaker\(\)/.test(src("src/features/hub/Projects.tsx")) && /<MobConsole \/>/.test(src("src/features/hub/Projects.tsx")));
+check("24. New has a Mob option that opens the console", /id: "mob"/.test(src("src/features/hub/hubData.ts")) && /onPick=\{pickNew\}/.test(src("src/features/hub/Projects.tsx")) && /const pickNew = .*if \(o\.id !== "mob"\) return ask\(o\.start\)\(\); if \(useSandbox\.getState\(\)\.view\) openInSandbox\("mob"\); else openMobMaker\(\); \};/.test(src("src/features/hub/Projects.tsx")) && /<MobConsole \/>/.test(src("src/features/hub/Projects.tsx")));
 check("25. the picks are mounted in the Builder", /<MobPicks \/>/.test(src("src/features/studio/page/StudioPage.tsx")));
 check("26. the Helper serves /mobmaker/start, /picks, /answer", ["/mobmaker/start", "/mobmaker/picks", "/mobmaker/answer"].every((d) => src("helper/server/server.ts").includes(d)));
 

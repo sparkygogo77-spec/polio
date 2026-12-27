@@ -142,7 +142,7 @@ for (const at of sites) {
   const doc = JSON.parse(readFileSync(at, "utf8"));
   const nodes = doc.behaviours ? attachCaptured(doc.nodes, doc.behaviours, doc.keyframes) : doc.nodes;
   const v = siteVersions(nodes, doc.keyframes ?? [], doc.brief?.name);
-  const host = at.split("/sites/")[1].split("/")[0];
+  const host = at.split(/[\\/]sites[\\/]/)[1].split(/[\\/]/)[0];
   const off = v.filter((x) => !onShelf(x.item));
   check(`6. ${host}: every effect it brought is a version of a shelf item`, v.length > 0 && off.length === 0, off.map((x) => x.item).join(", ") || v.map((x) => `${x.item} (${x.parts.length})`).join(", "));
   const keys = v.map((x) => `${x.item}|${x.host}`);
