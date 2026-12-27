@@ -11,6 +11,7 @@ import { OC_MAP_REPORT } from "./reports/ocTerrainWeatherPopulation.ts";
 import { LEARNING_ROADMAP_REPORT } from "./reports/learningModelsRoadmap.ts";
 import { SOCAL_FAULTS_REPORT } from "./reports/socalEarthquakeFaults.ts";
 import { HEART_HEMODYNAMICS_REPORT } from "./reports/humanHeartHemodynamics.ts";
+import { ELECTRONIC_CIRCUITS_REPORT } from "./reports/electronicCircuitsRf.ts";
 
 export {
   ANATOMY_REPORT,
@@ -18,6 +19,7 @@ export {
   LEARNING_ROADMAP_REPORT,
   SOCAL_FAULTS_REPORT,
   HEART_HEMODYNAMICS_REPORT,
+  ELECTRONIC_CIRCUITS_REPORT,
 };
 
 export const LEARNING_REPORTS: readonly unknown[] = [
@@ -26,6 +28,7 @@ export const LEARNING_REPORTS: readonly unknown[] = [
   LEARNING_ROADMAP_REPORT,
   SOCAL_FAULTS_REPORT,
   HEART_HEMODYNAMICS_REPORT,
+  ELECTRONIC_CIRCUITS_REPORT,
 ];
 
 export const LEARNING_REPORT_IDS = [
@@ -34,6 +37,7 @@ export const LEARNING_REPORT_IDS = [
   "learning-models-roadmap",
   "socal-earthquake-faults",
   "human-heart-hemodynamics",
+  "electronic-circuits-rf",
 ] as const;
 
 /** The bundled learning reports as Library list rows, skipping any id already seen on disk. */

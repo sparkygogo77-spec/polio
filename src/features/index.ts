@@ -41,5 +41,6 @@ import { ocmap } from "./ocmap";
 import { learning } from "./learning";
 import { faults } from "./faults";
 import { heart } from "./heart";
+import { circuits } from "./circuits";
 
-export const modules: FeatureModule[] = [builds, studio, showcase, tweets, keys, account, tour, whatsnew, agents, markup, drawpad, pasteup, audit, models, bench, choices, research, learning, anatomy, ocmap, faults, heart, liveRenders, studioLive, genfeed, sound, fplab, mobmaker, sizechart, helix, folio, loadout, testbox, usage, samples, skins];
+export const modules: FeatureModule[] = [builds, studio, showcase, tweets, keys, account, tour, whatsnew, agents, markup, drawpad, pasteup, audit, models, bench, choices, research, learning, anatomy, ocmap, faults, heart, circuits, liveRenders, studioLive, genfeed, sound, fplab, mobmaker, sizechart, helix, folio, loadout, testbox, usage, samples, skins];
