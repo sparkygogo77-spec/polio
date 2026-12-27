@@ -1,0 +1,261 @@
+/** Six common US cars. Every number carries the page it was read on, or says it is an estimate. Pure data. */
+import type { Fact, Gearbox, Spec, VehicleData, VehicleId } from "../types.ts";
+
+export const SOURCES = {
+  f150Towing: "https://www.vdm.ford.com/content/dam/brand_ford/en_us/brand/towing/pdf/2024-Ford-F-150-Towing-Guide.pdf",
+  f150Specs: "https://media.ford.com/content/dam/fordmedia/North%20America/US/product/2024/f150/2024%20Ford%20F-150%20Tech%20Specs.pdf",
+  tenSpeed: "https://en.wikipedia.org/wiki/Ford-GM_10-speed_automatic_transmission",
+  jeep: "https://s3.amazonaws.com/chryslermedia.iconicweb.com/mediasite/specs/2026_JP_Wrangler_SPl4u58u77eeicb0t51n2lc8s5fg.pdf",
+  civic: "https://hondanews.com/en-US/releases/release-c28e8d1efb94e520fef21ff3f800cb30-2025-honda-civic-sedan-specifications-features",
+  camryPress: "https://pressroom.toyota.com/toyota-camry-goes-exclusively-hybrid-plus-a-new-look-and-more-technology/",
+  camryWiki: "https://en.wikipedia.org/wiki/Toyota_Camry_(XV80)",
+  ornl: "https://info.ornl.gov/sites/publications/files/Pub26762.pdf",
+  teslaManual: "https://www.tesla.com/ownersmanual/modely/en_ca/GUID-E414862C-CFA1-4A0B-9548-BE21C32CAA58.html",
+  teslaWiki: "https://en.wikipedia.org/wiki/Tesla_Model_Y",
+  teslaPack: "https://insideevs.com/news/594613/tesla-model-y-long-range-made-in-texas/",
+  mustangSpecs: "https://www.fromtheroad.ford.com/content/dam/fordmediasite/us/en/library/2026/specs/2026_Mustang_Technical_Specs.pdf",
+  mustangData: "https://auto-data.net/en/ford-mustang-vii-gt-5.0-v8-446hp-51123",
+} as const;
+
+const EST = "Estimate for teaching: not confirmed on a maker's page.";
+const s = (value: number, unit: string, source: string): Spec => ({ value, unit, source, status: "sourced" });
+const e = (value: number, unit: string, why = EST): Spec => ({ value, unit, source: why, status: "estimated" });
+const f = (text: string, source: string): Fact => ({ text, source, status: "sourced" });
+const g = (text: string): Fact => ({ text, source: "General knowledge: not checked against a maker's page.", status: "estimated" });
+const list = (values: readonly number[], source: string): Spec[] => values.map((v) => s(v, ":1", source));
+
+const TEN_SPEED = [4.696, 2.985, 2.146, 1.769, 1.52, 1.275, 1, 0.854, 0.689, 0.636];
+const tenSpeed = (axle: Spec): Gearbox => ({ id: "auto", name: "10-speed automatic", ratios: list(TEN_SPEED, SOURCES.tenSpeed), axle });
+
+/** The hybrid gear set the page works with: a 2007 car, because that one was taken apart and counted. */
+export const POWER_SPLIT = {
+  note: "Example gear set from the 2007 Camry, counted by Oak Ridge National Laboratory. The 2025 unit is not confirmed.",
+  sunTeeth: s(30, "teeth", SOURCES.ornl),
+  ringTeeth: s(78, "teeth", SOURCES.ornl),
+  planetTeeth: s(23, "teeth", SOURCES.ornl),
+  finalRatio: s(3.542, ":1", SOURCES.ornl),
+  /** 57 ring teeth over 23 sun teeth: how far the drive motor is geared down before it joins the ring. */
+  motorReduction: s(57 / 23, ":1", SOURCES.ornl),
+} as const;
+
+export const VEHICLES: readonly VehicleData[] = [
+  {
+    id: "f150", name: "Ford F-150", exact: "2024 Ford F-150, 3.5L EcoBoost V6, 4x4",
+    oneLine: "A separate steel frame carries the load, with leaf springs at the back.",
+    color: "#60a5fa", kind: "stepped", frame: "ladder", body: "pickup", engineDirection: "lengthways", cylinders: 6,
+    driven: "all", frontAxle: "independent", rearAxle: "solid", rearSprings: "leaf",
+    engine: {
+      name: "3.5L twin-turbo V6",
+      hp: s(400, "hp", SOURCES.f150Specs), hpRpm: s(6000, "rpm", SOURCES.f150Specs),
+      torqueLbFt: s(500, "lb-ft", SOURCES.f150Specs), torqueRpm: s(3100, "rpm", SOURCES.f150Specs),
+      idleRpm: e(650, "rpm"), redlineRpm: e(6500, "rpm"),
+    },
+    motors: null, batteryChargeKw: null,
+    gearboxes: [tenSpeed(e(3.73, ":1", "Your own input: the ratio for this exact truck was not confirmed. 3.73 is only a starting value."))],
+    lowRange: null,
+    curbLb: e(4950, "lb"), frontShare: e(0.57, "of weight"), wheelbaseIn: e(145, "in"), trackIn: e(67, "in"),
+    cgHeightIn: e(28, "in"), tyreDiameterIn: e(32, "in"), efficiency: e(0.85, "of power"),
+    rollStiffness: e(1450, "lb-ft per degree"), barStiffness: e(450, "lb-ft per degree"),
+    towingLb: s(13500, "lb", SOURCES.f150Towing),
+    gcwrLb: e(17000, "lb", "Your own input: the limit for this exact truck was not confirmed. Read it off the real truck's towing guide."),
+    compare: {
+      chassis: g("Body bolted on a ladder frame"),
+      engineDirection: g("Lengthways, in front"),
+      driven: f("All four, through a transfer case", SOURCES.f150Specs),
+      gearbox: f("10-speed automatic", SOURCES.tenSpeed),
+      front: g("Independent, wishbones and coils"),
+      rear: f("Solid axle on leaf springs", SOURCES.f150Specs),
+      brakes: g("Friction discs only"),
+      weight: e2("57 / 43"),
+      path: g("Engine, gearbox, transfer case, two shafts, two axles"),
+    },
+    notes: ["Up to 13,500 lb of towing is for the right setup, not every F-150.", "Low range is left out: its ratio was not confirmed for this truck."],
+  },
+  {
+    id: "wrangler", name: "Jeep Wrangler Rubicon", exact: "2026 Jeep Wrangler Rubicon, 4-door, 3.6L V6",
+    oneLine: "Two solid axles, two lockers and a very low crawling gear.",
+    color: "#a3e635", kind: "stepped", frame: "ladder", body: "boxy", engineDirection: "lengthways", cylinders: 6,
+    driven: "all", frontAxle: "solid", rearAxle: "solid", rearSprings: "coil",
+    engine: {
+      name: "3.6L V6",
+      hp: s(285, "hp", SOURCES.jeep), hpRpm: s(6400, "rpm", SOURCES.jeep),
+      torqueLbFt: s(260, "lb-ft", SOURCES.jeep), torqueRpm: s(4800, "rpm", SOURCES.jeep),
+      idleRpm: e(700, "rpm"), redlineRpm: e(6600, "rpm"),
+    },
+    motors: null, batteryChargeKw: null,
+    gearboxes: [
+      { id: "manual", name: "6-speed manual", ratios: list([5.13, 2.63, 1.53, 1, 0.81, 0.72], SOURCES.jeep), axle: s(4.1, ":1", SOURCES.jeep), curbLb: s(4594, "lb", SOURCES.jeep), frontLb: s(2435, "lb", SOURCES.jeep) },
+      { id: "auto", name: "8-speed automatic", ratios: list([4.71, 3.13, 2.1, 1.67, 1.28, 1, 0.84, 0.67], SOURCES.jeep), axle: s(4.1, ":1", SOURCES.jeep), curbLb: s(4623, "lb", SOURCES.jeep), frontLb: s(2451, "lb", SOURCES.jeep) },
+    ],
+    lowRange: s(4, ":1", SOURCES.jeep),
+    curbLb: s(4623, "lb", SOURCES.jeep), frontShare: s(2451 / 4623, "of weight", SOURCES.jeep), wheelbaseIn: s(118.4, "in", SOURCES.jeep),
+    trackIn: e(63, "in"), cgHeightIn: e(29, "in"), tyreDiameterIn: s(32.7, "in", SOURCES.jeep), efficiency: e(0.85, "of power"),
+    rollStiffness: e(700, "lb-ft per degree"), barStiffness: e(500, "lb-ft per degree"),
+    towingLb: s(5000, "lb", SOURCES.jeep), gcwrLb: s(10300, "lb", SOURCES.jeep),
+    compare: {
+      chassis: g("Body bolted on a ladder frame"),
+      engineDirection: g("Lengthways, in front"),
+      driven: f("All four, with low range and lockers at both ends", SOURCES.jeep),
+      gearbox: f("6-speed manual or 8-speed automatic", SOURCES.jeep),
+      front: f("Solid axle on links, track bar and coils", SOURCES.jeep),
+      rear: f("Solid axle on links, track bar and coils", SOURCES.jeep),
+      brakes: g("Friction discs only"),
+      weight: f("53 / 47", SOURCES.jeep),
+      path: f("Engine, gearbox, transfer case, two shafts, two solid axles", SOURCES.jeep),
+    },
+    notes: ["The front sway bar can be unhooked by a switch so the axle can move further.", "Tyre height is worked out from the listed size, LT285/70R17.", "The manual has lower limits: 8,500 lb combined and 3,500 lb of trailer."],
+  },
+  {
+    id: "civic", name: "Honda Civic", exact: "2025 Honda Civic sedan LX, 2.0L",
+    oneLine: "A one-piece body with the whole drivetrain packed sideways over the front wheels.",
+    color: "#f87171", kind: "cvt", frame: "unibody", body: "sedan", engineDirection: "sideways", cylinders: 4,
+    driven: "front", frontAxle: "independent", rearAxle: "independent", rearSprings: "coil",
+    engine: {
+      name: "2.0L four-cylinder",
+      hp: s(150, "hp", SOURCES.civic), hpRpm: s(6400, "rpm", SOURCES.civic),
+      torqueLbFt: s(133, "lb-ft", SOURCES.civic), torqueRpm: s(4000, "rpm", SOURCES.civic), torqueRpmEnd: s(5000, "rpm", SOURCES.civic),
+      idleRpm: e(700, "rpm"), redlineRpm: e(6700, "rpm"),
+    },
+    motors: null, batteryChargeKw: null,
+    gearboxes: [{ id: "cvt", name: "CVT (belt, no steps)", ratios: list([2.526, 0.408], SOURCES.civic), axle: e(4.8, ":1", "Estimate: Honda's sheet was searched and the final drive was not found.") }],
+    lowRange: null,
+    curbLb: s(2877, "lb", SOURCES.civic), frontShare: s(0.61, "of weight", SOURCES.civic), wheelbaseIn: s(107.7, "in", SOURCES.civic),
+    trackIn: e(61, "in"), cgHeightIn: e(21, "in"), tyreDiameterIn: e(25, "in"), efficiency: e(0.85, "of power"),
+    rollStiffness: e(520, "lb-ft per degree"), barStiffness: e(330, "lb-ft per degree"), towingLb: null, gcwrLb: null,
+    compare: {
+      chassis: g("One-piece body (unibody)"),
+      engineDirection: g("Sideways, in front"),
+      driven: g("Front"),
+      gearbox: f("CVT: any ratio from 2.526 to 0.408", SOURCES.civic),
+      front: f("MacPherson struts", SOURCES.civic),
+      rear: f("Independent, multi-link", SOURCES.civic),
+      brakes: g("Friction discs only"),
+      weight: f("61 / 39", SOURCES.civic),
+      path: g("Engine, belt gearbox, two short front shafts"),
+    },
+    notes: ["The 1.5L turbo is not in this sedan's 2025 list. It lives on in the Civic Si (200 hp, read in search results only)."],
+  },
+  {
+    id: "camry", name: "Toyota Camry Hybrid", exact: "2025 Toyota Camry, front-wheel drive",
+    oneLine: "One small gear set blends an engine and two electric machines.",
+    color: "#2dd4bf", kind: "hybrid", frame: "unibody", body: "sedan", engineDirection: "sideways", cylinders: 4,
+    driven: "front", frontAxle: "independent", rearAxle: "independent", rearSprings: "coil",
+    engine: {
+      name: "2.5L four-cylinder (A25A-FXS)",
+      hp: s(184, "hp", SOURCES.camryWiki), hpRpm: s(6000, "rpm", SOURCES.camryWiki),
+      torqueLbFt: s(163, "lb-ft", SOURCES.camryWiki), torqueRpm: s(5200, "rpm", SOURCES.camryWiki),
+      idleRpm: e(1000, "rpm"), redlineRpm: e(6300, "rpm"),
+    },
+    motors: { front: { name: "Drive motor (MG2)", torqueNm: e(200, "N·m"), powerKw: e(100, "kW"), ratio: s((57 / 23) * 3.542, ":1", SOURCES.ornl) } },
+    batteryChargeKw: e(30, "kW", "Estimate: about the 41 hp gap between the 225 hp total and the 184 hp engine."),
+    gearboxes: [{ id: "split", name: "Planetary power split", ratios: [], axle: s(3.542, ":1", SOURCES.ornl) }],
+    lowRange: null,
+    curbLb: s(3450, "lb", SOURCES.camryPress), frontShare: e(0.6, "of weight"), wheelbaseIn: e(111, "in"), trackIn: e(63, "in"),
+    cgHeightIn: e(21.5, "in"), tyreDiameterIn: e(26.5, "in"), efficiency: e(1, "of power", "Losses are left out so the power sums stay easy to check."),
+    rollStiffness: e(580, "lb-ft per degree"), barStiffness: e(360, "lb-ft per degree"), towingLb: null, gcwrLb: null,
+    compare: {
+      chassis: g("One-piece body (unibody)"),
+      engineDirection: g("Sideways, in front"),
+      driven: f("Front (all-wheel drive is a separate version)", SOURCES.camryPress),
+      gearbox: f("Planetary power split, no steps", SOURCES.ornl),
+      front: g("MacPherson struts"),
+      rear: f("Independent, multi-link", SOURCES.camryPress),
+      brakes: g("Motor slows the car first, friction discs do the rest"),
+      weight: e2("60 / 40"),
+      path: f("Engine and motors meet in one gear set, then two front shafts", SOURCES.ornl),
+    },
+    notes: ["225 hp is the total. The weight is the lightest trim of a 3,450 to 3,649 lb range.", "The gear teeth are from the 2007 Camry. The 2025 unit, its motor torque and its battery size are not confirmed."],
+  },
+  {
+    id: "model-y", name: "Tesla Model Y", exact: "Tesla Model Y Long Range, all-wheel drive",
+    oneLine: "A flat battery under the floor, a motor at each end and one gear.",
+    color: "#c084fc", kind: "electric", frame: "unibody", body: "crossover", engineDirection: "none", cylinders: 0,
+    driven: "all", frontAxle: "independent", rearAxle: "independent", rearSprings: "coil",
+    engine: null,
+    motors: {
+      front: { name: "Front induction motor", torqueNm: e(220, "N·m"), powerKw: e(130, "kW"), ratio: s(9, ":1", SOURCES.teslaManual) },
+      rear: { name: "Rear permanent-magnet motor", torqueNm: e(330, "N·m"), powerKw: e(190, "kW"), ratio: s(9, ":1", SOURCES.teslaManual) },
+    },
+    batteryChargeKw: e(85, "kW"),
+    gearboxes: [{ id: "single", name: "One fixed gear at each end", ratios: [], axle: s(9, ":1", SOURCES.teslaManual) }],
+    lowRange: null,
+    curbLb: e(4400, "lb"), frontShare: e(0.48, "of weight"), wheelbaseIn: e(114, "in"), trackIn: e(64, "in"),
+    cgHeightIn: e(20, "in"), tyreDiameterIn: e(28, "in"), efficiency: e(0.92, "of power"),
+    rollStiffness: e(900, "lb-ft per degree"), barStiffness: e(520, "lb-ft per degree"), towingLb: null, gcwrLb: null,
+    compare: {
+      chassis: g("One-piece body with a flat battery pack bolted under it"),
+      engineDirection: g("No engine"),
+      driven: f("All four, a motor at each end", SOURCES.teslaManual),
+      gearbox: f("One fixed 9:1 gear at each end", SOURCES.teslaManual),
+      front: g("Independent, wishbones and coils"),
+      rear: g("Independent, multi-link"),
+      brakes: g("Motors slow the car first, friction discs do the rest"),
+      weight: e2("48 / 52"),
+      path: f("Battery, two motors, two gear sets, four short shafts", SOURCES.teslaManual),
+    },
+    notes: ["This car's pack uses 2170 cells and is not structural: it is a flat box under a normal floor.", "Some Texas-built cars had a structural pack with 4680 cells, where the pack is the floor.", "Motor torque and power are estimates. The sources read do not give them."],
+  },
+  {
+    id: "mustang", name: "Ford Mustang GT", exact: "Ford Mustang GT, 5.0L V8 (2024 power, 2026 gearing sheet)",
+    oneLine: "A high-revving V8 in front sends everything to the back wheels.",
+    color: "#fb923c", kind: "stepped", frame: "unibody", body: "coupe", engineDirection: "lengthways", cylinders: 8,
+    driven: "rear", frontAxle: "independent", rearAxle: "independent", rearSprings: "coil",
+    engine: {
+      name: "5.0L V8",
+      hp: s(480, "hp", SOURCES.mustangSpecs), hpRpm: s(7150, "rpm", SOURCES.mustangSpecs),
+      torqueLbFt: s(415, "lb-ft", SOURCES.mustangSpecs), torqueRpm: s(4900, "rpm", SOURCES.mustangSpecs),
+      idleRpm: e(700, "rpm"), redlineRpm: e(7500, "rpm"),
+    },
+    motors: null, batteryChargeKw: null,
+    gearboxes: [
+      { id: "manual", name: "6-speed manual", ratios: list([3.23, 2.1, 1.42, 1, 0.81, 0.62], SOURCES.mustangSpecs), axle: s(3.55, ":1", SOURCES.mustangSpecs) },
+      tenSpeed(s(3.15, ":1", SOURCES.mustangSpecs)),
+    ],
+    lowRange: null,
+    curbLb: s(3821, "lb", SOURCES.mustangData), frontShare: e(0.54, "of weight"), wheelbaseIn: s(107.05, "in", SOURCES.mustangData),
+    trackIn: e(63, "in"), cgHeightIn: e(20, "in"), tyreDiameterIn: e(27, "in"), efficiency: e(0.85, "of power"),
+    rollStiffness: e(850, "lb-ft per degree"), barStiffness: e(650, "lb-ft per degree"), towingLb: null, gcwrLb: null,
+    compare: {
+      chassis: g("One-piece body (unibody)"),
+      engineDirection: g("Lengthways, in front"),
+      driven: g("Rear"),
+      gearbox: f("6-speed manual or 10-speed automatic", SOURCES.mustangSpecs),
+      front: g("MacPherson-type struts"),
+      rear: f("Independent, multi-link", SOURCES.mustangData),
+      brakes: g("Friction discs only"),
+      weight: e2("54 / 46"),
+      path: f("Engine, gearbox, one long driveshaft, limited-slip rear", SOURCES.mustangSpecs),
+    },
+    notes: ["Power is from the 2024 car and gearing from Ford's 2026 sheet.", "What the driveshaft is made of was not confirmed, so it is left out."],
+  },
+];
+
+function e2(text: string): Fact {
+  return { text, source: EST, status: "estimated" };
+}
+
+export function getVehicle(id: string): VehicleData | null {
+  return VEHICLES.find((v) => v.id === id) ?? null;
+}
+
+export const COMPARE_ROWS: readonly { key: keyof VehicleData["compare"]; label: string; why: string }[] = [
+  { key: "chassis", label: "Chassis", why: "A separate frame takes towing and twisting loads. A one-piece body is lighter and stiffer for its weight." },
+  { key: "engineDirection", label: "Engine direction", why: "Sideways leaves more cabin room. Lengthways lines up with a shaft to the back." },
+  { key: "driven", label: "Driven wheels", why: "Pulling away pushes weight onto the back wheels, so where the drive goes decides how much grip it can use." },
+  { key: "gearbox", label: "Gearbox", why: "An engine is strong only in part of its range, so gears keep it there. Electric motors need far less help." },
+  { key: "front", label: "Front suspension", why: "Independent wheels steer and ride better. A solid axle is tough and keeps its tyres square to each other." },
+  { key: "rear", label: "Rear suspension", why: "On a solid axle a bump on one side tilts the other wheel. Independent wheels move on their own." },
+  { key: "brakes", label: "Brakes and energy recovery", why: "A motor can turn motion back into charge. Friction brakes can only turn it into heat." },
+  { key: "weight", label: "Weight front / rear, %", why: "Weight over the driven wheels helps them grip when you set off." },
+  { key: "path", label: "Path of the power", why: "Every extra shaft and gear adds weight and loses a little power, but lets the drive reach more wheels." },
+];
+
+/** Every Spec inside a value, with its path. The test walks this so no number slips in unmarked. */
+export function collectSpecs(root: unknown, at = ""): { path: string; spec: Spec }[] {
+  if (!root || typeof root !== "object") return [];
+  const o = root as Record<string, unknown>;
+  if (typeof o.value === "number" && "status" in o) return [{ path: at, spec: root as Spec }];
+  return Object.entries(o).flatMap(([k, v]) => collectSpecs(v, at ? `${at}.${k}` : k));
+}
+
+export type { VehicleId };

@@ -1,0 +1,155 @@
+/** Shared shapes for /vehicles. Types only, so every file here can import them without pulling anything in. */
+
+export type VehicleId = "f150" | "wrangler" | "civic" | "camry" | "model-y" | "mustang";
+export type SpecStatus = "sourced" | "estimated";
+
+/** One number, where it came from, and whether it was read there or is our own estimate. */
+export interface Spec {
+  value: number;
+  unit: string;
+  /** The page it was read on, or a plain sentence saying why it is an estimate. */
+  source: string;
+  status: SpecStatus;
+}
+
+/** One described fact (a layout, a suspension type), marked the same way as a number. */
+export interface Fact {
+  text: string;
+  source: string;
+  status: SpecStatus;
+}
+
+export type Result<T> = { ok: true; value: T } | { ok: false; error: string };
+
+export type DriveKind = "stepped" | "cvt" | "hybrid" | "electric";
+export type DrivenWheels = "front" | "rear" | "all";
+export type EngineDirection = "lengthways" | "sideways" | "none";
+export type RearAxle = "solid" | "independent";
+
+export interface Gearbox {
+  id: string;
+  name: string;
+  /** Stepped ratios, first gear first. For a CVT: the lowest and highest ratio only. */
+  ratios: readonly Spec[];
+  axle: Spec;
+  curbLb?: Spec;
+  frontLb?: Spec;
+}
+
+export interface EngineSpec {
+  name: string;
+  hp: Spec;
+  hpRpm: Spec;
+  torqueLbFt: Spec;
+  /** Where the torque peak starts, and where it ends if it is a flat top. */
+  torqueRpm: Spec;
+  torqueRpmEnd?: Spec;
+  idleRpm: Spec;
+  redlineRpm: Spec;
+}
+
+export interface MotorSpec {
+  name: string;
+  torqueNm: Spec;
+  powerKw: Spec;
+  ratio: Spec;
+}
+
+export type CompareKey =
+  | "chassis" | "engineDirection" | "driven" | "gearbox" | "front" | "rear" | "brakes" | "weight" | "path";
+
+export interface VehicleData {
+  id: VehicleId;
+  name: string;
+  /** Exactly which car the numbers belong to. */
+  exact: string;
+  oneLine: string;
+  color: string;
+  kind: DriveKind;
+  frame: "ladder" | "unibody";
+  body: "pickup" | "boxy" | "sedan" | "crossover" | "coupe";
+  engineDirection: EngineDirection;
+  cylinders: 0 | 4 | 6 | 8;
+  driven: DrivenWheels;
+  frontAxle: RearAxle;
+  rearAxle: RearAxle;
+  rearSprings: "leaf" | "coil";
+  engine: EngineSpec | null;
+  motors: { front?: MotorSpec; rear?: MotorSpec } | null;
+  /** Most the battery may take in while slowing, or null when the car cannot recover energy. */
+  batteryChargeKw: Spec | null;
+  gearboxes: readonly Gearbox[];
+  lowRange: Spec | null;
+  curbLb: Spec;
+  frontShare: Spec;
+  wheelbaseIn: Spec;
+  trackIn: Spec;
+  cgHeightIn: Spec;
+  tyreDiameterIn: Spec;
+  efficiency: Spec;
+  rollStiffness: Spec;
+  barStiffness: Spec;
+  towingLb: Spec | null;
+  gcwrLb: Spec | null;
+  compare: Record<CompareKey, Fact>;
+  notes: readonly string[];
+}
+
+export interface DriveInput {
+  /** 0 to 1. */
+  throttle: number;
+  /** 0 to 1; any braking lifts the throttle. */
+  brake: number;
+  /** Stepped gearboxes read the engine speed; the others read the road speed. */
+  rpm: number;
+  mph: number;
+  gear: number;
+  gearboxId: string;
+  lowRange: boolean;
+  /** People and cargo, lb. */
+  loadLb: number;
+  /** Overrides the axle ratio; only offered where the real one was not confirmed. */
+  axleRatio?: number;
+}
+
+export interface DriveSolution {
+  mph: number;
+  engineRpm: number;
+  engineTorqueLbFt: number;
+  engineHp: number;
+  ratio: number;
+  wheelTorqueLbFt: number;
+  /** Pull at the road after the grip limit, lbf. */
+  forceLbf: number;
+  gripLimitLbf: number;
+  slipping: boolean;
+  accelG: number;
+  frontLb: number;
+  rearLb: number;
+  wheelRpm: number;
+  shaftRpm: number;
+  sunRpm: number;
+  carrierRpm: number;
+  ringRpm: number;
+  motorRpm: number;
+  generatorKw: number;
+  motorKw: number;
+  /** Positive when the battery is giving power, negative when it is filling. */
+  batteryKw: number;
+  wheelKw: number;
+  regenLbf: number;
+  frictionLbf: number;
+  /** Which way each arrow set runs: 1 toward the wheels, -1 back from them, 0 hidden. */
+  flow: { engine: number; drive: number; battery: number };
+}
+
+export type LayerId = "body" | "frame" | "power" | "driveline" | "suspension" | "brakes";
+
+export interface SceneState {
+  vehicleId: VehicleId;
+  layers: Record<LayerId, boolean>;
+  solution: DriveSolution;
+  /** Height of the bump under the left rear wheel, inches. */
+  bumpIn: number;
+  selectedId: string | null;
+}
