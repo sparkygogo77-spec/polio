@@ -66,11 +66,11 @@ export function pierMesh(): THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardM
   return mesh;
 }
 
-/** Sets each deck level, just clear of the water and of the highest sand under it. */
-export function placePiers(mesh: THREE.Mesh, groundY: (x: number, z: number) => number): void {
+/** Sets each deck level, just clear of the water at `waterY` and of the highest sand under it. */
+export function placePiers(mesh: THREE.Mesh, groundY: (x: number, z: number) => number, waterY: number): void {
   const pos = mesh.geometry.getAttribute("position");
   for (let base = 0; base < pos.count; base += 8) {
-    let top = -Infinity;
+    let top = waterY;
     for (let i = 0; i <= 12; i++) {
       for (const [a, b] of [[0, 1], [3, 2]] as const) {
         const at = (get: (n: number) => number) => get(base + a) + ((get(base + b) - get(base + a)) * i) / 12;

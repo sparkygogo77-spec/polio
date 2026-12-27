@@ -46,7 +46,7 @@ import {
   srgbToLinear,
   topoColor,
 } from "./palette.ts";
-import { COAST_VIEW_KM, coastCamera, fitCamera, type Vec3 } from "./framing.ts";
+import { COAST_VIEW_KM, coastCamera, fitCamera, nearPlane, type Vec3 } from "./framing.ts";
 import type { Rect } from "./stageKit.ts";
 import { easeRoadFt, gradeRoadFt, gridElevationFt, gridSlopes, hillShade, rayToGround } from "./relief.ts";
 import { roundedLine } from "./lines.ts";
@@ -425,6 +425,7 @@ export class OcMapStage {
   private readonly cloudSoftTex: THREE.DataTexture;
 
   private readonly harborGroup = new THREE.Group();
+  private readonly pierGroup = new THREE.Group();
   private readonly piers = pierMesh();
   private readonly lakeGroup = new THREE.Group();
   private readonly freewayGroup = new THREE.Group();
@@ -540,7 +541,7 @@ export class OcMapStage {
     this.scene.background = new THREE.Color(0x070b14);
     this.scene.fog = this.haze;
 
-    this.camera = new THREE.PerspectiveCamera(42, width / height, 0.5, 900);
+    this.camera = new THREE.PerspectiveCamera(42, width / height, nearPlane(0), 900);
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.07;
@@ -635,7 +636,8 @@ export class OcMapStage {
     this.scene.add(oceanMesh);
 
     this.initHarbors();
-    this.scene.add(this.harborGroup, this.lakeGroup, this.piers);
+    this.pierGroup.add(this.piers);
+    this.scene.add(this.harborGroup, this.lakeGroup, this.pierGroup);
 
     // Subtle deep-ocean reference frame ring & base slab
     const basePlateGeo = new THREE.BoxGeometry(OC_WORLD_WIDTH + 0.6, 0.6, OC_WORLD_DEPTH + 0.6);
@@ -946,6 +948,7 @@ export class OcMapStage {
     this.clearGroupChildren(this.landmarkGroup);
     this.clearGroupChildren(this.cityLabelGroup);
     this.clearGroupChildren(this.roadNameGroup);
+    this.clearGroupChildren(this.pierGroup);
 
     disposeObjectResources(this.scene);
     this.waterAlbedoTex.dispose();
@@ -997,7 +1000,7 @@ export class OcMapStage {
   }
 
   private moveHarbors(): void {
-    placePiers(this.piers, (x, z) => Math.max(WATER_LEVEL_Y, elevationFtToWorldY(this.groundFtAt(x, z), this.currentExag)));
+    placePiers(this.piers, (x, z) => elevationFtToWorldY(this.groundFtAt(x, z), this.currentExag), WATER_LEVEL_Y);
     this.harborGroup.position.y = elevationFtToWorldY(HARBOR_GROUND_FT, this.currentExag) + HARBOR_LIFT_Y;
     this.lakeGroup.children.forEach((mesh, i) => {
       const { lat, lng } = OC_LAKES[i]!.line[1]!;
@@ -1651,10 +1654,19 @@ export class OcMapStage {
     }
   }
 
+  private moveNearPlane(away: number): void {
+    const near = nearPlane(away);
+    // Small moves are not worth a new projection.
+    if (Math.abs(near - this.camera.near) < this.camera.near * 0.02) return;
+    this.camera.near = near;
+    this.camera.updateProjectionMatrix();
+  }
+
   /** Towers get slimmer as the camera comes closer, and the ones before the chosen place fade. Their heights are the numbers: never touched. */
   private updateTowers(dt: number): void {
     const eye = this.camera.position;
     const away = eye.distanceTo(this.controls.target);
+    this.moveNearPlane(away);
     this.towerScale = towerWidth(away, this.controls.minDistance, this.fullCountyAway);
     this.lineWidth.value = towerWidth(away, this.controls.minDistance, this.fullCountyAway, CLOSE_LINE_WIDTH);
     this.detailOn.value = detailStrength(away, this.controls.minDistance, this.fullCountyAway);
