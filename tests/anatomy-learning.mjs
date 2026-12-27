@@ -6,6 +6,7 @@
  *   node tests/anatomy-learning.mjs
  */
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -1042,7 +1043,7 @@ check("Neighbours in the thigh, calf, upper arm and buttock touch or nearly touc
 });
 check("Solid stays solid beside a picked part; X-Ray, wireframe, Solo and injuries dim as before", () => {
   const view = mount();
-  const muscle = view.visualById.get("musc-pec-major-left");
+  const muscle = view.visualById.get("musc-gastrocnemius-left");
   const skin = view.visualById.get("skin-thorax-anterior");
   const normal = (v) => { view.setSelected(null); const o = v.targetOpacity; view.setSelected("art-aorta-arch"); return o; };
   view.setViewMode("solid");
@@ -1065,6 +1066,138 @@ check("Solid stays solid beside a picked part; X-Ray, wireframe, Solo and injuri
   view.setVisibleSystems(only("muscular"));
   assert.ok(Math.abs(muscle.targetOpacity / normal(muscle) - 0.62) < 1e-9, "Solo keeps its own dimming");
   view.dispose();
+  view.dispose();
+});
+/* Every part's look boiled down to one short code, so any change at all shows. */
+const looks = (view, parts = view.visuals) => createHash("sha256").update(parts.map((v) => v.group.visible ? [
+  v.structure.id, v.targetOpacity.toFixed(4), v.targetEmissive.toFixed(4), v.targetHaloOpacity.toFixed(4),
+  v.mainMaterial.depthWrite, v.xrayMaterial.depthWrite, v.mainMeshes.map((m) => m.renderOrder).join("+"),
+].join(" ") : v.structure.id + " hidden").join("\n")).digest("hex").slice(0, 12);
+/* Recorded on commit a268b074e, before Solid view was made solid. */
+const OLD_LOOKS = {
+  "xray null": "adc3d2c9aaf4",
+  "xray art-aorta-arch": "a5a8b9a60f7a",
+  "xray skin-thorax-anterior": "ba9808143d4a",
+  "xray peeled": "8176197fdc8f",
+  "peel null": "ceba80d134e7",
+  "peel art-aorta-arch": "26f69fb3d53f",
+  "peel skin-thorax-anterior": "ab948316b013",
+  "peel peeled": "979d232eb756",
+  "ct_slice null": "4ac81e6f5fc7",
+  "ct_slice art-aorta-arch": "26f69fb3d53f",
+  "ct_slice skin-thorax-anterior": "ab948316b013",
+  "ct_slice peeled": "08dd7894ea2f",
+  "wireframe null": "ae4ac9b75ec5",
+  "wireframe art-aorta-arch": "26f69fb3d53f",
+  "wireframe skin-thorax-anterior": "ab948316b013",
+  "wireframe peeled": "bf33f5158bc5",
+  "solid, muscles fading": "c6cd465e8383",
+  "solid, hovered chest": "0.84 0.5 0.36 false",
+  "solid injury": "3f3c5f90e624",
+  "solo muscular null": "06c3bd013a8a",
+  "solo muscular musc-pec-major-left": "05254fbd9d2d",
+  "solo organ null": "7187c0b672ae",
+  "solo organ dig-spleen": "88d51e9ac8c2",
+};
+check("X-Ray, Peel, CT, Wire, Solo, injury, hover and peel depth look exactly as they did", () => {
+  const view = mount();
+  const now = {};
+  const chest = view.visualById.get("musc-pec-major-left");
+  for (const mode of ["xray", "peel", "ct_slice", "wireframe"]) {
+    view.setViewMode(mode);
+    for (const id of [null, "art-aorta-arch", "skin-thorax-anterior"]) {
+      view.setSelected(id);
+      now[`${mode} ${id}`] = looks(view);
+    }
+    view.setSelected(null);
+    view.setLayerPeelDepth(1.3);
+    now[`${mode} peeled`] = looks(view);
+    view.setLayerPeelDepth(0);
+  }
+  view.setViewMode("solid");
+  view.setLayerPeelDepth(1.3);
+  now["solid, muscles fading"] = looks(view, muscles(view).filter((v) => v.peelAlpha < 1));
+  view.setLayerPeelDepth(0);
+  view.hoveredId = chest.structure.id;
+  view.applyHighlightTargets(false);
+  now["solid, hovered chest"] = [chest.targetOpacity, chest.targetEmissive, chest.targetHaloOpacity, chest.mainMaterial.depthWrite].join(" ");
+  view.hoveredId = null;
+  view.setInjuryTarget("art-aorta-arch");
+  now["solid injury"] = looks(view);
+  view.setInjuryTarget(null);
+  for (const system of ["muscular", "organ"]) {
+    view.setVisibleSystems(only(system));
+    for (const id of [null, system === "organ" ? "dig-spleen" : chest.structure.id]) {
+      view.setSelected(id);
+      now[`solo ${system} ${id}`] = looks(view);
+    }
+  }
+  assert.deepEqual(now, OLD_LOOKS);
+  view.dispose();
+});
+check("Solid: muscles hide what is behind them, and only thin over the picked part", () => {
+  const view = mount();
+  view.setViewMode("solid");
+  view.setSelected(null);
+  const get = (id) => view.visualById.get(id);
+  const solid = (v) => v.targetOpacity === 1 && v.mainMaterial.depthWrite && v.mainMeshes.every((m) => m.renderOrder === 3);
+  const allSolid = (why) => assert.deepEqual(muscles(view).filter((v) => !solid(v)).map((v) => v.structure.id), [], why);
+  allSolid("nothing picked");
+  assert.ok(get("dig-spleen").targetOpacity === 1 && get("dig-spleen").mainMaterial.depthWrite, "organs are solid too");
+  assert.ok(get("skin-thorax-anterior").targetOpacity < 0.4 && !get("skin-thorax-anterior").mainMaterial.depthWrite, "skin stays see-through");
+  /* Drawn first and writing depth, so a rib behind the chest fails the depth test: a ray from the front meets the chest first. */
+  const chest = get("musc-pec-major-left");
+  view.scene.updateMatrixWorld(true);
+  const ray = new THREE.Raycaster(new THREE.Vector3(0.09, 1.34, 1), new THREE.Vector3(0, 0, -1));
+  const first = (v) => ray.intersectObjects(v.mainMeshes, false)[0]?.distance ?? Infinity;
+  const ribs = view.visuals.filter((v) => v.isBreathingRib && first(v) < Infinity);
+  assert.ok(ribs.length > 0, "a rib is behind the chest");
+  for (const rib of ribs) {
+    assert.ok(first(chest) < first(rib), rib.structure.id);
+    assert.ok(chest.mainMeshes[0].renderOrder < rib.mainMeshes[0].renderOrder && rib.mainMaterial.depthTest, rib.structure.id);
+  }
+
+  let built = 0;
+  const find = view.findCover;
+  view.findCover = function (...args) { built++; return find.apply(this, args); };
+  view.setSelected("art-aorta-arch");
+  const thin = muscles(view).filter((v) => v.targetOpacity === 0.18);
+  for (const side of ["left", "right"]) {
+    const v = get(`musc-pec-major-${side}`);
+    assert.ok(thin.includes(v) && !v.mainMaterial.depthWrite && v.mainMeshes[0].renderOrder > 4, `chest ${side} thins, drawn after the solid parts`);
+    for (const part of ["gastrocnemius", "soleus", "forearm-flexors", "forearm-extensors", "hamstrings", "deltoid", "biceps-brachii", "gluteus-maximus", "rectus-femoris"]) {
+      assert.ok(solid(get(`musc-${part}-${side}`)), `${part} ${side} stays solid`);
+    }
+  }
+  console.log(`       thinned over the Aortic Arch: ${thin.map((v) => v.structure.id.slice(5)).filter((id) => !id.endsWith("-right")).join(", ")}`);
+  for (let i = 0; i < 5; i++) view.tick(view.lastFrameMs + 16);
+  view.setSelected("art-aorta-arch");
+  view.setViewMode("peel");
+  view.setViewMode("solid");
+  assert.equal(built, 1, "the list is worked out once a pick");
+  assert.equal(chest.targetOpacity, 0.18, "and kept through another view");
+  view.setSelected("skin-thorax-anterior");
+  allSolid("skin picked");
+  view.setSelected("art-aorta-arch");
+  view.setSelected(null);
+  allSolid("cleared");
+  assert.equal(built, 4);
+  view.setSelected("musc-pec-major-left");
+  allSolid("a surface muscle picked: nothing lies over it");
+  view.setSelected("musc-pec-minor-left");
+  assert.ok(chest.targetOpacity === 0.18 && solid(get("musc-pec-minor-left")), "a deep muscle picked: the one over it thins");
+  view.dispose();
+  view.dispose();
+});
+check("Solid: a click on the chest picks the chest, not a rib it hides", () => {
+  const view = mount();
+  view.setViewMode("solid");
+  view.setSelected(null);
+  view.camera.position.set(0.09, 1.34, 1);
+  view.camera.lookAt(0.09, 1.34, 0);
+  view.camera.updateMatrixWorld(true);
+  view.scene.updateMatrixWorld(true);
+  assert.equal(view.pickStructure(300, 360)?.structure.id, "musc-pec-major-left");
   view.dispose();
 });
 check("A drawer over the view: the body is centred beside it, picking still hits, closing clears it", () => {

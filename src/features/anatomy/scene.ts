@@ -94,6 +94,11 @@ interface PathwayVisual {
   isBreathingRib: boolean;
   organKind: AnatomyOrganShape["kind"] | null;
   effectiveLayerDepth: number;
+  /** Solid view draws it fully solid, hiding what is behind it: muscles and organs. */
+  solidBody: boolean;
+  /** The part in the body at rest. Measured on first use. */
+  restBounds: THREE.Box3 | null;
+  baseRenderOrder: number;
   basePosition: THREE.Vector3;
   baseScale: THREE.Vector3;
   peelAlpha: number;
@@ -156,6 +161,16 @@ const SYSTEM_PULSE_COLORS: Record<AnatomySystem, number> = {
 
 /** In Solid, how much of its normal opacity a part keeps while another one is picked. */
 const SOLID_REST_OPACITY = 0.9;
+/** Solid view: a muscle in front of the picked part. */
+const SOLID_THIN_MUSCLE = 0.18;
+/** How far round the picked part, in metres, its cover is thinned. */
+const COVER_MARGIN = 0.03;
+/** Drawn after every solid part, and before the halos. */
+const AFTER_SOLID_ORDER = 4.5;
+/** Thin sheets wrapped round other organs: see-through even in Solid view. */
+const VEIL_ORGANS: ReadonlySet<string> = new Set([
+  "heart-fibrous-pericardium", "dig-mesentery", "dig-greater-omentum",
+]);
 
 function clamp(value: number, min: number, max: number): number {
   return value < min ? min : value > max ? max : value;
@@ -2747,6 +2762,8 @@ export class AnatomyStage {
   private injuryTargetId: string | null = null;
   private injuryHop1Ids = new Set<string>();
   private injuryHop2Ids = new Set<string>();
+  /** What lies over the picked part. Worked out once, when the pick changes. */
+  private overPicked: Set<PathwayVisual> = new Set();
 
   private heartPhase = 0;
   private breathPhase = 0;
@@ -3174,6 +3191,11 @@ export class AnatomyStage {
         isBreathingRib,
         organKind,
         effectiveLayerDepth,
+        solidBody:
+          structure.system === "muscular" ||
+          (structure.system === "organ" && !isBoneLandmark && !VEIL_ORGANS.has(structure.id)),
+        restBounds: null,
+        baseRenderOrder: mainMeshes[0]?.renderOrder ?? 4,
         basePosition,
         baseScale,
         peelAlpha: 1.0,
@@ -3291,6 +3313,58 @@ export class AnatomyStage {
     }
 
     return result;
+  }
+
+  private boundsOf(v: PathwayVisual): THREE.Box3 {
+    if (!v.restBounds) {
+      const place = new THREE.Matrix4().compose(v.basePosition, v.group.quaternion, v.baseScale);
+      v.restBounds = new THREE.Box3();
+      for (const mesh of v.mainMeshes) {
+        mesh.updateMatrix();
+        if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+        const box = mesh.geometry.boundingBox;
+        if (box) v.restBounds.union(box.clone().applyMatrix4(mesh.matrix).applyMatrix4(place));
+      }
+    }
+    return v.restBounds;
+  }
+
+  /** The muscles and organs over or round the picked part, at any depth. A picked muscle is only covered by shallower ones. */
+  private findCover(picked: PathwayVisual | undefined): Set<PathwayVisual> {
+    const cover = new Set<PathwayVisual>();
+    if (!picked || picked.structure.system === "integumentary") return cover;
+    const at = this.boundsOf(picked);
+    const pickedMuscle = picked.structure.system === "muscular";
+    for (const v of this.visuals) {
+      if (!v.solidBody || v === picked) continue;
+      if (pickedMuscle && v.effectiveLayerDepth >= picked.effectiveLayerDepth) continue;
+      const box = this.boundsOf(v);
+      if (
+        box.min.x <= at.max.x + COVER_MARGIN && box.max.x >= at.min.x - COVER_MARGIN &&
+        box.min.y <= at.max.y + COVER_MARGIN && box.max.y >= at.min.y - COVER_MARGIN
+      ) {
+        cover.add(v);
+      }
+    }
+    return cover;
+  }
+
+  /** Solid view only: muscles and organs hide what is behind them, and thin where they cover the picked part. */
+  private applySolidBody(v: PathwayVisual): void {
+    let order = v.baseRenderOrder;
+    const covers = this.overPicked.has(v);
+    if (v.currentTier === "hovered") {
+      /* Hover keeps its own look; drawn last, so the parts behind do not paint over it. */
+      order = AFTER_SOLID_ORDER;
+    } else if (covers && v.structure.system === "muscular") {
+      v.targetOpacity = SOLID_THIN_MUSCLE;
+      v.mainMaterial.depthWrite = false;
+      order = AFTER_SOLID_ORDER;
+    } else if (!covers) {
+      v.targetOpacity = 1;
+      v.mainMaterial.depthWrite = true;
+    }
+    for (const mesh of v.mainMeshes) mesh.renderOrder = order;
   }
 
   private getConnectedIdSet(id: string | null): Set<string> {
@@ -3621,6 +3695,11 @@ export class AnatomyStage {
         v.mainMaterial.emissive.copy(v.baseColor);
         v.mainMaterial.depthWrite = base.depthWrite && peel > 0.88;
         if (uHighlightMix) uHighlightMix.value = 0.0;
+      }
+
+      if (v.solidBody) {
+        if (this.viewMode === "solid" && !hasInjury && !inSolo && peel >= 1) this.applySolidBody(v);
+        else for (const mesh of v.mainMeshes) mesh.renderOrder = v.baseRenderOrder;
       }
 
       v.xrayMaterial.depthWrite =
@@ -3957,6 +4036,13 @@ export class AnatomyStage {
         (this.viewMode === "solid" &&
           visual.structure.system === "integumentary" &&
           visual.currentOpacity < 0.36);
+
+      /* In Solid view a click lands on the solid part you see, not on what it hides. */
+      if (
+        this.viewMode === "solid" && visual.solidBody && visual.mainMaterial.depthWrite && visual.targetOpacity >= 1
+      ) {
+        return visual;
+      }
 
       if (isGhostVeil) {
         if (!softVeilFallback) softVeilFallback = visual;
@@ -4463,7 +4549,11 @@ export class AnatomyStage {
   }
 
   public setSelected(id: string | null, highlightConnected?: boolean): void {
-    this.selectedId = id && this.visualById.has(id) ? id : null;
+    const nextId = id && this.visualById.has(id) ? id : null;
+    if (nextId !== this.selectedId) {
+      this.selectedId = nextId;
+      this.overPicked = this.findCover(nextId ? this.visualById.get(nextId) : undefined);
+    }
     if (typeof highlightConnected === "boolean") {
       this.highlightConnected = highlightConnected;
     }
@@ -4713,6 +4803,7 @@ export class AnatomyStage {
     this.pulseSlots.length = 0;
     this.injuryHop1Ids.clear();
     this.injuryHop2Ids.clear();
+    this.overPicked.clear();
 
     this.renderer.dispose();
     this.renderer.forceContextLoss();
