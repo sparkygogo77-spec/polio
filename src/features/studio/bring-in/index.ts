@@ -10,7 +10,7 @@ export { DEFAULT_CAPTURER, WORKFLOW, captureBranch, captureName, capturePlace, c
 export type { CaptureRepo, Ended, Pipes, Progress, RunState, Started } from "./captureSite.ts";
 export { MADE_HERE, MAX_REPO_BYTES, MAX_REPO_FILES, MAX_SEND_BYTES, REPO_REFUSAL_SAYS, categoryFor, crc32, docPathIn, heaviestFolders, inFolders, madeHere, noPageSays, packedZipOf, pageAddress, pageIn, pathIn, readRepo, referenced, repoName, sameSource, siteFolders, thinSays, wanted, withPath, zipOf } from "./repoImport.ts";
 export type { Repo, RepoRefusal } from "./repoImport.ts";
-export { MAX_BLOCKS, MAX_FILES, MAX_FILE_BYTES, MAX_UNPACKED_BYTES, MAX_ZIP_BYTES, MIN_BAND, SURE, ZIP_BUDGET_MS, ZIP_REFUSAL_SAYS, checkZip, contentType, fileFor, fine, fitToSurface, hadScripts, insideZip, mergeReadings, offered, pageBlocks, pageEntry, readable, saidOf, sansScripts, scaledType, selectorsOf } from "./zipImport.ts";
+export { MAX_BLOCKS, MAX_FILES, MAX_FILE_BYTES, MAX_UNPACKED_BYTES, MAX_ZIP_BYTES, MIN_BAND, SURE, ZIP_BUDGET_MS, ZIP_REFUSAL_SAYS, checkZip, contentType, fileFor, fine, fitToSurface, hadScripts, insideZip, macJunk, mergeReadings, offered, pageBlocks, pageEntry, readable, saidOf, sansScripts, scaledType, selectorsOf } from "./zipImport.ts";
 export type { Block, Fitted, Landed, ZipEntry, ZipNo, ZipOk, ZipRefusal } from "./zipImport.ts";
 export { facetSays, facets, fingerprint, isTaken, keepOwnerEdits, keptSays, keptShort, keysOf, print } from "./reimport.ts";
 export type { Kept, MergeDoc, MergeNode, Taken } from "./reimport.ts";

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { findPlaywright, NO_PLAYWRIGHT, type PWPage } from "../headless";
 import { readZipInfo } from "@/features/studio/zipFile";
-import { checkZip, contentType, fileFor, hadScripts, MAX_ZIP_BYTES, sansScripts, ZIP_BUDGET_MS, ZIP_REFUSAL_SAYS } from "@/features/studio/bring-in";
+import { checkZip, contentType, fileFor, hadScripts, macJunk, MAX_ZIP_BYTES, sansScripts, ZIP_BUDGET_MS, ZIP_REFUSAL_SAYS } from "@/features/studio/bring-in";
 import { MAX_ELEMENTS } from "@/features/studio/siteFetch";
 import { CANDIDATES, FACES, MEASURE, PARTS, type Candidate, type PageRead } from "@/features/studio/bring-in";
 import { carryFaces, type FacesRead } from "@/features/studio/look";
@@ -63,8 +63,9 @@ export async function POST(request: Request) {
   const name = (file.name || "page.zip").replace(/[^\w.\- ]+/g, "").slice(0, 80) || "page.zip";
 
   const bytes = new Uint8Array(await file.arrayBuffer());
-  const { files, why } = readZipInfo(bytes);
-  if (!files) return no(why ?? "not-a-zip", ZIP_REFUSAL_SAYS[why ?? "not-a-zip"]);
+  const { files: all, why } = readZipInfo(bytes);
+  if (!all) return no(why ?? "not-a-zip", ZIP_REFUSAL_SAYS[why ?? "not-a-zip"]);
+  const files = all.filter((f) => !macJunk(f.name));
   const checked = checkZip(files, bytes.length);
   if (!checked.ok) return no(checked.why, checked.says);
   /* The page a builder.json names is the page, when the zip has it; else the one the zip would open. */
@@ -270,7 +271,7 @@ export async function POST(request: Request) {
           if (/^data:/i.test(url)) return all;
           if (!url.startsWith(`${HOME}/`)) { lost = true; return all; }
           if (!dataOf.has(url)) {
-            const hit = fileFor(decodeURIComponent(url.slice(HOME.length + 1).split(/[?#]/)[0] ?? ""), names, gate.dir);
+            const hit = fileFor(url.slice(HOME.length + 1), names, gate.dir);
             const bytes = hit ? unpacked(hit) : null;
             const type = hit && bytes?.length ? contentType(hit, bytes) : null;
             dataOf.set(url, bytes && type && bytes.length <= 300_000 ? `data:${type.split(";")[0]};base64,${Buffer.from(bytes).toString("base64")}` : null);
@@ -383,7 +384,7 @@ export async function POST(request: Request) {
     const used = readings.map((r) => (r as { type?: { face?: string | null } }).type?.face ?? "").filter(Boolean);
     const faces = await carryFaces(read, used, `zip:${name}/${gate.entry}`, async (url) => {
       if (!url.startsWith(`${HOME}/`)) return { error: "the zip cannot reach beyond itself" };
-      const hit = fileFor(decodeURIComponent(url.slice(HOME.length + 1).split(/[?#]/)[0] ?? ""), names, gate.dir);
+      const hit = fileFor(url.slice(HOME.length + 1), names, gate.dir);
       const bytes = hit ? unpacked(hit) : null;
       return bytes && bytes.length ? { bytes } : { error: "that file is not in the zip" };
     });

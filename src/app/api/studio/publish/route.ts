@@ -342,7 +342,9 @@ async function tipOf(token: string, repo: string, branch: string, make = true): 
  * a code chat working in the repository, may have written these files
  * first, so the block is merged into the file as it stands at `baseSha`:
  * replaced where its markers are, added at the end where they are not. A
- * file that is not there, or cannot be read, is written as sent.
+ * file that is not there is written as sent. One GitHub would not hand over
+ * just now (a limit, a 500) stops the publish instead: written as sent, it
+ * took the owner's own notes off the branch.
  */
 async function mergeContract(token: string, repo: string, baseSha: string, files: { path: string; content: string; encoding: "utf-8" | "base64" }[]): Promise<void> {
   for (const f of files) {
@@ -351,8 +353,9 @@ async function mergeContract(token: string, repo: string, baseSha: string, files
       const was = await gh<{ content?: string; encoding?: string }>(token, "GET", `/repos/${repo}/contents/${encodeURIComponent(f.path)}?ref=${encodeURIComponent(baseSha)}`);
       if (was.encoding !== "base64" || typeof was.content !== "string") continue;
       f.content = mergeBlock(Buffer.from(was.content, "base64").toString("utf8"), f.content);
-    } catch {
-      /* Not there, or not readable: the contract is the whole file. */
+    } catch (err) {
+      /* Not there: the contract is the whole file. */
+      if (!nothingThere(err)) throw err;
     }
   }
 }
