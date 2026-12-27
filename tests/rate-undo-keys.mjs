@@ -113,7 +113,12 @@ assert.equal(find("[data-rate-undo]"), null);
 // Exercise the actual parent branch with a changing feed and rail.
 let round = "pinned", rail = false;
 const empty = selector => selector({ all: {}, lanes: {}, models: [], open: [] });
+// The real save-on-its-own rules; what they would send goes nowhere.
+const autoSave = load("autoSave.ts", { "./drafts": drafts, "./verdictRules": load("verdictRules.ts"),
+  "./verdictStore": { sendVerdict: async () => {}, tickedOf: () => [], useTicked: { getState: () => ({ all: {} }) } } });
 const { RateDrawer } = load("../models/float/RateDrawer.tsx", {
+  "@/features/verdict/autoSave": autoSave, "./modelVersionNav": load("../models/float/modelVersionNav.ts"),
+  "@/core/lib/atRest": load("../../core/lib/atRest.ts"),
   "@/features/verdict/drafts": drafts, "@/features/verdict/draftRules": load("draftRules.ts"),
   "@/features/verdict/roundSend": { useSentRounds },
   "@/features/verdict/verdictRules": load("verdictRules.ts"),
@@ -132,6 +137,7 @@ const { RateDrawer } = load("../models/float/RateDrawer.tsx", {
   "./oneFocus": { useOneFocus: empty, heldInView: () => null, selection: () => ({}), targetName: n => n },
   "./store": { useFloatModels: empty }, "./consoleLook": { railRates: () => rail },
   "./drawerRules": { versionsOf: () => [], shownVersions: () => ({ shown: [] }) }, "../RoundDiffBar": {},
+  "../spawn": { sameFile: (a, b) => a === b }, "../modelGrid": { an94Name: n => n },
 });
 const setOpen = () => assert.fail("unexpected fold");
 const drawer = (open = true, key = "model") => render(h(RateDrawer, { key, name: key, open, setOpen }));

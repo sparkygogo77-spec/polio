@@ -61,19 +61,22 @@ function VerdictButtons() {
 let actor = { id: "main", url: "rail.glb", name: "Rail" };
 const drawer = load(source("RateDrawer.tsx"), {
   three: THREE, "lucide-react": require("lucide-react"),
+  "@/core/lib/atRest": load(source("../../../core/lib/atRest.ts"), {}),
   "@/features/agents/feed": { useLive: empty },
   "@/features/creatures/sandbox": { useSandbox: empty },
   "@/features/hub/pane/panels": { usePanels: empty },
   "@/features/verdict/drafts": { useDrafts: Object.assign(empty, { subscribe: () => () => {} }), tookBack: () => [] },
   "@/features/verdict/roundSend": { useSentRounds: { subscribe: () => () => {} } },
   "@/features/verdict/verdictStore": { useVerdicts: empty },
+  "@/features/verdict/autoSave": { recoverDraftOnClear: () => () => {} }, // nothing here clears a draft
   "@/features/verdict/verdictRules": { SCORES: [1, 10], SCORE_FACE: {} },
   "@/features/verdict/VerdictButtons": { VerdictButtons },
   "@/features/rounds/rates": { useRates: empty, ratesOf: () => ({}) },
   "@/features/rounds/rateRules": { hasRates: () => false },
   "@/features/models/roundmix": { roundOfTake: () => null },
   "./oneFocus": { useOneFocus: empty, heldInView: () => null, takeKey: n => n,
-    selection: () => ({ actors: [], focus: actor }) },
+    selection: () => ({ actors: [], focus: actor }),
+    ratingIsCurrent: (view, shown) => view === "view" && shown.id === actor.id && shown.url === actor.url && shown.name === actor.name },
   "./store": { useFloatModels: empty },
   "./consoleLook": { railRates: () => true },
   "./modelVersionNav": versionNav,
