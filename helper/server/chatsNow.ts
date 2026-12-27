@@ -133,21 +133,35 @@ export function freshen(base: ChatsNow, live: LiveChats, now = base.now, titleOf
 }
 
 /**
+ * Which dispatcher's row goes into which chat's: the first chat each one started. `keep` says a pair stays two rows. The
+ * two lists of this PC (here and pcLanes.ts) both use it, so a run is one row in each.
+ */
+export function pairRuns<T extends { pid: number; parent?: number }>(rows: readonly T[], keep: (chat: T, by: T) => boolean = () => false): Map<number, number> {
+  const byPid = new Map(rows.map((r) => [r.pid, r])), into = new Map<number, number>();
+  for (const r of rows) {
+    const by = r.parent === undefined ? undefined : byPid.get(r.parent);
+    if (by && by !== r && !into.has(by.pid) && !keep(r, by)) into.set(by.pid, r.pid);
+  }
+  return into;
+}
+/** The program's own plain name ("Claude Code") says less than its dispatcher's code. */
+export const runName = (chat: { name: string; kind?: ChatKind }, by: { name: string }) => (chat.kind && chat.name === CHAT_NAMES[chat.kind] ? by.name : chat.name);
+
+/**
  * The list as J sees it: the chat apps' background programs are not chats, and a dispatched run (the dispatcher and the chat
  * it started) is one row: the chat's pid, both memories, the lane's own id so its badge shows, and working for as long as
  * its dispatcher is up. A Stop is still checked against the whole list, where both stay.
  */
 export function forDisplay(list: ChatsNow): ChatsNow {
   const byPid = new Map(list.chats.map((c) => [c.pid, c]));
+  const shown = list.chats.filter((c) => !c.host);
   /* dispatcher -> the row it went into */
-  const into = new Map<number, number>();
-  const chats = list.chats.filter((c) => !c.host).map((c) => {
+  const into = pairRuns(shown);
+  const chats = shown.map((c) => {
     const by = c.parent === undefined ? undefined : byPid.get(c.parent);
     if (!by) return c;
-    const first = !into.has(by.pid);
-    if (first) into.set(by.pid, c.pid);
-    const plain = c.kind && c.name === CHAT_NAMES[c.kind];
-    return { ...c, name: plain ? by.name : c.name, chat: by.code ? `neon:${by.code.toUpperCase()}` : c.chat, coord: !!(c.coord || by.coord), mb: c.mb + (first ? by.mb : 0),
+    const first = into.get(by.pid) === c.pid;
+    return { ...c, name: runName(c, by), startedAt: c.startedAt ?? by.startedAt, chat: by.code ? `neon:${by.code.toUpperCase()}` : c.chat, coord: !!(c.coord || by.coord), mb: c.mb + (first ? by.mb : 0),
       ...(isWorking(c.status) ? {} : { status: "running", idleMin: 0 }) };
   }).filter((c) => !into.has(c.pid))
     .map((c) => (c.code && !c.chat ? { ...c, chat: `neon:${c.code.toUpperCase()}` } : c));

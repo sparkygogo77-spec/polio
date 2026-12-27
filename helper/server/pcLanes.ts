@@ -3,7 +3,7 @@ import { findJobs, type Proc } from "../pcguard/decide.ts";
 import { chatSessions, readSeats } from "../pcguard/programs.ts";
 import { applyProcesses, type Apply, type ProcessAction } from "../pcguard/control.ts";
 import type { PcGuard } from "../pcguard/guard.ts";
-import { RESTED_MIN } from "./chatsNow.ts";
+import { RESTED_MIN, pairRuns, runName } from "./chatsNow.ts";
 
 type Scan = NonNullable<Awaited<ReturnType<PcGuard["scanLanes"]>>>;
 type Guard = Pick<PcGuard, "scanLanes"> & Partial<Pick<PcGuard, "forget">>;
@@ -33,26 +33,33 @@ function inventory(scan: Scan, seats: ReturnType<typeof readSeats>, paused: Set<
     for (const p of targets) for (const child of kids.get(p.pid) ?? []) targets.add(child);
     return [...targets];
   };
+  const isCoord = (s: { pid: number }) => coordinators.has(s.pid);
+  /* One dispatched run, one row: the chat's, with its dispatcher's memory and code. A coordinator's chat under a plain
+     dispatcher keeps both: the dispatcher's row is the one that says why it cannot be stopped. */
+  const into = pairRuns(sessions, (chat, by) => isCoord(chat) && !isCoord(by));
+  const runBy = new Map([...into].map(([by, pid]) => [pid, sessions.find((s) => s.pid === by)!]));
   const rows = [...sessions, ...jobs].map((lane) => {
     const { pid, kind } = lane;
     const top = byPid.get(pid)!;
     const targets = tree(pid);
     const chat = "status" in lane ? lane : null;
-    const owner = "owner" in lane ? lane.owner : null;
-    const coord = coordinators.has(pid);
+    const by = runBy.get(pid);
+    const from = "owner" in lane ? lane.owner : null, owner = from === null ? null : into.get(from) ?? from;
+    const coord = coordinators.has(pid) || (!!by && isCoord(by));
     // Force only applies to the named PID. It cannot reach a coordinator through a parent.
     const blocked = targets.some((p) => p.pid <= 4 || p.pid === process.pid || p.pid === process.ppid ||
       !p.startMs || (p.pid !== pid && coordinators.has(p.pid)));
     const key = pid + "@" + top.startMs;
-    const status = paused.has(key) ? "paused" : chat?.status ?? "running";
+    /* Its dispatcher is up, so its run is not over, also between two turns. */
+    const status = paused.has(key) ? "paused" : by && chat?.status === "idle" ? "running" : chat?.status ?? "running";
     const idleMin = status === "idle" && chat?.since ? Math.max(0, Math.floor((now - chat.since) / 60_000)) : 0;
     const idle = !!chat && idleMin >= RESTED_MIN && !coord && !blocked && targets.length === 1 &&
       !jobs.some((j) => j.owner === pid) && !(chat.sessionId && scan.helpers?.(chat.sessionId));
     const row = {
-      pid, kind, name: clean((chat && titleOf(chat.chat, chat.sessionId)) || (chat?.name ?? kind)), status: clean(status), idleMin, idle, coord, blocked, owner,
-      startMs: top.startMs, port: "port" in lane ? lane.port : null, mb: "mb" in lane ? lane.mb : top.mb,
+      pid, kind, name: clean((chat && titleOf(chat.chat, chat.sessionId)) || (chat ? (by ? runName(chat, by) : chat.name) : kind)), status: clean(status), idleMin, idle, coord, blocked, owner,
+      startMs: top.startMs, port: "port" in lane ? lane.port : null, mb: "mb" in lane ? lane.mb : top.mb + (by ? byPid.get(by.pid)!.mb : 0),
     };
-    return { row, targets, key };
+    return { row, targets, key, merged: into.has(pid) };
   });
   return rows;
 }
@@ -80,7 +87,7 @@ export function pcLaneControl(lanesFile: string, guard: Guard, apply: Apply = ap
       if (!seats.readable) return fail(503, "cannot verify coordinator seats");
       const lanes = inventory(scan, seats, paused, action === "list" ? titles() : () => "");
       for (const k of paused) if (!lanes.some((l) => l.key === k)) paused.delete(k);
-      if (action === "list") return { ok: true as const, now: scan.now, lanes: lanes.map((l) => l.row) };
+      if (action === "list") return { ok: true as const, now: scan.now, lanes: lanes.filter((l) => !l.merged).map((l) => l.row) };
       const selection = lanes.filter(({ row }) => action === "stop-idle" ? row.idle : row.pid === b.pid);
       if (single) {
         const row = selection[0]?.row;
