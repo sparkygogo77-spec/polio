@@ -195,6 +195,22 @@ function watchStages() {
  */
 export type Kit = { renderer: THREE.WebGLRenderer; env: THREE.Texture; light: TrueLight | null; floating: boolean; sun: Sun };
 export const spare: Kit[] = [];
+/** How to stop listening to a spare's canvas. A spare whose picture is lost while it waits is dropped: nobody would
+ *  make its sky again, so the next stage would open dark. */
+const parked = new WeakMap<Kit, () => void>();
+function park(kit: Kit) {
+  const canvas = kit.renderer.domElement;
+  const lost = () => { const at = spare.indexOf(kit); if (at >= 0) dropKit(unpark(at)); };
+  canvas.addEventListener("webglcontextlost", lost);
+  parked.set(kit, () => canvas.removeEventListener("webglcontextlost", lost));
+  spare.push(kit);
+}
+function unpark(at: number): Kit {
+  const kit = spare.splice(at, 1)[0]!;
+  parked.get(kit)?.();
+  parked.delete(kit);
+  return kit;
+}
 export function makeKit(floating: boolean): Kit {
   const keeps = keepsPicture();
   const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: keeps, alpha: floating, premultipliedAlpha: true });
@@ -220,8 +236,9 @@ export function environmentFor(renderer: THREE.WebGLRenderer, floating: boolean)
 export function takeKit(floating: boolean): Kit {
   let at = spare.findIndex((k) => k.floating === floating);
   /* the phone's mirror was switched on or off since the spare was made: a canvas cannot change over, so a new one takes its place */
-  if (at >= 0 && loose.has(spare[at]!.renderer.domElement) === keepsPicture()) { dropKit(spare.splice(at, 1)[0]!); at = -1; }
-  const kit = at < 0 ? makeKit(floating) : spare.splice(at, 1)[0]!;
+  /* nor can a lost one be used (the browser tells of a loss a moment after it happens) */
+  if (at >= 0 && (spare[at]!.renderer.getContext().isContextLost() || loose.has(spare[at]!.renderer.domElement) === keepsPicture())) { dropKit(unpark(at)); at = -1; }
+  const kit = at < 0 ? makeKit(floating) : unpark(at);
   if (at >= 0 && kit.light) Object.assign(kit.light.bloom, REVIEW_BLOOM);
   if (typeof window !== "undefined") (live ??= watchStages()).acquire(kit);
   return kit;
@@ -234,7 +251,7 @@ export function giveKit(kit: Kit) {
   r.renderLists.dispose();
   r.clear();
   r.domElement.remove();
-  if (!r.getContext().isContextLost() && !spare.some((k) => k.floating === kit.floating)) { spare.push(kit); return; }
+  if (!r.getContext().isContextLost() && !spare.some((k) => k.floating === kit.floating)) { park(kit); return; }
   dropKit(kit);
 }
 function dropKit(kit: Kit) {

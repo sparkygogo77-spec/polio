@@ -2,13 +2,14 @@ import { atRest, onRest } from "@/core/lib/atRest";
 import { watchDpr } from "@/core/lib/lateSize";
 import type { ModelStage } from "../viewer";
 import { environmentFor } from "../stage/kit";
+import { rebakeRoom } from "../held/hands";
 import { watchInFrame } from "./sun";
 
 /** Only a visible, usable view can advance. Keep the full scene in memory while
  * sleeping, including the editor selection and the current animation pose. */
 export function watchStage(stage: ModelStage, host: HTMLElement) {
   const canvas = stage.renderer.domElement;
-  let seen = true, lost = false;
+  let seen = true, lost = stage.renderer.getContext().isContextLost();
   const refresh = () => {
     const active = seen && !lost && (!atRest("still") || stage.onPurpose);
     if (stage.disposed || active === stage.inFrame) return;
@@ -41,6 +42,8 @@ export function watchStage(stage: ModelStage, host: HTMLElement) {
     stage.kit.env = environmentFor(stage.renderer, stage.floating);
     if (stage.scene.environment === old) stage.scene.environment = stage.kit.env;
     old.dispose();
+    /* What the metal in your hand mirrors was lost with it (only when something was held here). */
+    rebakeRoom(stage.renderer)?.then(() => { if (!stage.disposed) stage.dirty = true; }, () => {});
     stage.warmKey = "";
     stage.warming = 0;
     stage.dirty = true;

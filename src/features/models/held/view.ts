@@ -36,7 +36,7 @@ import { playSound } from "@/features/sandrounds/shot";
 import type { Feel } from "@/features/sandrounds/rules";
 import { noisy, pixelBox } from "@/features/models/anvil/pixels";
 import { movesOf, ringLight, secondsOf, tour, type Move, type Pane } from "./fit";
-import { FpHands, HandPass, room } from "./hands";
+import { FpHands, HandPass, rebakeRoom, room } from "./hands";
 import { lookDir } from "./aimRules";
 import { HeldCopy, lightTint, loadHeld, ringLevel, type HeldModel } from "./item";
 import { HeldMan } from "./man";
@@ -207,7 +207,7 @@ export class HeldStage {
   constructor(canvas: HTMLCanvasElement) {
     this.r = new THREE.WebGLRenderer({ canvas, antialias: true });
     /* Paused, it draws only when something changed: a picture the browser took and gave back stayed black until then. */
-    this.care = watchContext(canvas, { onRestored: () => { this.dirty = true; this.wake(); } });
+    this.care = watchContext(canvas, { onRestored: () => { this.relight(); this.dirty = true; this.wake(); } });
     this.r.setScissorTest(true); this.r.autoClear = false; this.r.toneMapping = THREE.ACESFilmicToneMapping; this.r.toneMappingExposure = 1.05;
     this.r.shadowMap.enabled = true; this.r.shadowMap.type = THREE.PCFShadowMap;
     const y = this.yard; y.background = new THREE.Color(SKY); y.fog = new THREE.Fog(SKY, 18, 46);
@@ -240,6 +240,10 @@ export class HeldStage {
     this.wake();
   }
   private offWorn: () => void = () => {};
+  /** The picture came back: what metal mirrors is made again, as bright as it was. */
+  private relight() {
+    rebakeRoom(this.r)?.then((e) => { if (this.dead) return; this.table.environment = e; this.yard.environment = e; this.dirty = true; this.wake(); }, () => {});
+  }
   /** A target ten blocks ahead and a lava pool two blocks to your right, standing on the world's own ground. */
   private scenery() {
     const on = (o: THREE.Object3D, x: number, z: number, lift = 0) => { o.position.set(x, this.gen.groundAt(x, z) + lift, z); this.world.add(o); this.hits.push(o); };

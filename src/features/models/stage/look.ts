@@ -20,6 +20,11 @@ import { dayFrame } from "../engine/day";
 import { GameLook, LOOK, WIND, keepLook, type SkyWhen } from "../gameLook";
 
 
+/** The newest pick of each stage: every load takes the next number, and so does a model put in directly. A file that
+ *  arrives under an older number (or on a closed stage) is let go of, so the last pick is always the one shown. */
+const picks = new WeakMap<ModelStage, number>();
+const nextPick = (stage: ModelStage) => { const n = (picks.get(stage) ?? 0) + 1; picks.set(stage, n); return n; };
+
 /** Opens a model from a URL, or from dropped files (a .glb, or a .gltf with its .bin and pictures). */
 export async function load(this: ModelStage, src: string | File[], name?: string): Promise<{ meshes: number; parts: string[] }> {
   const manager = new THREE.LoadingManager();
@@ -45,9 +50,16 @@ export async function load(this: ModelStage, src: string | File[], name?: string
     urls.push(url);
     name = name ?? main.name;
   }
+  const pick = nextPick(this);
+  const late = () => this.disposed || picks.get(this) !== pick;
+  /* Not a failure: a caller that takes one as "go back" would undo the newer pick. */
+  const asItIs = () => (this.disposed ? { meshes: 0, parts: [] } : { meshes: this.meshes().length, parts: this.parts() });
   try {
     /* 🪶 LIGHTMOBS: its light body (same parts, clips and look) when it has one. */
-    const gltf = await loadBody(new GLTFLoader(manager), url);
+    let gltf: Awaited<ReturnType<typeof loadBody>>;
+    try { gltf = await loadBody(new GLTFLoader(manager), url); }
+    catch (e) { if (late()) return asItIs(); throw e; }
+    if (late()) { freeScene(gltf.scene); return asItIs(); }
     const label = name ?? url.split("/").pop() ?? "model";
     if (!this.setModel(gltf.scene, label, source)) {
       freeScene(gltf.scene);
@@ -105,6 +117,7 @@ export function setModel(this: ModelStage, obj: THREE.Object3D, name: string, so
   const kind = actorKind(name, typeof source === "string" ? source : source?.name);
   const active = [...guestKinds(this), ...(pending.get(this) ?? [])];
   if (!canSpawnActor(kind, active, { force: obj.userData.force === true })) return false;
+  nextPick(this);
   guardGuests(this);
   modelKinds.set(obj, kind);
   this.src = typeof source === "string" ? source : null;
@@ -179,7 +192,7 @@ export async function addGlow(this: ModelStage, url: string): Promise<boolean> {
   const root = this.root;
   if (!root) return false;
   const gltf = await new GLTFLoader().loadAsync(url);
-  if (this.root !== root) return false;
+  if (this.disposed || this.root !== root) { freeScene(gltf.scene); return false; }
   if (this.glowLayer) { this.glowLayer.obj.removeFromParent(); this.glowLayer.light.removeFromParent(); }
   const mats: THREE.MeshBasicMaterial[] = [];
   const col = new THREE.Color(0, 0, 0);
@@ -209,7 +222,7 @@ export async function addGlow(this: ModelStage, url: string): Promise<boolean> {
      animation here"): that file carries no baked charge (only dark_lantern_g3.glb does), so the glow stood still. A
      lantern with a glow layer and no charge of its own plays the G3 charge on its glow, on a loop, with no button. */
   if (!this.charge) void fetch("/models/lantern-charge.json").then((r) => (r.ok ? r.json() : null)).then((j: { fps: number; frames: number; peak: number; charge: number[] } | null) => {
-    if (!j || this.root !== root || this.charge || !this.glowLayer) return;
+    if (!j || this.disposed || this.root !== root || this.charge || !this.glowLayer) return;
     this.glowLoop = { t: 0, dur: j.frames / j.fps, fps: j.fps, charge: j.charge, peak: j.peak };
     this.stepGlowLoop(0);
   }).catch(() => {});

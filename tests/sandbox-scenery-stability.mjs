@@ -284,6 +284,15 @@ const LIVING_MODELS = [
     badLiving.length ? `wrongly static: ${badLiving.join(", ")}` : `${LIVING_MODELS.length}/${LIVING_MODELS.length} living`,
   );
 
+  // A place named after a creature: the last word says what it is
+  const places = ["titan_city", "zombie_house", "spider_lair", "wolf_den", "knight_castle", "crab_shack", "dragon_statue", "shark_cage", "titan_city_v2", "wolf_farm", "kraken_temple", "zombie_base", "giant_bridge"];
+  const alive = ["city_guard", "tower_guard", "castle_knight", "house_spider", "mob_cave_howler", "den_wolf", "temple_guard_v2"];
+  const wrong = [
+    ...places.filter((n) => !B.isScenery(n) || !B.isScenery("Model", helper(`x/${n}.glb`)) || B.classifyLoaded(n, "", [20, 8, 20]) !== "scenery"),
+    ...alive.filter((n) => B.isScenery(n) || B.isScenery("Model", helper(`x/${n}.glb`)) || B.classifyLoaded(n, "", [20, 8, 20]) !== null),
+  ];
+  check("1e. places named after a creature (titan_city, wolf_den) are scenery; creatures named after a place are not", wrong.length === 0, wrong.join(", "));
+
   // Label + Helper URL interactions (e.g. "Zombies Perk Machine" with machine file, "Hero Lantern Ring Showcase" with ring file)
   const zMachineUrl = helper("gemini-overnight-v1/zombies-machines/gemini_nx_machine_juggernog_v1.glb");
   const ringLabelUrl = helper("gemini-overnight-v1/lantern-corps/gemini_nx_lantern_rings_corps_v1.glb");

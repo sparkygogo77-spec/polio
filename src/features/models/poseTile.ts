@@ -182,6 +182,7 @@ async function draw(url: string, px: number, rig?: TileRig): Promise<string | nu
     try {
       renderer ??= new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
     } catch { return null; }
+    if (letGoIfLost(renderer)) return null;
     renderer.setPixelRatio(1);
     renderer.setSize(px, px, false);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -191,12 +192,21 @@ async function draw(url: string, px: number, rig?: TileRig): Promise<string | nu
     if (rig) rig.renderer(renderer);
     renderer.setClearColor(0x000000, 0);
     renderer.render(scene, cam);
-    return renderer.domElement.toDataURL("image/png");
+    const pic = renderer.domElement.toDataURL("image/png");
+    return letGoIfLost(renderer) ? null : pic;
   } finally {
     mixer.stopAllAction();
     mixer.uncacheRoot(root);
     freeDrawn(scene);
   }
+}
+
+/** With its picture lost a renderer draws nothing, yet still hands out a blank image: it is let go of, and the next tile makes a new one. */
+function letGoIfLost(r: THREE.WebGLRenderer): boolean {
+  if (!r.getContext().isContextLost()) return false;
+  r.dispose();
+  if (renderer === r) renderer = null;
+  return true;
 }
 
 /** Frees what one drawn tile holds: each mesh's geometry, its materials and their texture maps, and a light's shadow map. */
