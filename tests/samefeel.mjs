@@ -8,7 +8,8 @@
  *   - THE BUILDER: src/features/playtest/physics.ts, stepped at Play's 480 steps a second.
  * The feet must agree at every tick within 0.01 block:
  *   1. walk 40 ticks; 2. sprint 20 ticks, then a sprint-jump to touchdown; 3. fall from 10 blocks;
- *   4. sprint 20 ticks, then crouch: the Titanfall slide for 20 ticks (its speed too); 5. one web zip to a wall, to its perch;
+ *   4. sprint 20 ticks, then crouch in Frost Walker boots: the long Titanfall slide for 20 ticks (its speed too), and
+ *      without the boots a shorter one (the default since 1ee11abf3); 5. one web zip to a wall, to its perch;
  *   6. the same 2 s walked at 60 fps and at 480 steps a second land on the same tick places (frame-rate free).
  *
  *   node tests/samefeel.mjs
@@ -19,6 +20,7 @@ import { checker } from "./header-lib.mjs";
 
 const { check, done } = checker();
 const P = await import("../src/features/playtest/physics.ts");
+const { useModPhysics } = await import("../src/features/play/modPhysics.ts");
 const TOL = 0.01;
 /* The plain game: no ring, so no super speed (FAST builds only with the ring on). */
 P.TUNE.superSprint = P.TUNE.sprint;
@@ -138,8 +140,32 @@ function compare(name, start, n, keys, { wall = false, slide = false } = {}) {
 compare("1. walk 40 ticks: the feet agree every tick", [0, 0, 0], 40, () => ({ w: true }));
 compare("2. sprint 20 ticks, then a sprint-jump to touchdown", [0, 0, 0], 40, (t) => ({ w: true, sprint: true, jump: t === 20 }));
 compare("3. fall from 10 blocks: every tick and the touchdown", [0, 10, 0], 40, () => ({}));
-const sl = compare("4. sprint 20 ticks, then crouch: the slide for 20 ticks", [0, 0, 0], 40, (t) => ({ w: true, sprint: t < 20, shift: t >= 20 }), { slide: true });
+const slideKeys = (t) => ({ w: true, sprint: t < 20, shift: t >= 20 });
+const boots = useModPhysics.getState().frostWalker;
+check("4. the boots are off unless you put them on", boots === false, `frostWalker ${boots}`);
+useModPhysics.setState({ frostWalker: true });
+const sl = compare("4a. sprint 20 ticks, then crouch in Frost Walker boots: the slide for 20 ticks", [0, 0, 0], 40, slideKeys, { slide: true });
+useModPhysics.setState({ frostWalker: boots });
 check("4b. the slide is still going after 20 ticks, faster than a walk", sl.b.slide > 0.13, `builder slide ${(sl.b.slide * 20).toFixed(2)} b/s, game ${(sl.g.slide * 20).toFixed(2)} b/s`);
+{
+  /** How far the slide itself carries you, and its ticks, held until it ends. */
+  const slideOf = (frostWalker) => {
+    useModPhysics.setState({ frostWalker });
+    const b = builder([0, 0, 0], []);
+    let from = 0, at = 0, ticks = 0;
+    for (let t = 0; t < 200; t++) {
+      const c = b.tick(slideKeys(t));
+      if (t === 19) from = c.pos[2];
+      if (c.slide > 0) { ticks++; at = c.pos[2]; }
+      else if (ticks) break;
+    }
+    useModPhysics.setState({ frostWalker: boots });
+    return { far: from - at, ticks };
+  };
+  const plain = slideOf(false), frost = slideOf(true);
+  check("4c. the plain slide is a real slide, and shorter than the boots' glide", plain.ticks > 5 && plain.far > 1 && plain.far < frost.far && plain.ticks < frost.ticks,
+    `plain ${plain.far.toFixed(2)} b in ${plain.ticks} ticks, boots ${frost.far.toFixed(2)} b in ${frost.ticks} ticks`);
+}
 const zp = compare("5. one web zip to a wall 20 blocks off, to its perch", [0, 0, 0], 60, (t) => ({ zip: true, zipAt: t === 0 ? [0, 1.62, -20] : null }), { wall: true });
 
 check("5b. the zip reached the wall and perched", zp.b.pos[2] < -18.5, `builder feet z ${zp.b.pos[2].toFixed(2)}, game ${zp.g.pos[2].toFixed(2)}`);

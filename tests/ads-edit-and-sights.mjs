@@ -179,7 +179,7 @@ for (const [file, expected] of [
   const eye = holder.localToWorld(line.point);
   close(eye.x, 0);
   close(eye.y, 0);
-  close(eye.z, -0.12);
+  close(eye.z, -0.14); // the nearest a sight may come, since 807f914d7 (gun.ts keeps the same distance)
   close(line.axis.transformDirection(holder.matrixWorld).z, -1);
   // Roll combined with a small windage correction can tilt the bore by a few microradians.
   assert.ok(Math.abs(new THREE.Vector3(1, 0, 0).transformDirection(holder.matrixWorld).y) < 1e-5);

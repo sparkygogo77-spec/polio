@@ -130,7 +130,7 @@ test("new shelf item replaces selected slot only when full", () => {
 test("eight distinct eggs spawn visible, damageable bodies in front", () => {
   assert.deepEqual(eggs.map(e=>e.name),"Skeleton Zombie Spider Creeper Enderman Phantom Witch Drowned".split(" "));
   assert.equal(new Set(eggs.map(e=>e.shell+e.spots)).size,8);
-  const pack=new NightPack(),ctx={camera:new PerspectiveCamera(),eye:new Vector3(),scene:new Scene(),world:{heightAt:()=>2},dt:.016};
+  const pack=new NightPack(),ctx={camera:new PerspectiveCamera(),eye:new Vector3(),scene:new Scene(),world:{heightAt:()=>2,solid:(x,y)=>y<2},dt:.016};
   pack.spawn(ctx,eggs);
   assert.equal(pack.targets.length,8);
   for(const mob of pack.targets){

@@ -62,23 +62,39 @@ function volume(mesh) {
   return sum;
 }
 
+/* Since 1eef19538 and C121 a block goes when a tenth or less of it is left, not after a count of hits, and a round down
+   an open hole flies on. So the shots walk over the face, and only the ones that land may cut. */
 {
-  const { gun, blocks, cubes, world, fire, frame, dispose } = fixture();
-  let prior = 1;
-  for (let n = 1; n <= 3; n++) {
+  const { gun, blocks, cubes, world, camera, fire, frame, dispose } = fixture();
+  const cut = () => gun.volumes.get("0,0,0"), hp = materialOf("stone").hp;
+  let prior = 1, landed = 0, dealt = 0, missed = 0, before = 0;
+  for (let n = 1; n <= 60 && blocks.solid(world, 0, 0, 0); n++) {
+    camera.position.set(.1 + .2 * (n % 5), .1 + .2 * (Math.floor(n / 5) % 5), 4);
+    gun.state.mag = 7;
+    const impacts = gun.impacts;
+    before = gun.debris.thrown;
     fire();
-    assert.equal(gun.damage.get("0,0,0"), n);
-    assert.equal(blocks.solid(world, 0, 0, 0), true);
+    if (!blocks.solid(world, 0, 0, 0)) { landed++; break; }
     const rest = gun.fx.getObjectByName("chipped_block");
     assert.ok(rest?.isInstancedMesh);
     const left = volume(cubes) + volume(rest);
-    assert.ok(left > 0 && left < prior, "a hit removes more real box volume");
+    assert.ok(Math.abs(left - cut().remaining / 4096) < 1e-6, "what is drawn is what is left");
+    assert.ok(left > .1, "a block with more than a tenth left stands, one with less does not");
+    if (gun.impacts > impacts) {
+      landed++;
+      assert.ok(left > 0 && left < prior, "a hit removes more real box volume");
+      dealt = dealt + 1 >= hp ? 0 : dealt + 1;
+      assert.equal(gun.damage.get("0,0,0"), dealt);
+      assert.ok(gun.live.some(f => f.kind === "spark") && gun.live.some(f => f.kind === "dust"));
+    } else {
+      missed++;
+      assert.equal(left, prior, "a round down an open hole cuts nothing");
+    }
     prior = left;
-    assert.ok(gun.live.some(f => f.kind === "spark") && gun.live.some(f => f.kind === "dust"));
     for (let i = 0; i < 30; i++) frame();
   }
-  const before = gun.debris.thrown;
-  fire();
+  assert.ok(landed > hp && missed > 0, `${landed} landed, ${missed} flew through`);
+  assert.ok(prior < .2, `it went at the end of the cutting, from ${prior}`);
   assert.equal(blocks.solid(world, 0, 0, 0), false);
   assert.equal(blocks.stats.broken, 1);
   assert.equal(gun.info().shred.damaged, 0);
@@ -87,12 +103,15 @@ function volume(mesh) {
   assert.ok(gun.debris.thrown - before >= 13);
   dispose();
 }
-console.log("ok  Four pistol hits cut progressively into stone, then shatter and clear it");
+console.log("ok  Pistol hits cut progressively into stone until a tenth is left, then shatter and clear it");
 
 {
   const { gun, cubes, fire, frame, tune, dispose } = fixture("wood");
+  const left = () => volume(cubes) + volume(gun.fx.getObjectByName("chipped_block"));
   tune({ chipScale: .5 });
   fire();
+  const half = left();
+  assert.ok(half < 1);
   assert.equal(gun.damage.get("0,0,0"), .5);
   assert.equal(gun.live.some(f => f.kind === "spark"), false);
   assert.equal(gun.live.find(f => f.kind === "dust").obj.material.color.getStyle(), new THREE.Color(materialOf("wood").colour).getStyle());
@@ -103,22 +122,29 @@ console.log("ok  Four pistol hits cut progressively into stone, then shatter and
     tune({ chipScale: scale });
     fire();
     assert.equal(gun.info().shred.damaged, 0);
-    assert.equal(gun.info().shred.broke, scale ? 1 : 0);
+    assert.equal(gun.info().shred.broke, 0, "one round never clears a whole wooden block");
+    if (scale) assert.ok(left() < half, "a bigger chip setting cuts more"); else assert.equal(volume(cubes), 1);
   }
   dispose();
 }
 for (const kind of ["glass", "bedrock", "steel", "dirt", "grass"]) {
   const { gun, fire, dispose } = fixture(kind);
   fire();
-  assert.equal(gun.shred.broke, kind === "glass" ? 1 : 0);
-  assert.equal(gun.info().shred.damaged, ["bedrock", "glass"].includes(kind) ? 0 : 1);
+  const hard = ["steel", "bedrock"].includes(kind), left = gun.volumes.get("0,0,0")?.remaining;
+  assert.equal(gun.shred.broke, 0, "one round leaves far more than a tenth of any block");
+  /* Glass takes less than a round, so its count starts again. Iron stops the round and keeps it, uncut (C121). */
+  assert.equal(gun.info().shred.damaged, hard || kind === "glass" ? 0 : 1);
+  if (hard) assert.equal(left, undefined, kind + " is never cut");
+  else assert.ok(left > 0 && left < 4096, kind + " is cut");
   assert.equal(gun.live.some(f => f.kind === "spark"), ["steel", "bedrock"].includes(kind));
   dispose();
 }
 {
   const { gun, blocks, fire, dispose } = fixture("stone", "awm", 4);
   fire();
-  assert.ok(blocks.broken.has("0,0,0") && blocks.broken.has("0,0,-1"));
+  const cut = (key) => 4096 - (gun.volumes.get(key)?.remaining ?? 4096);
+  assert.ok(cut("0,0,0") > 0 && cut("0,0,-1") > 0, "one heavy round goes through the first block into the next");
+  assert.equal(blocks.broken.size, 0, "and leaves both standing");
   assert.ok(gun.shred.energy[1] > 0 && gun.shred.energy[1] < gun.shred.energy[0]);
   dispose();
 }
