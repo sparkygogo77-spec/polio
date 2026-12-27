@@ -9,8 +9,8 @@ import { POWER_SPLIT } from "./vehicles.ts";
 export const HP_RPM = 5252;
 export const KW_PER_HP = 0.745699872;
 const NM_PER_LBFT = 1.3558179483;
-const N_PER_LBF = 4.4482216153;
-const MPS_PER_MPH = 0.44704;
+export const N_PER_LBF = 4.4482216153;
+export const MPS_PER_MPH = 0.44704;
 const RAD_PER_RPM = Math.PI / 30;
 /** Dry-road tyre grip. An estimate, the same for every car so the layouts can be compared fairly. */
 export const DRY_GRIP = 0.9;
@@ -313,7 +313,7 @@ function rpmForPower(engine: EngineSpec, kw: number): number {
 }
 
 /** The most the motors could slow the car: their own limits, and the grip of the wheels they turn. */
-function motorBraking(v: VehicleData, loads: { frontLb: number; rearLb: number }): { motorForceLbf: number; motorKw: number; gripLbf: number } {
+export function motorBraking(v: VehicleData, loads: { frontLb: number; rearLb: number }): { motorForceLbf: number; motorKw: number; gripLbf: number } {
   const out = { motorForceLbf: 0, motorKw: 0, gripLbf: 0 };
   for (const [m, lb] of [[v.motors?.front, loads.frontLb], [v.motors?.rear, loads.rearLb]] as const) {
     if (!m) continue;
@@ -748,7 +748,7 @@ export const TEST_MPH = 70;
 export const TEST_CORNER_G = 0.5;
 export const TEST_HILL_MPH = 5;
 
-export type SameTestKey = "weight" | "share" | "pull" | "sixty" | "drag" | "hold" | "lean" | "disc" | "recovered" | "hill" | "ice-pull" | "ice-hill";
+export type SameTestKey = "weight" | "share" | "pull" | "sixty" | "drag" | "hold" | "lean" | "disc" | "recovered" | "hill" | "ice-pull" | "ice-hill" | "use" | "stop-loss";
 /** `value` is null when the sum has no answer; `error` then says why. For "share" it is the front share in percent. */
 export interface SameTestRow { key: SameTestKey; label: string; unit: string; value: number | null; error?: string; digits: number; est: boolean; /** Said beside the number: a switch that was on for it. */ note?: string }
 

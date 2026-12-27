@@ -50,6 +50,8 @@ export interface Gearbox {
 
 export interface EngineSpec {
   name: string;
+  /** Engine size. */
+  litres: Spec;
   hp: Spec;
   hpRpm: Spec;
   torqueLbFt: Spec;
@@ -201,6 +203,32 @@ export interface SceneGrip {
   add: { shaftRpm: number; ringRpm: number; sunRpm: number; engineRpm: number };
 }
 
+/** Fuel or charge at one steady speed, and where it goes. Power in kW; the five parts add up to `totalKw`. */
+export interface FuelUse {
+  mph: number;
+  /** What the engine or battery must give. */
+  needKw: number;
+  /** What is burnt, or drawn from the battery. */
+  totalKw: number;
+  rpm: number;
+  gear?: number;
+  /** Null for an electric car. */
+  gallonsPerHour: number | null;
+  /** Null for an electric car, and for any car standing still. */
+  mpg: number | null;
+  kwhPer100: number | null;
+  /** The hybrid's engine runs only some of the time. */
+  partTime: boolean;
+  parts: { moving: number; climbing: number; gears: number; other: number; engine: number };
+  heatKw: number;
+}
+
+/** Label figures. With no `combined` none was confirmed, and `about` says so. */
+export interface OfficialUse { about: string; /** The one gearbox it was measured with, where that matters. */ gearboxId?: string; city?: Spec; highway?: Spec; combined?: Spec }
+
+/** Half a mile with one stop, kJ at the wheels. */
+export interface TownStop { motionKj: number; dragKj: number; brakesKj: number; batteryKj: number; lostKj: number; wheelsKj: number }
+
 export type LayerId = "body" | "frame" | "power" | "driveline" | "suspension" | "brakes";
 
 export interface SceneState {
@@ -214,6 +242,8 @@ export interface SceneState {
   rollDeg: number;
   /** Brake disc temperatures, degrees F, for the tint. */
   discF: { front: number; rear: number };
+  /** Heat the car must get rid of at its present steady speed, kW. Left out when it cannot hold that speed. */
+  heatKw?: number;
   selectedId: string | null;
   /** Which car the selected part is on; the first car when left out. */
   selectedCar?: VehicleId;
@@ -229,4 +259,5 @@ export interface SecondCar {
   solution: DriveSolution;
   rollDeg: number;
   discF: { front: number; rear: number };
+  heatKw?: number;
 }
