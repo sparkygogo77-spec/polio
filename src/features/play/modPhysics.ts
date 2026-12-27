@@ -6,7 +6,9 @@ import type { Standins } from "../creatures/standins";
 import { SLAM_NOTE, TUNE, type LandingImpact, type Vec3 } from "../playtest/physics.ts";
 import { plasmaSplash, playSound } from "./specialWeaponsAudio.ts";
 import { computePowerLanding, computeSlamCrater, computeSlamShockwave, createLandingEffect, usePowerSlam } from "./powerSlam.ts";
+import { crushDefaults, crushRanges, landingCrush, underFeet } from "./landingCrush.ts";
 
+export { crushDefaults, crushRanges };
 const V = THREE.Vector3;
 type Vec = THREE.Vector3;
 const clamp = THREE.MathUtils.clamp;
@@ -205,7 +207,7 @@ export class SlideMotion {
 export type SlideFrame = ReturnType<SlideMotion["step"]>;
 
 const defaults = {
-  ...slideDefaults, ...slideSpeedDefaults, frostWalker: false,
+  ...slideDefaults, ...slideSpeedDefaults, ...crushDefaults, frostWalker: false,
   slideEnabled: true, timeSlowEnabled: true, timeSlowRadius: 10, timeSlowScale: .25,
   verletRopeEnabled: true, waterRunEnabled: true,
 };
@@ -220,6 +222,10 @@ function settings(raw: Partial<Settings>): Settings {
   for (const key of Object.keys(slideSpeedRanges) as (keyof typeof slideSpeedDefaults)[]) {
     const value = raw[key];
     if (typeof value === "number" && Number.isFinite(value)) copy[key] = clamp(value, ...slideSpeedRanges[key]);
+  }
+  for (const key of Object.keys(crushRanges) as (keyof typeof crushDefaults)[]) {
+    const value = raw[key];
+    if (typeof value === "number" && Number.isFinite(value)) copy[key] = clamp(value, ...crushRanges[key]);
   }
   for (const key of ["frostWalker", "slideEnabled", "timeSlowEnabled", "verletRopeEnabled", "waterRunEnabled"] as const)
     if (typeof raw[key] === "boolean") copy[key] = raw[key];
@@ -538,6 +544,26 @@ export class WebPath {
   }
 }
 
+type Crushable = { root: THREE.Object3D; alive?: () => boolean; hurt(dir: [number, number], by?: number, hit?: { point: Vec; damage: number; zone?: string; burst?: boolean }): void };
+/** The mobs right under a landing, hurt or splattered as J's Density and Strength say. Hands back the splattered ones. */
+export function crushUnder(at: Vec, speed: number, mobs: readonly Crushable[], cfg: { crushDensity: number; crushStrength: number }) {
+  const gone = new Set<THREE.Object3D>();
+  if (landingCrush({ speed, density: cfg.crushDensity, strength: cfg.crushStrength, mobHeight: .01 }).kind === "none") return gone;
+  const box = new THREE.Box3();
+  for (const mob of [...mobs]) {
+    if (mob.alive?.() === false || !underFeet(at, box.setFromObject(mob.root))) continue;
+    const crush = landingCrush({ speed, density: cfg.crushDensity, strength: cfg.crushStrength, mobHeight: box.max.y - box.min.y });
+    if (crush.kind === "none") continue;
+    const point = box.getCenter(new V()), burst = crush.kind === "splatter";
+    let dx = point.x - at.x, dz = point.z - at.z;
+    const d = Math.hypot(dx, dz);
+    if (d > 1e-3) { dx /= d; dz /= d; } else { dx = 1; dz = 0; }
+    if (crush.kind === "splatter") { mob.hurt([dx, dz], 1e6, { point, damage: 1e6, zone: "body", burst }); gone.add(mob.root); }
+    else mob.hurt([dx, dz], crush.damage / 20, { point, damage: crush.damage, zone: "body", burst });
+  }
+  return gone;
+}
+
 /** 🛬 C129: the slam in the sandbox. Free flight here is the player's own (no ring flight), so the dive is found from its
  * speed; the landing itself is the shared body's. This digs, throws, draws the ring and says why a slam was refused. */
 function bindSlam(st: ModelStage, player: Player, toss: (root: THREE.Object3D, velocity: Vec, y: number) => void) {
@@ -600,10 +626,11 @@ function bindSlam(st: ModelStage, player: Player, toss: (root: THREE.Object3D, v
           edits.dropCrater(world, [...cell], { radius: 1, depth: 1, rim: false, layers: false, debris: 0 });
       } });
     }
+    const gone = kit && l.kind !== "soft" ? crushUnder(at, arrival?.speed ?? fall, kit["ctx"]?.creatures() ?? [], useModPhysics.getState()) : null;
     if (!l.power) return;
     say("");
     playSound(plasmaSplash());
-    const targets = actors(st).filter(a => a.root !== st.root || !st.mainIsScenery()).map(a => ({ root: a.root, position: a.base }));
+    const targets = actors(st).filter(a => !gone?.has(a.root) && (a.root !== st.root || !st.mainIsScenery())).map(a => ({ root: a.root, position: a.base }));
     const wave = computeSlamShockwave(at, arrival?.speed ?? 28, targets);
     for (const { target, impulse } of wave.hits) toss(target.root, impulse, target.position.y);
     st.scene.add(wave.mesh);
@@ -706,6 +733,11 @@ export function bindModPhysics(st: ModelStage, player: Player) {
     if (!runs(dt)) return;
     resetRates();
     slam.frame(dt);
+    const night = st.playKit()?.night;
+    if (night?.targets.length) {
+      night.solid ??= (x, y, z) => st.playKit()?.edits.solid(st.oneWorld(), Math.floor(x), Math.floor(y), Math.floor(z)) ?? false;
+      for (const swipe of night.takeSwipes()) { st.shakeAmp = Math.max(st.shakeAmp, swipe.shake); st.isDirty = true; }
+    }
     const cfg = useModPhysics.getState(), body = player.body;
     const speed = Math.hypot(body.moved[0], body.moved[2]) * HZ;
     const runner = cfg.timeSlowEnabled && player.superSpeed && player.mode === "walk" && body.sprinting && body.sprintTime > 0;

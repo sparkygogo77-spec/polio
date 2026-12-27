@@ -276,6 +276,24 @@ export function replaceFloatingSource(id: string, next: { name: string; url: str
   return true;
 }
 
+/** A swapped-in file is the view's own now: its bytes are kept for a reload, and the one before is let go of. */
+export function keepSource(id: string, url: string, before: string | File[] | null = null) {
+  if (typeof before === "string" && before !== url && before.startsWith("blob:")) URL.revokeObjectURL(before);
+  const still = () => useFloatModels.getState().models.some((m) => m.id === id && m.url === url);
+  void fetch(url, { signal: AbortSignal.timeout(30_000) }).then((r) => { if (!r.ok) throw new Error(String(r.status)); return r.blob(); }).then(async (b) => {
+    if (!still()) return;
+    await keep(id, b);
+    if (!still()) return;
+    useFloatModels.setState((s) => ({ models: s.models.map((m) => (m.id === id ? { ...m, bytes: b.size } : m)) }));
+    save();
+  }).catch(() => {});
+}
+/** A swap that failed: the view is called by the model still on its stage again. */
+export function restoreFloating(was: FloatModel, source: string | File[] | null) {
+  if (source) sources.set(was.id, source);
+  useFloatModels.setState((s) => ({ models: s.models.map((m) => (m.id === was.id ? { ...m, name: was.name, url: was.url } : m)) }));
+}
+
 /** 💾 SCENEFILE: told when a view steps to another file under a new id (its sandbox goes with it). */
 export const stepHooks: ((from: string, to: string) => void)[] = [];
 export function stepModel(from: string, next: FloatSource, page: Box | null): string | null {
