@@ -35,6 +35,7 @@ import {
   getSystemCounts,
   searchAnatomyStructures,
 } from "../src/features/anatomy/catalog.ts";
+import { anatomyKeyAction } from "../src/features/anatomy/keys.ts";
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const INDEX_PATH = join(ROOT, "src", "features", "anatomy", "index.ts");
@@ -188,6 +189,55 @@ check("Undirected links are not reported as downstream failures", () => {
   assert.match(result.summary, /two links away/);
   assert.doesNotMatch(result.summary, /directly affects|downstream secondary/);
   assert.doesNotMatch(readFileSync(PAGE_PATH, "utf8"), /downstream failure|Downstream Cascade/);
+});
+
+check("Quiz tooltip hides name, system and system colour until the answer is right", () => {
+  const src = readFileSync(PAGE_PATH, "utf8");
+  assert.match(src, /const quizUnanswered = quizMode && quizFeedback\?\.kind !== "correct";/);
+  const start = src.indexOf("{hoverInfo && (");
+  const tip = src.slice(start, src.indexOf("Responsive Non-Overlapping HUD Shell", start));
+  const parts = tip.match(/\{quizUnanswered \? \(([\s\S]*?)\) : \(([\s\S]*)/);
+  assert.ok(parts, "tooltip must branch on quizUnanswered");
+  assert.doesNotMatch(tip.slice(0, parts.index), /hoverInfo\.(name|system)/, "nothing about the part before the branch");
+  assert.doesNotMatch(parts[1], /hoverInfo\./, "the unanswered branch must say nothing about the part");
+  assert.match(parts[2], /hoverInfo\.name/);
+});
+
+check("A lost 3D view restarts only the stage, with the page's current state", () => {
+  const src = readFileSync(PAGE_PATH, "utf8");
+  assert.doesNotMatch(src, /location\.reload/);
+  assert.match(src, /Restart 3D view/);
+  assert.match(src, /setHoverInfo\(null\);\s*setStageEpoch\(\(n\) => n \+ 1\)/);
+  const mountEffect = src.slice(src.indexOf("new AnatomyStage("), src.indexOf("}, [stageEpoch]);"));
+  assert.ok(mountEffect.length > 0 && mountEffect.length < 2500, "the mount effect must depend on stageEpoch alone");
+  for (const call of ["setSystemVisibility(visibleSystems)", "setViewMode(viewMode)", "setLayerPeelDepth(layerPeelDepth)", "setSliceState(sliceState)", "setPhysiology(physiology)", "setSelected(selectedId", "goToPreset(activeCameraPreset)"]) {
+    assert.ok(mountEffect.includes(call), "new stage must be given " + call);
+  }
+});
+
+check("Page keys: actions, ignored while typing or with a modifier, bound to the page root", () => {
+  const press = (key, over = {}) => ({ key, ctrlKey: false, metaKey: false, altKey: false, target: { tagName: "DIV" }, ...over });
+  const idle = { quizMode: false, hasSelection: false };
+  const picked = { quizMode: false, hasSelection: true };
+  assert.equal(anatomyKeyAction(press("Escape"), idle), null);
+  assert.equal(anatomyKeyAction(press("Escape"), picked), "clear-selection");
+  assert.equal(anatomyKeyAction(press("Escape"), { quizMode: true, hasSelection: true }), "leave-quiz");
+  for (const [key, action] of [["/", "search"], ["[", "peel-out"], ["]", "peel-in"], ["r", "reset-view"], ["R", "reset-view"]]) {
+    assert.equal(anatomyKeyAction(press(key), idle), action);
+    for (const mod of ["ctrlKey", "metaKey", "altKey"]) {
+      assert.equal(anatomyKeyAction(press(key, { [mod]: true }), idle), null, mod + " " + key);
+    }
+    for (const target of [{ tagName: "INPUT" }, { tagName: "TEXTAREA" }, { tagName: "SELECT" }, { tagName: "DIV", isContentEditable: true }]) {
+      assert.equal(anatomyKeyAction(press(key, { target }), picked), null);
+    }
+  }
+  const src = readFileSync(PAGE_PATH, "utf8");
+  assert.match(src, /tabIndex=\{0\}\s*onKeyDown=\{handleKeyDown\}/);
+  assert.doesNotMatch(src, /addEventListener\("keydown"/, "several pages can be mounted: no window key listener");
+});
+
+check("Header links to Heart 3D", () => {
+  assert.match(readFileSync(PAGE_PATH, "utf8"), /openPage\("\/heart", "Heart Hemodynamics 3D"\)/);
 });
 
 // 2. Dataset size & all 11 standard human systems representation
@@ -490,9 +540,13 @@ const hooks = registerHooks({
       .replace("new OrbitControls(", "new FakeControls(");
     return { format: "module-typescript", shortCircuit: true, source: source + `
       class FakeRenderer {
-        domElement = Object.assign(new EventTarget(), {style:{}});
-        setPixelRatio() {} setSize() {} dispose() {}
-        render(scene, camera) { scene.updateMatrixWorld(); camera.updateMatrixWorld(); }
+        domElement = Object.assign(new EventTarget(), {style:{}, getBoundingClientRect: () => ({left: 0, top: 0, width: 600, height: 720})});
+        calls = [];
+        setPixelRatio() {}
+        setSize(w, h) { this.calls.push("size " + w + "x" + h); }
+        dispose() { this.calls.push("dispose"); }
+        forceContextLoss() { this.calls.push("lose"); }
+        render(scene, camera) { this.calls.push("render"); scene.updateMatrixWorld(); camera.updateMatrixWorld(); }
       }
       class FakeControls extends EventTarget {
         target = new THREE.Vector3();
@@ -588,6 +642,47 @@ check("CT can pick a vessel's exposed far wall without rendering its pick tube",
   stage.setSliceState({...stage.sliceState, enabled:false});
   assert.equal(mesh.material.side, THREE.FrontSide);
 });
+check("A resize draws at once, a same-size resize does nothing, a lost context is not drawn", () => {
+  const view = mount();
+  const { calls } = view.renderer;
+  calls.length = 0;
+  view.handleResize();
+  assert.deepEqual(calls, [], "the size it was built at is not a resize");
+  view.container.clientWidth = 500;
+  view.handleResize();
+  assert.deepEqual(calls, ["size 500x720", "render"]);
+  view.handleResize();
+  assert.equal(calls.length, 2);
+  view.contextLost = true;
+  view.container.clientWidth = 400;
+  view.handleResize();
+  assert.deepEqual(calls.slice(2), ["size 400x720"]);
+  calls.length = 0;
+  view.dispose();
+  assert.deepEqual(calls, ["dispose", "lose"], "the graphics context is given back after dispose");
+});
+check("Hover picks once a frame at the last position; clicks pick at once; leave and dispose cancel", () => {
+  const view = mount();
+  const picks = [];
+  view.pickStructure = (x, y) => { picks.push([x, y]); return null; };
+  const idle = frames.size;
+  const runHover = () => { const f = view.hoverRafId; frames.delete(f); f(); };
+  for (let x = 1; x <= 5; x++) view.handlePointerMove({ clientX: x, clientY: 9 });
+  assert.equal(picks.length, 0, "no pick inside the event");
+  assert.equal(frames.size, idle + 1, "one frame asked for, however many moves");
+  runHover();
+  assert.deepEqual(picks, [[5, 9]]);
+  view.handlePointerMove({ clientX: 6, clientY: 9 });
+  view.handlePointerDown({ button: 0, clientX: 7, clientY: 9 });
+  view.handlePointerUp({ button: 0, clientX: 7, clientY: 9 });
+  assert.deepEqual(picks.at(-1), [7, 9], "a click does not wait for the frame");
+  view.handlePointerLeave();
+  assert.equal(frames.size, idle, "leaving cancels the waiting pick");
+  view.handlePointerMove({ clientX: 8, clientY: 9 });
+  view.dispose();
+  assert.equal(frames.size, idle - 1, "dispose cancels the waiting pick and the tick");
+  assert.equal(picks.length, 2);
+});
 check("Independent views release each slice resource and frame exactly once", () => {
   const other = mount();
   stage.setLayerPeelDepth(5);
@@ -607,6 +702,19 @@ check("Independent views release each slice resource and frame exactly once", ()
   assert.deepEqual([...frames], [other.tick]);
   other.dispose();
   assert.equal(frames.size, 0);
+});
+
+check("A 3D view that cannot start shows the restart banner, which stays until a stage exists", () => {
+  const src = readFileSync(PAGE_PATH, "utf8");
+  assert.match(
+    src,
+    /try \{\s*stage = new AnatomyStage\(container, \{[^}]*\}\);\s*\} catch \{[^}]*setContextLost\(true\);\s*return;\s*\}\s*stageRef\.current = stage;\s*setContextLost\(false\);/,
+    "building the stage must be caught, raise the banner and stop; only a built stage clears it",
+  );
+  const restart = src.match(/const handleRestartStage = \(\) => \{([\s\S]*?)\n\s*\};/);
+  assert.ok(restart, "handleRestartStage must exist");
+  assert.match(restart[1], /setStageEpoch\(/);
+  assert.doesNotMatch(restart[1], /setContextLost/, "restart must not clear the banner before a stage exists");
 });
 
 // 13. Camera presets

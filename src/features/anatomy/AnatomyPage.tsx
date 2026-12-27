@@ -9,7 +9,10 @@ import {
   useWorkspaceOwner,
 } from "@/core/shell/workspacePages";
 import * as floatMod from "@/features/research/float";
+import { anatomyProfileId } from "@/features/research/anatomyProfiles";
 import { AnatomyStage } from "./scene";
+import { anatomyKeyAction } from "./keys";
+import { paperSectionFor } from "./paperSections";
 import {
   ALL_ANATOMY_STRUCTURES,
   ALL_SYSTEMS,
@@ -219,46 +222,23 @@ const FEATURED_PATHWAY_IDS = [
   "lymph-thoracic-duct",
 ] as const;
 
-const ANATOMY_REPORT_SECTION_MAP: Record<string, string> = {
-  "systemic-arterial-tree": "arterial-system",
-  "cardiovascular-overview": "arterial-system",
-  "coronary-circulation": "arterial-system",
-  "cerebral-perfusion": "neurovascular-coupling",
-  "visceral-and-limb-perfusion": "arterial-system",
-  "abdominal-circulation": "arterial-system",
-  "pulmonary-circuit": "pulmonary-circuit",
-  "cardiopulmonary-exchange": "pulmonary-circuit",
-  "venous-return-and-valves": "venous-return",
-  "systemic-venous-return": "venous-return",
-  "hepatic-portal-system": "venous-return",
-  "cerebral-venous-drainage": "venous-return",
-  "lymphatic-immune-system": "venous-return",
-  "central-nervous-architecture": "central-nervous",
-  "central-nervous-system": "central-nervous",
-  "cranial-nerve-pathways": "central-nervous",
-  "spinal-cord-and-reflexes": "central-nervous",
-  "peripheral-somatic-nerves": "peripheral-nerves",
-  "peripheral-nerves": "peripheral-nerves",
-  "autonomic-regulation": "autonomic-control",
-  "autonomic-nervous-system": "autonomic-control",
-  "integumentary-barrier": "peripheral-nerves",
-  "musculoskeletal-mechanics": "peripheral-nerves",
-  "skeletal-architecture": "central-nervous",
-  "organ-landmarks": "arterial-system",
-};
-
 function launchResearchFloat(
   reportId: string,
   opts?: { section?: string; term?: string; dock?: "free" | "left" | "right" }
 ) {
   const path = `/research/${reportId}`;
-  const mappedSection = opts?.section
-    ? (ANATOMY_REPORT_SECTION_MAP[opts.section] ?? opts.section)
-    : undefined;
   floatMod.openFloatPaper(path, {
-    section: mappedSection,
+    section: opts?.section,
     term: opts?.term,
     dock: opts?.dock ?? "right",
+  });
+}
+
+/** A part's own research tab, beside the 3D body. */
+function openStudyTab(part: AnatomyStructure) {
+  floatMod.openFloatPaper(`/research/${anatomyProfileId(part.id)}`, {
+    title: part.name,
+    dock: "right",
   });
 }
 
@@ -333,6 +313,7 @@ export function AnatomyPage(_props: RouteProps) {
   const rootRef = React.useRef<HTMLDivElement | null>(null);
   const stageContainerRef = React.useRef<HTMLDivElement | null>(null);
   const stageRef = React.useRef<AnatomyStage | null>(null);
+  const searchRef = React.useRef<HTMLInputElement | null>(null);
 
   const [compactHost, setCompactHost] = React.useState(false);
   const [singleDrawer, setSingleDrawer] = React.useState(false);
@@ -395,6 +376,8 @@ export function AnatomyPage(_props: RouteProps) {
 
   const [hoverInfo, setHoverInfo] = React.useState<HoverInfo | null>(null);
   const [contextLost, setContextLost] = React.useState(false);
+  /* Each "Restart 3D view" adds one, which remounts the stage and nothing else. */
+  const [stageEpoch, setStageEpoch] = React.useState(0);
 
   /* Track injury & quiz state in refs so Three.js click callback reads fresh values without remounting. */
   const injuryModeRef = React.useRef(injuryMode);
@@ -692,17 +675,25 @@ export function AnatomyPage(_props: RouteProps) {
     setContextLost(lost);
   }, []);
 
-  // Mount Three.js AnatomyStage once
+  // Mount Three.js AnatomyStage: once, and again on each "Restart 3D view"
   React.useEffect(() => {
     const container = stageContainerRef.current;
     if (!container) return;
 
-    const stage = new AnatomyStage(container, {
-      onSelect: handleSceneSelect,
-      onHover: handleSceneHover,
-      onContextLost: handleContextLost,
-    });
+    let stage: AnatomyStage;
+    try {
+      stage = new AnatomyStage(container, {
+        onSelect: handleSceneSelect,
+        onHover: handleSceneHover,
+        onContextLost: handleContextLost,
+      });
+    } catch {
+      // No 3D context to be had: keep the page up and offer Restart 3D view.
+      setContextLost(true);
+      return;
+    }
     stageRef.current = stage;
+    setContextLost(false);
 
     // Initial full state sync
     stage.setSystemVisibility(visibleSystems);
@@ -715,14 +706,15 @@ export function AnatomyPage(_props: RouteProps) {
     stage.setInjuryTarget(effectiveInjuryId);
     stage.setHighlightConnected(highlightConnected);
     stage.setSelected(selectedId, highlightConnected);
+    if (activeCameraPreset !== "full_body") stage.goToPreset(activeCameraPreset);
 
     return () => {
       stage.dispose();
       stageRef.current = null;
     };
-    // Intentionally mount/dispose once per component lifetime
+    // Remounts on stageEpoch only; the sync above reads the state of that same render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [stageEpoch]);
 
   // Sync React state into AnatomyStage
   React.useEffect(() => {
@@ -967,10 +959,38 @@ export function AnatomyPage(_props: RouteProps) {
     stageRef.current?.goToPreset("full_body");
   };
 
-  const handleOpenAnatomyPaper = (section?: string, term?: string) => {
+  const handleRestartStage = () => {
+    setHoverInfo(null);
+    setStageEpoch((n) => n + 1);
+  };
+
+  const handleClearSelection = () => {
+    setSelectedId(null);
+    setInjuryTargetId(null);
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const action = anatomyKeyAction(e, { quizMode, hasSelection: selectedId !== null });
+    if (!action) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (action === "leave-quiz") handleToggleQuizMode();
+    else if (action === "clear-selection") handleClearSelection();
+    else if (action === "reset-view") handleResetView();
+    else if (action === "search") {
+      setLeftOpen(true);
+      /* The drawer may only be on the page after this update. */
+      requestAnimationFrame(() => searchRef.current?.focus());
+    } else {
+      const next = layerPeelDepth + (action === "peel-in" ? 1 : -1);
+      if (next >= 0 && next <= 5) handlePeelDepthChange(next as AnatomyLayerDepth);
+    }
+  };
+
+  const handleOpenAnatomyPaper = () => {
     launchResearchFloat(ANATOMY_RESEARCH_REPORT_ID, {
-      section,
-      term,
+      section: paperSectionFor(selectedItem),
+      term: selectedItem?.name,
       dock: "right",
     });
   };
@@ -982,6 +1002,9 @@ export function AnatomyPage(_props: RouteProps) {
   };
 
   const visibleSystemCount = activeSystemsList.length;
+
+  /* Naming the part under the pointer would give the quiz answer away. */
+  const quizUnanswered = quizMode && quizFeedback?.kind !== "correct";
 
   // Compute safe tooltip position inside container
   const tooltipStyle = React.useMemo<React.CSSProperties>(() => {
@@ -1009,8 +1032,10 @@ export function AnatomyPage(_props: RouteProps) {
     <div
       ref={rootRef}
       data-anatomy-root=""
+      tabIndex={0}
+      onKeyDown={handleKeyDown}
       data-in-workspace={inWorkspace ? "true" : "false"}
-      className="relative h-full w-full min-h-0 overflow-hidden bg-[#060912] text-slate-100 select-none"
+      className="relative h-full w-full min-h-0 overflow-hidden bg-[#060912] text-slate-100 select-none outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-sky-400/50"
     >
       {/* Studio Ambient Vignette */}
       <div
@@ -1021,47 +1046,29 @@ export function AnatomyPage(_props: RouteProps) {
         }}
       />
 
-
-
-      {/* WebGL Context Lost Recovery Banner */}
-      {contextLost && (
-        <div className="absolute left-1/2 top-20 z-40 flex -translate-x-1/2 items-center gap-3 rounded-xl border border-amber-400/40 bg-amber-950/92 px-4 py-2.5 text-xs text-amber-100 shadow-2xl backdrop-blur-md">
-          <Activity className="h-4 w-4 shrink-0 text-amber-300" />
-          <span>
-            WebGL 3D context paused by the graphics driver. Wait a moment or reload to
-            restore the human body view.
-          </span>
-          <button
-            type="button"
-            onClick={() => window.location.reload()}
-            className="rounded-md border border-amber-300/40 bg-amber-500/20 px-2.5 py-1 font-medium text-amber-100 transition hover:bg-amber-500/35"
-          >
-            Reload
-          </button>
-        </div>
-      )}
-
       {/* Pointer Hover Callout Tooltip */}
       {hoverInfo && (
         <div
           className="pointer-events-none absolute left-0 top-0 z-30 flex items-center gap-2 rounded-lg border border-white/15 bg-[#0a101d]/94 px-3 py-1.5 text-xs shadow-[0_8px_28px_rgba(0,0,0,0.6)] backdrop-blur-md"
           style={tooltipStyle}
         >
-          <span
-            className="h-2.5 w-2.5 shrink-0 rounded-full ring-2 ring-white/20"
-            style={{ backgroundColor: getSystemColor(hoverInfo.system) }}
-          />
-          <div className="min-w-0">
-            <div className="truncate font-semibold text-slate-100">{hoverInfo.name}</div>
-            <div className="text-[10px] uppercase tracking-wider text-slate-400">
-              {getSystemDisplayLabel(hoverInfo.system)} ·{" "}
-              {quizMode
-                ? "Click to answer quiz"
-                : injuryMode
-                  ? "Click to simulate injury"
-                  : "Click to inspect"}
-            </div>
-          </div>
+          {quizUnanswered ? (
+            <div className="font-semibold text-slate-100">Click to answer</div>
+          ) : (
+            <>
+              <span
+                className="h-2.5 w-2.5 shrink-0 rounded-full ring-2 ring-white/20"
+                style={{ backgroundColor: getSystemColor(hoverInfo.system) }}
+              />
+              <div className="min-w-0">
+                <div className="truncate font-semibold text-slate-100">{hoverInfo.name}</div>
+                <div className="text-[10px] uppercase tracking-wider text-slate-400">
+                  {getSystemDisplayLabel(hoverInfo.system)} ·{" "}
+                  {injuryMode ? "Click to simulate injury" : "Click to inspect"}
+                </div>
+              </div>
+            </>
+          )}
         </div>
       )}
 
@@ -1168,17 +1175,20 @@ export function AnatomyPage(_props: RouteProps) {
               <button
                 type="button"
                 onClick={() =>
-                  handleOpenAnatomyPaper(
-                    selectedItem?.researchSectionId,
-                    selectedItem?.name
-                  )
+                  selectedItem ? openStudyTab(selectedItem) : handleOpenAnatomyPaper()
                 }
                 data-anatomy-open-research="topbar"
                 className="flex items-center gap-1.5 rounded-lg border border-sky-400/35 bg-sky-500/15 px-2.5 py-1.5 text-[11px] font-medium text-sky-100 transition hover:bg-sky-500/28"
-                title="Open Anatomy Research Paper as floating tab"
+                title={
+                  selectedItem
+                    ? `Study ${selectedItem.name} in its own research tab`
+                    : "Open Anatomy Research Paper as floating tab"
+                }
               >
                 <BookOpen className="h-3.5 w-3.5" />
-                <span className="hidden md:inline">Research</span>
+                <span className="hidden max-w-[180px] truncate md:inline">
+                  {selectedItem ? `Study ${selectedItem.name}` : "Research"}
+                </span>
               </button>
 
               <button
@@ -1199,6 +1209,16 @@ export function AnatomyPage(_props: RouteProps) {
               >
                 <Compass className="h-3.5 w-3.5 text-sky-300" />
                 <span>OC Map</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => openPage("/heart", "Heart Hemodynamics 3D")}
+                className="hidden items-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-medium text-slate-300 transition hover:bg-white/8 hover:text-white 2xl:flex"
+                title="Jump to Heart Hemodynamics 3D workspace tab"
+              >
+                <HeartPulse className="h-3.5 w-3.5 text-rose-300" />
+                <span>Heart 3D</span>
               </button>
 
               <button
@@ -1478,7 +1498,9 @@ export function AnatomyPage(_props: RouteProps) {
                 <div className="relative">
                   <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
                   <input
+                    ref={searchRef}
                     type="text"
+                    title="Search structures (press / to jump here)"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder={`Search ${ALL_ANATOMY_STRUCTURES.length} structures, Latin, system, region...`}
@@ -1577,7 +1599,7 @@ export function AnatomyPage(_props: RouteProps) {
                                 key={layer.depth}
                                 type="button"
                                 onClick={() => handlePeelDepthChange(layer.depth)}
-                                title={layer.label}
+                                title={`${layer.label} ([ and ] change depth)`}
                                 className={`rounded py-0.5 text-[9px] font-medium transition ${
                                   active
                                     ? "bg-sky-500/30 text-sky-100 ring-1 ring-sky-400/50"
@@ -2218,7 +2240,7 @@ export function AnatomyPage(_props: RouteProps) {
                               ? "border-sky-400/35 bg-sky-500/18 text-sky-200"
                               : "border-white/10 bg-white/5 text-slate-400"
                           }`}
-                          title="Toggle between showing only active systems or all 330 structures"
+                          title={`Toggle between showing only active systems or all ${ALL_ANATOMY_STRUCTURES.length} structures`}
                         >
                           {filterByVisibleSystems ? "Active" : "All"}
                         </button>
@@ -2291,6 +2313,24 @@ export function AnatomyPage(_props: RouteProps) {
               data-anatomy-canvas=""
             />
 
+            {/* WebGL Context Lost Recovery Banner: at the view's left edge, clear of a research tab docked right */}
+            {contextLost && (
+              <div className="pointer-events-auto absolute left-2 top-2 z-30 flex w-[min(270px,calc(100%-16px))] flex-wrap items-center gap-2 rounded-xl border border-amber-400/40 bg-amber-950/92 px-4 py-2.5 text-xs text-amber-100 shadow-2xl backdrop-blur-md">
+                <Activity className="h-4 w-4 shrink-0 text-amber-300" />
+                <span className="min-w-0 flex-1">
+                  The graphics driver paused the 3D view. Wait a moment, or restart it; your
+                  selection and settings stay.
+                </span>
+                <button
+                  type="button"
+                  onClick={handleRestartStage}
+                  className="rounded-md border border-amber-300/40 bg-amber-500/20 px-2.5 py-1 font-medium text-amber-100 transition hover:bg-amber-500/35"
+                >
+                  Restart 3D view
+                </button>
+              </div>
+            )}
+
             {/* Interactive Study & Self-Quiz Floating Prompt Overlay */}
             {quizMode && (
               <div
@@ -2321,7 +2361,7 @@ export function AnatomyPage(_props: RouteProps) {
                       onClick={handleToggleQuizMode}
                       className="rounded-md p-0.5 text-slate-400 transition hover:bg-white/10 hover:text-white"
                       aria-label="Exit Study Quiz"
-                      title="Exit Study Quiz"
+                      title="Exit Study Quiz (Esc)"
                     >
                       <X className="h-3.5 w-3.5" />
                     </button>
@@ -2450,6 +2490,7 @@ export function AnatomyPage(_props: RouteProps) {
                 <button
                   type="button"
                   onClick={handleResetView}
+                  title="Reset the camera to the full body (R)"
                   className="inline-flex items-center gap-1 rounded-md border border-white/12 bg-white/6 px-2 py-0.5 text-[10px] font-medium text-slate-200 transition hover:bg-white/14"
                 >
                   <RotateCcw className="h-2.5 w-2.5" />
@@ -2511,12 +2552,9 @@ export function AnatomyPage(_props: RouteProps) {
 
                         <button
                           type="button"
-                          onClick={() => {
-                            setSelectedId(null);
-                            setInjuryTargetId(null);
-                          }}
+                          onClick={handleClearSelection}
                           className="rounded-md p-1 text-slate-400 transition hover:bg-white/10 hover:text-white"
-                          title="Clear selection"
+                          title="Clear selection (Esc)"
                           aria-label="Clear selection"
                         >
                           <X className="h-3.5 w-3.5" />
@@ -2579,17 +2617,12 @@ export function AnatomyPage(_props: RouteProps) {
 
                       <button
                         type="button"
-                        onClick={() =>
-                          handleOpenAnatomyPaper(
-                            selectedItem.researchSectionId,
-                            selectedItem.name
-                          )
-                        }
+                        onClick={() => openStudyTab(selectedItem)}
                         data-anatomy-open-research="inspector"
                         className="flex w-full items-center justify-center gap-2 rounded-xl border border-rose-400/40 bg-gradient-to-r from-rose-500/28 via-indigo-500/24 to-sky-500/24 px-3 py-2 text-xs font-semibold text-white shadow-[0_0_20px_rgba(56,189,248,0.18)] transition hover:from-rose-500/38 hover:via-indigo-500/34 hover:to-sky-500/34"
                       >
-                        <BookOpen className="h-3.5 w-3.5" />
-                        Open Floating Research Tab
+                        <BookOpen className="h-3.5 w-3.5 shrink-0" />
+                        <span className="min-w-0 truncate">Study {selectedItem.name}</span>
                       </button>
                     </div>
 
@@ -2913,16 +2946,11 @@ export function AnatomyPage(_props: RouteProps) {
 
                         <button
                           type="button"
-                          onClick={() =>
-                            handleOpenAnatomyPaper(
-                              selectedItem.researchSectionId,
-                              selectedItem.name
-                            )
-                          }
+                          onClick={() => openStudyTab(selectedItem)}
                           className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-indigo-300/35 bg-indigo-500/18 px-2.5 py-1.5 text-[10.5px] font-semibold text-indigo-100 transition hover:bg-indigo-500/30"
                         >
-                          <BookOpen className="h-3 w-3" />
-                          Open Research Paper for {selectedItem.name}
+                          <BookOpen className="h-3 w-3 shrink-0" />
+                          <span className="min-w-0 truncate">Study {selectedItem.name}</span>
                         </button>
                       </section>
                     )}
@@ -3035,12 +3063,7 @@ export function AnatomyPage(_props: RouteProps) {
                 <div className="space-y-1.5 border-t border-white/10 pt-3">
                   <button
                     type="button"
-                    onClick={() =>
-                      handleOpenAnatomyPaper(
-                        selectedItem?.researchSectionId,
-                        selectedItem?.name
-                      )
-                    }
+                    onClick={handleOpenAnatomyPaper}
                     className="flex w-full items-center justify-between rounded-xl border border-white/12 bg-white/[0.05] px-3 py-2 text-left text-[11px] font-medium text-slate-100 transition hover:border-rose-400/40 hover:bg-rose-500/15"
                   >
                     <span className="flex items-center gap-2">
