@@ -41,6 +41,8 @@ const CHAT_VIEW_KEY = "polio.cpanel.allinone.chatview.v1";
 const CHAT_H_KEY = "polio.cpanel.allinone.chath.v1";
 type ChatView = "agents" | "notes";
 const EmbeddedChat=React.memo(function EmbeddedChat(){return <Conversation embedded now={Date.now()}/>});
+/** The live swarm card, fetched when its box is first open. If it cannot be fetched, the rest of the panel stands without it. */
+const SwarmPanel = React.lazy<React.ComponentType>(() => import("../SwarmPanel").then((m) => ({ default: m.SwarmPanel }), () => ({ default: () => null })));
 /** Which area a box is, for the shipped-work edge trace (`polio:highlight-target`). */
 const HIGHLIGHT_OF: Record<BoxId, string> = { pclanes: "pclanes", live: "live", quotas: "usage", groupchat: "groupchat", panes: "panes" };
 const DEFAULT_ORDER: BoxId[] = ["groupchat", "live", "pclanes", "quotas", "panes"];
@@ -249,7 +251,8 @@ export function AllInOneCoordPanel({ children }: { children?: React.ReactNode })
       </div>
     );
 
-    if (id === "pclanes") return shell("rgba(147,197,253,.35)", null, <PcLanesBox />);
+    /* What works on this PC: the swarm, then every lane. Folded, neither is mounted, so neither asks. */
+    if (id === "pclanes") return shell("rgba(147,197,253,.35)", null, <><React.Suspense fallback={null}><SwarmPanel /></React.Suspense><PcLanesBox /></>);
 
     if (id === "live") {
       if (!activeNow.length) return null;

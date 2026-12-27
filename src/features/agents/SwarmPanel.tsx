@@ -4,7 +4,7 @@
  * when it has gone quiet, and one button to pause or resume it. It reads `/api/swarm`, which answers only where the
  * Builder runs on the PC the swarm runs on; anywhere else the panel says so in a line.
  *
- * `<SwarmPanel />` needs nothing and fills the width it is given. `SwarmView` is the drawing alone (tests).
+ * `<SwarmPanel />` needs nothing and fills the width it is given (it tops the C-Panel's All-PC Lanes box). `SwarmView` is the drawing alone (tests).
  */
 import * as React from "react";
 import { Pause, Play, TriangleAlert } from "lucide-react";
@@ -63,7 +63,7 @@ export function SwarmView({ snap, now, busy = false, error = null, onAct }: Swar
   const planner = coordWords(s?.coordMode ?? null);
   return (
     <section data-swarm-panel={h?.phase ?? "reading"} aria-label="Swarm" className="flex w-full min-w-0 flex-col overflow-hidden rounded-lg border border-border bg-panel text-fg">
-      <header className="flex items-center gap-2 px-3 pt-2.5">
+      <header className="flex flex-wrap items-center gap-2 px-3 pt-2.5">
         <h3 className="text-sm font-semibold">Swarm</h3>
         {h ? <Badge dot variant={TONE[h.phase]} data-swarm-phase="">{PHASE_WORDS[h.phase]}</Badge> : null}
         {h?.stalled && h.phase !== "stalled" ? <Badge variant="down" data-swarm-stall=""><TriangleAlert className="size-3" />Stalled</Badge> : null}

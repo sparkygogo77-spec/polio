@@ -1,10 +1,11 @@
-// Covers: src/features/agents/swarmData.ts, src/features/agents/SwarmPanel.tsx, src/app/api/swarm/route.ts
-// The swarm panel: the runner's files read, the 15-minute stall, who may pause, the STOP file, and what is drawn.
+// Covers: src/features/agents/swarmData.ts, src/features/agents/SwarmPanel.tsx, src/app/api/swarm/route.ts, src/features/agents/cpages/AllInOneCoordPanel.tsx, src/features/models/stage/kit.ts
+// The swarm panel: the runner's files read, the 15-minute stall, who may pause, the STOP file, what is drawn, and that the C-Panel holds it.
+// Also: a 3D view with no next frame coming is drawn again when the browser gives its picture back.
 // Works in a folder of its own: the real swarm's STOP file is never touched.
 // node tests/swarm-panel.mjs
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
-import { createRequire } from "node:module";
+import { createRequire, registerHooks } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -214,4 +215,94 @@ await test("not on this PC, not read yet, an error", () => {
   assert.ok(draw(null).includes("Reading the swarm"));
   assert.match(draw(snap(), { error: "It broke" }), /role="alert"[^>]*>It broke/);
 });
+
+console.log("in the C-Panel");
+const { JSDOM } = require("jsdom");
+const ts = require("typescript");
+const dom = new JSDOM("<main></main>", { url: "http://localhost:3000/builder", pretendToBeVisual: true });
+Object.assign(globalThis, { window: dom.window, document: dom.window.document, localStorage: dom.window.localStorage, IS_REACT_ACT_ENVIRONMENT: true });
+const { createRoot } = require("react-dom/client");
+await test("the real C-Panel holds it once, on top of All-PC Lanes: live, pausable, and gone when folded", async () => {
+  /* The panel and the swarm card are the real ones; the panel's other parts are empty. */
+  const nothing = () => null;
+  const parts = {
+    react: React, "react/jsx-runtime": require("react/jsx-runtime"), "@/core/ui": { Button: "button", VirtualList: nothing },
+    "../SwarmPanel": await jiti.import(join(src, "features/agents/SwarmPanel.tsx")),
+    "./PcLanesBox": { PcLanesBox: () => React.createElement("i", { "data-lanes-here": "" }) },
+    "../coordpanel/RedundantPruner": { LayoutControls: nothing, LaneSwitch: nothing }, "./Conversation": { Conversation: nothing },
+    "../panel/compact": await jiti.import(join(src, "features/agents/panel/compact.ts")), "../coordpanel/UsageStrip": { useUsageSnapshot: () => ({}) },
+    "../coordpanel/CoordGroupChat": { CoordGroupChat: nothing, useHighlightListener() {} }, "../coordpanel/groupChatModel": { OPEN_PANEL_EVENT: "x", withPinnedProviders: (p) => p },
+    "@/features/home/helperWatch": { useHelperWatch: () => null, watchHelper: () => () => {} }, "../desktopTitle": {}, "./modelUsage": {},
+  };
+  const code = ts.transpileModule(readFileSync(join(src, "features/agents/cpages/AllInOneCoordPanel.tsx"), "utf8"), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX } }).outputText;
+  const made = {};
+  new Function("exports", "require", code)(made, (k) => { assert.ok(k in parts, `a part this test does not know: ${k}`); return parts[k]; });
+
+  const calls = [], { fetch } = globalThis;
+  let stop = false;
+  globalThis.fetch = async (url, o) => {
+    calls.push([String(url), o?.method ?? "GET", o?.body ? JSON.parse(o.body).action : null]);
+    if (o?.method === "POST") stop = JSON.parse(o.body).action === "pause";
+    return { ok: true, json: async () => snap({ stop, readAt: Date.now(), state: D.parseSwarmState(raw({ heartbeatAt: iso(Date.now()) })) }) };
+  };
+  const main = document.querySelector("main"), root = createRoot(main);
+  const settle = () => React.act(async () => { for (let i = 0; i < 10; i++) await new Promise((r) => setTimeout(r, 0)); });
+  const click = async (el) => { await React.act(async () => el.click()); await settle(); };
+  try {
+    await React.act(async () => root.render(React.createElement(made.AllInOneCoordPanel)));
+    await settle();
+    const box = main.querySelector('[data-allinone-box="pclanes"]'), card = () => box.querySelector("[data-swarm-panel]");
+    assert.equal(main.querySelectorAll("[data-swarm-panel]").length, 1);
+    assert.equal(card()?.dataset.swarmPanel, "running");
+    assert.ok(card().textContent.includes("LANE_A"), "the lane at work");
+    assert.ok(card().compareDocumentPosition(box.querySelector("[data-lanes-here]")) & 4, "before the lanes");
+    await click(card().querySelector("[data-swarm-toggle]"));
+    assert.equal(card().dataset.swarmPanel, "pausing");
+    await click(card().querySelector("[data-swarm-toggle]"));
+    assert.equal(card().dataset.swarmPanel, "running");
+    assert.deepEqual(calls.filter((c) => c[1] === "POST").map((c) => [c[0], c[2]]), [["/api/swarm", "pause"], ["/api/swarm", "resume"]]);
+    await click(box.querySelector('[title="Collapse"]'));
+    assert.equal(card(), null, "folded: not there, so it asks nothing");
+  } finally {
+    await React.act(async () => root.unmount());
+    globalThis.fetch = fetch;
+  }
+});
+await test("nothing in its head is squeezed when narrow: the row wraps", () => assert.match(draw(snap({ stop: true }), { now: NOW + 20 * MIN }), /<header class="[^"]*flex-wrap/));
+
+console.log("a small 3D view after its picture was lost");
+dom.window.__stageCapture = true;
+await import("./lib/ts-resolve.mjs");
+registerHooks({ resolve: (spec, ctx, next) => next(spec === "@site" ? new URL("../site.config.ts", import.meta.url).href : /^next\/[a-z]+$/.test(spec) ? spec + ".js" : spec, ctx) });
+const { ModelStage } = await import("../src/features/models/viewer.ts");
+const Kit = await import("../src/features/models/stage/kit.ts");
+await test("parked or at rest: drawn once; running: left to its own loop; closed or let go: nothing", () => {
+  /* The real pool and its real wiring; only the frame itself is a count. */
+  const { stepTurn, draw: drawFrame } = ModelStage.prototype;
+  let draws = 0;
+  ModelStage.prototype.stepTurn = () => {};
+  ModelStage.prototype.draw = () => { draws++; };
+  try {
+    const back = (canvas) => { draws = 0; canvas.dispatchEvent(new Event("webglcontextrestored")); return draws; };
+    for (const [name, state, want] of [
+      ["parked", { inFrame: true, restLeft: 5 }, 1],
+      ["at rest", { inFrame: false, restLeft: -1 }, 1],
+      ["running", { inFrame: true, restLeft: -1 }, 0],
+      ["closed", { inFrame: false, restLeft: 5, disposed: true }, 0],
+    ]) {
+      const canvas = Object.assign(new EventTarget(), { remove() {} });
+      const renderer = { domElement: canvas, render() {}, getContext: () => ({ isContextLost: () => false }), setRenderTarget() {}, setAnimationLoop() {}, clear() {}, renderLists: { dispose() {} } };
+      Kit.spare.push({ renderer, env: {}, light: null, floating: false, sun: {} });
+      const kit = Kit.takeKit(false);
+      const stage = Object.assign(Object.create(ModelStage.prototype), { kit, renderer, guests: [], root: null, disposed: false, ...state });
+      stage.stepTurn(1, 0);
+      assert.equal(back(canvas), want, name);
+      Kit.giveKit(kit);
+      Object.assign(stage, { inFrame: false, disposed: false });
+      assert.equal(back(canvas), 0, `${name}, let go`);
+      Kit.spare.length = 0;
+    }
+  } finally { Object.assign(ModelStage.prototype, { stepTurn, draw: drawFrame }); }
+});
+dom.window.close(); /* its timers would keep this run open */
 console.log(`PASS ${passed} swarm panel checks`);
