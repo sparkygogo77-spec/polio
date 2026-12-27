@@ -65,3 +65,13 @@ export function buildBowelApron(id: string): THREE.BufferGeometry | null {
     return new THREE.Vector3(x, y, front(x, y) + 0.001 + thick);
   }, 0);
 }
+
+/** Keeps the sheet that holds the small bowel (body coordinates) just behind the front of the loops, so it never comes through the apron. */
+export function tuckBehindApron(id: string, geo: THREE.BufferGeometry): void {
+  if (id !== "dig-mesentery") return;
+  const front = frontOfBowel();
+  const at = geo.getAttribute("position");
+  for (let i = 0; i < at.count; i++) at.setZ(i, Math.min(at.getZ(i), front(at.getX(i), at.getY(i)) - 0.003));
+  at.needsUpdate = true;
+  geo.computeVertexNormals();
+}

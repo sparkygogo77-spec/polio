@@ -1921,7 +1921,7 @@ check("Apron: from straight in front no bowel comes before it, and the belly mus
   const view = mount();
   view.scene.updateMatrixWorld(true);
   const apron = view.visualById.get("dig-greater-omentum").mainMeshes;
-  const bowel = view.visuals.filter((v) => /^dig-(colon|jejunum|ileum|duodenum|cecum|rectum)/.test(v.structure.id)).flatMap((v) => v.mainMeshes);
+  const bowel = view.visuals.filter((v) => /^dig-(colon|jejunum|ileum|duodenum|cecum|rectum|mesentery)/.test(v.structure.id)).flatMap((v) => v.mainMeshes);
   const belly = muscles(view).flatMap((v) => v.mainMeshes);
   const ray = new THREE.Raycaster();
   const front = (x, y, meshes) => { ray.set(new THREE.Vector3(x, y, 1), new THREE.Vector3(0, 0, -1)); return ray.intersectObjects(meshes, false)[0]?.point.z; };

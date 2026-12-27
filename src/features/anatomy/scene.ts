@@ -37,7 +37,7 @@ import { drawerShift, fitBoxDistance, freeWidth, type DrawerCover } from "./came
 import { buildSideSheet, buildTrunkSheet, pressUnderTrunk, tuckUnderTrunk } from "./trunkMuscles.ts";
 import { endBesideAnkle } from "./ankleBones.ts";
 import { buildPelvisBone } from "./pelvisBones.ts";
-import { BOWEL_RINGS, bowelRadius, buildBowelApron } from "./bowelApron.ts";
+import { BOWEL_RINGS, bowelRadius, buildBowelApron, tuckBehindApron } from "./bowelApron.ts";
 import { buildBreastbone } from "./breastbone.ts";
 import { buildHipPart } from "./hipBones.ts";
 import { buildKneePart, endInKneeTendon } from "./kneeBones.ts";
@@ -3015,6 +3015,7 @@ export class AnatomyStage {
       } else if (curve) {
         const built = buildCurveStructureGeometry(structure, curve, curveLength);
         endBesideAnkle(structure.id, built.geometry);
+        tuckBehindApron(structure.id, built.geometry);
         let localOffset: THREE.Vector3 | null = null;
         if (isBreathingLung) {
           built.geometry.computeBoundingBox();
