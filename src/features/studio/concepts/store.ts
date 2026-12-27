@@ -7,6 +7,7 @@
  */
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
+import { followOtherTabs, isPlain, joinById, wasUnder } from "@/core/otherTabs";
 import type { Concept, Group, Take } from "./model";
 
 interface ConceptsState {
@@ -53,6 +54,14 @@ export const useConcepts = create<ConceptsState>()(
     },
   ),
 );
+
+/* Another tab's concepts are taken in, so the next change here does not save over them. The group open here stays open. */
+followOtherTabs(useConcepts, (saved, now, was) => {
+  if (!isPlain(saved.byId) || !isPlain(saved.groups)) return null;
+  const groups = joinById(saved.groups as Record<string, Group>, now.groups, wasUnder(was, "groups"));
+  const theirs = typeof saved.lastGroup === "string" ? saved.lastGroup : null;
+  return { ...now, byId: joinById(saved.byId as Record<string, Concept>, now.byId, wasUnder(was, "byId")), groups, lastGroup: now.lastGroup && now.lastGroup in groups ? now.lastGroup : theirs };
+});
 
 /** The groups, newest first. */
 export function groupList(groups: Record<string, Group>): Group[] {

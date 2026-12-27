@@ -10,6 +10,7 @@
  */
 import { create } from "zustand";
 import { fitSmall } from "@/core/keepSmall";
+import { hearOtherTabs, isPlain, parsed } from "@/core/otherTabs";
 import { useBuilds } from "@/features/builds/store";
 import { carryOld, joinLayers, NO_SITE } from "./carry";
 
@@ -74,13 +75,21 @@ export const dropBlob = (id: string) => shelf<undefined>("readwrite", (s) => s.d
 
 /** Pictures the browser had no room for: here until a reload, so not in the kept list (it would come back empty). */
 const unkept = new Set<string>();
+/** The open board's layers this browser's list has, as last read or written: one that leaves it was deleted in another tab. */
+let listed = new Set<string>();
+/** Moved or changed here and not saved yet: a drag in progress, or a save that did not fit. */
+const moving = new Set<string>();
 /** The old shared list is on screen but its move to this site has not been saved yet. */
 let owed = false;
 const write = (board: string, layers: readonly Layer[]) => { try { return fitSmall(localStorage, KEY(board), JSON.stringify(layers.filter((l) => !unkept.has(l.id)))); } catch { return false; } };
-const readLayers = (board: string): Layer[] => { try { const v = JSON.parse(localStorage.getItem(KEY(board)) ?? "[]") as unknown; return Array.isArray(v) ? (v as Layer[]) : []; } catch { return []; } };
+/** A row with no id is no picture; it used to stop the whole load. */
+const isLayer = (v: unknown): v is Layer => isPlain(v) && typeof v.id === "string";
+const readLayers = (board: string): Layer[] => { try { const v = JSON.parse(localStorage.getItem(KEY(board)) ?? "[]") as unknown; return Array.isArray(v) ? v.filter(isLayer) : []; } catch { return []; } };
 function save() {
   const { board, layers } = usePasteup.getState();
   if (!write(board, layers)) { usePasteup.setState({ trouble: "Your pasted pictures could not be saved: this browser is full." }); return; }
+  listed = new Set(layers.filter((l) => !unkept.has(l.id)).map((l) => l.id));
+  moving.clear();
   if (owed) { owed = false; try { localStorage.removeItem(KEY(NO_SITE)); } catch { /* it joins again next time, by id */ } }
 }
 
@@ -103,6 +112,8 @@ export async function loadBoard(board = boardName()): Promise<void> {
   const had = carryOld(board, readLayers, write, () => localStorage.removeItem(KEY(NO_SITE)));
   const layers = had.layers;
   owed = had.owed;
+  listed = new Set((owed ? readLayers(board) : layers).map((l) => l.id));
+  moving.clear();
   let shown = true;
   try { shown = localStorage.getItem(SHOWN) !== "0"; } catch { /* default shown */ }
   usePasteup.setState({ board, layers, urls: {}, shown, selected: null });
@@ -126,6 +137,37 @@ export async function loadBoard(board = boardName()): Promise<void> {
     return { urls: next };
   });
 }
+
+/** Another tab saved the open board's list: its new, moved and deleted pictures are taken in, and nothing is written. */
+function takeStored(text: string | null) {
+  const v = parsed(text);
+  /* Removed (moved to a site) or not a list: what is on screen stays. */
+  if (!Array.isArray(v)) return;
+  const theirs = v.filter(isLayer), { board, layers: mine, urls: had } = usePasteup.getState();
+  const here = new Map(mine.map((l) => [l.id, l] as const)), there = new Set(theirs.map((l) => l.id));
+  const layers = [
+    ...theirs.map((l) => (moving.has(l.id) ? here.get(l.id) ?? l : l)),
+    ...mine.filter((l) => !there.has(l.id) && !listed.has(l.id)),
+  ];
+  listed = there;
+  const stay = new Set(layers.map((l) => l.id)), urls = { ...had };
+  for (const l of mine) if (!stay.has(l.id)) {
+    moving.delete(l.id);
+    if (urls[l.id]) URL.revokeObjectURL(urls[l.id]!);
+    delete urls[l.id];
+  }
+  usePasteup.setState((s) => ({ layers, urls, selected: s.selected && stay.has(s.selected) ? s.selected : null }));
+  for (const l of layers) if (!here.has(l.id)) void showNew(board, l.id);
+}
+/** The picture of a layer another tab pasted. A load under way reads only its own list, so this never crosses it. */
+async function showNew(board: string, id: string) {
+  const b = await getBlob(id), s = usePasteup.getState();
+  /* Another board, deleted, or read already by a newer load. */
+  if (!b || s.board !== board || s.urls[id] || !s.layers.some((l) => l.id === id)) return;
+  usePasteup.setState({ urls: { ...s.urls, [id]: URL.createObjectURL(b) } });
+}
+/* The key goes with the board on screen; before the first load there is none, and that load reads it all. */
+hearOtherTabs(() => { const { board } = usePasteup.getState(); return board ? KEY(board) : null; }, takeStored);
 
 const sizeOf = (blob: Blob): Promise<{ w: number; h: number; url: string }> => new Promise((ok, no) => {
   const url = URL.createObjectURL(blob);
@@ -162,6 +204,7 @@ export async function addPicture(blob: Blob, at: { x: number; y: number }): Prom
 }
 
 export function updateLayer(id: string, patch: Partial<Layer>, keep = true) {
+  moving.add(id);
   usePasteup.setState((s) => ({ layers: s.layers.map((l) => (l.id === id ? { ...l, ...patch } : l)) }));
   if (keep) save();
 }

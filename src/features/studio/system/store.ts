@@ -12,6 +12,7 @@
  */
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
+import { followOtherTabs, isPlain } from "@/core/otherTabs";
 import { readSystem, type System } from "./model";
 
 export const LIBRARY_KEY = "builder.systems";
@@ -61,6 +62,18 @@ export const useSystems = create<Library>()(
     },
   ),
 );
+
+/* Systems another tab saved: each is taken where it is the newer copy, and none is ever taken out. */
+followOtherTabs(useSystems, (saved, now) => {
+  if (!isPlain(saved.byId)) return null;
+  const byId = { ...now.byId };
+  let n = 0;
+  for (const raw of Object.values(saved.byId)) {
+    const s = readSystem(raw);
+    if (s && newer(s, byId[s.id])) { byId[s.id] = s; n++; }
+  }
+  return n ? { ...now, byId } : null;
+});
 
 /** The house style: the System marked last, or null when none is. */
 export function houseOf(byId: Record<string, System> = useSystems.getState().byId): System | null {

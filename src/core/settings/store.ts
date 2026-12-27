@@ -6,6 +6,7 @@
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import type { SettingDef, SettingGroupDef } from "@/core/types";
+import { followOtherTabs, isPlain } from "@/core/otherTabs";
 import { heldStorage } from "./heldStorage";
 import { CORE_SETTINGS, CORE_SETTING_GROUPS } from "./defs";
 
@@ -118,6 +119,35 @@ export const useSettings = create<SettingsState>()(
       skipHydration: true,
     },
   ),
+);
+
+const same = (a: unknown, b: unknown) => Object.is(a, b) || JSON.stringify(a) === JSON.stringify(b);
+/*
+ * A setting changed in another tab changes here too, and is not saved back. Only what that tab changed is taken, so one this
+ * tab could not save (`heldStorage`) stays. What was saved before is not always known; then all of it is taken.
+ */
+followOtherTabs(
+  useSettings,
+  (saved, now, was) => {
+    if (!isPlain(saved.values)) return null;
+    const theirs = saved.values, old = was && (isPlain(was.values) ? was.values : {});
+    const values = { ...now.values };
+    for (const id of new Set([...Object.keys(old ?? now.values), ...Object.keys(theirs)])) {
+      if (old && id in old === id in theirs && same(old[id], theirs[id])) continue;
+      if (!(id in theirs)) delete values[id];
+      else if (!same(values[id], theirs[id])) values[id] = theirs[id];
+    }
+    const advanced = typeof saved.advanced === "boolean" && (!was || was.advanced !== saved.advanced) ? saved.advanced : now.advanced;
+    return { ...now, values, advanced };
+  },
+  (now, before) => {
+    for (const id of new Set([...Object.keys(before.values), ...Object.keys(now.values)])) {
+      const def = defs.get(id);
+      const prev = id in before.values ? before.values[id] : def?.default;
+      const value = id in now.values ? now.values[id] : def?.default;
+      if (!same(prev, value)) for (const l of listeners) l(id, value, prev, def);
+    }
+  },
 );
 
 /** Read a setting outside React. */
