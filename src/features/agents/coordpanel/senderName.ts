@@ -3,7 +3,7 @@
  * its own name. The model's family ("Opus", "Neon") is only said when nothing else is known; the model itself goes in
  * the small `meta` beside the name ("C130 · O5.6L"). Pure; tests/c131-sender-names.mjs runs it in node.
  */
-import { MODEL_INFO, modelKeyOf, modelKeyOfWords, type ChatProfile, type ModelKey } from "./groupChatModel";
+import { MODEL_INFO, modelKeyOf, modelKeyOfWords, type ChatMessage, type ChatProfile, type ModelKey } from "./groupChatModel";
 import { exactDesktopTitle, hasLeadingIcon } from "../desktopTitle";
 
 /** A chat of the lanes feed, as far as its name goes. `namedAt`: J renamed it, and its code is then the name he typed. */
@@ -165,6 +165,11 @@ export function senderName(input: SenderInput): SenderName {
   const mark = ownMark(id);
   return { ...out(chatName(chat) || idOrLabel(mark ? plainLabel(id) : id) || "Agent"), icon: mark || icon };
 }
+
+/** Who sent a group message, for the group chat's bubbles and cards. A private screen never shows the title it came with. */
+export const messageSender = (m: ChatMessage, profile?: ChatProfile | null, chat?: NamedChat | null, priv = false): SenderName =>
+  senderName({ ...m, title: priv ? undefined : m.title, profile,
+    chat: priv && chat ? { id: chat.id, code: chat.code, model: chat.model, namedAt: chat.namedAt } : chat });
 
 /** "⚡ Neon C99 · Shipped in …": the speaker a reply names in front of its words, and the words after it. */
 export function replySpeaker(words = ""): { speaker: string; rest: string } {

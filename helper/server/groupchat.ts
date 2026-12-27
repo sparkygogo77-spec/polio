@@ -42,7 +42,11 @@ export type GroupMessage = {
   effort?: string;
   task?: string;
   tokens?: number;
+  /** What J asked for that this answers, as the sender gave it: his words, a note's id, or both. */
+  originRequest?: OriginLink;
+  ideaRef?: OriginLink;
 };
+export type OriginLink = string | { kind?: string; id?: string; label?: string; text?: string; quote?: string };
 export type GroupChatState = {
   version: number;
   updated: string;
@@ -55,6 +59,21 @@ export type GroupChatState = {
 export const REPORT_MAX = 24_000;
 const plainText = (v: unknown) => (typeof v === "string" ? v.replace(/\r\n?/g, "\n").replace(/\0/g, "").trim() : "");
 const shortText = (v: unknown, max: number) => plainText(v).replace(/\s+/g, " ").slice(0, max);
+
+/** The longest words of J's a message can carry, and the longest id (a chat's own is 42 characters). */
+const ORIGIN_MAX = 1600, ID_MAX = 64;
+/** A link to what J asked for, cleaned; undefined when it says nothing. */
+function originLink(v: unknown): OriginLink | undefined {
+  const words = (x: unknown, max: number) => shortText(typeof x === "number" ? String(x) : x, max);
+  if (!v || typeof v !== "object") return words(v, ORIGIN_MAX) || undefined;
+  if (Array.isArray(v)) return undefined;
+  const o = v as Record<string, unknown>, out: Exclude<OriginLink, string> = {};
+  for (const [key, max] of [["kind", 20], ["id", 80], ["label", 60], ["text", ORIGIN_MAX], ["quote", ORIGIN_MAX]] as const) {
+    const said = words(o[key], max);
+    if (said) out[key] = said;
+  }
+  return out.id || out.label || out.text || out.quote ? out : undefined;
+}
 
 const VALID_LAYOUTS = new Set(["pills", "kanban", "orbital", "ticker"]);
 
@@ -206,8 +225,8 @@ function applyPost(file: string, cur: GroupChatState, rawBody: unknown): GroupPo
   const model = shortText(b.model, 60), effort = shortText(b.effort, 20), task = shortText(b.task, 80);
   const tokens = typeof b.tokens === "number" && Number.isFinite(b.tokens) && b.tokens >= 0 ? Math.round(b.tokens) : null;
 
-  const fromId = typeof b.fromId === "string" && b.fromId.trim() ? b.fromId.trim().toLowerCase().slice(0, 24) : "j";
-  const to = typeof b.to === "string" && b.to.trim() ? b.to.trim().toLowerCase().slice(0, 24) : "all";
+  const fromId = typeof b.fromId === "string" && b.fromId.trim() ? b.fromId.trim().toLowerCase().slice(0, ID_MAX) : "j";
+  const to = typeof b.to === "string" && b.to.trim() ? b.to.trim().toLowerCase().slice(0, ID_MAX) : "all";
   const replyTo = typeof b.replyTo === "string" && b.replyTo.trim() ? b.replyTo.trim().slice(0, 64) : null;
   const refs: CoordRef[] = Array.isArray(b.refs)
     ? b.refs
@@ -221,6 +240,7 @@ function applyPost(file: string, cur: GroupChatState, rawBody: unknown): GroupPo
         .filter((r) => !!r.id)
     : [];
 
+  const originRequest = originLink(b.originRequest), ideaRef = originLink(b.ideaRef);
   const pictures = picturesOf(b.pictures);
   if (typeof pictures === "string") return { ok: false, status: 400, error: pictures };
   const msg: GroupMessage = {
@@ -237,6 +257,8 @@ function applyPost(file: string, cur: GroupChatState, rawBody: unknown): GroupPo
     ...(effort ? { effort } : {}),
     ...(task ? { task } : {}),
     ...(tokens !== null ? { tokens } : {}),
+    ...(originRequest ? { originRequest } : {}),
+    ...(ideaRef ? { ideaRef } : {}),
   };
   // Keep binary data out of the chat history. Coordinators can open the relative paths directly.
   if (pictures.length) {

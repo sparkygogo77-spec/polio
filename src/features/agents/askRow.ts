@@ -191,6 +191,52 @@ export function answerIn(draft: string, fill: AskFill): { key: string } | { word
   return fill.key ? { key: fill.key } : null;
 }
 
+/* ---- J's one message box, for a group message or an answer ---- */
+
+/** Words in the box and what they are for: the question `on`, a message he replies to, or neither (a plain message). */
+export type Held<S, R> = { text: string; on: { s: S; fill: AskFill } | null; reply: R | null };
+/** The box now, and the words put aside while he answers something else, the newest last. */
+export type AnswerBox<S, R> = Held<S, R> & { aside: Held<S, R>[] };
+export const emptyBox = <S, R>(): AnswerBox<S, R> => ({ text: "", on: null, reply: null, aside: [] });
+
+/** True when J wrote some of it: an untouched suggestion can be had again with one press, so it is never kept. */
+const hasOwn = <S, R>(h: Held<S, R>) => !!h.text.trim() && !(h.on && h.text.trim() === h.on.fill.text.trim());
+const heldNow = <S, R>({ text, on, reply }: Held<S, R>): Held<S, R> => ({ text, on, reply });
+const withAside = <S, R>(box: AnswerBox<S, R>) => (hasOwn(box) ? [...box.aside, heldNow(box)] : box.aside);
+const giveBack = <S, R>(aside: Held<S, R>[]): AnswerBox<S, R> => (aside.length ? { ...aside.at(-1)!, aside: aside.slice(0, -1) } : emptyBox());
+
+/** A letter or Tweak was pressed: the same question swaps its suggestion, another one starts clean with J's words put aside. */
+export function fillBox<S, R>(box: AnswerBox<S, R>, s: S, fill: AskFill): AnswerBox<S, R> {
+  if (box.on?.fill.id === fill.id) return { ...box, text: fillAnswer(box.text, box.on.fill, fill), on: { s, fill } };
+  const aside = withAside(box), before = aside.findLast((h) => h.on?.fill.id === fill.id);
+  return { text: before ? fillAnswer(before.text, before.on!.fill, fill) : fill.text, on: { s, fill }, reply: null, aside: aside.filter((h) => h !== before) };
+}
+/** J typed; an emptied box answers nothing. */
+export const typeBox = <S, R>(box: AnswerBox<S, R>, text: string): AnswerBox<S, R> => ({ ...box, text, on: text.trim() ? box.on : null });
+/** Reply was pressed on a message: an answer he was writing waits, a plain message becomes the reply. */
+export const replyBox = <S, R>(box: AnswerBox<S, R>, reply: R): AnswerBox<S, R> =>
+  box.on ? { text: "", on: null, reply, aside: withAside(box) } : { ...box, reply };
+/** Not an answer after all, or "Bring back": the words put aside return; what he wrote since stays too. */
+export function unfillBox<S, R>(box: AnswerBox<S, R>): AnswerBox<S, R> {
+  const last = box.aside.at(-1);
+  if (!last) return { ...box, on: null };
+  if (!hasOwn(box)) return giveBack(box.aside);
+  const rest = box.aside.slice(0, -1);
+  /* Words for a question are never mixed with others: these wait in turn. */
+  return last.on ? { ...last, aside: [...rest, { ...heldNow(box), on: null }] } : { ...last, text: `${last.text.trimEnd()}\n${box.text}`, reply: last.reply ?? box.reply, aside: rest };
+}
+/** `sent` went out: the words put aside return, and what J did in the box meanwhile is left alone. */
+export function sentBox<S, R>(box: AnswerBox<S, R>, sent: Held<S, R>): AnswerBox<S, R> {
+  const same = (h: Held<S, R>) => h.text === sent.text && h.on === sent.on && h.reply === sent.reply;
+  return same(box) ? giveBack(box.aside) : { ...box, aside: box.aside.filter((h) => !same(h)) };
+}
+/** Everything J typed that is still here, for a box that keeps its draft over a reload; a suggestion is not his. */
+export const typedWords = <S, R>(box: AnswerBox<S, R>): string => [...box.aside, box].filter(hasOwn).map((h) => h.text).join("\n");
+/** Whether a letter fills J's line: always where letters could not be ticked (pictures), never where he may tick several. */
+export const fillsLine = (q: { visual: boolean; multi: boolean }): boolean => q.visual || !q.multi;
+/** The box's height in rows for browsers that do not size it by its words: three at least, six at most. */
+export const boxRows = (text: string): number => Math.min(6, Math.max(3, text.split("\n").length));
+
 /**
  * (J, 29 Nov 22:54: "some thing is automatically dragging my selection … back to the first option after like 3 seconds"):
  * a wanted option is followed once per press (its `n`), never again when the feed re-reads and rebuilds the options.

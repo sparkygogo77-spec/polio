@@ -14,6 +14,8 @@ import { HELPER_ORIGIN } from "../context";
 import { iconOf } from "../chatLook";
 import { chatName, labelWithIcon } from "./senderName";
 import { suggestAnswer, tweakAnswer, type AskFill } from "../askRow";
+import { answerIn, emptyBox, fillBox, replyBox, sentBox, typeBox, unfillBox, type AnswerBox } from "./groupChatModel";
+import { chooseIn } from "@/features/hub/sandui/Questions";
 import { SideBox, sideSpot, type SideSpot } from "../panel/SideBox";
 import { useChatColour } from "../chatTone";
 import { DeleteQuestion } from "../inbox/DeleteQuestion";
@@ -46,6 +48,49 @@ export async function answerInWords(s: Slide, w: string, onChoose: QuestionInCha
   const r = await post(`${HELPER_ORIGIN}/lanes/press`, { kind: "note", target: s.id, text: `J's answer to "${s.title}": ${w}` }, true);
   return r.ok ? "" : r.says;
 }
+
+/**
+ * J's message box, shared by the group chat and the main chat: a letter on a question puts its answer in the line to edit,
+ * Send answers that question, and words meant for something else wait their turn. The rules are pure, in askRow.ts.
+ */
+export function useAnswerBox<R>() {
+  const [box, setBox] = React.useState<AnswerBox<Slide, R>>(emptyBox);
+  const setDraft = React.useCallback((next: React.SetStateAction<string>) => setBox((b) => typeBox(b, typeof next === "function" ? next(b.text) : next)), []);
+  return {
+    box, setBox, setDraft, draft: box.text, answering: box.on, replyTo: box.reply,
+    fill: (s: Slide, fill: AskFill) => setBox((b) => fillBox(b, s, fill)),
+    reply: (to: R | null) => setBox((b) => (to === null ? { ...b, reply: null } : replyBox(b, to))),
+    unfill: () => setBox((b) => unfillBox(b)),
+    sent: () => setBox((b) => sentBox(b, box)),
+  };
+}
+
+/** Sends the box as the answer to its question. "" when it was saved, else what to tell J. */
+export async function sendAnswer({ s, fill }: { s: Slide; fill: AskFill }, draft: string): Promise<string> {
+  const a = answerIn(draft, fill);
+  if (!a) return "Say what to change first.";
+  return ("key" in a ? chooseIn(s, a.key) : answerInWords(s, a.words, chooseIn)).catch(() => "Not saved. Your answer is still in the box.");
+}
+
+/** Which question the box answers, and what waits. `hide` takes names out on a private screen. */
+export function AnswerBar({ box, onUnfill, hide = (t) => t }: { box: AnswerBox<Slide, unknown>; onUnfill: () => void; hide?: (text: string) => string }) {
+  const row: React.CSSProperties = { display: "flex", justifyContent: "space-between", gap: 6, fontSize: 10.5, padding: "2px 6px", borderRadius: 6 };
+  const key: React.CSSProperties = { background: "none", border: 0, color: "#fff", cursor: "pointer", flexShrink: 0 };
+  const waits = box.aside.at(-1);
+  return <>
+    {box.on ? <div data-gc-answering={box.on.s.id} style={{ ...row, color: "#86efac", background: "rgba(52,227,162,.12)" }}>
+      <span className="truncate" title={hide(box.on.s.title)}>Answering {hide(box.on.s.who)}: {hide(box.on.s.title)}</span>
+      <button type="button" aria-label="Don't send this as the answer" title="Don't send this as the answer: your own words are kept" onClick={onUnfill} style={key}>✕</button>
+    </div> : null}
+    {waits ? <div data-gc-aside={box.aside.length} style={{ ...row, color: "#cbd5e1", background: "rgba(255,255,255,.07)" }}>
+      <span className="truncate" title={hide(waits.text)}>Put aside{box.aside.length > 1 ? ` (${box.aside.length})` : ""}: {hide(waits.text)}</span>
+      {box.on ? null : <button type="button" onClick={onUnfill} style={key}>Bring back</button>}
+    </div> : null}
+  </>;
+}
+
+/** Three rows at least, six at most, sized by the words themselves (wrapped lines too) where the browser can. */
+export const LINE_BOX = { fieldSizing: "content", minHeight: "calc(3lh + 14px)", maxHeight: "calc(6lh + 14px)" } as React.CSSProperties;
 
 const btn = (tone: string, on = false): React.CSSProperties => ({
   height: 24, padding: "0 9px", borderRadius: 6, fontSize: 11, fontWeight: 700, cursor: "pointer",
@@ -88,6 +133,16 @@ export function CompactQuestion({ title, badge, src, onOpen, onTitle = onOpen, c
   </div>;
 }
 
+/** How long the pointer may be between a question and its card. */
+const CROSS_MS = 260;
+/** Opens the card on the way in; on the way out waits, so the pointer can cross to the card, which sits inside its opener for React. */
+function useSideSpot() {
+  const [spot, setSpot] = React.useState<SideSpot | null>(null), timer = React.useRef(0);
+  const stay = () => { window.clearTimeout(timer.current); };
+  React.useEffect(() => stay, []);
+  return { spot, enter: (el: Element) => { stay(); setSpot((was) => was ?? sideSpot(el)); }, leave: () => { stay(); timer.current = window.setTimeout(() => setSpot(null), CROSS_MS); } };
+}
+
 function OneQuestion({ s, at, onBoard, tone, onShow, onChoose, onTweak, onDone, inLine = false, onFill, filled }: Omit<QuestionInChatProps, "slides" | "openAt"> & { s: Slide; at: number; onBoard: boolean }) {
   /* 🔠 QBOARD 2: J's text size from the Questions board. */
   const zoom = useTextZoom();
@@ -117,7 +172,7 @@ function OneQuestion({ s, at, onBoard, tone, onShow, onChoose, onTweak, onDone, 
   React.useEffect(() => { setSays(""); }, [s?.id]);
   const tones = useChatColour(s.chat ?? null);
   const options = optionsOf(s);
-  const [spot, setSpot] = React.useState<SideSpot | null>(null);
+  const { spot, enter, leave } = useSideSpot();
   const active = onFill ? (filled?.id === s.id ? sel : null) : onBoard && shown && shown.id === s.id ? shown.key : sel;
   const chat = s.chat;
   /* 🎨 CHATLOOK: who asks, by its own icon (a colour emoji) and in its own colour. */
@@ -148,7 +203,7 @@ function OneQuestion({ s, at, onBoard, tone, onShow, onChoose, onTweak, onDone, 
   };
   return (
     <div data-chat-question={s.id} data-text-zoom={zoom} data-chat-question-in-line={inLine ? "1" : "0"} data-chat-question-on-board={onBoard ? "1" : "0"} title={onFill ? undefined : "Open it big in the workspace"}
-      onMouseEnter={onFill && ((e) => setSpot(sideSpot(e.currentTarget)))} onMouseLeave={onFill && (() => setSpot(null))}
+      onMouseEnter={onFill && ((e) => enter(e.currentTarget))} onMouseLeave={onFill && leave}
       onClick={(e) => { if ((e.target as HTMLElement).closest("button, a, input")) return; if (onFill) expand(true); else onShow(at, null); }}
       style={{ zoom, minWidth: 0 }}>
       <CompactQuestion title={s.title} src={pickPicture(s, base)} onOpen={() => { expand(true); onShow(at, active ?? null); }} onTitle={onFill && (() => expand(true))}
@@ -160,7 +215,7 @@ function OneQuestion({ s, at, onBoard, tone, onShow, onChoose, onTweak, onDone, 
           onClick={() => { setSel(o.key); if (onFill) onFill(s, suggestAnswer(s.id, o.key, o.label)); else { expand(true); letter(k); } }}>{o.key.toUpperCase()}</Button>)}
         <Button size="xs" onClick={() => { expand(true); setTweakOn(false); focusOwn(); }}>Reply</Button>
       </CompactQuestion>
-      {spot ? <SideBox at={spot} edge={fromTone} data-chat-question-over={s.id}>
+      {spot ? <SideBox hold at={spot} edge={fromTone} data-chat-question-over={s.id}>
         <div style={{ fontSize: 11, color: fromTone, fontWeight: 700 }}>{from || "Agent"}</div>
         <b style={{ display: "block", fontSize: 14, lineHeight: 1.3, margin: "3px 0 6px", overflowWrap: "anywhere" }}>{s.title}</b>
         {s.kind === "question" && s.d.what ? <p style={{ margin: "0 0 6px", fontSize: 12, lineHeight: 1.4, color: "#d9cfe8", overflowWrap: "anywhere" }}>{s.d.what}</p> : null}

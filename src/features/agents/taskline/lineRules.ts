@@ -51,7 +51,8 @@ export const QUIET_MS = 15 * 60_000;
 
 /** One agent as the panel knows it before the line reads its events. */
 export interface AgentIn {
-  id: string; code: string; label: string; emoji: string; colour: string;
+  /** `shown`: the name J knows it by; `code` stays what its lines and events are matched on. */
+  id: string; code: string; shown?: string; label: string; emoji: string; colour: string;
   kind: "coordinator" | "lane"; pending?: boolean; model?: string; effort?: string;
   /** From the token feed: a turn is running now, what it does (plain words), since when. */
   busy?: boolean; doing?: string; since?: number;
@@ -211,6 +212,8 @@ export function tally(agents: readonly LineAgent[]): { phase: Phase; n: number }
 /* ------------------------------------------------------------ lanes under their coordinators */
 
 /** "⚡ Neon Drift (C114)" → 114. */
+/** What a line calls its chat: its own name, else its code (a seat's number when "NEON" is all it says). */
+export const shownAs = (a: { code: string; shown?: string }): string => (!a.shown || /^neon$/i.test(a.shown) ? a.code : a.shown);
 export function coordNo(a: Pick<AgentIn, "code" | "label">): number | null {
   const m = /^C(\d+)$/i.exec(a.code) ?? /\bC(\d+)\b/.exec(a.label);
   return m ? Number(m[1]) : null;

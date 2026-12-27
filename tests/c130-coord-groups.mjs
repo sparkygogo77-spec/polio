@@ -11,6 +11,7 @@ import { JSDOM } from "jsdom";
 
 const stack = await import("../src/features/agents/coordpanel/swarmStackModel.ts");
 const model = await import("../src/features/agents/coordpanel/groupChatModel.ts");
+const titlesOf = await import("../src/features/agents/desktopTitle.ts");
 const cost = await import("../src/features/agents/coordpanel/tokenCostModel.ts");
 let passed = 0;
 const ok = async (name, fn) => { await fn(); passed++; console.log("  ✓ " + name); };
@@ -91,7 +92,7 @@ const dom = new JSDOM("<main></main>", { url: "http://localhost/" });
 Object.assign(globalThis, { window: dom.window, document: dom.window.document, IS_REACT_ACT_ENVIRONMENT: true });
 const { createRoot } = await import("react-dom/client");
 const { outputText } = ts.transpileModule(readFileSync(new URL("../src/features/agents/coordpanel/UnifiedGroupDeck.tsx", import.meta.url), "utf8"), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX } });
-const deck = {}, mods = { react: React, "react/jsx-runtime": jsx, "./groupChatModel": model, "./tokenCostModel": cost, "./swarmStackModel": stack, "./files/DocOver": { openDoc() {} }, "./FullReportDrawer": { FullReportDrawer: () => null } };
+const deck = {}, mods = { react: React, "react/jsx-runtime": jsx, "./groupChatModel": model, "./tokenCostModel": cost, "./swarmStackModel": stack, "../desktopTitle": titlesOf, "./files/DocOver": { openDoc() {} }, "./FullReportDrawer": { FullReportDrawer: () => null } };
 new Function("exports", "require", outputText)(deck, (k) => mods[k]);
 const $ = (s) => document.querySelector(s), $$ = (s) => [...document.querySelectorAll(s)];
 const act = (fn) => React.act(async () => fn());

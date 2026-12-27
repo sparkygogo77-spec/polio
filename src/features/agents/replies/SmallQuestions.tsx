@@ -13,7 +13,9 @@ import { ChatColours } from "../chatTone";
 import { tweakAnswer } from "../askRow";
 import { DeleteQuestion } from "../inbox/DeleteQuestion";
 import type { LaneChat } from "../lanes";
-import type { Slide } from "../manager";
+import { askerWords, type Slide } from "../manager";
+import { withSingleEmoji } from "../desktopTitle";
+import { usePrivate } from "../feed";
 import { openChatLink } from "../panel/TurnAsk";
 import { post } from "../panel/MessageVoid";
 import { optionsOf } from "../RoundSwap";
@@ -50,7 +52,8 @@ export function SmallQuestions({ slides, ended, onShow, onChoose, onContinue }: 
 function Row({ s, tone, from, onShow, onChoose, onContinue }: { s: Slide; tone: string; from?: LaneChat } & Pick<SmallQuestionsProps, "onShow" | "onChoose" | "onContinue">) {
   const chat = from ?? s.chat;
   const [went, setWent] = React.useState("");
-  const who = chat ? [iconOf(chat.emoji || "💬"), chat.code || chat.name].join(" ") : s.who || "Question";
+  const priv = usePrivate((x) => x.on);
+  const who = chat ? withSingleEmoji(iconOf(chat.emoji || "💬"), askerWords(chat, priv)) : s.who || "Question";
   const more = s.kind === "question" ? [s.d.what, s.d.why, s.d.how, s.d.context].filter((w) => w?.trim() && w.trim() !== s.title.trim()).join("\n\n") : s.r.note ?? "";
   const answer = async (words: string, own: boolean) => {
     if (s.kind === "question" || !own) return onChoose(s, words);

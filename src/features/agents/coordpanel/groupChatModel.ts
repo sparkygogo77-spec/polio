@@ -9,6 +9,9 @@
  * the code and document entries a message carries, and the reply threads. tests/cpanel-groupchat-v2.mjs runs it in node.
  */
 
+/* J's message box: its rules stand with the questions' own. */
+export { answerIn, boxRows, emptyBox, fillBox, fillsLine, replyBox, sentBox, typeBox, typedWords, unfillBox, type AnswerBox } from "../askRow";
+
 /* ------------------------------------------------------------ messages as the Helper sends them */
 export type ChatRef = { kind: string; id: string; label: string; text?: string; quote?: string };
 /** A link to what J asked for: his words, an id, or both. */
@@ -22,6 +25,8 @@ export type ChatStats = {
 };
 export type ChatMessage = {
   id: string; at: string; fromId: string; to?: string; replyTo?: string | null; text: string;
+  /** What its sender called it: the name it speaks under when its profile has none of its own. */
+  title?: string;
   model?: string; effort?: string; task?: string; tokens?: number; summary?: string; thumb?: string; images?: string[];
   target?: ChatTarget; code?: CodeEntry[]; doc?: DocEntry | DocEntry[];
   stats?: ChatStats; refs?: ChatRef[]; reactions?: { by: string; emoji: string }[];
@@ -50,7 +55,7 @@ export function normalizeMessages<T = ChatMessage>(raw: unknown): T[] {
       ...m, id, at: wordsOf(m.at) ?? "", text: wordsOf(m.text) ?? "",
       fromId: wordsOf(m.fromId) || wordsOf(m.from) || "", to: wordsOf(m.to) || "all",
       replyTo: wordsOf(m.replyTo) ?? null,
-      model: wordsOf(m.model), effort: wordsOf(m.effort), tokens: countOf(m.tokens),
+      title: wordsOf(m.title), model: wordsOf(m.model), effort: wordsOf(m.effort), tokens: countOf(m.tokens),
       fullReport: typeof m.fullReport === "string" ? m.fullReport.slice(0, REPORT_MAX) : undefined,
       summary: wordsOf(m.summary), thumb: wordsOf(m.thumb),
       task: wordsOf(m.task)?.trim() || (typeof m.code === "string" ? m.code.trim() : undefined),
@@ -542,6 +547,12 @@ export function buildThreads<T extends Pick<ChatMessage, "id" | "replyTo" | "fro
 export function threadReplyBody(root: Pick<ChatMessage, "id" | "fromId">, parentId: string, text: string, as = "j") {
   const to = root.fromId === as ? "all" : root.fromId;
   return { fromId: "j", to, replyTo: parentId, text: (as !== "j" ? `[Thread ${root.id}] @${as} ` : `[Thread ${root.id}] `) + text.trim() };
+}
+
+/** Who a message goes to: a reply to the one who wrote it (J's own: to whoever he wrote to), anything else to who is picked. */
+export function replyGoesTo(replyTo: Pick<ChatMessage, "fromId" | "to"> | null | undefined, picked: string): string {
+  if (!replyTo) return picked;
+  return (/^(?:j|you)$/i.test(replyTo.fromId) ? replyTo.to : replyTo.fromId) || picked;
 }
 
 /* ------------------------------------------------------------ full reports */

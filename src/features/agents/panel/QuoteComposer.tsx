@@ -11,7 +11,8 @@ import * as React from "react";
 import { createPortal } from "react-dom";
 import { MessageSquareQuote, X } from "lucide-react";
 import { HELPER_ORIGIN } from "../context";
-import { useLive } from "../feed";
+import { useLive, usePrivate } from "../feed";
+import { askerName } from "../manager";
 import { post } from "./MessageVoid";
 import { sendRefused } from "./connect";
 import { addQuote, dropQuote, reloadQuotes, sendQuotes, setNote, setPics, useQuotes, DRAFT_KEY, type SendOne } from "./quote";
@@ -32,7 +33,7 @@ function chatOf(node: Node | null): { chat: string; name: string } | null {
   if (!chat) return null;
   const feed = useLive.getState().lanes.feed;
   const row = feed?.coordinators.flatMap((c) => c.chats).find((x) => x.id === chat);
-  return { chat, name: row?.code || row?.name || chat };
+  return { chat, name: row ? askerName(row, usePrivate.getState().on) : chat };
 }
 
 /** The selection, when it lies inside one chat's words (not in a box J types in). */
