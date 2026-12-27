@@ -11,6 +11,7 @@ import {
 import * as floatMod from "@/features/research/float";
 import { anatomyProfileId } from "@/features/research/anatomyProfiles";
 import { AnatomyStage } from "./scene";
+import { SINGLE_DRAWER_WIDTH, activeFilterCount, drawersForWidth } from "./headerState";
 import { anatomyKeyAction } from "./keys";
 import { paperSectionFor } from "./paperSections";
 import {
@@ -324,6 +325,8 @@ export function AnatomyPage(_props: RouteProps) {
   const setRightOpen = (right: boolean) =>
     setDrawers(prev => ({ right, left: right && singleDrawer ? false : prev.left }));
 
+  const [filtersOpen, setFiltersOpen] = React.useState(false);
+
   /* Collapsible left-sidebar sections so controls stay crisp and never clutter. */
   const [layersExpanded, setLayersExpanded] = React.useState(true);
   const [systemsExpanded, setSystemsExpanded] = React.useState(true);
@@ -404,15 +407,15 @@ export function AnatomyPage(_props: RouteProps) {
   React.useEffect(() => {
     const el = rootRef.current;
     if (!el || typeof ResizeObserver === "undefined") return;
-    let previousWidth = Infinity;
+    let previousWidth: number | null = null;
     const ro = new ResizeObserver((entries) => {
       const width = entries[0]?.contentRect.width ?? window.innerWidth;
+      if (width <= 0) return; // a hidden tab has no size yet
       const isCompact = width < 1080;
       setCompactHost(isCompact);
-      setSingleDrawer(width < 940);
-      if (width < 940 && previousWidth >= 940) {
-        setDrawers(prev => ({ ...prev, right: false }));
-      }
+      setSingleDrawer(width < SINGLE_DRAWER_WIDTH);
+      const before = previousWidth;
+      setDrawers(prev => drawersForWidth(width, before, prev));
       previousWidth = width;
     });
     ro.observe(el);
@@ -656,7 +659,7 @@ export function AnatomyPage(_props: RouteProps) {
     setShowAllSecondary(false);
     if (id) {
       setDrawers(prev => ({
-        left: (rootRef.current?.clientWidth ?? 0) >= 940 && prev.left,
+        left: (rootRef.current?.clientWidth ?? 0) >= SINGLE_DRAWER_WIDTH && prev.left,
         right: true,
       }));
       if (injuryModeRef.current) {
@@ -1002,6 +1005,12 @@ export function AnatomyPage(_props: RouteProps) {
   };
 
   const visibleSystemCount = activeSystemsList.length;
+  const filterCount = activeFilterCount({
+    visibleSystems: visibleSystemCount,
+    totalSystems: SYSTEM_ORDER.length,
+    subsystem: subsystemFilter,
+    region: regionFilter,
+  });
 
   /* Naming the part under the pointer would give the quiz answer away. */
   const quizUnanswered = quizMode && quizFeedback?.kind !== "correct";
@@ -1139,6 +1148,28 @@ export function AnatomyPage(_props: RouteProps) {
             <div className="flex max-w-full shrink-0 items-center gap-1.5 overflow-x-auto [&>*]:shrink-0">
               <button
                 type="button"
+                onClick={() => setFiltersOpen((v) => !v)}
+                data-anatomy-filters-toggle=""
+                aria-expanded={filtersOpen}
+                aria-controls="anatomy-filters"
+                className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition ${
+                  filtersOpen || filterCount > 0
+                    ? "border-sky-400/50 bg-sky-500/24 text-sky-100"
+                    : "border-white/12 bg-white/6 text-slate-200 hover:border-sky-400/40 hover:bg-sky-500/15"
+                }`}
+                title={filtersOpen ? "Hide system, region and camera rows" : "Show system, region and camera rows"}
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5 text-sky-300" />
+                <span>Filters</span>
+                {filterCount > 0 && (
+                  <span className="rounded bg-sky-500/35 px-1.5 text-[10px] tabular-nums" data-anatomy-filter-count="">
+                    {filterCount}
+                  </span>
+                )}
+              </button>
+
+              <button
+                type="button"
                 onClick={handleToggleQuizMode}
                 data-anatomy-quiz=""
                 aria-pressed={quizMode}
@@ -1271,213 +1302,216 @@ export function AnatomyPage(_props: RouteProps) {
             </div>
           </div>
 
-          {/* Second Row: Solo System Atlas Bar (1-click isolate any of the 11 systems) */}
-          <div
-            className="mt-1.5 flex flex-wrap items-center gap-1 border-t border-white/8 pt-1.5"
-            data-anatomy-solo-bar=""
-            onWheel={(e) => e.stopPropagation()}
-          >
-            <span className="mr-0.5 shrink-0 text-[9.5px] font-semibold uppercase tracking-wider text-slate-500">
-              Solo:
-            </span>
-            <button
-              type="button"
-              onClick={handleAllSystemsOn}
-              className={`shrink-0 rounded-lg border px-1.5 py-0.5 text-[10px] font-semibold transition ${
-                soloSystem === null && visibleSystemCount === SYSTEM_ORDER.length
-                  ? "border-sky-400/50 bg-sky-500/24 text-sky-100"
-                  : "border-white/10 bg-white/[0.04] text-slate-300 hover:bg-white/10 hover:text-white"
-              }`}
-              title="Show all 11 systems together"
-            >
-              All ({SYSTEM_ORDER.length})
-            </button>
-            {SYSTEM_ORDER.map((sys) => {
-              const isSolo = soloSystem === sys;
-              const color = getSystemColor(sys);
-              const count = systemCounts[sys] ?? 0;
-              return (
-                <button
-                  key={sys}
-                  type="button"
-                  onClick={() => handleSoloAtlasClick(sys)}
-                  data-anatomy-solo-system={sys}
-                  aria-pressed={isSolo}
-                  title={
-                    isSolo
-                      ? `Exit Solo view for ${getSystemLabel(sys)} and show all systems`
-                      : `Solo ${getSystemLabel(sys)} (${count} structures)`
-                  }
-                  className={`inline-flex shrink-0 items-center gap-1 rounded-lg border px-1.5 py-0.5 text-[10px] font-medium transition ${
-                    isSolo
-                      ? "border-amber-300/60 bg-amber-500/24 text-amber-50 shadow-[0_0_12px_rgba(251,191,36,0.25)]"
-                      : "border-white/10 bg-white/[0.04] text-slate-200 hover:border-white/25 hover:bg-white/10 hover:text-white"
-                  }`}
-                >
-                  <span
-                    className="h-2 w-2 shrink-0 rounded-full"
-                    style={{
-                      backgroundColor: color,
-                      boxShadow: isSolo ? `0 0 8px ${color}` : "none",
-                    }}
-                  />
-                  <span>{SYSTEM_META[sys]?.shortLabel ?? sys}</span>
-                  <span className="tabular-nums text-[9px] text-slate-400">
-                    {count}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Subsystem Filter Pills (appears automatically when a single system is soloed) */}
-          {soloSystem && soloSubsystems.length > 0 && (
+          {/* Solo, region and camera rows: folded away until asked for, so the body gets the height */}
+          <div id="anatomy-filters" data-anatomy-filters="" hidden={!filtersOpen}>
+            {/* Second Row: Solo System Atlas Bar (1-click isolate any of the 11 systems) */}
             <div
-              className="mt-1.5 flex flex-wrap items-center gap-1 border-t border-amber-400/20 pt-1.5"
-              data-anatomy-subsystem-pills=""
+              className="mt-1.5 flex flex-wrap items-center gap-1 border-t border-white/8 pt-1.5"
+              data-anatomy-solo-bar=""
               onWheel={(e) => e.stopPropagation()}
             >
-              <span
-                className="mr-0.5 inline-flex shrink-0 items-center gap-1 text-[9.5px] font-semibold uppercase tracking-wider text-amber-200/90"
-              >
-                <span
-                  className="h-1.5 w-1.5 rounded-full"
-                  style={{ backgroundColor: getSystemColor(soloSystem) }}
-                />
-                {SYSTEM_META[soloSystem]?.shortLabel ?? soloSystem}:
+              <span className="mr-0.5 shrink-0 text-[9.5px] font-semibold uppercase tracking-wider text-slate-500">
+                Solo:
               </span>
               <button
                 type="button"
-                onClick={() => setSubsystemFilter("all")}
-                className={`shrink-0 rounded-full border px-1.5 py-0.5 text-[10px] font-medium transition ${
-                  subsystemFilter === "all"
-                    ? "border-amber-300/55 bg-amber-500/25 text-amber-50"
-                    : "border-white/10 bg-white/[0.04] text-slate-300 hover:bg-white/12 hover:text-white"
-                }`}
-              >
-                All ({systemCounts[soloSystem] ?? 0})
-              </button>
-              {soloSubsystems.map((sub) => {
-                const active = subsystemFilter === sub;
-                const subCount = soloSubsystemCounts.get(sub) ?? 0;
-                return (
-                  <button
-                    key={sub}
-                    type="button"
-                    onClick={() => {
-                      setSubsystemFilter(active ? "all" : sub);
-                      setListExpanded(true);
-                      setLeftOpen(true);
-                    }}
-                    className={`shrink-0 rounded-full border px-1.5 py-0.5 text-[10px] font-medium transition ${
-                      active
-                        ? "border-sky-400/55 bg-sky-500/26 text-sky-100"
-                        : "border-white/10 bg-white/[0.04] text-slate-300 hover:border-white/25 hover:bg-white/10 hover:text-white"
-                    }`}
-                  >
-                    {sub} <span className="tabular-nums text-slate-400">{subCount}</span>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-
-          {/* Third Row: Quick Region Jump Pills + Camera Presets */}
-          <div
-            className="mt-1.5 flex items-center justify-between gap-2 border-t border-white/8 pt-1.5"
-            onWheel={(e) => e.stopPropagation()}
-          >
-            <div
-              data-anatomy-region-jumps=""
-              className="flex min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:thin]"
-            >
-              <span className="mr-0.5 hidden shrink-0 text-[9.5px] font-semibold uppercase tracking-wider text-slate-500 sm:inline">
-                Region:
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  setRegionFilter("all");
-                  setActiveCameraPreset("full_body");
-                  stageRef.current?.goToPreset("full_body");
-                }}
-                className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-medium transition ${
-                  regionFilter === "all"
-                    ? "border-sky-400/45 bg-sky-500/20 text-sky-100"
+                onClick={handleAllSystemsOn}
+                className={`shrink-0 rounded-lg border px-1.5 py-0.5 text-[10px] font-semibold transition ${
+                  soloSystem === null && visibleSystemCount === SYSTEM_ORDER.length
+                    ? "border-sky-400/50 bg-sky-500/24 text-sky-100"
                     : "border-white/10 bg-white/[0.04] text-slate-300 hover:bg-white/10 hover:text-white"
                 }`}
+                title="Show all 11 systems together"
               >
-                All
+                All ({SYSTEM_ORDER.length})
               </button>
-              {QUICK_REGION_JUMPS.map((jump) => {
-                const isActive = regionFilter === jump.region;
+              {SYSTEM_ORDER.map((sys) => {
+                const isSolo = soloSystem === sys;
+                const color = getSystemColor(sys);
+                const count = systemCounts[sys] ?? 0;
                 return (
                   <button
-                    key={jump.region}
+                    key={sys}
                     type="button"
-                    data-anatomy-region-jump={jump.region}
-                    aria-pressed={isActive}
-                    onClick={() => handleQuickRegionJump(jump.region, jump.presetId)}
-                    title={`Jump straight to ${jump.label} in the currently visible systems`}
-                    className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-medium transition ${
-                      isActive
-                        ? "border-cyan-400/55 bg-cyan-500/24 text-cyan-50 shadow-[0_0_12px_rgba(34,211,238,0.22)]"
-                        : "border-white/10 bg-white/[0.04] text-slate-200 hover:border-cyan-400/35 hover:bg-cyan-500/12 hover:text-white"
+                    onClick={() => handleSoloAtlasClick(sys)}
+                    data-anatomy-solo-system={sys}
+                    aria-pressed={isSolo}
+                    title={
+                      isSolo
+                        ? `Exit Solo view for ${getSystemLabel(sys)} and show all systems`
+                        : `Solo ${getSystemLabel(sys)} (${count} structures)`
+                    }
+                    className={`inline-flex shrink-0 items-center gap-1 rounded-lg border px-1.5 py-0.5 text-[10px] font-medium transition ${
+                      isSolo
+                        ? "border-amber-300/60 bg-amber-500/24 text-amber-50 shadow-[0_0_12px_rgba(251,191,36,0.25)]"
+                        : "border-white/10 bg-white/[0.04] text-slate-200 hover:border-white/25 hover:bg-white/10 hover:text-white"
                     }`}
                   >
-                    {jump.label}
+                    <span
+                      className="h-2 w-2 shrink-0 rounded-full"
+                      style={{
+                        backgroundColor: color,
+                        boxShadow: isSolo ? `0 0 8px ${color}` : "none",
+                      }}
+                    />
+                    <span>{SYSTEM_META[sys]?.shortLabel ?? sys}</span>
+                    <span className="tabular-nums text-[9px] text-slate-400">
+                      {count}
+                    </span>
                   </button>
                 );
               })}
             </div>
 
-            <div className="hidden shrink-0 items-center gap-2 text-[10px] text-slate-400 lg:flex">
-              <span className="inline-flex items-center gap-1 tabular-nums">
-                <HeartPulse className="h-3 w-3 text-rose-400" />
-                {physiology.bpm} BPM
-              </span>
-              <span className="inline-flex items-center gap-1 tabular-nums">
-                <Wind className="h-3 w-3 text-sky-400" />
-                {physiology.breathsPerMin}/min
-              </span>
-              {sliceState.enabled && (
-                <span className="inline-flex items-center gap-1 rounded bg-cyan-500/20 px-1.5 py-0.5 font-semibold text-cyan-200">
-                  <Scan className="h-3 w-3" />
-                  CT Active
+            {/* Subsystem Filter Pills (appears automatically when a single system is soloed) */}
+            {soloSystem && soloSubsystems.length > 0 && (
+              <div
+                className="mt-1.5 flex flex-wrap items-center gap-1 border-t border-amber-400/20 pt-1.5"
+                data-anatomy-subsystem-pills=""
+                onWheel={(e) => e.stopPropagation()}
+              >
+                <span
+                  className="mr-0.5 inline-flex shrink-0 items-center gap-1 text-[9.5px] font-semibold uppercase tracking-wider text-amber-200/90"
+                >
+                  <span
+                    className="h-1.5 w-1.5 rounded-full"
+                    style={{ backgroundColor: getSystemColor(soloSystem) }}
+                  />
+                  {SYSTEM_META[soloSystem]?.shortLabel ?? soloSystem}:
                 </span>
-              )}
-            </div>
-          </div>
+                <button
+                  type="button"
+                  onClick={() => setSubsystemFilter("all")}
+                  className={`shrink-0 rounded-full border px-1.5 py-0.5 text-[10px] font-medium transition ${
+                    subsystemFilter === "all"
+                      ? "border-amber-300/55 bg-amber-500/25 text-amber-50"
+                      : "border-white/10 bg-white/[0.04] text-slate-300 hover:bg-white/12 hover:text-white"
+                  }`}
+                >
+                  All ({systemCounts[soloSystem] ?? 0})
+                </button>
+                {soloSubsystems.map((sub) => {
+                  const active = subsystemFilter === sub;
+                  const subCount = soloSubsystemCounts.get(sub) ?? 0;
+                  return (
+                    <button
+                      key={sub}
+                      type="button"
+                      onClick={() => {
+                        setSubsystemFilter(active ? "all" : sub);
+                        setListExpanded(true);
+                        setLeftOpen(true);
+                      }}
+                      className={`shrink-0 rounded-full border px-1.5 py-0.5 text-[10px] font-medium transition ${
+                        active
+                          ? "border-sky-400/55 bg-sky-500/26 text-sky-100"
+                          : "border-white/10 bg-white/[0.04] text-slate-300 hover:border-white/25 hover:bg-white/10 hover:text-white"
+                      }`}
+                    >
+                      {sub} <span className="tabular-nums text-slate-400">{subCount}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
 
-          {/* Fourth Row: Region Camera Tabs */}
-          <div
-            className="mt-1 flex items-center justify-between gap-2 border-t border-white/6 pt-1"
-            onWheel={(e) => e.stopPropagation()}
-          >
+            {/* Third Row: Quick Region Jump Pills + Camera Presets */}
             <div
-              data-anatomy-presets=""
-              className={`flex min-w-0 flex-1 items-center justify-start gap-1 overflow-x-auto [scrollbar-width:thin] ${compactHost ? "flex-wrap" : "flex-nowrap"}`}
+              className="mt-1.5 flex items-center justify-between gap-2 border-t border-white/8 pt-1.5"
+              onWheel={(e) => e.stopPropagation()}
             >
-              <span className="mr-1 hidden shrink-0 text-[10px] font-semibold uppercase tracking-wider text-slate-500 sm:inline">
-                Camera:
-              </span>
-              {CAMERA_PRESETS.map((preset) => {
-                const isActive = activeCameraPreset === preset.id;
-                return (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    onClick={() => handleCameraPresetClick(preset.id)}
-                    className={`shrink-0 rounded-lg px-2 py-0.5 text-[10.5px] font-medium transition ${
-                      isActive
-                        ? "bg-indigo-500/28 text-indigo-100 ring-1 ring-indigo-400/45"
-                        : "text-slate-300 hover:bg-white/8 hover:text-white"
-                    }`}
-                  >
-                    {preset.label}
-                  </button>
-                );
-              })}
+              <div
+                data-anatomy-region-jumps=""
+                className="flex min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:thin]"
+              >
+                <span className="mr-0.5 hidden shrink-0 text-[9.5px] font-semibold uppercase tracking-wider text-slate-500 sm:inline">
+                  Region:
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRegionFilter("all");
+                    setActiveCameraPreset("full_body");
+                    stageRef.current?.goToPreset("full_body");
+                  }}
+                  className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-medium transition ${
+                    regionFilter === "all"
+                      ? "border-sky-400/45 bg-sky-500/20 text-sky-100"
+                      : "border-white/10 bg-white/[0.04] text-slate-300 hover:bg-white/10 hover:text-white"
+                  }`}
+                >
+                  All
+                </button>
+                {QUICK_REGION_JUMPS.map((jump) => {
+                  const isActive = regionFilter === jump.region;
+                  return (
+                    <button
+                      key={jump.region}
+                      type="button"
+                      data-anatomy-region-jump={jump.region}
+                      aria-pressed={isActive}
+                      onClick={() => handleQuickRegionJump(jump.region, jump.presetId)}
+                      title={`Jump straight to ${jump.label} in the currently visible systems`}
+                      className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-medium transition ${
+                        isActive
+                          ? "border-cyan-400/55 bg-cyan-500/24 text-cyan-50 shadow-[0_0_12px_rgba(34,211,238,0.22)]"
+                          : "border-white/10 bg-white/[0.04] text-slate-200 hover:border-cyan-400/35 hover:bg-cyan-500/12 hover:text-white"
+                      }`}
+                    >
+                      {jump.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="hidden shrink-0 items-center gap-2 text-[10px] text-slate-400 lg:flex">
+                <span className="inline-flex items-center gap-1 tabular-nums">
+                  <HeartPulse className="h-3 w-3 text-rose-400" />
+                  {physiology.bpm} BPM
+                </span>
+                <span className="inline-flex items-center gap-1 tabular-nums">
+                  <Wind className="h-3 w-3 text-sky-400" />
+                  {physiology.breathsPerMin}/min
+                </span>
+                {sliceState.enabled && (
+                  <span className="inline-flex items-center gap-1 rounded bg-cyan-500/20 px-1.5 py-0.5 font-semibold text-cyan-200">
+                    <Scan className="h-3 w-3" />
+                    CT Active
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {/* Fourth Row: Region Camera Tabs */}
+            <div
+              className="mt-1 flex items-center justify-between gap-2 border-t border-white/6 pt-1"
+              onWheel={(e) => e.stopPropagation()}
+            >
+              <div
+                data-anatomy-presets=""
+                className={`flex min-w-0 flex-1 items-center justify-start gap-1 overflow-x-auto [scrollbar-width:thin] ${compactHost ? "flex-wrap" : "flex-nowrap"}`}
+              >
+                <span className="mr-1 hidden shrink-0 text-[10px] font-semibold uppercase tracking-wider text-slate-500 sm:inline">
+                  Camera:
+                </span>
+                {CAMERA_PRESETS.map((preset) => {
+                  const isActive = activeCameraPreset === preset.id;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => handleCameraPresetClick(preset.id)}
+                      className={`shrink-0 rounded-lg px-2 py-0.5 text-[10.5px] font-medium transition ${
+                        isActive
+                          ? "bg-indigo-500/28 text-indigo-100 ring-1 ring-indigo-400/45"
+                          : "text-slate-300 hover:bg-white/8 hover:text-white"
+                      }`}
+                    >
+                      {preset.label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
         </header>
