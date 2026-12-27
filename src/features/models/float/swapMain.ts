@@ -47,18 +47,22 @@ export function changeModel<S extends SwapStage>(id: string, next: FloatSource, 
   const was = asked.get(id) ?? { shown: m, source: sourceOf(id) }, pick = ++picks;
   asked.set(id, { ...was, pick });
   const last = () => asked.get(id)?.pick === pick && !stage.disposed;
+  /* The stage went while the file loaded: the next one starts from what it shows itself, not from this pick's "before". */
+  const closed = () => stage.disposed && asked.get(id)?.pick === pick;
   const name = plainName(next.name).slice(0, 60) || "Model";
   /* The view's file first, then the scene's: the two never differ for the effect that watches them, so it loads once. */
   replaceFloatingSource(id, { name, url });
   sb.setMain(url);
   how.before?.(stage);
   void stage.load(url, name).then(() => {
+    if (closed()) asked.delete(id);
     if (!last()) return;
     asked.delete(id);
     keepSource(id, url, was.source);
     const now = useFloatModels.getState().models.find((x) => x.id === id);
     if (now) how.shown?.(stage, now);
   }).catch((e: unknown) => {
+    if (closed()) asked.delete(id);
     if (!last()) return;
     asked.delete(id);
     /* The model before is still standing there: its name comes back, and the sandbox is not thrown away for a bad file. */

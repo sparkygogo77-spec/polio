@@ -83,6 +83,19 @@ test("a file that fails gives back the name of the model still standing there", 
   v.go("gun d", "/d.glb"); v.asks[2].ok(); await settle();
   assert.deepEqual([v.shown, v.now().name], [["gun d"], "gun d"]);
 });
+test("a stage closed while a file loads leaves nothing behind: the next failure names what the new stage shows", async () => {
+  for (const end of ["ok", "no"]) {
+    const v = view();
+    v.go("gun b", "/b.glb");
+    v.stage.disposed = true; v.asks[0][end](new Error("closed")); await settle();
+    assert.deepEqual([v.shown, v.said, v.now().name], [[], [], "gun b"]);
+    /* the view is built again, on the file it is called by */
+    const asks = [], stage = { disposed: false, load: () => new Promise((ok, no) => asks.push({ ok, no })) };
+    v.go("gun c", "/c.glb", { stage }); asks[0].no(new Error("404")); await settle();
+    assert.deepEqual([v.now().name, v.now().url, v.now().main], ["gun b", "/b.glb", "/b.glb"], end);
+    assert.match(v.said[0], /gun b is still here/);
+  }
+});
 test("outside the sandbox, with no stage, open elsewhere or needing its own setting: a view of its own as before", () => {
   const all = { inSandbox: true, live: true, openElsewhere: false, fits: true };
   assert.equal(howToChange(all), "swap");

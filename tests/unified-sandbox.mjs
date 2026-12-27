@@ -138,6 +138,7 @@ test("mounted hotbar shows only the unified gun tabs, crater and ring controls",
     await click("Crater");
     assert.match(host.textContent,/Drop Crater/);
     await click("Ring");
-    assert.equal(host.querySelectorAll('[data-physics-panel="Ring"] [role="slider"]').length,7);
+    assert.equal(host.querySelectorAll('[data-physics-panel="Ring"] [role="slider"]').length,9);
+    assert.equal(host.querySelectorAll('[data-landing-crush] [role="slider"]').length,2);
   } finally {await act(()=>root.unmount());window.close();}
 });
