@@ -23,7 +23,7 @@ import { useUsageFeed } from "./UsageStrip";
 import { deskTitleOf } from "../cpages/agentchats/store";
 import { displayChatTitle, hasLeadingIcon, secondaryCodeBadge, withSingleEmoji } from "../desktopTitle";
 import { chatFinder, chatName, messageSender, recipientName, shownProfiles, type SenderName } from "./senderName";
-import { sendGate } from "./groupDraft";
+import { sendGate, useKeptDraft, type KeptReply } from "./groupDraft";
 import { FullReportDrawer } from "./FullReportDrawer";
 import { AtJBadge, AtJFilter, MentionText, OriginChips, UnifiedGroupDeck, atJRing, type FindIdea } from "./UnifiedGroupDeck";
 import { laneLeads, type UnifiedPaneInput } from "./swarmStackModel";
@@ -566,8 +566,14 @@ export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef, fill
   const [openThreads, setOpenThreads] = React.useState<Record<string, boolean>>({});
   const [colors, setColors] = React.useState<ColorMap>({});
   /* While J's box answers a question, Send goes to that question, not to the group. */
-  const line = useAnswerBox<GroupMessage>();
-  const { draft, setDraft, answering, replyTo } = line;
+  const line = useAnswerBox<KeptReply>();
+  const { draft, setDraft, answering } = line;
+  const wentOut = useKeptDraft({ box: line.box, setBox: line.setBox, to: target, setTo: setTarget, people: readCoords });
+  /* A reply brought back after a reload has only its id and words until the feed is read. */
+  const replyTo = React.useMemo(() => {
+    const r = line.replyTo;
+    return r && (messages.find((m) => m.id === r.id) ?? ({ ...r, at: "", replyTo: null, refs: [], reactions: [] } satisfies GroupMessage));
+  }, [line.replyTo, messages]);
   const sending = React.useSyncExternalStore(boxGate.subscribe, boxGate.busy, () => false);
   const boxRef = React.useRef<HTMLTextAreaElement>(null);
   const [status, setStatus] = React.useState("");
@@ -678,16 +684,17 @@ export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef, fill
     e.preventDefault();
     const text = draft.trim();
     if (!text) return;
+    const sent = line.box;
     await boxGate.run(async () => {
       setAnswered("");
       if (answering) {
         const no = await sendAnswer(answering, draft);
         if (no) { setStatus(no); return; }
-        line.sent(); setStatus(""); setAnswered(`Answered: ${answering.s.title}`);
+        wentOut(sent); setStatus(""); setAnswered(`Answered: ${answering.s.title}`);
         return;
       }
       const ok = await post({ fromId: "j", to: replyGoesTo(replyTo, target), replyTo: replyTo?.id ?? null, text });
-      if (ok) { line.sent(); setStatus(""); setPinned(true); }
+      if (ok) { wentOut(sent); setStatus(""); setPinned(true); }
     });
   }
 

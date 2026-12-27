@@ -57,4 +57,66 @@ await ok("1c. words typed while it goes out stay; an untouched box empties; a fa
   assert.equal(box.text, "");
 });
 
+/* ---------------------------------------------------------------- 2: what he typed is kept */
+const small = await import("../src/core/keepSmall.ts");
+const msg = { id: "m7", at: "2026-12-27T09:00:00Z", fromId: "opus", to: "all", replyTo: null, text: "Doors are done", refs: [], reactions: [] };
+const fill = { id: "q1", key: "a", text: "A: Matte black" };
+const typed = (text, reply = null) => ({ ...ask.typeBox(ask.emptyBox(), text), reply });
+const reopen = (raw) => keep.boxOf(keep.readDraft(raw));
+
+await ok("2a. words, the message he replies to and who it goes to are kept and read back, through the browser's store", () => {
+  const mem = new Map();
+  globalThis.window = { localStorage: { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => void mem.set(k, v), removeItem: (k) => void mem.delete(k) } };
+  try {
+    small.saveSmall(keep.DRAFT_KEY, keep.draftOf(typed("make it\nred", msg), "fable"));
+    assert.deepEqual([...mem.keys()], ["polio.groupchat.draft.v1"]);
+    const back = keep.readDraft(mem.get(keep.DRAFT_KEY));
+    assert.deepEqual(back, { text: "make it\nred", reply: { id: "m7", text: "Doors are done", fromId: "opus", to: "all" }, to: "fable" });
+    assert.deepEqual(keep.boxOf(back), { text: "make it\nred", on: null, reply: back.reply, aside: [] });
+    assert.equal(keep.draftOf(keep.boxOf(back), back.to), mem.get(keep.DRAFT_KEY), "opening it changes nothing that is kept");
+  } finally { delete globalThis.window; }
+});
+await ok("2b. a value that cannot be read is ignored", () => {
+  for (const bad of ["{oops", "", null, undefined, "null", "7", '"words"', "[]", "{}", '{"text":5,"reply":{"id":3}}', '{"text":"  ","to":"opus"}']) assert.equal(keep.readDraft(bad), null, String(bad));
+  assert.deepEqual(keep.readDraft('{"text":"hi","reply":"x","to":9}'), { text: "hi", reply: null, to: "all" });
+});
+await ok("2c. nothing is kept after a send, and picking a recipient alone keeps nothing", () => {
+  const box = typed("hello", msg);
+  assert.equal(keep.draftOf(ask.sentBox(box, box), "opus"), "");
+  assert.equal(keep.draftOf(ask.emptyBox(), "opus"), "");
+});
+await ok("2d. a suggested answer is not kept; his words put aside for it are, and so is an answer he changed", () => {
+  assert.equal(keep.draftOf(ask.fillBox(ask.emptyBox(), { id: "q1" }, fill), "all"), "");
+  const aside = ask.fillBox(typed("for Opus", msg), { id: "q1" }, fill);
+  assert.equal(reopen(keep.draftOf(aside, "all")).text, "for Opus");
+  assert.equal(reopen(keep.draftOf(aside, "all")).reply.id, "m7");
+  assert.equal(reopen(keep.draftOf(ask.typeBox(ask.fillBox(ask.emptyBox(), { id: "q1" }, fill), "A: Matte black, darker"), "all")).text, "A: Matte black, darker");
+});
+await ok("2e. words that come back late go in only while the box is as it opened", () => {
+  const first = { text: "older", reply: null, to: "all" };
+  assert.equal(keep.stillAsOpened(ask.emptyBox(), "all", null), true);
+  assert.equal(keep.stillAsOpened(keep.boxOf(first), "all", first), true);
+  assert.equal(keep.stillAsOpened(typed("n"), "all", null), false, "he typed");
+  assert.equal(keep.stillAsOpened(typed("older and"), "all", first), false, "he typed on");
+  assert.equal(keep.stillAsOpened(ask.emptyBox(), "all", first), false, "he emptied it");
+  assert.equal(keep.stillAsOpened(typed("", msg), "all", null), false, "he pressed Reply");
+  assert.equal(keep.stillAsOpened(ask.fillBox(ask.emptyBox(), { id: "q1" }, fill), "all", null), false, "he pressed a letter");
+  assert.equal(keep.stillAsOpened(ask.emptyBox(), "opus", null), false, "he picked a chat");
+});
+await ok("2f. a kept recipient who has left is the whole group again; an unread list decides nothing", () => {
+  assert.equal(keep.recipientStill("gone", ["opus", "fable"]), "all");
+  assert.equal(keep.recipientStill("opus", ["opus", "fable"]), "opus");
+  assert.equal(keep.recipientStill("gone", []), "gone");
+  assert.equal(keep.recipientStill("all", ["opus"]), "all");
+});
+await ok("2g. a message that lands after its panel was shut does not come back as a draft; newer words do", () => {
+  const sent = typed("hello", msg), back = reopen(keep.draftOf(sent, "opus"));
+  assert.equal(keep.landedLater(back, sent).text, "");
+  assert.equal(keep.landedLater(back, sent).reply, null);
+  const more = ask.typeBox(back, "hello again");
+  assert.equal(keep.landedLater(more, sent), more);
+  const waiting = ask.typeBox(ask.fillBox(typed("for later"), { id: "q1" }, fill), "my own answer");
+  assert.equal(keep.landedLater(reopen(keep.draftOf(waiting, "all")), waiting).text, "for later", "words put aside are not lost with it");
+});
+
 console.log(`${passed} passed`);
