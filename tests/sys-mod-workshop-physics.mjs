@@ -8,7 +8,7 @@ import "./lib/ts-resolve.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 
-const { evaluateCarBuild, getDefaultSelections } = await import("../src/systems/mod-workshop/carPhysics.ts");
+const { evaluateCarBuild, getDefaultSelections, validatePack } = await import("../src/systems/mod-workshop/carPhysics.ts");
 const { evaluateBoatBuild, evaluateWorkshopBuild } = await import("../src/systems/mod-workshop/boatPhysics.ts");
 
 let passed = 0;
@@ -352,6 +352,192 @@ test("garbage in never gives NaN, Infinity or -0 out", () => {
     assertClean(evaluateBoatBuild(BOAT, sel), "no selections");
   }
   for (const pack of [undefined, null, {}]) assertClean(evaluateWorkshopBuild(pack, { slots: {}, tuning: {} }, false), "no pack");
+});
+
+/* ---- fixes from the 27 Dec physics audit ---- */
+const swapSlot = (pack, id, over) => ({ ...pack, slots: pack.slots.map((s) => (s.id === id ? { ...s, ...over } : s)) });
+const opt = (slotId, id, over = {}) => ({ id, slotId, visualVariant: id, massDeltaLb: 0, ...over });
+const weighed = (pack) => ({ ...pack, slots: pack.slots.map((s) => ({ ...s, options: s.options.map((o) => ({ ...o, massDeltaLb: 0 })) })) });
+const C8 = carPack({
+  curbWeightLb: src(3535), frontWeightPct: src(40), baseHp: src(495), baseHpRpm: 6450, baseTorqueLbFt: src(470), baseTorqueRpm: 5150,
+  stockDiff: "clutch-2way-lsd", gearRatios: [2.91, 1.76, 1.22, 0.88, 0.65, 0.51, 0.4, 0.33], finalDrive: 5.17,
+});
+const typeR = (boost, over = {}) => ({ ...carPack({ ...FWD.specs, ...over }, { induction: [boost] }) });
+
+test("quarter mile and top speed separate builds that tie to 60, and answer to drag, gearing and limiters", () => {
+  const runs = ["na", "small-single-turbo", "twin-turbo", "big-single-turbo"].map((induction) => car({ induction }, {}, C8));
+  assert.deepEqual(runs.map((r) => r.peakHp), [495, 665, 823, 1047]);
+  for (let i = 1; i < runs.length; i++) {
+    assert.ok(runs[i].quarterMileSec < runs[i - 1].quarterMileSec - 0.1, `quarter ${runs[i].quarterMileSec}`);
+    assert.ok(runs[i].quarterMileMph > runs[i - 1].quarterMileMph + 5, `trap ${runs[i].quarterMileMph}`);
+    assert.ok(runs[i].topSpeedMph > runs[i - 1].topSpeedMph + 10, `top ${runs[i].topSpeedMph}`);
+  }
+  assert.ok(runs[0].quarterMileSec > 11 && runs[0].quarterMileSec < 12 && runs[0].topSpeedMph > 185 && runs[0].topSpeedMph < 210);
+  assert.equal(runs[0].topSpeedLimitedBy, "air-drag");
+
+  const c8 = (over) => car({}, {}, { ...C8, specs: { ...C8.specs, ...over } });
+  assert.ok(c8({ dragCdA: 1.2 }).topSpeedMph < runs[0].topSpeedMph - 25);
+  assert.ok(car({ aero: "track-aero" }, {}, C8).topSpeedMph < runs[0].topSpeedMph - 3);
+  const short = c8({ finalDrive: 8, gearRatios: [2.91, 1.76, 1.22, 0.88] });
+  assert.equal(short.topSpeedLimitedBy, "gearing");
+  assert.ok(short.topSpeedMph < 90);
+  const limited = c8({ speedLimiterMph: 155 });
+  assert.equal(limited.topSpeedMph, 155);
+  assert.equal(limited.topSpeedLimitedBy, "speed-limiter");
+  // Too slow to reach 60 inside the quarter: both numbers still come out.
+  const slow = c8({ baseHp: src(40), baseTorqueLbFt: src(40) });
+  assert.ok(slow.quarterMileSec > 20 && slow.quarterMileMph < 60 && slow.zeroToSixtySec > slow.quarterMileSec);
+});
+
+test("on a factory-turbo car the psi slider is the real boost", () => {
+  const pack = typeR(knob("boostTarget", 10, 30, 23, "psi"), { stockBoostPsi: 23 });
+  const at = (boostTarget) => car({}, { boostTarget }, pack);
+  assert.equal(car({}, {}, pack).peakHp, 315);
+  let last = 0;
+  for (const psi of [10, 15, 23, 30]) {
+    const r = at(psi);
+    assert.ok(Math.abs(r.peakBoostPsi - psi) <= 0.2, `asked ${psi}, got ${r.peakBoostPsi}`);
+    assert.ok(r.peakHp > last + 10, `${psi} psi gives ${r.peakHp} hp`);
+    last = r.peakHp;
+  }
+  // Without stockBoostPsi the slider's own default is the factory boost.
+  assert.equal(car({}, {}, typeR(knob("boostTarget", 10, 30, 23, "psi"))).peakBoostPsi, 23);
+  assert.ok(Math.abs(car({}, {}, typeR(knob("boostTarget", 0.7, 2, 1.6, "bar"))).peakBoostPsi - 23.2) <= 0.2);
+  // A plus/minus slider moves from the stated boost.
+  const trim = typeR(knob("boostTarget", -6, 8, 0, "psi"), { stockBoostPsi: 23 });
+  assert.equal(car({}, {}, trim).peakBoostPsi, 23);
+  assert.equal(car({}, { boostTarget: -5 }, trim).peakBoostPsi, 18);
+  // A swapped part follows the slider too, and says so when it cannot reach it.
+  assert.equal(car({ induction: "big-single-turbo" }, {}, pack).peakBoostPsi, 23);
+  const blower = car({ induction: "supercharger" }, {}, pack);
+  assert.equal(blower.peakBoostPsi, 15);
+  assert.ok(blower.causeNotes.some((n) => n.id === "boost-limit"));
+});
+
+test("two options of one kind each use their own weight", () => {
+  const pack = swapSlot(RWD, "brakes", {
+    options: [
+      opt("brakes", "stock-iron"),
+      opt("brakes", "cc-front", { kind: "carbon-ceramic", massDeltaLb: -20, unsprungDeltaLb: -5, frontMassShare: 1 }),
+      opt("brakes", "cc-full", { kind: "carbon-ceramic", massDeltaLb: -60, unsprungDeltaLb: -15 }),
+      opt("brakes", "iron-light", { kind: "stock-iron", massDeltaLb: -9 }),
+    ],
+  });
+  const [front, full, light] = ["cc-front", "cc-full", "iron-light"].map((brakes) => car({ brakes }, {}, pack));
+  assert.deepEqual([front.totalWeightLb, full.totalWeightLb, light.totalWeightLb], [3280, 3240, 3291]);
+  assert.deepEqual([front.unsprungCornerLb, full.unsprungCornerLb], [90, 80]);
+  assert.ok(front.frontWeightPct < 50 && full.bumpSettleMs < front.bumpSettleMs);
+  assert.equal(light.causeNotes.filter((n) => n.id === "brakes").length, 1);
+
+  const boats = swapSlot(BOAT, "trim", { options: [opt("trim", "fixed-hull"), opt("trim", "a", { kind: "hydraulic-trim-tabs", massDeltaLb: 20 }), opt("trim", "b", { kind: "hydraulic-trim-tabs", massDeltaLb: 50 })] });
+  assert.deepEqual(["a", "b"].map((trim) => evaluateBoatBuild(boats, build(boats, { trim })).totalWeightLb), [2620, 2650]);
+});
+
+test("part ids match exactly, and unknown ones are reported", () => {
+  const pack = swapSlot(FWD, "induction", {
+    options: [opt("induction", "small-single-turbo"), opt("induction", "signature-turbo"), opt("induction", "procharger", { visualVariant: "centrifugal", massDeltaLb: 80 })],
+  });
+  for (const induction of ["signature-turbo", "procharger", "not-in-the-pack"]) {
+    const r = car({ induction }, {}, pack);
+    assert.deepEqual(r.unknownParts, [{ slotId: "induction", partId: induction }]);
+    assert.equal(r.peakHp, 315);
+    assert.ok(r.causeNotes.some((n) => n.id === "unknown-induction" && n.sentiment === "warning"));
+  }
+  assert.deepEqual(car({ wings: "big" }, {}, pack).unknownParts, [{ slotId: "wings", partId: "big" }]);
+  assert.deepEqual(car({}, {}, pack).unknownParts, []);
+  const r = boat({ prop: "pitch-23" });
+  assert.deepEqual(r.unknownParts, [{ slotId: "prop", partId: "pitch-23" }]);
+  assert.equal(r.propPitchIn, 19);
+});
+
+test("specs decide what stock is, whatever the slot default says", () => {
+  const pack = swapSlot(I6, "induction", { defaultOptionId: "na" });
+  assert.equal(getDefaultSelections(pack).slots.induction, "small-single-turbo");
+  assert.equal(car({}, {}, pack).peakHp, 300);
+  assert.equal(car({}, {}, pack).zeroToSixtySec, car({}, {}, I6).zeroToSixtySec);
+  // No card for the factory part: the slot is left out, which still means stock.
+  const missing = swapSlot(pack, "induction", { options: [opt("induction", "na"), opt("induction", "twin-turbo")] });
+  assert.equal(car({}, {}, missing).peakHp, 300);
+  // No factory part in the specs: the slot default stands in for it.
+  const quiet = carPack({ ...I6.specs });
+  delete quiet.specs.stockInduction;
+  assert.equal(quiet.slots[0].defaultOptionId, "small-single-turbo");
+  assert.equal(car({}, {}, quiet).peakHp, 300);
+  assert.equal(car({ induction: "na" }, {}, quiet).peakBoostPsi, 0);
+});
+
+test("validatePack: good packs pass, each mistake gets a plain sentence, and nothing throws", () => {
+  for (const pack of [RWD, FWD, I6, C8, BOAT]) assert.deepEqual(validatePack(weighed(pack)), []);
+  const good = weighed(I6);
+  const withSpecs = (over) => ({ ...good, specs: { ...good.specs, ...over } });
+  const says = (pack, pattern) => {
+    const list = validatePack(pack);
+    assert.ok(list.some((p) => pattern.test(p)), `${pattern} not in ${JSON.stringify(list)}`);
+  };
+  says(swapSlot(good, "induction", { defaultOptionId: "na" }), /starts on "na" but specs\.stockInduction/);
+  says(swapSlot(good, "induction", { defaultOptionId: "gone" }), /starts on "gone"/);
+  says(swapSlot(good, "brakes", { options: [...good.slots[1].options, opt("brakes", "mystery")] }), /does not know part "mystery"/);
+  says(withSpecs({ curbWeightLb: src(0) }), /curbWeightLb/);
+  says(withSpecs({ curbWeightLb: undefined }), /curbWeightLb.*missing/);
+  says(withSpecs({ gearRatios: [] }), /gearRatios is empty/);
+  says(withSpecs({ gearRatios: [3, -1] }), /Gear 2 is -1/);
+  says(withSpecs({ redlineRpm: -5 }), /redlineRpm/);
+  says(withSpecs({ redlineRpm: NaN }), /redlineRpm/);
+  says(withSpecs({ baseTorqueRpm: 6000 }), /must come at least 200 rpm before/);
+  says(withSpecs({ baseHp: src(600) }), /600 hp at 5800 rpm needs 543 lb-ft/);
+  says(withSpecs({ stockTires: "slicks" }), /specs\.stockTires is "slicks"/);
+  const slider = (unit, over = {}) => swapSlot({ ...good, specs: { ...good.specs, ...over } }, "induction", { knobs: [knob("boostTarget", 5, 20, 8, unit)] });
+  says(slider(undefined), /boost slider has no unit/);
+  says(slider("widgets"), /"widgets" is not a pressure/);
+  says(slider("psi", { stockBoostPsi: 14 }), /starts at 8 psi but stockBoostPsi is 14/);
+  assert.deepEqual(validatePack(slider("psi", { stockBoostPsi: 8 })), []);
+  says({ ...good, presets: [{ id: "p", selections: { brakes: "nope" }, tuning: {} }] }, /Preset "p" uses part "nope"/);
+  says({ ...weighed(BOAT), specs: { ...BOAT.specs, redlineRpm: 0 } }, /redlineRpm/);
+  for (const v of [undefined, null, 5, "x", [], {}, { specs: 1 }, { specs: { kind: "car" }, slots: 7, presets: "x" }, { specs: { kind: "boat" }, slots: [null, {}, { id: "prop", options: 4, knobs: [null, {}] }], presets: [null, {}, { selections: { prop: 1 }, tuning: { x: null } }] }]) {
+    const list = validatePack(v);
+    assert.ok(list.length > 0 && list.every((p) => typeof p === "string"));
+  }
+});
+
+test("speedboat: redline, drive gearing and both sliders change the run", () => {
+  const at = (over, slots = {}) => {
+    const pack = { ...BOAT, specs: { ...BOAT.specs, ...over } };
+    return evaluateBoatBuild(pack, build(pack, slots));
+  };
+  assert.ok(at({ redlineRpm: 3000 }).topSpeedMph < at({ redlineRpm: 5600 }).topSpeedMph - 15);
+  assert.ok(at({ redlineRpm: 3000 }).topSpeedMph <= at({ redlineRpm: 3000 }).redlineSpeedMph * 1.12);
+  assert.ok(at({ redlineRpm: 9000 }).redlineSpeedMph > at({ redlineRpm: 5600 }).redlineSpeedMph + 5);
+  assert.ok(at({ redlineRpm: 9000 }).topSpeedMph > at({ redlineRpm: 5600 }).topSpeedMph + 1);
+  assert.ok(at({ driveGearRatio: 1.6, redlineRpm: 4800 }).topSpeedMph < at({ driveGearRatio: 1.6, redlineRpm: 5400 }).topSpeedMph - 3);
+  // 5600 rpm / 2 x 19 in x 0.9 / 1056
+  assert.equal(at({ driveGearRatio: 2, propSlip: 0.1 }).redlineSpeedMph, 45.3);
+  assert.ok(at({ driveGearRatio: 2 }).topSpeedMph < at({ driveGearRatio: 1.5 }).topSpeedMph - 8);
+
+  const withKnob = (id, k) => swapSlot(BOAT, id, { knobs: [k] });
+  const tilt = withKnob("trim", knob("trimAngle", -6, 10, 0, "deg"));
+  const lean = (trimAngle) => evaluateBoatBuild(tilt, build(tilt, { prop: "pitch-23-topspeed" }, { trimAngle }));
+  assert.ok(lean(-6).peakBowRiseDeg < lean(0).peakBowRiseDeg && lean(0).peakBowRiseDeg < lean(10).peakBowRiseDeg);
+  assert.ok(lean(-6).topSpeedMph < lean(0).topSpeedMph && lean(-6).holeShotZeroTo30Sec < lean(10).holeShotZeroTo30Sec);
+  assert.ok(lean(10).porpoiseAmplitudeDeg > lean(0).porpoiseAmplitudeDeg);
+  const { causeNotes: _a, ...untouched } = evaluateBoatBuild(tilt, build(tilt));
+  const { causeNotes: _b, ...plain } = boat();
+  assert.deepEqual(untouched, plain);
+
+  const boosted = withKnob("boost", knob("boostTarget", 2, 12, 6, "psi"));
+  const psi = (boostTarget, boost = "marine-turbo") => evaluateBoatBuild(boosted, build(boosted, { boost }, { boostTarget }));
+  assert.ok(psi(3).peakHp < psi(6).peakHp && psi(6).peakHp < psi(9).peakHp && psi(9).thermalRetentionPct < psi(3).thermalRetentionPct);
+  assert.equal(psi(6).peakHp, boat({ boost: "marine-turbo" }).peakHp);
+  assert.equal(psi(12, "na").peakHp, 250);
+  for (const v of [NaN, Infinity, -1e12, null, "3"]) assertClean(evaluateBoatBuild(tilt, { slots: {}, tuning: { trimAngle: v, boostTarget: v } }), `boat tuning ${String(v)}`);
+  for (const v of [NaN, 0, -1, Infinity, null]) assertClean(at({ driveGearRatio: v, propSlip: v, redlineRpm: v }), `boat drive ${String(v)}`);
+});
+
+test("bad car data never reaches the new numbers", () => {
+  for (const v of [NaN, 0, -1, Infinity, null, undefined]) {
+    const r = car({ induction: "twin-turbo" }, {}, { ...I6, specs: { ...I6.specs, stockBoostPsi: v, speedLimiterMph: v, gearRatios: [v], finalDrive: v, dragCdA: v, curbWeightLb: src(v), redlineRpm: v } });
+    assertClean(r, `new fields ${String(v)}`);
+    assert.ok(r.quarterMileSec > 5 && r.topSpeedMph > 60);
+  }
 });
 
 test("solvers stay pure: no Three.js, no Builder imports, same answer every time", () => {

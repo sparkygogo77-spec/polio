@@ -12,6 +12,11 @@ import type {
   AeroKind,
   BrakeKind,
   BrakeStopPoint,
+  BoatBaseSpecs,
+  BoatBoostKind,
+  BoatExhaustKind,
+  BoatPropKind,
+  BoatTrimKind,
   BuildSelections,
   BumpSamplePoint,
   CarBaseSpecs,
@@ -27,7 +32,9 @@ import type {
   ModOption,
   SuspensionKind,
   TireKind,
+  TopSpeedLimit,
   TuningKnobSpec,
+  UnknownPart,
 } from "./types";
 
 /* ------------------------------------------------------------------ */
@@ -45,6 +52,8 @@ export function safeSpec(v: unknown, fallback: number, lo: number, hi: number): 
   return safeNum(typeof v === "number" && v > 0 ? v : fallback, fallback, lo, hi);
 }
 
+export const isPositive = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v > 0;
+
 /** Round for display; never NaN, Infinity or -0. */
 export function tidy(v: number, digits = 0): number {
   if (!Number.isFinite(v)) return 0;
@@ -57,57 +66,116 @@ export function smoothstep(lo: number, hi: number, v: number): number {
   return t * t * (3 - 2 * t);
 }
 
-function matchKind<K extends string>(option: ModOption | undefined, kinds: readonly K[]): K | undefined {
+/* ------------------------------------------------------------------ */
+/* Which part is fitted (shared with boatPhysics)                      */
+/* ------------------------------------------------------------------ */
+
+/** Every part id the car solver understands, per slot. */
+export const CAR_PART_KINDS = {
+  induction: ["na", "small-single-turbo", "big-single-turbo", "twin-turbo", "supercharger"] as const satisfies readonly CarInductionKind[],
+  brakes: ["stock-iron", "slotted-big-brake", "carbon-ceramic"] as const satisfies readonly BrakeKind[],
+  tires: ["street-all-season", "summer-hp", "semi-slick"] as const satisfies readonly TireKind[],
+  suspension: ["stock", "sport-springs", "coilovers"] as const satisfies readonly SuspensionKind[],
+  differential: ["open", "helical-lsd", "clutch-2way-lsd"] as const satisfies readonly DiffKind[],
+  cooling: ["stock", "big-fmic-radiator"] as const satisfies readonly CoolingKind[],
+  exhaust: ["stock", "high-flow-exhaust"] as const satisfies readonly ExhaustKind[],
+  aero: ["stock", "track-aero"] as const satisfies readonly AeroKind[],
+};
+
+/** Every part id the boat solver understands, per slot. */
+export const BOAT_PART_KINDS = {
+  prop: ["pitch-17-holeshot", "pitch-19-balanced", "pitch-23-topspeed"] as const satisfies readonly BoatPropKind[],
+  boost: ["na", "marine-supercharger", "marine-turbo"] as const satisfies readonly BoatBoostKind[],
+  trim: ["fixed-hull", "hydraulic-trim-tabs"] as const satisfies readonly BoatTrimKind[],
+  exhaust: ["wet-stock", "thru-hull-cooled"] as const satisfies readonly BoatExhaustKind[],
+};
+
+/** A fitted part: what it behaves like, and the pack's own card for it (its weight). */
+export interface FittedPart<K extends string = string> {
+  kind: K;
+  card?: ModOption;
+}
+
+/** Exact match only: a guess from part of a name turns "signature-turbo" into "na". */
+function kindOf<K extends string>(option: ModOption | undefined, slotId: string, kinds: readonly K[]): K | undefined {
   if (!option) return undefined;
+  if (option.kind !== undefined) return kinds.find((k) => k === option.kind);
   for (const text of [option.id, option.visualVariant]) {
-    const exact = kinds.find((k) => k === text);
+    const exact = kinds.find((k) => k === text || `${slotId}-${k}` === text);
     if (exact) return exact;
   }
-  // Packs may prefix an id ("brakes-carbon-ceramic"). Longest first so a short kind never shadows a long one.
-  return [...kinds].sort((a, b) => b.length - a.length).find((k) => String(option.id).includes(k));
+  return undefined;
 }
 
 function slotOptions(pack: ModdableItemPack, slotId: string): readonly ModOption[] {
   return pack?.slots?.find((s) => s?.id === slotId)?.options ?? [];
 }
 
-/** Turn whatever is selected for a slot into a kind the solver knows; anything unknown means "stock". */
-export function resolveKind<K extends string>(
+/** The part the item left the factory with. `specs.stock…` decides; the slot's default only fills in when that is missing. */
+export function stockPart<K extends string>(pack: ModdableItemPack, slotId: string, specValue: unknown, kinds: readonly K[], fallback: K): FittedPart<K> {
+  const options = slotOptions(pack, slotId);
+  const defaultId = pack?.slots?.find((s) => s?.id === slotId)?.defaultOptionId;
+  const defaultCard = options.find((o) => o?.id === defaultId);
+  const defaultKind = kindOf(defaultCard, slotId, kinds);
+  const kind = kinds.find((k) => k === specValue) ?? defaultKind ?? fallback;
+  return { kind, card: defaultKind === kind ? defaultCard : options.find((o) => kindOf(o, slotId, kinds) === kind) };
+}
+
+/** The selected part. Nothing selected means stock; an id nobody knows also solves as stock but is added to `unknown`. */
+export function selectedPart<K extends string>(
   pack: ModdableItemPack,
   slotId: string,
   raw: unknown,
   kinds: readonly K[],
-  stock: K,
-): K {
-  const direct = kinds.find((k) => k === raw);
-  if (direct) return direct;
-  const option = slotOptions(pack, slotId).find((o) => o?.id === raw);
-  return matchKind(option, kinds) ?? stock;
+  stock: FittedPart<K>,
+  unknown: UnknownPart[],
+): FittedPart<K> {
+  if (typeof raw !== "string" || raw === "") return stock;
+  const options = slotOptions(pack, slotId);
+  const card = options.find((o) => o?.id === raw);
+  const kind = card ? kindOf(card, slotId, kinds) : kinds.find((k) => k === raw);
+  if (!kind) {
+    unknown.push({ slotId, partId: raw });
+    return stock;
+  }
+  if (card) return { kind, card };
+  return kind === stock.kind ? stock : { kind, card: options.find((o) => kindOf(o, slotId, kinds) === kind) };
 }
 
-/** The pack's option that represents a kind, so weights shown on its card are the weights we simulate. */
-export function optionForKind<K extends string>(
-  pack: ModdableItemPack,
-  slotId: string,
-  kind: K,
-  kinds: readonly K[],
-): ModOption | undefined {
-  return slotOptions(pack, slotId).find((o) => matchKind(o, kinds) === kind);
+/** Selections for slots that neither the solver nor the pack has. */
+export function strayParts(pack: ModdableItemPack, selections: BuildSelections, kinds: object): UnknownPart[] {
+  return Object.entries(selections?.slots ?? {})
+    .filter(([slotId, id]) => typeof id === "string" && id !== "" && !Object.hasOwn(kinds, slotId) && !pack?.slots?.some((s) => s?.id === slotId))
+    .map(([slotId, partId]) => ({ slotId, partId }));
 }
 
-/** Weight of the chosen part minus the stock part: from the pack when it says, else our own estimate. */
-export function massDelta<K extends string>(
-  pack: ModdableItemPack,
-  slotId: string,
-  kind: K,
-  stock: K,
-  kinds: readonly K[],
-  estimate: Record<K, number>,
-): number {
-  if (kind === stock) return 0;
-  const chosen = optionForKind(pack, slotId, kind, kinds)?.massDeltaLb;
-  const base = optionForKind(pack, slotId, stock, kinds)?.massDeltaLb;
-  const value = Number.isFinite(chosen) ? (chosen as number) - safeNum(base, 0, -500, 500) : estimate[kind] - estimate[stock];
+export function unknownPartNotes(unknown: readonly UnknownPart[]): CauseEffectNote[] {
+  return unknown.map(({ slotId, partId }) => ({
+    id: `unknown-${slotId}`,
+    slotId,
+    sentiment: "warning",
+    headline: "The workshop does not know this part",
+    plainWhy: `Nothing here describes how "${partId}" behaves, so these numbers are for the original part.`,
+  }));
+}
+
+/** For swapping to another version of the part already fitted: only the weight can differ. */
+export function sameKindNote(slotId: string, weightDeltaLb: number): CauseEffectNote {
+  const same = Math.abs(weightDeltaLb) < 0.5;
+  return {
+    id: slotId,
+    slotId,
+    sentiment: same ? "neutral" : weightDeltaLb < 0 ? "gain" : "tradeoff",
+    headline: same ? "Works the same as the original" : `Same kind of part, ${heavierLighter(weightDeltaLb)}`,
+    plainWhy: `It does the job in the same way as the original part. ${same ? "It weighs the same too, so the numbers do not move." : "Only the weight changes, and everything the engine, tyres and brakes do depends a little on weight."}`,
+  };
+}
+
+/** Weight of the fitted part minus the stock part: from their cards when the pack says, else our own estimate. */
+export function massDelta<K extends string>(part: FittedPart<K>, stock: FittedPart<K>, estimate: Record<K, number>): number {
+  if (part.card === stock.card && part.kind === stock.kind) return 0;
+  const chosen = part.card?.massDeltaLb;
+  const value = Number.isFinite(chosen) ? (chosen as number) - safeNum(stock.card?.massDeltaLb, 0, -500, 500) : estimate[part.kind] - estimate[stock.kind];
   return safeNum(value, 0, -500, 500);
 }
 
@@ -115,14 +183,7 @@ export function massDelta<K extends string>(
 /* Part data                                                           */
 /* ------------------------------------------------------------------ */
 
-const INDUCTIONS = ["na", "small-single-turbo", "big-single-turbo", "twin-turbo", "supercharger"] as const satisfies readonly CarInductionKind[];
-const BRAKES = ["stock-iron", "slotted-big-brake", "carbon-ceramic"] as const satisfies readonly BrakeKind[];
-const TIRES = ["street-all-season", "summer-hp", "semi-slick"] as const satisfies readonly TireKind[];
-const DIFFS = ["open", "helical-lsd", "clutch-2way-lsd"] as const satisfies readonly DiffKind[];
-const SUSPENSIONS = ["stock", "sport-springs", "coilovers"] as const satisfies readonly SuspensionKind[];
-const COOLINGS = ["stock", "big-fmic-radiator"] as const satisfies readonly CoolingKind[];
-const EXHAUSTS = ["stock", "high-flow-exhaust"] as const satisfies readonly ExhaustKind[];
-const AEROS = ["stock", "track-aero"] as const satisfies readonly AeroKind[];
+const { induction: INDUCTIONS, brakes: BRAKES } = CAR_PART_KINDS;
 
 interface InductionData {
   lagSec: number;
@@ -195,6 +256,17 @@ const G_FT = 32.174;
 /* Inputs → clean, resolved build                                      */
 /* ------------------------------------------------------------------ */
 
+/** Believable range for each boat number (used by boatPhysics and validatePack). */
+export const BOAT_RANGE = {
+  length: [8, 60],
+  weight: [400, 40000],
+  hp: [10, 3000],
+  deadrise: [0, 30],
+  redline: [1500, 12000],
+  gear: [0.8, 4],
+  slip: [0, 0.5],
+} as const;
+
 interface CleanSpecs {
   drivetrain: "RWD" | "FWD" | "AWD";
   weight: number;
@@ -212,6 +284,10 @@ interface CleanSpecs {
   gears: number[];
   finalDrive: number;
   wheelFt: number;
+  /** Infinity when the car has no limiter. */
+  limiterMph: number;
+  /** Published factory boost, when the pack gives one. */
+  boostPsi: number | undefined;
 }
 
 interface CarParts {
@@ -224,65 +300,123 @@ interface CarParts {
   exhaust: ExhaustKind;
   aero: AeroKind;
 }
+type CarSlot = keyof CarParts;
+
+interface CarFit {
+  parts: CarParts;
+  cards: Partial<Record<CarSlot, ModOption>>;
+}
+
+/** Believable range for each car number. Outside it the solver falls back or clamps, and validatePack says so. */
+const CAR_RANGE = {
+  weight: [1000, 12000],
+  front: [25, 75],
+  wheelbase: [60, 200],
+  cg: [10, 45],
+  hp: [20, 3000],
+  tq: [20, 3000],
+  redline: [2500, 12000],
+  unsprung: [30, 250],
+  cda: [0.2, 40],
+  finalDrive: [1.5, 8],
+  gear: [0.2, 8],
+  boostPsi: [1, 60],
+  limiter: [20, 400],
+} as const;
 
 function cleanSpecs(pack: ModdableItemPack): CleanSpecs {
   const s = (pack?.specs ?? {}) as Partial<CarBaseSpecs>;
-  const redline = safeSpec(s.redlineRpm, 6500, 2500, 12000);
+  const redline = safeSpec(s.redlineRpm, 6500, ...CAR_RANGE.redline);
   const idle = safeSpec(s.idleRpm, 750, 400, redline * 0.4);
   const hpRpm = safeSpec(s.baseHpRpm, redline * 0.92, idle + 800, redline);
-  const cda = safeSpec(s.dragCdA, 0.68, 0.2, 40);
-  const gears = (Array.isArray(s.gearRatios) ? s.gearRatios : []).filter((g) => Number.isFinite(g) && g > 0.2 && g < 8);
+  const cda = safeSpec(s.dragCdA, 0.68, ...CAR_RANGE.cda);
+  const gears = (Array.isArray(s.gearRatios) ? s.gearRatios : []).filter((g) => Number.isFinite(g) && g > CAR_RANGE.gear[0] && g < CAR_RANGE.gear[1]);
   return {
     drivetrain: s.drivetrain === "FWD" || s.drivetrain === "AWD" ? s.drivetrain : "RWD",
-    weight: safeSpec(s.curbWeightLb?.value, 3300, 1000, 12000),
-    front: safeSpec(s.frontWeightPct?.value, 52, 25, 75) / 100,
-    wheelbase: safeSpec(s.wheelbaseIn?.value, 106, 60, 200),
-    cg: safeSpec(s.cgHeightIn?.value, 20, 10, 45),
-    hp: safeSpec(s.baseHp?.value, 300, 20, 3000),
+    weight: safeSpec(s.curbWeightLb?.value, 3300, ...CAR_RANGE.weight),
+    front: safeSpec(s.frontWeightPct?.value, 52, ...CAR_RANGE.front) / 100,
+    wheelbase: safeSpec(s.wheelbaseIn?.value, 106, ...CAR_RANGE.wheelbase),
+    cg: safeSpec(s.cgHeightIn?.value, 20, ...CAR_RANGE.cg),
+    hp: safeSpec(s.baseHp?.value, 300, ...CAR_RANGE.hp),
     hpRpm,
-    tq: safeSpec(s.baseTorqueLbFt?.value, 290, 20, 3000),
+    tq: safeSpec(s.baseTorqueLbFt?.value, 290, ...CAR_RANGE.tq),
     tqRpm: safeSpec(s.baseTorqueRpm, hpRpm * 0.7, idle + 200, hpRpm - 200),
     redline,
     idle,
-    unsprung: safeSpec(s.cornerUnsprungLb, 95, 30, 250),
+    unsprung: safeSpec(s.cornerUnsprungLb, 95, ...CAR_RANGE.unsprung),
     // Packs may give drag area in m² (around 0.7) or ft² (around 7).
     cdaFt2: cda < 2.5 ? cda * 10.764 : cda,
     gears: gears.length ? [...gears].sort((a, b) => b - a) : [3.6, 2.2, 1.5, 1.15, 0.9, 0.72],
-    finalDrive: safeSpec(s.finalDrive, 3.5, 1.5, 8),
+    finalDrive: safeSpec(s.finalDrive, 3.5, ...CAR_RANGE.finalDrive),
     wheelFt: safeSpec(pack?.rig?.wheelRadiusM, 0.33, 0.2, 0.6) * 3.2808,
+    limiterMph: isPositive(s.speedLimiterMph) ? safeNum(s.speedLimiterMph, 155, ...CAR_RANGE.limiter) : Infinity,
+    boostPsi: isPositive(s.stockBoostPsi) ? safeNum(s.stockBoostPsi, 10, ...CAR_RANGE.boostPsi) : undefined,
   };
 }
 
-function stockParts(pack: ModdableItemPack): CarParts {
-  const s = (pack?.specs ?? {}) as Partial<CarBaseSpecs>;
-  const known = <K extends string>(v: unknown, kinds: readonly K[], fallback: K) => kinds.find((k) => k === v) ?? fallback;
-  return {
-    induction: known<CarInductionKind>(s.stockInduction, INDUCTIONS, "na"),
-    brakes: known<BrakeKind>(s.stockBrakes, BRAKES, "stock-iron"),
-    tires: known<TireKind>(s.stockTires, TIRES, "street-all-season"),
-    suspension: known<SuspensionKind>(s.stockSuspension, SUSPENSIONS, "stock"),
-    differential: known<DiffKind>(s.stockDiff, DIFFS, "open"),
-    cooling: known<CoolingKind>(s.stockCooling, COOLINGS, "stock"),
-    exhaust: known<ExhaustKind>(s.stockExhaust, EXHAUSTS, "stock"),
-    aero: known<AeroKind>(s.stockAero, AEROS, "stock"),
-  };
+/** Where each slot's factory part is written in the specs, and what to assume when it is not. */
+const CAR_STOCK = {
+  induction: ["stockInduction", "na"],
+  brakes: ["stockBrakes", "stock-iron"],
+  tires: ["stockTires", "street-all-season"],
+  suspension: ["stockSuspension", "stock"],
+  differential: ["stockDiff", "open"],
+  cooling: ["stockCooling", "stock"],
+  exhaust: ["stockExhaust", "stock"],
+  aero: ["stockAero", "stock"],
+} as const satisfies { [S in CarSlot]: readonly [keyof CarBaseSpecs, CarParts[S]] };
+
+const BOAT_STOCK = {
+  prop: ["stockProp", "pitch-19-balanced"],
+  boost: ["stockBoost", "na"],
+  trim: ["stockTrim", "fixed-hull"],
+  exhaust: ["stockExhaust", "wet-stock"],
+} as const satisfies { [S in keyof typeof BOAT_PART_KINDS]: readonly [keyof BoatBaseSpecs, (typeof BOAT_PART_KINDS)[S][number]] };
+
+const CAR_SLOTS = Object.keys(CAR_STOCK) as CarSlot[];
+
+interface SlotRule {
+  kinds: readonly string[];
+  /** Name of the specs field holding the factory part. */
+  field: string;
+  specValue: unknown;
+  fallback: string;
 }
 
-function resolveParts(pack: ModdableItemPack, selections: BuildSelections, stock: CarParts): CarParts {
-  const raw = selections?.slots ?? {};
-  return {
-    induction: resolveKind<CarInductionKind>(pack, "induction", raw.induction, INDUCTIONS, stock.induction),
-    brakes: resolveKind<BrakeKind>(pack, "brakes", raw.brakes, BRAKES, stock.brakes),
-    tires: resolveKind<TireKind>(pack, "tires", raw.tires, TIRES, stock.tires),
-    suspension: resolveKind<SuspensionKind>(pack, "suspension", raw.suspension, SUSPENSIONS, stock.suspension),
-    differential: resolveKind<DiffKind>(pack, "differential", raw.differential, DIFFS, stock.differential),
-    cooling: resolveKind<CoolingKind>(pack, "cooling", raw.cooling, COOLINGS, stock.cooling),
-    exhaust: resolveKind<ExhaustKind>(pack, "exhaust", raw.exhaust, EXHAUSTS, stock.exhaust),
-    aero: resolveKind<AeroKind>(pack, "aero", raw.aero, AEROS, stock.aero),
-  };
+/** How the solver reads one slot of this pack; undefined for slots it does not simulate. */
+function slotRule(pack: ModdableItemPack, slotId: string): SlotRule | undefined {
+  const boat = pack?.specs?.kind === "boat";
+  const kinds = (boat ? BOAT_PART_KINDS : CAR_PART_KINDS) as Record<string, readonly string[]>;
+  const stock = (boat ? BOAT_STOCK : CAR_STOCK) as Record<string, readonly [string, string]>;
+  const known = kinds[slotId];
+  const row = Object.hasOwn(stock, slotId) ? stock[slotId] : undefined;
+  if (!known || !row) return undefined;
+  const [field, fallback] = row;
+  return { kinds: known, field, fallback, specValue: (pack?.specs as unknown as Record<string, unknown> | undefined)?.[field] };
 }
 
-function findKnob(pack: ModdableItemPack, id: string): TuningKnobSpec | undefined {
+function toFit(fitted: Record<CarSlot, FittedPart>): CarFit {
+  const each = <T>(pick: (p: FittedPart) => T) => Object.fromEntries(CAR_SLOTS.map((slot) => [slot, pick(fitted[slot])]));
+  // Safe: every kind came out of that slot's own list in CAR_PART_KINDS.
+  return { parts: each((p) => p.kind) as unknown as CarParts, cards: each((p) => p.card) };
+}
+
+const fittedPart = <S extends CarSlot>(fit: CarFit, slot: S): FittedPart<CarParts[S]> => ({ kind: fit.parts[slot], card: fit.cards[slot] });
+
+function fitCar(pack: ModdableItemPack, selections: BuildSelections, unknown: UnknownPart[]): { fit: CarFit; stock: CarFit } {
+  const specs = (pack?.specs ?? {}) as Partial<CarBaseSpecs>;
+  const stock = {} as Record<CarSlot, FittedPart>;
+  const fit = {} as Record<CarSlot, FittedPart>;
+  for (const slot of CAR_SLOTS) {
+    const kinds: readonly string[] = CAR_PART_KINDS[slot];
+    const [field, fallback] = CAR_STOCK[slot];
+    stock[slot] = stockPart<string>(pack, slot, specs[field], kinds, fallback);
+    fit[slot] = selectedPart(pack, slot, selections?.slots?.[slot], kinds, stock[slot], unknown);
+  }
+  return { fit: toFit(fit), stock: toFit(stock) };
+}
+
+export function findKnob(pack: ModdableItemPack, id: string): TuningKnobSpec | undefined {
   for (const slot of pack?.slots ?? []) {
     const knob = slot?.knobs?.find((k) => k?.id === id);
     if (knob) return knob;
@@ -291,7 +425,7 @@ function findKnob(pack: ModdableItemPack, id: string): TuningKnobSpec | undefine
 }
 
 /** The knob's value, clamped to its own range; undefined when neither the build nor the pack has one. */
-function knobValue(knob: TuningKnobSpec | undefined, tuning: Record<string, number> | undefined, id: string): number | undefined {
+export function knobValue(knob: TuningKnobSpec | undefined, tuning: Record<string, number> | undefined, id: string): number | undefined {
   const raw = tuning?.[id];
   const typed = typeof raw === "number" && Number.isFinite(raw) ? raw : undefined;
   if (!knob) return typed;
@@ -299,9 +433,47 @@ function knobValue(knob: TuningKnobSpec | undefined, tuning: Record<string, numb
   return safeNum(typed, safeNum(knob.defaultValue, lo, -1e4, 1e4), lo, Math.max(lo, safeNum(knob.max, 1e4, -1e4, 1e4)));
 }
 
+/** psi in one unit of a pressure slider; 0 when the unit is not a pressure. */
+function psiPerUnit(knob: TuningKnobSpec): number {
+  const unit = String(knob.unit ?? "psi").toLowerCase();
+  return unit.includes("psi") ? 1 : unit.includes("bar") ? 14.504 : unit.includes("kpa") ? 0.14504 : 0;
+}
+
+/** A boost slider that starts at zero or goes below it adds to the part's own pressure instead of stating it. */
+const isBoostTrim = (knob: TuningKnobSpec) => knob.min < 0 || !(knob.defaultValue > 0);
+
+/** The real pressure a slider's default stands for, on an item that is boosted from the factory. */
+export function sliderStockPsi(knob: TuningKnobSpec | undefined): number | undefined {
+  if (!knob || isBoostTrim(knob)) return undefined;
+  const psi = (knobValue(knob, undefined, knob.id) ?? 0) * psiPerUnit(knob);
+  return isPositive(psi) ? psi : undefined;
+}
+
+/** Boost the slider asks for, before the part's own limits. `partPsi` is what the fitted part runs when left alone. */
+export function requestedPsi(knob: TuningKnobSpec | undefined, raw: number | undefined, partPsi: number, factoryBoosted: boolean): number {
+  if (raw === undefined) return partPsi;
+  if (!knob) return raw;
+  const perUnit = psiPerUnit(knob);
+  const trim = isBoostTrim(knob);
+  const start = safeNum(knob.defaultValue, raw, -1e4, 1e4);
+  if (perUnit > 0) {
+    // With factory boost the slider reads real pressure. An engine that had none has no factory figure for the
+    // slider to mean, so there it moves each add-on part up or down from its own pressure.
+    return factoryBoosted && !trim ? raw * perUnit : partPsi + (raw - start) * perUnit;
+  }
+  if (trim) return partPsi * (1 + (raw - start) / 100);
+  return partPsi * (raw / Math.max(0.01, start));
+}
+
 interface Setup {
-  /** Requested boost in psi for a given induction kind. */
-  boostFor: (kind: CarInductionKind) => number;
+  /** Boost in psi the fitted part really runs. */
+  psi: number;
+  /** What that part runs with the slider left alone. */
+  partPsi: number;
+  /** What the slider asked for, when the fitted part cannot do it. */
+  psiRefused: number | undefined;
+  /** The untouched car's boost. */
+  stockPsi: number;
   heightIn: number;
   stiffness: number;
   /** Degrees the wheel tops lean inward (always positive = helpful direction). */
@@ -311,22 +483,22 @@ interface Setup {
   ignoredKnobs: boolean;
 }
 
-function readSetup(pack: ModdableItemPack, tuning: Record<string, number> | undefined, parts: CarParts): Setup {
+function readSetup(pack: ModdableItemPack, s: CleanSpecs, tuning: Record<string, number> | undefined, parts: CarParts, stock: CarParts): Setup {
   const boostKnob = findKnob(pack, "boostTarget");
-  const boostRaw = knobValue(boostKnob, tuning, "boostTarget");
-  const unit = String(boostKnob?.unit ?? "psi").toLowerCase();
-  const boostFor = (kind: CarInductionKind) => {
-    const d = INDUCTION[kind];
-    if (kind === "na") return 0;
-    let psi = d.psi;
-    if (boostRaw !== undefined) {
-      // A psi slider adds to or takes from the fitted part's own pressure, so an untouched slider keeps each option's character.
-      if (unit.includes("psi")) psi = boostKnob ? d.psi + (boostRaw - safeNum(boostKnob.defaultValue, boostRaw, -1e4, 1e4)) : boostRaw;
-      else if (unit.includes("%")) psi = d.psi * (boostRaw / 100);
-      else psi = d.psi * (boostRaw / safeSpec(boostKnob?.defaultValue, 1, 0.01, 1e4));
-    }
-    return safeNum(psi, d.psi, d.minPsi, d.maxPsi);
-  };
+  const d = INDUCTION[parts.induction];
+  const factoryBoosted = stock.induction !== "na";
+  const stockPsi = factoryBoosted ? safeNum(s.boostPsi ?? sliderStockPsi(boostKnob), INDUCTION[stock.induction].psi, ...CAR_RANGE.boostPsi) : 0;
+  const original = parts.induction === stock.induction;
+  const partPsi = original ? stockPsi : d.psi;
+  let psi = 0;
+  let psiRefused: number | undefined;
+  if (parts.induction !== "na") {
+    const asked = safeNum(requestedPsi(boostKnob, knobValue(boostKnob, tuning, "boostTarget"), partPsi, factoryBoosted), partPsi, -1e4, 1e4);
+    psi = original
+      ? safeNum(asked, partPsi, Math.min(d.minPsi, stockPsi), Math.max(d.maxPsi, stockPsi * 1.5))
+      : safeNum(asked, partPsi, d.minPsi, d.maxPsi);
+    if (Math.abs(psi - asked) > 0.05) psiRefused = asked;
+  }
 
   const coilovers = parts.suspension === "coilovers";
 
@@ -361,7 +533,10 @@ function readSetup(pack: ModdableItemPack, tuning: Record<string, number> | unde
   const moved = (knob: TuningKnobSpec | undefined, value: number | undefined) =>
     knob !== undefined && value !== undefined && Math.abs(value - knob.defaultValue) > 1e-6;
   return {
-    boostFor,
+    psi,
+    partPsi,
+    psiRefused,
+    stockPsi,
     heightIn,
     stiffness,
     leanDeg,
@@ -420,6 +595,9 @@ function heatFactor(kind: CarInductionKind, iatF: number): number {
   return Math.max(0.5, 1 - (kind === "na" ? 0.0009 : 0.0022) * Math.max(0, iatF - 100));
 }
 
+/** Share of the engine's power that survives the gearbox and axles. */
+const drivelineKeep = (s: CleanSpecs) => (s.drivetrain === "AWD" ? 0.82 : s.drivetrain === "FWD" ? 0.88 : 0.86);
+
 interface EngineResult {
   dyno: DynoPoint[];
   peakHp: number;
@@ -435,10 +613,11 @@ interface EngineResult {
   torqueAt: (rpm: number, spool: number) => number;
 }
 
-function solveEngine(s: CleanSpecs, parts: CarParts, stock: CarParts, setup: Setup, stockSetup: Setup): EngineResult {
+function solveEngine(s: CleanSpecs, parts: CarParts, stock: CarParts, setup: Setup): EngineResult {
   const kind = parts.induction;
-  const psi = setup.boostFor(kind);
-  const stockPsi = stockSetup.boostFor(stock.induction);
+  const { psi, stockPsi } = setup;
+  // Part data describes the turbo at its usual pressure; a factory unit's usual pressure is the car's own.
+  const usualPsi = Math.max(1, setup.partPsi);
   const threshold = thresholdRpm(s, kind, stock.induction, parts.exhaust);
   const stockThreshold = thresholdRpm(s, stock.induction, stock.induction, stock.exhaust);
 
@@ -496,7 +675,7 @@ function solveEngine(s: CleanSpecs, parts: CarParts, stock: CarParts, setup: Set
     if (rpm >= s.redline) break;
   }
 
-  const driveline = s.drivetrain === "AWD" ? 0.82 : s.drivetrain === "FWD" ? 0.88 : 0.86;
+  const driveline = drivelineKeep(s);
   const heat: HeatPullPoint[] = [];
   for (let pull = 1; pull <= 6; pull++) {
     const iatF = intakeTempF(kind, psi, parts.cooling, pull);
@@ -508,7 +687,7 @@ function solveEngine(s: CleanSpecs, parts: CarParts, stock: CarParts, setup: Set
   const lag =
     d.lagSec === 0
       ? 0
-      : d.lagSec * (0.9 + (0.1 * psi) / d.psi) * (parts.exhaust === "stock" ? 1 : 0.9) + (parts.cooling === "stock" ? 0 : 0.04);
+      : d.lagSec * (0.9 + (0.1 * psi) / usualPsi) * (parts.exhaust === "stock" ? 1 : 0.9) + (parts.cooling === "stock" ? 0 : 0.04);
   const belt = beltShare(kind, peakHpRpm / s.redline);
   return {
     dyno,
@@ -521,7 +700,7 @@ function solveEngine(s: CleanSpecs, parts: CarParts, stock: CarParts, setup: Set
     lag,
     beltHp: (peakHp / (1 - belt)) * belt,
     heat,
-    glowF: d.glowF === 0 ? 0 : safeNum(d.glowF - 12 * (d.psi - psi) - (parts.exhaust === "stock" ? 0 : 50), d.glowF, 1000, 1550),
+    glowF: d.glowF === 0 ? 0 : safeNum(d.glowF - 12 * (usualPsi - psi) - (parts.exhaust === "stock" ? 0 : 50), d.glowF, 1000, 1550),
     torqueAt,
   };
 }
@@ -530,22 +709,14 @@ function solveEngine(s: CleanSpecs, parts: CarParts, stock: CarParts, setup: Set
 /* Whole car                                                           */
 /* ------------------------------------------------------------------ */
 
-function unsprungDelta<K extends string>(
-  pack: ModdableItemPack,
-  slotId: string,
-  kind: K,
-  stock: K,
-  kinds: readonly K[],
-  estimate: Record<K, number>,
-): number {
-  if (kind === stock) return 0;
+function unsprungDelta<K extends string>(part: FittedPart<K>, stock: FittedPart<K>, estimate: Record<K, number>): number {
+  if (part.card === stock.card && part.kind === stock.kind) return 0;
   // Card values are per corner; anything too large to hang on one corner is a whole-car total.
   const perCorner = (v: number) => (Math.abs(v) > 20 ? v / 4 : v);
-  const chosen = optionForKind(pack, slotId, kind, kinds)?.unsprungDeltaLb;
-  const base = optionForKind(pack, slotId, stock, kinds)?.unsprungDeltaLb;
+  const chosen = part.card?.unsprungDeltaLb;
   const value = Number.isFinite(chosen)
-    ? perCorner(chosen as number) - perCorner(safeNum(base, 0, -200, 200))
-    : estimate[kind] - estimate[stock];
+    ? perCorner(chosen as number) - perCorner(safeNum(stock.card?.unsprungDeltaLb, 0, -200, 200))
+    : estimate[part.kind] - estimate[stock.kind];
   return safeNum(value, 0, -30, 30);
 }
 
@@ -609,19 +780,65 @@ function solveBump(s: CleanSpecs, parts: CarParts, setup: Setup, weight: number,
   return { settleMs: hi * 1000, curve };
 }
 
-/** Drive away from a stop: tyres, gears, air drag and turbo wait all argue at every instant. */
-function solveLaunch(s: CleanSpecs, engine: EngineResult, weight: number, tractionG: number, cdaFt2: number): number {
+const MPH = 1.46667;
+const QUARTER_MILE_FT = 1320;
+
+/** Air and rolling resistance in pounds at `v` feet per second. */
+function roadDragLb(v: number, weight: number, cdaFt2: number): number {
+  const mph = v / MPH;
+  return 0.00256 * cdaFt2 * mph * mph + 0.012 * weight * Math.min(1, v);
+}
+
+const gearRpm = (s: CleanSpecs, v: number, gear: number) => ((v / s.wheelFt) * (s.gears[gear] ?? 1) * s.finalDrive * 60) / (2 * Math.PI);
+
+/** Push at the road in one gear, before the tyres have their say. */
+const gearThrust = (s: CleanSpecs, engine: EngineResult, gear: number, rpm: number, spool: number) =>
+  (engine.torqueAt(rpm, spool) * (s.gears[gear] ?? 1) * s.finalDrive * drivelineKeep(s)) / s.wheelFt;
+
+/** The fastest this car can go: speed up until no gear can beat the air any more, or every gear is out of revs. */
+function solveTopSpeed(s: CleanSpecs, engine: EngineResult, weight: number, tractionG: number, cdaFt2: number): { mph: number; by: TopSpeedLimit } {
+  const inRevs = (v: number) => s.gears.map((_, g) => g).filter((g) => gearRpm(s, v, g) <= s.redline);
+  const wins = (v: number) =>
+    inRevs(v).some((g) => Math.min(gearThrust(s, engine, g, Math.max(s.idle, gearRpm(s, v, g)), 1), tractionG * weight) >= roadDragLb(v, weight, cdaFt2));
+  const limit = Math.min(s.limiterMph, 400) * MPH;
+  let lo = 0;
+  let hi = limit;
+  for (let v = 2; v < limit; v += 2) {
+    if (wins(v)) lo = v;
+    else {
+      hi = v;
+      break;
+    }
+  }
+  if (hi === limit && wins(limit)) return { mph: limit / MPH, by: "speed-limiter" };
+  for (let i = 0; i < 20; i++) {
+    const mid = (lo + hi) / 2;
+    if (wins(mid)) lo = mid;
+    else hi = mid;
+  }
+  return { mph: lo / MPH, by: inRevs(hi).length ? "air-drag" : "gearing" };
+}
+
+interface RunResult {
+  sixtySec: number;
+  quarterSec: number;
+  quarterMph: number;
+}
+
+/** Drive a quarter mile from a stop: tyres, gears, air drag and turbo wait all argue at every instant. */
+function solveLaunch(s: CleanSpecs, engine: EngineResult, weight: number, tractionG: number, cdaFt2: number): RunResult {
   const dt = 0.02;
   const massSlug = (weight / G_FT) * 1.06;
-  const driveline = s.drivetrain === "AWD" ? 0.82 : s.drivetrain === "FWD" ? 0.88 : 0.86;
   const launchRpm = s.redline * 0.42;
+  let sixtySec = 60;
+  let quarter: { sec: number; mph: number } | undefined;
+  let feet = 0;
   let v = 0;
   let gear = 0;
   let spool = engine.lag > 0 ? 0.3 : 1;
   let shifting = 0;
   for (let t = 0; t < 60; t += dt) {
-    const rpmIn = (g: number) => ((v / s.wheelFt) * (s.gears[g] ?? 1) * s.finalDrive * 60) / (2 * Math.PI);
-    if (shifting <= 0 && gear < s.gears.length - 1 && rpmIn(gear) > s.redline * 0.985) {
+    if (shifting <= 0 && gear < s.gears.length - 1 && gearRpm(s, v, gear) > s.redline * 0.985) {
       gear++;
       shifting = 0.16;
       // Lifting to shift lets a turbo slow down; the bigger it is, the more it has to win back.
@@ -631,22 +848,27 @@ function solveLaunch(s: CleanSpecs, engine: EngineResult, weight: number, tracti
     let thrust = 0;
     if (shifting > 0) shifting -= dt;
     else {
-      const rpm = Math.max(gear === 0 ? launchRpm : s.idle, rpmIn(gear));
-      if (rpm <= s.redline * 1.02) {
-        thrust = (engine.torqueAt(rpm, spool) * (s.gears[gear] ?? 1) * s.finalDrive * driveline) / s.wheelFt;
-      }
+      const rpm = Math.max(gear === 0 ? launchRpm : s.idle, gearRpm(s, v, gear));
+      if (rpm <= s.redline * 1.02 && v < s.limiterMph * MPH) thrust = gearThrust(s, engine, gear, rpm, spool);
       thrust = Math.min(thrust, tractionG * weight);
     }
-    const mph = v / 1.46667;
-    const accel = (thrust - 0.00256 * cdaFt2 * mph * mph - 0.012 * weight * Math.min(1, v)) / massSlug;
+    const accel = (thrust - roadDragLb(v, weight, cdaFt2)) / massSlug;
     const next = Math.max(0, v + accel * dt);
-    if (next >= 88) return t + (dt * (88 - v)) / (next - v);
+    if (sixtySec === 60 && next >= 88) sixtySec = t + (dt * (88 - v)) / (next - v);
+    const step = ((v + next) / 2) * dt;
+    if (!quarter && feet + step >= QUARTER_MILE_FT) {
+      const share = (QUARTER_MILE_FT - feet) / step;
+      quarter = { sec: t + dt * share, mph: (v + (next - v) * share) / MPH };
+    }
+    feet += step;
     v = next;
+    // A slow car crosses the line before it reaches 60, so wait for both.
+    if (quarter && sixtySec < 60) break;
   }
-  return 60;
+  return { sixtySec, quarterSec: quarter?.sec ?? 60, quarterMph: quarter?.mph ?? v / MPH };
 }
 
-type CarNumbers = Omit<CarPhysicsReport, "causeNotes">;
+type CarNumbers = Omit<Required<CarPhysicsReport>, "causeNotes" | "unknownParts">;
 interface Solved {
   report: CarNumbers;
   setup: Setup;
@@ -654,30 +876,30 @@ interface Solved {
   pushUsed: number;
 }
 
-function solveCar(pack: ModdableItemPack, s: CleanSpecs, parts: CarParts, stock: CarParts, tuning: Record<string, number> | undefined, wet: boolean): Solved {
-  const setup = readSetup(pack, tuning, parts);
-  const stockSetup = readSetup(pack, undefined, stock);
-  const engine = solveEngine(s, parts, stock, setup, stockSetup);
+function solveCar(pack: ModdableItemPack, s: CleanSpecs, fit: CarFit, stockFit: CarFit, tuning: Record<string, number> | undefined, wet: boolean): Solved {
+  const { parts } = fit;
+  const stock = stockFit.parts;
+  const setup = readSetup(pack, s, tuning, parts, stock);
+  const engine = solveEngine(s, parts, stock, setup);
 
   // Weight, and where on the car it sits (1 = over the nose).
   const driveNose = s.drivetrain === "FWD" ? 0.95 : 0.1;
-  const deltas: [number, number, string][] = [
-    [massDelta(pack, "induction", parts.induction, stock.induction, INDUCTIONS, MASS.induction), 0.98, "induction"],
-    [massDelta(pack, "brakes", parts.brakes, stock.brakes, BRAKES, MASS.brakes), 0.55, "brakes"],
-    [massDelta(pack, "tires", parts.tires, stock.tires, TIRES, MASS.tires), 0.5, "tires"],
-    [massDelta(pack, "suspension", parts.suspension, stock.suspension, SUSPENSIONS, MASS.suspension), 0.5, "suspension"],
-    [massDelta(pack, "differential", parts.differential, stock.differential, DIFFS, MASS.differential), driveNose, "differential"],
-    [massDelta(pack, "cooling", parts.cooling, stock.cooling, COOLINGS, MASS.cooling), 1, "cooling"],
-    [massDelta(pack, "exhaust", parts.exhaust, stock.exhaust, EXHAUSTS, MASS.exhaust), 0.35, "exhaust"],
-    [massDelta(pack, "aero", parts.aero, stock.aero, AEROS, MASS.aero), 0.45, "aero"],
+  const lb = <S extends CarSlot>(slot: S, estimate: Record<CarParts[S], number>) => massDelta(fittedPart(fit, slot), fittedPart(stockFit, slot), estimate);
+  const deltas: [number, number, CarSlot][] = [
+    [lb("induction", MASS.induction), 0.98, "induction"],
+    [lb("brakes", MASS.brakes), 0.55, "brakes"],
+    [lb("tires", MASS.tires), 0.5, "tires"],
+    [lb("suspension", MASS.suspension), 0.5, "suspension"],
+    [lb("differential", MASS.differential), driveNose, "differential"],
+    [lb("cooling", MASS.cooling), 1, "cooling"],
+    [lb("exhaust", MASS.exhaust), 0.35, "exhaust"],
+    [lb("aero", MASS.aero), 0.45, "aero"],
   ];
   let weight = s.weight;
   let noseLb = s.weight * s.front;
-  for (const [lb, share, slotId] of deltas) {
-    const kind = parts[slotId as keyof CarParts];
-    const cardShare = slotOptions(pack, slotId).find((o) => matchKind(o, [kind]) === kind)?.frontMassShare;
-    weight += lb;
-    noseLb += lb * safeNum(cardShare, share, 0, 1);
+  for (const [added, share, slot] of deltas) {
+    weight += added;
+    noseLb += added * safeNum(fit.cards[slot]?.frontMassShare, share, 0, 1);
   }
   weight = Math.max(800, weight);
   const front = safeNum(noseLb / weight, s.front, 0.2, 0.8);
@@ -685,9 +907,9 @@ function solveCar(pack: ModdableItemPack, s: CleanSpecs, parts: CarParts, stock:
   const unsprung = Math.max(
     20,
     s.unsprung +
-      unsprungDelta(pack, "brakes", parts.brakes, stock.brakes, BRAKES, UNSPRUNG_BRAKES) +
-      unsprungDelta(pack, "tires", parts.tires, stock.tires, TIRES, UNSPRUNG_TIRES) +
-      unsprungDelta(pack, "suspension", parts.suspension, stock.suspension, SUSPENSIONS, UNSPRUNG_SUSPENSION),
+      unsprungDelta(fittedPart(fit, "brakes"), fittedPart(stockFit, "brakes"), UNSPRUNG_BRAKES) +
+      unsprungDelta(fittedPart(fit, "tires"), fittedPart(stockFit, "tires"), UNSPRUNG_TIRES) +
+      unsprungDelta(fittedPart(fit, "suspension"), fittedPart(stockFit, "suspension"), UNSPRUNG_SUSPENSION),
   );
 
   const springRate = parts.suspension === "coilovers" ? 0.9 + 1.4 * setup.stiffness : parts.suspension === "sport-springs" ? 1.3 : 1;
@@ -722,6 +944,8 @@ function solveCar(pack: ModdableItemPack, s: CleanSpecs, parts: CarParts, stock:
   const stops = solveBrakes(parts.brakes, grip * 1.13 * footprint, weight);
   const bump = solveBump(s, parts, setup, weight, unsprung, springRate);
   const cda = s.cdaFt2 * (parts.aero === stock.aero ? 1 : parts.aero === "track-aero" ? 1.13 : 1 / 1.13);
+  const run = solveLaunch(s, engine, weight, tractionG, cda);
+  const top = solveTopSpeed(s, engine, weight, tractionG, cda);
 
   return {
     setup,
@@ -739,7 +963,11 @@ function solveCar(pack: ModdableItemPack, s: CleanSpecs, parts: CarParts, stock:
       boostThresholdRpm: tidy(engine.threshold),
       peakBoostPsi: tidy(engine.peakBoost, 1),
       parasiticLossHp: tidy(engine.beltHp, 1),
-      zeroToSixtySec: tidy(solveLaunch(s, engine, weight, tractionG, cda), 2),
+      zeroToSixtySec: tidy(run.sixtySec, 2),
+      quarterMileSec: tidy(run.quarterSec, 2),
+      quarterMileMph: tidy(run.quarterMph, 1),
+      topSpeedMph: tidy(top.mph, 1),
+      topSpeedLimitedBy: top.by,
       sixtyToZeroColdFt: stops[0]?.distanceFt ?? 0,
       sixtyToZeroHotFt: stops[7]?.distanceFt ?? 0,
       bumpSettleMs: tidy(bump.settleMs),
@@ -773,17 +1001,24 @@ export const moreLess = (delta: number, unit: string, digits = 0) =>
 
 type Sentiment = CauseEffectNote["sentiment"];
 
-function explainCar(s: CleanSpecs, parts: CarParts, stock: CarParts, now: Solved, without: (slot: keyof CarParts) => CarNumbers, wet: boolean): CauseEffectNote[] {
+function explainCar(s: CleanSpecs, fit: CarFit, stockFit: CarFit, now: Solved, without: (slot: CarSlot) => CarNumbers, wet: boolean): CauseEffectNote[] {
+  const { parts } = fit;
+  const stock = stockFit.parts;
   const notes: CauseEffectNote[] = [];
   const r = now.report;
   const add = (id: string, slotId: string, sentiment: Sentiment, headline: string, plainWhy: string) =>
     notes.push({ id, slotId, sentiment, headline, plainWhy });
   // Each part is judged against this same build with only that one part put back to stock.
-  const changed = (slot: keyof CarParts) => parts[slot] !== stock[slot];
+  const changed = (slot: CarSlot) => parts[slot] !== stock[slot];
+  for (const slot of CAR_SLOTS) {
+    if (!changed(slot) && fit.cards[slot] !== stockFit.cards[slot]) notes.push(sameKindNote(slot, r.totalWeightLb - without(slot).totalWeightLb));
+  }
+  const pace = (b: CarNumbers) =>
+    `Quarter mile: ${r.quarterMileSec} s at ${tidy(r.quarterMileMph)} mph (was ${b.quarterMileSec} s at ${tidy(b.quarterMileMph)}). Top speed: ${tidy(r.topSpeedMph)} mph (was ${tidy(b.topSpeedMph)}).`;
 
   if (changed("induction")) {
     const b = without("induction");
-    const hp = `${moreLess(r.peakHp - b.peakHp, "hp")} at its strongest point than with the original setup.`;
+    const hp = `${moreLess(r.peakHp - b.peakHp, "hp")} at its strongest point than with the original setup. ${pace(b)}`;
     switch (parts.induction) {
       case "na":
         add("induction", "induction", "tradeoff", "No waiting, but no extra air either", `The engine breathes on its own, so your foot and the power are directly connected. ${hp}`);
@@ -801,6 +1036,10 @@ function explainCar(s: CleanSpecs, parts: CarParts, stock: CarParts, now: Solved
         add("induction", "induction", "gain", "Instant push from the bottom", `A belt from the engine drives the air pump, so there is nothing to wait for. ${hp}`);
         break;
     }
+  }
+  if (now.setup.psiRefused !== undefined) {
+    const high = now.setup.psiRefused > now.setup.psi;
+    add("boost-limit", "induction", "neutral", `This part ${high ? "tops out" : "bottoms out"} at ${tidy(now.setup.psi, 1)} psi`, `The slider asks for ${tidy(now.setup.psiRefused, 1)} psi, which is ${high ? "more" : "less"} than the fitted air pump can run.`);
   }
   if (changed("induction") && now.pushUsed < 0.6) {
     add("spare-power", "tires", "neutral", "The tyres are the limit off the line, not the engine", `In first gear the drive tyres can only use about ${tidy(now.pushUsed * 100)}% of this engine's push; the rest becomes wheelspin. Stickier tyres or a limited-slip differential will help a standing start more than extra boost.`);
@@ -890,7 +1129,7 @@ function explainCar(s: CleanSpecs, parts: CarParts, stock: CarParts, now: Solved
   if (changed("aero")) {
     const b = without("aero");
     const on = parts.aero === "track-aero";
-    add("aero", "aero", on ? "gain" : "tradeoff", on ? "Air pushes the car into the road" : "Less air pressing down", `Fast-corner grip goes from ${tidy(b.peakCornerG, 2)} to ${tidy(r.peakCornerG, 2)} g. The wing ${on ? "also catches air, so it costs some speed on long straights" : "is gone, so the car slips through the air more easily"}.`);
+    add("aero", "aero", on ? "gain" : "tradeoff", on ? "Air pushes the car into the road" : "Less air pressing down", `Fast-corner grip goes from ${tidy(b.peakCornerG, 2)} to ${tidy(r.peakCornerG, 2)} g. The wing ${on ? "also catches air, so it costs some speed on long straights" : "is gone, so the car slips through the air more easily"}. ${pace(b)}`);
   }
 
   if (s.drivetrain === "RWD") {
@@ -910,14 +1149,23 @@ function explainCar(s: CleanSpecs, parts: CarParts, stock: CarParts, now: Solved
 /* Public API                                                          */
 /* ------------------------------------------------------------------ */
 
-/** The untouched build for any pack (car or boat): every slot on its default part, every slider at its default. */
+/**
+ * The untouched build for any pack (car or boat): every slot on its factory part, every slider at its default.
+ * `specs.stock…` decides what "factory" is. If a slot has no option for that part it is left out, which means stock.
+ */
 export function getDefaultSelections(pack: ModdableItemPack): BuildSelections {
   const slots: Record<string, string> = {};
   const tuning: Record<string, number> = {};
   for (const slot of pack?.slots ?? []) {
     if (!slot) continue;
-    const known = slot.options?.some((o) => o?.id === slot.defaultOptionId);
-    const id = known ? slot.defaultOptionId : (slot.options?.[0]?.id ?? slot.defaultOptionId);
+    const card = slot.options?.find((o) => o?.id === slot.defaultOptionId) ?? slot.options?.[0];
+    let id = card?.id ?? slot.defaultOptionId;
+    const rule = slotRule(pack, slot.id);
+    if (rule) {
+      const stock = stockPart(pack, slot.id, rule.specValue, rule.kinds, rule.fallback).card;
+      if (stock) id = stock.id;
+      else if (kindOf(card, slot.id, rule.kinds)) id = "";
+    }
     if (id) slots[slot.id] = id;
     for (const knob of slot.knobs ?? []) tuning[knob.id] = tidy(knobValue(knob, undefined, knob.id) ?? 0, 4);
   }
@@ -926,11 +1174,157 @@ export function getDefaultSelections(pack: ModdableItemPack): BuildSelections {
 
 export function evaluateCarBuild(pack: ModdableItemPack, selections: BuildSelections, wetSurface = false): CarPhysicsReport {
   const specs = cleanSpecs(pack);
-  const stock = stockParts(pack);
-  const parts = resolveParts(pack, selections, stock);
+  const unknownParts = strayParts(pack, selections, CAR_PART_KINDS);
+  const { fit, stock } = fitCar(pack, selections, unknownParts);
   const tuning = selections?.tuning;
   const wet = wetSurface === true;
-  const now = solveCar(pack, specs, parts, stock, tuning, wet);
-  const without = (slot: keyof CarParts) => solveCar(pack, specs, { ...parts, [slot]: stock[slot] }, stock, tuning, wet).report;
-  return { ...now.report, causeNotes: explainCar(specs, parts, stock, now, without, wet) };
+  const now = solveCar(pack, specs, fit, stock, tuning, wet);
+  const without = (slot: CarSlot) =>
+    solveCar(pack, specs, { parts: { ...fit.parts, [slot]: stock.parts[slot] }, cards: { ...fit.cards, [slot]: stock.cards[slot] } }, stock, tuning, wet).report;
+  return { ...now.report, unknownParts, causeNotes: [...unknownPartNotes(unknownParts), ...explainCar(specs, fit, stock, now, without, wet)] };
+}
+
+/* ------------------------------------------------------------------ */
+/* Pack checker                                                        */
+/* ------------------------------------------------------------------ */
+
+const CAR_SLIDERS = ["boostTarget", "rideHeightIn", "stiffness", "camberDeg"];
+const BOAT_SLIDERS = ["boostTarget", "trimAngle"];
+
+/** The usable entries of a list that may be missing or full of holes. */
+const entries = <T extends object>(list: readonly T[] | undefined): T[] => (Array.isArray(list) ? (list as T[]).filter((x) => x && typeof x === "object") : []);
+
+/**
+ * Everything wrong with a vehicle pack, in plain English; an empty list means it is good. Never throws.
+ * The solvers quietly fall back on bad data so the live screen keeps working, so run this in the pack's tests.
+ */
+export function validatePack(pack: ModdableItemPack | null | undefined): string[] {
+  const problems: string[] = [];
+  const say = (text: string) => void problems.push(text);
+  if (!pack || typeof pack !== "object") return ["The pack is missing."];
+  const specs = pack.specs as unknown as Record<string, unknown> | undefined;
+  if (specs?.kind !== "car" && specs?.kind !== "boat") return ['specs.kind must be "car" or "boat".'];
+  const boat = specs.kind === "boat";
+
+  /** Reads a plain or sourced number and reports it when it is missing, not positive, or outside what the solver uses. */
+  const check = (field: string, label: string, [lo, hi]: readonly [number, number], optional = false): number | undefined => {
+    const held = specs[field];
+    if (optional && held === undefined) return undefined;
+    const v = held !== null && typeof held === "object" ? (held as { value?: unknown }).value : held;
+    if (typeof v !== "number" || !Number.isFinite(v)) say(`${label} (${field}) is missing or is not a number.`);
+    else if (v <= 0 && lo >= 0 && !(v === 0 && lo === 0)) say(`${label} (${field}) is ${v}; it must be more than zero.`);
+    else if (v < lo || v > hi) say(`${label} (${field}) is ${v}; expected ${lo} to ${hi}.`);
+    else return v;
+    return undefined;
+  };
+
+  if (boat) {
+    check("lengthFt", "Length", BOAT_RANGE.length);
+    check("dryWeightLb", "Weight", BOAT_RANGE.weight);
+    check("baseHp", "Horsepower", BOAT_RANGE.hp);
+    check("hullDeadriseDeg", "Hull V angle", BOAT_RANGE.deadrise);
+    check("driveGearRatio", "Drive gear ratio", BOAT_RANGE.gear, true);
+    check("propSlip", "Propeller slip", BOAT_RANGE.slip, true);
+  } else {
+    check("curbWeightLb", "Weight", CAR_RANGE.weight);
+    check("frontWeightPct", "Front weight share", CAR_RANGE.front);
+    check("wheelbaseIn", "Wheelbase", CAR_RANGE.wheelbase);
+    check("cgHeightIn", "Centre of gravity height", CAR_RANGE.cg);
+    check("cornerUnsprungLb", "Wheel-corner weight", CAR_RANGE.unsprung);
+    check("dragCdA", "Drag area", CAR_RANGE.cda);
+    check("finalDrive", "Final drive", CAR_RANGE.finalDrive);
+    check("speedLimiterMph", "Speed limiter", CAR_RANGE.limiter, true);
+    if (!["RWD", "FWD", "AWD"].includes(String(specs.drivetrain))) say("drivetrain must be RWD, FWD or AWD.");
+    const gears = Array.isArray(specs.gearRatios) ? (specs.gearRatios as unknown[]) : [];
+    if (!gears.length) say("gearRatios is empty; list every forward gear.");
+    gears.forEach((g, i) => {
+      if (typeof g !== "number" || !(g > CAR_RANGE.gear[0] && g < CAR_RANGE.gear[1])) say(`Gear ${i + 1} is ${String(g)}; expected a ratio between ${CAR_RANGE.gear[0]} and ${CAR_RANGE.gear[1]}.`);
+    });
+  }
+  const redline = check("redlineRpm", "Redline", boat ? BOAT_RANGE.redline : CAR_RANGE.redline);
+  const idle = check("idleRpm", "Idle speed", [200, 3000]);
+  if (redline && idle && idle > redline * 0.4) say(`Idle (${idle} rpm) is too close to the redline (${redline} rpm).`);
+
+  if (!boat) {
+    const hp = check("baseHp", "Horsepower", CAR_RANGE.hp);
+    const tq = check("baseTorqueLbFt", "Torque", CAR_RANGE.tq);
+    const hpRpm = check("baseHpRpm", "Peak power rpm", [500, CAR_RANGE.redline[1]]);
+    const tqRpm = check("baseTorqueRpm", "Peak torque rpm", [500, CAR_RANGE.redline[1]]);
+    if (hpRpm && redline && hpRpm > redline) say(`Peak power is at ${hpRpm} rpm, above the ${redline} rpm redline.`);
+    if (hpRpm && tqRpm && tqRpm > hpRpm - 200) say(`Peak torque (${tqRpm} rpm) must come at least 200 rpm before peak power (${hpRpm} rpm).`);
+    if (hp && hpRpm && tq) {
+      const needed = (hp * 5252) / hpRpm;
+      if (needed > tq * 1.005) say(`${hp} hp at ${hpRpm} rpm needs ${tidy(needed)} lb-ft, but the pack's peak torque is ${tq}.`);
+    }
+  }
+
+  const sliders = boat ? BOAT_SLIDERS : CAR_SLIDERS;
+  const slots = entries(pack.slots);
+  if (!slots.length) say("The pack has no slots, so there is nothing to change.");
+  const partIds = new Map<string, string[]>();
+  const knobs = new Map<string, TuningKnobSpec>();
+  for (const slot of slots) {
+    if (partIds.has(slot.id)) say(`Slot "${slot.id}" is listed twice; only the first is used.`);
+    const options = entries(slot.options);
+    const ids = options.map((o) => o.id);
+    if (!partIds.has(slot.id)) partIds.set(slot.id, ids);
+    for (const id of new Set(ids.filter((id, i) => ids.indexOf(id) !== i))) say(`Slot "${slot.id}" has two options called "${id}".`);
+    const defaultCard = options.find((o) => o.id === slot.defaultOptionId);
+    if (!defaultCard) say(`Slot "${slot.id}" starts on "${slot.defaultOptionId}", which is not one of its options.`);
+
+    const rule = slotRule(pack, slot.id);
+    if (rule) {
+      for (const o of options) {
+        if (!kindOf(o, slot.id, rule.kinds)) say(`Slot "${slot.id}": the physics does not know part "${o.id}". Set its kind to one of: ${rule.kinds.join(", ")}.`);
+        if (!Number.isFinite(o.massDeltaLb)) say(`Slot "${slot.id}": part "${o.id}" has no weight (massDeltaLb).`);
+      }
+      const defaultKind = kindOf(defaultCard, slot.id, rule.kinds);
+      if (defaultKind && rule.kinds.includes(String(rule.specValue)) && defaultKind !== rule.specValue) {
+        say(`Slot "${slot.id}" starts on "${defaultKind}" but specs.${rule.field} says the factory part is "${String(rule.specValue)}".`);
+      }
+    } else if (options.some((o) => isPositive(Math.abs(o.massDeltaLb)))) {
+      say(`Slot "${slot.id}" is not simulated, so its part weights do nothing.`);
+    }
+
+    for (const knob of entries(slot.knobs)) {
+      if (knobs.has(knob.id)) say(`Slider "${knob.id}" is listed twice; only the first is used.`);
+      else knobs.set(knob.id, knob);
+      if (!sliders.includes(knob.id)) say(`Slider "${knob.id}" does nothing. The physics reads: ${sliders.join(", ")}.`);
+      if (![knob.min, knob.max, knob.defaultValue].every(Number.isFinite)) say(`Slider "${knob.id}" needs numbers for min, max and defaultValue.`);
+      else if (knob.min >= knob.max) say(`Slider "${knob.id}" has a minimum of ${knob.min} and a maximum of ${knob.max}.`);
+      else if (knob.defaultValue < knob.min || knob.defaultValue > knob.max) say(`Slider "${knob.id}" starts at ${knob.defaultValue}, outside its own range.`);
+    }
+  }
+  const stocks = boat ? BOAT_STOCK : CAR_STOCK;
+  for (const slotId of Object.keys(stocks)) {
+    const rule = slotRule(pack, slotId);
+    if (rule && !rule.kinds.includes(String(rule.specValue))) say(`specs.${rule.field} is "${String(rule.specValue)}"; it must be one of: ${rule.kinds.join(", ")}.`);
+  }
+
+  const boostKnob = knobs.get("boostTarget");
+  if (boostKnob) {
+    const unit = typeof boostKnob.unit === "string" ? boostKnob.unit.trim() : "";
+    if (!unit) say('The boost slider has no unit; use "psi", "bar", "kPa" or "%".');
+    else if (!psiPerUnit(boostKnob) && !unit.includes("%")) say(`The boost slider's unit "${unit}" is not a pressure; use "psi", "bar", "kPa" or "%".`);
+  }
+  if (!boat && specs.stockBoostPsi !== undefined) {
+    const stockPsi = check("stockBoostPsi", "Factory boost", CAR_RANGE.boostPsi);
+    const start = sliderStockPsi(boostKnob);
+    if (specs.stockInduction === "na") say("stockBoostPsi is set, but stockInduction says the engine has no turbo or supercharger.");
+    else if (stockPsi && start && Math.abs(start - stockPsi) > 0.5) say(`The boost slider starts at ${tidy(start, 1)} psi but stockBoostPsi is ${stockPsi}.`);
+  }
+
+  for (const preset of entries(pack.presets)) {
+    for (const [slotId, id] of Object.entries(preset.selections ?? {})) {
+      const ids = partIds.get(slotId);
+      if (!ids) say(`Preset "${preset.id}" sets slot "${slotId}", which the pack does not have.`);
+      else if (!ids.includes(id)) say(`Preset "${preset.id}" uses part "${id}", which slot "${slotId}" does not have.`);
+    }
+    for (const [knobId, v] of Object.entries(preset.tuning ?? {})) {
+      const knob = knobs.get(knobId);
+      if (!knob) say(`Preset "${preset.id}" sets slider "${knobId}", which the pack does not have.`);
+      else if (!(v >= knob.min && v <= knob.max)) say(`Preset "${preset.id}" sets slider "${knobId}" to ${v}, outside its range.`);
+    }
+  }
+  return problems;
 }
