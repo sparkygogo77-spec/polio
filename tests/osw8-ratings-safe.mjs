@@ -226,6 +226,44 @@ await ok("3d. without navigator.locks it sends as before", async () => {
   assert.equal(b.pressed(), "a"); assert.equal(b.waiting(), "");
 });
 
+/* ---- 4. a slow Helper ---- */
+await ok("4. a press waits 12 s for the Helper, and our own time-out says slow, not away", async () => {
+  const b = browser(), one = b.tab(); b.waits.length = 0;
+  b.helper = (_, init) => new Promise((_ok, no) => init.signal.addEventListener("abort", () => no(Error("aborted"))));
+  const going = one.rate("a"); await rest();
+  assert.deepEqual(b.waits.map((w) => w.ms), [12_000]);
+  b.waits[0].f();
+  const says = await going;
+  assert.match(says, /slow/); assert.match(says, /Kept here/); assert.doesNotMatch(says, /isn't answering/);
+  b.helper = off;
+  assert.match(await one.rate("b"), /isn't answering/);
+});
+
+/* ---- 5. a suggestion pressed after another was sent ---- */
+const keep = await import(src("features/agents/coordpanel/groupDraft.ts").href), ask = await import(src("features/agents/askRow.ts").href);
+await ok("5. an answer that lands late clears its own suggestion only", () => {
+  const pick = (id, key, box = ask.emptyBox()) => ask.fillBox(box, { id }, ask.suggestAnswer(id, key, "Words " + key));
+  const sent = pick("q1", "a"), second = pick("q2", "b"), letter = pick("q1", "b");
+  assert.equal(keep.landedLater(second, sent), second, "another question");
+  assert.equal(keep.landedLater(letter, sent), letter, "another letter of the same question");
+  assert.equal(keep.landedLater(pick("q1", "a"), sent).text, "", "the same one, as a new object");
+  const plain = { ...ask.emptyBox(), text: "hello" }, after = keep.landedLater(pick("q2", "b", plain), plain);
+  assert.equal(after.text, second.text); assert.equal(after.aside.length, 0, "the message that went is not offered again");
+  const other = pick("q2", "b", { ...ask.emptyBox(), text: "newer" });
+  assert.equal(keep.landedLater(other, plain), other);
+});
+
+/* ---- 6. the record of rounds sent ---- */
+await ok("6. a round sent in the other tab stays recorded when this one sends", async () => {
+  const b = browser(), KEY = "polio.rounddesk.sent";
+  const desk = () => { const t = b.tab(); return run("features/models/deskstore.ts", { zustand, "@/features/agents/context": { HELPER_ORIGIN: "http://helper.test" }, "@/features/agents/feed": { readLanes: async () => {}, useLive: { getState: () => ({ lanes: { feed: null } }) } }, "@/features/agents/lanes": {}, "./roundmix": {} }, t.globals); };
+  const one = desk(), two = desk();
+  assert.equal(await one.submitRound("r1", "", "x"), ""); await rest();
+  assert.equal(await two.submitRound("r2", "", "x"), ""); await rest();
+  assert.deepEqual(Object.keys(b.stored(KEY)).sort(), ["r1", "r2"]);
+  assert.deepEqual(Object.keys(one.useRoundDesk.getState().sent).sort(), ["r1", "r2"]);
+});
+
 if (bad) { console.log(`\n${bad} failed`); process.exit(1); }
 console.log("\nall ok  osw8-ratings-safe");
 process.exit(0);

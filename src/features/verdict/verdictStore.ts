@@ -114,9 +114,11 @@ export function syncRemoteVerdicts(raw: unknown) {
   if (changed) keep(next);
 }
 
+/** The Helper itself may wait 4 s for its file, so a shorter wait here sent a rating that had landed again (deskstore.ts waits as long). */
+const POST_MS = 12_000;
 async function post(path: string, body: Record<string, unknown>): Promise<Step> {
   const stop = new AbortController();
-  const timer = setTimeout(() => stop.abort(), 4000);
+  const timer = setTimeout(() => stop.abort(), POST_MS);
   try {
     const r = await fetch(`${HELPER_ORIGIN}${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), cache: "no-store", signal: stop.signal });
     const j = (await r.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
@@ -125,6 +127,7 @@ async function post(path: string, body: Record<string, unknown>): Promise<Step> 
     if (r.status === 401 || r.status === 403) return { ok: false, reached: false, says: `Not sent yet: the Helper on your PC refused this page (${r.status}). Kept here; it goes again on its own.` };
     return { ok: false, reached: true, says: `Not sent: ${j?.error ?? `the Helper answered ${r.status}`}. Kept here; it goes again on its own.` };
   } catch {
+    if (stop.signal.aborted) return { ok: false, reached: false, says: "Not sent yet: the Helper is slow to answer. Kept here; it goes again on its own." };
     return { ok: false, reached: false, says: "Not sent yet: the Helper isn't answering. Kept here; it goes again on its own when it is back." };
   } finally { clearTimeout(timer); }
 }
