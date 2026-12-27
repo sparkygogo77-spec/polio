@@ -732,9 +732,9 @@ const CREEK_STEP_KM = 0.2;
 /** Half the width of the bed itself: grid cells are 240 m wide, so a narrower bed would fall between them. */
 const CREEK_BED_KM = 0.26;
 /** Bank width on each side: a shallow cut gets the first figure, and deeper cuts widen into a valley. */
-const CREEK_BANK_KM = 0.35;
-const CREEK_BANK_KM_PER_FT = 1 / 500;
-const CREEK_BANK_MAX_KM = 1.1;
+const CREEK_BANK_KM = 0.8;
+const CREEK_BANK_KM_PER_FT = 1 / 130;
+const CREEK_BANK_MAX_KM = 3.2;
 const CREEK_MIN_FT = 2;
 /** No creek cuts this close to a named summit; the cut eases in over the next stretch. */
 const CREEK_PEAK_KM = 1.5;
