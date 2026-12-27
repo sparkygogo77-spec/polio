@@ -44,6 +44,7 @@ import {
 } from "./data/cities";
 import {
   OC_LANDMARKS,
+  OC_TERRAIN_NOTE,
   OC_TERRAIN_SOURCES,
   classifyMicroclimate,
   sampleElevationFt,
@@ -1671,6 +1672,7 @@ export function OcMapPage(_props: RouteProps) {
               </div>
 
               <SourceLinks sources={OC_TERRAIN_SOURCES} />
+              <p className="text-[10px] text-slate-400 leading-relaxed">{OC_TERRAIN_NOTE}</p>
             </div>
           )}
 

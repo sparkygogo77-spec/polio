@@ -653,19 +653,30 @@ const FIT_CELL_KM = 1.5;
 const FIT_PEAK_MIN_FT = 1000;
 const FIT_PEAK_SIGMA_KM = 2.5;
 
-interface HeightFit {
-  cols: number;
-  rows: number;
-  /** For each cell, x km, y km and miss in feet of every listed height that can reach it. */
-  cells: Float64Array[];
-}
-
-let heightFit: HeightFit | null = null;
+/** For each lookup cell, x km, y km and miss in feet of every listed height that can reach it. */
+let heightFit: Float64Array[] | null = null;
 
 const kmEast = (lng: number) => (lng - OC_BOUNDS.minLng) * KM_PER_DEG_LNG;
 const kmNorth = (lat: number) => (lat - OC_BOUNDS.minLat) * KM_PER_DEG_LAT;
 
-function getHeightFit(): HeightFit {
+const FIT_COLS = Math.ceil(kmEast(OC_BOUNDS.maxLng) / FIT_CELL_KM);
+const FIT_ROWS = Math.ceil(kmNorth(OC_BOUNDS.maxLat) / FIT_CELL_KM);
+
+/** The lookup cell a spot is in. Spots off the map use the nearest edge cell. */
+function fitCell(x: number, y: number): number {
+  const col = clamp(Math.floor(x / FIT_CELL_KM), 0, FIT_COLS - 1);
+  const row = clamp(Math.floor(y / FIT_CELL_KM), 0, FIT_ROWS - 1);
+  return row * FIT_COLS + col;
+}
+
+/** Distance from a spot to the nearest edge of a lookup cell; 0 inside it. */
+function kmToFitCell(cell: number, x: number, y: number): number {
+  const left = (cell % FIT_COLS) * FIT_CELL_KM;
+  const bottom = Math.floor(cell / FIT_COLS) * FIT_CELL_KM;
+  return Math.hypot(x - clamp(x, left, left + FIT_CELL_KM), y - clamp(y, bottom, bottom + FIT_CELL_KM));
+}
+
+function getHeightFit(): Float64Array[] {
   if (heightFit) return heightFit;
   const refs: Array<[number, number, number]> = [];
   const listed = [...OC_CITIES, ...OC_ZIPS, ...OC_LANDMARKS.filter((l) => l.kind !== "peak")];
@@ -674,31 +685,17 @@ function getHeightFit(): HeightFit {
     if (coastKm <= 0) continue;
     refs.push([kmEast(p.lng), kmNorth(p.lat), p.elevationFt - shapedLandElevationFt(p.lat, p.lng, coastKm)]);
   }
-  const cols = Math.ceil(kmEast(OC_BOUNDS.maxLng) / FIT_CELL_KM);
-  const rows = Math.ceil(kmNorth(OC_BOUNDS.maxLat) / FIT_CELL_KM);
-  const cells: Float64Array[] = [];
-  for (let row = 0; row < rows; row++) {
-    for (let col = 0; col < cols; col++) {
-      const near = refs.filter(([x, y]) => {
-        const dx = x - clamp(x, col * FIT_CELL_KM, (col + 1) * FIT_CELL_KM);
-        const dy = y - clamp(y, row * FIT_CELL_KM, (row + 1) * FIT_CELL_KM);
-        return dx * dx + dy * dy < FIT_REACH_KM * FIT_REACH_KM;
-      });
-      cells.push(Float64Array.from(near.flat()));
-    }
-  }
-  heightFit = { cols, rows, cells };
+  heightFit = Array.from({ length: FIT_COLS * FIT_ROWS }, (_, cell) =>
+    Float64Array.from(refs.filter(([x, y]) => kmToFitCell(cell, x, y) < FIT_REACH_KM).flat()),
+  );
   return heightFit;
 }
 
 /** Feet to add at a spot so the ground agrees with the listed heights around it. */
 function heightFitFt(lat: number, lng: number, coastKm: number): number {
-  const { cols, rows, cells } = getHeightFit();
   const x = kmEast(lng);
   const y = kmNorth(lat);
-  const col = clamp(Math.floor(x / FIT_CELL_KM), 0, cols - 1);
-  const row = clamp(Math.floor(y / FIT_CELL_KM), 0, rows - 1);
-  const near = cells[row * cols + col]!;
+  const near = getHeightFit()[fitCell(x, y)]!;
   let sum = 0;
   let weights = FIT_DAMPING;
   for (let i = 0; i < near.length; i += 3) {
@@ -727,6 +724,133 @@ function fittedLandElevationFt(lat: number, lng: number, coastKm: number): numbe
   return Math.max(2, shapedLandElevationFt(lat, lng, coastKm) + heightFitFt(lat, lng, coastKm));
 }
 
+// ---------------------------------------------------------------------------
+// Creek beds that only ever run downhill
+// ---------------------------------------------------------------------------
+
+const CREEK_STEP_KM = 0.2;
+/** Half the width of the bed itself: grid cells are 240 m wide, so a narrower bed would fall between them. */
+const CREEK_BED_KM = 0.26;
+/** Bank width on each side: a shallow cut gets the first figure, and deeper cuts widen into a valley. */
+const CREEK_BANK_KM = 0.35;
+const CREEK_BANK_KM_PER_FT = 1 / 500;
+const CREEK_BANK_MAX_KM = 1.1;
+const CREEK_MIN_FT = 2;
+/** No creek cuts this close to a named summit; the cut eases in over the next stretch. */
+const CREEK_PEAK_KM = 1.5;
+const CREEK_PEAK_EASE_KM = 0.5;
+
+/** One creek line, high end first: x km, y km, bed height and bank width at every step. */
+interface CreekBed {
+  x: number[];
+  y: number[];
+  bedFt: number[];
+  bankKm: number[];
+  /** For each lookup cell, the first and last step that can reach it; -1 where the creek is too far away. */
+  from: Int16Array;
+  to: Int16Array;
+}
+
+let creekBeds: CreekBed[] | null = null;
+
+/** Pull the ground down to the creek beds near it. Never raises ground. */
+function carveCreeks(lat: number, lng: number, groundFt: number, beds: CreekBed[]): number {
+  const px = kmEast(lng);
+  const py = kmNorth(lat);
+  const cell = fitCell(px, py);
+  let out = groundFt;
+  for (const c of beds) {
+    const from = c.from[cell]!;
+    if (from < 0) continue;
+    const to = c.to[cell]!;
+    let best = Number.POSITIVE_INFINITY;
+    let at = from;
+    let along = 0;
+    for (let i = from; i < to; i++) {
+      const ax = c.x[i]!;
+      const ay = c.y[i]!;
+      const dx = c.x[i + 1]! - ax;
+      const dy = c.y[i + 1]! - ay;
+      const t = clamp(((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy), 0, 1);
+      const ex = ax + dx * t - px;
+      const ey = ay + dy * t - py;
+      const d2 = ex * ex + ey * ey;
+      if (d2 < best) {
+        best = d2;
+        at = i;
+        along = t;
+      }
+    }
+    const bedFt = c.bedFt[at]! + (c.bedFt[at + 1]! - c.bedFt[at]!) * along;
+    if (out <= bedFt) continue;
+    const bankKm = c.bankKm[at]! + (c.bankKm[at + 1]! - c.bankKm[at]!) * along;
+    const up = clamp((Math.sqrt(best) - CREEK_BED_KM) / bankKm, 0, 1);
+    if (up < 1) out -= (out - bedFt) * (1 - smoothstep(up));
+  }
+  if (out === groundFt) return groundFt;
+
+  let ease = 1;
+  for (const peak of PEAK_CALIBRATIONS) {
+    const km = Math.hypot((lng - peak.lng) * KM_PER_DEG_LNG, (lat - peak.lat) * KM_PER_DEG_LAT);
+    ease *= smoothstep(clamp((km - CREEK_PEAK_KM) / CREEK_PEAK_EASE_KM, 0, 1));
+  }
+  return groundFt - (groundFt - out) * ease;
+}
+
+/** Walk every creek from its high end to the sea, keeping the lowest ground met so far as its bed. */
+function getCreekBeds(): CreekBed[] {
+  if (creekBeds) return creekBeds;
+  const beds: CreekBed[] = [];
+  for (const river of OC_RIVERS) {
+    const x: number[] = [];
+    const y: number[] = [];
+    const bedFt: number[] = [];
+    const cutFt: number[] = [];
+    let lowest = Number.POSITIVE_INFINITY;
+    const step = (lat: number, lng: number) => {
+      const coastKm = signedCoastDistanceKm(lat, lng);
+      const ground =
+        coastKm > 0 ? carveCreeks(lat, lng, fittedLandElevationFt(lat, lng, coastKm), beds) : CREEK_MIN_FT;
+      lowest = Math.max(CREEK_MIN_FT, Math.min(lowest, ground));
+      x.push(kmEast(lng));
+      y.push(kmNorth(lat));
+      bedFt.push(lowest);
+      cutFt.push(ground - lowest);
+    };
+    for (let i = 0; i < river.points.length - 1; i++) {
+      const a = river.points[i]!;
+      const b = river.points[i + 1]!;
+      const km = Math.hypot((b.lng - a.lng) * KM_PER_DEG_LNG, (b.lat - a.lat) * KM_PER_DEG_LAT);
+      const steps = Math.ceil(km / CREEK_STEP_KM);
+      for (let s = 0; s < steps; s++) {
+        step(a.lat + ((b.lat - a.lat) * s) / steps, a.lng + ((b.lng - a.lng) * s) / steps);
+      }
+    }
+    const mouth = river.points[river.points.length - 1]!;
+    step(mouth.lat, mouth.lng);
+
+    // Average the cut over about a kilometre each way, so the valley widens and narrows gently.
+    const bankKm = cutFt.map((_, i) => {
+      const around = cutFt.slice(Math.max(0, i - 5), i + 6);
+      const mean = around.reduce((sum, v) => sum + v, 0) / around.length;
+      return Math.min(CREEK_BANK_MAX_KM, CREEK_BANK_KM + mean * CREEK_BANK_KM_PER_FT);
+    });
+    const from = new Int16Array(FIT_COLS * FIT_ROWS).fill(-1);
+    const to = new Int16Array(FIT_COLS * FIT_ROWS).fill(-1);
+    const reach = CREEK_BED_KM + CREEK_BANK_MAX_KM + CREEK_STEP_KM;
+    for (let cell = 0; cell < from.length; cell++) {
+      for (let i = 0; i < x.length; i++) {
+        if (kmToFitCell(cell, x[i]!, y[i]!) > reach) continue;
+        if (from[cell] === -1) from[cell] = Math.max(0, i - 1);
+        to[cell] = Math.min(x.length - 1, i + 1);
+      }
+    }
+    beds.push({ x, y, bedFt, bankKm, from, to });
+  }
+  creekBeds = beds;
+  return beds;
+}
+
 /**
  * Sample deterministic elevation in feet for any lat/lng in or near Orange County, fitted to the listed heights.
  * Pacific Ocean returns negative bathymetry (-10 to -450 ft).
@@ -740,7 +864,7 @@ export function sampleElevationFt(lat: number, lng: number): number {
     const seabedNoise = fbm2D(lng * 18.0, lat * 22.0, 2) * 14 * clamp(offKm / 3, 0, 1);
     return Math.min(-4, shelf + seabedNoise);
   }
-  return fittedLandElevationFt(lat, lng, coastKm);
+  return carveCreeks(lat, lng, fittedLandElevationFt(lat, lng, coastKm), getCreekBeds());
 }
 
 /** Build a complete 2D terrain grid for Three.js heightfield mesh generation and CPU queries. */
@@ -760,8 +884,8 @@ export function buildTerrainGrid(resX = 128, resZ = 128): TerrainGrid {
       const lng = OC_BOUNDS.minLng + u * (OC_BOUNDS.maxLng - OC_BOUNDS.minLng);
       const idx = iz * resX + ix;
 
-      const ocean = isOcean(lat, lng);
       const elev = sampleElevationFt(lat, lng);
+      const ocean = elev < 0; // land is never under 2 ft, sea never above -4
       elevationsFt[idx] = elev;
 
       if (elev > maxElevationFt) {
@@ -1199,6 +1323,10 @@ export const OC_RIVERS: OcPolylineFeature[] = [
     ],
   },
 ];
+
+/** Said once on the page, by the terrain sources. */
+export const OC_TERRAIN_NOTE =
+  "Ground between the known heights is modelled, not surveyed. Creek and river lines are simplified, and the land beside them is shaped so the water runs downhill.";
 
 /** Authoritative public sources grounding Orange County terrain, boundaries, and watersheds. */
 export const OC_TERRAIN_SOURCES: SourceRef[] = [
