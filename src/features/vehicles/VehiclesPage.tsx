@@ -14,6 +14,8 @@ import {
 import { energyTest, steadyUse } from "./data/energy";
 import { LineChart } from "./charts";
 import { EnergySection } from "./EnergySection";
+import { BEND_START_FT, SteeringSection } from "./SteeringSection";
+import { steeringTest } from "./data/steering";
 import { Est, EstMark, Row, Section } from "./ui";
 import { LOCKERS_OFF, SLIP_BIAS, SURFACES, carTraction, differentialFact, iceTest, sceneGrip, type Lockers, type SurfaceId } from "./data/traction";
 import { COMPARE_ROWS, POWER_SPLIT, VEHICLES, getVehicle } from "./data/vehicles";
@@ -182,7 +184,7 @@ function GripSection({ cars, surface, onSurface, lockers, onLockers, mph }: {
 }
 
 function SameTest({ cars, lockers }: { cars: readonly { v: VehicleData; gearboxId: string; axleRatio?: number }[]; lockers: Lockers }) {
-  const [a, b] = cars.map((c) => [...sameTest(c.v, c.gearboxId, c.axleRatio), ...iceTest(c.v, c.gearboxId, lockers, c.axleRatio), ...energyTest(c.v, c.gearboxId, c.axleRatio)]) as [SameTestRow[], SameTestRow[]];
+  const [a, b] = cars.map((c) => [...sameTest(c.v, c.gearboxId, c.axleRatio), ...iceTest(c.v, c.gearboxId, lockers, c.axleRatio), ...energyTest(c.v, c.gearboxId, c.axleRatio), ...steeringTest(c.v)]) as [SameTestRow[], SameTestRow[]];
   return (
     <Section title="Same test, both cars">
       <table className="w-full table-fixed text-left text-xs">
@@ -249,6 +251,9 @@ export function VehiclesPage(_props: RouteProps) {
   const [bumpIn, setBumpIn] = React.useState(0);
   const [cornerG, setCornerG] = React.useState(0);
   const [barOn, setBarOn] = React.useState(true);
+  const [steer, setSteer] = React.useState(0);
+  const [bendFt, setBendFt] = React.useState(BEND_START_FT);
+  const [rings, setRings] = React.useState(false);
   const [surface, setSurface] = React.useState<SurfaceId>("dry");
   const [lockers, setLockers] = React.useState<Lockers>(LOCKERS_OFF);
   const [trailerLb, setTrailerLb] = React.useState(3000);
@@ -277,6 +282,8 @@ export function VehiclesPage(_props: RouteProps) {
     setSelectedPart(null);
     setHover(null);
     setBarOn(true);
+    setSteer(0);
+    setBendFt(BEND_START_FT);
   };
   const pickGearbox = (id: string) => {
     const next = getGearbox(v, id);
@@ -339,7 +346,7 @@ export function VehiclesPage(_props: RouteProps) {
   const onShow = (p: Picked | null) => (p && (p.vehicleId === vehicleId || p.vehicleId === beside?.car.vehicleId) ? p : null);
   const picked = onShow(selectedPart);
   const sceneState: SceneState = {
-    vehicleId, layers, solution: s, bumpIn, cornerG, rollDeg: roll.ok ? roll.value : 0,
+    vehicleId, layers, solution: s, bumpIn, cornerG, steer, rings, rollDeg: roll.ok ? roll.value : 0,
     selectedId: picked?.id ?? null, selectedCar: picked?.vehicleId, heatKw: heatOf(0), second: beside?.car ?? null, secondGrip: gripOf(1), grip: gripOf(0),
     discF: stop.ok ? { front: stop.value.frontF, rear: stop.value.rearF } : { front: AIR_F, rear: AIR_F },
   };
@@ -557,7 +564,7 @@ export function VehiclesPage(_props: RouteProps) {
             ) : (
               <>
                 <p className="font-semibold">{besideId ? `${v.name} and ${other.name}, side by side at true scale` : v.exact}</p>
-                <p className="text-slate-300">{besideId ? "The bump, cornering, brake and throttle sliders act on both." : v.oneLine} Click a part to see what it does.</p>
+                <p className="text-slate-300">{besideId ? "The bump, cornering, steering, brake and throttle sliders act on both." : v.oneLine} Click a part to see what it does.</p>
               </>
             )}
             <p className="text-[11px] text-slate-400">Turning is shown {SLOW_MOTION} times slower than life. Shapes are simplified.</p>
@@ -701,6 +708,16 @@ export function VehiclesPage(_props: RouteProps) {
               <p className="mt-1 text-[11px] text-slate-400">The same hill, going down. A worst case: no cooling, and no engine braking is counted.{canRecover && " The battery is taken to have room."}</p>
             </Section>
           )}
+
+          <SteeringSection steer={steer} radiusFt={bendFt} rings={rings}
+            cars={[{ v, weightLb: weight.lb + drive.loadLb, mph: s.mph }, ...(beside ? [{ v: other, weightLb: emptyWeight(other, other.gearboxes[0]!).lb + drive.loadLb, mph: beside.solution.mph }] : [])]}
+            controls={(
+              <>
+                <Slider label="Steering" value={steer * 100} shown={steer === 0 ? "straight" : steer === 1 ? "full left" : `${Math.round(steer * 100)}% left`} min={0} max={100} step={1} onChange={(n) => setSteer(n / 100)} />
+                <button type="button" aria-pressed={rings} onClick={() => setRings((on) => !on)} className={`mb-1 ${rings ? BUTTON_ON : BUTTON}`}>Show turning circle</button>
+                <Slider label="Bend radius" value={bendFt} shown={`${bendFt} ft`} min={50} max={1000} step={10} onChange={setBendFt} />
+              </>
+            )} />
 
           <EnergySection cars={energyCars} gradePct={drive.gradePct} loadLb={drive.loadLb} mph={s.mph} lowRange={drive.lowRange} />
 

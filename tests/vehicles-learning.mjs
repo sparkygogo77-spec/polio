@@ -1389,12 +1389,134 @@ check("the radiator warms and cools smoothly, and each of two cars shows its own
   const page = code("vehicles", "VehiclesPage.tsx"); assert.match(page, /heatKw: heatOf\(0\)/); assert.match(page, /heatKw: heatOf\(1\)/);
 });
 
-check("with the radiator in, every car stays under 215 pieces to draw and 9,000 triangles", () => {
+check("with the steering and both rings in, every car stays under 230 pieces to draw and 9,500 triangles", () => {
   for (const v of D.VEHICLES) {
-    let meshes = 0, triangles = 0;
+    let meshes = 2, triangles = [rig.rings[0].outer, rig.rings[0].inner].reduce((n, o) => n + o.geometry.index.count / 3, 0);
     rig.cars[v.id].group.traverse((o) => { if (!o.isMesh) return; meshes++; triangles += ((o.geometry.index?.count ?? o.geometry.getAttribute("position").count) / 3) * (o.isInstancedMesh ? o.count : 1); });
-    assert.ok(meshes <= 215 && triangles <= 9000, `${v.id}: ${meshes}, ${triangles}`);
+    assert.ok(meshes <= 230 && triangles <= 9500, `${v.id}: ${meshes}, ${triangles}`);
   }
+});
+
+/* ---------- steering in 3D ---------- */
+
+const SHARES = [0, 0.15, 0.3, 0.5, 0.7, 0.85, 1];
+const capped = (id, s) => Math.min(s, Scene.STEER_DRAWN[id]);
+const headingOf = (id, side) => { const x = new THREE.Vector3(1, 0, 0).applyQuaternion(rig.cars[id].steer[side].getWorldQuaternion(new THREE.Quaternion())); return Math.atan2(x.z, x.x) * 180 / Math.PI; };
+/** Parts a front tyre cuts into: points spread over every other mesh, held against the hollow tyre itself. */
+const tyreTouches = (v) => {
+  rig.scene.updateMatrixWorld(true);
+  const r = v.tyreDiameterIn.value * 0.0127, w = (v.frame === "ladder" ? 0.27 : 0.22) / 2, hit = new Set(), tri = [0, 1, 2].map(() => new THREE.Vector3()), p = new THREE.Vector3();
+  const tyre = new THREE.Box3(new THREE.Vector3(-r, -r, -w), new THREE.Vector3(r, r, w));
+  for (const side of ["left", "right"]) {
+    const corner = rig.cars[v.id].steer[side], inverse = corner.matrixWorld.clone().invert();
+    for (const o of meshesOf(rig.cars[v.id].group)) {
+      let own = false; for (let q = o; q; q = q.parent) own ||= q === corner;
+      const m = inverse.clone().multiply(o.matrixWorld), at = o.geometry.getAttribute("position"), ix = o.geometry.index;
+      if (own || !new THREE.Box3().setFromBufferAttribute(at).applyMatrix4(m).intersectsBox(tyre)) continue;
+      for (let i = 0; i < (ix?.count ?? at.count) && !hit.has(Scene.partOf(o)); i += 3) {
+        tri.forEach((c, k) => c.fromBufferAttribute(at, ix ? ix.getX(i + k) : i + k).applyMatrix4(m));
+        const n = Math.min(120, Math.ceil(Math.max(tri[0].distanceTo(tri[1]), tri[1].distanceTo(tri[2]), tri[2].distanceTo(tri[0])) / 0.012));
+        for (let a = 0; a <= n; a++) for (let b = 0; a + b <= n; b++) {
+          p.set(0, 0, 0).addScaledVector(tri[0], a / n).addScaledVector(tri[1], b / n).addScaledVector(tri[2], 1 - (a + b) / n);
+          const d = Math.hypot(p.x, p.y); if (Math.abs(p.z) < w && d < r && d > r - 0.13) hit.add(Scene.partOf(o));
+        }
+      }
+    }
+  }
+  return [...hit];
+};
+
+check("front wheels turn by the solved angles, stay on their pivots at the same track, and keep spinning", () => {
+  for (const v of D.VEHICLES) for (const steer of SHARES) {
+    rig.apply(stateFor(v.id), 0); rig.scene.updateMatrixWorld(true);
+    const at = (side) => partGroup(v.id, `front-${side}-wheel`).getWorldPosition(new THREE.Vector3()), rest = ["left", "right"].map(at);
+    rig.apply(stateFor(v.id, { steer }), 0.01); rig.scene.updateMatrixWorld(true);
+    const want = must(S.carSteer(v, capped(v.id, steer)));
+    near(headingOf(v.id, "left"), want.innerDeg, 1e-6, `${v.id} left`); near(headingOf(v.id, "right"), want.outerDeg, 1e-6, `${v.id} right`);
+    ["left", "right"].forEach((side, i) => near(at(side).distanceTo(rest[i]), 0, 1e-9, `${v.id} ${side} pivot`));
+    near(new THREE.Box3().setFromObject(partGroup(v.id, "front-left-wheel"), true).min.y, 0, 0.004, `${v.id} on the road`);
+  }
+  const wheel = rig.cars.civic.spinners.find((s) => s.key === "wheelRpm" && s.end === "front" && s.axis === "z"), was = wheel.node.rotation.z;
+  rig.apply(stateFor("civic", { steer: 0.5 }), 0.01); assert.notEqual(wheel.node.rotation.z, was);
+});
+
+check("rods, racks and half shafts meet both ends at every slider position, with a bump and with the body leaning", () => {
+  const p = new THREE.Vector3(), q = new THREE.Vector3();
+  for (const v of D.VEHICLES) for (const steer of SHARES) for (const patch of [{}, { bumpIn: 6 }, { cornerG: 0.6, rollDeg: 5 }]) {
+    rig.apply(stateFor(v.id, { steer, ...patch }), 0); rig.scene.updateMatrixWorld(true);
+    const { rods, rack, arm, halves } = rig.cars[v.id].steer;
+    assert.equal(rods.length, 2); assert.equal(Boolean(rack), v.id !== "wrangler"); assert.equal(Boolean(arm), v.id === "wrangler");
+    for (const rod of rods) for (const [end, x] of [[rod.from, -1], [rod.to, 1]]) {
+      p.set((x * rod.length) / 2, 0, 0).applyMatrix4(rod.mesh.matrixWorld); q.copy(end.at).applyMatrix4(end.on.matrixWorld);
+      near(p.distanceTo(q), 0, 0.002, `${v.id} at ${steer}`);
+      if (!patch.rollDeg) near(rod.mesh.scale.x, 1, 0.03, `${v.id} rod keeps its length at ${steer}`);
+    }
+    for (const h of halves) { p.set(h.length / 2, 0, 0).applyMatrix4(h.holder.matrixWorld); q.copy(h.outer).applyMatrix4(h.corner.matrixWorld); near(p.distanceTo(q), 0, 0.002, `${v.id} half shaft at ${steer}`); }
+    if (steer && rack) assert.ok(Math.abs(rack.position.z) > 0.01, `${v.id} rack slides`);
+  }
+});
+
+check("no tyre cuts into anything at the most steering drawn, and each drawn limit is needed", () => {
+  for (const v of D.VEHICLES) {
+    for (const steer of [0.3, 1]) { rig.apply(stateFor(v.id, { steer }), 0); assert.deepEqual(tyreTouches(v), [], `${v.id} at ${steer}`); }
+    const cap = Scene.STEER_DRAWN[v.id];
+    Scene.STEER_DRAWN[v.id] = 1;
+    try { rig.apply(stateFor(v.id, { steer: 1 }), 0); assert.ok(tyreTouches(v).includes("sway-bar"), `${v.id} would hit its sway bar`); } finally { Scene.STEER_DRAWN[v.id] = cap; }
+  }
+});
+
+check("steering straight puts every piece back exactly, and two cars turn by their own angles", () => {
+  for (const v of D.VEHICLES) {
+    rig.apply(stateFor(v.id), 0); const before = poses(v.id);
+    rig.apply(stateFor(v.id, { steer: 0.8, bumpIn: 3, cornerG: 0.4, rollDeg: 3, rings: true }), 0);
+    rig.apply(stateFor(v.id), 0); rig.cars[v.id].group.updateMatrixWorld(true);
+    for (const [o, m] of before) assert.deepEqual(o.matrixWorld.toArray(), m, v.id);
+    assert.ok(rig.rings.every((pair) => !pair.outer.visible && !pair.inner.visible));
+  }
+  rig.apply(stateFor("f150", { steer: 0.5, second: besideOf("civic") }), 0); rig.scene.updateMatrixWorld(true);
+  for (const id of ["f150", "civic"]) near(headingOf(id, "left"), must(S.carSteer(car(id), 0.5)).innerDeg, 1e-6, id);
+});
+
+check("turning circles pass through their wheels, fit the Top view, and stay off until asked for", () => {
+  const p = new THREE.Vector3(), nearest = (mesh, at) => { const g = mesh.geometry.getAttribute("position"); let best = Infinity; for (let i = 0; i < g.count; i++) best = Math.min(best, Math.hypot(p.fromBufferAttribute(g, i).applyMatrix4(mesh.matrixWorld).x - at.x, p.z - at.z)); return best; };
+  for (const [a, b] of [["f150", "civic"], ["wrangler", null], ["model-y", "mustang"], ["camry", null]]) for (const steer of [0.05, 0.5, 1]) {
+    const second = b ? besideOf(b) : null;
+    rig.apply(stateFor(a, { steer, second }), 0); assert.ok(rig.rings.every((x) => !x.outer.visible));
+    assert.deepEqual(rig.wideFit.half.toArray().map((n) => n.toFixed(6)), rig.fit.half.toArray().map((n) => n.toFixed(6)));
+    rig.apply(stateFor(a, { steer, second, rings: true }), 0); rig.scene.updateMatrixWorld(true);
+    [a, b].forEach((id, i) => {
+      const { outer, inner } = rig.rings[i];
+      assert.equal(outer.visible, Boolean(id)); assert.equal(inner.visible, Boolean(id)); if (!id) return;
+      assert.equal(`#${outer.material.color.getHexString()}`, car(id).color);
+      const at = (part) => partGroup(id, part).getWorldPosition(new THREE.Vector3());
+      near(nearest(outer, at("front-right-wheel")), 0.025, 0.001, `${id} outer front at ${steer}`); near(nearest(inner, at("rear-left-wheel")), 0.025, 0.001, `${id} inner rear at ${steer}`);
+      if (steer < 0.5) return;
+      const camera = new THREE.PerspectiveCamera(38, 1.4, 0.1, 300), { center, half } = rig.wideFit;
+      camera.position.set(...Scene.VIEWS.top).normalize().multiplyScalar(Scene.fitDistance(half, Scene.VIEWS.top, 38, 1.4)).add(center); camera.lookAt(center); camera.updateMatrixWorld(true);
+      const g = outer.geometry.getAttribute("position");
+      for (let k = 0; k < g.count; k++) { p.fromBufferAttribute(g, k).applyMatrix4(outer.matrixWorld).project(camera); assert.ok(Math.abs(p.x) <= 1 && Math.abs(p.y) <= 1, `${id} ring leaves the Top view at ${steer}`); }
+    });
+  }
+  rig.apply(stateFor("f150", { rings: true }), 0); assert.ok(!rig.rings[0].outer.visible, "straight has no circle");
+});
+
+check("steering parts can be picked, sit in the Suspension layer, and the page wires the section", () => {
+  for (const v of D.VEHICLES) {
+    const parts = [...rig.cars[v.id].parts.values()].filter((x) => x.kind === "steering");
+    assert.deepEqual(parts.map((x) => x.id), v.id === "wrangler" ? ["steering-box", "drag-link", "tie-rod"] : ["steering-rack", "tie-rods"]);
+    for (const x of parts) {
+      assert.equal(x.layer, "suspension");
+      rig.apply(stateFor(v.id, { layers: { ...ALL, body: false } }), 0); rig.scene.updateMatrixWorld(true);
+      /* From below, where nothing hides them. */
+      const seen = meshesOf(partGroup(v.id, x.id)).some((o) => { const c = boxOf(o).getCenter(new THREE.Vector3()); return rig.pick(new THREE.Raycaster(new THREE.Vector3(c.x, -1, c.z), new THREE.Vector3(0, 1, 0)))?.id === x.id; });
+      assert.ok(seen, `${v.id} ${x.id}`);
+      rig.apply(stateFor(v.id, { layers: { ...ALL, suspension: false } }), 0); assert.ok(meshesOf(partGroup(v.id, x.id)).every((o) => !isShownInScene(o)), x.id);
+    }
+  }
+  const page = code("vehicles", "VehiclesPage.tsx"), section = code("vehicles", "SteeringSection.tsx");
+  assert.match(page, /<SteeringSection/); assert.match(page, /setSteer\(0\);/); assert.match(page, /const \[rings, setRings\] = React\.useState\(false\)/);
+  assert.match(section, /"not confirmed"/); assert.match(section, /same for all six cars/); assert.match(section, /real tipping point is lower/); assert.doesNotMatch(section, /understeer|oversteer|winner|better car/i);
+  for (const m of section.matchAll(/text-\[(\d+)px\]/g)) assert.ok(Number(m[1]) >= 11);
 });
 
 check("disposing twice is safe and frees every shape once", () => {
