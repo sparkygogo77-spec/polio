@@ -26,7 +26,9 @@ else {
   for (const k of L.LOOKS) check(`the pane's token line draws the "${k}" look`, new RegExp(`look === "${k}"`).test(line) || (k === "rate" && /\/\* rate \*\//.test(line)));
 }
 check("the pick is kept on this PC and every pane follows it", /polio\.tokenLook/.test(line) && /polio-tokenlook/.test(line));
-check("every chat pane's info line carries its token line", /<TokenLine id=\{chat\.id\}/.test(info));
+check("every chat pane's info line carries its token line", /<TokenLine [^>]*\bid=\{chat\.id\}/.test(info));
+/* The number is left out of the line only where the same row already says it. */
+check("the line shows its tokens unless the row already does", /<TokenLine showTotal=\{!hasTotal\}/.test(info) && /const hasTotal = [^\n]*depth\.reread !== null[^\n]*m\.key === "spent"/.test(info) && /\{showTotal && <span data-token-line-total="">\{tok\(c\.total\)\}/.test(line));
 
 const bad = results.filter((r) => !r).length;
 console.log(`\n${results.length - bad}/${results.length} passed`);
