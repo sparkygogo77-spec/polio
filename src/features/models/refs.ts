@@ -7,6 +7,7 @@
  * plan in Pleo/handovers/open/viewer.md); until then they stay here and "Save" downloads one.
  */
 import { create } from "zustand";
+import { hearOtherTabs, isPlain, parsed } from "@/core/otherTabs";
 import type { FollowCode } from "./viewer";
 
 export interface ModelRef {
@@ -27,13 +28,40 @@ const KEY = "polio.model-refs.v1";
 export const MAX_REFS = 12;
 const MAX_MODELS = 8;
 
+/** The ids of the stills J dropped, newest last. A still missing from the browser's list may only have been too much for it. */
+const GONE = "polio.model-refs.gone.v1";
+const MAX_GONE = 200;
+
 type All = Record<string, { at: number; refs: ModelRef[] }>;
 function readAll(): All {
-  try { const v = JSON.parse(localStorage.getItem(KEY) ?? "{}") as unknown; return v && typeof v === "object" ? (v as All) : {}; } catch { return {}; }
+  try {
+    const v = parsed(localStorage.getItem(KEY));
+    return isPlain(v) ? (Object.fromEntries(Object.entries(v).filter(([, m]) => isPlain(m) && Array.isArray(m.refs))) as All) : {};
+  } catch { return {}; }
+}
+/** Dropped in this tab: known here even when the browser had no room to note it. */
+const goneHere = new Set<string>();
+function readGone(): string[] {
+  try { const v = parsed(localStorage.getItem(GONE)); return Array.isArray(v) ? v.filter((id) => typeof id === "string") : []; } catch { return []; }
+}
+/** This tab's stills and the browser's, by model and still id, the newest of each model, without the ones J dropped. */
+function joined(mine: All, saved: All): All {
+  const gone = new Set([...readGone(), ...goneHere]), out: All = {};
+  for (const model of new Set([...Object.keys(mine), ...Object.keys(saved)])) {
+    const own = mine[model], theirs = saved[model];
+    const byId = new Map([...(theirs?.refs ?? []), ...(own?.refs ?? [])].filter((r) => r && !gone.has(r.id)).map((r) => [r.id, r]));
+    const refs = [...byId.values()].sort((x, y) => x.at - y.at).slice(-MAX_REFS);
+    if (!refs.length) continue;
+    /* Nothing new for this model: the same object, so nothing on screen is drawn again. */
+    const as = own && own.refs.length === refs.length && refs.every((r, i) => r === own.refs[i]);
+    out[model] = as && own.at >= (theirs?.at ?? 0) ? own : { at: Math.max(own?.at ?? 0, theirs?.at ?? 0), refs };
+  }
+  return out;
 }
 function writeAll(all: All) {
   const keys = Object.keys(all).sort((a, b) => all[b]!.at - all[a]!.at).slice(0, MAX_MODELS);
-  const kept: All = Object.fromEntries(keys.map((k) => [k, all[k]!]));
+  /* Lists of its own: what does not fit leaves the browser's copy, not this tab's. */
+  const kept: All = Object.fromEntries(keys.map((k) => [k, { ...all[k]!, refs: [...all[k]!.refs] }]));
   /* Too big for the browser's store: drop the oldest stills until it fits. */
   for (let i = 0; i < 40; i++) {
     try { localStorage.setItem(KEY, JSON.stringify(kept)); return; } catch {
@@ -49,22 +77,25 @@ export const useRefs = create<{ all: All }>()(() => ({ all: typeof window === "u
 
 export function addRef(model: string, ref: Omit<ModelRef, "id" | "at">): ModelRef {
   const r: ModelRef = { ...ref, id: Math.random().toString(36).slice(2, 10), at: Date.now() };
-  const all = { ...useRefs.getState().all };
-  all[model] = { at: r.at, refs: [...(all[model]?.refs ?? []), r].slice(-MAX_REFS) };
+  const mine = useRefs.getState().all;
+  const all = joined({ ...mine, [model]: { at: r.at, refs: [...(mine[model]?.refs ?? []), r] } }, readAll());
   useRefs.setState({ all });
   writeAll(all);
   return r;
 }
 
 export function removeRef(model: string, id: string) {
-  const all = { ...useRefs.getState().all };
-  const had = all[model];
-  if (!had) return;
-  all[model] = { ...had, refs: had.refs.filter((r) => r.id !== id) };
-  if (!all[model]!.refs.length) delete all[model];
+  if (!useRefs.getState().all[model]) return;
+  goneHere.add(id);
+  const all = joined(useRefs.getState().all, readAll());
   useRefs.setState({ all });
   writeAll(all);
+  /* After the stills: taking one out is what makes the room. */
+  try { localStorage.setItem(GONE, JSON.stringify([...readGone().filter((x) => x !== id), id].slice(-MAX_GONE))); } catch { /* this visit only */ }
 }
+
+/* Another tab took a still, or dropped one: shown here, nothing written back. */
+for (const key of [KEY, GONE]) hearOtherTabs(key, () => useRefs.setState({ all: joined(useRefs.getState().all, readAll()) }));
 
 /** A canvas picture made small: JPEG, at most `maxW` wide. */
 export async function smallJpeg(dataUrl: string, maxW = 480): Promise<string> {

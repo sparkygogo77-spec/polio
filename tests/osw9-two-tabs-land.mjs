@@ -275,5 +275,45 @@ const press = (f) => { try { return f(); } catch { return undefined; } };
   b.run((m) => m.unscrap("a2"));
   check("4 and is saved once there is room", () => onDisk(KEY).some((s) => s.id === "b3") && !ids(a).includes("a2") && ids(a).includes("b3"), () => disk.get(KEY));
 }
+/* ------------------------------------------------------------------ 5. reference stills */
+{
+  const KEY = "polio.model-refs.v1";
+  const [a, b] = await two("features/models/refs.ts");
+  const real = Date.now; let clock = 1000; Date.now = () => ++clock;
+  const still = (tag, size = 100) => ({ frame: 1, cam: { p: [0, 0, 0], t: [0, 0, 0], fov: 50, follow: null }, picture: tag + "x".repeat(size) });
+  const add = (t, model, tag, size) => t.run((m) => m.addRef(model, still(tag, size)));
+  const tags = (all, model) => (all[model]?.refs ?? []).map((r) => r.picture.replace(/x+$/, "")).join();
+  const here = (t, model) => tags(t.m.useRefs.getState().all, model);
+  const s1 = add(a, "cow", "1"), w = b.writes;
+  check("5 a still taken in the other tab shows here, unwritten", () => here(b, "cow") === "1" && b.writes === w, () => here(b, "cow"));
+  add(b, "cow", "2"); add(b, "pig", "3");
+  check("5 stills from both tabs are kept", () => tags(onDisk(KEY), "cow") === "1,2" && here(a, "pig") === "3", () => tags(onDisk(KEY), "cow"));
+  a.run((m) => m.removeRef("cow", s1.id));
+  const heard = here(b, "cow");
+  add(b, "cow", "4");
+  check("5 one dropped in one tab stays dropped", () => heard === "2" && tags(onDisk(KEY), "cow") === "2,4" && here(a, "cow") === "2,4", () => `${heard}; ${tags(onDisk(KEY), "cow")}`);
+  late = true;
+  const s2 = b.m.useRefs.getState().all.pig.refs[0].id;
+  a.run((m) => m.removeRef("pig", s2)); add(b, "cow", "5");
+  check("5 also when this tab had not heard yet", () => !("pig" in onDisk(KEY)) && tags(onDisk(KEY), "cow") === "2,4,5", () => Object.keys(onDisk(KEY)).join());
+  catchUp();
+  check("5 and once it has", () => here(b, "pig") === "" && here(a, "cow") === "2,4,5", () => `${here(b, "pig")}; ${here(a, "cow")}`);
+
+  /* Room for about three big stills: the oldest leave the browser's copy, nobody's screen. */
+  room = 3600;
+  add(a, "fox", "f1", 1000); add(a, "fox", "f2", 1000); add(a, "fox", "f3", 1000);
+  check("5 a full browser drops the oldest stills from its own copy", () => tags(onDisk(KEY), "cow") === "" && tags(onDisk(KEY), "fox").endsWith("f3"), () => js(Object.keys(onDisk(KEY))));
+  check("5 but not from the tab that holds them, nor from the other one", () => [a, b].every((t) => here(t, "cow") === "2,4,5" && here(t, "fox") === "f1,f2,f3"), () => [a, b].map((t) => here(t, "cow") + ";" + here(t, "fox")).join(" | "));
+  const f3 = a.m.useRefs.getState().all.fox.refs[2].id;
+  a.run((m) => m.removeRef("fox", f3));
+  check("5 J's own drop still counts in both tabs", () => [a, b].every((t) => here(t, "fox") === "f1,f2") && tags(onDisk(KEY), "fox") === "f1,f2", () => [a, b].map((t) => here(t, "fox")).join(" | "));
+  room = Infinity;
+  add(b, "cow", "6");
+  check("5 with room again they are all saved", () => tags(onDisk(KEY), "cow") === "2,4,5,6" && tags(onDisk(KEY), "fox") === "f1,f2", () => tags(onDisk(KEY), "cow"));
+  for (let i = 0; i < 15; i++) add(i % 2 ? a : b, "hen", String(i));
+  check("5 a model still keeps its newest 12", () => here(a, "hen") === "3,4,5,6,7,8,9,10,11,12,13,14" && here(b, "hen") === here(a, "hen") && tags(onDisk(KEY), "hen") === here(a, "hen"), () => here(a, "hen"));
+  Date.now = real;
+}
+
 console.log(bad ? `\n${bad} failed` : "\nall ok");
 process.exit(bad ? 1 : 0);
