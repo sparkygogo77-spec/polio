@@ -142,7 +142,14 @@ function watchStages() {
       try { return shade.call(this); }
       finally { if (state.active && this.shade?.motes.visible) times.particles += performance.now() - before; }
     };
+    /* A lost picture comes back empty. A view whose loop runs draws it on its next turn, but one far back in the ring
+       (`restLeft`) or left alone for a while (not `inFrame`) has no next turn and stayed blank: it is drawn once here.
+       Asked for after `watchStage` (engine/lifecycle.ts), so the sky is made again first. */
+    const canvas = renderer.domElement;
+    const redraw = () => { if (!stage.disposed && (!stage.inFrame || stage.resting)) stage.draw(); };
+    canvas.addEventListener("webglcontextrestored", redraw);
     leases.set(stage.kit, () => {
+      canvas.removeEventListener("webglcontextrestored", redraw);
       renderer.render = render;
       stage.shadeFrame = shade;
       for (const restore of undo) restore();
