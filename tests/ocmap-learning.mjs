@@ -84,7 +84,7 @@ import {
 } from "../src/features/ocmap/shore.ts";
 import { SEA_GLSL, patchSeaShader, secondWaveUv, waveFade } from "../src/features/ocmap/seaPattern.ts";
 import { createWaterNormalTexture } from "../src/features/ocmap/surfaceTextures.ts";
-import { clearOfCards, declutterLabels } from "../src/features/ocmap/declutter.ts";
+import { clearOfCards, declutterLabels, placeRovingLabels } from "../src/features/ocmap/declutter.ts";
 import { roundedLine } from "../src/features/ocmap/lines.ts";
 import { CLOSE_WIDTH, standsBetween, towerWidth } from "../src/features/ocmap/towers.ts";
 import { fogDensityAt } from "../src/features/ocmap/weatherFx.ts";
@@ -1232,11 +1232,25 @@ for (const [w, h] of [[455, 648], [748, 570], [1050, 648]]) {
   let blinks = 0;
   let clash = 0;
   const past = names.map(() => []);
+  let hides = 0;
+  let passes = 0;
+  const named = new Map(OC_FREEWAYS.map((f) => [f.label, 0]));
+  const shownAt = names.map((n) => ({ shown: n.shown, i: -1e9 }));
   for (let i = 0; i < 1800; i++) {
     stage.camera.position.copy(from).applyAxisAngle(new THREE.Vector3(0, 1, 0), (i / 1800) * Math.PI).add(stage.controls.target);
     frame();
     if (i % 4) continue;
-    if (i % 60 === 0) clash += clashes();
+    clash += clashes();
+    passes++;
+    const missing = unnamed();
+    for (const label of named.keys()) if (!missing.includes(label)) named.set(label, named.get(label) + 1);
+    names.forEach((n, k) => {
+      const seen = shownAt[k];
+      if (n.shown === seen.shown) return;
+      if (!n.shown) hides++;
+      if (i - seen.i < 30) blinks++;
+      Object.assign(seen, { shown: n.shown, i });
+    });
     names.forEach((n, k) => {
       const seen = past[k];
       if (seen.length && seen.at(-1).at === n.at) return;
@@ -1245,8 +1259,23 @@ for (const [w, h] of [[455, 648], [748, 570], [1050, 648]]) {
       seen.push({ at: n.at, i });
     });
   }
-  check("a slow half turn of the map makes no freeway name blink or hop to and fro", blinks === 0, `${blinks} blinks, ${past.reduce((n, p) => n + p.length - 1, 0)} moves in 30 seconds`);
+  check("a slow half turn of the map makes no freeway name blink or hop to and fro", blinks === 0, `${blinks} blinks`);
+  const moves = past.reduce((n, p) => n + p.length - 1, 0);
+  check("freeway names change place 20 times or fewer on the way round", moves <= 20, `${moves} moves and ${hides} short waits in 30 seconds`);
+  const share = [...named].map(([label, n]) => ({ label, pct: (n / passes) * 100 })).sort((a, b) => a.pct - b.pct);
+  check("and every freeway is named at least 90% of the time", share[0].pct >= 90, share.slice(0, 4).map((r) => `${r.label} ${r.pct.toFixed(0)}%`).join(", "));
   check("and none lies on another name on the way round", clash === 0, `${clash}`);
+
+  // One name, four places; another label sits on the third, where the name is now.
+  const size = { w: 60, h: 20 };
+  const line = { spots: [100, 700, 400, 520].map((x) => ({ x, y: 300, ...size })), along: [0, 60, 30, 42], at: 2, shown: true, hiddenSec: 0, fading: false };
+  const other = [{ x: 410, y: 300, ...size }];
+  const pass = (name, drawn, dt) => placeRovingLabels([name], drawn, 1000, 600, [], dt)[0];
+  const start = pass(line, other, 0.1);
+  const waiting = { ...line, shown: false };
+  check("a freeway name whose place is taken hides at once and keeps its place for a while", !start.shown && start.cut && start.at === 2 && !pass({ ...waiting, hiddenSec: 0.5 }, other, 0.1).shown && pass({ ...waiting, hiddenSec: 0.5 }, other, 0.1).at === 2);
+  check("it comes back there when the place clears, but not so soon that it blinks", !pass({ ...waiting, hiddenSec: 0.1 }, [], 0.1).shown && pass({ ...waiting, hiddenSec: 0.5 }, [], 0.1).shown && pass({ ...waiting, hiddenSec: 0.5 }, [], 0.1).at === 2);
+  check("after the wait it moves to the nearest free place, not the first in the list", pass({ ...waiting, hiddenSec: 2 }, other, 0.1).at === 3);
 
   stage.setLayers({ ...LAYERS, showFreeways: false });
   run();

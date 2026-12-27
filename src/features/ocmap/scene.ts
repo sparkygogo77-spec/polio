@@ -140,8 +140,11 @@ interface RoadNameRecord {
   road: PolylineRecord;
   sprite: THREE.Sprite;
   spots: Array<{ x: number; z: number; elevFt: number }>;
-  /** The place it has now; -1 while none is free. */
+  along: number[];
+  /** The place it has now; -1 until one has been free. */
   at: number;
+  shown: boolean;
+  hiddenSec: number;
 }
 
 interface CloudClusterRecord {
@@ -192,6 +195,8 @@ const CITY_LABELS = 9;
 const ROAD_LABEL_SCALE = 0.52;
 /** A road longer than this has a name on each half. */
 const TWO_NAMES_KM = 40;
+/** A freeway name comes and goes over this long. */
+const NAME_FADE_SEC = 0.15;
 /** Places tried for each name, spread along its stretch of road. */
 const ROAD_NAME_SPOTS = 13;
 /** Gap between a tower's top and the selected place's label. */
@@ -431,6 +436,7 @@ export class OcMapStage {
   private readonly cityLabelGroup = new THREE.Group();
   private readonly roadNameGroup = new THREE.Group();
   private readonly roadNames: RoadNameRecord[] = [];
+  private namesPlacedSec = 0;
   private readonly cityLabels: Array<{ city: OcCity; sprite: THREE.Sprite; groundFt: number }> = [];
   private cloudRecords: CloudClusterRecord[] = [];
   private beaconRecords: BeaconRecord[] = [];
@@ -739,6 +745,7 @@ export class OcMapStage {
     // Paint initial frame synchronously so the canvas is never pitch-black before first rAF
     this.updateTowers(1);
     this.declutterPills();
+    this.fadeRoadNames(1);
     this.renderer.render(this.scene, this.camera);
 
     this.resizeObserver = new ResizeObserver(() => this.resize());
@@ -1365,7 +1372,11 @@ export class OcMapStage {
     const kmPerUnit = ((OC_BOUNDS.maxLat - OC_BOUNDS.minLat) * 110.916) / OC_WORLD_DEPTH;
     for (const road of this.freewayRecords) {
       const { samples, feature } = road;
-      const km = samples.slice(1).reduce((sum, s, i) => sum + Math.hypot(s.x - samples[i]!.x, s.z - samples[i]!.z), 0) * kmPerUnit;
+      const alongKm = [0];
+      for (let i = 1; i < samples.length; i++) {
+        alongKm.push(alongKm[i - 1]! + Math.hypot(samples[i]!.x - samples[i - 1]!.x, samples[i]!.z - samples[i - 1]!.z) * kmPerUnit);
+      }
+      const km = alongKm[alongKm.length - 1]!;
       const names = km > TWO_NAMES_KM ? 2 : 1;
       for (let n = 0; n < names; n++) {
         const { sprite } = createPillSprite(feature.label, undefined, feature.color, "rgba(30, 22, 8, 0.86)", ROAD_LABEL_SCALE);
@@ -1373,12 +1384,14 @@ export class OcMapStage {
         sprite.renderOrder = 29;
         sprite.visible = false;
         // The middle of its stretch first, then further and further out to both sides.
-        const spots = Array.from({ length: ROAD_NAME_SPOTS }, (_, i) => {
+        const along = Array.from({ length: ROAD_NAME_SPOTS }, (_, i) => {
           const out = (Math.ceil(i / 2) * (i % 2 ? 1 : -1)) / (ROAD_NAME_SPOTS + 1);
-          return samples[Math.round(((n + 0.5 + out) / names) * (samples.length - 1))]!;
+          return Math.round(((n + 0.5 + out) / names) * (samples.length - 1));
         });
+        const spots = along.map((i) => samples[i]!);
+        sprite.material.opacity = 0;
         this.roadNameGroup.add(sprite);
-        this.roadNames.push({ road, sprite, spots, at: -1 });
+        this.roadNames.push({ road, sprite, spots, along: along.map((i) => alongKm[i]!), at: -1, shown: false, hiddenSec: 0 });
       }
     }
     // Every road gets its first name before any gets a second.
@@ -2396,6 +2409,7 @@ export class OcMapStage {
     this.updateTowers(dt);
     this.haze.density = Math.min(0.0028, 0.3 / away);
     if (this.labelFrame++ % 4 === 0) this.declutterPills();
+    this.fadeRoadNames(dt);
     if (!this.contextLost) this.renderer.render(this.scene, this.camera);
   };
 
@@ -2468,7 +2482,7 @@ export class OcMapStage {
     if (this.roadNameGroup.visible) this.placeRoadNames(boxes.filter((_, i) => show[i]), focal);
   }
 
-  /** Freeway names take the room the places leave: each stands on the first free spot along its road. */
+  /** Freeway names take the room the places leave, and stay put as long as they can. */
   private placeRoadNames(drawn: LabelBox[], focal: number): void {
     const viewW = this.lastRenderW;
     const viewH = this.lastRenderH;
@@ -2482,17 +2496,30 @@ export class OcMapStage {
         if (-at.z <= this.camera.near) return { x: -1e6, y: -1e6, w, h };
         return { x: viewW / 2 + at.x * k, y: viewH / 2 - at.y * k - h / 2, w, h };
       });
-      return { spots, at: r.at };
+      return { spots, along: r.along, at: r.at, shown: r.shown, hiddenSec: r.hiddenSec, fading: r.sprite.visible };
     });
-    placeRovingLabels(names, drawn, viewW, viewH, this.cardRects).forEach((spot, i) => {
+    const dt = this.elapsedSec - this.namesPlacedSec;
+    this.namesPlacedSec = this.elapsedSec;
+    placeRovingLabels(names, drawn, viewW, viewH, this.cardRects, dt).forEach((place, i) => {
       const r = this.roadNames[i]!;
-      const s = r.spots[spot];
-      r.at = spot;
-      r.sprite.visible = !!s;
+      if (place.at !== r.at || place.cut) r.sprite.material.opacity = 0;
+      r.at = place.at;
+      r.shown = place.shown;
+      r.hiddenSec = place.hiddenSec;
+      r.sprite.visible = r.shown || r.sprite.material.opacity > 0;
+      const s = r.spots[r.at];
       if (!s) return;
       const { w, h } = r.sprite.userData.px as { w: number; h: number };
       r.sprite.scale.set(w / focal, h / focal, 1);
       r.sprite.position.set(s.x, this.lineY(r.road, s.elevFt), s.z);
     });
+  }
+
+  private fadeRoadNames(dt: number): void {
+    for (const r of this.roadNames) {
+      const mat = r.sprite.material;
+      mat.opacity = clamp(mat.opacity + (r.shown ? dt : -dt) / NAME_FADE_SEC, 0, 1);
+      r.sprite.visible = r.shown || mat.opacity > 0;
+    }
   }
 }
