@@ -17,7 +17,6 @@ import type {
 import {
   OC_COUNTY_POLYGON,
   OC_BOUNDS,
-  OC_FREEWAYS,
   OC_LANDMARKS,
   OC_RIVERS,
   OC_WORLD_DEPTH,
@@ -54,6 +53,9 @@ import { addLandLines } from "./contours.ts";
 import { patchSeaShader } from "./seaPattern.ts";
 import { pierMesh, placePiers } from "./piers.ts";
 import { runToSurf, shoreDistances } from "./shore.ts";
+import { DRAWN_FREEWAYS } from "./freewayLines.ts";
+import { StreetLayer } from "./streetLayer.ts";
+import { zoomFade } from "./streetNames.ts";
 import { CASING_SHARE, CLOSE_LINE_WIDTH, LINE_LIFT, RIVER_RADIUS, ROAD_RADIUS, clearBedFt, lineTube, slimWithZoom } from "./lineTubes.ts";
 import { detailStrength } from "./landDetail.ts";
 import { dryFoot, spotsAlong, standsBetween, towerWidth } from "./towers.ts";
@@ -202,7 +204,7 @@ const TWO_NAMES_KM = 40;
 /** A freeway name comes and goes over this long. */
 const NAME_FADE_SEC = 0.15;
 /** Places tried for each name, spread along its stretch of road. */
-const ROAD_NAME_SPOTS = 13;
+const ROAD_NAME_SPOTS = 19;
 /** Gap between a tower's top and the selected place's label. */
 const LABEL_GAP = 0.9;
 /** Station rates adding up to this many inches an hour use every drop; a drizzle uses its share. */
@@ -381,6 +383,11 @@ function disposeMaterial(mat: THREE.Material): void {
   mat.dispose();
 }
 
+/** Closer than this the camera is among the streets: lines slim further, towers fade, and the view follows the ground. */
+const CLOSE_VIEW = 14;
+/** About 1 km from the ground. */
+const CLOSEST_ZOOM = 1.8;
+
 export class OcMapStage {
   private readonly container: HTMLElement;
   private readonly callbacks: OcMapStageCallbacks;
@@ -429,6 +436,9 @@ export class OcMapStage {
   private readonly piers = pierMesh();
   private readonly lakeGroup = new THREE.Group();
   private readonly freewayGroup = new THREE.Group();
+  private readonly streets: StreetLayer;
+  /** Pixels the names on screen use, for street names to keep clear of. */
+  private nameBoxes: LabelBox[] = [];
   private readonly riverGroup = new THREE.Group();
   private readonly landmarkGroup = new THREE.Group();
   private readonly populationGroup = new THREE.Group();
@@ -547,7 +557,7 @@ export class OcMapStage {
     this.controls.dampingFactor = 0.07;
     this.controls.maxPolarAngle = Math.PI * 0.47;
     this.controls.minPolarAngle = 0.08;
-    this.controls.minDistance = 14;
+    this.controls.minDistance = CLOSEST_ZOOM;
     this.controls.maxDistance = 420;
     this.controls.panSpeed = 0.9;
     this.controls.rotateSpeed = 0.72;
@@ -729,11 +739,13 @@ export class OcMapStage {
     this.rainGroup.add(this.rainLines);
 
     // Build initial geometry & overlays
-    this.initPolylineRecords(OC_FREEWAYS, this.freewayRecords, this.freewayGroup, ROAD_RADIUS, true);
+    this.initPolylineRecords(DRAWN_FREEWAYS, this.freewayRecords, this.freewayGroup, ROAD_RADIUS, true);
     this.initPolylineRecords(OC_RIVERS, this.riverRecords, this.riverGroup, RIVER_RADIUS, false);
     this.initLandmarks();
     this.initCityLabels();
     this.initRoadNames();
+    this.streets = new StreetLayer({ groundFt: (x, z) => this.groundFtAt(x, z), lineY: (ft) => this.lineY(ft) });
+    this.scene.add(this.streets.group);
 
     this.updateTerrainGeometry();
     this.updateTerrainColors();
@@ -943,6 +955,7 @@ export class OcMapStage {
     this.clearGroupChildren(this.fogGroup);
     this.clearGroupChildren(this.windGroup);
     this.windStreaks = null;
+    this.streets.dispose();
     this.clearGroupChildren(this.freewayGroup);
     this.clearGroupChildren(this.riverGroup);
     this.clearGroupChildren(this.landmarkGroup);
@@ -1419,7 +1432,8 @@ export class OcMapStage {
 
   private initRoadNames(): void {
     const kmPerUnit = ((OC_BOUNDS.maxLat - OC_BOUNDS.minLat) * 110.916) / OC_WORLD_DEPTH;
-    for (const road of this.freewayRecords) {
+    for (const [n, road] of this.freewayRecords.entries()) {
+      if (this.freewayRecords.findIndex((r) => r.feature.id === road.feature.id) !== n) continue;
       const { samples, feature } = road;
       const alongKm = [0];
       for (let i = 1; i < samples.length; i++) {
@@ -1435,7 +1449,9 @@ export class OcMapStage {
         // The middle of its stretch first, then further and further out to both sides.
         const along = Array.from({ length: ROAD_NAME_SPOTS }, (_, i) => {
           const out = (Math.ceil(i / 2) * (i % 2 ? 1 : -1)) / (ROAD_NAME_SPOTS + 1);
-          return Math.round(((n + 0.5 + out) / names) * (samples.length - 1));
+          // By distance, not by point: bends have many more points than straights.
+          const at = alongKm.findIndex((d) => d >= ((n + 0.5 + out) / names) * km);
+          return at < 0 ? samples.length - 1 : at;
         });
         const spots = along.map((i) => samples[i]!);
         sprite.material.opacity = 0;
@@ -1654,6 +1670,30 @@ export class OcMapStage {
     }
   }
 
+  /** Close up, what the camera looks at sits on the ground, and the camera never goes under a hill. */
+  private followGround(dt: number): void {
+    const { target } = this.controls;
+    const eye = this.camera.position;
+    const near = zoomFade(eye.distanceTo(target), CLOSE_VIEW);
+    if (near <= 0 || this.cameraGoal) return;
+    const up = (this.lineY(this.groundFtAt(target.x, target.z)) - target.y) * clamp(dt * 6, 0, 1) * near;
+    target.y += up;
+    eye.y = Math.max(eye.y + up, this.lineY(this.groundFtAt(eye.x, eye.z)) + 0.3);
+  }
+
+  /** Where place names, freeway names and cards are, for street names to stay off. */
+  private takenPixels(): Rect[] {
+    const at = new THREE.Vector3();
+    const roads = this.roadNames
+      .filter((r) => this.roadNameGroup.visible && r.sprite.visible)
+      .map((r) => {
+        const { w, h } = r.sprite.userData.px as { w: number; h: number };
+        at.copy(r.sprite.position).project(this.camera);
+        return { x: ((at.x + 1) / 2) * this.lastRenderW - w / 2, y: ((1 - at.y) / 2) * this.lastRenderH - h, w, h };
+      });
+    return [...this.nameBoxes, ...roads, ...this.cardRects];
+  }
+
   private moveNearPlane(away: number): void {
     const near = nearPlane(away);
     // Small moves are not worth a new projection.
@@ -1667,9 +1707,9 @@ export class OcMapStage {
     const eye = this.camera.position;
     const away = eye.distanceTo(this.controls.target);
     this.moveNearPlane(away);
-    this.towerScale = towerWidth(away, this.controls.minDistance, this.fullCountyAway);
-    this.lineWidth.value = towerWidth(away, this.controls.minDistance, this.fullCountyAway, CLOSE_LINE_WIDTH);
-    this.detailOn.value = detailStrength(away, this.controls.minDistance, this.fullCountyAway);
+    this.towerScale = towerWidth(away, CLOSE_VIEW, this.fullCountyAway);
+    this.lineWidth.value = towerWidth(away, CLOSE_VIEW, this.fullCountyAway, CLOSE_LINE_WIDTH) * clamp(away / CLOSE_VIEW, 0.22, 1);
+    this.detailOn.value = detailStrength(away, CLOSE_VIEW, this.fullCountyAway);
     const chosen = entityKey(this.selected);
     const y = this.selectionRing.position.y;
     const spots = this.flownTo ? [this.flownTo] : this.focusSpots.map((s) => ({ x: s.x, y, z: s.z }));
@@ -1679,7 +1719,7 @@ export class OcMapStage {
       const bottom = p.mesh.position.y - p.currentHeight / 2 - spare;
       const tower = { x: p.worldX, z: p.worldZ, radius: p.radius * this.towerScale + spare, bottom, top: bottom + p.currentHeight + 0.12 + spare * 2 };
       p.covers = p.key !== chosen && spots.some((s) => standsBetween(eye, s, tower));
-      const goal = p.covers ? FADED : 1;
+      const goal = p.covers || away < CLOSE_VIEW * 0.6 ? FADED : 1;
       if (p.fade === goal) continue;
       p.fade = Math.abs(goal - p.fade) < 0.01 ? goal : lerp(p.fade, goal, clamp(dt * FADE_PER_SEC, 0, 1));
       this.applyPillarFade(p);
@@ -2362,6 +2402,7 @@ export class OcMapStage {
       this.rebuildPolylineGeometries(this.freewayRecords);
       this.rebuildPolylineGeometries(this.riverRecords);
       this.moveRoadNames();
+      if (this.currentExag === this.targetExag) this.streets.moveHeights();
       this.moveHarbors();
       this.repositionLandmarks();
       this.repositionWeatherOverlays();
@@ -2465,12 +2506,14 @@ export class OcMapStage {
     }
 
     this.controls.update();
+    this.followGround(dt);
     // A tall narrow view stands further back; the haze must not swallow the land from there.
     const away = this.camera.position.distanceTo(this.controls.target);
     this.updateTowers(dt);
     this.haze.density = Math.min(0.0028, 0.3 / away);
     if (this.labelFrame++ % 4 === 0) this.declutterPills();
     this.fadeRoadNames(dt);
+    this.streets.update(this.camera, this.controls.target, { w: this.lastRenderW, h: this.lastRenderH }, () => this.takenPixels(), dt);
     if (!this.contextLost) this.renderer.render(this.scene, this.camera);
   };
 
@@ -2540,7 +2583,8 @@ export class OcMapStage {
     live.forEach((p, i) => {
       p.sprite.visible = show[i]!;
     });
-    if (this.roadNameGroup.visible) this.placeRoadNames(boxes.filter((_, i) => show[i]), focal);
+    this.nameBoxes = boxes.filter((_, i) => show[i]);
+    if (this.roadNameGroup.visible) this.placeRoadNames(this.nameBoxes, focal);
   }
 
   /** Freeway names take the room the places leave, and stay put as long as they can. */

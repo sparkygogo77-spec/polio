@@ -90,7 +90,8 @@ export function fitCamera(
  * card enough depth steps to tell harbor water from the flat ground just under it: with one fixed start they flicker from far off.
  */
 export function nearPlane(away: number): number {
-  return Math.max(0.5, away * 0.01);
+  // Among the streets the ground is closer than half a unit.
+  return Math.max(0.1, Math.min(0.5, away * 0.05), away * 0.01);
 }
 
 /** Within this of the shore a flight is framed for land. */
