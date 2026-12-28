@@ -1,8 +1,9 @@
 /**
  * Builds the OC Map's roads from OpenStreetMap (© OpenStreetMap contributors, ODbL).
- *   node scripts/build-oc-streets.mjs <major.json> <minor.json>
+ *   node scripts/build-oc-streets.mjs <major.json> <minor.json> <links.json>
  * Inputs are Overpass "out tags geom" answers for ways inside Orange County:
- *   major = motorway|trunk|primary|secondary, minor = named tertiary|unclassified|residential.
+ *   major = motorway|trunk|primary|secondary, minor = named tertiary|unclassified|residential,
+ *   links = motorway_link|trunk_link|primary_link (the ramps, which carry a freeway's end onto the road it joins).
  * Writes src/features/ocmap/data/streets.ts and public/ocmap/streets/*.json (small streets, one file a map square).
  */
 import fs from "node:fs";
@@ -127,6 +128,69 @@ const freeways = FREEWAYS.map(([id, name, label, color, ref]) => {
   const segments = oneSide(chain(ways.map(geo)), 0.09).map(onMap).filter((l) => lengthKm(l) > 1).map((l) => round(simplify(l, 0.006), 5));
   return { id, name, label, tier: "freeway", color, segments };
 });
+
+// ---- a freeway that ends at another one reaches it along its real ramps ----
+// SR-261 and PCH are not here: both cross the I-5 and end just past it.
+const ENDS_AT = [
+  ["i-405", "i-5"], ["sr-55", "sr-91"], ["sr-22", "sr-55"], ["sr-22", "i-405"], ["sr-57", "i-5"], ["sr-73", "i-405"], ["sr-73", "i-5"],
+  ["sr-241", "sr-91"], ["sr-133", "pch-sr1"], ["sr-133", "sr-241"], ["sr-261", "sr-241"],
+];
+const nearestOn = (p, l) => {
+  let best = null, bestKm = Infinity;
+  for (let i = 1; i < l.length; i++) {
+    const [a, b] = [l[i - 1], l[i]], [px, py] = xy(p), [ax, ay] = xy(a), [bx, by] = xy(b);
+    const dx = bx - ax, dy = by - ay, n = dx * dx + dy * dy, u = n ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / n)) : 0;
+    const q = [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u], d = km(p, q);
+    if (d < bestKm) { bestKm = d; best = q; }
+  }
+  return { at: best, km: bestKm };
+};
+const nodeKey = (p) => p[0].toFixed(6) + "," + p[1].toFixed(6);
+const rampNodes = new Map();
+for (const w of JSON.parse(fs.readFileSync(process.argv[4], "utf8")).elements.map(geo)) w.forEach((p, i) => {
+  const n = rampNodes.get(nodeKey(p)) ?? rampNodes.set(nodeKey(p), { p, next: [] }).get(nodeKey(p));
+  if (i) { const o = rampNodes.get(nodeKey(w[i - 1])); n.next.push(o); o.next.push(n); }
+});
+/** The shortest way over ramps from a road's end to a line, or null. */
+function rampWay(end, line, mostKm) {
+  const open = [], cost = new Map(), from = new Map();
+  for (const n of rampNodes.values()) { const d = km(n.p, end); if (d < 0.15) { cost.set(n, d * 2); open.push(n); } }
+  while (open.length) {
+    open.sort((a, b) => cost.get(b) - cost.get(a)); const n = open.pop();
+    if (cost.get(n) > mostKm) return null;
+    if (nearestOn(n.p, line).km < 0.02) { const way = []; for (let k = n; k; k = from.get(k)) way.unshift(k.p); return way; }
+    for (const o of n.next) { const c = cost.get(n) + km(n.p, o.p); if (c < (cost.get(o) ?? Infinity)) { cost.set(o, c); from.set(o, n); if (!open.includes(o)) open.push(o); } }
+  }
+  return null;
+}
+for (const [id, to] of ENDS_AT) {
+  const line = freeways.find((f) => f.id === id).segments[0], other = freeways.find((f) => f.id === to).segments[0];
+  const first = nearestOn(line[0], other).km < nearestOn(line.at(-1), other).km;
+  if (first) line.reverse();
+  const gap = nearestOn(line.at(-1), other).km;
+  const way = gap > 0.06 ? rampWay(line.at(-1), other, gap * 2 + 0.4) : [];
+  if (!way) throw new Error(`no ramps from ${id} to ${to}`);
+  // Never back over the road: points behind the way on are dropped, from the ramp or from the road's own last bend.
+  const turnsBack = (a, b, c) => { const [ax, ay] = xy(a), [bx, by] = xy(b), [cx, cy] = xy(c); return (bx - ax) * (cx - bx) + (by - ay) * (cy - by) < 0; };
+  while (way.length && turnsBack(line.at(-2), line.at(-1), way[0])) way.shift();
+  line.push(...simplify(way, 0.006));
+  // It merges at a slant: the nearest place on the other road that lies ahead, not one square to the side.
+  const slant = () => {
+    const [ax, ay] = xy(line.at(-2)), [bx, by] = xy(line.at(-1));
+    let best = null, bestKm = 0.3;
+    for (let i = 1; i < other.length; i++) for (let k = 0, n = Math.ceil(km(other[i - 1], other[i]) / 0.01); k < n; k++) {
+      const q = [0, 1].map((c) => other[i - 1][c] + ((other[i][c] - other[i - 1][c]) * k) / n), [qx, qy] = xy(q);
+      const d = Math.hypot(qx - bx, qy - by), cos = ((bx - ax) * (qx - bx) + (by - ay) * (qy - by)) / (d * Math.hypot(bx - ax, by - ay) || 1);
+      if (d < bestKm && cos > 0.85) { bestKm = d; best = q; }
+    }
+    return best;
+  };
+  const near = nearestOn(line.at(-1), other);
+  if (near.km < 0.02) line[line.length - 1] = near.at; // a last piece of a few metres would make the drawn curve wobble
+  else line.push(slant() ?? near.at);
+  if (first) line.reverse();
+  console.log(`${id} to ${to}: ${(gap * 1000).toFixed(0)} m closed with ${way.length} ramp points`);
+}
 
 // ---- named main streets ----
 const byName = new Map();

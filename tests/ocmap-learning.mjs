@@ -1215,7 +1215,7 @@ for (const [w, h] of [[455, 648], [748, 570], [1050, 648]]) {
   };
   const unnamed = () => OC_FREEWAYS.filter((f) => !names.some((n) => n.road.feature.id === f.id && n.sprite.visible)).map((f) => f.label);
   const run = (n = 8) => { for (let i = 0; i < n; i++) frame(); };
-  run();
+  run(100); // a sign with no room waits up to a second before it moves
   // Section 27 asks for all 13 on the map the page opens on.
   check("with every pin, tower and weather badge on, at most 2 of 11 freeways wait for room for their sign at 1600x900", unnamed().length <= 2, unnamed().join(", ") || `${names.filter((n) => n.sprite.visible).length} names on ${OC_FREEWAYS.length} roads`);
   check("no freeway name lies on another name", clashes() === 0);
@@ -1320,10 +1320,13 @@ for (const [w, h] of [[455, 648], [748, 570], [1050, 648]]) {
   })) * KM * 1000;
   // Every end that is a junction. The others leave the county or stop where the freeway does.
   const joins = [
-    ["i-405", -1, "i-5"], ["sr-55", 0, "sr-91"], ["sr-22", 0, "i-405"], ["sr-22", -1, "sr-55"], ["sr-57", -1, "sr-22"], ["sr-73", 0, "i-405"], ["sr-73", -1, "i-5"],
-    ["sr-241", 0, "sr-91"], ["sr-133", 0, "pch-sr1"], ["sr-133", -1, "sr-241"], ["sr-261", 0, "i-5"], ["sr-261", -1, "sr-241"], ["pch-sr1", -1, "i-5"],
+    ["i-405", -1, "i-5"], ["sr-55", 0, "sr-91"], ["sr-22", 0, "i-405"], ["sr-22", -1, "sr-55"], ["sr-57", -1, "i-5"], ["sr-73", 0, "i-405"], ["sr-73", -1, "i-5"],
+    ["sr-241", 0, "sr-91"], ["sr-133", 0, "pch-sr1"], ["sr-133", -1, "sr-241"], ["sr-261", -1, "sr-241"],
   ].map(([id, end, to]) => ({ id, to, off: drawnLine(id).length ? metres(drawnLine(id).at(end), drawnLine(to)) : Infinity }));
-  check("every road that ends at another road ends at its interchange, as drawn (ramps, up to 1.1 km, are not)", joins.every((j) => j.off <= 1100), `worst ${Math.max(...joins.map((j) => j.off)).toFixed(0)} m; ${joins.filter((j) => j.off > 1100).map((j) => `${j.id} to ${j.to} ${j.off.toFixed(0)} m`).join(", ")}`);
+  check("every road that ends at another road reaches it, as drawn (within 10 m)", joins.every((j) => j.off <= 10), `worst ${Math.max(...joins.map((j) => j.off)).toFixed(0)} m; ${joins.filter((j) => j.off > 10).map((j) => `${j.id} to ${j.to} ${j.off.toFixed(0)} m`).join(", ")}`);
+  // These two cross the I-5 and end just past it.
+  const past = ["sr-261", "pch-sr1"].map((id) => Math.min(...drawnLine(id).map((p) => metres(p, drawnLine("i-5")))));
+  check("SR-261 and PCH cross the I-5", Math.max(...past) < 100, past.map((m) => `${m.toFixed(0)} m`).join(", "));
   const meets = ["i-405", "i-5"].map((id) => Math.min(...drawnLine("sr-133").map((p) => metres(p, drawnLine(id)))));
   check("SR-133 crosses the 405 and the I-5 on its way", drawnLine("sr-133").length > 0 && Math.max(...meets) < 150);
 
