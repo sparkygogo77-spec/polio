@@ -1180,7 +1180,8 @@ export function nearestPlace(lat: number, lng: number): { nearestCityName: strin
   return { nearestCityName: city, nearestZip: zip };
 }
 
-/** "Near", because the nearest ZIP middle is a guess and not a real border. */
-export function nearPlaceText(place: { nearestCityName: string; nearestZip: string }): string {
+/** The city by its official boundary. "Near" for the rest, because the nearest ZIP middle is a guess and not a real border. */
+export function nearPlaceText(place: { nearestCityName: string; nearestZip: string; cityBoundary?: { name: string } | null }): string {
+  if (place.cityBoundary) return `${place.cityBoundary.name} · near ZIP ${place.nearestZip}`;
   return `Near ${place.nearestCityName} · ZIP ${place.nearestZip}`;
 }

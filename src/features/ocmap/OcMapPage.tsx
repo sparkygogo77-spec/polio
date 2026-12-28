@@ -109,6 +109,8 @@ const DEFAULT_LAYERS: OcMapLayerState = {
   showRainAndClouds: true,
   showWeatherBeacons: true,
   showFreeways: true,
+  showStreets: true,
+  showCityBoundaries: true,
   showRivers: true,
   showPeaks: true,
 };
@@ -1039,7 +1041,15 @@ export function OcMapPage(_props: RouteProps) {
                   },
                   {
                     key: "showFreeways",
-                    label: "Major Freeways (I-5, 405, 55, 91, 73, 241, PCH)",
+                    label: "Major Freeways (I-5, 405, 605, 55, 91, 73, 241, 74, PCH)",
+                  },
+                  {
+                    key: "showStreets",
+                    label: "Major Streets (Harbor, Beach, Jamboree)",
+                  },
+                  {
+                    key: "showCityBoundaries",
+                    label: "City Boundaries",
                   },
                   {
                     key: "showRivers",
@@ -1055,6 +1065,8 @@ export function OcMapPage(_props: RouteProps) {
                     | "showRainAndClouds"
                     | "showWeatherBeacons"
                     | "showFreeways"
+                    | "showStreets"
+                    | "showCityBoundaries"
                     | "showRivers"
                     | "showPeaks";
                   label: string;
