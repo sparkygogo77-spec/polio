@@ -138,3 +138,17 @@ export function roundedLine(points: readonly FlatPoint[], rules: RoundingRules):
   });
   return out;
 }
+
+/** The sign a road carries: a blue and red Interstate shield, or the plain silver badge of a California route. */
+export interface RouteSign {
+  kind: "interstate" | "state";
+  number: string;
+}
+
+/** Read from the road's id: "i-405", "sr-91", "pch-sr1". Null for a road with no number. */
+export function routeSign(id: string): RouteSign | null {
+  const interstate = /^i-(\d+)$/.exec(id);
+  if (interstate) return { kind: "interstate", number: interstate[1]! };
+  const state = /(?:^|-)sr-?(\d+)$/.exec(id);
+  return state ? { kind: "state", number: state[1]! } : null;
+}

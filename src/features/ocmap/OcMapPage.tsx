@@ -101,18 +101,18 @@ function openResearchTab(
 }
 
 const DEFAULT_LAYERS: OcMapLayerState = {
-  shadingMode: "elevation",
-  populationMode: "city",
+  shadingMode: "dark_map",
+  populationMode: "off",
   populationMetric: "population",
-  verticalExaggeration: 2.8,
-  showContours: true,
-  showRainAndClouds: true,
-  showWeatherBeacons: true,
+  verticalExaggeration: 1.0,
+  showContours: false,
+  showRainAndClouds: false,
+  showWeatherBeacons: false,
   showFreeways: true,
   showStreets: true,
   showCityBoundaries: true,
   showRivers: true,
-  showPeaks: true,
+  showPeaks: false,
 };
 
 const MICROCLIMATE_META: Record<
@@ -184,6 +184,7 @@ const SCENARIO_BUTTONS: {
 ];
 
 const SHADING_MODES: { id: MapShadingMode; label: string }[] = [
+  { id: "dark_map", label: "Dark Map" },
   { id: "elevation", label: "Elevation Relief" },
   { id: "weather_radar", label: "Rain Radar" },
   { id: "population_density", label: "Pop Density" },
@@ -191,12 +192,12 @@ const SHADING_MODES: { id: MapShadingMode; label: string }[] = [
 ];
 
 const CAMERA_PRESETS: { id: CameraPresetId; label: string }[] = [
-  { id: "full_county", label: "Full County" },
+  { id: "top_down", label: "North-Up Map" },
+  { id: "full_county", label: "Full County 3D" },
   { id: "saddleback", label: "Saddleback Peaks" },
   { id: "coastal_bluffs", label: "Coastal Bluffs" },
   { id: "central_basin", label: "Central Basin" },
   { id: "south_foothills", label: "South Foothills" },
-  { id: "top_down", label: "Top-Down GIS" },
 ];
 
 type SearchResult =
@@ -284,10 +285,7 @@ export function OcMapPage(_props: RouteProps) {
   const [weatherLoading, setWeatherLoading] = React.useState<boolean>(false);
   const [weatherError, setWeatherError] = React.useState<string | null>(null);
 
-  const [selected, setSelected] = React.useState<SelectedMapEntity>({
-    kind: "landmark",
-    id: "santiago-peak",
-  });
+  const [selected, setSelected] = React.useState<SelectedMapEntity>(null);
   const [hoveredEntity, setHoveredEntity] = React.useState<SelectedMapEntity>(null);
   const [probe, setProbe] = React.useState<TerrainProbeResult | null>(null);
 
@@ -301,7 +299,7 @@ export function OcMapPage(_props: RouteProps) {
   const [tightView, setTightView] = React.useState(false);
   const [weatherOpen, setWeatherOpen] = React.useState(false);
   const weatherFolds = narrow || tightView;
-  const [activePreset, setActivePreset] = React.useState<CameraPresetId>("full_county");
+  const [activePreset, setActivePreset] = React.useState<CameraPresetId>("top_down");
   const [stageError, setStageError] = React.useState<string | null>(null);
   const [contextLost, setContextLost] = React.useState(false);
   const [stageEpoch, setStageEpoch] = React.useState(0);
@@ -1015,7 +1013,7 @@ export function OcMapPage(_props: RouteProps) {
               className="w-full accent-cyan-400 cursor-pointer h-1.5 bg-slate-800 rounded-lg"
             />
             <div className="flex justify-between text-[9px] text-slate-500 font-mono">
-              <span>1.0× True Scale</span>
+              <span>1.0× Flattest</span>
               <span>2.8×</span>
               <span>6.0× Dramatic</span>
             </div>
@@ -1385,7 +1383,8 @@ export function OcMapPage(_props: RouteProps) {
               </>
             ) : (
               <span className="text-slate-400">
-                Hover terrain to probe elevation &amp; rain · Click any City/ZIP pillar or Peak · Drag to orbit, scroll to zoom
+                Hover terrain to probe elevation &amp; rain · Click any City/ZIP pillar or Peak ·{" "}
+                {activePreset === "top_down" ? "Drag to move, right-drag to tilt, scroll to zoom" : "Drag to orbit, scroll to zoom"}
               </span>
             )}
           </div>
