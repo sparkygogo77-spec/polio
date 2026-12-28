@@ -71,18 +71,21 @@ function pointInRing(lat: number, lng: number, ring: readonly (readonly [number,
   return inside;
 }
 
-/** Exact city/community polygon lookup at (lat, lng), checking incorporated cities first. */
+/**
+ * The city or community at (lat, lng). Only outer rings are listed, so a place wholly inside another (Villa Park in Orange,
+ * Midway City in Westminster) lies in both: the smaller one is the answer.
+ */
 export function findCityBoundaryAt(lat: number, lng: number): OcCityBoundary | null {
-  let fallback: OcCityBoundary | null = null;
+  let best: OcCityBoundary | null = null;
+  let bestSize = Infinity;
   for (const b of OC_CITY_BOUNDARIES) {
     const [minLat, maxLat, minLng, maxLng] = b.bbox;
     if (lat < minLat || lat > maxLat || lng < minLng || lng > maxLng) continue;
-    for (const ring of b.rings) {
-      if (pointInRing(lat, lng, ring)) {
-        if (b.kind === "city") return b;
-        if (!fallback) fallback = b;
-      }
+    const size = (maxLat - minLat) * (maxLng - minLng);
+    if (size < bestSize && b.rings.some((ring) => pointInRing(lat, lng, ring))) {
+      best = b;
+      bestSize = size;
     }
   }
-  return fallback;
+  return best;
 }

@@ -185,6 +185,8 @@ export interface TerrainProbeResult {
   weather: LocalWeatherSample;
   nearestCityName: string;
   nearestZip: string;
+  /** The city or community whose official boundary this spot is inside; null outside all of them. */
+  cityBoundary: { id: string; name: string } | null;
 }
 
 export type SelectedMapEntity =
@@ -202,6 +204,8 @@ export interface OcMapLayerState {
   showRainAndClouds: boolean;
   showWeatherBeacons: boolean;
   showFreeways: boolean;
+  showStreets: boolean;
+  showCityBoundaries: boolean;
   showRivers: boolean;
   showPeaks: boolean;
 }

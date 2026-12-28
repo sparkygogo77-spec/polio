@@ -1,5 +1,8 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
+import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
+import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
 import type {
   CameraPresetId,
   LocalWeatherSample,
@@ -33,6 +36,8 @@ import {
   worldToLatLng,
 } from "./data/terrain.ts";
 import { OC_CITIES } from "./data/cities.ts";
+import { OC_CITY_BOUNDARIES, findCityBoundaryAt } from "./data/cityBoundaries.ts";
+import { OC_MAJOR_STREETS, OC_OSM_FREEWAYS } from "./data/streets.ts";
 import { OC_ZIPS, nearestPlace } from "./data/zips.ts";
 import { cloudDeckAt, interpolateWeatherAt } from "./data/weather.ts";
 import {
@@ -49,7 +54,7 @@ import {
 import { COAST_VIEW_KM, coastCamera, fitCamera, nearPlane, type Vec3 } from "./framing.ts";
 import type { Rect } from "./stageKit.ts";
 import { easeRoadFt, gradeRoadFt, gridElevationFt, gridSlopes, hillShade, rayToGround } from "./relief.ts";
-import { roundedLine } from "./lines.ts";
+import { centerLine, drawnOnce, roundedLine, steppedLine, type FlatPoint } from "./lines.ts";
 import { addLandLines } from "./contours.ts";
 import { patchSeaShader } from "./seaPattern.ts";
 import { pierMesh, placePiers } from "./piers.ts";
@@ -139,6 +144,18 @@ interface PolylineRecord {
   casing: THREE.Mesh<THREE.TubeGeometry, THREE.MeshBasicMaterial> | null;
 }
 
+/** Thin lines lying on the land, all in one buffer: two points for each piece, and the height of each point. */
+interface DrapedLines {
+  position: THREE.BufferAttribute;
+  elevFt: Float32Array;
+}
+
+/** The thick bright line round one city. */
+interface CityOutline {
+  mesh: LineSegments2;
+  id: string | null;
+}
+
 /** One name of a freeway, and the places along the drawn road it may stand. */
 interface RoadNameRecord {
   road: PolylineRecord;
@@ -215,6 +232,20 @@ const CORNER_SHIFT_KM = 0.13;
 /** A rounded river may stand this far above its bed; past that the corner stays sharp. */
 const BANK_CLIMB_FT = 15;
 const RAIN_SPREAD = 8.5;
+/** Two lines of one street closer than this are the two sides of the same road. */
+const SAME_STREET_KM = 0.055;
+/** Points of a freeway's pieces closer than this are one point of its middle line. */
+const SAME_ROAD_KM = 0.25;
+/** City lines ride this far over the roads and rivers they often follow, as a share of a road's half width. */
+const BORDER_OVER_ROAD = 1.25;
+/** How strongly streets show in the full-county view and at the closest zoom. */
+const PRIMARY_STREET = { color: 0xfff3d6, far: 0.4, near: 0.9 };
+const SECONDARY_STREET = { color: 0xd9d2c3, far: 0, near: 0.7 };
+/** The smaller streets are all there once the camera has come this share of the way in. */
+const SECONDARY_IN_BY = 0.6;
+const BORDER_COLOR = 0xe25cf5;
+const HOVER_OUTLINE = 0xffffff;
+const SELECTED_OUTLINE = 0xfacc15;
 /** What is left of a tower that stands before the chosen place, and how fast it gets there. */
 const FADED = 0.25;
 const FADE_PER_SEC = 7;
@@ -231,6 +262,18 @@ const GRID_RES = 256;
 /** The height scale the baked hill shading is worked out for; it does not change with the height slider. */
 const SHADE_EXAGGERATION = 2.4;
 const FT_TO_M = 0.3048;
+
+const flatLine = (line: readonly (readonly [number, number])[]): FlatPoint[] => line.map(([lat, lng]) => latLngToWorld(lat, lng));
+
+/** Roads the hand-drawn list leaves out (I-605 and SR-74), each as one line through its mapped pieces. */
+const EXTRA_FREEWAYS: OcPolylineFeature[] = OC_OSM_FREEWAYS.filter((road) => !OC_FREEWAYS.some((f) => f.id === road.id)).map((road) => ({
+  id: road.id,
+  name: road.name,
+  kind: "freeway",
+  label: road.label ?? road.name,
+  color: road.color ?? "#fbbf24",
+  points: centerLine(road.segments.map(flatLine), SAME_ROAD_KM / KM_PER_UNIT).map((p) => worldToLatLng(p.x, p.z)),
+}));
 
 function clamp(v: number, min: number, max: number): number {
   return v < min ? min : v > max ? max : v;
@@ -429,6 +472,8 @@ export class OcMapStage {
   private readonly piers = pierMesh();
   private readonly lakeGroup = new THREE.Group();
   private readonly freewayGroup = new THREE.Group();
+  private readonly streetGroup = new THREE.Group();
+  private readonly borderGroup = new THREE.Group();
   private readonly riverGroup = new THREE.Group();
   private readonly landmarkGroup = new THREE.Group();
   private readonly populationGroup = new THREE.Group();
@@ -442,6 +487,14 @@ export class OcMapStage {
 
   private readonly freewayRecords: PolylineRecord[] = [];
   private readonly riverRecords: PolylineRecord[] = [];
+  private readonly draped: DrapedLines[] = [];
+  private readonly primaryStreets: THREE.LineSegments<THREE.BufferGeometry, THREE.LineBasicMaterial>;
+  private readonly secondaryStreets: THREE.LineSegments<THREE.BufferGeometry, THREE.LineBasicMaterial>;
+  private borderLines!: DrapedLines;
+  /** Each city's points in the one buffer all borders share: the first, and how many. */
+  private readonly borderSpans = new Map<string, { start: number; count: number }>();
+  private readonly hoverOutline: CityOutline;
+  private readonly selectedOutline: CityOutline;
   private readonly landmarkRecords: LandmarkRecord[] = [];
   private pillarRecords: PillarRecord[] = [];
   private readonly cityLabelGroup = new THREE.Group();
@@ -670,8 +723,10 @@ export class OcMapStage {
     this.scene.add(frameGrid);
 
     // Add feature layer groups
+    this.scene.add(this.streetGroup);
     this.scene.add(this.freewayGroup);
     this.scene.add(this.riverGroup);
+    this.scene.add(this.borderGroup);
     this.scene.add(this.landmarkGroup);
     this.scene.add(this.populationGroup);
     this.scene.add(this.cityLabelGroup);
@@ -729,8 +784,13 @@ export class OcMapStage {
     this.rainGroup.add(this.rainLines);
 
     // Build initial geometry & overlays
-    this.initPolylineRecords(OC_FREEWAYS, this.freewayRecords, this.freewayGroup, ROAD_RADIUS, true);
+    this.initPolylineRecords([...OC_FREEWAYS, ...EXTRA_FREEWAYS], this.freewayRecords, this.freewayGroup, ROAD_RADIUS, true);
     this.initPolylineRecords(OC_RIVERS, this.riverRecords, this.riverGroup, RIVER_RADIUS, false);
+    this.primaryStreets = this.initStreets("primary", PRIMARY_STREET.color);
+    this.secondaryStreets = this.initStreets("secondary", SECONDARY_STREET.color);
+    this.initCityBorders();
+    this.hoverOutline = this.initOutline(HOVER_OUTLINE, 2.5);
+    this.selectedOutline = this.initOutline(SELECTED_OUTLINE, 3);
     this.initLandmarks();
     this.initCityLabels();
     this.initRoadNames();
@@ -739,6 +799,7 @@ export class OcMapStage {
     this.updateTerrainColors();
     this.rebuildPolylineGeometries(this.freewayRecords);
     this.rebuildPolylineGeometries(this.riverRecords);
+    this.moveDrapedLines();
     this.repositionLandmarks();
     this.rebuildPopulationPillars();
     this.rebuildWeatherOverlays();
@@ -794,6 +855,8 @@ export class OcMapStage {
     if (
       prev.showWeatherBeacons !== layers.showWeatherBeacons ||
       prev.showFreeways !== layers.showFreeways ||
+      prev.showStreets !== layers.showStreets ||
+      prev.showCityBoundaries !== layers.showCityBoundaries ||
       prev.showRivers !== layers.showRivers ||
       prev.showPeaks !== layers.showPeaks
     ) {
@@ -944,6 +1007,8 @@ export class OcMapStage {
     this.clearGroupChildren(this.windGroup);
     this.windStreaks = null;
     this.clearGroupChildren(this.freewayGroup);
+    this.clearGroupChildren(this.streetGroup);
+    this.clearGroupChildren(this.borderGroup);
     this.clearGroupChildren(this.riverGroup);
     this.clearGroupChildren(this.landmarkGroup);
     this.clearGroupChildren(this.cityLabelGroup);
@@ -1310,6 +1375,109 @@ export class OcMapStage {
     return Math.max(WATER_LEVEL_Y + 0.08, elevationFtToWorldY(elevFt, this.currentExag)) + LINE_LIFT;
   }
 
+  /** Every piece of every run in one buffer, its ends high enough that the straight between them clears the ground. */
+  private drape(runs: readonly (readonly FlatPoint[])[]): DrapedLines {
+    const at: number[] = [];
+    const elevFt: number[] = [];
+    const ground = (x: number, z: number) => this.groundFtAt(x, z);
+    for (const run of runs) {
+      const bed = clearBedFt(run.map((p) => ({ ...p, elevFt: ground(p.x, p.z) })), ground);
+      for (let i = 1; i < run.length; i++) {
+        for (const k of [i - 1, i]) {
+          at.push(run[k]!.x, 0, run[k]!.z);
+          elevFt.push(bed[k]!);
+        }
+      }
+    }
+    const lines = { position: new THREE.BufferAttribute(new Float32Array(at), 3), elevFt: new Float32Array(elevFt) };
+    this.draped.push(lines);
+    return lines;
+  }
+
+  private addThinLines(position: THREE.BufferAttribute, color: number, opacity: number, group: THREE.Group) {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", position);
+    const lines = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color, transparent: true, opacity, depthWrite: false }));
+    lines.material.toneMapped = false; // the picture's film look would wash city lines and streets to the same grey
+    lines.frustumCulled = false;
+    lines.renderOrder = 2; // after the sea and the harbors
+    group.add(lines);
+    return lines;
+  }
+
+  private initStreets(tier: "primary" | "secondary", color: number) {
+    const runs = OC_MAJOR_STREETS.filter((s) => s.tier === tier).flatMap((s) => drawnOnce(s.segments.map(flatLine), LINE_STEP_UNITS, SAME_STREET_KM / KM_PER_UNIT));
+    return this.addThinLines(this.drape(runs).position, color, 1, this.streetGroup);
+  }
+
+  private initCityBorders(): void {
+    // Cities first, then the communities: each kind is one stretch of the same buffer.
+    const ordered = [...OC_CITY_BOUNDARIES].sort((a, b) => Number(a.kind !== "city") - Number(b.kind !== "city"));
+    const runs: FlatPoint[][] = [];
+    let cityEnd = 0;
+    let end = 0;
+    for (const place of ordered) {
+      const start = end;
+      for (const ring of place.rings) {
+        const run = steppedLine(flatLine(ring), LINE_STEP_UNITS);
+        runs.push(run);
+        end += (run.length - 1) * 2;
+      }
+      this.borderSpans.set(place.id, { start, count: end - start });
+      if (place.kind === "city") cityEnd = end;
+    }
+    this.borderLines = this.drape(runs);
+    this.addThinLines(this.borderLines.position, BORDER_COLOR, 0.85, this.borderGroup).geometry.setDrawRange(0, cityEnd);
+    this.addThinLines(this.borderLines.position, BORDER_COLOR, 0.4, this.borderGroup).geometry.setDrawRange(cityEnd, end - cityEnd);
+  }
+
+  private initOutline(color: number, linewidth: number): CityOutline {
+    const mesh = new LineSegments2(new LineSegmentsGeometry(), new LineMaterial({ color, linewidth, transparent: true, depthWrite: false }));
+    mesh.frustumCulled = false;
+    mesh.renderOrder = 3;
+    mesh.visible = false;
+    this.borderGroup.add(mesh);
+    return { mesh, id: null };
+  }
+
+  private setOutline(outline: CityOutline, id: string | null): void {
+    if (outline.id === id) return;
+    outline.id = id;
+    const span = id === null ? undefined : this.borderSpans.get(id);
+    if (span) {
+      outline.mesh.geometry.dispose();
+      // A window onto the borders' own numbers, not a copy: moveDrapedLines moves both.
+      const own = this.borderLines.position.array.subarray(span.start * 3, (span.start + span.count) * 3) as Float32Array;
+      outline.mesh.geometry = new LineSegmentsGeometry().setPositions(own);
+    }
+    outline.mesh.visible = span !== undefined;
+  }
+
+  /** The chosen city keeps its own colour while the pointer is on it. */
+  private hoverCity(id: string | null): void {
+    this.setOutline(this.hoverOutline, id === this.selectedOutline.id ? null : id);
+  }
+
+  private moveDrapedLines(): void {
+    for (const { position, elevFt } of this.draped) {
+      for (let i = 0; i < elevFt.length; i++) position.setY(i, this.lineY(elevFt[i]!));
+      position.needsUpdate = true;
+    }
+    for (const { mesh } of [this.hoverOutline, this.selectedOutline]) {
+      const points = mesh.geometry.getAttribute("instanceStart") as THREE.InterleavedBufferAttribute | undefined;
+      if (points) points.data.needsUpdate = true;
+    }
+  }
+
+  /** Main streets are faint in the full-county view and firm close up; the smaller ones come in on the way. */
+  private fadeStreets(away: number): void {
+    const near = this.controls.minDistance;
+    const closeness = clamp((this.fullCountyAway - away) / Math.max(1, this.fullCountyAway - near), 0, 1);
+    this.primaryStreets.material.opacity = lerp(PRIMARY_STREET.far, PRIMARY_STREET.near, closeness);
+    this.secondaryStreets.material.opacity = lerp(SECONDARY_STREET.far, SECONDARY_STREET.near, Math.min(1, closeness / SECONDARY_IN_BY));
+    this.secondaryStreets.visible = this.secondaryStreets.material.opacity > 0.01;
+  }
+
   private moveRoadNames(): void {
     for (const r of this.roadNames) {
       const s = r.spots[r.at];
@@ -1670,6 +1838,8 @@ export class OcMapStage {
     this.towerScale = towerWidth(away, this.controls.minDistance, this.fullCountyAway);
     this.lineWidth.value = towerWidth(away, this.controls.minDistance, this.fullCountyAway, CLOSE_LINE_WIDTH);
     this.detailOn.value = detailStrength(away, this.controls.minDistance, this.fullCountyAway);
+    this.fadeStreets(away);
+    this.borderGroup.position.y = ROAD_RADIUS * BORDER_OVER_ROAD * this.lineWidth.value;
     const chosen = entityKey(this.selected);
     const y = this.selectionRing.position.y;
     const spots = this.flownTo ? [this.flownTo] : this.focusSpots.map((s) => ({ x: s.x, y, z: s.z }));
@@ -2010,6 +2180,8 @@ export class OcMapStage {
   private applyVisibilityFlags(): void {
     this.freewayGroup.visible = this.layers.showFreeways;
     this.roadNameGroup.visible = this.layers.showFreeways;
+    this.streetGroup.visible = this.layers.showStreets;
+    this.borderGroup.visible = this.layers.showCityBoundaries;
     this.riverGroup.visible = this.layers.showRivers;
     this.landmarkGroup.visible = this.layers.showPeaks;
     this.weatherCloudGroup.visible = this.layers.showRainAndClouds;
@@ -2036,6 +2208,8 @@ export class OcMapStage {
     }
 
     const sel = this.selected;
+    this.setOutline(this.selectedOutline, sel?.kind === "city" ? sel.id : null);
+    this.hoverCity(this.hoverOutline.id);
     if (!sel) {
       this.selectionRing.visible = false;
       this.selectionHalo.visible = false;
@@ -2275,6 +2449,7 @@ export class OcMapStage {
       this.callbacks.onHoverEntity?.(null);
     }
     this.renderer.domElement.style.cursor = "grab";
+    this.hoverCity(null);
     this.callbacks.onProbe?.(null);
   };
 
@@ -2300,12 +2475,16 @@ export class OcMapStage {
     const drawn = this.terrainGeo.getAttribute("position");
     const { origin, direction } = this.raycaster.ray;
     const pt = rayToGround(this.grid, (i) => drawn.getY(i), origin, direction);
-    if (!pt) {
+    const ground = pt && worldToLatLng(pt.x, pt.z);
+    const cityBoundary = ground && findCityBoundaryAt(ground.lat, ground.lng);
+    // On a city's tower that city is meant, not the one behind it.
+    this.hoverCity(entity?.kind === "city" ? entity.id : (cityBoundary?.id ?? null));
+    if (!ground) {
       this.callbacks.onProbe?.(null);
       return;
     }
 
-    const ll = worldToLatLng(pt.x, pt.z);
+    const ll = ground;
     const ocean = isOcean(ll.lat, ll.lng);
     const rawElevFt = Math.round(sampleElevationFt(ll.lat, ll.lng));
     const elevFt = ocean ? Math.min(0, rawElevFt) : Math.max(0, rawElevFt);
@@ -2328,6 +2507,7 @@ export class OcMapStage {
       microclimateZone,
       weather: weatherSample,
       ...nearestPlace(ll.lat, ll.lng),
+      cityBoundary: cityBoundary && { id: cityBoundary.id, name: cityBoundary.name },
     });
   };
 
@@ -2361,6 +2541,7 @@ export class OcMapStage {
     if (this.needsOverlaysReposition) {
       this.rebuildPolylineGeometries(this.freewayRecords);
       this.rebuildPolylineGeometries(this.riverRecords);
+      this.moveDrapedLines();
       this.moveRoadNames();
       this.moveHarbors();
       this.repositionLandmarks();
