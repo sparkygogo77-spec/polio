@@ -118,6 +118,8 @@ export interface RovingPlace {
 /** A name in the way of another starts to fade this many pixels before they touch, and is back only with this much room. */
 const LEAVE_GAP = 4;
 const RETURN_GAP = 10;
+/** A name on its way out goes at once when another comes this near: the map moves on before the next pass. */
+const CUT_GAP = 1;
 /** Room a name looks for first when it moves. */
 const ROOMY_GAP = 24;
 /** A hidden name stays hidden this long, so it never blinks; and waits this long for its place before it takes another. */
@@ -166,7 +168,7 @@ export function placeRovingLabels(
       }
     }
     const spot = n.spots[out.at];
-    if (!out.shown && now) out.cut = !free(now, 0);
+    if (!out.shown && now) out.cut = !free(now, CUT_GAP);
     if (spot && (out.shown || (n.fading && !out.cut))) taken.push(spot);
     return out;
   });

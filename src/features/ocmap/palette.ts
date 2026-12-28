@@ -90,6 +90,28 @@ export const DEPTH_STOPS: readonly ColorStop[] = [
 /** Dry sand, along the whole shore in every colour mode. */
 export const BEACH: Rgb = { r: 0.76, g: 0.68, b: 0.5 };
 
+/** The dark navigation map, as #rrggbb screen colours. */
+export const DARK_MAP = {
+  land: "#132033",
+  sea: "#081322",
+  park: "#163338",
+  mainStreet: "#42597f",
+  smallStreet: "#2e4160",
+  freeway: "#4c78a8",
+  casing: "#0a1322",
+  river: "#0a1730",
+  border: "#8296b8",
+  backdrop: "#081322",
+} as const;
+
+export function hexRgb(hex: string): Rgb {
+  const n = parseInt(hex.slice(1), 16);
+  return { r: (n >> 16) / 255, g: ((n >> 8) & 255) / 255, b: (n & 255) / 255 };
+}
+
+const DARK_LAND = hexRgb(DARK_MAP.land);
+const DARK_PARK = hexRgb(DARK_MAP.park);
+
 function clamp01(v: number): number {
   return v < 0 ? 0 : v > 1 ? 1 : v;
 }
@@ -126,6 +148,12 @@ export function depthColor(depthFt: number, out: Rgb): void {
 export function topoColor(ft: number, heat: number, out: Rgb): void {
   sampleRamp(TOPO_STOPS, elevationT(ft), out);
   mixInto(out, URBAN, clamp01(heat * 1.15) * clamp01((800 - ft) / 450));
+}
+
+/** Dark map: navy where people live and on the flats, teal-green on the open hills. */
+export function darkMapColor(ft: number, heat: number, out: Rgb): void {
+  set(out, DARK_LAND.r, DARK_LAND.g, DARK_LAND.b);
+  mixInto(out, DARK_PARK, clamp01((ft - 350) / 450) * clamp01(1.5 - heat * 3));
 }
 
 export function populationColor(ft: number, heat: number, out: Rgb): void {
@@ -188,6 +216,15 @@ const rateAt = (rate: number) => Math.sqrt(rate / TOP_RATE);
 
 export function legendFor(mode: MapShadingMode): Legend {
   switch (mode) {
+    case "dark_map":
+      return {
+        gradient: `linear-gradient(90deg, ${DARK_MAP.sea} 0 33%, ${DARK_MAP.land} 33% 67%, ${DARK_MAP.park} 67% 100%)`,
+        ticks: [
+          { at: 0, text: "Sea" },
+          { at: 0.5, text: "Land" },
+          { at: 1, text: "Open hills" },
+        ],
+      };
     case "weather_radar":
       return {
         gradient: gradientOf((t, out) => radarColor(0, t * t * TOP_RATE, 0, out), [0, ...RADAR_STOPS.map((s) => rateAt(s.rate))]),

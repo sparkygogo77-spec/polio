@@ -89,9 +89,9 @@ import { createWaterNormalTexture } from "../src/features/ocmap/surfaceTextures.
 import { clearOfCards, declutterLabels, placeRovingLabels } from "../src/features/ocmap/declutter.ts";
 import { coastCamera, fitCamera } from "../src/features/ocmap/framing.ts";
 import { pierLines, pierMesh, placePiers } from "../src/features/ocmap/piers.ts";
-import { roundedLine, steppedLine } from "../src/features/ocmap/lines.ts";
+import { roundedLine, steppedLine, routeSign } from "../src/features/ocmap/lines.ts";
 import { OC_CITY_BOUNDARIES, findCityBoundaryAt, getCityBoundaryById } from "../src/features/ocmap/data/cityBoundaries.ts";
-import { OC_MAJOR_STREETS } from "../src/features/ocmap/data/streets.ts";
+import { OC_MAJOR_STREETS, OC_OSM_FREEWAYS } from "../src/features/ocmap/data/streets.ts";
 import { CLOSE_WIDTH, standsBetween, towerWidth } from "../src/features/ocmap/towers.ts";
 import { OC_LAKES, lakeAt, lakeShapes } from "../src/features/ocmap/lakes.ts";
 import { DETAIL_GLSL, DETAIL_LIMIT, landDetail } from "../src/features/ocmap/landDetail.ts";
@@ -564,6 +564,10 @@ function makeStage({ w = 1050, h = 648, weather: id = "live", layers = {}, free 
     container, layers: { ...LAYERS, ...layers }, weather: getScenarioWeatherSnapshot(id),
     selected: { kind: "landmark", id: "santiago-peak" }, callbacks: { freeRect: () => free && free(container) },
   });
+  // These checks are about the tilted county view; section 27 looks at the north-up map the page opens on.
+  stage.setNorthUp(false);
+  stage.heldPreset = "full_county";
+  stage.placeCamera(stage.computePresetGoal("full_county"));
   let now = performance.now();
   return { stage, container, frame: (ms = 16) => stage.animate((now += ms)) };
 }
@@ -658,10 +662,10 @@ for (const [w, h] of [[455, 648], [748, 570], [1050, 648]]) {
   check("every city and ZIP tower stands on the drawn ground", worst.off < 0.05, `worst ${worst.off.toFixed(4)} ${worst.key}`);
 
   const sprites = [...stage.landmarkRecords.map((l) => l.labelSprite), ...stage.beaconRecords.map((b) => b.sprite), ...stage.cityLabels.map((l) => l.sprite)];
-  // A label is 58 units tall with 17-unit small type; its scale is a share of the view at distance 1.
+  // Each label knows its smallest type at its intended size; its scale is a share of the view at distance 1.
   const small = sprites.map((s) => {
     const pxTall = (s.scale.y * 648) / (2 * Math.tan((stage.camera.fov * Math.PI) / 360));
-    return (pxTall * 17) / (s.userData.px.h > 30 ? 58 : 38);
+    return (pxTall * s.userData.typePx) / s.userData.px.h;
   });
   check("the smallest label type is at least 11 px on screen", sprites.length > 20 && sprites.every((s) => s.material.sizeAttenuation === false) && Math.min(...small) >= 11, `${Math.min(...small).toFixed(1)} px`);
 }
@@ -925,9 +929,8 @@ for (const [w, h] of [[455, 648], [748, 570], [1050, 648]]) {
         if (off > 0.02) farBend = Math.max(farBend, Math.min(...old.map((o) => Math.hypot(o.x - q.x, o.z - q.z))) * KM);
       }
       for (const o of old) moved = Math.max(moved, toLine(o, drawn) * KM);
-      // I-605 and SR-74 come from mapped points, whose bends are real and close together: they have their own limit below.
-      const mapped = kind === "road" && !OC_FREEWAYS.some((f) => f.id === rec.feature.id);
-      if (mapped) for (let n = 1; n < now.length - 1; n++) mappedTurn = Math.max(mappedTurn, turn(now[n - 1], now[n], now[n + 1]));
+      // Roads come from mapped points, whose bends are real and close together: they have their own limit below.
+      if (kind === "road") for (let n = 1; n < now.length - 1; n++) mappedTurn = Math.max(mappedTurn, turn(now[n - 1], now[n], now[n + 1]));
       else old.slice(1, -1).forEach((b, i) => {
         const was = turn(old[i], b, old[i + 2]);
         if (was < 2) return;
@@ -947,8 +950,7 @@ for (const [w, h] of [[455, 648], [748, 570], [1050, 648]]) {
     }
   }
   check("no rounded line is more than 150 m from the old one, and only near its bends", moved <= 0.15 && farBend <= 0.42, `${(moved * 1000).toFixed(0)} m at most, within ${farBend.toFixed(2)} km of a bend`);
-  check("I-605 and SR-74 turn a little at a time, hairpins included", mappedTurn > 0 && mappedTurn < 25, `${mappedTurn.toFixed(0)} deg at most between two points`);
-  check("every road bend is at least twice as gentle as before, or under 12 degrees", sharp.road.length === 0 && corners > 40, `${corners} corners; ${sharp.road.join(", ")}`);
+  check("every road turns a little at a time, hairpins included", mappedTurn > 0 && mappedTurn < 25, `${mappedTurn.toFixed(0)} deg at most between two points`);
   check("river bends are too, but for the few that would climb the bank", sharp.river.length <= 6, `left sharp: ${sharp.river.join(", ") || "none"}`);
   check("rounded rivers still run downhill: no climb over 15 ft", worstClimb <= 15, `${worstClimb.toFixed(1)} ft`);
 
@@ -1192,7 +1194,7 @@ for (const [w, h] of [[455, 648], [748, 570], [1050, 648]]) {
   // Real type widths, near enough: without them every short name would be the same narrow size.
   const plainDocument = globalThis.document;
   const pen = new Proxy({}, {
-    get: (own, key) => (key in own ? own[key] : key === "measureText" ? (text) => ({ width: text.length * (own.font.includes("22px") ? 12.6 : 10.4) }) : () => {}),
+    get: (own, key) => (key in own ? own[key] : key === "measureText" ? (text) => ({ width: text.length * 0.573 * parseFloat(/([\d.]+)px/.exec(own.font)[1]) }) : () => {}),
     set: (own, key, value) => { own[key] = value; return true; },
   });
   globalThis.document = { createElement: () => ({ getContext: () => pen }) };
@@ -1214,9 +1216,10 @@ for (const [w, h] of [[455, 648], [748, 570], [1050, 648]]) {
   const unnamed = () => OC_FREEWAYS.filter((f) => !names.some((n) => n.road.feature.id === f.id && n.sprite.visible)).map((f) => f.label);
   const run = (n = 8) => { for (let i = 0; i < n; i++) frame(); };
   run();
-  check("every freeway shows its name in the full-county view at 1600x900", unnamed().length === 0, unnamed().join(", ") || `${names.filter((n) => n.sprite.visible).length} names on ${OC_FREEWAYS.length} roads`);
+  // Section 27 asks for all 13 on the map the page opens on.
+  check("with every pin, tower and weather badge on, at most 2 of 11 freeways wait for room for their sign at 1600x900", unnamed().length <= 2, unnamed().join(", ") || `${names.filter((n) => n.sprite.visible).length} names on ${OC_FREEWAYS.length} roads`);
   check("no freeway name lies on another name", clashes() === 0);
-  const px = Math.min(...names.map((n) => (n.sprite.userData.px.h / 38) * 22));
+  const px = Math.min(...names.map((n) => n.sprite.userData.typePx));
   check("freeway names are at least 11 px type", px >= 11, `${px.toFixed(1)} px`);
   const offRoad = () => Math.max(...names.filter((n) => n.sprite.visible).map((n) => {
     const p = n.road.tube.geometry.getAttribute("position");
@@ -1778,16 +1781,15 @@ for (const [w, h] of [[455, 648], [748, 570], [1050, 648]]) {
   // What a pointer ray can hit is the mesh, which keeps its full width: aim beside the slim line, inside the full one.
   stage.scene.updateMatrixWorld();
   const ray = new THREE.Raycaster();
-  const missed = lines.filter((r, i) => {
-    if (lines.findIndex((l) => l.feature.id === r.feature.id) !== i) return false; // SR-22's short second stretch shares the 405
-    const n = r.feature.id === "sr-22" ? 120 : 20; // SR-22 starts on the 405's own pavement
-    const { mid } = ringOf(r.tube, n, 1);
-    const next = ringOf(r.tube, n + 1, 1).mid;
+  // Two places on each line: either may be where it crosses another one. SR-22 starts on the 405's own pavement.
+  const missed = lines.filter((r, i) => lines.findIndex((l) => l.feature.id === r.feature.id) === i && (r.feature.id === "sr-22" ? [120, 130] : [20, 30]).every((at) => {
+    const { mid } = ringOf(r.tube, at, 1);
+    const next = ringOf(r.tube, at + 1, 1).mid;
     const len = Math.hypot(next.x - mid.x, next.z - mid.z);
     ray.set(new THREE.Vector3(mid.x + ((next.z - mid.z) / len) * r.radius * 0.7, 90, mid.z - ((next.x - mid.x) / len) * r.radius * 0.7), new THREE.Vector3(0, -1, 0));
     const hit = ray.intersectObjects(lines.map((l) => l.tube), false)[0];
     return lines.find((l) => l.tube === hit?.object) !== r;
-  }).map((r) => r.feature.label);
+  })).map((r) => r.feature.label);
   check("at the closest zoom a ray beside the slim line still finds the right road or creek", stage.lineWidth.value < 0.41 && missed.length === 0, missed.join(", "));
 
   const hump = clearBedFt([{ x: 0, z: 0, elevFt: 0 }, { x: 1, z: 0, elevFt: 0 }, { x: 2, z: 0, elevFt: 0 }], (x) => (x < 1 ? 10 * Math.sin(Math.PI * x) : 0));
@@ -2268,6 +2270,114 @@ function groundPoints(points) {
   stage.dispose();
   stage.dispose();
   check("streets, borders and outlines are freed once each", parts.length === 12 && parts.every((p) => freed.get(p) === 1) && streets.group.children.length + stage.borderGroup.children.length === 0, `${freed.size} of ${parts.length}`);
+}
+
+// ---------------------------------------------------------------------------
+// 27. The dark north-up map the page opens on
+// ---------------------------------------------------------------------------
+{
+  const page = fs.readFileSync(path.join(ROOT, "src/features/ocmap/OcMapPage.tsx"), "utf8");
+  const defaults = page.slice(page.indexOf("const DEFAULT_LAYERS"), page.indexOf("};", page.indexOf("const DEFAULT_LAYERS")));
+  const wanted = ['shadingMode: "dark_map"', "verticalExaggeration: 1.0", 'populationMode: "off"', "showContours: false", "showRainAndClouds: false", "showWeatherBeacons: false", "showPeaks: false", "showFreeways: true", "showStreets: true", "showCityBoundaries: true"];
+  check("the page opens as a dark map, flat, with the extras off", wanted.every((w) => defaults.includes(w)), wanted.filter((w) => !defaults.includes(w)).join(", "));
+  const modes = page.slice(page.indexOf("const SHADING_MODES"), page.indexOf("const CAMERA_PRESETS"));
+  check("Dark Map comes first in Terrain Shading, and the other four are still there", /\[\s*\{ id: "dark_map", label: "Dark Map" \}/.test(modes) && ["elevation", "weather_radar", "population_density", "topo_satellite"].every((id) => modes.includes(`"${id}"`)));
+  check("the north-up preset is the one lit at the start, and full county is a click away", page.includes('useState<CameraPresetId>("top_down")') && page.includes('{ id: "full_county"'));
+
+  check("road signs are read from the ids", JSON.stringify(routeSign("i-405")) === '{"kind":"interstate","number":"405"}' && routeSign("pch-sr1").number === "1" && routeSign("sr-241").kind === "state" && routeSign("ortega") === null);
+
+  const plainDocument = globalThis.document;
+  const pen = new Proxy({}, {
+    get: (own, key) => (key in own ? own[key] : key === "measureText" ? (text) => ({ width: text.length * 0.573 * parseFloat(/([\d.]+)px/.exec(own.font)[1]) }) : () => {}),
+    set: (own, key, value) => { own[key] = value; return true; },
+  });
+  globalThis.document = { createElement: () => ({ getContext: () => pen }) };
+  const DARK = { ...LAYERS, shadingMode: "dark_map", verticalExaggeration: 1, populationMode: "off", showContours: false, showRainAndClouds: false, showWeatherBeacons: false, showPeaks: false };
+  const { w, h } = { w: 1475, h: 976 };
+  const container = { clientWidth: w, clientHeight: h, appendChild(el) { el.parentElement = this; }, removeChild(el) { el.parentElement = null; } };
+  const stage = new OcMapStage({ container, layers: DARK, weather: getScenarioWeatherSnapshot("live"), selected: null, callbacks: {} });
+  let now = performance.now();
+  const run = (n = 8, ms = 16) => { for (let i = 0; i < n; i++) stage.animate((now += ms)); };
+  run();
+
+  /** How far north is from straight up on screen, in degrees, and how far a place's own upright leans. */
+  const twist = () => {
+    stage.camera.updateMatrixWorld();
+    const [a, b] = [[33.6, -117.8], [33.8, -117.8]].map(([lat, lng]) => { const p = latLngToWorld(lat, lng); return new THREE.Vector3(p.x, 0, p.z).project(stage.camera); });
+    return Math.abs(Math.atan2((b.x - a.x) * w, (b.y - a.y) * h) * 180) / Math.PI;
+  };
+  const tilt = () => (stage.camera.position.clone().sub(stage.controls.target).angleTo(new THREE.Vector3(0, 1, 0)) * 180) / Math.PI;
+  check("it opens looking straight down with north straight up", twist() < 0.05 && tilt() < 0.05, `${twist().toFixed(3)} deg of twist, ${tilt().toFixed(3)} of tilt`);
+  const onScreen = (lat, lng) => { const p = latLngToWorld(lat, lng); const v = new THREE.Vector3(p.x, 0, p.z).project(stage.camera); return { x: (v.x * w) / 2, y: (v.y * h) / 2 }; };
+  const [mid, north, east] = [onScreen(33.7, -117.8), onScreen(33.8, -117.8), onScreen(33.7, -117.7)];
+  const shape = ((north.y - mid.y) / 11.0916) / ((east.x - mid.x) / 9.242);
+  check("a kilometre north is as long on screen as a kilometre east, to 2%", Math.abs(shape - 1) < 0.02, `${((shape - 1) * 100).toFixed(1)}% apart`);
+  const lost = OC_COUNTY_POLYGON.filter((p) => { const at = onScreen(p.lat, p.lng); return Math.abs(at.x) > w / 2 || Math.abs(at.y) > h / 2; });
+  check("and with the whole county in view", lost.length === 0);
+
+  const signed = new Set(stage.roadNames.filter((n) => n.sprite.visible).map((n) => n.road.feature.label));
+  check("all 13 freeways carry their sign on it", signed.size === 13, [...signed].join(", "));
+  const names = () => stage.cityLabels.filter((l) => l.sprite.visible).map((l) => l.city.name);
+  const wide = names();
+  check("at least 20 places are named in the wide view", stage.cityLabels.length === OC_CITIES.length && wide.length >= 20, `${wide.length}`);
+  const seen = new Set(wide);
+  for (const city of OC_CITIES) {
+    if (seen.has(city.name)) continue;
+    stage.flyToLatLng(city.lat, city.lng, city.elevationFt);
+    run(60, 50);
+    if (twist() > 0.1 || tilt() > 0.1) seen.add(`askew at ${city.name}`);
+    names().forEach((n) => seen.add(n));
+  }
+  check("every place's name comes in as you move closer, and flights keep north up", seen.size === OC_CITIES.length, [...OC_CITIES.filter((c) => !seen.has(c.name)).map((c) => c.name), ...[...seen].filter((n) => n.startsWith("askew"))].join(", ") || `${seen.size} of ${OC_CITIES.length}`);
+
+  // The land, sea and lines wear exactly the dark colours.
+  const color = stage.terrainGeo.getAttribute("color");
+  const at = (lat, lng) => {
+    const p = latLngToWorld(lat, lng);
+    const i = Math.round((p.z / 114 + 0.5) * 255) * 256 + Math.round((p.x / 120 + 0.5) * 255);
+    return [color.getX(i), color.getY(i), color.getZ(i)].map((v) => Math.round(linearToSrgb(v) * 255));
+  };
+  const near = (rgb, hex, by) => rgb.every((v, i) => Math.abs(v - parseInt(hex.slice(1 + i * 2, 3 + i * 2), 16)) <= by);
+  check("Santa Ana is navy, the sea darker, and the Santa Ana Mountains teal-green", near(at(33.745, -117.87), "#132033", 2) && near(at(33.5, -118.0), "#081322", 1) && at(33.75, -117.6)[1] > at(33.75, -117.6)[0] * 1.8, [at(33.745, -117.87), at(33.5, -118.0), at(33.75, -117.6)].join(" / "));
+  const road = stage.freewayRecords[0];
+  const lit = stage.dressed.find((d) => d.mesh === road.tube).lit;
+  check("freeways are steel blue with a dark edge, unlit", road.tube.material.color.getHexString() === "4c78a8" && road.casing.material.color.getHexString() === "0a1322" && road.tube.material.toneMapped === false);
+  stage.setLayers({ ...DARK, shadingMode: "elevation" });
+  run();
+  const back = road.tube.material === lit && stage.terrainMesh.material === stage.terrainMat && stage.scene.fog !== null && stage.litOnly.every((o) => o.visible) && names().length <= 9;
+  stage.setLayers(DARK);
+  run();
+  check("Elevation Relief brings the lit map back, and Dark Map the dark one", back && road.tube.material !== lit && stage.scene.fog === null);
+
+  stage.focusCamera("full_county");
+  run(200, 50);
+  const tilted = tilt();
+  const orbits = stage.controls.mouseButtons.LEFT === THREE.MOUSE.ROTATE;
+  stage.focusCamera("top_down");
+  let worst = 0;
+  let before = twist();
+  for (let i = 0; i < 200; i++) { run(1, 50); const t = twist(); worst = Math.max(worst, Math.abs(t - before)); before = t; }
+  check("one click tilts to 3D and one click brings north back up, turning evenly with no snap", tilted > 30 && orbits && stage.controls.mouseButtons.LEFT === THREE.MOUSE.PAN && twist() < 0.05 && tilt() < 0.05 && worst < 20, `tilted ${tilted.toFixed(0)} deg; at most ${worst.toFixed(1)} deg in a frame`);
+
+  const mats = Object.values(stage.darkMats);
+  let freed = 0;
+  for (const m of [...mats, lit]) m.addEventListener("dispose", () => freed++);
+  stage.dispose();
+  stage.dispose();
+  check("the dark materials and the lit ones they stand in for are freed once each", freed === mats.length + 1, `${freed} of ${mats.length + 1}`);
+
+  // The drawn roads against every mapped OpenStreetMap point.
+  const { stage: plain } = makeStage();
+  // On any drawn road: where two share a stretch it is drawn once.
+  const line = plain.freewayRecords.flatMap((f) => f.samples);
+  const off = OC_OSM_FREEWAYS.map((r) => {
+    const far = r.segments.flat().map(([lat, lng]) => { const p = latLngToWorld(lat, lng); return Math.min(...line.map((s) => Math.hypot(s.x - p.x, s.z - p.z))) * 0.5546; }).sort((a, b) => a - b);
+    return { id: r.id, km: far[Math.floor(far.length * 0.8)] };
+  });
+  plain.dispose();
+  const most = off.reduce((a, b) => (b.km > a.km ? b : a));
+  check("four in five mapped points of every freeway are within 250 m of the drawn road (the rest are stubs past a junction)", most.km < 0.25, `worst ${most.id} ${(most.km * 1000).toFixed(0)} m`);
+  globalThis.document = plainDocument;
 }
 
 // ---------------------------------------------------------------------------

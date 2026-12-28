@@ -5,6 +5,7 @@ import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
 import { OC_MAJOR_STREETS } from "./data/streets.ts";
 import { latLngToWorld, worldToLatLng } from "./data/terrain.ts";
+import { DARK_MAP } from "./palette.ts";
 import { STREET_ZOOM, placeStreetNames, readStreetTile, tilesAround, zoomFade } from "./streetNames.ts";
 import type { NameCandidate, ScreenBox, ScreenPoint, StreetTile } from "./streetNames.ts";
 
@@ -45,6 +46,10 @@ interface StreetLayerHooks {
   lineY: (elevFt: number) => number;
 }
 
+/** By rank: main streets, the next ones down, neighbourhood streets. */
+const LIT_COLORS = [0xe6dcc0, 0xc2cfc9, 0x9dbba8] as const;
+const DARK_COLORS = [DARK_MAP.mainStreet, DARK_MAP.mainStreet, DARK_MAP.smallStreet] as const;
+
 export class StreetLayer {
   readonly group = new THREE.Group();
   private readonly nameGroup = new THREE.Group();
@@ -62,7 +67,7 @@ export class StreetLayer {
   constructor(private readonly hooks: StreetLayerHooks) {
     const mat = (color: number, linewidth: number, opacity: number) =>
       new LineMaterial({ color, linewidth, transparent: true, opacity, depthWrite: false });
-    this.mats = { 0: mat(0xe6dcc0, 2, 0.8), 1: mat(0xc2cfc9, 1.4, 0.6), 2: mat(0x9dbba8, 1.1, 0) };
+    this.mats = { 0: mat(LIT_COLORS[0], 2, 0.8), 1: mat(LIT_COLORS[1], 1.4, 0.6), 2: mat(LIT_COLORS[2], 1.1, 0) };
     this.group.name = "oc-streets";
     this.group.add(this.nameGroup);
     for (const rank of [0, 1] as const) {
@@ -70,6 +75,15 @@ export class StreetLayer {
         s.segments.map((seg) => this.drape(s.name, rank, seg.map(([lat, lng]) => ({ lat, lng })))),
       );
       this.main.push(this.batch(streets, rank));
+    }
+  }
+
+  /** The dark map's quiet blues, or the light lines of the relief modes. */
+  setDark(dark: boolean): void {
+    for (const rank of [0, 1, 2] as const) {
+      this.mats[rank].color.set(dark ? DARK_COLORS[rank] : LIT_COLORS[rank]);
+      this.mats[rank].toneMapped = !dark;
+      this.mats[rank].needsUpdate = true;
     }
   }
 

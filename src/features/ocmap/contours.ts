@@ -1,6 +1,6 @@
 /** Contour lines, sand, surf and the county line, drawn per screen pixel in the land's own shader: whole and even at any zoom. */
 import type * as THREE from "three";
-import { BEACH, depthColor, type Rgb } from "./palette.ts";
+import { BEACH, DARK_MAP, depthColor, hexRgb, srgbToLinear, type Rgb } from "./palette.ts";
 import { DETAIL_GLSL } from "./landDetail.ts";
 import { CONTOUR_GLSL } from "./relief.ts";
 import { SHORE_GLSL } from "./shore.ts";
@@ -14,6 +14,8 @@ export interface LandLineSwitches {
   county: { value: number };
   /** How much of the close-up light and shade shows, 0 to 1. */
   detail?: { value: number };
+  /** 1 for the dark map: a clean shore line, no sand or surf, and quiet lines. */
+  dark?: { value: number };
 }
 
 const BORDER: Rgb = { r: 0.55, g: 0.9, b: 1 };
@@ -23,6 +25,11 @@ const SHALLOW: Rgb = { r: 0, g: 0, b: 0 };
 depthColor(22, SHALLOW);
 
 const vec3 = (c: Rgb) => `vec3(${c.r.toFixed(4)}, ${c.g.toFixed(4)}, ${c.b.toFixed(4)})`;
+/** The dark map mixes in linear light: its colours are too dark for the 2.2 power to be close enough. */
+const linear = (hex: string) => {
+  const c = hexRgb(hex);
+  return `vec3(${[c.r, c.g, c.b].map((v) => srgbToLinear(v).toFixed(6)).join(", ")})`;
+};
 const PASSED = ["heightFt", "lineShade", "coastKm", "countyKm", "grade"].map((name) => ({ name, varying: `v${name[0]!.toUpperCase()}${name.slice(1)}` }));
 
 /** Puts the lines into the land's shader. If Three.js ever renames the places they hook into, the shader is left as it was. */
@@ -34,13 +41,14 @@ export function patchLandShader(shader: LandShader, on: LandLineSwitches): boole
   shader.uniforms.contoursOn = on.contours;
   shader.uniforms.countyOn = on.county;
   shader.uniforms.detailOn = on.detail ?? { value: 0 };
+  shader.uniforms.darkOn = on.dark ?? { value: 0 };
   const varyings = PASSED.map((p) => `varying float ${p.varying};`).join("\n") + "\nvarying vec2 vLandAt;";
   shader.vertexShader = shader.vertexShader
     .replace("#include <common>", `#include <common>\n${PASSED.map((p) => `attribute float ${p.name};`).join("\n")}\n${varyings}`)
     .replace("#include <begin_vertex>", `#include <begin_vertex>\n${PASSED.map((p) => `${p.varying} = ${p.name};`).join("\n")}\nvLandAt = position.xz;`);
   // Mixed in screen colours (the 2.2 power), as the land's own colours are.
   shader.fragmentShader = shader.fragmentShader
-    .replace("#include <common>", `#include <common>\nuniform float contoursOn;\nuniform float countyOn;\nuniform float detailOn;\n${varyings}\n${CONTOUR_GLSL}${SHORE_GLSL}${DETAIL_GLSL}`)
+    .replace("#include <common>", `#include <common>\nuniform float contoursOn;\nuniform float countyOn;\nuniform float detailOn;\nuniform float darkOn;\n${varyings}\n${CONTOUR_GLSL}${SHORE_GLSL}${DETAIL_GLSL}`)
     .replace(
       "#include <color_fragment>",
       `#include <color_fragment>
@@ -55,7 +63,11 @@ export function patchLandShader(shader: LandShader, on: LandLineSwitches): boole
   float dim = countyDim(vCountyKm, vCoastKm, countyPx);
   float surf = vCountyKm > 0.0 ? surfStrength(vCoastKm, coastPx) : 0.0;
   float county = countyOn * (vHeightFt > 2500.0 ? 0.3 : 0.6) * countyLineStrength(vCountyKm, vCoastKm, countyPx);
-  if (strength + sand + shallow + surf + county > 0.0 || dim < 1.0) {
+  if (darkOn > 0.5) {
+    vec3 night = mix(diffuseColor.rgb, ${linear(DARK_MAP.border)}, 0.4 * strength) * mix(1.0, dim, 0.4);
+    night = mix(night, ${linear(DARK_MAP.border)}, 0.6 * county);
+    diffuseColor.rgb = mix(${linear(DARK_MAP.sea)}, night, clamp(vCoastKm / max(coastPx, 0.00001) + 0.5, 0.0, 1.0));
+  } else if (strength + sand + shallow + surf + county > 0.0 || dim < 1.0) {
     vec3 land = pow(max(diffuseColor.rgb, vec3(0.0)), vec3(1.0 / 2.2));
     land = mix(land, min(vec3(1.0), ${vec3(BEACH)} * mix(1.0, vLineShade, 0.6)), sand);
     land = mix(land, ${vec3(SHALLOW)}, shallow);
@@ -71,7 +83,7 @@ export function patchLandShader(shader: LandShader, on: LandLineSwitches): boole
   return true;
 }
 
-export function addLandLines(material: THREE.MeshStandardMaterial, on: LandLineSwitches): void {
+export function addLandLines(material: THREE.Material, on: LandLineSwitches): void {
   material.onBeforeCompile = (shader) => {
     patchLandShader(shader, on);
   };
