@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { RouteProps } from "@/core/types";
 import { chatOf, progressOf, type ResearchDoc, type Section, type Term } from "./format";
-import { Glossary, LibraryProvider, Models, NextQueue, SectionQuotes, SourceList, TermText } from "./LibraryView";
+import { Glossary, LibraryProvider, isStudyTab, Models, NextQueue, SectionQuotes, SourceList, TermText } from "./LibraryView";
 import { useResearchDoc } from "./live";
 import { closePage, useInWorkspace, useWorkspaceOwner } from "@/core/shell/workspacePages";
 import { openFloatPaper } from "./float";
@@ -78,7 +78,7 @@ export function ReportPage({
                   Float beside work
                 </button>
               )}
-              {live?.status === "done" && (
+              {live?.status === "done" && live.thinking.length > 0 && (
                 <button className="rs-btn" onClick={playing ? stop : play}>
                   {playing ? "Show finished" : "Watch it compile"}
                 </button>
@@ -269,8 +269,9 @@ function Reading({ doc, numbered, focus }: { doc: ResearchDoc; numbered?: Map<st
       <div className="rs-scroll" style={{ padding: "6px 22px 16px" }}>
         {tab === "Report" && (
           <>
-            <ReportIdeas doc={doc} />
+            {!isStudyTab(doc) && <ReportIdeas doc={doc} />}
             <Sections doc={doc} numbered={numbered} chips={!numbered} focusedSectionId={focusedSectionId} />
+            {isStudyTab(doc) && <ReportIdeas doc={doc} />}
             <Closing doc={doc} style={{ marginTop: 18 }} />
           </>
         )}

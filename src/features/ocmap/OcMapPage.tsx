@@ -16,6 +16,7 @@ import {
   Eye,
   Flame,
   Gauge,
+  GraduationCap,
   Hash,
   Layers,
   MapPin,
@@ -31,6 +32,7 @@ import {
   X,
 } from "lucide-react";
 import type { RouteProps } from "@/core/types";
+import { openPage } from "@/core/shell/workspacePages";
 import * as ResearchFloat from "@/features/research/float";
 import {
   OC_CITIES,
@@ -42,11 +44,14 @@ import {
 } from "./data/cities";
 import {
   OC_LANDMARKS,
+  OC_TERRAIN_NOTE,
   OC_TERRAIN_SOURCES,
   classifyMicroclimate,
   sampleElevationFt,
 } from "./data/terrain";
 import {
+  cloudDeckAt,
+  cloudDeckText,
   getRainingStations,
   getScenarioWeatherSnapshot,
   interpolateWeatherAt,
@@ -54,11 +59,15 @@ import {
 import {
   OC_ZIPS,
   OC_ZIP_SOURCES,
-  findNearestZip,
+  nearPlaceText,
   getZipByCode,
   getZipPopulationRank,
   getZipsForCity,
 } from "./data/zips";
+import { legendFor } from "./palette";
+import { usePageDrawers } from "./pageDrawers";
+import { createLatestRequest } from "./stageKit";
+import { placeById } from "./harbors";
 import { OcMapStage } from "./scene";
 import type {
   CameraPresetId,
@@ -92,16 +101,18 @@ function openResearchTab(
 }
 
 const DEFAULT_LAYERS: OcMapLayerState = {
-  shadingMode: "elevation",
-  populationMode: "city",
+  shadingMode: "dark_map",
+  populationMode: "off",
   populationMetric: "population",
-  verticalExaggeration: 2.8,
-  showContours: true,
-  showRainAndClouds: true,
-  showWeatherBeacons: true,
+  verticalExaggeration: 1.0,
+  showContours: false,
+  showRainAndClouds: false,
+  showWeatherBeacons: false,
   showFreeways: true,
+  showStreets: true,
+  showCityBoundaries: true,
   showRivers: true,
-  showPeaks: true,
+  showPeaks: false,
 };
 
 const MICROCLIMATE_META: Record<
@@ -173,6 +184,7 @@ const SCENARIO_BUTTONS: {
 ];
 
 const SHADING_MODES: { id: MapShadingMode; label: string }[] = [
+  { id: "dark_map", label: "Dark Map" },
   { id: "elevation", label: "Elevation Relief" },
   { id: "weather_radar", label: "Rain Radar" },
   { id: "population_density", label: "Pop Density" },
@@ -180,12 +192,12 @@ const SHADING_MODES: { id: MapShadingMode; label: string }[] = [
 ];
 
 const CAMERA_PRESETS: { id: CameraPresetId; label: string }[] = [
-  { id: "full_county", label: "Full County" },
+  { id: "top_down", label: "North-Up Map" },
+  { id: "full_county", label: "Full County 3D" },
   { id: "saddleback", label: "Saddleback Peaks" },
   { id: "coastal_bluffs", label: "Coastal Bluffs" },
   { id: "central_basin", label: "Central Basin" },
   { id: "south_foothills", label: "South Foothills" },
-  { id: "top_down", label: "Top-Down GIS" },
 ];
 
 type SearchResult =
@@ -199,6 +211,9 @@ type SearchResult =
       lng: number;
       elevFt: number;
     };
+
+/** Under this the weather cards would cover the map, so they fold into one line. */
+const TIGHT_VIEW_PX = 520;
 
 type DirectoryTab = "cities" | "zips" | "peaks";
 
@@ -254,40 +269,47 @@ function isValidWeatherSnapshot(data: unknown): data is WeatherSnapshot {
 }
 
 export function OcMapPage(_props: RouteProps) {
+  const pageRef = React.useRef<HTMLDivElement | null>(null);
   const stageContainerRef = React.useRef<HTMLDivElement | null>(null);
   const stageRef = React.useRef<OcMapStage | null>(null);
+  const weatherCardsRef = React.useRef<HTMLDivElement | null>(null);
+  const weatherLineRef = React.useRef<HTMLButtonElement | null>(null);
+  const bottomStripRef = React.useRef<HTMLDivElement | null>(null);
 
   const [layers, setLayers] = React.useState<OcMapLayerState>(DEFAULT_LAYERS);
   const [scenarioId, setScenarioId] = React.useState<WeatherScenarioId>("live");
-  const scenarioIdRef = React.useRef<WeatherScenarioId>("live");
+  const [weatherRequest] = React.useState(createLatestRequest);
   const [weather, setWeather] = React.useState<WeatherSnapshot>(() =>
     getScenarioWeatherSnapshot("live"),
   );
   const [weatherLoading, setWeatherLoading] = React.useState<boolean>(false);
   const [weatherError, setWeatherError] = React.useState<string | null>(null);
 
-  const [selected, setSelected] = React.useState<SelectedMapEntity>({
-    kind: "landmark",
-    id: "santiago-peak",
-  });
+  const [selected, setSelected] = React.useState<SelectedMapEntity>(null);
   const [hoveredEntity, setHoveredEntity] = React.useState<SelectedMapEntity>(null);
   const [probe, setProbe] = React.useState<TerrainProbeResult | null>(null);
 
   const [searchQuery, setSearchQuery] = React.useState("");
   const [searchFocused, setSearchFocused] = React.useState(false);
   const [dirTab, setDirTab] = React.useState<DirectoryTab>("cities");
-  const [leftOpen, setLeftOpen] = React.useState(true);
-  const [rightOpen, setRightOpen] = React.useState(true);
-  const [activePreset, setActivePreset] = React.useState<CameraPresetId>("full_county");
+  const { leftOpen, rightOpen, narrow, setLeftOpen, setRightOpen } = usePageDrawers(pageRef, {
+    left: true,
+    right: true,
+  });
+  const [tightView, setTightView] = React.useState(false);
+  const [weatherOpen, setWeatherOpen] = React.useState(false);
+  const weatherFolds = narrow || tightView;
+  const [activePreset, setActivePreset] = React.useState<CameraPresetId>("top_down");
   const [stageError, setStageError] = React.useState<string | null>(null);
   const [contextLost, setContextLost] = React.useState(false);
+  const [stageEpoch, setStageEpoch] = React.useState(0);
 
   // Refs holding latest state for initial OcMapStage mount without recreating WebGL context
   const initialLayersRef = React.useRef(layers);
   const initialWeatherRef = React.useRef(weather);
   const initialSelectedRef = React.useRef(selected);
 
-  // Mount Three.js stage cleanly (OcMapStage owns its own ResizeObserver & synchronous resize render)
+  // Mount Three.js stage cleanly; a new stageEpoch rebuilds only this (OcMapStage owns its own ResizeObserver & synchronous resize render)
   React.useEffect(() => {
     const container = stageContainerRef.current;
     if (!container) return;
@@ -315,6 +337,14 @@ export function OcMapPage(_props: RouteProps) {
           onContextLost: (lost) => {
             setContextLost(lost);
           },
+          onViewWidth: (width) => setTightView(width < TIGHT_VIEW_PX),
+          // Folded weather counts as its one line, also while the user has it open over the map.
+          freeRect: () => {
+            const view = container.getBoundingClientRect();
+            const above = (weatherLineRef.current ?? weatherCardsRef.current)?.getBoundingClientRect().bottom ?? view.top;
+            const below = bottomStripRef.current?.getBoundingClientRect().top ?? view.bottom;
+            return { x: 0, y: above - view.top, w: view.width, h: below - above };
+          },
         },
       });
       stageRef.current = stage;
@@ -333,7 +363,16 @@ export function OcMapPage(_props: RouteProps) {
       stage?.dispose();
       stageRef.current = null;
     };
-  }, []);
+  }, [stageEpoch, setRightOpen]);
+
+  const restartStage = () => {
+    initialLayersRef.current = layers;
+    initialWeatherRef.current = weather;
+    initialSelectedRef.current = selected;
+    setHoveredEntity(null);
+    setProbe(null);
+    setStageEpoch((n) => n + 1);
+  };
 
   // Push state updates cleanly into the Three.js stage
   React.useEffect(() => {
@@ -344,19 +383,31 @@ export function OcMapPage(_props: RouteProps) {
     stageRef.current?.setWeather(weather);
   }, [weather]);
 
+  // The weather cards changed height: frame the map for the space that is left now
+  React.useEffect(() => {
+    stageRef.current?.refit();
+  }, [weather, weatherFolds]);
+
+  // Place names keep clear of the cards; the stage measures them, and again whenever one changes size
+  React.useEffect(() => {
+    const over = stageContainerRef.current?.parentElement?.querySelectorAll<HTMLElement>("[data-oc-over-map]");
+    stageRef.current?.setCards(over ? [...over] : []);
+  }, [stageEpoch, leftOpen, rightOpen, narrow]);
+
   React.useEffect(() => {
     stageRef.current?.setSelected(selected);
   }, [selected]);
 
   // Fetch live Open-Meteo weather snapshot from API route
   const fetchLiveWeather = React.useCallback(async (forceRefresh = false) => {
+    const { signal, isCurrent } = weatherRequest.start();
     setWeatherLoading(true);
     setWeatherError(null);
     try {
       const url = forceRefresh
         ? "/api/ocmap/weather?refresh=1"
         : "/api/ocmap/weather";
-      const res = await fetch(url, { cache: "no-store" });
+      const res = await fetch(url, { cache: "no-store", signal });
       if (!res.ok) {
         throw new Error(`Weather API returned HTTP ${res.status}`);
       }
@@ -364,39 +415,39 @@ export function OcMapPage(_props: RouteProps) {
       if (!isValidWeatherSnapshot(payload)) {
         throw new Error("Invalid weather payload received");
       }
-      if (scenarioIdRef.current !== "live") return;
-      setWeather(payload);
+      if (isCurrent()) setWeather(payload);
     } catch (err) {
-      if (scenarioIdRef.current !== "live") return;
-      const fallback = getScenarioWeatherSnapshot("live");
-      setWeather(fallback);
+      if (!isCurrent()) return;
+      setWeather(getScenarioWeatherSnapshot("live"));
       setWeatherError(
         err instanceof Error
           ? `Using climatology fallback (${err.message})`
           : "Using climatology fallback",
       );
     } finally {
-      setWeatherLoading(false);
+      if (isCurrent()) setWeatherLoading(false);
     }
-  }, []);
+  }, [weatherRequest]);
 
-  // Load live weather once on mount
+  // Load live weather once on mount; leaving the page drops whatever is still on its way
   React.useEffect(() => {
     void fetchLiveWeather(false);
-  }, [fetchLiveWeather]);
+    return () => weatherRequest.cancel();
+  }, [fetchLiveWeather, weatherRequest]);
 
   const handleSelectScenario = React.useCallback(
     (nextId: WeatherScenarioId) => {
-      scenarioIdRef.current = nextId;
       setScenarioId(nextId);
-      setWeatherError(null);
       if (nextId === "live") {
         void fetchLiveWeather(false);
       } else {
+        weatherRequest.cancel();
+        setWeatherLoading(false);
+        setWeatherError(null);
         setWeather(getScenarioWeatherSnapshot(nextId));
       }
     },
-    [fetchLiveWeather],
+    [fetchLiveWeather, weatherRequest],
   );
 
   const handleSelectEntity = React.useCallback(
@@ -411,11 +462,11 @@ export function OcMapPage(_props: RouteProps) {
         const z = getZipByCode(entity.zip);
         if (z) stageRef.current?.flyToLatLng(z.lat, z.lng, z.elevationFt);
       } else if (entity.kind === "landmark") {
-        const lm = OC_LANDMARKS.find((item) => item.id === entity.id);
+        const lm = placeById(entity.id);
         if (lm) stageRef.current?.flyToLatLng(lm.lat, lm.lng, lm.elevationFt);
       }
     },
-    [],
+    [setRightOpen],
   );
 
   const handleCameraPreset = React.useCallback((preset: CameraPresetId) => {
@@ -561,7 +612,7 @@ export function OcMapPage(_props: RouteProps) {
 
   const selectedLandmark = React.useMemo<OcLandmark | null>(() => {
     if (!selected || selected.kind !== "landmark") return null;
-    return OC_LANDMARKS.find((lm) => lm.id === selected.id) ?? null;
+    return placeById(selected.id) ?? null;
   }, [selected]);
 
   const selectedWeather = React.useMemo<LocalWeatherSample | null>(() => {
@@ -623,7 +674,7 @@ export function OcMapPage(_props: RouteProps) {
       const z = getZipByCode(hoveredEntity.zip);
       return z ? `ZIP ${z.zip} · ${z.city}` : null;
     }
-    const lm = OC_LANDMARKS.find((item) => item.id === hoveredEntity.id);
+    const lm = placeById(hoveredEntity.id);
     return lm ? `${lm.name} · ${fmtInt(lm.elevationFt)} ft` : null;
   }, [hoveredEntity]);
 
@@ -658,19 +709,15 @@ export function OcMapPage(_props: RouteProps) {
     }
   };
 
-  const probeFallbackCity = probe
-    ? probe.nearestCityName || findNearestCity(probe.lat, probe.lng).name
-    : "";
-  const probeFallbackZip = probe
-    ? probe.nearestZip || findNearestZip(probe.lat, probe.lng).zip
-    : "";
-
   return (
-    <div className="bg-[#070b14] text-slate-100 h-full w-full flex overflow-hidden relative select-none">
+    <div
+      ref={pageRef}
+      className="bg-[#070b14] text-slate-100 h-full w-full flex overflow-hidden relative select-none"
+    >
       {/* LEFT CONTROL DRAWER */}
       <aside
         className={`${
-          leftOpen ? "w-[268px] translate-x-0" : "w-0 -translate-x-full border-r-0"
+          leftOpen ? "w-[268px] max-w-[50%] translate-x-0" : "w-0 -translate-x-full border-r-0"
         } shrink-0 z-20 transition-all duration-200 bg-slate-950/88 backdrop-blur-md border-r border-slate-800/80 flex flex-col overflow-hidden relative`}
       >
         <div className="px-3 py-3 border-b border-slate-800/80 shrink-0">
@@ -707,6 +754,25 @@ export function OcMapPage(_props: RouteProps) {
             <span className="font-mono font-semibold text-slate-100">
               {fmtInt(OC_COUNTY_TOTAL_POPULATION)}
             </span>
+          </div>
+
+          <div className="mt-2 grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              onClick={() => openPage("/faults", "SoCal Faults 3D")}
+              className="flex items-center justify-center gap-1.5 rounded border border-slate-800 bg-slate-900/70 hover:bg-slate-800 px-2 py-1 text-[11px] text-rose-300 transition-colors"
+            >
+              <Activity className="w-3.5 h-3.5" />
+              Faults 3D
+            </button>
+            <button
+              type="button"
+              onClick={() => openPage("/learn", "Learning Hub")}
+              className="flex items-center justify-center gap-1.5 rounded border border-slate-800 bg-slate-900/70 hover:bg-slate-800 px-2 py-1 text-[11px] text-emerald-300 transition-colors"
+            >
+              <GraduationCap className="w-3.5 h-3.5" />
+              Learn Hub
+            </button>
           </div>
 
           {/* INSTANT SEARCH */}
@@ -843,7 +909,6 @@ export function OcMapPage(_props: RouteProps) {
               <button
                 type="button"
                 onClick={() => {
-                  scenarioIdRef.current = "live";
                   setScenarioId("live");
                   void fetchLiveWeather(true);
                 }}
@@ -948,7 +1013,7 @@ export function OcMapPage(_props: RouteProps) {
               className="w-full accent-cyan-400 cursor-pointer h-1.5 bg-slate-800 rounded-lg"
             />
             <div className="flex justify-between text-[9px] text-slate-500 font-mono">
-              <span>1.0× True Scale</span>
+              <span>1.0× Flattest</span>
               <span>2.8×</span>
               <span>6.0× Dramatic</span>
             </div>
@@ -974,7 +1039,15 @@ export function OcMapPage(_props: RouteProps) {
                   },
                   {
                     key: "showFreeways",
-                    label: "Major Freeways (I-5, 405, 55, 91, 73, 241, PCH)",
+                    label: "Major Freeways (I-5, 405, 605, 55, 91, 73, 241, 74, PCH)",
+                  },
+                  {
+                    key: "showStreets",
+                    label: "Streets & Names (small streets as you zoom in)",
+                  },
+                  {
+                    key: "showCityBoundaries",
+                    label: "City Boundaries",
                   },
                   {
                     key: "showRivers",
@@ -990,6 +1063,8 @@ export function OcMapPage(_props: RouteProps) {
                     | "showRainAndClouds"
                     | "showWeatherBeacons"
                     | "showFreeways"
+                    | "showStreets"
+                    | "showCityBoundaries"
                     | "showRivers"
                     | "showPeaks";
                   label: string;
@@ -1063,6 +1138,7 @@ export function OcMapPage(_props: RouteProps) {
         {!leftOpen && (
           <button
             type="button"
+            data-oc-over-map=""
             onClick={() => setLeftOpen(true)}
             className="absolute left-3 top-3 z-20 flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-slate-950/88 backdrop-blur-md border border-slate-700/80 text-xs text-slate-100 hover:border-cyan-400/60 shadow-lg"
           >
@@ -1074,6 +1150,7 @@ export function OcMapPage(_props: RouteProps) {
         {!rightOpen && (
           <button
             type="button"
+            data-oc-over-map=""
             onClick={() => setRightOpen(true)}
             className="absolute right-3 top-3 z-20 flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-slate-950/88 backdrop-blur-md border border-slate-700/80 text-xs text-slate-100 hover:border-cyan-400/60 shadow-lg"
           >
@@ -1084,10 +1161,38 @@ export function OcMapPage(_props: RouteProps) {
 
         {/* TOP-RIGHT FLOATING "ACTIVE RAIN & HIGH-ELEVATION WEATHER" CHIPS */}
         <div
-          className={`absolute top-3 ${
-            rightOpen ? "right-3" : "right-28"
+          ref={weatherCardsRef}
+          data-oc-over-map=""
+          className={`absolute ${
+            narrow ? "top-12 left-3 right-3" : rightOpen ? "top-3 right-3" : "top-3 right-28"
           } z-10 flex flex-col items-end gap-2 max-w-[380px] pointer-events-none`}
         >
+          {weatherFolds && (
+            <button
+              ref={weatherLineRef}
+              type="button"
+              data-oc-weather-line=""
+              aria-expanded={weatherOpen}
+              onClick={() => setWeatherOpen((open) => !open)}
+              className="pointer-events-auto flex max-w-full items-center gap-1.5 rounded-md bg-slate-950/88 backdrop-blur-md border border-slate-700/80 hover:border-cyan-400/60 px-2.5 py-1.5 text-[11px] text-slate-100 shadow-lg"
+            >
+              {rainingStations.length > 0 ? (
+                <CloudRain className="w-3.5 h-3.5 shrink-0 text-sky-400" />
+              ) : (
+                <Sun className="w-3.5 h-3.5 shrink-0 text-amber-300" />
+              )}
+              <span className="truncate">
+                {rainingStations.length > 0
+                  ? `Rain in ${rainingStations.length} zone${rainingStations.length === 1 ? "" : "s"}`
+                  : "Dry"}
+                {coastReading && ` · Coast ${Math.round(coastReading.tempF)}°F`}
+                {santiagoReading && ` · Peak ${Math.round(santiagoReading.tempF)}°F`}
+              </span>
+              <ChevronRight className={`w-3.5 h-3.5 shrink-0 text-cyan-300 transition-transform ${weatherOpen ? "rotate-90" : ""}`} />
+            </button>
+          )}
+          {(!weatherFolds || weatherOpen) && (
+          <>
           {/* Rain Watch Chip */}
           <div className="pointer-events-auto rounded-lg bg-slate-950/82 backdrop-blur-md border border-slate-700/75 shadow-xl px-3 py-2 text-[11px] w-full">
             <div className="flex items-center justify-between gap-2 mb-1">
@@ -1170,9 +1275,7 @@ export function OcMapPage(_props: RouteProps) {
                     </span>
                   </div>
                   <div className="text-[9.5px] text-slate-400 truncate">
-                    {santiagoReading.cloudBaseFt <= santiagoReading.elevationFt
-                      ? "In cloud deck"
-                      : `Base ${fmtInt(santiagoReading.cloudBaseFt)} ft`}
+                    {cloudDeckText(santiagoReading, santiagoReading.elevationFt)}
                   </div>
                 </button>
               )}
@@ -1212,6 +1315,8 @@ export function OcMapPage(_props: RouteProps) {
               )}
             </div>
           )}
+          </>
+          )}
         </div>
 
         {/* Hover Entity Floating Tag */}
@@ -1220,13 +1325,13 @@ export function OcMapPage(_props: RouteProps) {
             data-oc-context-lost=""
             className="absolute inset-x-4 top-20 z-30 mx-auto flex max-w-md items-center justify-between gap-3 rounded-xl border border-amber-400/40 bg-amber-950/92 px-3.5 py-2.5 text-xs text-amber-100 shadow-2xl backdrop-blur-md"
           >
-            <span>WebGL 3D terrain context paused by graphics driver. Wait a moment or reload to restore.</span>
+            <span>The graphics driver paused the 3D map. Your layers and selection are kept.</span>
             <button
               type="button"
-              onClick={() => window.location.reload()}
+              onClick={restartStage}
               className="shrink-0 rounded-md border border-amber-300/40 bg-amber-500/20 px-2.5 py-1 font-medium text-amber-100 hover:bg-amber-500/35"
             >
-              Reload
+              Restart 3D view
             </button>
           </div>
         )}
@@ -1241,7 +1346,7 @@ export function OcMapPage(_props: RouteProps) {
         )}
 
         {/* BOTTOM LIVE TELEMETRY STRIP */}
-        <div className="absolute bottom-3 left-3 right-3 z-10 pointer-events-none flex flex-wrap items-end justify-between gap-2">
+        <div ref={bottomStripRef} data-oc-over-map="" className="absolute bottom-3 left-3 right-3 z-10 pointer-events-none flex flex-wrap items-end justify-between gap-2">
           <div className="rounded-lg bg-slate-950/85 backdrop-blur-md border border-slate-800/90 px-3 py-1.5 shadow-xl text-[11px] flex flex-wrap items-center gap-x-3 gap-y-1 max-w-[78%]">
             {probe ? (
               <>
@@ -1273,12 +1378,13 @@ export function OcMapPage(_props: RouteProps) {
                 </span>
                 <span className="text-slate-600">|</span>
                 <span className="text-emerald-200 truncate">
-                  {probeFallbackCity} · ZIP {probeFallbackZip}
+                  {nearPlaceText(probe)}
                 </span>
               </>
             ) : (
               <span className="text-slate-400">
-                Hover terrain to probe elevation &amp; rain · Click any City/ZIP pillar or Peak · Drag to orbit, scroll to zoom
+                Hover terrain to probe elevation &amp; rain · Click any City/ZIP pillar or Peak ·{" "}
+                {activePreset === "top_down" ? "Drag to move, right-drag to tilt, scroll to zoom" : "Drag to orbit, scroll to zoom"}
               </span>
             )}
           </div>
@@ -1291,7 +1397,7 @@ export function OcMapPage(_props: RouteProps) {
       <aside
         data-oc-inspector={rightOpen ? "open" : "closed"}
         className={`${
-          rightOpen ? "w-[292px] translate-x-0" : "w-0 translate-x-full border-l-0"
+          rightOpen ? "w-[292px] max-w-[50%] translate-x-0" : "w-0 translate-x-full border-l-0"
         } shrink-0 z-20 transition-all duration-200 bg-slate-950/90 backdrop-blur-md border-l border-slate-800/80 flex flex-col overflow-hidden`}
       >
         <div className="px-3.5 py-2.5 border-b border-slate-800/80 flex items-center justify-between shrink-0">
@@ -1580,6 +1686,7 @@ export function OcMapPage(_props: RouteProps) {
               </div>
 
               <SourceLinks sources={OC_TERRAIN_SOURCES} />
+              <p className="text-[10px] text-slate-400 leading-relaxed">{OC_TERRAIN_NOTE}</p>
             </div>
           )}
 
@@ -1850,7 +1957,8 @@ function WeatherCard({
   elevationFt: number;
   highlightCloudBase?: boolean;
 }) {
-  const inClouds = sample.cloudBaseFt <= elevationFt;
+  const deck = cloudDeckAt(sample, elevationFt);
+  const inClouds = highlightCloudBase && deck === "inside";
   return (
     <div className="rounded-md bg-slate-950/85 border border-sky-500/30 p-2.5 space-y-2">
       <div className="flex items-center justify-between gap-2">
@@ -1870,7 +1978,7 @@ function WeatherCard({
         </span>
       </div>
 
-      {highlightCloudBase && inClouds && (
+      {inClouds && (
         <div className="px-2 py-1 rounded bg-sky-500/20 border border-sky-400/50 text-[10px] font-semibold text-sky-100 uppercase tracking-wide flex items-center gap-1.5">
           <Cloud className="w-3 h-3 shrink-0" />
           <span>
@@ -1914,7 +2022,7 @@ function WeatherCard({
         <span aria-hidden="true" className="text-slate-600">·</span>
         <span className="whitespace-nowrap">Cloud {Math.round(sample.cloudCoverPct)}%</span>
         <span aria-hidden="true" className="text-slate-600">·</span>
-        <span className="whitespace-nowrap">Base {fmtInt(sample.cloudBaseFt)} ft</span>
+        <span className="whitespace-nowrap">{deck === "none" ? "No cloud deck" : `Base ${fmtInt(sample.cloudBaseFt)} ft`}</span>
         <span aria-hidden="true" className="text-slate-600">·</span>
         <span className="inline-flex items-center gap-0.5 whitespace-nowrap">
           <Gauge className="w-2.5 h-2.5 shrink-0" />
@@ -1952,72 +2060,21 @@ function SourceLinks({ sources }: { sources: SourceRef[] }) {
 }
 
 function ShadingLegend({ mode }: { mode: MapShadingMode }) {
-  if (mode === "elevation") {
-    return (
-      <div data-oc-legend="" className="rounded-lg bg-slate-950/85 backdrop-blur-md border border-slate-800/90 px-2.5 py-1.5 shadow-xl text-[9.5px] w-[190px]">
-        <div className="flex justify-between text-slate-400 mb-1">
-          <span>0 ft Coast</span>
-          <span>5,689 ft Peak</span>
-        </div>
-        <div
-          className="h-2 rounded-full"
-          style={{
-            background:
-              "linear-gradient(90deg, #0ea5e9 0%, #22c55e 22%, #eab308 50%, #f97316 74%, #e2e8f0 100%)",
-          }}
-        />
-      </div>
-    );
-  }
-  if (mode === "weather_radar") {
-    return (
-      <div data-oc-legend="" className="rounded-lg bg-slate-950/85 backdrop-blur-md border border-slate-800/90 px-2.5 py-1.5 shadow-xl text-[9.5px] w-[190px]">
-        <div className="flex justify-between text-slate-400 mb-1">
-          <span>Drizzle</span>
-          <span>Mod</span>
-          <span>Heavy</span>
-        </div>
-        <div
-          className="h-2 rounded-full"
-          style={{
-            background:
-              "linear-gradient(90deg, #1e293b 0%, #22c55e 28%, #eab308 56%, #f97316 78%, #ec4899 100%)",
-          }}
-        />
-      </div>
-    );
-  }
-  if (mode === "population_density") {
-    return (
-      <div data-oc-legend="" className="rounded-lg bg-slate-950/85 backdrop-blur-md border border-slate-800/90 px-2.5 py-1.5 shadow-xl text-[9.5px] w-[190px]">
-        <div className="flex justify-between text-slate-400 mb-1">
-          <span>Low Density</span>
-          <span>Dense Core</span>
-        </div>
-        <div
-          className="h-2 rounded-full"
-          style={{
-            background:
-              "linear-gradient(90deg, #0f172a 0%, #0d9488 35%, #f59e0b 70%, #f43f5e 100%)",
-          }}
-        />
-      </div>
-    );
-  }
+  const legend = legendFor(mode);
   return (
     <div data-oc-legend="" className="rounded-lg bg-slate-950/85 backdrop-blur-md border border-slate-800/90 px-2.5 py-1.5 shadow-xl text-[9.5px] w-[190px]">
-      <div className="flex justify-between text-slate-400 mb-1">
-        <span>Ocean</span>
-        <span>Chaparral</span>
-        <span>Summit</span>
+      <div className="h-2 rounded-full" style={{ background: legend.gradient }} />
+      <div className="relative mt-1 h-3 text-slate-300">
+        {legend.ticks.map((tick) => (
+          <span
+            key={tick.text}
+            className="absolute whitespace-nowrap leading-3"
+            style={{ left: `${tick.at * 100}%`, transform: `translateX(-${tick.at * 100}%)` }}
+          >
+            {tick.text}
+          </span>
+        ))}
       </div>
-      <div
-        className="h-2 rounded-full"
-        style={{
-          background:
-            "linear-gradient(90deg, #0c4a6e 0%, #365314 38%, #78716c 76%, #cbd5e1 100%)",
-        }}
-      />
     </div>
   );
 }

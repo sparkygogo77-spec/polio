@@ -16,13 +16,14 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import {
   ADULT_BODY_SEGMENTS,
   ALL_ANATOMY_STRUCTURES,
+  ALL_SYSTEMS,
   CAMERA_PRESETS,
   getConnectedStructures,
-  getStructureBounds,
 } from "./catalog.ts";
 import type {
   AnatomyOrganShape,
   AnatomyPhysiologyState,
+  AnatomyRegion,
   AnatomySliceState,
   AnatomyStructure,
   AnatomySystem,
@@ -31,12 +32,30 @@ import type {
   BodyShellMode,
   CameraPresetId,
 } from "./types.ts";
+import { outwardFrom, pressUnderSkin, segmentProfile, tuckUnderSkin } from "./bodyOutline.ts";
+import { drawerShift, fitBoxDistance, freeWidth, type DrawerCover } from "./cameraFit.ts";
+import { buildSideSheet, buildTrunkSheet, pressUnderTrunk, tuckUnderTrunk } from "./trunkMuscles.ts";
+import { endBesideAnkle } from "./ankleBones.ts";
+import { buildPelvisBone } from "./pelvisBones.ts";
+import { BOWEL_RINGS, bowelRadius, buildBowelApron, tuckBehindApron } from "./bowelApron.ts";
+import { buildBreastbone } from "./breastbone.ts";
+import { buildHipPart } from "./hipBones.ts";
+import { buildKneePart } from "./kneeBones.ts";
+import { fitThighMuscle } from "./thighEnds.ts";
+import { buildSkinPatch } from "./skinSheets.ts";
+import { HAND_THICKNESS, liesInHand } from "./limbSize.ts";
+import { buildHandFootBone, footPieces, handPieces, joinPieces } from "./handFootBones.ts";
+import { buildRibBars } from "./ribBars.ts";
+import { buildShoulderPart } from "./shoulderBones.ts";
+import { buildSkullBone } from "./skullBones.ts";
+import { buildFaceMuscle, buildHeadSheet, buildShoulderCap } from "./wrapMuscles.ts";
 import {
   SliceIndicatorRig,
   SYSTEM_XRAY_PROFILES,
   VIEW_MODE_THEMES,
   createRadiographStructureMaterial,
   createXrayBodyShellMaterial,
+  getSoloSystemTuning,
   type XraySystemProfile,
 } from "./xrayMaterials.ts";
 
@@ -72,6 +91,8 @@ interface PathwayVisual {
   baseColor: THREE.Color;
   xrayCoreBase: THREE.Color;
   xrayRimBase: THREE.Color;
+  baseXrayDensity: number;
+  baseXrayRimPower: number;
   profile: XraySystemProfile;
   mainMeshes: THREE.Mesh[];
   mainMaterial: THREE.MeshStandardMaterial;
@@ -87,6 +108,11 @@ interface PathwayVisual {
   isBreathingRib: boolean;
   organKind: AnatomyOrganShape["kind"] | null;
   effectiveLayerDepth: number;
+  /** Solid view draws it fully solid, hiding what is behind it: muscles and organs. */
+  solidBody: boolean;
+  /** The part in the body at rest. Measured on first use. */
+  restBounds: THREE.Box3 | null;
+  baseRenderOrder: number;
   basePosition: THREE.Vector3;
   baseScale: THREE.Vector3;
   peelAlpha: number;
@@ -120,7 +146,7 @@ interface CameraFlight {
   duration: number;
 }
 
-const MAX_PULSE_INSTANCES = 960;
+const MAX_PULSE_INSTANCES = 1800;
 const CLICK_DRAG_THRESHOLD_PX = 6;
 const UP_AXIS = new THREE.Vector3(0, 1, 0);
 
@@ -146,6 +172,29 @@ const SYSTEM_PULSE_COLORS: Record<AnatomySystem, number> = {
   peripheral: 0xfde047,
   autonomic: 0x5eead4,
 };
+
+/** In Solid, how much of its normal opacity a part keeps while another one is picked. */
+const SOLID_REST_OPACITY = 0.9;
+/** Solid view: a muscle in front of the picked part. */
+const SOLID_THIN_MUSCLE = 0.18;
+/** How far round the picked part, in metres, its cover is thinned. */
+const COVER_MARGIN = 0.03;
+/** Drawn after every solid part, and before the halos. */
+const AFTER_SOLID_ORDER = 4.5;
+/** How far under the trunk's surface organs keep, behind the chest and belly muscles, and the most any point is moved for it. */
+const ORGAN_UNDER = 0.0115;
+/** Lungs keep deeper, as they swell with each breath. */
+const LUNG_UNDER = 0.0145;
+const ORGAN_MOST = 0.012;
+/** Shapes that repeat separate bones of the Skeleton: a simple rib cage and spine for when it is off, and each whole hand and foot. */
+const BONE_DOUBLES: ReadonlySet<string> = new Set([
+  "organ-ribcage", "organ-spine", "bone-hand-left", "bone-hand-right", "bone-foot-left", "bone-foot-right",
+]);
+const isWholeHandOrFoot = (id: string): boolean => /^bone-(hand|foot)-(left|right)$/.test(id);
+/** Thin sheets wrapped round other organs: see-through even in Solid view. */
+const VEIL_ORGANS: ReadonlySet<string> = new Set([
+  "heart-fibrous-pericardium", "dig-mesentery", "dig-greater-omentum",
+]);
 
 function clamp(value: number, min: number, max: number): number {
   return value < min ? min : value > max ? max : value;
@@ -223,16 +272,55 @@ function resolveLayerDepth(structure: AnatomyStructure): number {
  * Merge multiple BufferGeometries (positions + normals) into one single draw-call geometry,
  * disposing all temporary source geometries immediately so zero GPU buffers leak.
  */
+function ensureFiniteAttributes(geo: THREE.BufferGeometry): THREE.BufferGeometry {
+  if (!geo.attributes.position) {
+    geo.dispose();
+    const fallback = new THREE.SphereGeometry(0.012, 10, 8);
+    fallback.computeVertexNormals();
+    return fallback;
+  }
+  if (!geo.attributes.normal) {
+    geo.computeVertexNormals();
+  }
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) {
+      pos.setXYZ(i, 0, 0, 0);
+    }
+  }
+  const norm = geo.attributes.normal;
+  if (norm) {
+    for (let i = 0; i < norm.count; i++) {
+      const nx = norm.getX(i);
+      const ny = norm.getY(i);
+      const nz = norm.getZ(i);
+      const lenSq = nx * nx + ny * ny + nz * nz;
+      if (
+        !Number.isFinite(nx) ||
+        !Number.isFinite(ny) ||
+        !Number.isFinite(nz) ||
+        lenSq < 1e-10
+      ) {
+        norm.setXYZ(i, 0, 1, 0);
+      }
+    }
+  }
+  geo.computeBoundingSphere();
+  return geo;
+}
+
 function mergeBufferGeometries(
   inputs: THREE.BufferGeometry[]
 ): THREE.BufferGeometry {
   if (inputs.length === 0) {
-    return new THREE.BufferGeometry();
+    const fallback = new THREE.SphereGeometry(0.012, 10, 8);
+    return ensureFiniteAttributes(fallback);
   }
   if (inputs.length === 1 && inputs[0]) {
-    const single = inputs[0];
-    if (!single.attributes.normal) single.computeVertexNormals();
-    return single;
+    return ensureFiniteAttributes(inputs[0]);
   }
 
   const normalized: THREE.BufferGeometry[] = [];
@@ -255,7 +343,8 @@ function mergeBufferGeometries(
   }
 
   if (totalVertices === 0) {
-    return new THREE.BufferGeometry();
+    const fallback = new THREE.SphereGeometry(0.012, 10, 8);
+    return ensureFiniteAttributes(fallback);
   }
 
   const positions = new Float32Array(totalVertices * 3);
@@ -283,8 +372,7 @@ function mergeBufferGeometries(
   const merged = new THREE.BufferGeometry();
   merged.setAttribute("position", new THREE.BufferAttribute(positions, 3));
   merged.setAttribute("normal", new THREE.BufferAttribute(normals, 3));
-  merged.computeBoundingSphere();
-  return merged;
+  return ensureFiniteAttributes(merged);
 }
 
 function buildLatheProfile(
@@ -327,6 +415,8 @@ interface ProfiledSweepOptions {
   ringAmp?: number;
   ringFreq?: number;
   capScale?: number;
+  /** Turns the cross-section so its `aspectU` side faces this way: thickness out from the bone, `aspectV` along the skin. */
+  outward?: (p: THREE.Vector3) => THREE.Vector3;
 }
 
 /**
@@ -369,6 +459,16 @@ function buildProfiledSweepGeometry(
   const t0 = tangents[0] ?? new THREE.Vector3(0, 1, 0);
   const ref = Math.abs(t0.y) < 0.9 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0);
   const n0 = new THREE.Vector3().crossVectors(t0, ref).normalize();
+  const face = (n: THREE.Vector3, center: THREE.Vector3, tangent: THREE.Vector3): void => {
+    const out = opts.outward?.(center);
+    if (!out || out.lengthSq() < 1e-10) return;
+    out.normalize();
+    out.addScaledVector(tangent, -out.dot(tangent));
+    /* Where the muscle runs straight out there is no such side: keep the last one. */
+    if (out.length() < 0.25) return;
+    n.copy(out.normalize().multiplyScalar(out.dot(n) < 0 ? -1 : 1));
+  };
+  face(n0, centers[0] ?? new THREE.Vector3(), t0);
   const b0 = new THREE.Vector3().crossVectors(t0, n0).normalize();
   normals.push(n0);
   binormals.push(b0);
@@ -390,6 +490,7 @@ function buildProfiledSweepGeometry(
     }
     /* Re-orthogonalize. */
     currN.addScaledVector(currT, -currN.dot(currT)).normalize();
+    face(currN, centers[i] ?? new THREE.Vector3(), currT);
     const currB = new THREE.Vector3().crossVectors(currT, currN).normalize();
     normals.push(currN);
     binormals.push(currB);
@@ -542,98 +643,24 @@ function createBodySegmentMesh(
 
   let mainGeo: THREE.BufferGeometry;
 
-  if (seg.part === "head") {
-    const profile: [number, number][] = [
-      [0.002, -0.5],
-      [rBot * 0.42, -0.46],
-      [rBot * 0.72, -0.34],
-      [rBot * 0.86, -0.18],
-      [rBot * 0.94, 0.0],
-      [rTop * 1.0, 0.16],
-      [rTop * 0.96, 0.3],
-      [rTop * 0.78, 0.42],
-      [rTop * 0.42, 0.485],
-      [0.002, 0.5],
-    ];
-    mainGeo = buildLatheProfile(profile, 28);
-    mainGeo.scale(sx, length * 1.02, sz);
-  } else if (seg.part === "neck") {
-    const profile: [number, number][] = [
-      [rBot * 1.06, -0.5],
-      [rBot * 0.96, -0.25],
-      [(rBot + rTop) * 0.46, 0.05],
-      [rTop * 0.96, 0.32],
-      [rTop * 1.02, 0.5],
-    ];
-    mainGeo = buildLatheProfile(profile, 22);
-    mainGeo.scale(sx, length * 1.08, sz);
-  } else if (seg.part === "torso") {
-    const profile: [number, number][] = [
-      [rBot * 0.82, -0.52],
-      [rBot * 0.94, -0.38],
-      [rBot * 0.88, -0.18],
-      [rBot * 0.95, 0.02],
-      [rTop * 0.92, 0.22],
-      [rTop * 1.03, 0.38],
-      [rTop * 0.92, 0.47],
-      [rTop * 0.55, 0.51],
-      [0.002, 0.52],
-    ];
-    mainGeo = buildLatheProfile(profile, 32);
-    mainGeo.scale(sx, length, sz);
-  } else if (seg.part === "pelvis") {
-    const profile: [number, number][] = [
-      [0.002, -0.52],
-      [rBot * 0.62, -0.44],
-      [rBot * 0.96, -0.22],
-      [rBot * 1.04, 0.0],
-      [rTop * 1.01, 0.28],
-      [rTop * 0.86, 0.48],
-      [0.002, 0.52],
-    ];
-    mainGeo = buildLatheProfile(profile, 28);
-    mainGeo.scale(sx, length * 1.04, sz);
+  const profile = segmentProfile(seg);
+  if (profile) {
+    const around = seg.part === "torso" ? 32 : seg.part === "head" || seg.part === "pelvis" ? 28 : seg.part === "neck" ? 22 : 20;
+    mainGeo = buildLatheProfile(profile.rows, around);
+    mainGeo.scale(sx, length * profile.stretch, sz);
   } else if (seg.part === "hand_l" || seg.part === "hand_r") {
     const geo = new THREE.SphereGeometry(1, 18, 16);
     geo.scale(rTop * 0.92 * sx, length * 0.56, rBot * 0.42 * sz);
     mainGeo = geo;
-  } else if (seg.part === "foot_l" || seg.part === "foot_r") {
+  } else {
     const geo = new THREE.CapsuleGeometry(
       rTop * 0.68,
-      Math.max(0.02, length * 0.56),
+      Math.max(0.02, length * 0.96),
       10,
       18
     );
     geo.scale(sx * 0.82, 1, sz * 0.65);
     mainGeo = geo;
-  } else {
-    const isCalfOrThigh =
-      seg.part.startsWith("thigh") || seg.part.startsWith("shin");
-    const midSwell = isCalfOrThigh ? 1.08 : 1.05;
-    const midRadius = (rBot + rTop) * 0.5 * midSwell;
-    const profile: [number, number][] = descending
-      ? [
-          [0.002, -0.52],
-          [rBot * 0.86, -0.47],
-          [rBot * 1.02, -0.34],
-          [midRadius, -0.14],
-          [rTop * 1.01, 0.14],
-          [rTop * 0.98, 0.34],
-          [rTop * 0.78, 0.48],
-          [0.002, 0.52],
-        ]
-      : [
-          [0.002, -0.52],
-          [rBot * 0.78, -0.48],
-          [rBot * 0.98, -0.34],
-          [rBot * 1.01, -0.14],
-          [midRadius, 0.14],
-          [rTop * 1.02, 0.34],
-          [rTop * 0.86, 0.47],
-          [0.002, 0.52],
-        ];
-    mainGeo = buildLatheProfile(profile, 20);
-    mainGeo.scale(sx, length * 1.05, sz);
   }
 
   const mesh = new THREE.Mesh(mainGeo, material);
@@ -714,14 +741,19 @@ function buildFloorReference(): FloorReferenceHandles {
 }
 
 /**
- * Sculpted anatomical geometry builder for all 28 `AnatomyOrganShape["kind"]` variants.
+ * Sculpted anatomical geometry builder for all 40 `AnatomyOrganShape["kind"]` variants.
  * Merges composite parts into one clean single-draw-call BufferGeometry per structure.
  */
 export function buildOrganShapeGeometry(shape: AnatomyOrganShape): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
-  const [sx, sy, sz] = shape.scale;
-  const cx = shape.center[0];
-  const cz = shape.center[2];
+  const rawSx = Number.isFinite(shape.scale[0]) ? Math.abs(shape.scale[0]) : 0.015;
+  const rawSy = Number.isFinite(shape.scale[1]) ? Math.abs(shape.scale[1]) : 0.015;
+  const rawSz = Number.isFinite(shape.scale[2]) ? Math.abs(shape.scale[2]) : 0.015;
+  const sx = Math.max(0.004, rawSx);
+  const sy = Math.max(0.004, rawSy);
+  const sz = Math.max(0.004, rawSz);
+  const cx = Number.isFinite(shape.center[0]) ? shape.center[0] : 0;
+  const cz = Number.isFinite(shape.center[2]) ? shape.center[2] : 0;
   const side: 1 | -1 = cx < -0.005 ? -1 : 1;
 
   const add = (
@@ -762,6 +794,9 @@ export function buildOrganShapeGeometry(shape: AnatomyOrganShape): THREE.BufferG
     }
 
     case "brain": {
+      /* Each half reaches almost to the middle: the inner face is near flat and stops here, short of it. */
+      const cleft = 0.0008;
+      const inner = (sx * 0.44 - cleft) / (sx * 0.56);
       for (const s of [-1, 1]) {
         const hemi = new THREE.SphereGeometry(1, 24, 20);
         const pos = hemi.attributes.position;
@@ -770,9 +805,15 @@ export function buildOrganShapeGeometry(shape: AnatomyOrganShape): THREE.BufferG
             const x = pos.getX(i);
             const y = pos.getY(i);
             const z = pos.getZ(i);
-            const flattenMedial = (s === -1 && x > 0) || (s === 1 && x < 0) ? 0.52 : 1.0;
-            const gyri = 1 + 0.036 * Math.sin(x * 11 + z * 7) * Math.cos(y * 10 - z * 5);
-            pos.setXYZ(i, x * flattenMedial * gyri, y * gyri, z * 1.18 * gyri);
+            const fold = Math.sin(x * 11 + z * 7) * Math.cos(y * 10 - z * 5);
+            const gyri = 1 + 0.036 * fold;
+            let across = x * gyri;
+            if (x * s < 0) {
+              const rim = Math.min(1, Math.hypot(y, z));
+              /* Folds only dent this face, so the halves never cross the middle line. */
+              across = -s * inner * Math.pow(1 - Math.pow(rim, 7), 1 / 4) * (1 - 0.009 * (1 + fold));
+            }
+            pos.setXYZ(i, across, y * gyri, z * 1.18 * gyri);
           }
           hemi.computeVertexNormals();
         }
@@ -1139,13 +1180,24 @@ export function buildOrganShapeGeometry(shape: AnatomyOrganShape): THREE.BufferG
         buildProfiledSweepGeometry(shaftCurve, {
           tubularSegments: 20,
           radialSegments: 10,
-          radiusFn: (u) => rShaft * (0.84 + 0.44 * Math.pow(Math.abs(u - 0.48) * 2, 2.2)),
+          /* Flares to the knee; the top stays slim, so the neck shows. */
+          radiusFn: (u) => rShaft * (0.84 + (u < 0.48 ? 0.12 : 0.44) * Math.pow(Math.abs(u - 0.48) * 2, 2.2)),
           aspectU: 1.0,
           aspectV: 1.06,
         })
       );
-      /* Greater trochanter lateral bulge. */
-      add(new THREE.SphereGeometry(rShaft * 1.48, 12, 10), [s * sx * 0.86, sy * 0.86, -sz * 0.22], undefined, [0.95, 1.15, 0.95]);
+      /* The outer corner: raised, flat on its outer side, growing out of the shaft. */
+      const corner = new THREE.SphereGeometry(1, 16, 12);
+      const cornerPos = corner.attributes.position as THREE.BufferAttribute;
+      for (let i = 0; i < cornerPos.count; i++) {
+        const x = cornerPos.getX(i) * s;
+        const y = cornerPos.getY(i);
+        /* Narrows to a blunt tip that leans in; runs down into the shaft. */
+        const out = (x > 0.45 ? 0.45 + (x - 0.45) * 0.3 : x) * (y > 0 ? 1 - 0.3 * y : 1);
+        cornerPos.setXYZ(i, s * (out - 0.12 * Math.max(0, y)), y > 0 ? y * 0.8 : y * 1.5, cornerPos.getZ(i));
+      }
+      corner.computeVertexNormals();
+      add(corner, [s * sx * 0.92, sy * 0.872, -sz * 0.26], undefined, [rShaft * 1.0, rShaft * 1.2, rShaft * 1.02]);
       /* Angled medial femoral neck. */
       const neckCurve = new THREE.CatmullRomCurve3([
         new THREE.Vector3(s * sx * 0.62, sy * 0.78, -sz * 0.10),
@@ -1156,7 +1208,7 @@ export function buildOrganShapeGeometry(shape: AnatomyOrganShape): THREE.BufferG
         buildProfiledSweepGeometry(neckCurve, {
           tubularSegments: 10,
           radialSegments: 8,
-          radiusFn: () => rShaft * 0.92,
+          radiusFn: () => rShaft * 0.8,
         })
       );
       /* Spherical femoral head seated into hip acetabulum. */
@@ -1195,35 +1247,12 @@ export function buildOrganShapeGeometry(shape: AnatomyOrganShape): THREE.BufferG
     }
 
     case "muscle_sheet": {
-      /* Broad anatomical muscle sheet (pectoralis, trapezius, latissimus, rectus abdominis)
-         contoured cleanly to chest/back curvature with subtle myofibril striations. */
-      const sheet = new THREE.SphereGeometry(1, 22, 18);
-      const pos = sheet.attributes.position;
-      const zSign = cz >= 0 ? 1 : -1;
-      const isMidline = Math.abs(cx) < 0.015;
-      if (pos) {
-        for (let i = 0; i < pos.count; i++) {
-          let x = pos.getX(i);
-          let y = pos.getY(i);
-          let z = pos.getZ(i);
-          /* Gentle torso wrap curvature away from the outer surface. */
-          const wrap = -zSign * (x * x * 0.26 + y * y * 0.10);
-          /* Striated myofibril ridges running obliquely or vertically. */
-          const fiberCoord = isMidline ? x * 14 : (y * 10 - x * side * 6);
-          const striation = 1 + 0.045 * Math.cos(fiberCoord);
-          /* Rectus abdominis midline linea alba + horizontal tendinous intersections. */
-          let abContour = 1.0;
-          if (isMidline && zSign > 0) {
-            const midlineGroove = 1 - 0.22 * Math.exp(-Math.pow(x / 0.10, 2));
-            const bands = 1 - 0.10 * Math.pow(Math.cos((y + 0.15) * Math.PI * 2.6), 8);
-            abContour = midlineGroove * bands;
-          }
-          z = z * 0.65 * striation * abContour + wrap;
-          pos.setXYZ(i, x, y, z);
-        }
-        sheet.computeVertexNormals();
+      /* Built in body coordinates so it follows the trunk, then moved back to its own centre. */
+      const cy = Number.isFinite(shape.center[1]) ? shape.center[1] : 0;
+      const sheet = shape.sheet ?? (cz < 0 ? "latissimus" : Math.abs(cx) < 0.015 ? "rectus" : "pectoralis");
+      for (const slab of sheet === "deltoid" ? [buildShoulderCap(side)] : buildTrunkSheet(sheet, side)) {
+        add(tuckUnderSkin(slab, undefined, sheet === "deltoid" ? 0.0004 : undefined), [-cx, -cy, -cz]);
       }
-      add(sheet, [0, 0, 0], undefined, [sx, sy, sz * 1.35]);
       break;
     }
 
@@ -1288,6 +1317,8 @@ export function buildOrganShapeGeometry(shape: AnatomyOrganShape): THREE.BufferG
         dome.computeVertexNormals();
       }
       add(dome, [0, 0, 0], undefined, [sx, sy * 1.45, sz]);
+      /* Its front rim stays behind the belly straps. */
+      tuckUnderTrunk(dome, 0.016, new THREE.Matrix4().setPosition(cx, Number.isFinite(shape.center[1]) ? shape.center[1] : 0, cz));
       break;
     }
 
@@ -1420,9 +1451,790 @@ export function buildOrganShapeGeometry(shape: AnatomyOrganShape): THREE.BufferG
       }
       break;
     }
+
+    case "vertebra": {
+      /* Individual sculpted vertebra: kidney-shaped cylindrical body + posterior neural arch
+         (pedicles + laminae) + angled spinous process + bilateral transverse processes + facets. */
+      const bodyGeo = new THREE.CylinderGeometry(sx * 0.62, sx * 0.65, sy * 1.12, 16);
+      bodyGeo.scale(1.16, 1.0, 0.86);
+      add(bodyGeo, [0, 0, sz * 0.28]);
+      /* Subtle raised superior & inferior epiphyseal rims. */
+      const topRim = new THREE.TorusGeometry(sx * 0.58, Math.max(0.0018, sy * 0.14), 6, 16);
+      topRim.scale(1.16, 0.86, 1.0);
+      add(topRim, [0, sy * 0.52, sz * 0.28], [Math.PI * 0.5, 0, 0]);
+      const botRim = new THREE.TorusGeometry(sx * 0.60, Math.max(0.0018, sy * 0.14), 6, 16);
+      botRim.scale(1.16, 0.86, 1.0);
+      add(botRim, [0, -sy * 0.52, sz * 0.28], [Math.PI * 0.5, 0, 0]);
+      /* Posterior vertebral arch enclosing vertebral foramen (pedicles + laminae). */
+      const archCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-sx * 0.48, sy * 0.08, -sz * 0.04),
+        new THREE.Vector3(-sx * 0.50, sy * 0.04, -sz * 0.46),
+        new THREE.Vector3(0, -sy * 0.02, -sz * 0.68),
+        new THREE.Vector3(sx * 0.50, sy * 0.04, -sz * 0.46),
+        new THREE.Vector3(sx * 0.48, sy * 0.08, -sz * 0.04),
+      ]);
+      add(
+        buildProfiledSweepGeometry(archCurve, {
+          tubularSegments: 16,
+          radialSegments: 8,
+          radiusFn: () => Math.max(0.0028, Math.min(sx, sy) * 0.30),
+          aspectU: 0.78,
+          aspectV: 1.28,
+        })
+      );
+      /* Angled posterior spinous process. */
+      const spinousCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0, 0, -sz * 0.64),
+        new THREE.Vector3(0, -sy * 0.20, -sz * 1.02),
+        new THREE.Vector3(0, -sy * 0.44, -sz * 1.28),
+      ]);
+      add(
+        buildProfiledSweepGeometry(spinousCurve, {
+          tubularSegments: 8,
+          radialSegments: 7,
+          radiusFn: (u) => Math.max(0.0024, sx * (0.20 - u * 0.06)),
+          aspectU: 0.62,
+          aspectV: 1.48,
+        })
+      );
+      /* Bilateral transverse processes + superior articular facets. */
+      for (const s of [-1, 1]) {
+        const tpCurve = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(s * sx * 0.46, sy * 0.04, -sz * 0.38),
+          new THREE.Vector3(s * sx * 0.92, sy * 0.08, -sz * 0.50),
+          new THREE.Vector3(s * sx * 1.26, sy * 0.02, -sz * 0.58),
+        ]);
+        add(
+          buildProfiledSweepGeometry(tpCurve, {
+            tubularSegments: 8,
+            radialSegments: 7,
+            radiusFn: (u) => Math.max(0.0022, sy * (0.26 - u * 0.08)),
+            aspectU: 1.05,
+            aspectV: 0.78,
+          })
+        );
+        add(
+          new THREE.SphereGeometry(Math.max(0.0026, sx * 0.16), 8, 8),
+          [s * sx * 0.46, sy * 0.46, -sz * 0.40],
+          undefined,
+          [0.85, 1.32, 0.62]
+        );
+      }
+      break;
+    }
+
+    case "hand_bones":
+      add(joinPieces(handPieces(sx, sy, sz, side, buildProfiledSweepGeometry)));
+      break;
+
+    case "foot_bones":
+      add(joinPieces(footPieces(sx, sy, sz, side, buildProfiledSweepGeometry)));
+      break;
+
+    case "thyroid": {
+      /* Butterfly-shaped gland: bilateral conical lateral lobes hugging trachea,
+         joined anteriorly by a compact isthmus + subtle superior pyramidal lobe. */
+      for (const s of [-1, 1]) {
+        const lobeProfile: [number, number][] = [
+          [0.002, -0.56],
+          [0.82, -0.44],
+          [1.0, -0.18],
+          [0.90, 0.12],
+          [0.58, 0.40],
+          [0.24, 0.56],
+          [0.002, 0.62],
+        ];
+        const lobe = buildLatheProfile(lobeProfile, 16);
+        add(
+          lobe,
+          [s * sx * 0.62, sy * 0.02, -sz * 0.10],
+          [0.08, s * 0.28, s * 0.18],
+          [sx * 0.44, sy * 1.55, sz * 0.72]
+        );
+      }
+      /* Anterior horizontal isthmus bridging the two lobes across midline. */
+      const isthmus = new THREE.CapsuleGeometry(sy * 0.28, sx * 0.86, 6, 10);
+      add(isthmus, [0, -sy * 0.14, sz * 0.34], [0, 0, Math.PI * 0.5], [1.0, 1.0, 0.52]);
+      /* Subtle pyramidal lobe rising slightly left of midline. */
+      add(
+        new THREE.ConeGeometry(sx * 0.14, sy * 0.62, 8),
+        [sx * 0.12, sy * 0.36, sz * 0.30],
+        [0.06, 0, -0.10]
+      );
+      break;
+    }
+
+    case "adrenal": {
+      /* Pyramidal/crescentic suprarenal gland cap sitting atop the superior renal pole. */
+      const cap = new THREE.SphereGeometry(1, 16, 12);
+      const pos = cap.attributes.position;
+      if (pos) {
+        for (let i = 0; i < pos.count; i++) {
+          let x = pos.getX(i);
+          let y = pos.getY(i);
+          let z = pos.getZ(i);
+          /* Taper upward into a triangular/crescentic apex ridge. */
+          const taper = y > 0 ? Math.max(0.22, 1 - y * 0.72) : 1.0 + Math.abs(y) * 0.16;
+          /* Gently concave inferior base to cup the kidney apex. */
+          if (y < -0.15) {
+            y += 0.28 * Math.max(0, 1 - (x * x + z * z) * 0.9);
+          }
+          x = x * taper * 1.08 + side * y * 0.14;
+          z = z * taper * 0.52;
+          pos.setXYZ(i, x, y, z);
+        }
+        cap.computeVertexNormals();
+      }
+      add(cap, [0, 0, 0], [0.06, side * 0.12, side * -0.18], [sx, sy, sz]);
+      break;
+    }
+
+    case "hippocampus": {
+      /* Curved seahorse-like C-shaped medial temporal arch: wider anterior pes hippocampi
+         head curving posteriorly and upward into tapering body and fimbria tail. */
+      const s = side;
+      const hCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(s * sx * 0.26, -sy * 0.46, sz * 0.68),
+        new THREE.Vector3(s * sx * 0.54, -sy * 0.28, sz * 0.24),
+        new THREE.Vector3(s * sx * 0.62, sy * 0.08, -sz * 0.34),
+        new THREE.Vector3(s * sx * 0.42, sy * 0.52, -sz * 0.48),
+        new THREE.Vector3(s * sx * 0.10, sy * 0.66, -sz * 0.06),
+      ]);
+      const baseR = Math.max(0.0032, Math.min(sx, sy, sz) * 0.42);
+      add(
+        buildProfiledSweepGeometry(hCurve, {
+          tubularSegments: 24,
+          radialSegments: 10,
+          radiusFn: (u) => baseR * (1.42 - u * 0.92 + 0.14 * Math.sin(u * Math.PI * 5)),
+          aspectU: 1.15,
+          aspectV: 0.85,
+        })
+      );
+      /* Subtle digitated pes hippocampi head bulb. */
+      add(
+        new THREE.SphereGeometry(baseR * 1.48, 12, 10),
+        [s * sx * 0.24, -sy * 0.46, sz * 0.72],
+        [0.12, s * 0.22, 0],
+        [1.18, 0.88, 1.02]
+      );
+      break;
+    }
+
+    case "corpus_callosum": {
+      /* Wide C-shaped commissural arch spanning hemispheres:
+         rostrum -> anterior genu -> arched body/trunk -> thickened posterior splenium. */
+      const ccCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0, -sy * 0.32, sz * 0.44), // rostrum
+        new THREE.Vector3(0, sy * 0.06, sz * 0.88),  // anterior genu
+        new THREE.Vector3(0, sy * 0.62, sz * 0.38),  // anterior body
+        new THREE.Vector3(0, sy * 0.68, -sz * 0.22), // mid-posterior body
+        new THREE.Vector3(0, sy * 0.18, -sz * 0.84), // splenium curve
+        new THREE.Vector3(0, -sy * 0.14, -sz * 0.64),
+      ]);
+      const thick = Math.max(0.0045, Math.min(sy, sz) * 0.30);
+      add(
+        buildProfiledSweepGeometry(ccCurve, {
+          tubularSegments: 28,
+          radialSegments: 10,
+          radiusFn: (u) =>
+            thick * (u < 0.12 ? 0.65 + u * 3.0 : u > 0.78 ? 1.28 - (u - 0.78) * 1.1 : 0.94),
+          aspectU: Math.max(1.2, sx / Math.max(0.004, thick)),
+          aspectV: 0.72,
+          fluteAmp: 0.04,
+          fluteFreq: 10,
+        })
+      );
+      break;
+    }
+
+    case "ventricles": {
+      /* Paired C-shaped lateral ventricles (anterior, body, atrium, occipital & temporal horns)
+         + midline slit-like 3rd ventricle + cerebral aqueduct + diamond-shaped 4th ventricle. */
+      const baseR = Math.max(0.0026, Math.min(sx, sy, sz) * 0.24);
+      for (const s of [-1, 1]) {
+        /* Main C-arch from frontal horn through body & atrium into inferior temporal horn. */
+        const latCurve = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(s * sx * 0.26, sy * 0.36, sz * 0.72),   // frontal horn
+          new THREE.Vector3(s * sx * 0.32, sy * 0.56, sz * 0.16),   // body
+          new THREE.Vector3(s * sx * 0.52, sy * 0.38, -sz * 0.38),  // atrium / trigone
+          new THREE.Vector3(s * sx * 0.68, -sy * 0.08, -sz * 0.18), // curving down
+          new THREE.Vector3(s * sx * 0.62, -sy * 0.24, sz * 0.36),  // temporal horn
+        ]);
+        add(
+          buildProfiledSweepGeometry(latCurve, {
+            tubularSegments: 24,
+            radialSegments: 9,
+            radiusFn: (u) => baseR * (u > 0.35 && u < 0.60 ? 1.35 : 0.92 - 0.24 * Math.abs(u - 0.45)),
+            aspectU: 0.85,
+            aspectV: 1.18,
+          })
+        );
+        /* Posterior occipital horn prong. */
+        const occCurve = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(s * sx * 0.50, sy * 0.36, -sz * 0.36),
+          new THREE.Vector3(s * sx * 0.42, sy * 0.28, -sz * 0.86),
+        ]);
+        add(
+          buildProfiledSweepGeometry(occCurve, {
+            tubularSegments: 10,
+            radialSegments: 7,
+            radiusFn: (u) => baseR * (0.95 - u * 0.60),
+          })
+        );
+      }
+      /* Midline slit-like 3rd ventricle. */
+      add(
+        new THREE.SphereGeometry(baseR * 1.45, 10, 10),
+        [0, sy * 0.06, sz * 0.04],
+        undefined,
+        [0.42, 1.35, 1.65]
+      );
+      /* Cerebral aqueduct descending obliquely to the 4th ventricle. */
+      const aqCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0, -sy * 0.04, -sz * 0.06),
+        new THREE.Vector3(0, -sy * 0.38, -sz * 0.26),
+        new THREE.Vector3(0, -sy * 0.64, -sz * 0.38),
+      ]);
+      add(
+        buildProfiledSweepGeometry(aqCurve, {
+          tubularSegments: 10,
+          radialSegments: 7,
+          radiusFn: () => baseR * 0.38,
+        })
+      );
+      /* Diamond-shaped 4th ventricle dorsal to pons/medulla. */
+      const v4 = new THREE.OctahedronGeometry(baseR * 1.55, 0);
+      add(v4, [0, -sy * 0.66, -sz * 0.36], [0.24, 0, 0], [1.15, 1.25, 0.72]);
+      break;
+    }
+
+    case "larynx": {
+      /* V-shaped shield thyroid cartilage + signet-ring cricoid cartilage + leaf-shaped epiglottis. */
+      /* Paired thyroid cartilage laminae meeting anteriorly at the laryngeal prominence (Adam's apple). */
+      for (const s of [-1, 1]) {
+        const lamina = new THREE.BoxGeometry(sx * 0.96, sy * 0.66, sz * 0.20);
+        add(lamina, [s * sx * 0.42, sy * 0.04, sz * 0.14], [0.06, s * -0.68, 0]);
+        /* Superior cornu horn rising toward hyoid. */
+        add(
+          new THREE.CapsuleGeometry(sx * 0.09, sy * 0.38, 4, 7),
+          [s * sx * 0.78, sy * 0.44, -sz * 0.16],
+          [-0.08, 0, s * -0.06]
+        );
+      }
+      /* Cricoid cartilage signet-ring base below thyroid shield. */
+      const cricoidArch = new THREE.TorusGeometry(sx * 0.66, Math.max(0.0028, sy * 0.14), 8, 18);
+      add(cricoidArch, [0, -sy * 0.46, 0], [Math.PI * 0.5, 0, 0], [1.0, 0.94, 1.0]);
+      /* Tall posterior signet lamina of cricoid cartilage. */
+      add(
+        new THREE.CylinderGeometry(sx * 0.62, sx * 0.66, sy * 0.42, 12, 1, false, Math.PI * 0.65, Math.PI * 0.70),
+        [0, -sy * 0.34, 0]
+      );
+      /* Leaf-shaped epiglottis rising superoposteriorly above laryngeal inlet. */
+      const epi = new THREE.SphereGeometry(1, 14, 12);
+      const ePos = epi.attributes.position;
+      if (ePos) {
+        for (let i = 0; i < ePos.count; i++) {
+          const x = ePos.getX(i);
+          const y = ePos.getY(i);
+          const z = ePos.getZ(i);
+          const taper = y < 0 ? 1 + y * 0.48 : 1 - y * 0.22;
+          ePos.setXYZ(i, x * taper, y, z * 0.26 - x * x * 0.22);
+        }
+        epi.computeVertexNormals();
+      }
+      add(epi, [0, sy * 0.62, sz * 0.04], [-0.36, 0, 0], [sx * 0.44, sy * 0.56, sz * 0.48]);
+      break;
+    }
+
+    case "pelvic_floor": {
+      /* Hammock-like concave muscular sling (levator ani: puborectalis + iliococcygeus)
+         with central urogenital/anal contour and midline tendinous raphe. */
+      const sling = new THREE.SphereGeometry(1, 24, 14, 0, Math.PI * 2, Math.PI * 0.46, Math.PI * 0.54);
+      const pos = sling.attributes.position;
+      if (pos) {
+        for (let i = 0; i < pos.count; i++) {
+          const x = pos.getX(i);
+          let y = pos.getY(i);
+          const z = pos.getZ(i);
+          const radialStriation = 1 + 0.045 * Math.cos(Math.atan2(z, x) * 14);
+          /* Gentle midline funnel groove along anococcygeal raphe. */
+          const midline = -0.14 * Math.exp(-(x * x) * 10);
+          y = (y + 0.56) * radialStriation + midline;
+          pos.setXYZ(i, x * 1.04, y, z * 0.96);
+        }
+        sling.computeVertexNormals();
+      }
+      add(sling, [0, 0, 0], [0.10, 0, 0], [sx, sy * 1.25, sz]);
+      /* Thickened U-shaped puborectalis sling collar anteriorly. */
+      const puboCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-sx * 0.54, sy * 0.14, sz * 0.66),
+        new THREE.Vector3(-sx * 0.42, -sy * 0.18, 0),
+        new THREE.Vector3(0, -sy * 0.34, -sz * 0.46),
+        new THREE.Vector3(sx * 0.42, -sy * 0.18, 0),
+        new THREE.Vector3(sx * 0.54, sy * 0.14, sz * 0.66),
+      ]);
+      add(
+        buildProfiledSweepGeometry(puboCurve, {
+          tubularSegments: 20,
+          radialSegments: 8,
+          radiusFn: () => Math.max(0.004, Math.min(sx, sy) * 0.22),
+          aspectU: 1.2,
+          aspectV: 0.72,
+        })
+      );
+      break;
+    }
+
+    case "muscle_fusiform": {
+      /* Sculpted fusiform/pennate skeletal muscle belly tapering smoothly into tendon tips at both ends. */
+      const mCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0, sy * 0.96, 0),
+        new THREE.Vector3(side * sx * 0.08, sy * 0.38, sz * 0.14),
+        new THREE.Vector3(0, -sy * 0.32, sz * 0.10),
+        new THREE.Vector3(0, -sy * 0.96, 0),
+      ]);
+      const baseR = Math.max(0.005, (sx + sz) * 0.46) * (1.25 + 0.4 * smoothstep01((sx - 0.012) / 0.008));
+      const placed = new THREE.Matrix4().compose(
+        new THREE.Vector3(cx, Number.isFinite(shape.center[1]) ? shape.center[1] : 0, cz),
+        new THREE.Quaternion().setFromEuler(new THREE.Euler(...(shape.rotation ?? [0, 0, 0]))),
+        new THREE.Vector3(1, 1, 1)
+      );
+      add(
+        tuckUnderSkin(buildProfiledSweepGeometry(mCurve, {
+          tubularSegments: 24,
+          radialSegments: 12,
+          radiusFn: (u) => {
+            /* Narrow fibrous tendons at ends, plump tapered contractile belly in middle. */
+            if (u < 0.16) return baseR * (0.28 + (u / 0.16) * 0.22);
+            if (u > 0.84) return baseR * (0.28 + ((1 - u) / 0.16) * 0.22);
+            const bellyU = (u - 0.16) / 0.68;
+            return baseR * (0.50 + 0.62 * Math.pow(Math.sin(bellyU * Math.PI), 0.78));
+          },
+          aspectU: clamp(sx / Math.max(0.004, sz), 0.65, 1.55),
+          aspectV: 0.92,
+          fluteAmp: 0.075,
+          fluteFreq: 10,
+          capScale: 0.5,
+        }), placed)
+      );
+      /* The hip flexor and the cuff lie behind the broad trunk muscles. */
+      if (Math.abs(cx) < 0.13 && placed.elements[13]! > 0.95) tuckUnderTrunk(parts[parts.length - 1]!, 0.013, placed);
+      break;
+    }
+
+    case "cranial_nerve_root": {
+      /* Ganglionic root bulb with radiating rootlets entering brainstem/foramen + distal nerve trunk. */
+      const s = side;
+      const bulbR = Math.max(0.0036, Math.min(sx, sy, sz) * 0.55);
+      /* Central sensory/motor ganglion bulb. */
+      add(
+        new THREE.SphereGeometry(bulbR, 14, 12),
+        [0, 0, 0],
+        [0, 0, s * -0.18],
+        [1.18, 0.84, 0.92]
+      );
+      /* Fan of 5 fine radiating rootlets emerging medially/posteriorly toward brainstem. */
+      for (let i = 0; i < 5; i++) {
+        const u = i / 4 - 0.5;
+        const rCurve = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(-s * bulbR * 0.4, u * sy * 0.22, u * sz * 0.20),
+          new THREE.Vector3(-s * sx * 0.55, u * sy * 0.52, -sz * 0.26 + u * sz * 0.34),
+          new THREE.Vector3(-s * sx * 0.98, u * sy * 0.78, -sz * 0.58 + u * sz * 0.46),
+        ]);
+        add(
+          buildProfiledSweepGeometry(rCurve, {
+            tubularSegments: 10,
+            radialSegments: 6,
+            radiusFn: (t) => Math.max(0.0012, bulbR * (0.28 - t * 0.08)),
+          })
+        );
+      }
+      /* Coalesced distal cranial nerve trunk stub exiting anteriorly/laterally. */
+      const trunkCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(s * bulbR * 0.65, 0, sz * 0.08),
+        new THREE.Vector3(s * sx * 0.68, -sy * 0.14, sz * 0.46),
+        new THREE.Vector3(s * sx * 1.02, -sy * 0.26, sz * 0.78),
+      ]);
+      add(
+        buildProfiledSweepGeometry(trunkCurve, {
+          tubularSegments: 10,
+          radialSegments: 7,
+          radiusFn: (t) => Math.max(0.0018, bulbR * (0.48 - t * 0.12)),
+        })
+      );
+      break;
+    }
+
+    case "eye_globe": {
+      /* Scleral sphere + anterior corneal dome + limbal iris collar + posterior optic stalk. */
+      const rGlobe = Math.max(0.006, Math.min(sx, sy, sz));
+      const sclera = new THREE.SphereGeometry(rGlobe, 24, 18);
+      sclera.scale(1.0, 0.98, 0.96);
+      add(sclera, [0, 0, 0]);
+
+      /* Anterior protruding corneal dome centered on +Z axis. */
+      const cornea = new THREE.SphereGeometry(rGlobe * 0.56, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.58);
+      cornea.rotateX(Math.PI / 2);
+      cornea.scale(1.0, 1.0, 0.72);
+      add(cornea, [0, 0, rGlobe * 0.74]);
+
+      /* Raised limbal / ciliary iris ring framing the anterior cornea. */
+      const limbus = new THREE.TorusGeometry(rGlobe * 0.50, rGlobe * 0.065, 10, 24);
+      add(limbus, [0, 0, rGlobe * 0.80]);
+
+      /* Posterior optic nerve stalk angling slightly medially toward the optic canal. */
+      const opticCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-side * rGlobe * 0.16, 0, -rGlobe * 0.82),
+        new THREE.Vector3(-side * rGlobe * 0.34, -rGlobe * 0.06, -rGlobe * 1.48),
+        new THREE.Vector3(-side * rGlobe * 0.58, -rGlobe * 0.12, -rGlobe * 2.15),
+      ]);
+      add(
+        buildProfiledSweepGeometry(opticCurve, {
+          tubularSegments: 12,
+          radialSegments: 10,
+          radiusFn: (u) => rGlobe * (0.24 - u * 0.06),
+        })
+      );
+      /* Dural optic disc collar where the stalk enters the posterior sclera. */
+      const disc = new THREE.TorusGeometry(rGlobe * 0.22, rGlobe * 0.055, 8, 16);
+      add(disc, [-side * rGlobe * 0.18, 0, -rGlobe * 0.88], [0, side * 0.22, 0]);
+      break;
+    }
+
+    case "inner_ear": {
+      /* Spiral cochlea coil + vestibule bulb + 3 orthogonal semicircular canals with ampullae. */
+      const base = Math.max(0.006, Math.min(sx, sy, sz));
+      const s = side;
+
+      /* Central vestibule bulb (utricle + saccule). */
+      add(
+        new THREE.SphereGeometry(base * 0.44, 16, 12),
+        [0, 0, 0],
+        undefined,
+        [1.15, 0.92, 0.98]
+      );
+
+      /* Spiral cochlea coil (2.5 tapering turns curving anteriorly & slightly inferiorly). */
+      const cochleaPts: THREE.Vector3[] = [];
+      const turns = 2.5;
+      const steps = 34;
+      for (let i = 0; i <= steps; i++) {
+        const u = i / steps;
+        const angle = u * turns * Math.PI * 2;
+        const rad = base * (0.68 * (1 - u * 0.68) + 0.08);
+        cochleaPts.push(
+          new THREE.Vector3(
+            s * (base * 0.48 + Math.cos(angle) * rad * 0.62),
+            -base * 0.14 + Math.sin(angle) * rad * 0.72,
+            base * (0.42 + u * 0.68)
+          )
+        );
+      }
+      const cochleaCurve = new THREE.CatmullRomCurve3(cochleaPts);
+      add(
+        buildProfiledSweepGeometry(cochleaCurve, {
+          tubularSegments: 40,
+          radialSegments: 9,
+          radiusFn: (u) => Math.max(0.0014, base * (0.20 * (1 - u * 0.56))),
+        })
+      );
+
+      /* Helper to build one semicircular canal arch + basal ampulla swelling. */
+      const addCanal = (pts: THREE.Vector3[], ampIdx: number): void => {
+        const cCurve = new THREE.CatmullRomCurve3(pts);
+        add(
+          buildProfiledSweepGeometry(cCurve, {
+            tubularSegments: 20,
+            radialSegments: 8,
+            radiusFn: (u) => {
+              const dist = Math.abs(u - ampIdx);
+              const amp = Math.exp(-Math.pow(dist / 0.14, 2));
+              return Math.max(0.0012, base * (0.095 + 0.095 * amp));
+            },
+          })
+        );
+      };
+
+      /* Superior (anterior) semicircular canal — vertical arched loop. */
+      addCanal(
+        [
+          new THREE.Vector3(0, base * 0.24, base * 0.14),
+          new THREE.Vector3(s * base * 0.22, base * 0.92, base * 0.24),
+          new THREE.Vector3(0, base * 1.18, -base * 0.16),
+          new THREE.Vector3(-s * base * 0.16, base * 0.78, -base * 0.46),
+          new THREE.Vector3(0, base * 0.22, -base * 0.24),
+        ],
+        0.16
+      );
+
+      /* Posterior semicircular canal — orthogonal vertical loop projecting posteriorly. */
+      addCanal(
+        [
+          new THREE.Vector3(-s * base * 0.12, base * 0.18, -base * 0.22),
+          new THREE.Vector3(-s * base * 0.56, base * 0.46, -base * 0.76),
+          new THREE.Vector3(-s * base * 0.50, -base * 0.18, -base * 0.98),
+          new THREE.Vector3(-s * base * 0.24, -base * 0.48, -base * 0.62),
+          new THREE.Vector3(0, -base * 0.24, -base * 0.22),
+        ],
+        0.82
+      );
+
+      /* Lateral (horizontal) semicircular canal — axial plane loop projecting laterally. */
+      addCanal(
+        [
+          new THREE.Vector3(s * base * 0.14, base * 0.06, base * 0.22),
+          new THREE.Vector3(s * base * 0.82, base * 0.12, base * 0.10),
+          new THREE.Vector3(s * base * 0.96, 0.0, -base * 0.38),
+          new THREE.Vector3(s * base * 0.54, -base * 0.06, -base * 0.64),
+          new THREE.Vector3(s * base * 0.08, -base * 0.04, -base * 0.28),
+        ],
+        0.18
+      );
+
+      /* Vestibulocochlear nerve root stub exiting medially. */
+      const nerveCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-s * base * 0.28, -base * 0.04, base * 0.04),
+        new THREE.Vector3(-s * base * 0.92, -base * 0.08, -base * 0.08),
+      ]);
+      add(
+        buildProfiledSweepGeometry(nerveCurve, {
+          tubularSegments: 8,
+          radialSegments: 7,
+          radiusFn: () => Math.max(0.0014, base * 0.13),
+        })
+      );
+      break;
+    }
+
+    case "joint_capsule": {
+      /* Fibrous articular collar + meniscal/labral rings + collateral/oblique ligament bands. */
+      const rX = sx;
+      const rY = sy;
+      const rZ = sz;
+      const collarPts: [number, number][] = [
+        [0.002, -0.52],
+        [rX * 0.86, -0.46],
+        [rX * 0.96, -0.26],
+        [rX * 0.74, -0.05],
+        [rX * 0.72, 0.05],
+        [rX * 0.96, 0.26],
+        [rX * 0.88, 0.46],
+        [0.002, 0.52],
+      ];
+      const collar = buildLatheProfile(collarPts, 24);
+      collar.scale(1.0, rY * 1.95, clamp(rZ / Math.max(0.004, rX), 0.72, 1.32));
+      add(collar, [0, 0, 0]);
+
+      /* Paired intra-articular meniscal / labral fibrocartilage rings hugging the waist. */
+      const rWaist = rX * 0.78;
+      const meniscusUpper = new THREE.TorusGeometry(rWaist, Math.max(0.002, rWaist * 0.14), 10, 24);
+      meniscusUpper.rotateX(Math.PI / 2);
+      meniscusUpper.scale(1.04, 0.62, clamp(rZ / Math.max(0.004, rX), 0.74, 1.28));
+      add(meniscusUpper, [0, rY * 0.11, 0]);
+
+      const meniscusLower = new THREE.TorusGeometry(rWaist, Math.max(0.002, rWaist * 0.14), 10, 24);
+      meniscusLower.rotateX(Math.PI / 2);
+      meniscusLower.scale(1.04, 0.62, clamp(rZ / Math.max(0.004, rX), 0.74, 1.28));
+      add(meniscusLower, [0, -rY * 0.11, 0]);
+
+      /* Four external collateral & oblique ligament reinforcement bands spanning across the capsule. */
+      const bandAngles = [0, Math.PI * 0.5, Math.PI, Math.PI * 1.5];
+      for (let i = 0; i < bandAngles.length; i++) {
+        const ang = bandAngles[i] ?? 0;
+        const twist = i % 2 === 0 ? 0.24 : -0.18;
+        const bandCurve = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(Math.cos(ang - twist) * rX * 0.94, -rY * 0.92, Math.sin(ang - twist) * rZ * 0.94),
+          new THREE.Vector3(Math.cos(ang) * rX * 0.80, 0, Math.sin(ang) * rZ * 0.80),
+          new THREE.Vector3(Math.cos(ang + twist) * rX * 0.94, rY * 0.92, Math.sin(ang + twist) * rZ * 0.94),
+        ]);
+        add(
+          buildProfiledSweepGeometry(bandCurve, {
+            tubularSegments: 14,
+            radialSegments: 7,
+            radiusFn: (u) => Math.max(0.0018, rWaist * (0.14 + 0.05 * Math.sin(u * Math.PI))),
+            aspectU: 1.55,
+            aspectV: 0.45,
+          })
+        );
+      }
+      break;
+    }
+
+    case "heart_chamber": {
+      /* Sculpted chamber cutaway shell + valve annulus ring + cusps + papillary struts. */
+      const rChamber = Math.max(0.008, Math.min(sx, sy, sz));
+      /* Posterior/lateral curved myocardial cutaway cup (open anteriorly so interior is readable). */
+      const shell = new THREE.SphereGeometry(
+        1,
+        24,
+        18,
+        Math.PI * 0.62,
+        Math.PI * 1.38,
+        Math.PI * 0.14,
+        Math.PI * 0.84
+      );
+      const posAttr = shell.attributes.position;
+      if (posAttr) {
+        for (let i = 0; i < posAttr.count; i++) {
+          const x = posAttr.getX(i);
+          const y = posAttr.getY(i);
+          const z = posAttr.getZ(i);
+          const taper = y < 0 ? 1 + y * 0.34 : 1;
+          posAttr.setXYZ(i, x * taper, y * 1.12, z * taper * 0.92);
+        }
+        shell.computeVertexNormals();
+      }
+      add(shell, [0, -sy * 0.06, 0], undefined, [sx * 0.92, sy * 0.90, sz * 0.86]);
+
+      /* Thickened rounded cutaway rim framing the open face of the chamber. */
+      const rimPts: THREE.Vector3[] = [];
+      for (let i = 0; i <= 16; i++) {
+        const u = i / 16;
+        const theta = Math.PI * 0.18 + u * Math.PI * 1.64;
+        rimPts.push(
+          new THREE.Vector3(
+            Math.cos(theta) * sx * 0.62,
+            Math.sin(theta) * sy * 0.78 - sy * 0.04,
+            sz * 0.30
+          )
+        );
+      }
+      add(
+        buildProfiledSweepGeometry(new THREE.CatmullRomCurve3(rimPts), {
+          tubularSegments: 22,
+          radialSegments: 8,
+          radiusFn: () => Math.max(0.0022, rChamber * 0.15),
+        })
+      );
+
+      /* Superior fibrous valve annulus ring. */
+      const annulus = new THREE.TorusGeometry(rChamber * 0.54, Math.max(0.0022, rChamber * 0.11), 10, 24);
+      annulus.rotateX(Math.PI / 2);
+      add(annulus, [0, sy * 0.42, 0]);
+
+      /* Three valve cusps/leaflets angled inward inside the annulus. */
+      for (let i = 0; i < 3; i++) {
+        const ang = (i / 3) * Math.PI * 2 + 0.35;
+        const cusp = new THREE.SphereGeometry(rChamber * 0.28, 10, 8);
+        cusp.scale(1.15, 0.22, 0.85);
+        add(
+          cusp,
+          [Math.cos(ang) * rChamber * 0.24, sy * 0.36, Math.sin(ang) * rChamber * 0.24],
+          [Math.sin(ang) * 0.48, -ang, -Math.cos(ang) * 0.48]
+        );
+        /* Papillary muscle ridge + chordae tendineae linking cusp margin down to chamber floor. */
+        const chordCurve = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(Math.cos(ang) * rChamber * 0.16, sy * 0.31, Math.sin(ang) * rChamber * 0.16),
+          new THREE.Vector3(Math.cos(ang) * rChamber * 0.28, -sy * 0.04, Math.sin(ang) * rChamber * 0.20 - sz * 0.12),
+          new THREE.Vector3(Math.cos(ang) * rChamber * 0.36, -sy * 0.42, -sz * 0.18),
+        ]);
+        add(
+          buildProfiledSweepGeometry(chordCurve, {
+            tubularSegments: 10,
+            radialSegments: 6,
+            radiusFn: (u) => Math.max(0.0014, rChamber * (0.045 + u * 0.095)),
+          })
+        );
+      }
+      break;
+    }
+
+    default: {
+      /* Safe anatomical fallback so unrecognized kinds never return undefined or degenerate buffers. */
+      add(
+        new THREE.SphereGeometry(1, 14, 12),
+        [0, 0, 0],
+        undefined,
+        [sx, sy, sz]
+      );
+      break;
+    }
   }
 
-  return mergeBufferGeometries(parts);
+  if (parts.length === 0) {
+    parts.push(transformGeo(new THREE.SphereGeometry(1, 12, 10), [0, 0, 0], undefined, [sx, sy, sz]));
+  }
+
+  return ensureFiniteAttributes(mergeBufferGeometries(parts));
+}
+
+interface MuscleForm {
+  /** Times the radius the data gives. */
+  girth: number;
+  /** Cross-section: out from the bone, and along the skin. */
+  thick: number;
+  wide: number;
+  /** A sheet or band: full width almost to its ends, instead of a belly between two tendons. */
+  broad: boolean;
+}
+
+/** Muscles that are sheets or bands, by id without its side: thickness, then width. */
+const BROAD_MUSCLES: Record<string, readonly [number, number]> = {
+  "musc-gluteus-maximus": [0.62, 1.7],
+  "musc-gluteus-medius": [0.6, 1.5],
+  "musc-gluteus-minimus": [0.6, 1.3],
+  "musc-transversus-abdominis": [0.22, 3.4],
+  "musc-internal-oblique": [0.3, 2.3],
+  "musc-intercostals": [0.28, 3.2],
+  "musc-subscapularis": [0.5, 1.6],
+  "musc-infraspinatus": [0.5, 1.7],
+  "musc-rhomboids": [0.35, 1.3],
+  "musc-occipitalis": [0.2, 1.3],
+};
+
+/** Which way each skin sheet of the hand and foot faces, and its width in times its radius. */
+const FLAT_SKIN: Record<string, readonly [readonly [number, number, number], number]> = {
+  "skin-palmar": [[0, 0, 1], 0.8],
+  "skin-aponeurosis-palmar": [[0, 0, 1], 0.9],
+  "skin-nail-matrix-hand": [[0, 0, 1], 0.85],
+  "skin-aponeurosis-plantar": [[0, 1, 0], 1.0],
+  "skin-nail-matrix-foot": [[0, 1, 0], 1.25],
+};
+
+/** Trunk muscles that lie behind the chest, belly and back sheets, and how far under the surface. */
+const UNDER_TRUNK: Record<string, number> = {
+  "musc-pec-minor": 0.019,
+  "musc-intercostals": 0.02,
+  "musc-internal-oblique": 0.008,
+  "musc-transversus-abdominis": 0.015,
+  "musc-erector-spinae": 0.017,
+  "musc-multifidus": 0.02,
+  "musc-quadratus-lumborum": 0.022,
+  "musc-rhomboids": 0.0115,
+  "musc-levator-scapulae": 0.0115,
+  "musc-splenius-capitis": 0.0115,
+  "musc-supraspinatus": 0.0115,
+  "musc-infraspinatus": 0.0115,
+  "musc-teres-minor": 0.0115,
+  "musc-teres-major": 0.0115,
+  "musc-subscapularis": 0.018,
+};
+
+/** The curve with every point moved by `press`, the moves evened out along it so a fold in the skin makes no kink. */
+function settledLine(curve: THREE.CatmullRomCurve3, press: (p: THREE.Vector3) => void): THREE.CatmullRomCurve3 {
+  const from = curve.getSpacedPoints(12);
+  let moves = from.map((p) => {
+    const to = p.clone();
+    press(to);
+    return to.sub(p);
+  });
+  for (let pass = 0; pass < 3; pass++) {
+    moves = moves.map((m, i) =>
+      m.clone().multiplyScalar(2).add(moves[i - 1] ?? m).add(moves[i + 1] ?? m).multiplyScalar(0.25)
+    );
+  }
+  return new THREE.CatmullRomCurve3(from.map((p, i) => p.add(moves[i]!)), false, "centripetal");
+}
+
+/** How full a muscle is, from its size in the data. Hands, feet and face stay slim. */
+function muscleForm(structure: AnatomyStructure, length: number): MuscleForm {
+  const slim = structure.region === "head_neck" || structure.radiusMm < 7;
+  /* Big and long muscles fill the limb; short ones would turn into balls. */
+  const big = slim ? 0 : smoothstep01((structure.radiusMm - 6) / 8) * clamp(length / 0.16, 0.3, 1);
+  const girth = 1 + 0.5 * big;
+  const broad = BROAD_MUSCLES[structure.id.replace(/-(left|right)$/, "")];
+  if (broad) return { girth, thick: broad[0], wide: broad[1], broad: true };
+  return { girth, thick: slim ? 0.72 : 0.9, wide: slim ? 1.0 : 1.12, broad: false };
 }
 
 /**
@@ -1430,6 +2242,22 @@ export function buildOrganShapeGeometry(shape: AnatomyOrganShape): THREE.BufferG
  * translucent cutaneous/pleural shells, lymph node chains, lobular organs, GI/airway/vascular/neural tubes).
  */
 export function buildCurveStructureGeometry(
+  structure: AnatomyStructure,
+  curve: THREE.CatmullRomCurve3,
+  curveLength: number
+): { geometry: THREE.BufferGeometry; pickRadius: number; wantsHalo: boolean } {
+  if (!liesInHand(structure)) return buildSweptPart(structure, curve, curveLength);
+  /* Built on a smaller copy of its line and then enlarged: the same line, but thicker. */
+  const middle = curve.getPointAt(0.5);
+  const small = new THREE.CatmullRomCurve3(
+    curve.points.map((p) => p.clone().sub(middle).divideScalar(HAND_THICKNESS).add(middle)), false, "centripetal", 0.45
+  );
+  const built = buildSweptPart(structure, small, curveLength);
+  built.geometry.translate(-middle.x, -middle.y, -middle.z).scale(HAND_THICKNESS, HAND_THICKNESS, HAND_THICKNESS).translate(middle.x, middle.y, middle.z);
+  return { ...built, pickRadius: built.pickRadius * HAND_THICKNESS };
+}
+
+function buildSweptPart(
   structure: AnatomyStructure,
   curve: THREE.CatmullRomCurve3,
   curveLength: number
@@ -1446,11 +2274,23 @@ export function buildCurveStructureGeometry(
       id.includes("vertebra") ||
       id === "bone-sacrum" ||
       id === "bone-coccyx";
-    const isLongBone =
-      id.includes("radius") ||
-      id.includes("ulna") ||
-      id.includes("tibia") ||
-      id.includes("fibula");
+    const isFlatPlate =
+      id.includes("parietal") ||
+      id.includes("frontal") ||
+      id.includes("temporal") ||
+      id.includes("occipital") ||
+      id.includes("sphenoid") ||
+      id.includes("ethmoid") ||
+      id.includes("nasal") ||
+      id.includes("maxilla") ||
+      id.includes("palatine") ||
+      id.includes("zygomatic") ||
+      id.includes("ilium") ||
+      id.includes("ischium") ||
+      id.includes("pubis") ||
+      id.includes("sternum") ||
+      id.includes("patella") ||
+      id.includes("scapula");
 
     if (isVertebral) {
       const count = id.includes("c1") || id.includes("c2") || id === "bone-coccyx"
@@ -1485,105 +2325,234 @@ export function buildCurveStructureGeometry(
 
     if (isRib) {
       const rRib = clamp(structure.radiusMm * 0.00072, 0.0036, 0.0062);
-      const geo = buildProfiledSweepGeometry(curve, {
+      const ribSweep = buildProfiledSweepGeometry(curve, {
         tubularSegments: clamp(Math.round(curveLength * 75), 14, 30),
         radialSegments: 8,
-        radiusFn: (u) => rRib * (1.10 - 0.24 * u),
-        aspectU: 0.66,
-        aspectV: 1.52,
+        radiusFn: (u) => {
+          const headFlare = u < 0.12 ? 1.32 - (u / 0.12) * 0.28 : 1.04 - 0.20 * u;
+          return rRib * headFlare;
+        },
+        aspectU: 0.64,
+        aspectV: 1.58,
       });
-      return { geometry: geo, pickRadius: Math.max(0.010, rRib * 2.2), wantsHalo: true };
+      const headPt = curve.getPointAt(0);
+      const headKnob = transformGeo(
+        new THREE.SphereGeometry(rRib * 1.15, 8, 7),
+        [headPt.x, headPt.y, headPt.z],
+        undefined,
+        [1.1, 1.25, 0.95]
+      );
+      return {
+        geometry: mergeBufferGeometries([ribSweep, headKnob]),
+        pickRadius: Math.max(0.010, rRib * 2.2),
+        wantsHalo: true,
+      };
     }
 
-    if (isLongBone) {
-      const rBone = clamp(structure.radiusMm * 0.00095, 0.0055, 0.0145);
-      const geo = buildProfiledSweepGeometry(curve, {
-        tubularSegments: clamp(Math.round(curveLength * 72), 16, 32),
-        radialSegments: 10,
-        /* Sleek diaphysis shaft flaring smoothly to articular epiphyses at both joint ends. */
-        radiusFn: (u) => rBone * (0.78 + 0.62 * Math.pow(Math.abs(u - 0.5) * 2, 2.3)),
-        aspectU: 1.04,
-        aspectV: 0.96,
-      });
-      return { geometry: geo, pickRadius: Math.max(0.013, rBone * 1.6), wantsHalo: true };
+    if (isFlatPlate) {
+      /* Contoured cranial/facial/pelvic bone plates with thickened articular rims. */
+      const rPlate = clamp(structure.radiusMm * 0.00105, 0.0045, 0.016);
+      const geo = ensureFiniteAttributes(
+        buildProfiledSweepGeometry(curve, {
+          tubularSegments: clamp(Math.round(curveLength * 80), 12, 28),
+          radialSegments: 10,
+          radiusFn: (u) => {
+            const rimFlare = 0.88 + 0.28 * Math.pow(Math.abs(u - 0.5) * 2, 2.0);
+            return rPlate * rimFlare;
+          },
+          aspectU: 1.48,
+          aspectV: 0.58,
+        })
+      );
+      return { geometry: geo, pickRadius: Math.max(0.013, rPlate * 1.5), wantsHalo: false };
     }
 
-    /* Cranial vault plates, mandible, zygomatic arch, hyoid, ischium, pubis, patella, hand/foot bones. */
-    const rPlate = clamp(structure.radiusMm * 0.00105, 0.0045, 0.016);
-    const geo = buildProfiledSweepGeometry(curve, {
-      tubularSegments: clamp(Math.round(curveLength * 80), 12, 28),
-      radialSegments: 9,
-      radiusFn: (u) => rPlate * (0.86 + 0.26 * Math.sin(u * Math.PI)),
-      aspectU: 1.32,
-      aspectV: 0.72,
+    /* Long & appendicular bones: narrower cortical shaft flaring sharply into epiphyseal joint ends + paired condyles. */
+    const rBone = clamp(structure.radiusMm * 0.00095, 0.0050, 0.0145);
+    const shaftGeo = buildProfiledSweepGeometry(curve, {
+      tubularSegments: clamp(Math.round(curveLength * 78), 18, 36),
+      radialSegments: 12,
+      radiusFn: (u) => {
+        const edge = Math.abs(u - 0.5) * 2; // 0 at midshaft, 1 at joint ends
+        return rBone * (0.66 + 0.82 * Math.pow(edge, 2.6));
+      },
+      aspectU: 1.08,
+      aspectV: 0.92,
+      capScale: 0.35,
     });
-    return { geometry: geo, pickRadius: Math.max(0.013, rPlate * 1.5), wantsHalo: false };
+    const parts: THREE.BufferGeometry[] = [shaftGeo];
+    const quat = new THREE.Quaternion();
+    const condyleOffset = new THREE.Vector3();
+    for (const endU of [0, 1] as const) {
+      const endPt = curve.getPointAt(endU);
+      const endTan = curve.getTangentAt(endU).normalize();
+      const ref = Math.abs(endTan.y) < 0.9 ? UP_AXIS : new THREE.Vector3(1, 0, 0);
+      const sideAxis = new THREE.Vector3().crossVectors(endTan, ref).normalize();
+      quat.setFromUnitVectors(UP_AXIS, endTan);
+      const euler = new THREE.Euler().setFromQuaternion(quat);
+      const cRad = rBone * (endU === 0 ? 0.92 : 0.86);
+      for (const sgn of [-1, 1] as const) {
+        condyleOffset.copy(endPt).addScaledVector(sideAxis, sgn * cRad * 0.56);
+        const knob = new THREE.SphereGeometry(cRad, 10, 8);
+        knob.scale(0.95, 0.82, 1.05);
+        parts.push(
+          transformGeo(
+            knob,
+            [condyleOffset.x, condyleOffset.y, condyleOffset.z],
+            [euler.x, euler.y, euler.z]
+          )
+        );
+      }
+    }
+    /* The hook behind the elbow lies just under the skin. */
+    if (id.startsWith("bone-ulna-")) for (const part of parts) tuckUnderSkin(part, undefined, 0.002);
+    return {
+      geometry: mergeBufferGeometries(parts),
+      pickRadius: Math.max(0.013, rBone * 1.75),
+      wantsHalo: true,
+    };
   }
 
-  /* 2. Striated fusiform skeletal muscles & major tendons. */
+  /* 2. Striated fusiform skeletal muscles tapering smoothly into narrow tendon ends. */
   if (kind === "muscle" || sys === "muscular") {
-    const isTendon = id.includes("achilles") || id.includes("tendon");
+    const isTendon =
+      id.includes("achilles") || id.includes("tendon") || id.includes("aponeurosis");
+    const faceSide = id.endsWith("-right") ? -1 : 1;
+    const wrapped = buildFaceMuscle(id) ?? (id.startsWith("musc-frontalis-")
+      ? buildHeadSheet("frontalis", faceSide)
+      : id.startsWith("musc-temporalis-")
+        ? buildHeadSheet("temporalis", faceSide)
+        : id.startsWith("musc-external-oblique-")
+          ? buildSideSheet("oblique", faceSide)
+          : null);
+    if (wrapped) {
+      return { geometry: ensureFiniteAttributes(tuckUnderSkin(wrapped, undefined, 0.0003)), pickRadius: 0.006, wantsHalo: false };
+    }
+    const form = muscleForm(structure, curveLength);
     const rBelly = clamp(
-      structure.radiusMm * (isTendon ? 0.00095 : 0.00138),
-      isTendon ? 0.0055 : 0.0095,
-      isTendon ? 0.012 : 0.028
+      structure.radiusMm * (isTendon ? 0.00095 : 0.00142),
+      isTendon ? 0.0050 : 0.0095,
+      isTendon ? 0.012 : 0.029
+    ) * (isTendon ? 1 : form.girth);
+    const under = UNDER_TRUNK[id.replace(/-(left|right)$/, "")] ?? 0;
+    /* Settle the middle line deep enough first, so tucking trims the muscle instead of pressing it flat. */
+    const depth = Math.min(0.014, rBelly * form.thick * 1.05);
+    const line = isTendon
+      ? curve
+      : settledLine(curve, (p) => {
+          pressUnderSkin(p, depth);
+          if (under) pressUnderTrunk(p, under + depth);
+        });
+    const geo = ensureFiniteAttributes(
+      tuckUnderSkin(buildProfiledSweepGeometry(line, {
+        tubularSegments: clamp(Math.round(curveLength * 88), 18, 40),
+        radialSegments: 12,
+        radiusFn: isTendon
+          ? (u) => {
+              const edge = Math.abs(u - 0.5) * 2;
+              return rBelly * (0.64 + 0.42 * Math.pow(edge, 2.2));
+            }
+          : form.broad
+            ? (u) => rBelly * (0.86 + 0.42 * Math.sin(u * Math.PI))
+            : (u) => {
+                /* Narrow tendinous ends (0..0.18, 0.82..1.0) swelling into a central striated fusiform belly. */
+                if (u < 0.18) {
+                  const k = smoothstep01(u / 0.18);
+                  return rBelly * (0.22 + 0.28 * k);
+                }
+                if (u > 0.82) {
+                  const k = smoothstep01((1 - u) / 0.18);
+                  return rBelly * (0.22 + 0.28 * k);
+                }
+                const bellyU = (u - 0.18) / 0.64;
+                return rBelly * (0.50 + 0.78 * Math.pow(Math.sin(bellyU * Math.PI), 0.72));
+              },
+        aspectU: isTendon ? 1.32 : form.thick,
+        aspectV: isTendon ? 0.62 : form.wide,
+        fluteAmp: isTendon ? 0.03 : 0.105,
+        fluteFreq: isTendon ? 6 : 10,
+        capScale: form.broad ? 0.2 : 0.40,
+        outward: isTendon ? undefined : outwardFrom(line.getPointAt(0.5)),
+      }))
     );
-    const geo = buildProfiledSweepGeometry(curve, {
-      tubularSegments: clamp(Math.round(curveLength * 80), 16, 36),
-      radialSegments: 10,
-      radiusFn: isTendon
-        ? (u) => rBelly * (0.75 + 0.45 * Math.sin(u * Math.PI))
-        : (u) => rBelly * (0.36 + 0.98 * Math.pow(Math.sin(u * Math.PI), 0.78)),
-      aspectU: 1.24,
-      aspectV: 0.78,
-      fluteAmp: isTendon ? 0.025 : 0.06,
-      fluteFreq: 8,
-      capScale: 0.45,
-    });
-    return { geometry: geo, pickRadius: Math.max(0.014, rBelly * 1.2), wantsHalo: false };
+    if (under) tuckUnderTrunk(geo, under);
+    return { geometry: geo, pickRadius: Math.max(0.014, rBelly * 1.25), wantsHalo: false };
   }
 
-  /* 3. Integumentary limb/neck/pelvic outer skin sleeves & pleural membranes. */
+  /* 3. Smooth flattened contoured surface ribbon plates for skin, deep fascia & pleural sheets. */
   if (kind === "shell" || sys === "integumentary") {
     const isPleura = sys === "pulmonary";
+    /* Skin, fibre sheet and nails of the hand and foot lie flat on it, no wider than it is. */
+    const flat = FLAT_SKIN[id.replace(/-(left|right)$/, "")];
     const rShell = isPleura
       ? clamp(structure.radiusMm * 0.0016, 0.009, 0.022)
-      : clamp(structure.radiusMm * 0.00235, 0.018, 0.056);
-    const geo = buildProfiledSweepGeometry(curve, {
-      tubularSegments: clamp(Math.round(curveLength * 55), 14, 30),
-      radialSegments: 14,
-      radiusFn: (u) => rShell * (0.76 + 0.28 * Math.sin(u * Math.PI)),
-      aspectU: isPleura ? 1.45 : 1.04,
-      aspectV: isPleura ? 0.65 : 0.96,
-    });
-    return { geometry: geo, pickRadius: rShell, wantsHalo: false };
+      : clamp(structure.radiusMm * 0.00225, 0.017, 0.052);
+    const geo = ensureFiniteAttributes(
+      buildProfiledSweepGeometry(curve, {
+        tubularSegments: clamp(Math.round(curveLength * 64), 16, 36),
+        radialSegments: 16,
+        radiusFn: (u) => rShell * (0.34 + 0.76 * Math.pow(Math.sin(u * Math.PI), 0.52)),
+        aspectU: flat ? 0.16 : isPleura ? 1.68 : 1.88,
+        aspectV: flat ? flat[1] : isPleura ? 0.42 : 0.28,
+        outward: flat ? () => new THREE.Vector3(...flat[0]) : undefined,
+        fluteAmp: 0.04,
+        fluteFreq: 4,
+        capScale: 0.28,
+      })
+    );
+    return { geometry: geo, pickRadius: Math.max(0.016, rShell * 1.05), wantsHalo: false };
   }
 
-  /* 4. Lymphatic capillary ducts punctuated by glowing ovoid lymph node clusters. */
+  /* 4. Beaded ovoid lymph-node swellings clustered along a slender valved lymphatic channel. */
   if (kind === "node_chain") {
-    const rDuct = clamp(structure.radiusMm * 0.00042, 0.0020, 0.0038);
+    const rDuct = clamp(structure.radiusMm * 0.00038, 0.0018, 0.0034);
     const ductGeo = buildProfiledSweepGeometry(curve, {
-      tubularSegments: clamp(Math.round(curveLength * 95), 14, 34),
+      tubularSegments: clamp(Math.round(curveLength * 96), 16, 36),
       radialSegments: 7,
       radiusFn: () => rDuct,
+      ringAmp: 0.12,
+      ringFreq: Math.max(6, Math.round(curveLength * 36)),
     });
     const parts: THREE.BufferGeometry[] = [ductGeo];
-    const nodeCount = clamp(Math.round(curveLength * 24) + 2, 3, 7);
-    const nodeR = clamp(structure.radiusMm * 0.00105, 0.0046, 0.0085);
+    const nodeCount = clamp(Math.round(curveLength * 28) + 2, 4, 9);
+    const nodeR = clamp(structure.radiusMm * 0.00112, 0.0046, 0.0088);
     const quat = new THREE.Quaternion();
+    const latOffset = new THREE.Vector3();
     for (let i = 0; i < nodeCount; i++) {
-      const u = 0.08 + (0.84 * i) / Math.max(1, nodeCount - 1);
+      const u = 0.06 + (0.88 * i) / Math.max(1, nodeCount - 1);
       const pt = curve.getPointAt(u);
       const tan = curve.getTangentAt(u).normalize();
+      const ref = Math.abs(tan.y) < 0.9 ? UP_AXIS : new THREE.Vector3(1, 0, 0);
+      const sideAxis = new THREE.Vector3().crossVectors(tan, ref).normalize();
       quat.setFromUnitVectors(UP_AXIS, tan);
       const euler = new THREE.Euler().setFromQuaternion(quat);
-      const node = new THREE.SphereGeometry(nodeR, 10, 8);
-      node.scale(0.82, 1.38, 0.72);
-      parts.push(transformGeo(node, [pt.x, pt.y, pt.z], [euler.x, euler.y, euler.z]));
+      const stagger = (i % 2 === 0 ? 1 : -1) * nodeR * 0.34;
+      const swell = 0.88 + 0.28 * Math.sin(u * Math.PI);
+      latOffset.copy(pt).addScaledVector(sideAxis, stagger);
+      const node = new THREE.SphereGeometry(nodeR * swell, 12, 9);
+      const nPos = node.attributes.position;
+      if (nPos) {
+        for (let k = 0; k < nPos.count; k++) {
+          const x = nPos.getX(k);
+          const y = nPos.getY(k);
+          const z = nPos.getZ(k);
+          /* Subtle concave hilum pinch on the medial side facing the vessel duct. */
+          const inward = x * (i % 2 === 0 ? -1 : 1) > 0 ? 0.82 : 1.04;
+          nPos.setXYZ(k, x * 0.78 * inward, y * 1.44, z * 0.68);
+        }
+        node.computeVertexNormals();
+      }
+      parts.push(
+        transformGeo(
+          node,
+          [latOffset.x, latOffset.y, latOffset.z],
+          [euler.x, euler.y, euler.z]
+        )
+      );
     }
     return {
       geometry: mergeBufferGeometries(parts),
-      pickRadius: Math.max(0.012, nodeR * 1.9),
+      pickRadius: Math.max(0.013, nodeR * 2.0),
       wantsHalo: true,
     };
   }
@@ -1615,7 +2584,7 @@ export function buildCurveStructureGeometry(
     id === "resp-larynx";
 
   const radius = isBowel
-    ? clamp(structure.radiusMm * 0.00088, 0.006, 0.0165)
+    ? bowelRadius(structure.radiusMm)
     : isAirway
       ? clamp(structure.radiusMm * 0.00072, 0.0042, 0.011)
       : clamp(structure.radiusMm * 0.00056, 0.0021, 0.0112);
@@ -1624,7 +2593,7 @@ export function buildCurveStructureGeometry(
     tubularSegments: clamp(Math.round(curveLength * 105), 16, 84),
     radialSegments: radius > 0.005 ? 10 : 8,
     radiusFn: (u) => radius * (isBowel ? 1.0 : 1.06 - u * 0.14),
-    ringAmp: isBowel ? 0.14 : isAirway ? 0.10 : 0,
+    ringAmp: isBowel ? BOWEL_RINGS : isAirway ? 0.10 : 0,
     ringFreq: isBowel ? Math.max(6, Math.round(curveLength * 28)) : 14,
   });
 
@@ -1673,6 +2642,9 @@ export class AnatomyStage {
   private readonly visualById = new Map<string, PathwayVisual>();
   private readonly hitTargetToVisual = new Map<THREE.Object3D, PathwayVisual>();
   private readonly hitTargets: THREE.Object3D[] = [];
+  /* Filled afresh by each pick, so picking makes no new lists. */
+  private readonly pickTargets: THREE.Object3D[] = [];
+  private readonly pickHits: THREE.Intersection[] = [];
   private hasIntegumentaryStructures = false;
 
   private readonly pulseMesh: THREE.InstancedMesh;
@@ -1722,6 +2694,8 @@ export class AnatomyStage {
   private injuryTargetId: string | null = null;
   private injuryHop1Ids = new Set<string>();
   private injuryHop2Ids = new Set<string>();
+  /** What lies over the picked part. Worked out once, when the pick changes. */
+  private overPicked: Set<PathwayVisual> = new Set();
 
   private heartPhase = 0;
   private breathPhase = 0;
@@ -1732,6 +2706,13 @@ export class AnatomyStage {
   private disposed = false;
   private contextLost = false;
   private pointerDownPos: { x: number; y: number } | null = null;
+  private lastRenderW = 0;
+  private lastRenderH = 0;
+  private lastRenderDpr = 0;
+  private cover: DrawerCover = { left: 0, right: 0 };
+  /* Hover picking waits here: only the last pointer position, looked up at most once a frame. */
+  private pendingHover: { x: number; y: number } | null = null;
+  private hoverRafId: number | null = null;
   private cameraFlight: CameraFlight | null = null;
 
   constructor(container: HTMLElement, callbacks: AnatomyStageCallbacks) {
@@ -1769,7 +2750,10 @@ export class AnatomyStage {
       powerPreference: "high-performance",
     });
     this.renderer.localClippingEnabled = true;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.lastRenderW = width;
+    this.lastRenderH = height;
+    this.lastRenderDpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.renderer.setPixelRatio(this.lastRenderDpr);
     this.renderer.setSize(width, height, false);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -1940,7 +2924,7 @@ export class AnatomyStage {
         structure.id.startsWith("resp-pleura-");
       const isBreathingDiaphragm = organKind === "diaphragm";
       const isBreathingRib =
-        organKind === "ribcage" || structure.id.startsWith("bone-rib-");
+        organKind === "ribcage" || /^bone-(rib|costal|sternum)-/.test(structure.id);
 
       const mainMaterial = new THREE.MeshStandardMaterial({
         color: baseColor.clone(),
@@ -1962,6 +2946,12 @@ export class AnatomyStage {
       const xrayRimBase = (
         xrayMaterial.uniforms["uColorRim"]?.value as THREE.Color | undefined
       )?.clone() ?? new THREE.Color(0x93e5ff);
+      const baseXrayDensity = Number(
+        xrayMaterial.uniforms["uDensity"]?.value ?? profile.xrayDensity
+      );
+      const baseXrayRimPower = Number(
+        xrayMaterial.uniforms["uRimPower"]?.value ?? profile.xrayRimPower
+      );
 
       const mainMeshes: THREE.Mesh[] = [];
       const hitObjects: THREE.Object3D[] = [];
@@ -1982,7 +2972,18 @@ export class AnatomyStage {
         curveLength = Math.max(0.01, curve.getLength());
       }
 
-      if (structure.organShape) {
+      const fitted = buildSkullBone(structure.id) ?? buildPelvisBone(structure.id) ?? buildHipPart(structure.id) ?? buildShoulderPart(structure.id) ??
+        buildRibBars(structure.id) ?? buildBreastbone(structure.id) ?? buildBowelApron(structure.id) ?? buildHandFootBone(structure.id, buildProfiledSweepGeometry) ??
+        buildKneePart(structure.id) ?? buildSkinPatch(structure.id);
+      if (fitted) {
+        /* Built in body coordinates, so it meets its neighbours. */
+        const mesh = new THREE.Mesh(ensureFiniteAttributes(fitted), mainMaterial);
+        /* A picked whole hand or foot lies exactly on its own bones, so it is drawn after them. */
+        mesh.renderOrder = isWholeHandOrFoot(structure.id) ? AFTER_SOLID_ORDER : structure.system === "integumentary" ? 2 : structure.organShape || structure.system === "muscular" ? 3 : 4;
+        group.add(mesh);
+        mainMeshes.push(mesh);
+        hitObjects.push(mesh);
+      } else if (structure.organShape) {
         const organ = structure.organShape;
         group.position.set(organ.center[0], organ.center[1], organ.center[2]);
         basePosition.copy(group.position);
@@ -1993,7 +2994,8 @@ export class AnatomyStage {
             organ.rotation[2]
           );
         }
-        const organGeo = buildOrganShapeGeometry(organ);
+        group.updateMatrix();
+        const organGeo = fitThighMuscle(structure.id, buildOrganShapeGeometry(organ), group.matrix);
         const mesh = new THREE.Mesh(organGeo, mainMaterial);
         mesh.renderOrder =
           structure.system === "integumentary"
@@ -2008,6 +3010,9 @@ export class AnatomyStage {
         hitObjects.push(mesh);
       } else if (curve) {
         const built = buildCurveStructureGeometry(structure, curve, curveLength);
+        built.geometry = fitThighMuscle(structure.id, built.geometry);
+        endBesideAnkle(structure.id, built.geometry);
+        tuckBehindApron(structure.id, built.geometry);
         let localOffset: THREE.Vector3 | null = null;
         if (isBreathingLung) {
           built.geometry.computeBoundingBox();
@@ -2039,7 +3044,7 @@ export class AnatomyStage {
             structure.radiusMm * 0.00125,
             0.0052,
             0.022
-          );
+          ) * (liesInHand(structure) ? HAND_THICKNESS : 1);
           const haloGeo = new THREE.TubeGeometry(
             curve,
             clamp(Math.round(curveLength * 72), 14, 60),
@@ -2106,6 +3111,14 @@ export class AnatomyStage {
         hitObjects.push(nodeMesh);
       }
 
+      if (!isBoneLandmark && (structure.system === "organ" || structure.system === "pulmonary")) {
+        group.updateMatrix();
+        for (const mesh of mainMeshes) {
+          mesh.updateMatrix();
+          tuckUnderTrunk(mesh.geometry, isBreathingLung ? LUNG_UNDER : ORGAN_UNDER, group.matrix.clone().multiply(mesh.matrix), ORGAN_MOST);
+        }
+      }
+
       const effectiveLayerDepth = resolveLayerDepth(structure);
       const initialOpacity = profile.xrayOpacity;
       const visual: PathwayVisual = {
@@ -2116,6 +3129,8 @@ export class AnatomyStage {
         baseColor,
         xrayCoreBase,
         xrayRimBase,
+        baseXrayDensity,
+        baseXrayRimPower,
         profile,
         mainMeshes,
         mainMaterial,
@@ -2131,6 +3146,11 @@ export class AnatomyStage {
         isBreathingRib,
         organKind,
         effectiveLayerDepth,
+        solidBody:
+          structure.system === "muscular" ||
+          (structure.system === "organ" && !isBoneLandmark && !VEIL_ORGANS.has(structure.id)),
+        restBounds: null,
+        baseRenderOrder: mainMeshes[0]?.renderOrder ?? 4,
         basePosition,
         baseScale,
         peelAlpha: 1.0,
@@ -2163,7 +3183,21 @@ export class AnatomyStage {
     return smoothstep01(1 - over / fadeWindow);
   }
 
-  private getBaseModeAppearance(v: PathwayVisual): {
+  private getSoloSystem(): AnatomySystem | null {
+    let active: AnatomySystem | null = null;
+    for (const sys of ALL_SYSTEMS) {
+      if (this.visibleSystems[sys] !== false) {
+        if (active !== null) return null;
+        active = sys;
+      }
+    }
+    return active;
+  }
+
+  private getBaseModeAppearance(
+    v: PathwayVisual,
+    soloSystem: AnatomySystem | null
+  ): {
     opacity: number;
     emissive: number;
     color: THREE.Color;
@@ -2171,54 +3205,121 @@ export class AnatomyStage {
   } {
     const p = v.profile;
     const isBoneLandmark = v.isBoneLandmark;
+    const isSolo = soloSystem !== null && soloSystem === v.structure.system;
+    const solo = isSolo ? getSoloSystemTuning(soloSystem) : null;
+
+    let result: {
+      opacity: number;
+      emissive: number;
+      color: THREE.Color;
+      depthWrite: boolean;
+    };
 
     if (this.viewMode === "xray") {
       const xrayOp = isBoneLandmark ? SYSTEM_XRAY_PROFILES.skeletal.xrayOpacity : p.xrayOpacity;
-      return {
+      result = {
         opacity: xrayOp,
         emissive: isBoneLandmark ? 0.32 : p.baseEmissive,
         color: v.baseColor,
         depthWrite: isBoneLandmark ? true : p.xrayDepthWrite,
       };
-    }
-
-    if (this.viewMode === "ct_slice") {
+    } else if (this.viewMode === "ct_slice") {
       const op = isBoneLandmark ? 0.98 : p.ctOpacity;
-      return {
+      result = {
         opacity: op,
         emissive: isBoneLandmark ? 0.36 : p.ctEmissive,
         color: isBoneLandmark ? CT_BONE_COLOR : v.baseColor,
         depthWrite: op > 0.78,
       };
-    }
-
-    if (this.viewMode === "peel") {
+    } else if (this.viewMode === "peel") {
       const op = isBoneLandmark ? 1.0 : p.peelOpacity;
-      return {
+      result = {
         opacity: op,
         emissive: isBoneLandmark ? 0.08 : p.baseEmissive * 0.72,
         color: isBoneLandmark ? PEEL_BONE_COLOR : v.baseColor,
         depthWrite: op > 0.78,
       };
-    }
-
-    if (this.viewMode === "wireframe") {
-      return {
+    } else if (this.viewMode === "wireframe") {
+      result = {
         opacity: v.structure.system === "integumentary" ? 0.32 : 0.88,
         emissive: 0.58,
         color: v.baseColor,
         depthWrite: false,
       };
+    } else {
+      /* "solid" mode — clean bright anatomical textbook shading. */
+      const op = isBoneLandmark ? 0.96 : p.solidOpacity;
+      result = {
+        opacity: op,
+        emissive: p.baseEmissive,
+        color: isBoneLandmark ? PEEL_BONE_COLOR : v.baseColor,
+        depthWrite: op > 0.80,
+      };
     }
 
-    /* "solid" mode — clean bright anatomical textbook shading. */
-    const op = isBoneLandmark ? 0.96 : p.solidOpacity;
-    return {
-      opacity: op,
-      emissive: p.baseEmissive,
-      color: isBoneLandmark ? PEEL_BONE_COLOR : v.baseColor,
-      depthWrite: op > 0.80,
-    };
+    if (solo) {
+      result.opacity = clamp(
+        Math.max(result.opacity * solo.opacityMult, solo.minOpacity),
+        0.1,
+        1.0
+      );
+      result.emissive = clamp(result.emissive + solo.emissiveAdd, 0.0, 1.35);
+      result.depthWrite = result.depthWrite || (result.opacity > 0.88 && this.viewMode !== "wireframe");
+    }
+
+    return result;
+  }
+
+  private boundsOf(v: PathwayVisual): THREE.Box3 {
+    if (!v.restBounds) {
+      const place = new THREE.Matrix4().compose(v.basePosition, v.group.quaternion, v.baseScale);
+      v.restBounds = new THREE.Box3();
+      for (const mesh of v.mainMeshes) {
+        mesh.updateMatrix();
+        if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+        const box = mesh.geometry.boundingBox;
+        if (box) v.restBounds.union(box.clone().applyMatrix4(mesh.matrix).applyMatrix4(place));
+      }
+    }
+    return v.restBounds;
+  }
+
+  /** The muscles and organs over or round the picked part, at any depth. A picked muscle is only covered by shallower ones. */
+  private findCover(picked: PathwayVisual | undefined): Set<PathwayVisual> {
+    const cover = new Set<PathwayVisual>();
+    if (!picked || picked.structure.system === "integumentary") return cover;
+    const at = this.boundsOf(picked);
+    const pickedMuscle = picked.structure.system === "muscular";
+    for (const v of this.visuals) {
+      if (!v.solidBody || v === picked) continue;
+      if (pickedMuscle && v.effectiveLayerDepth >= picked.effectiveLayerDepth) continue;
+      const box = this.boundsOf(v);
+      if (
+        box.min.x <= at.max.x + COVER_MARGIN && box.max.x >= at.min.x - COVER_MARGIN &&
+        box.min.y <= at.max.y + COVER_MARGIN && box.max.y >= at.min.y - COVER_MARGIN
+      ) {
+        cover.add(v);
+      }
+    }
+    return cover;
+  }
+
+  /** Solid view only: muscles and organs hide what is behind them, and thin where they cover the picked part. */
+  private applySolidBody(v: PathwayVisual): void {
+    let order = v.baseRenderOrder;
+    const covers = this.overPicked.has(v);
+    if (v.currentTier === "hovered") {
+      /* Hover keeps its own look; drawn last, so the parts behind do not paint over it. */
+      order = AFTER_SOLID_ORDER;
+    } else if (covers && v.structure.system === "muscular") {
+      v.targetOpacity = SOLID_THIN_MUSCLE;
+      v.mainMaterial.depthWrite = false;
+      order = AFTER_SOLID_ORDER;
+    } else if (!covers) {
+      v.targetOpacity = 1;
+      v.mainMaterial.depthWrite = true;
+    }
+    for (const mesh of v.mainMeshes) mesh.renderOrder = order;
   }
 
   private getConnectedIdSet(id: string | null): Set<string> {
@@ -2366,15 +3467,39 @@ export class AnatomyStage {
     const hasInjury = this.injuryTargetId !== null;
     const connectedIds = this.getConnectedIdSet(this.selectedId);
     const hasSelection = this.selectedId !== null;
+    const soloSystem = this.getSoloSystem();
+    const soloTuning = soloSystem ? getSoloSystemTuning(soloSystem) : null;
+    const picked = this.selectedId ? this.visualById.get(this.selectedId) : undefined;
+    const buried = picked !== undefined && picked.structure.system !== "integumentary";
 
     for (const v of this.visuals) {
       const sysVisible = this.visibleSystems[v.structure.system] !== false;
       v.peelAlpha = this.computePeelAlpha(v.effectiveLayerDepth);
       v.isPeeledOut = v.peelAlpha <= 0.03;
 
-      const visible = sysVisible && !v.isPeeledOut;
+      const partId = v.structure.id;
+      const doubled =
+        BONE_DOUBLES.has(partId) && this.visibleSystems.skeletal !== false && partId !== this.selectedId && partId !== this.injuryTargetId;
+      const visible = sysVisible && !v.isPeeledOut && !doubled;
       v.group.visible = visible;
       if (!visible) continue;
+
+      const uDensity = v.xrayMaterial.uniforms["uDensity"];
+      const uRimPower = v.xrayMaterial.uniforms["uRimPower"];
+      const uBodyLift = v.xrayMaterial.uniforms["uBodyLift"];
+      const inSolo = soloTuning !== null && v.structure.system === soloSystem;
+      if (uBodyLift) uBodyLift.value = inSolo ? soloTuning.bodyLift : 0;
+      if (soloTuning && v.structure.system === soloSystem) {
+        if (uDensity) {
+          uDensity.value = clamp(v.baseXrayDensity * soloTuning.densityMult, 0.04, 1.15);
+        }
+        if (uRimPower) {
+          uRimPower.value = clamp(v.baseXrayRimPower * soloTuning.rimPowerMult, 0.85, 3.2);
+        }
+      } else {
+        if (uDensity) uDensity.value = v.baseXrayDensity;
+        if (uRimPower) uRimPower.value = v.baseXrayRimPower;
+      }
 
       const id = v.structure.id;
       const isSelected = id === this.selectedId;
@@ -2409,7 +3534,7 @@ export class AnatomyStage {
       }
 
       v.currentTier = tier;
-      const base = this.getBaseModeAppearance(v);
+      const base = this.getBaseModeAppearance(v, soloSystem);
       const peel = v.peelAlpha;
 
       const uHighlightColor = v.xrayMaterial.uniforms["uHighlightColor"]?.value as
@@ -2489,6 +3614,25 @@ export class AnatomyStage {
           uHighlightColor.copy(v.xrayRimBase).lerp(WHITE_COLOR, 0.42);
         }
         if (uHighlightMix) uHighlightMix.value = 0.38;
+      } else if (tier === "dimmed" && inSolo && !hasInjury) {
+        /* With one system on show the rest of it is the subject, not clutter: step back, stay readable. */
+        v.targetOpacity = base.opacity * 0.62 * peel;
+        v.targetEmissive = base.emissive * 0.62;
+        v.targetHaloOpacity = 0;
+        v.mainMaterial.color.copy(base.color);
+        v.mainMaterial.emissive.copy(v.baseColor);
+        v.mainMaterial.depthWrite = false;
+        if (uHighlightMix) uHighlightMix.value = 0.0;
+      } else if (tier === "dimmed" && this.viewMode === "solid" && !hasInjury) {
+        /* Solid stays solid: the rest only turns a little darker. Skin thins when it hides the picked part. */
+        const skinInTheWay = v.structure.system === "integumentary" && buried;
+        v.targetOpacity = base.opacity * (skinInTheWay ? 0.12 : SOLID_REST_OPACITY) * peel;
+        v.targetEmissive = base.emissive * 0.5;
+        v.targetHaloOpacity = 0;
+        v.mainMaterial.color.copy(base.color).multiplyScalar(0.78);
+        v.mainMaterial.emissive.copy(v.baseColor);
+        v.mainMaterial.depthWrite = base.depthWrite && !skinInTheWay && peel > 0.88;
+        if (uHighlightMix) uHighlightMix.value = 0.0;
       } else if (tier === "dimmed") {
         const boneContextFloor =
           v.isBoneLandmark && this.viewMode === "xray" ? 0.16 : 0.10;
@@ -2509,6 +3653,11 @@ export class AnatomyStage {
         v.mainMaterial.emissive.copy(v.baseColor);
         v.mainMaterial.depthWrite = base.depthWrite && peel > 0.88;
         if (uHighlightMix) uHighlightMix.value = 0.0;
+      }
+
+      if (v.solidBody) {
+        if (this.viewMode === "solid" && !hasInjury && !inSolo && peel >= 1) this.applySolidBody(v);
+        else for (const mesh of v.mainMeshes) mesh.renderOrder = v.baseRenderOrder;
       }
 
       v.xrayMaterial.depthWrite =
@@ -2754,6 +3903,7 @@ export class AnatomyStage {
 
     let effectiveMode: BodyShellMode = this.shellMode;
     let opacityScale = 1.0;
+    const soloSystem = this.getSoloSystem();
 
     if (this.viewMode === "wireframe") {
       effectiveMode = "wireframe";
@@ -2769,6 +3919,10 @@ export class AnatomyStage {
           : 0.92);
     } else if (this.viewMode === "xray") {
       opacityScale = 0.42 + 0.58 * peelFactor;
+    }
+
+    if (soloSystem) {
+      opacityScale *= getSoloSystemTuning(soloSystem).shellOpacityMult;
     }
 
     const scaledOpacity = clamp(this.shellOpacity * opacityScale, 0.03, 0.95);
@@ -2811,13 +3965,14 @@ export class AnatomyStage {
     this.pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
     this.raycaster.setFromCamera(this.pointerNdc, this.camera);
 
-    const activeTargets = this.hitTargets.filter((obj) => {
+    this.pickTargets.length = 0;
+    for (const obj of this.hitTargets) {
       const v = this.hitTargetToVisual.get(obj);
-      if (!v) return false;
       /* Disable picking on hidden or actively peeling-out outer layers so J can click straight through! */
-      return v.group.visible && !v.isPeeledOut && v.peelAlpha >= 0.35;
-    });
-    const hits = this.raycaster.intersectObjects(activeTargets, false);
+      if (v && v.group.visible && !v.isPeeledOut && v.peelAlpha >= 0.35) this.pickTargets.push(obj);
+    }
+    this.pickHits.length = 0;
+    const hits = this.raycaster.intersectObjects(this.pickTargets, false, this.pickHits);
     if (hits.length === 0) return null;
 
     const isTranslucentXray =
@@ -2839,6 +3994,13 @@ export class AnatomyStage {
         (this.viewMode === "solid" &&
           visual.structure.system === "integumentary" &&
           visual.currentOpacity < 0.36);
+
+      /* In Solid view a click lands on the solid part you see, not on what it hides. */
+      if (
+        this.viewMode === "solid" && visual.solidBody && visual.mainMaterial.depthWrite && visual.targetOpacity >= 1
+      ) {
+        return visual;
+      }
 
       if (isGhostVeil) {
         if (!softVeilFallback) softVeilFallback = visual;
@@ -2870,8 +4032,46 @@ export class AnatomyStage {
   };
 
   private readonly handlePointerMove = (e: PointerEvent): void => {
+    if (e.buttons) {
+      /* Dragging the view: nothing is picked until the button is let go. */
+      this.cancelPendingHover();
+      if (this.hoveredId !== null && !this.isClick(e)) this.clearHover();
+      return;
+    }
+    this.requestHover(e);
+  };
+
+  /** Still near enough to where the button went down to count as a click. */
+  private isClick(e: PointerEvent): boolean {
+    if (!this.pointerDownPos) return false;
+    const dx = e.clientX - this.pointerDownPos.x;
+    const dy = e.clientY - this.pointerDownPos.y;
+    return dx * dx + dy * dy <= CLICK_DRAG_THRESHOLD_PX * CLICK_DRAG_THRESHOLD_PX;
+  }
+
+  private requestHover(e: PointerEvent): void {
+    this.pendingHover = { x: e.clientX, y: e.clientY };
+    if (this.hoverRafId === null) {
+      this.hoverRafId = requestAnimationFrame(this.pickPendingHover);
+    }
+  }
+
+  private cancelPendingHover(): void {
+    this.pendingHover = null;
+    if (this.hoverRafId !== null) {
+      cancelAnimationFrame(this.hoverRafId);
+      this.hoverRafId = null;
+    }
+  }
+
+  private readonly pickPendingHover = (): void => {
+    this.hoverRafId = null;
+    const at = this.pendingHover;
+    this.pendingHover = null;
+    if (!at || this.disposed) return;
+
     const rect = this.renderer.domElement.getBoundingClientRect();
-    const hit = this.pickStructure(e.clientX, e.clientY);
+    const hit = this.pickStructure(at.x, at.y);
     const nextHoverId = hit ? hit.structure.id : null;
 
     if (nextHoverId !== this.hoveredId) {
@@ -2885,8 +4085,8 @@ export class AnatomyStage {
         id: hit.structure.id,
         name: hit.structure.name,
         system: hit.structure.system,
-        x: e.clientX - rect.left,
-        y: e.clientY - rect.top,
+        x: at.x - rect.left,
+        y: at.y - rect.top,
       });
     } else {
       this.renderer.domElement.style.cursor = "grab";
@@ -2895,13 +4095,11 @@ export class AnatomyStage {
   };
 
   private readonly handlePointerUp = (e: PointerEvent): void => {
-    const down = this.pointerDownPos;
+    const clicked = e.button === 0 && this.isClick(e);
     this.pointerDownPos = null;
-    if (!down || e.button !== 0) return;
-
-    const dx = e.clientX - down.x;
-    const dy = e.clientY - down.y;
-    if (dx * dx + dy * dy > CLICK_DRAG_THRESHOLD_PX * CLICK_DRAG_THRESHOLD_PX) {
+    if (!clicked) {
+      /* The view has moved under the pointer: look once at what is there now. */
+      if (!e.buttons) this.requestHover(e);
       return;
     }
 
@@ -2912,14 +4110,19 @@ export class AnatomyStage {
   };
 
   private readonly handlePointerLeave = (): void => {
+    this.cancelPendingHover();
     this.pointerDownPos = null;
+    this.clearHover();
+  };
+
+  private clearHover(): void {
     if (this.hoveredId !== null) {
       this.hoveredId = null;
       this.applyHighlightTargets(false);
     }
     this.renderer.domElement.style.cursor = "grab";
     this.callbacks.onHover(null);
-  };
+  }
 
   private readonly handleContextLost = (e: Event): void => {
     e.preventDefault();
@@ -2934,17 +4137,43 @@ export class AnatomyStage {
 
   private fitViewport(): void {
     // Leave room for feet and hands in the full-body view, even in tall tabs.
-    this.camera.zoom = Math.min(0.91, 1.9 * this.camera.aspect);
+    this.camera.zoom = Math.min(0.91, 1.9 * this.freeAspect());
+    const width = Math.max(1, this.container.clientWidth);
+    const height = Math.max(1, this.container.clientHeight);
+    const shift = drawerShift(width, this.cover);
+    if (shift === 0) this.camera.clearViewOffset();
+    else this.camera.setViewOffset(width, height, shift, 0, width, height);
     this.camera.updateProjectionMatrix();
+  }
+
+  /** Width over height of the part of the view no drawer lies over. */
+  private freeAspect(): number {
+    const width = Math.max(1, this.container.clientWidth);
+    return (this.camera.aspect * freeWidth(width, this.cover)) / width;
+  }
+
+  /** How many pixels of the view a drawer hides on each side. The body is centred in what is left. */
+  public setDrawerCover(cover: DrawerCover): void {
+    if (cover.left === this.cover.left && cover.right === this.cover.right) return;
+    this.cover = { ...cover };
+    this.fitViewport();
   }
 
   private handleResize(): void {
     if (this.disposed) return;
     const width = Math.max(1, this.container.clientWidth);
     const height = Math.max(1, this.container.clientHeight);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    if (width === this.lastRenderW && height === this.lastRenderH && dpr === this.lastRenderDpr) return;
+    this.lastRenderW = width;
+    this.lastRenderH = height;
+    this.lastRenderDpr = dpr;
     this.camera.aspect = width / height;
     this.fitViewport();
+    this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(width, height, false);
+    /* setSize clears the canvas after this frame's tick has drawn, so draw again or a drag shows blank frames. */
+    if (!this.contextLost) this.renderer.render(this.scene, this.camera);
   }
 
   private readonly tick = (nowMs: number): void => {
@@ -3027,8 +4256,9 @@ export class AnatomyStage {
         );
         extraEmissive += beat * 0.30;
       } else if (v.isBreathingLung) {
-        const b = 1 + breath * 0.048;
-        const by = 1 + breath * 0.028;
+        /* The lung as built is the full breath; it shrinks on the way out, so it never outgrows its fit. */
+        const b = 1 - (1 - breath) * 0.048;
+        const by = 1 - (1 - breath) * 0.028;
         v.group.scale.set(
           v.baseScale.x * b,
           v.baseScale.y * by,
@@ -3047,11 +4277,12 @@ export class AnatomyStage {
           v.baseScale.z * (1 + breath * 0.024)
         );
       } else if (v.isBreathingRib) {
+        /* Ribs, their front bars and the breastbone swell from the middle of the body as one, so no joint opens. */
         const b = 1 + breath * 0.020;
         v.group.position.set(
-          v.basePosition.x,
+          v.basePosition.x * b,
           v.basePosition.y + breath * 0.0025,
-          v.basePosition.z
+          v.basePosition.z * b
         );
         v.group.scale.set(v.baseScale.x * b, v.baseScale.y, v.baseScale.z * b);
       }
@@ -3265,8 +4496,9 @@ export class AnatomyStage {
    * ========================================================================= */
 
   public setVisibleSystems(
-    systems: Partial<Record<AnatomySystem, boolean>>
+    systems: Partial<Record<AnatomySystem, boolean>> | null | undefined
   ): void {
+    if (!systems || typeof systems !== "object") return;
     this.visibleSystems = {
       ...this.visibleSystems,
       ...systems,
@@ -3277,7 +4509,11 @@ export class AnatomyStage {
   }
 
   public setSelected(id: string | null, highlightConnected?: boolean): void {
-    this.selectedId = id && this.visualById.has(id) ? id : null;
+    const nextId = id && this.visualById.has(id) ? id : null;
+    if (nextId !== this.selectedId) {
+      this.selectedId = nextId;
+      this.overPicked = this.findCover(nextId ? this.visualById.get(nextId) : undefined);
+    }
     if (typeof highlightConnected === "boolean") {
       this.highlightConnected = highlightConnected;
     }
@@ -3347,16 +4583,94 @@ export class AnatomyStage {
     this.goToPreset("full_body");
   }
 
+  /** Flies to where all of `visuals` fit the view, seen from `dir`. */
+  private frame(visuals: readonly PathwayVisual[], dir: THREE.Vector3, minDistance: number, margin = 1.12): void {
+    const box = new THREE.Box3();
+    const part = new THREE.Box3();
+    const at = new THREE.Vector3();
+    const reach = new THREE.Vector3();
+    for (const { structure } of visuals) {
+      const organ = structure.organShape;
+      if (organ) {
+        at.fromArray(organ.center);
+        reach.fromArray(organ.scale.map(Math.abs));
+        box.union(part.set(at.clone().sub(reach), at.clone().add(reach)));
+      }
+      const thick = Math.max(0.012, structure.radiusMm * 0.001);
+      for (const p of structure.points) {
+        at.fromArray(p);
+        box.union(part.set(at, at).expandByScalar(thick));
+      }
+    }
+    if (box.isEmpty()) return;
+    const center = box.getCenter(new THREE.Vector3());
+    const half = box.getSize(new THREE.Vector3()).multiplyScalar(0.5);
+    const towards = dir.clone().normalize();
+    const distance = fitBoxDistance({
+      half: [half.x, half.y, half.z],
+      dir: [towards.x, towards.y, towards.z],
+      fovDeg: this.camera.fov,
+      aspect: this.freeAspect(),
+      zoom: this.camera.zoom,
+      margin,
+    });
+    this.flyTo(
+      center.clone().addScaledVector(towards, clamp(distance, minDistance, this.controls.maxDistance)),
+      center,
+      0.55
+    );
+  }
+
+  /** Frames everything in one system, from the side its camera preset looks from. */
+  public focusSystem(system: AnatomySystem, presetId: CameraPresetId): void {
+    const preset = CAMERA_PRESETS.find((p) => p.id === presetId);
+    const parts = this.visuals.filter((v) => v.structure.system === system);
+    if (!preset || parts.length === 0) return;
+    const dir = new THREE.Vector3().fromArray(preset.position).sub(new THREE.Vector3().fromArray(preset.target));
+    this.frame(parts, dir, 0.42);
+  }
+
+  public focusRegion(region: AnatomyRegion): void {
+    const regionPresetMap: Record<AnatomyRegion, CameraPresetId | null> = {
+      head_neck: "head_brain",
+      thorax: "heart_thorax",
+      abdomen_pelvis: "abdomen_pelvis",
+      upper_limb: "arm_plexus",
+      lower_limb: "leg_sciatic",
+      spine_trunk: null,
+    };
+
+    const visibleInRegion = this.visuals.filter(
+      (v) => v.group.visible && !v.isPeeledOut && v.structure.region === region
+    );
+    if (visibleInRegion.length > 0) {
+      const dir =
+        region === "spine_trunk"
+          ? new THREE.Vector3(0.42, 0.08, -0.90)
+          : region === "head_neck"
+            ? new THREE.Vector3(0.30, 0.06, 0.95)
+            : region === "upper_limb"
+              ? new THREE.Vector3(0.42, 0.14, 0.89)
+              : new THREE.Vector3(0.22, 0.10, 0.97);
+      this.frame(visibleInRegion, dir, 0.42);
+      return;
+    }
+
+    const presetId = regionPresetMap[region];
+    if (presetId) {
+      this.goToPreset(presetId);
+      return;
+    }
+    this.flyTo(
+      new THREE.Vector3(0.42, 1.18, -1.10),
+      new THREE.Vector3(0, 1.12, -0.04),
+      0.55
+    );
+  }
+
   public focusStructure(id: string): void {
     const visual = this.visualById.get(id);
     if (!visual) return;
-    const bounds = getStructureBounds(visual.structure);
-    const target = new THREE.Vector3(
-      bounds.center[0],
-      bounds.center[1],
-      bounds.center[2]
-    );
-
     const viewDir = new THREE.Vector3()
       .subVectors(this.camera.position, this.controls.target)
       .normalize();
@@ -3367,11 +4681,7 @@ export class AnatomyStage {
       viewDir.normalize();
     }
 
-    const fovRad = THREE.MathUtils.degToRad(this.camera.fov);
-    const idealDist = (bounds.radius / Math.sin(fovRad * 0.5)) * 1.18;
-    const distance = clamp(idealDist, 0.34, 2.75);
-    const nextPos = target.clone().addScaledVector(viewDir, distance);
-    this.flyTo(nextPos, target, 0.55);
+    this.frame([visual], viewDir, 0.34, 1.3);
   }
 
   public dispose(): void {
@@ -3382,6 +4692,7 @@ export class AnatomyStage {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
     }
+    this.cancelPendingHover();
 
     this.resizeObserver.disconnect();
     this.controls.removeEventListener("start", this.handleControlStart);
@@ -3452,8 +4763,10 @@ export class AnatomyStage {
     this.pulseSlots.length = 0;
     this.injuryHop1Ids.clear();
     this.injuryHop2Ids.clear();
+    this.overPicked.clear();
 
     this.renderer.dispose();
+    this.renderer.forceContextLoss();
     if (dom.parentElement === this.container) {
       this.container.removeChild(dom);
     }

@@ -29,10 +29,13 @@ import type { RouteProps } from "@/core/types";
 import { openPage } from "@/core/shell/workspacePages";
 import * as researchFloat from "@/features/research/float";
 import {
+  COMPLEXITY_RANK,
   FUTURE_LEARNING_CONCEPTS,
   LEARNING_DOMAINS,
   LIVE_LEARNING_MODULES,
+  NEXT_LEARNING_CONCEPTS,
   formatCoordinatorBrief,
+  liveModuleFor,
   type ConceptComplexity,
   type FutureLearningConcept,
   type LearningDomain,
@@ -56,12 +59,6 @@ const COMPLEXITY_OPTIONS: readonly ComplexityFilter[] = [
   "Medium Sprint",
   "Flagship",
 ];
-
-const COMPLEXITY_RANK: Record<ConceptComplexity, number> = {
-  "Ready Next": 0,
-  "Medium Sprint": 1,
-  Flagship: 2,
-};
 
 function openResearchPaper(reportId: string): void {
   researchFloat.openFloatPaper(`/research/${reportId}`, { dock: "right" });
@@ -92,6 +89,13 @@ async function copyTextSafe(text: string): Promise<boolean> {
     return false;
   }
 }
+
+const LIVE_STYLE = {
+  bg: "rgba(16, 185, 129, 0.2)",
+  border: "rgba(52, 211, 153, 0.6)",
+  text: "#a7f3d0",
+  dot: "#34d399",
+};
 
 function getComplexityStyle(complexity: ConceptComplexity): {
   bg: string;
@@ -284,6 +288,36 @@ function LiveModulePreview({ mod }: { mod: LiveLearningModule }) {
       </svg>
     );
   }
+
+  if (key.includes("vehicles")) {
+    /* A bare chassis from above: two rails, four wheels, engine, driveshaft and rear axle. */
+    return (
+      <svg viewBox="0 0 360 156" className="ls-svg" aria-hidden="true">
+        <defs>
+          <linearGradient id={`bg-${uid}`} x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="#0a1830" />
+            <stop offset="100%" stopColor="#1a1220" />
+          </linearGradient>
+        </defs>
+        <rect width="360" height="156" fill={`url(#bg-${uid})`} />
+        <path d="M0 39H360M0 78H360M0 117H360M90 0V156M180 0V156M270 0V156" stroke="rgba(255,255,255,0.035)" />
+        <path d="M44 60H316M44 96H316M70 60V96M128 60V96M196 60V96M308 60V96" stroke="#94a3b8" strokeWidth="4" fill="none" />
+        <path d="M96 40V116M264 40V116" stroke={c1} strokeWidth="5" />
+        <path d="M116 78H258" stroke={c1} strokeWidth="4" />
+        <rect x="68" y="64" width="46" height="28" rx="3" fill={c2} />
+        <rect x="116" y="69" width="34" height="18" rx="3" fill={c1} />
+        <circle cx="264" cy="78" r="9" fill={c1} />
+        {[[76, 26], [76, 112], [244, 26], [244, 112]].map(([x, y]) => (
+          <rect key={`${x}-${y}`} x={x} y={y} width="40" height="18" rx="4" fill="#1f2937" stroke="#94a3b8" strokeWidth="1.4" />
+        ))}
+        <path d="M166 78l-7-5v10zM206 78l-7-5v10zM240 78l-7-5v10z" fill="#fef08a" />
+      </svg>
+    );
+  }
+
+  /* A module that began as a blueprint keeps that blueprint's picture. */
+  const blueprint = FUTURE_LEARNING_CONCEPTS.find((c) => c.liveModuleId === mod.id);
+  if (blueprint) return <BlueprintGlyphPreview theme={blueprint.previewTheme} />;
 
   /* Default: Research / layered paper cards */
   return (
@@ -1730,7 +1764,8 @@ export function LearningHubPage(_props: RouteProps) {
       if (raw) {
         const parsed: unknown = JSON.parse(raw);
         if (Array.isArray(parsed)) {
-          const validIds = new Set(FUTURE_LEARNING_CONCEPTS.map((c) => c.id));
+          /* A star asks for something to be built, so a blueprint that is live now leaves the queue. */
+          const validIds = new Set(NEXT_LEARNING_CONCEPTS.map((c) => c.id));
           const cleaned = parsed.filter(
             (id): id is string => typeof id === "string" && validIds.has(id)
           );
@@ -1819,7 +1854,8 @@ export function LearningHubPage(_props: RouteProps) {
       ) {
         return false;
       }
-      if (complexityFilter !== "ALL" && concept.complexity !== complexityFilter) {
+      /* "Ready Next" and its neighbours sort what is left to build. */
+      if (complexityFilter !== "ALL" && (concept.complexity !== complexityFilter || liveModuleFor(concept))) {
         return false;
       }
       if (q) {
@@ -1849,6 +1885,8 @@ export function LearningHubPage(_props: RouteProps) {
         if (aStar && bStar) return ai - bi;
         if (aStar) return -1;
         if (bStar) return 1;
+        const built = Number(!!liveModuleFor(a)) - Number(!!liveModuleFor(b));
+        if (built !== 0) return built;
         return COMPLEXITY_RANK[a.complexity] - COMPLEXITY_RANK[b.complexity];
       }
       if (sortMode === "complexity") {
@@ -1925,7 +1963,7 @@ export function LearningHubPage(_props: RouteProps) {
                 <h1 className="ls-title">Builder Learning Studio</h1>
                 <span className="ls-count-pill">
                   <Sparkles size={12} />
-                  {LIVE_LEARNING_MODULES.length} Live Modules · {FUTURE_LEARNING_CONCEPTS.length} Next-Gen Blueprints
+                  {LIVE_LEARNING_MODULES.length} Live Modules · {NEXT_LEARNING_CONCEPTS.length} Next-Gen Blueprints
                 </span>
               </div>
               <p className="ls-subtitle">
@@ -2112,7 +2150,7 @@ export function LearningHubPage(_props: RouteProps) {
               </h2>
             </div>
             <div className="ls-section-note">
-              Showing {filteredConcepts.length} of {FUTURE_LEARNING_CONCEPTS.length} blueprints
+              Showing {filteredConcepts.length} of {FUTURE_LEARNING_CONCEPTS.length} blueprints · {NEXT_LEARNING_CONCEPTS.length} still to build
               {starredIds.length > 0 ? ` · ${starredIds.length} queued for next sprint` : " · Star blueprints to build a sprint brief"}
             </div>
           </div>
@@ -2238,7 +2276,8 @@ export function LearningHubPage(_props: RouteProps) {
           ) : (
             <div className="ls-bp-grid">
               {filteredConcepts.map((concept) => {
-                const cStyle = getComplexityStyle(concept.complexity);
+                const live = liveModuleFor(concept);
+                const cStyle = live ? LIVE_STYLE : getComplexityStyle(concept.complexity);
                 const starIdx = starredIds.indexOf(concept.id);
                 const isStarred = starIdx >= 0;
 
@@ -2275,10 +2314,10 @@ export function LearningHubPage(_props: RouteProps) {
                           }}
                         >
                           <span className="ls-dot" style={{ background: cStyle.dot }} />
-                          {concept.complexity}
+                          {live ? "Live now" : concept.complexity}
                         </span>
 
-                        <button
+                        {!live && <button
                           type="button"
                           className={`ls-star-fab ${isStarred ? "ls-star-fab-active" : ""}`}
                           onClick={() => toggleStar(concept.id)}
@@ -2295,7 +2334,7 @@ export function LearningHubPage(_props: RouteProps) {
                             color={isStarred ? "#fbbf24" : "currentColor"}
                           />
                           {isStarred ? `#${starIdx + 1}` : "Star"}
-                        </button>
+                        </button>}
                       </div>
                     </div>
 
@@ -2337,7 +2376,14 @@ export function LearningHubPage(_props: RouteProps) {
                       </ul>
 
                       <div className="ls-bp-footer">
-                        <button
+                        {live ? <button
+                          type="button"
+                          className="ls-btn ls-btn-sm ls-btn-primary"
+                          onClick={() => openPage(live.route)}
+                        >
+                          <Play size={12} />
+                          Open
+                        </button> : <button
                           type="button"
                           className={`ls-btn ls-btn-sm ${isStarred ? "ls-btn-star" : ""}`}
                           onClick={() => toggleStar(concept.id)}
@@ -2349,7 +2395,7 @@ export function LearningHubPage(_props: RouteProps) {
                             color={isStarred ? "#fbbf24" : "currentColor"}
                           />
                           {isStarred ? `Queued #${starIdx + 1}` : "Vote"}
-                        </button>
+                        </button>}
                         <button
                           type="button"
                           className="ls-btn ls-btn-sm"
@@ -2391,7 +2437,8 @@ export function LearningHubPage(_props: RouteProps) {
                     {activeConcept.domain}
                   </span>
                   {(() => {
-                    const cs = getComplexityStyle(activeConcept.complexity);
+                    const live = liveModuleFor(activeConcept);
+                    const cs = live ? LIVE_STYLE : getComplexityStyle(activeConcept.complexity);
                     return (
                       <span
                         className="ls-badge"
@@ -2402,7 +2449,7 @@ export function LearningHubPage(_props: RouteProps) {
                         }}
                       >
                         <span className="ls-dot" style={{ background: cs.dot }} />
-                        {activeConcept.complexity}
+                        {live ? "Live now" : activeConcept.complexity}
                       </span>
                     );
                   })()}
@@ -2566,6 +2613,15 @@ export function LearningHubPage(_props: RouteProps) {
 
             <div className="ls-drawer-foot">
               {(() => {
+                const live = liveModuleFor(activeConcept);
+                if (live) {
+                  return (
+                    <button type="button" className="ls-btn ls-btn-primary" onClick={() => openPage(live.route)}>
+                      <Play size={14} />
+                      Open
+                    </button>
+                  );
+                }
                 const idx = starredIds.indexOf(activeConcept.id);
                 const isStarred = idx >= 0;
                 return (

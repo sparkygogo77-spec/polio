@@ -14,6 +14,7 @@ import { PERIPHERAL_NERVOUS_STRUCTURES } from "./data/nervousPeripheral.ts";
 import { ORGAN_STRUCTURES, ADULT_BODY_SEGMENTS } from "./data/organs.ts";
 import { DIGESTIVE_URINARY_STRUCTURES } from "./data/digestiveUrinary.ts";
 import { LYMPHATIC_STRUCTURES } from "./data/lymphatic.ts";
+import { growStructure } from "./limbSize.ts";
 import {
   ANATOMY_LAYERS,
   SYSTEM_META,
@@ -32,6 +33,14 @@ import {
   type CameraPresetId,
   type SystemMeta,
 } from "./types.ts";
+import {
+  EVERYDAY_WORDS,
+  RANK,
+  searchEntry,
+  searchRanker,
+  slipCorrections,
+  type SearchEntry,
+} from "./searchRank.ts";
 
 export { ANATOMY_LAYERS, SYSTEM_META, CAMERA_PRESETS, ADULT_BODY_SEGMENTS };
 export type {
@@ -84,8 +93,9 @@ const RAW_ANATOMY_STRUCTURES: readonly AnatomyStructure[] = [
 /* Safely deduplicate by ID while preserving first-seen canonical structure order. */
 const byId = new Map<string, AnatomyStructure>();
 const dedupedStructures: AnatomyStructure[] = [];
-for (const item of RAW_ANATOMY_STRUCTURES) {
-  if (!item?.id || byId.has(item.id)) continue;
+for (const raw of RAW_ANATOMY_STRUCTURES) {
+  if (!raw?.id || byId.has(raw.id)) continue;
+  const item = growStructure(raw);
   byId.set(item.id, item);
   dedupedStructures.push(item);
 }
@@ -117,6 +127,15 @@ for (const item of ALL_ANATOMY_STRUCTURES) {
   }
 }
 
+export const REGION_LABELS: Record<AnatomyRegion, string> = {
+  head_neck: "Head & Neck",
+  thorax: "Thorax",
+  abdomen_pelvis: "Abdomen & Pelvis",
+  upper_limb: "Upper Limb",
+  lower_limb: "Lower Limb",
+  spine_trunk: "Spine & Trunk",
+};
+
 const REGION_SEARCH_LABELS: Record<AnatomyRegion, string> = {
   head_neck: "head neck skull brain face cranial cervical",
   thorax: "thorax chest ribcage heart lung mediastinum",
@@ -126,31 +145,29 @@ const REGION_SEARCH_LABELS: Record<AnatomyRegion, string> = {
   spine_trunk: "spine trunk back vertebra spinal cord torso",
 };
 
-/* Precompute normalized searchable text per structure for fast filtering. */
-const searchIndex = new Map<string, string>();
+/* Each part's text, prepared once. */
+const searchIndex = new Map<string, SearchEntry>();
 for (const item of ALL_ANATOMY_STRUCTURES) {
   const meta = SYSTEM_META[item.system];
   searchIndex.set(
     item.id,
-    [
-      item.id,
-      item.name,
-      item.latinName,
-      item.system,
-      meta?.label ?? "",
-      meta?.shortLabel ?? "",
-      item.subsystem,
-      item.region,
-      REGION_SEARCH_LABELS[item.region] ?? "",
-      item.whatItDoes,
-      item.pathwaySummary,
-      item.clinicalRelevance,
-      item.clinicalImpact ?? "",
-    ]
-      .join(" ")
-      .toLowerCase()
+    searchEntry({
+      id: item.id,
+      name: item.name,
+      latinName: item.latinName,
+      subsystem: item.subsystem,
+      descriptions: [item.whatItDoes, item.pathwaySummary, item.clinicalRelevance, item.clinicalImpact ?? ""].join(" "),
+      extra: [item.system, meta?.label ?? "", meta?.shortLabel ?? "", item.region, REGION_SEARCH_LABELS[item.region] ?? ""].join(" "),
+    })
   );
 }
+
+/** Every word used in a part's name or in the everyday list: what a misspelt word is compared with. */
+const nameWords = new Set<string>(
+  [...[...searchIndex.values()].map((entry) => entry.name), ...Object.keys(EVERYDAY_WORDS)]
+    .flatMap((name) => name.split(" "))
+    .filter((word) => word.length >= 3)
+);
 
 export type AnatomyPresetId =
   | "full_xray"
@@ -437,6 +454,104 @@ export function getStructuresBySystem(
   return ALL_ANATOMY_STRUCTURES.filter((item) => item.system === system);
 }
 
+/**
+ * Returns sorted unique subsystem names belonging to a given body system.
+ */
+export function getSubsystemsForSystem(system: AnatomySystem): string[] {
+  const unique = new Set<string>();
+  for (const item of ALL_ANATOMY_STRUCTURES) {
+    if (item.system !== system) continue;
+    const sub = item.subsystem?.trim();
+    if (sub) unique.add(sub);
+  }
+  return [...unique].sort((a, b) => a.localeCompare(b));
+}
+
+export interface StructureResearchProfile {
+  researchKey: string;
+  histology: string | null;
+  biologyTopics: string[];
+  bloodSupply: string | null;
+  innervation: string | null;
+  originInsertion: string | null;
+  articulations: string | null;
+  readyForResearchTab: boolean;
+}
+
+function cleanOptionalText(value: string | undefined): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+/**
+ * Normalizes a structure's biology and citation metadata into a research-tab-ready profile.
+ * Falls back cleanly to `anatomy-${structure.system}-${structure.id}` when no explicit
+ * `researchKey` has been assigned yet.
+ */
+export function getStructureResearchProfile(
+  structure: AnatomyStructure
+): StructureResearchProfile {
+  const researchKey =
+    cleanOptionalText(structure.researchKey) ??
+    `anatomy-${structure.system}-${structure.id}`;
+  const histology = cleanOptionalText(structure.histology);
+  const bloodSupply = cleanOptionalText(structure.bloodSupply);
+  const innervation = cleanOptionalText(structure.innervation);
+  const originInsertion = cleanOptionalText(structure.originInsertion);
+  const articulations = cleanOptionalText(structure.articulations);
+  const biologyTopics = Array.isArray(structure.biologyTopics)
+    ? structure.biologyTopics
+        .map((t) => (typeof t === "string" ? t.trim() : ""))
+        .filter((t) => t.length > 0)
+    : [];
+
+  const hasRichBiology =
+    Boolean(histology) ||
+    biologyTopics.length > 0 ||
+    Boolean(bloodSupply) ||
+    Boolean(innervation) ||
+    Boolean(originInsertion) ||
+    Boolean(articulations);
+  const hasCoreReferences =
+    Boolean(structure.researchSectionId?.trim()) &&
+    Array.isArray(structure.sources) &&
+    structure.sources.length >= 2;
+
+  return {
+    researchKey,
+    histology,
+    biologyTopics,
+    bloodSupply,
+    innervation,
+    originInsertion,
+    articulations,
+    readyForResearchTab:
+      researchKey.length > 0 && (hasRichBiology || hasCoreReferences),
+  };
+}
+
+const SYSTEM_SOLO_CAMERA_MAP: Record<AnatomySystem, CameraPresetId> = {
+  integumentary: "full_body",
+  muscular: "full_body",
+  skeletal: "full_body",
+  arterial: "full_body",
+  venous: "full_body",
+  pulmonary: "heart_thorax",
+  cns: "head_brain",
+  peripheral: "full_body",
+  autonomic: "heart_thorax",
+  organ: "abdomen_pelvis",
+  lymphatic: "heart_thorax",
+};
+
+/**
+ * Returns the optimal framing camera preset when isolating a single anatomy system.
+ */
+export function getSystemSoloCamera(system: AnatomySystem): CameraPresetId {
+  return SYSTEM_SOLO_CAMERA_MAP[system] ?? "full_body";
+}
+
 export function searchAnatomyStructures(opts: {
   query?: string;
   systems?: AnatomySystem[];
@@ -452,31 +567,33 @@ export function searchAnatomyStructures(opts: {
     typeof opts.peelDepth === "number" && Number.isFinite(opts.peelDepth)
       ? Math.max(0, Math.min(5, opts.peelDepth))
       : null;
-  const normalizedQuery = (opts.query ?? "").trim().toLowerCase();
-  const tokens =
-    normalizedQuery.length > 0
-      ? normalizedQuery.split(/\s+/).filter(Boolean)
-      : [];
+  const query = (opts.query ?? "").trim();
+  const inScope = ALL_ANATOMY_STRUCTURES.filter(
+    (item) =>
+      (!allowedSystems || allowedSystems.has(item.system)) &&
+      (!region || item.region === region) &&
+      (peelDepth === null || getStructureLayerDepth(item) >= peelDepth)
+  );
+  return query ? rankStructures(inScope, query, RANK.other) : inScope;
+}
 
-  const matches = ALL_ANATOMY_STRUCTURES.filter((item) => {
-    if (allowedSystems && !allowedSystems.has(item.system)) return false;
-    if (region && item.region !== region) return false;
-    if (peelDepth !== null && getStructureLayerDepth(item) < peelDepth) {
-      return false;
-    }
-    if (tokens.length > 0) {
-      const haystack = searchIndex.get(item.id) ?? "";
-      for (const token of tokens) {
-        if (!haystack.includes(token)) return false;
-      }
-    }
-    return true;
-  });
-  if (!normalizedQuery) return matches;
-  const exact = (item: AnatomyStructure) =>
-    item.name.toLowerCase() === normalizedQuery || item.latinName.toLowerCase() === normalizedQuery ||
-    item.id === normalizedQuery;
-  return matches.sort((a, b) => Number(exact(b)) - Number(exact(a)));
+/** The parts that answer `query` at `worst` rank or better, best first; ties keep catalog order. */
+function rankStructures(items: AnatomyStructure[], query: string, worst: number): AnatomyStructure[] {
+  const rankOf = searchRanker(query);
+  return items
+    .map((item) => ({ item, rank: rankOf(searchIndex.get(item.id)!) }))
+    .filter((hit) => hit.rank <= worst)
+    .sort((a, b) => a.rank - b.rank)
+    .map((hit) => hit.item);
+}
+
+/** Parts whose names are one letter away from what was typed. For when a search finds nothing at all. */
+export function closestAnatomyNames(query: string): AnatomyStructure[] {
+  const found = new Set<AnatomyStructure>();
+  for (const meant of slipCorrections(query, nameWords)) {
+    for (const item of rankStructures(ALL_ANATOMY_STRUCTURES, meant, RANK.nameWord)) found.add(item);
+  }
+  return [...found];
 }
 
 export function getSystemCounts(): Record<AnatomySystem, number> {

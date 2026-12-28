@@ -1,8 +1,10 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
+import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
+import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
 import type {
   CameraPresetId,
-  LatLng,
   LocalWeatherSample,
   OcCity,
   OcLandmark,
@@ -16,8 +18,8 @@ import type {
   WeatherStationReading,
 } from "./types";
 import {
-  OC_COASTLINE_POINTS,
-  OC_FREEWAYS,
+  OC_COUNTY_POLYGON,
+  OC_BOUNDS,
   OC_LANDMARKS,
   OC_RIVERS,
   OC_WORLD_DEPTH,
@@ -29,18 +31,62 @@ import {
   isOcean,
   latLngToWorld,
   sampleElevationFt,
+  signedCoastDistanceKm,
   worldToLatLng,
-} from "./data/terrain";
-import { OC_CITIES, findNearestCity } from "./data/cities";
-import { OC_ZIPS, findNearestZip } from "./data/zips";
-import { interpolateWeatherAt } from "./data/weather";
-import { declutterLabels, type LabelBox } from "./declutter";
+} from "./data/terrain.ts";
+import { OC_CITIES } from "./data/cities.ts";
+import { OC_CITY_BOUNDARIES, findCityBoundaryAt } from "./data/cityBoundaries.ts";
+import { OC_ZIPS, nearestPlace } from "./data/zips.ts";
+import { cloudDeckAt, interpolateWeatherAt } from "./data/weather.ts";
+import {
+  BEACH,
+  DARK_MAP,
+  PILLAR_STOPS,
+  darkMapColor,
+  depthColor,
+  elevationColor,
+  hexRgb,
+  populationColor,
+  radarColor,
+  sampleRamp,
+  srgbToLinear,
+  topoColor,
+} from "./palette.ts";
+import { COAST_VIEW_KM, coastCamera, fitCamera, nearPlane, type Vec3 } from "./framing.ts";
+import type { Rect } from "./stageKit.ts";
+import { easeRoadFt, gradeRoadFt, gridElevationFt, gridSlopes, hillShade, rayToGround } from "./relief.ts";
+import { roundedLine, routeSign, steppedLine, type FlatPoint, type RouteSign } from "./lines.ts";
+import { addLandLines } from "./contours.ts";
+import { patchSeaShader } from "./seaPattern.ts";
+import { pierMesh, placePiers } from "./piers.ts";
+import { runToSurf, shoreDistances } from "./shore.ts";
+import { DRAWN_FREEWAYS } from "./freewayLines.ts";
+import { StreetLayer } from "./streetLayer.ts";
+import { zoomFade } from "./streetNames.ts";
+import { CASING_SHARE, CLOSE_LINE_WIDTH, LINE_LIFT, RIVER_RADIUS, ROAD_RADIUS, clearBedFt, lineTube, slimWithZoom } from "./lineTubes.ts";
+import { detailStrength } from "./landDetail.ts";
+import { dryFoot, spotsAlong, standsBetween, towerWidth } from "./towers.ts";
+import { OC_LAKES, lakeAt, lakeShapes } from "./lakes.ts";
+import { HARBOR_GROUND_FT, OC_HARBORS, harborAt, harborShapes, placeById, type HarborShape } from "./harbors.ts";
+import { WindStreaks, createFogSheets } from "./weatherFx.ts";
+import { windToward } from "./wind.ts";
+import { clearOfCards, declutterLabels, placeRovingLabels, type LabelBox } from "./declutter.ts";
+import {
+  createSoftCloudTexture,
+  createWaterAlbedoTexture,
+  createWaterNormalTexture,
+  seededRand,
+} from "./surfaceTextures.ts";
 
 export interface OcMapStageCallbacks {
   onSelect?: (entity: SelectedMapEntity) => void;
   onProbe?: (probe: TerrainProbeResult | null) => void;
   onHoverEntity?: (entity: SelectedMapEntity) => void;
   onContextLost?: (lost: boolean) => void;
+  /** The view got a new width: at the start and on every resize. */
+  onViewWidth?: (width: number) => void;
+  /** The part of the view the page's cards leave free, in pixels. Asked for whenever a preset is framed. */
+  freeRect?: () => Rect | null;
 }
 
 export interface OcMapStageOptions {
@@ -49,13 +95,6 @@ export interface OcMapStageOptions {
   weather: WeatherSnapshot;
   selected: SelectedMapEntity;
   callbacks?: OcMapStageCallbacks;
-}
-
-interface ColorStop {
-  t: number;
-  r: number;
-  g: number;
-  b: number;
 }
 
 interface CameraGoal {
@@ -69,11 +108,19 @@ interface PillarRecord {
   label: string;
   lat: number;
   lng: number;
-  elevationFt: number;
+  /** The drawn ground under the tower; the listed height can be the top of a canyon road. */
+  groundFt: number;
   population: number;
   densityPerSqMi: number;
+  /** Where it is drawn: the place itself, or the nearest dry ground when its foot would stand in water. */
   worldX: number;
   worldZ: number;
+  /** Its radius at the foot, at full width. */
+  radius: number;
+  /** Its own see-through share, times `fade`: 1 normally, FADED while it stands before the chosen place. */
+  opacity: number;
+  fade: number;
+  covers: boolean;
   baseColor: THREE.Color;
   mesh: THREE.Mesh<THREE.CylinderGeometry, THREE.MeshStandardMaterial>;
   capMesh: THREE.Mesh<THREE.CylinderGeometry, THREE.MeshStandardMaterial>;
@@ -95,9 +142,34 @@ interface LandmarkRecord {
 interface PolylineRecord {
   feature: OcPolylineFeature;
   tube: THREE.Mesh<THREE.TubeGeometry, THREE.MeshStandardMaterial>;
-  samples: Array<{ lat: number; lng: number; x: number; z: number; elevFt: number }>;
-  liftY: number;
+  samples: Array<{ x: number; z: number; elevFt: number }>;
   radius: number;
+  /** Freeways only: the dark edge around the road. */
+  casing: THREE.Mesh<THREE.TubeGeometry, THREE.MeshBasicMaterial> | null;
+}
+
+/** Thin lines lying on the land, all in one buffer: two points for each piece, and the height of each point. */
+interface DrapedLines {
+  position: THREE.BufferAttribute;
+  elevFt: Float32Array;
+}
+
+/** The thick bright line round one city. */
+interface CityOutline {
+  mesh: LineSegments2;
+  id: string | null;
+}
+
+/** One name of a freeway, and the places along the drawn road it may stand. */
+interface RoadNameRecord {
+  road: PolylineRecord;
+  sprite: THREE.Sprite;
+  spots: Array<{ x: number; z: number; elevFt: number }>;
+  along: number[];
+  /** The place it has now; -1 until one has been free. */
+  at: number;
+  shown: boolean;
+  hiddenSec: number;
 }
 
 interface CloudClusterRecord {
@@ -107,26 +179,26 @@ interface CloudClusterRecord {
   anchorZ: number;
   baseOffsetY: number;
   driftPhase: number;
-  windRad: number;
+  windDx: number;
+  windDz: number;
   windSpeedWorld: number;
   sprites: THREE.Sprite[];
-  rainShaft?: THREE.Mesh<THREE.CylinderGeometry, THREE.MeshBasicMaterial>;
 }
 
 interface RainDropState {
   stationIdx: number;
-  x: number;
+  /** Where this drop lands, and the drawn ground there. Read once: a drop falls to the same spot every time. */
+  landX: number;
+  landZ: number;
+  groundFt: number;
   y: number;
-  z: number;
   speed: number;
   length: number;
-  dx: number;
-  dz: number;
+  /** Sideways drift for every unit of height. */
+  slantX: number;
+  slantZ: number;
   topY: number;
   bottomY: number;
-  spread: number;
-  anchorX: number;
-  anchorZ: number;
 }
 
 interface BeaconRecord {
@@ -140,42 +212,67 @@ interface BeaconRecord {
   heightOffset: number;
 }
 
-const ELEVATION_STOPS: readonly ColorStop[] = [
-  { t: 0.0, r: 0.055, g: 0.145, b: 0.245 },
-  { t: 0.015, r: 0.11, g: 0.31, b: 0.36 },
-  { t: 0.04, r: 0.20, g: 0.45, b: 0.38 },
-  { t: 0.10, r: 0.33, g: 0.54, b: 0.35 },
-  { t: 0.22, r: 0.56, g: 0.58, b: 0.31 },
-  { t: 0.40, r: 0.72, g: 0.50, b: 0.28 },
-  { t: 0.62, r: 0.64, g: 0.36, b: 0.25 },
-  { t: 0.80, r: 0.58, g: 0.45, b: 0.41 },
-  { t: 0.92, r: 0.82, g: 0.80, b: 0.79 },
-  { t: 1.0, r: 0.95, g: 0.96, b: 0.98 },
-];
-
-const POP_HEAT_STOPS: readonly ColorStop[] = [
-  { t: 0.0, r: 0.055, g: 0.075, b: 0.145 },
-  { t: 0.18, r: 0.16, g: 0.12, b: 0.36 },
-  { t: 0.42, r: 0.45, g: 0.14, b: 0.54 },
-  { t: 0.68, r: 0.86, g: 0.33, b: 0.28 },
-  { t: 0.88, r: 0.98, g: 0.68, b: 0.18 },
-  { t: 1.0, r: 1.0, g: 0.95, b: 0.62 },
-];
-
-const PILLAR_STOPS: readonly ColorStop[] = [
-  { t: 0.0, r: 0.12, g: 0.76, b: 0.88 },
-  { t: 0.35, r: 0.24, g: 0.52, b: 0.98 },
-  { t: 0.65, r: 0.56, g: 0.36, b: 0.96 },
-  { t: 0.85, r: 0.98, g: 0.56, b: 0.18 },
-  { t: 1.0, r: 1.0, g: 0.88, b: 0.34 },
-];
-
-const RAIN_COUNT = 2200;
+const RAIN_COUNT = 3600;
+/** Labels are drawn at 22 and 17 px type, then shown at this scale: 14.5 and 11.2 px on screen. */
+const LABEL_SCALE = 0.66;
+/** The relief modes name the biggest cities only; the dark map names every place that has room. */
+const CITY_LABELS = 9;
+const RELIEF_NAME_PX = 13;
+/** On the dark map only cities this big come before the freeway signs; smaller names take the room the signs leave. */
+const MAJOR_CITY = 135000;
+/** Freeway signs, in pixels on screen. */
+const SIGN_HEIGHT = 24;
+const SIGN_TYPE_PX = 12;
+/** A road longer than this has a name on each half. */
+const TWO_NAMES_KM = 40;
+/** A freeway name comes and goes over this long. */
+const NAME_FADE_SEC = 0.15;
+/** Places tried for each name, spread along its stretch of road. */
+const ROAD_NAME_SPOTS = 21;
+/** Gap between a tower's top and the selected place's label. */
+const LABEL_GAP = 0.9;
+/** Station rates adding up to this many inches an hour use every drop; a drizzle uses its share. */
+const FULL_RAIN = 2.4;
+/** Roads and rivers read the drawn ground this often, under one grid cell, so they follow it between bends. */
+const LINE_STEP_UNITS = 0.32;
+/** A corner's curve starts and ends within this of the bend, and moves the bend itself by no more than the second. */
+const CORNER_REACH_KM = 0.4;
+const CORNER_SHIFT_KM = 0.13;
+/** A rounded river may stand this far above its bed; past that the corner stays sharp. */
+const BANK_CLIMB_FT = 15;
+const RAIN_SPREAD = 8.5;
+/** City lines ride this far over the roads and rivers they often follow, as a share of a road's half width. */
+const BORDER_OVER_ROAD = 1.25;
+const BORDER_COLOR = 0xe25cf5;
+/** City borders, then the softer borders of the communities. */
+const BORDER_OPACITY = [0.85, 0.4] as const;
+const DARK_BORDER_OPACITY = [0.34, 0.16] as const;
+/** The dark map's freeways are this many pixels wide from middle to edge, far off and at the closest zoom. */
+const DARK_ROAD_HALF_PX = { far: 1.4, near: 3 };
+/** Straight down, but for the hair's breadth that tells the camera which way is north. */
+const NORTH_UP = { x: 0, y: 92, z: 0.01 };
+/** The ground kept in view around a place flown to on the north-up map, in world units. */
+const NORTH_UP_REACH = 11;
+const HOVER_OUTLINE = 0xffffff;
+const SELECTED_OUTLINE = 0xfacc15;
+/** What is left of a tower that stands before the chosen place, and how fast it gets there. */
+const FADED = 0.25;
+const FADE_PER_SEC = 7;
+/** A tower fades once it comes this close to the line of sight, and comes back once it is further off than the second. */
+const COVER_NEAR = 0.15;
+const COVER_CLEAR = 0.6;
+/** The longer side of a world unit on the ground. */
+const KM_PER_UNIT = 0.5546;
 const SKIRT_BOTTOM_Y = -2.4;
 const WATER_LEVEL_Y = -0.05;
-const GRID_RES_X = 128;
-const GRID_RES_Z = 128;
+/** Harbor water lies this far above its flat ground: too little to see, enough for the two not to flicker. */
+const HARBOR_LIFT_Y = 0.035;
+const GRID_RES = 256;
+/** The height scale the baked hill shading is worked out for; it does not change with the height slider. */
+const SHADE_EXAGGERATION = 2.4;
 const FT_TO_M = 0.3048;
+
+const flatLine = (line: readonly (readonly [number, number])[]): FlatPoint[] => line.map(([lat, lng]) => latLngToWorld(lat, lng));
 
 function clamp(v: number, min: number, max: number): number {
   return v < min ? min : v > max ? max : v;
@@ -185,95 +282,17 @@ function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t;
 }
 
-function sampleRamp(
-  stops: readonly ColorStop[],
-  tInput: number,
-  out: { r: number; g: number; b: number },
-): void {
-  const t = clamp(tInput, 0, 1);
-  const first = stops[0];
-  const last = stops[stops.length - 1];
-  if (!first || !last) {
-    out.r = 0.5;
-    out.g = 0.5;
-    out.b = 0.5;
-    return;
-  }
-  if (t <= first.t) {
-    out.r = first.r;
-    out.g = first.g;
-    out.b = first.b;
-    return;
-  }
-  if (t >= last.t) {
-    out.r = last.r;
-    out.g = last.g;
-    out.b = last.b;
-    return;
-  }
-  for (let i = 0; i < stops.length - 1; i++) {
-    const a = stops[i];
-    const b = stops[i + 1];
-    if (!a || !b) continue;
-    if (t >= a.t && t <= b.t) {
-      const span = b.t - a.t;
-      const localT = span > 1e-6 ? (t - a.t) / span : 0;
-      out.r = lerp(a.r, b.r, localT);
-      out.g = lerp(a.g, b.g, localT);
-      out.b = lerp(a.b, b.b, localT);
-      return;
-    }
-  }
-  out.r = last.r;
-  out.g = last.g;
-  out.b = last.b;
-}
-
-function sampleRadarColor(
-  rainInPerHr: number,
-  out: { r: number; g: number; b: number },
-): number {
-  if (rainInPerHr <= 0.012) return 0;
-  if (rainInPerHr < 0.08) {
-    const u = (rainInPerHr - 0.012) / (0.08 - 0.012);
-    out.r = lerp(0.08, 0.14, u);
-    out.g = lerp(0.68, 0.86, u);
-    out.b = lerp(0.92, 0.72, u);
-    return lerp(0.45, 0.78, u);
-  }
-  if (rainInPerHr < 0.2) {
-    const u = (rainInPerHr - 0.08) / (0.2 - 0.08);
-    out.r = lerp(0.14, 0.24, u);
-    out.g = lerp(0.86, 0.90, u);
-    out.b = lerp(0.54, 0.22, u);
-    return lerp(0.78, 0.88, u);
-  }
-  if (rainInPerHr < 0.38) {
-    const u = (rainInPerHr - 0.2) / (0.38 - 0.2);
-    out.r = lerp(0.24, 0.98, u);
-    out.g = lerp(0.90, 0.84, u);
-    out.b = lerp(0.22, 0.12, u);
-    return lerp(0.88, 0.94, u);
-  }
-  if (rainInPerHr < 0.62) {
-    const u = (rainInPerHr - 0.38) / (0.62 - 0.38);
-    out.r = lerp(0.98, 0.98, u);
-    out.g = lerp(0.84, 0.36, u);
-    out.b = lerp(0.12, 0.14, u);
-    return lerp(0.94, 0.98, u);
-  }
-  const u = clamp((rainInPerHr - 0.62) / 0.45, 0, 1);
-  out.r = lerp(0.98, 0.96, u);
-  out.g = lerp(0.36, 0.18, u);
-  out.b = lerp(0.14, 0.82, u);
-  return 1;
-}
-
 function entityKey(entity: SelectedMapEntity): string | null {
   if (!entity) return null;
   if (entity.kind === "city") return `city:${entity.id}`;
   if (entity.kind === "zip") return `zip:${entity.zip}`;
   return `landmark:${entity.id}`;
+}
+
+function stationWeatherText(st: WeatherStationReading): string {
+  return st.isRaining
+    ? `${Math.round(st.tempF)}°F · ${st.rainInPerHr.toFixed(2)}"/hr`
+    : `${Math.round(st.tempF)}°F · ${Math.round(st.windMph)} mph ${st.windDirLabel}`;
 }
 
 function formatCompactPop(value: number): string {
@@ -282,111 +301,12 @@ function formatCompactPop(value: number): string {
   return Math.round(value).toLocaleString("en-US");
 }
 
-function seededRand(seed: number): () => number {
-  let s = seed % 2147483647;
-  if (s <= 0) s += 2147483646;
-  return () => {
-    s = (s * 16807) % 2147483647;
-    return (s - 1) / 2147483646;
-  };
-}
-
-function createWaterNormalTexture(): THREE.CanvasTexture {
-  const size = 256;
-  const canvas = document.createElement("canvas");
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext("2d");
-  if (ctx) {
-    const img = ctx.createImageData(size, size);
-    const data = img.data;
-    for (let y = 0; y < size; y++) {
-      const ny = (y / size) * Math.PI * 2;
-      for (let x = 0; x < size; x++) {
-        const nx = (x / size) * Math.PI * 2;
-        const w1 = Math.sin(nx * 4 + ny * 2);
-        const w2 = Math.cos(nx * 3 - ny * 5 + 1.2);
-        const w3 = Math.sin(nx * 9 + ny * 7 + 0.4) * 0.45;
-        const dx = Math.cos(nx * 4 + ny * 2) * 0.45 - Math.sin(nx * 3 - ny * 5 + 1.2) * 0.35;
-        const dy = Math.cos(nx * 4 + ny * 2) * 0.25 + Math.sin(nx * 3 - ny * 5 + 1.2) * 0.42;
-        const bump = (w1 + w2 + w3) * 0.14;
-        const idx = (y * size + x) * 4;
-        data[idx] = Math.round(clamp(128 + dx * 48 + bump * 18, 0, 255));
-        data[idx + 1] = Math.round(clamp(128 + dy * 48 + bump * 18, 0, 255));
-        data[idx + 2] = 255;
-        data[idx + 3] = 255;
-      }
-    }
-    ctx.putImageData(img, 0, 0);
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(9, 9);
-  return tex;
-}
-
-function createWaterAlbedoTexture(): THREE.CanvasTexture {
-  const size = 256;
-  const canvas = document.createElement("canvas");
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext("2d");
-  if (ctx) {
-    ctx.fillStyle = "#082036";
-    ctx.fillRect(0, 0, size, size);
-    const rng = seededRand(90210);
-    for (let i = 0; i < 420; i++) {
-      const x = rng() * size;
-      const y = rng() * size;
-      const w = 8 + rng() * 24;
-      const h = 1.2 + rng() * 2.4;
-      ctx.fillStyle =
-        rng() > 0.45 ? "rgba(56, 189, 248, 0.08)" : "rgba(125, 211, 252, 0.045)";
-      ctx.fillRect(x, y, w, h);
-    }
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(6, 6);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-function createSoftCloudTexture(): THREE.CanvasTexture {
-  const size = 128;
-  const canvas = document.createElement("canvas");
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext("2d");
-  if (ctx) {
-    const grad = ctx.createRadialGradient(
-      size * 0.5,
-      size * 0.5,
-      size * 0.06,
-      size * 0.5,
-      size * 0.5,
-      size * 0.5,
-    );
-    grad.addColorStop(0.0, "rgba(255, 255, 255, 0.92)");
-    grad.addColorStop(0.32, "rgba(242, 247, 255, 0.68)");
-    grad.addColorStop(0.68, "rgba(214, 226, 244, 0.24)");
-    grad.addColorStop(1.0, "rgba(200, 216, 240, 0.0)");
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, size, size);
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
 function createPillSprite(
   title: string,
   subtitle: string | undefined,
   accentHex: string,
-  scaleWorld: number,
   bgColor = "rgba(8, 13, 24, 0.88)",
+  scale = LABEL_SCALE,
 ): { sprite: THREE.Sprite; texture: THREE.CanvasTexture } {
   const dpr = 2;
   const padX = 16;
@@ -396,8 +316,9 @@ function createPillSprite(
   const titleFont = "700 22px system-ui, -apple-system, Segoe UI, sans-serif";
   const subFont = "600 17px ui-monospace, SFMono-Regular, Menlo, monospace";
 
-  let textW = 140;
+  let textW = 60;
   if (mctx) {
+    textW = 0;
     mctx.font = titleFont;
     textW = Math.max(textW, mctx.measureText(title).width);
     if (subtitle) {
@@ -449,6 +370,11 @@ function createPillSprite(
     }
   }
 
+  return labelSprite(canvas, logicalW * scale, logicalH * scale, (subtitle ? 17 : 22) * scale);
+}
+
+/** A drawn label as a sprite `w` by `h` pixels on screen. `typePx` is its smallest type. */
+function labelSprite(canvas: HTMLCanvasElement, w: number, h: number, typePx: number): { sprite: THREE.Sprite; texture: THREE.CanvasTexture } {
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.minFilter = THREE.LinearFilter;
@@ -458,12 +384,150 @@ function createPillSprite(
     transparent: true,
     depthTest: false,
     depthWrite: false,
+    // The same size on screen however far away; declutterPills sets that size.
+    sizeAttenuation: false,
   });
   const sprite = new THREE.Sprite(material);
-  const aspect = logicalW / logicalH;
-  sprite.scale.set(scaleWorld * aspect, scaleWorld, 1);
+  // Stands on its anchor, so the label never covers the thing it names.
+  sprite.center.set(0.5, 0);
+  sprite.userData.px = { w, h };
+  sprite.userData.typePx = typePx;
   sprite.renderOrder = 30;
   return { sprite, texture };
+}
+
+const LABEL_FONT = "system-ui, -apple-system, Segoe UI, Roboto, sans-serif";
+
+/** An empty label canvas of `w` by `h` screen pixels, drawn at twice the screen's own sharpness. */
+function labelCanvas(w: number, h: number): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D | null } {
+  const sharp = Math.min(window.devicePixelRatio || 1, 2) * 2;
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.ceil(w * sharp);
+  canvas.height = Math.ceil(h * sharp);
+  const ctx = canvas.getContext("2d");
+  ctx?.scale(canvas.width / w, canvas.height / h);
+  return { canvas, ctx };
+}
+
+/** White type with a dark halo and no box. Its true colours: no film look, no haze. */
+function createHaloSprite(lines: readonly string[], typePx: number, weight: number, color: string): THREE.Sprite {
+  const font = `${weight} ${typePx}px ${LABEL_FONT}`;
+  const measure = document.createElement("canvas").getContext("2d");
+  if (measure) measure.font = font;
+  const textW = Math.max(...lines.map((line) => measure?.measureText(line).width ?? line.length * typePx * 0.55));
+  const halo = 2.5;
+  const lineH = Math.round(typePx * 1.12);
+  const w = Math.ceil(textW + halo * 2 + 2);
+  const h = Math.ceil(lineH * lines.length + halo * 2);
+  const { canvas, ctx } = labelCanvas(w, h);
+  if (ctx) {
+    ctx.font = font;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.lineJoin = "round";
+    ctx.lineWidth = halo * 2;
+    ctx.strokeStyle = "rgba(6, 13, 25, 0.88)";
+    ctx.fillStyle = color;
+    const at = (i: number) => halo + lineH * (i + 0.5) + 0.5;
+    lines.forEach((line, i) => ctx.strokeText(line, w / 2, at(i)));
+    lines.forEach((line, i) => ctx.fillText(line, w / 2, at(i)));
+  }
+  const { sprite } = labelSprite(canvas, w, h, typePx);
+  sprite.material.toneMapped = false;
+  sprite.material.fog = false;
+  return sprite;
+}
+
+/** The outline of an Interstate shield, filling the box at x, y. */
+function shieldPath(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number): void {
+  const X = (u: number) => x + u * w;
+  const Y = (v: number) => y + v * h;
+  ctx.beginPath();
+  ctx.moveTo(X(0.14), Y(0));
+  ctx.quadraticCurveTo(X(0.32), Y(0.11), X(0.5), Y(0.03));
+  ctx.quadraticCurveTo(X(0.68), Y(0.11), X(0.86), Y(0));
+  ctx.bezierCurveTo(X(0.97), Y(0.14), X(1.02), Y(0.34), X(0.98), Y(0.52));
+  ctx.bezierCurveTo(X(0.93), Y(0.76), X(0.72), Y(0.9), X(0.5), Y(1));
+  ctx.bezierCurveTo(X(0.28), Y(0.9), X(0.07), Y(0.76), X(0.02), Y(0.52));
+  ctx.bezierCurveTo(X(-0.02), Y(0.34), X(0.03), Y(0.14), X(0.14), Y(0));
+  ctx.closePath();
+}
+
+function createSignSprite(sign: RouteSign): THREE.Sprite {
+  const h = SIGN_HEIGHT;
+  const interstate = sign.kind === "interstate";
+  const w = interstate ? 20 + sign.number.length * 5 : 14 + sign.number.length * 5.5;
+  const { canvas, ctx } = labelCanvas(w, h);
+  if (ctx) {
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.font = `700 ${SIGN_TYPE_PX}px ${LABEL_FONT}`;
+    if (interstate) {
+      shieldPath(ctx, 0.5, 0.5, w - 1, h - 1);
+      ctx.fillStyle = "#e8edf6";
+      ctx.fill();
+      ctx.lineWidth = 0.8;
+      ctx.strokeStyle = "#0a1322";
+      ctx.stroke();
+      ctx.save();
+      shieldPath(ctx, 2, 2, w - 4, h - 4);
+      ctx.clip();
+      ctx.fillStyle = "#2f62b5";
+      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = "#c23b42";
+      ctx.fillRect(0, 0, w, h * 0.29);
+      ctx.fillStyle = "#e8edf6";
+      ctx.fillRect(0, h * 0.29, w, 1);
+      ctx.restore();
+      ctx.fillStyle = "#ffffff";
+      ctx.fillText(sign.number, w / 2, h * 0.57);
+    } else {
+      const top = 2.5;
+      const r = (h - top * 2) / 2 - 1;
+      ctx.beginPath();
+      ctx.moveTo(1 + r, top);
+      ctx.arcTo(w - 1, top, w - 1, h - top, r);
+      ctx.arcTo(w - 1, h - top, 1, h - top, r);
+      ctx.arcTo(1, h - top, 1, top, r);
+      ctx.arcTo(1, top, w - 1, top, r);
+      ctx.closePath();
+      ctx.fillStyle = "#c6ccd6";
+      ctx.fill();
+      ctx.lineWidth = 1.4;
+      ctx.strokeStyle = "#5d6a7e";
+      ctx.stroke();
+      ctx.fillStyle = "#1a2332";
+      ctx.fillText(sign.number, w / 2, h / 2 + 0.5);
+    }
+  }
+  const { sprite } = labelSprite(canvas, w, h, SIGN_TYPE_PX);
+  sprite.material.toneMapped = false;
+  sprite.material.fog = false;
+  // A sign lies on its road, not above it.
+  sprite.center.set(0.5, 0.5);
+  return sprite;
+}
+
+/** A long name on two lines of about the same length. */
+function nameLines(name: string): string[] {
+  if (name.length <= 13) return [name];
+  const words = name.split(" ");
+  let best = [name];
+  let longest = name.length;
+  for (let i = 1; i < words.length; i++) {
+    const pair = [words.slice(0, i).join(" "), words.slice(i).join(" ")];
+    const most = Math.max(...pair.map((p) => p.length));
+    if (most < longest) [best, longest] = [pair, most];
+  }
+  return best;
+}
+
+/** Bigger cities have bigger names. */
+function createCityName(city: OcCity): THREE.Sprite {
+  const lines = nameLines(city.name);
+  if (city.kind !== "city") return createHaloSprite(lines, 11.5, 500, "#c3cede");
+  if (city.population >= MAJOR_CITY) return createHaloSprite(lines, 17, 600, "#ffffff");
+  return city.population >= 60000 ? createHaloSprite(lines, 14.5, 500, "#f6f8fc") : createHaloSprite(lines, 13, 500, "#e9eef6");
 }
 
 function disposeObjectResources(root: THREE.Object3D): void {
@@ -499,46 +563,108 @@ function disposeMaterial(mat: THREE.Material): void {
   mat.dispose();
 }
 
+/** Closer than this the camera is among the streets: lines slim further, towers fade, and the view follows the ground. */
+const CLOSE_VIEW = 14;
+/** About 1 km from the ground. */
+const CLOSEST_ZOOM = 1.8;
+
 export class OcMapStage {
   private readonly container: HTMLElement;
   private readonly callbacks: OcMapStageCallbacks;
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene: THREE.Scene;
+  private readonly haze = new THREE.FogExp2(0x070b14, 0.0028);
   private readonly camera: THREE.PerspectiveCamera;
   private readonly controls: OrbitControls;
   private readonly resizeObserver: ResizeObserver;
+  /** The page's cards lying over the map, and where they are in the view: measured when one changes size, not every frame. */
+  private cards: readonly HTMLElement[] = [];
+  private cardRects: Rect[] = [];
+  private cardObserver: ResizeObserver | null = null;
   private readonly raycaster = new THREE.Raycaster();
   private readonly pointerNdc = new THREE.Vector2();
 
   private readonly grid: TerrainGrid;
-  private readonly vertexCoords: Array<{ x: number; z: number; lat: number; lng: number }>;
+  /** Slope and hill shading of every grid point; the plane's vertices are in the grid's own order. */
+  private readonly slopes: Float32Array;
+  private readonly shade: Float32Array;
   private readonly terrainGeo: THREE.PlaneGeometry;
   private readonly terrainMat: THREE.MeshStandardMaterial;
+  /** 1 draws the contour lines, 0 leaves them out: the switch only turns this over. */
+  private readonly contoursOn = { value: 1 };
+  /** The same for the county line: on in every view but the rain radar. */
+  private readonly countyOn = { value: 1 };
+  /** How much of the close-up light and shade shows: 0 in the full-county view. */
+  private readonly detailOn = { value: 0 };
+  /** How wide roads and rivers are drawn, as a share of their full-county width: one number for all of them. */
+  private readonly lineWidth = { value: 1 };
+  /** 1 for the dark map, 0 for every other colouring. */
+  private readonly darkOn = { value: 0 };
+  /** The dark map's own line width: its roads keep about the same width on screen at any zoom. */
+  private readonly darkLineWidth = { value: 1 };
+  /** The dark map is drawn flat, in exactly its own colours: no lights, no film look. */
+  private readonly darkMats = {
+    land: new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }),
+    water: new THREE.MeshBasicMaterial({ color: DARK_MAP.sea, toneMapped: false }),
+    pier: new THREE.MeshBasicMaterial({ color: DARK_MAP.mainStreet, toneMapped: false }),
+    road: new THREE.MeshBasicMaterial({ color: DARK_MAP.freeway, toneMapped: false }),
+    casing: new THREE.MeshBasicMaterial({ color: DARK_MAP.casing, toneMapped: false, side: THREE.BackSide }),
+    river: new THREE.MeshBasicMaterial({ color: DARK_MAP.river, toneMapped: false }),
+  };
+  /** Everything that wears another material on the dark map. */
+  private readonly dressed: Array<{ mesh: THREE.Mesh; lit: THREE.Material; dark: THREE.Material }> = [];
+  /** Drawn in the relief modes only. */
+  private readonly litOnly: THREE.Object3D[] = [];
+  /** The cities' border lines, then the communities'. */
+  private readonly borderMats: THREE.LineBasicMaterial[] = [];
+  private contoursFailed = false;
+  /** The line shader could not be built: the land outside the county is dimmed point by point instead. */
+  private plainLand = false;
+  private seaFailed = false;
   private readonly terrainMesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshStandardMaterial>;
   private readonly skirtGeo: THREE.BufferGeometry;
   private readonly skirtMesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
 
   private readonly waterMat: THREE.MeshStandardMaterial;
-  private readonly waterAlbedoTex: THREE.CanvasTexture;
-  private readonly waterNormalTex: THREE.CanvasTexture;
-  private readonly cloudSoftTex: THREE.CanvasTexture;
+  private readonly waterAlbedoTex: THREE.DataTexture;
+  private readonly waterNormalTex: THREE.DataTexture;
+  private readonly cloudSoftTex: THREE.DataTexture;
 
-  private readonly coastGroup = new THREE.Group();
+  private readonly harborGroup = new THREE.Group();
+  private readonly pierGroup = new THREE.Group();
+  private readonly piers = pierMesh();
+  private readonly lakeGroup = new THREE.Group();
   private readonly freewayGroup = new THREE.Group();
+  private readonly streets: StreetLayer;
+  /** Pixels the names on screen use, for street names to keep clear of. */
+  private nameBoxes: LabelBox[] = [];
+  private readonly borderGroup = new THREE.Group();
   private readonly riverGroup = new THREE.Group();
   private readonly landmarkGroup = new THREE.Group();
   private readonly populationGroup = new THREE.Group();
   private readonly weatherCloudGroup = new THREE.Group();
   private readonly weatherBeaconGroup = new THREE.Group();
   private readonly rainGroup = new THREE.Group();
+  private readonly fogGroup = new THREE.Group();
+  private readonly windGroup = new THREE.Group();
+  private windStreaks: WindStreaks | null = null;
   private readonly selectionGroup = new THREE.Group();
 
   private readonly freewayRecords: PolylineRecord[] = [];
   private readonly riverRecords: PolylineRecord[] = [];
-  private readonly coastSamples: Array<{ x: number; z: number; elevFt: number }> = [];
-  private coastTube: THREE.Mesh<THREE.TubeGeometry, THREE.MeshStandardMaterial> | null = null;
+  private readonly draped: DrapedLines[] = [];
+  private borderLines!: DrapedLines;
+  /** Each city's points in the one buffer all borders share: the first, and how many. */
+  private readonly borderSpans = new Map<string, { start: number; count: number }>();
+  private readonly hoverOutline: CityOutline;
+  private readonly selectedOutline: CityOutline;
   private readonly landmarkRecords: LandmarkRecord[] = [];
   private pillarRecords: PillarRecord[] = [];
+  private readonly cityLabelGroup = new THREE.Group();
+  private readonly roadNameGroup = new THREE.Group();
+  private readonly roadNames: RoadNameRecord[] = [];
+  private namesPlacedSec = 0;
+  private readonly cityLabels: Array<{ city: OcCity; sprite: THREE.Sprite; groundFt: number; size: { w: number; h: number; typePx: number } }> = [];
   private cloudRecords: CloudClusterRecord[] = [];
   private beaconRecords: BeaconRecord[] = [];
 
@@ -548,11 +674,23 @@ export class OcMapStage {
   private readonly rainPositions: Float32Array;
   private readonly rainColors: Float32Array;
   private rainDrops: RainDropState[] = [];
+  /** The raining stations, in the order a drop's stationIdx counts them. */
+  private rainStations: WeatherStationReading[] = [];
   private activeRainCount = 0;
 
   private readonly selectionRing: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
   private readonly selectionHalo: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
   private selectionSprite: THREE.Sprite | null = null;
+  /** Enough to put the selection ring and label back on the ground at another height exaggeration. */
+  private selectionAnchor: { elevationFt: number; minGroundY: number; labelY: number } | null = null;
+
+  /** The spots of the chosen place that towers must not hide: one, or all along a harbor. */
+  private focusSpots: Array<{ x: number; z: number }> = [];
+  /** Flown to without being picked (a weather station's button): it comes first until the next pick or preset. */
+  private flownTo: THREE.Vector3 | null = null;
+  /** How far the camera stands off in the full-county view. */
+  private fullCountyAway = 1;
+  private towerScale = 1;
 
   private readonly popDensityGrid: Float32Array;
 
@@ -564,6 +702,10 @@ export class OcMapStage {
   private currentExag: number;
   private targetExag: number;
   private cameraGoal: CameraGoal | null = null;
+  /** The preset on show; null once the user has moved the camera or flown to a place. */
+  private heldPreset: CameraPresetId | null = "top_down";
+  /** The last preset asked for was the north-up map: flights stay straight overhead, and dragging moves the map. */
+  private northUp = true;
   private rafId = 0;
   private disposed = false;
   private contextLost = false;
@@ -581,7 +723,6 @@ export class OcMapStage {
 
   // Reusable temp vectors for allocation-free per-frame updates
   private readonly tmpColor = { r: 0, g: 0, b: 0 };
-  private readonly tmpRadar = { r: 0, g: 0, b: 0 };
 
   constructor(options: OcMapStageOptions) {
     this.container = options.container;
@@ -616,16 +757,16 @@ export class OcMapStage {
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x070b14);
-    this.scene.fog = new THREE.FogExp2(0x070b14, 0.0028);
+    this.scene.fog = this.haze;
 
-    this.camera = new THREE.PerspectiveCamera(42, width / height, 0.5, 520);
+    this.camera = new THREE.PerspectiveCamera(42, width / height, nearPlane(0), 900);
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.07;
     this.controls.maxPolarAngle = Math.PI * 0.47;
-    this.controls.minPolarAngle = 0.08;
-    this.controls.minDistance = 14;
-    this.controls.maxDistance = 210;
+    this.controls.minPolarAngle = 0; // the north-up map looks straight down
+    this.controls.minDistance = CLOSEST_ZOOM;
+    this.controls.maxDistance = 420;
     this.controls.panSpeed = 0.9;
     this.controls.rotateSpeed = 0.72;
     this.controls.addEventListener("start", this.handleControlStart);
@@ -633,7 +774,7 @@ export class OcMapStage {
     this.setupLightingAndBackdrop();
 
     // Build terrain grid & cached world/latLng lookups
-    this.grid = buildTerrainGrid(GRID_RES_X, GRID_RES_Z);
+    this.grid = buildTerrainGrid(GRID_RES, GRID_RES);
     this.terrainGeo = new THREE.PlaneGeometry(
       OC_WORLD_WIDTH,
       OC_WORLD_DEPTH,
@@ -644,13 +785,8 @@ export class OcMapStage {
 
     const posAttr = this.terrainGeo.getAttribute("position");
     const vertCount = posAttr.count;
-    this.vertexCoords = new Array(vertCount);
-    for (let i = 0; i < vertCount; i++) {
-      const vx = posAttr.getX(i);
-      const vz = posAttr.getZ(i);
-      const ll = worldToLatLng(vx, vz);
-      this.vertexCoords[i] = { x: vx, z: vz, lat: ll.lat, lng: ll.lng };
-    }
+    this.slopes = gridSlopes(this.grid);
+    this.shade = hillShade(this.slopes, elevationFtToWorldY(1, SHADE_EXAGGERATION));
 
     const colorArray = new Float32Array(vertCount * 3);
     this.terrainGeo.setAttribute("color", new THREE.BufferAttribute(colorArray, 3));
@@ -661,6 +797,21 @@ export class OcMapStage {
       metalness: 0.08,
       flatShading: false,
     });
+    // The grid's own heights, so stretching the land does not move the lines. The shade dims them like the land under them.
+    this.terrainGeo.setAttribute("heightFt", new THREE.BufferAttribute(Float32Array.from(this.grid.elevationsFt), 1));
+    const { coastKm, countyKm } = shoreDistances(this.grid);
+    this.terrainGeo.setAttribute("coastKm", new THREE.BufferAttribute(coastKm, 1));
+    this.terrainGeo.setAttribute("countyKm", new THREE.BufferAttribute(countyKm, 1));
+    this.terrainGeo.setAttribute("lineShade", new THREE.BufferAttribute(this.shade.slice(), 1));
+    const grade = new Float32Array(vertCount);
+    for (let i = 0; i < vertCount; i++) grade[i] = Math.hypot(this.slopes[i * 2]!, this.slopes[i * 2 + 1]!) / (KM_PER_UNIT * 3280.84);
+    this.terrainGeo.setAttribute("grade", new THREE.BufferAttribute(grade, 1));
+    this.contoursOn.value = this.layers.showContours ? 1 : 0;
+    this.countyOn.value = this.layers.shadingMode === "weather_radar" ? 0 : 1;
+    const landSwitches = { contours: this.contoursOn, county: this.countyOn, detail: this.detailOn, dark: this.darkOn };
+    addLandLines(this.terrainMat, landSwitches);
+    addLandLines(this.darkMats.land, landSwitches);
+    this.guardContourShader();
     this.terrainMesh = new THREE.Mesh(this.terrainGeo, this.terrainMat);
     this.terrainMesh.name = "oc-terrain";
     this.scene.add(this.terrainMesh);
@@ -690,16 +841,24 @@ export class OcMapStage {
       normalScale: new THREE.Vector2(0.32, 0.32),
       emissive: 0x041526,
       emissiveIntensity: 0.65,
-      roughness: 0.26,
-      metalness: 0.52,
+      roughness: 0.42,
+      metalness: 0.2,
       transparent: true,
-      opacity: 0.83,
+      vertexColors: true,
     });
-    const oceanGeo = new THREE.PlaneGeometry(OC_WORLD_WIDTH * 1.45, OC_WORLD_DEPTH * 1.45);
-    oceanGeo.rotateX(-Math.PI / 2);
+    this.waterMat.onBeforeCompile = (shader) => {
+      patchSeaShader(shader, THREE.ShaderChunk);
+    };
+    this.waterMat.customProgramCacheKey = () => "oc-sea";
+    const oceanGeo = this.buildWaterGeometry();
     const oceanMesh = new THREE.Mesh(oceanGeo, this.waterMat);
     oceanMesh.position.y = WATER_LEVEL_Y;
     this.scene.add(oceanMesh);
+    this.litOnly.push(oceanMesh); // the dark map's sea is the land shader's own flat colour
+
+    this.initHarbors();
+    this.pierGroup.add(this.piers);
+    this.scene.add(this.harborGroup, this.lakeGroup, this.pierGroup);
 
     // Subtle deep-ocean reference frame ring & base slab
     const basePlateGeo = new THREE.BoxGeometry(OC_WORLD_WIDTH + 0.6, 0.6, OC_WORLD_DEPTH + 0.6);
@@ -730,15 +889,20 @@ export class OcMapStage {
       fgMat.opacity = 0.28;
     }
     this.scene.add(frameGrid);
+    this.litOnly.push(frameGrid);
 
     // Add feature layer groups
-    this.scene.add(this.coastGroup);
     this.scene.add(this.freewayGroup);
     this.scene.add(this.riverGroup);
+    this.scene.add(this.borderGroup);
     this.scene.add(this.landmarkGroup);
     this.scene.add(this.populationGroup);
+    this.scene.add(this.cityLabelGroup);
+    this.scene.add(this.roadNameGroup);
     this.scene.add(this.weatherCloudGroup);
     this.scene.add(this.rainGroup);
+    this.scene.add(this.fogGroup);
+    this.scene.add(this.windGroup);
     this.scene.add(this.weatherBeaconGroup);
     this.scene.add(this.selectionGroup);
 
@@ -771,18 +935,16 @@ export class OcMapStage {
 
     // Rain streak pool
     this.rainPositions = new Float32Array(RAIN_COUNT * 2 * 3);
-    this.rainColors = new Float32Array(RAIN_COUNT * 2 * 3);
+    this.rainColors = new Float32Array(RAIN_COUNT * 2 * 4);
     this.rainGeo = new THREE.BufferGeometry();
     this.rainGeo.setAttribute(
       "position",
       new THREE.BufferAttribute(this.rainPositions, 3),
     );
-    this.rainGeo.setAttribute("color", new THREE.BufferAttribute(this.rainColors, 3));
+    this.rainGeo.setAttribute("color", new THREE.BufferAttribute(this.rainColors, 4));
     this.rainMat = new THREE.LineBasicMaterial({
       vertexColors: true,
       transparent: true,
-      opacity: 0.72,
-      blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
     this.rainLines = new THREE.LineSegments(this.rainGeo, this.rainMat);
@@ -790,27 +952,34 @@ export class OcMapStage {
     this.rainGroup.add(this.rainLines);
 
     // Build initial geometry & overlays
-    this.initCoastlineSamples();
-    this.initPolylineRecords(OC_FREEWAYS, this.freewayRecords, this.freewayGroup, 0.2, 0.105, true);
-    this.initPolylineRecords(OC_RIVERS, this.riverRecords, this.riverGroup, 0.14, 0.088, false);
+    this.initPolylineRecords(DRAWN_FREEWAYS, this.freewayRecords, this.freewayGroup, ROAD_RADIUS, true);
+    this.initPolylineRecords(OC_RIVERS, this.riverRecords, this.riverGroup, RIVER_RADIUS, false);
+    this.initCityBorders();
+    this.hoverOutline = this.initOutline(HOVER_OUTLINE, 2.5);
+    this.selectedOutline = this.initOutline(SELECTED_OUTLINE, 3);
     this.initLandmarks();
+    this.initCityLabels();
+    this.initRoadNames();
+    this.streets = new StreetLayer({ groundFt: (x, z) => this.groundFtAt(x, z), lineY: (ft) => this.lineY(ft) });
+    this.scene.add(this.streets.group);
+    this.dressForDark();
 
     this.updateTerrainGeometry();
     this.updateTerrainColors();
-    this.rebuildCoastlineGeometry();
     this.rebuildPolylineGeometries(this.freewayRecords);
     this.rebuildPolylineGeometries(this.riverRecords);
+    this.moveDrapedLines();
     this.repositionLandmarks();
     this.rebuildPopulationPillars();
     this.rebuildWeatherOverlays();
     this.applyVisibilityFlags();
     this.updateSelectionVisuals();
 
-    // Start on panoramic full_county view immediately
-    const startGoal = this.computePresetGoal("full_county");
-    this.camera.position.copy(startGoal.position);
-    this.controls.target.copy(startGoal.target);
-    this.controls.update();
+    // Start on the north-up map; the full-county distance is what every zoom is measured by.
+    this.callbacks.onViewWidth?.(width);
+    this.computePresetGoal("full_county");
+    this.setNorthUp(true);
+    this.placeCamera(this.computePresetGoal("top_down"));
 
     // Pointer, WebGL context-loss & Resize bindings
     this.renderer.domElement.addEventListener("pointerdown", this.handlePointerDown);
@@ -821,7 +990,9 @@ export class OcMapStage {
     this.renderer.domElement.addEventListener("webglcontextrestored", this.handleContextRestored, false);
 
     // Paint initial frame synchronously so the canvas is never pitch-black before first rAF
+    this.updateTowers(1);
     this.declutterPills();
+    this.fadeRoadNames(1);
     this.renderer.render(this.scene, this.camera);
 
     this.resizeObserver = new ResizeObserver(() => this.resize());
@@ -837,12 +1008,12 @@ export class OcMapStage {
 
     this.targetExag = clamp(layers.verticalExaggeration, 0.5, 6.0);
 
-    if (
-      prev.shadingMode !== layers.shadingMode ||
-      prev.showContours !== layers.showContours
-    ) {
+    if (prev.shadingMode !== layers.shadingMode) {
       this.needsTerrainColorsUpdate = true;
+      this.applyTheme();
     }
+    this.contoursOn.value = layers.showContours ? 1 : 0;
+    this.countyOn.value = layers.shadingMode === "weather_radar" ? 0 : 1;
 
     if (prev.populationMode !== layers.populationMode) {
       this.rebuildPopulationPillars();
@@ -858,16 +1029,20 @@ export class OcMapStage {
     if (
       prev.showWeatherBeacons !== layers.showWeatherBeacons ||
       prev.showFreeways !== layers.showFreeways ||
+      prev.showStreets !== layers.showStreets ||
+      prev.showCityBoundaries !== layers.showCityBoundaries ||
       prev.showRivers !== layers.showRivers ||
       prev.showPeaks !== layers.showPeaks
     ) {
       this.applyVisibilityFlags();
     }
+    if (prev.showWeatherBeacons !== layers.showWeatherBeacons) this.updateSelectionVisuals();
   }
 
   public setWeather(weather: WeatherSnapshot): void {
     this.weather = weather;
     this.rebuildWeatherOverlays();
+    this.updateSelectionVisuals();
     if (this.layers.shadingMode === "weather_radar") {
       this.needsTerrainColorsUpdate = true;
     }
@@ -876,18 +1051,115 @@ export class OcMapStage {
 
   public setSelected(selected: SelectedMapEntity): void {
     this.selected = selected;
+    this.flownTo = null;
     this.updateSelectionVisuals();
   }
 
   public focusCamera(preset: CameraPresetId): void {
+    this.heldPreset = preset;
+    this.flownTo = null;
+    this.setNorthUp(preset === "top_down");
     this.cameraGoal = this.computePresetGoal(preset);
   }
 
+  /** On the north-up map a drag moves the map and a right-drag tilts it; in 3D it is the other way round. */
+  private setNorthUp(on: boolean): void {
+    this.northUp = on;
+    const { ROTATE, PAN, DOLLY } = THREE.MOUSE;
+    this.controls.mouseButtons = { LEFT: on ? PAN : ROTATE, MIDDLE: DOLLY, RIGHT: on ? ROTATE : PAN };
+    this.controls.touches = { ONE: on ? THREE.TOUCH.PAN : THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN };
+  }
+
+  private get dark(): boolean {
+    return this.layers.shadingMode === "dark_map";
+  }
+
+  private dressForDark(): void {
+    const { land, water, pier, road, casing, river } = this.darkMats;
+    for (const mat of [road, casing, river]) slimWithZoom(mat, this.darkLineWidth);
+    const dress = (mesh: THREE.Mesh, dark: THREE.Material) => this.dressed.push({ mesh, lit: mesh.material as THREE.Material, dark });
+    dress(this.terrainMesh, land);
+    dress(this.piers, pier);
+    for (const mesh of [...this.harborGroup.children, ...this.lakeGroup.children]) dress(mesh as THREE.Mesh, water);
+    for (const rec of this.freewayRecords) {
+      dress(rec.tube, road);
+      if (rec.casing) dress(rec.casing, casing);
+    }
+    for (const rec of this.riverRecords) dress(rec.tube, river);
+    this.applyTheme();
+  }
+
+  /** Changes everything but the land's own colours between the dark map and the lit relief modes. */
+  private applyTheme(): void {
+    const dark = this.dark;
+    this.darkOn.value = dark ? 1 : 0;
+    for (const d of this.dressed) d.mesh.material = dark ? d.dark : d.lit;
+    for (const o of this.litOnly) o.visible = !dark;
+    this.scene.fog = dark ? null : this.haze;
+    (this.scene.background as THREE.Color).set(dark ? DARK_MAP.backdrop : 0x070b14);
+    this.streets.setDark(dark);
+    // Pins, towers and weather share the view in the relief modes: the big names give up some room.
+    for (const { sprite, size } of this.cityLabels) {
+      const k = dark ? 1 : Math.min(1, RELIEF_NAME_PX / size.typePx);
+      sprite.userData.px = { w: size.w * k, h: size.h * k };
+      sprite.userData.typePx = size.typePx * k;
+    }
+    this.borderMats.forEach((mat, i) => {
+      mat.color.set(dark ? DARK_MAP.border : BORDER_COLOR);
+      mat.opacity = (dark ? DARK_BORDER_OPACITY : BORDER_OPACITY)[i]!;
+    });
+  }
+
+  /** The cards over the map changed size: glide to the new framing, unless the user has moved the camera. */
+  public refit(): void {
+    if (this.heldPreset) this.cameraGoal = this.computePresetGoal(this.heldPreset);
+  }
+
+  /** The cards lying over the map: place names keep clear of them. Call again when a card comes, goes or moves. */
+  public setCards(cards: readonly HTMLElement[]): void {
+    if (this.disposed) return;
+    this.cards = cards;
+    this.cardObserver ??= new ResizeObserver(() => this.measureCards());
+    this.cardObserver.disconnect();
+    for (const card of cards) this.cardObserver.observe(card);
+    this.measureCards();
+  }
+
+  private measureCards(): void {
+    if (this.disposed) return;
+    const view = this.renderer.domElement.getBoundingClientRect();
+    this.cardRects = this.cards
+      .map((card) => card.getBoundingClientRect())
+      .filter((r) => r.width > 0 && r.height > 0)
+      .map((r) => ({ x: r.left - view.left, y: r.top - view.top, w: r.width, h: r.height }));
+  }
+
   public flyToLatLng(lat: number, lng: number, elevFt?: number): void {
+    this.heldPreset = null;
     const w = latLngToWorld(lat, lng);
     const e = elevFt ?? sampleElevationFt(lat, lng);
     const targetY = Math.max(0.25, elevationFtToWorldY(e, this.targetExag)) + 0.6;
     const target = new THREE.Vector3(w.x, targetY, w.z);
+    const ring = this.selectionRing;
+    const picked = ring.visible && Math.hypot(ring.position.x - w.x, ring.position.z - w.z) < 1;
+    this.flownTo = picked ? null : new THREE.Vector3(w.x, targetY - 0.5, w.z);
+    if (this.northUp) {
+      this.cameraGoal = this.fitted(this.discAround(lat, lng, targetY, NORTH_UP_REACH), NORTH_UP);
+      return;
+    }
+    if (signedCoastDistanceKm(lat, lng) < COAST_VIEW_KM) {
+      const view = { w: this.lastRenderW, h: this.lastRenderH };
+      const seaAt = (x: number, z: number) => {
+        const at = worldToLatLng(x, z);
+        return isOcean(at.lat, at.lng);
+      };
+      const goal = coastCamera(target, { x: -19, y: 18, z: 22 }, this.camera.fov, view, this.callbacks.freeRect?.() ?? null, seaAt);
+      this.cameraGoal = {
+        position: new THREE.Vector3(goal.position.x, goal.position.y, goal.position.z),
+        target: new THREE.Vector3(goal.target.x, goal.target.y, goal.target.z),
+      };
+      return;
+    }
     // Flattering coastal-facing 3/4 view angle
     const offset = new THREE.Vector3(-19, 18, 22);
     const pos = target.clone().add(offset);
@@ -920,6 +1192,16 @@ export class OcMapStage {
     this.camera.updateProjectionMatrix();
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(width, height, false);
+    this.callbacks.onViewWidth?.(width);
+    // Cards pinned to the right or bottom moved with the edge.
+    this.measureCards();
+    this.computePresetGoal("full_county"); // the full-county distance is another in another shape of view
+    if (this.heldPreset) {
+      const goal = this.computePresetGoal(this.heldPreset);
+      // Mid-flight, only the destination changes.
+      if (this.cameraGoal) this.cameraGoal = goal;
+      else this.placeCamera(goal);
+    }
     this.declutterPills();
     if (!this.contextLost) this.renderer.render(this.scene, this.camera);
   }
@@ -930,6 +1212,9 @@ export class OcMapStage {
     cancelAnimationFrame(this.rafId);
 
     this.resizeObserver.disconnect();
+    this.cardObserver?.disconnect();
+    this.cardObserver = null;
+    this.cards = [];
     this.controls.removeEventListener("start", this.handleControlStart);
     this.controls.dispose();
 
@@ -941,14 +1226,25 @@ export class OcMapStage {
     dom.removeEventListener("webglcontextlost", this.handleContextLost);
     dom.removeEventListener("webglcontextrestored", this.handleContextRestored);
 
+    // Back in their own materials, so each is freed with its mesh; the dark ones are shared.
+    for (const d of this.dressed) d.mesh.material = d.lit;
+    for (const mat of Object.values(this.darkMats)) mat.dispose();
+
     this.clearSelectionSprite();
     this.clearGroupChildren(this.populationGroup);
     this.clearGroupChildren(this.weatherCloudGroup);
     this.clearGroupChildren(this.weatherBeaconGroup);
-    this.clearGroupChildren(this.coastGroup);
+    this.clearGroupChildren(this.fogGroup);
+    this.clearGroupChildren(this.windGroup);
+    this.windStreaks = null;
+    this.streets.dispose();
     this.clearGroupChildren(this.freewayGroup);
+    this.clearGroupChildren(this.borderGroup);
     this.clearGroupChildren(this.riverGroup);
     this.clearGroupChildren(this.landmarkGroup);
+    this.clearGroupChildren(this.cityLabelGroup);
+    this.clearGroupChildren(this.roadNameGroup);
+    this.clearGroupChildren(this.pierGroup);
 
     disposeObjectResources(this.scene);
     this.waterAlbedoTex.dispose();
@@ -956,17 +1252,95 @@ export class OcMapStage {
     this.cloudSoftTex.dispose();
 
     this.renderer.dispose();
+    this.renderer.forceContextLoss();
     if (dom.parentElement === this.container) {
       this.container.removeChild(dom);
     }
   }
 
+  /** The sea's surface: clear over the shallows so the bright sea bed shows, closing up as the bottom drops away. */
+  private buildWaterGeometry(): THREE.PlaneGeometry {
+    const geo = new THREE.PlaneGeometry(OC_WORLD_WIDTH, OC_WORLD_DEPTH, 160, 160);
+    geo.rotateX(-Math.PI / 2);
+    const pos = geo.getAttribute("position");
+    const colors = new Float32Array(pos.count * 4).fill(1);
+    for (let i = 0; i < pos.count; i++) {
+      const depthFt = Math.max(0, -this.groundFtAt(pos.getX(i), pos.getZ(i)));
+      // Quite clear at the very edge: the surf lies half in and half out of the water, and must not change colour there.
+      colors[i * 4 + 3] = lerp(0.12, 0.72, Math.sqrt(clamp(depthFt / 300, 0, 1))) * clamp((depthFt - 18) / 25, 0, 1);
+    }
+    geo.setAttribute("color", new THREE.BufferAttribute(colors, 4));
+    return geo;
+  }
+
+  private initHarbors(): void {
+    this.addWater(harborShapes(), this.harborGroup);
+    this.addWater(lakeShapes(), this.lakeGroup);
+    this.moveHarbors();
+  }
+
+  private addWater(shapes: readonly HarborShape[], group: THREE.Group): void {
+    for (const { harbor, positions, colors } of shapes) {
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+      geo.setAttribute("color", new THREE.BufferAttribute(colors, 4));
+      const up = new Float32Array(positions.length);
+      for (let i = 1; i < up.length; i += 3) up[i] = 1;
+      geo.setAttribute("normal", new THREE.BufferAttribute(up, 3));
+      const mat = new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, depthWrite: false, roughness: 0.42, metalness: 0.1 });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.name = harbor.id;
+      mesh.renderOrder = 1; // after the open sea, which it covers at the harbor mouth
+      group.add(mesh);
+    }
+  }
+
+  private moveHarbors(): void {
+    placePiers(this.piers, (x, z) => elevationFtToWorldY(this.groundFtAt(x, z), this.currentExag), WATER_LEVEL_Y);
+    this.harborGroup.position.y = elevationFtToWorldY(HARBOR_GROUND_FT, this.currentExag) + HARBOR_LIFT_Y;
+    this.lakeGroup.children.forEach((mesh, i) => {
+      const { lat, lng } = OC_LAKES[i]!.line[1]!;
+      const w = latLngToWorld(lat, lng);
+      mesh.position.y = elevationFtToWorldY(this.groundFtAt(w.x, w.z), this.currentExag) + HARBOR_LIFT_Y;
+    });
+  }
+
+  /** A graphics card that cannot build the line shader would draw no land at all: note it, and draw the next frame without lines. */
+  private guardContourShader(): void {
+    // The tests' stand-in renderer has no `debug`.
+    const debug = this.renderer.debug as THREE.WebGLRenderer["debug"] | undefined;
+    if (!debug) return;
+    debug.onShaderError = (gl, program, _vertex, fragment) => {
+      console.error("OC Map shader error:", gl.getProgramInfoLog(program), gl.getShaderInfoLog(fragment));
+      if (gl.getShaderSource(fragment)?.includes("contourStrength")) this.contoursFailed = true;
+      if (gl.getShaderSource(fragment)?.includes("secondWaveUv")) this.seaFailed = true;
+    };
+  }
+
+  private dropContourLines(): void {
+    this.contoursFailed = false;
+    for (const mat of [this.terrainMat, this.darkMats.land]) {
+      mat.onBeforeCompile = () => {};
+      mat.customProgramCacheKey = () => "oc-land-plain";
+      mat.needsUpdate = true;
+    }
+    this.plainLand = true;
+    this.needsTerrainColorsUpdate = true;
+  }
+
+  private dropSeaPattern(): void {
+    this.seaFailed = false;
+    this.waterMat.onBeforeCompile = () => {};
+    this.waterMat.customProgramCacheKey = () => "oc-sea-plain";
+    this.waterMat.needsUpdate = true;
+  }
+
   private setupLightingAndBackdrop(): void {
-    const hemi = new THREE.HemisphereLight(0x9ec5fe, 0x161d2e, 0.92);
+    const hemi = new THREE.HemisphereLight(0x9ec5fe, 0x2a3244, 1.7);
     this.scene.add(hemi);
 
     const sun = new THREE.DirectionalLight(0xfff0d4, 2.2);
-    sun.position.set(62, 68, 36);
+    sun.position.set(-48, 78, 30);
     this.scene.add(sun);
 
     const oceanRim = new THREE.DirectionalLight(0x38bdf8, 0.95);
@@ -979,7 +1353,8 @@ export class OcMapStage {
   }
 
   private buildPopulationHeatField(): Float32Array {
-    const count = this.vertexCoords.length;
+    const pos = this.terrainGeo.getAttribute("position");
+    const count = pos.count;
     const out = new Float32Array(count);
     // Use ZIP codes for crisp hyperlocal basin hotspots
     const maxDensity = 18000;
@@ -994,14 +1369,14 @@ export class OcMapStage {
     });
 
     for (let i = 0; i < count; i++) {
-      const vc = this.vertexCoords[i];
-      if (!vc) continue;
+      const x = pos.getX(i);
+      const z = pos.getZ(i);
       let sum = 0;
       for (let s = 0; s < sources.length; s++) {
         const src = sources[s];
         if (!src) continue;
-        const dx = vc.x - src.x;
-        const dz = vc.z - src.z;
+        const dx = x - src.x;
+        const dz = z - src.z;
         const d2 = dx * dx + dz * dz;
         if (d2 > 140) continue;
         sum += src.weight * Math.exp(-d2 / sigmaSq);
@@ -1011,25 +1386,30 @@ export class OcMapStage {
     return out;
   }
 
-  private getTerrainYAtWorld(x: number, z: number): number {
-    const ll = worldToLatLng(x, z);
-    const elevFt = sampleElevationFt(ll.lat, ll.lng);
-    return elevationFtToWorldY(elevFt, this.currentExag);
+  /** Height of the drawn ground under a world point, whatever a place's listed height says. */
+  private groundFtAt(x: number, z: number): number {
+    return gridElevationFt(this.grid, x, z);
   }
 
   private updateTerrainGeometry(): void {
     const posAttr = this.terrainGeo.getAttribute("position");
-    const count = posAttr.count;
+    const normalAttr = this.terrainGeo.getAttribute("normal");
+    const heights = this.grid.elevationsFt;
     const exag = this.currentExag;
-    for (let i = 0; i < count; i++) {
-      const vc = this.vertexCoords[i];
-      if (!vc) continue;
-      const elevFt = sampleElevationFt(vc.lat, vc.lng);
-      const y = elevationFtToWorldY(elevFt, exag);
-      posAttr.setY(i, y);
+    const landScale = elevationFtToWorldY(1, exag);
+    const seaScale = -elevationFtToWorldY(-1, exag);
+    for (let i = 0; i < heights.length; i++) {
+      const ft = heights[i]!;
+      posAttr.setY(i, elevationFtToWorldY(ft, exag));
+      const k = ft >= 0 ? landScale : seaScale;
+      const nx = -this.slopes[i * 2]! * k;
+      const nz = -this.slopes[i * 2 + 1]! * k;
+      const len = Math.hypot(nx, 1, nz);
+      normalAttr.setXYZ(i, nx / len, 1 / len, nz / len);
     }
     posAttr.needsUpdate = true;
-    this.terrainGeo.computeVertexNormals();
+    normalAttr.needsUpdate = true;
+    this.terrainGeo.computeBoundingSphere();
     this.rebuildSkirtGeometry();
     this.needsTerrainVertsUpdate = false;
   }
@@ -1098,243 +1478,118 @@ export class OcMapStage {
       : { rain: 0, cloud: 0 };
   }
 
+  /** Is any of the grid points around this one land? */
+  private touchesLand(ix: number, iz: number): boolean {
+    const { resX, resZ, landMask } = this.grid;
+    for (let z = Math.max(0, iz - 1); z <= Math.min(resZ - 1, iz + 1); z++) {
+      for (let x = Math.max(0, ix - 1); x <= Math.min(resX - 1, ix + 1); x++) if (landMask[z * resX + x]! > 0.5) return true;
+    }
+    return false;
+  }
+
   private updateTerrainColors(): void {
     const colorAttr = this.terrainGeo.getAttribute("color");
-    const count = colorAttr.count;
+    const posAttr = this.terrainGeo.getAttribute("position");
     const mode = this.layers.shadingMode;
-    const showContours = this.layers.showContours;
-    const maxElev = Math.max(this.grid.maxElevationFt, 5689);
+    const { resX, resZ, elevationsFt, landMask, ocMask } = this.grid;
+    const c = this.tmpColor;
+    const dark = this.dark;
+    const darkSea = hexRgb(DARK_MAP.sea);
 
     const stationCache = this.weather.stations.map((st) => {
       const p = latLngToWorld(st.lat, st.lng);
-      return {
-        x: p.x,
-        z: p.z,
-        rain: st.isRaining ? st.rainInPerHr : 0,
-        cloud: st.cloudCoverPct,
-      };
+      return { x: p.x, z: p.z, rain: st.isRaining ? st.rainInPerHr : 0, cloud: st.cloudCoverPct };
     });
 
-    for (let i = 0; i < count; i++) {
-      const vc = this.vertexCoords[i];
-      if (!vc) continue;
-      const ocean = isOcean(vc.lat, vc.lng);
-      const insideOc = isInsideOrangeCounty(vc.lat, vc.lng);
-      const rawElevFt = sampleElevationFt(vc.lat, vc.lng);
-      const elevFt = ocean ? 0 : Math.max(0, rawElevFt);
-
-      // Detect razor-sharp OC county border by checking land neighbors for inside/outside transition
-      let isBorderBand = false;
-      if (!ocean) {
-        const resX = this.grid.resX;
-        const ix = i % resX;
-        const iz = Math.floor(i / resX);
-        const curOc = this.grid.ocMask[i] ?? (insideOc ? 1 : 0.3);
-        const checkNeighbor = (ni: number): boolean => {
-          const nLand = this.grid.landMask[ni] ?? 0;
-          if (nLand < 0.5) return false;
-          const nOc = this.grid.ocMask[ni] ?? curOc;
-          return Math.abs(nOc - curOc) > 0.4;
-        };
-        if (
-          (ix > 0 && checkNeighbor(i - 1)) ||
-          (ix < resX - 1 && checkNeighbor(i + 1)) ||
-          (iz > 0 && checkNeighbor(i - resX)) ||
-          (iz < this.grid.resZ - 1 && checkNeighbor(i + resX))
-        ) {
-          isBorderBand = true;
+    for (let iz = 0; iz < resZ; iz++) {
+      for (let ix = 0; ix < resX; ix++) {
+        const i = iz * resX + ix;
+        const ft = elevationsFt[i]!;
+        if (landMask[i]! < 0.5) {
+          // The card blends each point's colour into the land next to it: sea blue there showed as specks behind the beach.
+          // On the dark map the shader draws the shore itself, so land runs on under it to the next point.
+          if (dark) this.touchesLand(ix, iz) && !this.plainLand ? darkMapColor(0, 1, c) : Object.assign(c, darkSea);
+          else if (this.touchesLand(ix, iz)) Object.assign(c, BEACH);
+          else depthColor(-ft, c);
+          colorAttr.setXYZ(i, srgbToLinear(c.r), srgbToLinear(c.g), srgbToLinear(c.b));
+          continue;
         }
-      }
 
-      let r = 0.08;
-      let g = 0.14;
-      let b = 0.22;
-
-      if (ocean) {
-        const depthT = clamp(-rawElevFt / 500, 0, 1);
-        r = lerp(0.08, 0.025, depthT);
-        g = lerp(0.24, 0.075, depthT);
-        b = lerp(0.36, 0.155, depthT);
-      } else if (mode === "elevation") {
-        // Non-linear hypsometric stretch gives low basin & foothills crisp color steps
-        const norm = Math.pow(clamp(elevFt / maxElev, 0, 1), 0.72);
-        sampleRamp(ELEVATION_STOPS, norm, this.tmpColor);
-        r = this.tmpColor.r;
-        g = this.tmpColor.g;
-        b = this.tmpColor.b;
-      } else if (mode === "weather_radar") {
-        const shade = clamp(elevFt / maxElev, 0, 1);
-        r = lerp(0.085, 0.22, shade);
-        g = lerp(0.115, 0.27, shade);
-        b = lerp(0.175, 0.35, shade);
-        const wSample = this.sampleFastStationWeather(vc.x, vc.z, stationCache);
-        if (wSample.cloud > 28) {
-          const ct = clamp((wSample.cloud - 28) / 72, 0, 1) * 0.26;
-          r = lerp(r, 0.62, ct);
-          g = lerp(g, 0.74, ct);
-          b = lerp(b, 0.88, ct);
-        }
-        const radarAlpha = sampleRadarColor(wSample.rain, this.tmpRadar);
-        if (radarAlpha > 0) {
-          r = lerp(r, this.tmpRadar.r, radarAlpha * 0.88);
-          g = lerp(g, this.tmpRadar.g, radarAlpha * 0.88);
-          b = lerp(b, this.tmpRadar.b, radarAlpha * 0.88);
-        }
-      } else if (mode === "population_density") {
-        const heat = this.popDensityGrid[i] ?? 0;
-        const elevBoost = clamp(elevFt / maxElev, 0, 1) * 0.16;
-        sampleRamp(POP_HEAT_STOPS, heat, this.tmpColor);
-        r = clamp(this.tmpColor.r + elevBoost * 0.45, 0, 1);
-        g = clamp(this.tmpColor.g + elevBoost * 0.45, 0, 1);
-        b = clamp(this.tmpColor.b + elevBoost * 0.55, 0, 1);
-      } else {
-        // topo_satellite: naturalistic SoCal coastal sage / urban basin / chaparral / granite
-        const heat = this.popDensityGrid[i] ?? 0;
-        if (elevFt < 350) {
-          const urban = clamp(heat * 1.15, 0, 1);
-          r = lerp(0.24, 0.34, urban);
-          g = lerp(0.36, 0.35, urban);
-          b = lerp(0.26, 0.37, urban);
-        } else if (elevFt < 1500) {
-          const u = (elevFt - 350) / 1150;
-          r = lerp(0.34, 0.43, u);
-          g = lerp(0.39, 0.38, u);
-          b = lerp(0.25, 0.24, u);
-        } else if (elevFt < 3600) {
-          const u = (elevFt - 1500) / 2100;
-          r = lerp(0.43, 0.33, u);
-          g = lerp(0.38, 0.33, u);
-          b = lerp(0.24, 0.28, u);
+        if (dark) {
+          darkMapColor(ft, this.popDensityGrid[i] ?? 0, c);
+        } else if (mode === "elevation") {
+          elevationColor(ft, c);
+        } else if (mode === "weather_radar") {
+          const here = this.sampleFastStationWeather(posAttr.getX(i), posAttr.getZ(i), stationCache);
+          radarColor(ft, here.rain, here.cloud, c);
+        } else if (mode === "population_density") {
+          populationColor(ft, this.popDensityGrid[i] ?? 0, c);
         } else {
-          const u = clamp((elevFt - 3600) / 2100, 0, 1);
-          r = lerp(0.38, 0.72, u);
-          g = lerp(0.38, 0.73, u);
-          b = lerp(0.40, 0.76, u);
+          topoColor(ft, this.popDensityGrid[i] ?? 0, c);
         }
-      }
 
-      // Crisp elevation contour lines every 400 ft (stronger every 1,200 ft)
-      if (!ocean && showContours && elevFt > 100) {
-        const minorMod = elevFt % 400;
-        const majorMod = elevFt % 1200;
-        const isMajor = majorMod < 26 || majorMod > 1174;
-        const isMinor = minorMod < 20 || minorMod > 380;
-        if (isMajor) {
-          r = lerp(r, 0.96, 0.42);
-          g = lerp(g, 0.98, 0.42);
-          b = lerp(b, 1.0, 0.46);
-        } else if (isMinor) {
-          r = lerp(r, 0.08, 0.28);
-          g = lerp(g, 0.12, 0.28);
-          b = lerp(b, 0.18, 0.24);
-        }
+        const relief = dark ? 1 + (this.shade[i]! - 1) * 0.45 : this.shade[i]!;
+        const shade = relief * (this.plainLand && ocMask[i]! < 0.5 ? 0.5 : 1);
+        c.r = Math.min(1, c.r * shade);
+        c.g = Math.min(1, c.g * shade);
+        c.b = Math.min(1, c.b * shade);
+        colorAttr.setXYZ(i, srgbToLinear(c.r), srgbToLinear(c.g), srgbToLinear(c.b));
       }
-
-      // Subtle dimming outside Orange County so the county border reads cleanly
-      if (!ocean && !insideOc) {
-        r *= 0.42;
-        g *= 0.45;
-        b *= 0.52;
-      }
-
-      // Crisp luminous border highlight strictly along the Orange County boundary line
-      if (isBorderBand && mode !== "weather_radar") {
-        r = lerp(r, 0.35, 0.72);
-        g = lerp(g, 0.85, 0.72);
-        b = lerp(b, 1.0, 0.78);
-      }
-
-      colorAttr.setXYZ(i, r, g, b);
     }
 
     colorAttr.needsUpdate = true;
     this.needsTerrainColorsUpdate = false;
   }
 
-  private initCoastlineSamples(): void {
-    const pts: readonly LatLng[] = OC_COASTLINE_POINTS;
-    for (const p of pts) {
-      const w = latLngToWorld(p.lat, p.lng);
-      this.coastSamples.push({ x: w.x, z: w.z, elevFt: 0 });
-    }
-  }
-
-  private rebuildCoastlineGeometry(): void {
-    if (this.coastTube) {
-      this.coastGroup.remove(this.coastTube);
-      this.coastTube.geometry.dispose();
-      this.coastTube.material.dispose();
-      this.coastTube = null;
-    }
-    if (this.coastSamples.length < 2) return;
-    const vecs = this.coastSamples.map(
-      (s) => new THREE.Vector3(s.x, WATER_LEVEL_Y + 0.12, s.z),
-    );
-    const curve = new THREE.CatmullRomCurve3(vecs);
-    const geo = new THREE.TubeGeometry(
-      curve,
-      Math.max(48, vecs.length * 4),
-      0.13,
-      6,
-      false,
-    );
-    const mat = new THREE.MeshStandardMaterial({
-      color: 0x38bdf8,
-      emissive: 0x0ea5e9,
-      emissiveIntensity: 0.95,
-      roughness: 0.3,
-      metalness: 0.2,
-    });
-    this.coastTube = new THREE.Mesh(geo, mat);
-    this.coastGroup.add(this.coastTube);
-  }
-
   private initPolylineRecords(
     features: readonly OcPolylineFeature[],
     targetArr: PolylineRecord[],
     group: THREE.Group,
-    liftY: number,
     radius: number,
     isFreeway: boolean,
   ): void {
-    for (const feature of features) {
-      if (feature.points.length < 2) continue;
-      // Densify points so ribbons hug mountain passes & canyons smoothly
-      const samples: PolylineRecord["samples"] = [];
-      for (let i = 0; i < feature.points.length - 1; i++) {
-        const a = feature.points[i];
-        const b = feature.points[i + 1];
-        if (!a || !b) continue;
-        const steps = 4;
-        for (let s = 0; s < steps; s++) {
-          const u = s / steps;
-          const lat = lerp(a.lat, b.lat, u);
-          const lng = lerp(a.lng, b.lng, u);
-          const w = latLngToWorld(lat, lng);
-          const elevFt = sampleElevationFt(lat, lng);
-          samples.push({ lat, lng, x: w.x, z: w.z, elevFt });
+    // Depths are drawn flatter than heights, so a river's bed over the sand is worked out as if the sea bed were at 0 ft: never too low.
+    const shoreGrid = isFreeway ? this.grid : { ...this.grid, elevationsFt: this.grid.elevationsFt.map((ft) => Math.max(0, ft)) };
+    const bedFt = (x: number, z: number) => gridElevationFt(shoreGrid, x, z);
+    for (const listed of features) {
+      if (listed.points.length < 2) continue;
+      const feature = isFreeway ? listed : { ...listed, points: [...runToSurf(listed.points)] };
+      // Close enough together to hug passes and canyons, with every corner rounded.
+      const kmPerUnit = ((OC_BOUNDS.maxLat - OC_BOUNDS.minLat) * 110.916) / OC_WORLD_DEPTH;
+      const line = roundedLine(feature.points.map((p) => latLngToWorld(p.lat, p.lng)), {
+        step: isFreeway ? LINE_STEP_UNITS : LINE_STEP_UNITS * 0.75, // canyon floors bend more sharply than roads
+        reach: CORNER_REACH_KM / kmPerUnit,
+        maxShift: CORNER_SHIFT_KM / kmPerUnit,
+        // Creek beds follow the sharp line: a curve that would climb the bank is not drawn.
+        allow: isFreeway ? undefined : (at, bed) => this.groundFtAt(at.x, at.z) - this.groundFtAt(bed.x, bed.z) <= BANK_CLIMB_FT,
+      });
+      const samples: PolylineRecord["samples"] = line.map(({ x, z }) => ({ x, z, elevFt: bedFt(x, z) }));
+      if (isFreeway) {
+        const alongKm = [0];
+        for (let i = 1; i < samples.length; i++) {
+          const p = samples[i - 1]!;
+          const q = samples[i]!;
+          alongKm.push(alongKm[i - 1]! + Math.hypot(q.x - p.x, q.z - p.z) * kmPerUnit);
         }
-      }
-      const last = feature.points[feature.points.length - 1];
-      if (last) {
-        const w = latLngToWorld(last.lat, last.lng);
-        samples.push({
-          lat: last.lat,
-          lng: last.lng,
-          x: w.x,
-          z: w.z,
-          elevFt: sampleElevationFt(last.lat, last.lng),
-        });
+        const ground = samples.map((s) => s.elevFt);
+        const road = feature.easeKm ? easeRoadFt(ground, alongKm, feature.easeKm) : gradeRoadFt(ground, alongKm);
+        samples.forEach((s, i) => (s.elevFt = road[i]!));
       }
 
+      const clear = clearBedFt(samples, bedFt);
+      samples.forEach((s, i) => (s.elevFt = clear[i]!));
+
       const baseColor = new THREE.Color(feature.color || (isFreeway ? "#fbbf24" : "#38bdf8"));
+      // Water is a deep matte blue, roads are bright: at a glance they are not the same kind of line.
+      if (!isFreeway) baseColor.lerp(new THREE.Color(0x0b3a8c), 0.4);
       const mat = new THREE.MeshStandardMaterial({
         color: baseColor,
         emissive: baseColor,
-        emissiveIntensity: isFreeway ? 0.55 : 0.85,
+        emissiveIntensity: isFreeway ? 0.3 : 0.12,
         roughness: 0.35,
         metalness: 0.15,
       });
+      slimWithZoom(mat, this.lineWidth);
       const dummyGeo = new THREE.TubeGeometry(
         new THREE.LineCurve3(new THREE.Vector3(), new THREE.Vector3(0, 0.01, 0)),
         2,
@@ -1344,28 +1599,142 @@ export class OcMapStage {
       );
       const tube = new THREE.Mesh(dummyGeo, mat);
       group.add(tube);
-      targetArr.push({ feature, tube, samples, liftY, radius });
+      let casing: PolylineRecord["casing"] = null;
+      if (isFreeway) {
+        // Only its far side is drawn, so it shows as an edge and never covers the road.
+        casing = new THREE.Mesh(dummyGeo.clone(), new THREE.MeshBasicMaterial({ color: 0x0b1220, side: THREE.BackSide }));
+        slimWithZoom(casing.material, this.lineWidth);
+        group.add(casing);
+      }
+      targetArr.push({ feature, tube, samples, radius, casing });
+    }
+  }
+
+  /** The height a road or river is drawn at, where its own height is `elevFt`. */
+  private lineY(elevFt: number): number {
+    return Math.max(WATER_LEVEL_Y + 0.08, elevationFtToWorldY(elevFt, this.currentExag)) + LINE_LIFT;
+  }
+
+  /** Every piece of every run in one buffer, its ends high enough that the straight between them clears the ground. */
+  private drape(runs: readonly (readonly FlatPoint[])[]): DrapedLines {
+    const at: number[] = [];
+    const elevFt: number[] = [];
+    const ground = (x: number, z: number) => this.groundFtAt(x, z);
+    for (const run of runs) {
+      const bed = clearBedFt(run.map((p) => ({ ...p, elevFt: ground(p.x, p.z) })), ground);
+      for (let i = 1; i < run.length; i++) {
+        for (const k of [i - 1, i]) {
+          at.push(run[k]!.x, 0, run[k]!.z);
+          elevFt.push(bed[k]!);
+        }
+      }
+    }
+    const lines = { position: new THREE.BufferAttribute(new Float32Array(at), 3), elevFt: new Float32Array(elevFt) };
+    this.draped.push(lines);
+    return lines;
+  }
+
+  private addThinLines(position: THREE.BufferAttribute, color: number, opacity: number, group: THREE.Group) {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", position);
+    const lines = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color, transparent: true, opacity, depthWrite: false }));
+    lines.material.toneMapped = false; // the picture's film look would wash city lines and streets to the same grey
+    lines.frustumCulled = false;
+    lines.renderOrder = 2; // after the sea and the harbors
+    group.add(lines);
+    return lines;
+  }
+
+  private initCityBorders(): void {
+    // Cities first, then the communities: each kind is one stretch of the same buffer.
+    const ordered = [...OC_CITY_BOUNDARIES].sort((a, b) => Number(a.kind !== "city") - Number(b.kind !== "city"));
+    const runs: FlatPoint[][] = [];
+    let cityEnd = 0;
+    let end = 0;
+    for (const place of ordered) {
+      const start = end;
+      for (const ring of place.rings) {
+        const run = steppedLine(flatLine(ring), LINE_STEP_UNITS);
+        runs.push(run);
+        end += (run.length - 1) * 2;
+      }
+      this.borderSpans.set(place.id, { start, count: end - start });
+      if (place.kind === "city") cityEnd = end;
+    }
+    this.borderLines = this.drape(runs);
+    [[0, cityEnd], [cityEnd, end - cityEnd]].forEach(([start, count], i) => {
+      const lines = this.addThinLines(this.borderLines.position, BORDER_COLOR, BORDER_OPACITY[i]!, this.borderGroup);
+      lines.geometry.setDrawRange(start!, count!);
+      this.borderMats.push(lines.material);
+    });
+  }
+
+  private initOutline(color: number, linewidth: number): CityOutline {
+    const mesh = new LineSegments2(new LineSegmentsGeometry(), new LineMaterial({ color, linewidth, transparent: true, depthWrite: false }));
+    mesh.frustumCulled = false;
+    mesh.renderOrder = 3;
+    mesh.visible = false;
+    this.borderGroup.add(mesh);
+    return { mesh, id: null };
+  }
+
+  private setOutline(outline: CityOutline, id: string | null): void {
+    if (outline.id === id) return;
+    outline.id = id;
+    const span = id === null ? undefined : this.borderSpans.get(id);
+    if (span) {
+      outline.mesh.geometry.dispose();
+      // A window onto the borders' own numbers, not a copy: moveDrapedLines moves both.
+      const own = this.borderLines.position.array.subarray(span.start * 3, (span.start + span.count) * 3) as Float32Array;
+      outline.mesh.geometry = new LineSegmentsGeometry().setPositions(own);
+    }
+    outline.mesh.visible = span !== undefined;
+  }
+
+  /** The chosen city keeps its own colour while the pointer is on it. */
+  private hoverCity(id: string | null): void {
+    this.setOutline(this.hoverOutline, id === this.selectedOutline.id ? null : id);
+  }
+
+  private moveDrapedLines(): void {
+    for (const { position, elevFt } of this.draped) {
+      for (let i = 0; i < elevFt.length; i++) position.setY(i, this.lineY(elevFt[i]!));
+      position.needsUpdate = true;
+    }
+    for (const { mesh } of [this.hoverOutline, this.selectedOutline]) {
+      const points = mesh.geometry.getAttribute("instanceStart") as THREE.InterleavedBufferAttribute | undefined;
+      if (points) points.data.needsUpdate = true;
+    }
+  }
+
+  /** The dark map's freeways keep about the same width on screen, at any zoom. */
+  private sizeDarkLines(away: number): void {
+    const closeness = clamp((this.fullCountyAway - away) / Math.max(1, this.fullCountyAway - CLOSE_VIEW), 0, 1);
+    const unitsPerPx = (2 * away * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2))) / Math.max(1, this.lastRenderH);
+    this.darkLineWidth.value = (lerp(DARK_ROAD_HALF_PX.far, DARK_ROAD_HALF_PX.near, closeness) * unitsPerPx) / ROAD_RADIUS;
+  }
+
+  private moveRoadNames(): void {
+    for (const r of this.roadNames) {
+      const s = r.spots[r.at];
+      if (s) r.sprite.position.y = this.lineY(s.elevFt);
     }
   }
 
   private rebuildPolylineGeometries(records: PolylineRecord[]): void {
-    const exag = this.currentExag;
+    const groundY = (x: number, z: number) => this.lineY(this.groundFtAt(x, z));
     for (const rec of records) {
       if (rec.samples.length < 2) continue;
-      const vecs = rec.samples.map((s) => {
-        const y = Math.max(WATER_LEVEL_Y + 0.08, elevationFtToWorldY(s.elevFt, exag)) + rec.liftY;
-        return new THREE.Vector3(s.x, y, s.z);
-      });
+      const vecs = rec.samples.map((s) => new THREE.Vector3(s.x, this.lineY(s.elevFt), s.z));
       const curve = new THREE.CatmullRomCurve3(vecs);
-      const newGeo = new THREE.TubeGeometry(
-        curve,
-        Math.min(140, Math.max(24, vecs.length * 2)),
-        rec.radius,
-        6,
-        false,
-      );
+      const steps = Math.max(24, vecs.length * 2);
+      curve.arcLengthDivisions = steps * 2;
       rec.tube.geometry.dispose();
-      rec.tube.geometry = newGeo;
+      rec.tube.geometry = lineTube(curve, steps, rec.radius, false, groundY);
+      if (rec.casing) {
+        rec.casing.geometry.dispose();
+        rec.casing.geometry = lineTube(curve, steps, rec.radius * CASING_SHARE, true, groundY);
+      }
     }
   }
 
@@ -1424,7 +1793,6 @@ export class OcMapStage {
         lm.name,
         labelText,
         accent,
-        lm.kind === "peak" ? 2.15 : 1.72,
       );
       group.add(sprite);
 
@@ -1439,6 +1807,64 @@ export class OcMapStage {
         worldX: w.x,
         worldZ: w.z,
       });
+    }
+  }
+
+  private initCityLabels(): void {
+    // Biggest first: the relief modes take only the first few.
+    for (const city of [...OC_CITIES].sort((a, b) => b.population - a.population)) {
+      const w = latLngToWorld(city.lat, city.lng);
+      const sprite = createCityName(city);
+      sprite.position.set(w.x, 0, w.z);
+      this.cityLabelGroup.add(sprite);
+      this.cityLabels.push({ city, sprite, groundFt: this.groundFtAt(w.x, w.z), size: { ...sprite.userData.px, typePx: sprite.userData.typePx } });
+    }
+  }
+
+  private initRoadNames(): void {
+    const kmPerUnit = ((OC_BOUNDS.maxLat - OC_BOUNDS.minLat) * 110.916) / OC_WORLD_DEPTH;
+    for (const [n, road] of this.freewayRecords.entries()) {
+      if (this.freewayRecords.findIndex((r) => r.feature.id === road.feature.id) !== n) continue;
+      const { samples, feature } = road;
+      const alongKm = [0];
+      for (let i = 1; i < samples.length; i++) {
+        alongKm.push(alongKm[i - 1]! + Math.hypot(samples[i]!.x - samples[i - 1]!.x, samples[i]!.z - samples[i - 1]!.z) * kmPerUnit);
+      }
+      const km = alongKm[alongKm.length - 1]!;
+      const names = km > TWO_NAMES_KM ? 2 : 1;
+      for (let n = 0; n < names; n++) {
+        const sign = routeSign(feature.id);
+        const sprite = sign ? createSignSprite(sign) : createHaloSprite([feature.label], SIGN_TYPE_PX, 600, "#e9eef6");
+        // Under the place names, should the two ever meet mid-move.
+        sprite.renderOrder = 29;
+        sprite.visible = false;
+        // The middle of its stretch first, then further and further out to both sides.
+        const along = Array.from({ length: ROAD_NAME_SPOTS }, (_, i) => {
+          const out = (Math.ceil(i / 2) * (i % 2 ? 1 : -1)) / (ROAD_NAME_SPOTS + 1);
+          // By distance, not by point: bends have many more points than straights.
+          const at = alongKm.findIndex((d) => d >= ((n + 0.5 + out) / names) * km);
+          return at < 0 ? samples.length - 1 : at;
+        });
+        const spots = along.map((i) => samples[i]!);
+        sprite.material.opacity = 0;
+        this.roadNameGroup.add(sprite);
+        this.roadNames.push({ road, sprite, spots, along: along.map((i) => alongKm[i]!), at: -1, shown: false, hiddenSec: 0 });
+      }
+    }
+    // Every road gets its first sign before any gets a second, and the shortest roads, with the fewest places to put one, choose first.
+    const first = this.roadNames.filter((r, i) => this.roadNames[i - 1]?.road !== r.road).sort((a, b) => a.road.samples.length - b.road.samples.length);
+    this.roadNames.splice(0, Infinity, ...first, ...this.roadNames.filter((r) => !first.includes(r)));
+  }
+
+  /** City names sit on their tower, or just above the ground when the city towers are off. */
+  private placeCityLabels(): void {
+    for (const l of this.cityLabels) {
+      const tower = this.pillarRecords.find((p) => p.entity.kind === "city" && p.entity.id === l.city.id);
+      if (tower) l.sprite.position.set(tower.worldX, elevationFtToWorldY(tower.groundFt, this.currentExag) + tower.currentHeight + 0.3, tower.worldZ);
+      else {
+        const w = latLngToWorld(l.city.lat, l.city.lng);
+        l.sprite.position.set(w.x, elevationFtToWorldY(l.groundFt, this.currentExag) + 0.5, w.z);
+      }
     }
   }
 
@@ -1463,7 +1889,7 @@ export class OcMapStage {
       stemPos.needsUpdate = true;
       rec.diamond.position.y = pinHeight + 0.2;
       rec.hitMesh.position.y = pinHeight + 0.2;
-      rec.labelSprite.position.y = pinHeight + (rec.landmark.kind === "peak" ? 2.0 : 1.6);
+      rec.labelSprite.position.y = pinHeight + 1.05;
     }
   }
 
@@ -1498,7 +1924,8 @@ export class OcMapStage {
     for (const item of items) {
       const lat = item.data.lat;
       const lng = item.data.lng;
-      const w = latLngToWorld(lat, lng);
+      const foot = dryFoot(lat, lng, baseRadius * KM_PER_UNIT);
+      const w = latLngToWorld(foot.lat, foot.lng);
       const entity: NonNullable<SelectedMapEntity> =
         item.kind === "city"
           ? { kind: "city", id: item.data.id }
@@ -1527,6 +1954,7 @@ export class OcMapStage {
         emissiveIntensity: 0.85,
         roughness: 0.2,
         metalness: 0.4,
+        transparent: true, // solid until its tower fades
       });
       const capMesh = new THREE.Mesh(capGeo, capMat);
       capMesh.userData = { entity };
@@ -1540,11 +1968,15 @@ export class OcMapStage {
         label,
         lat,
         lng,
-        elevationFt: item.data.elevationFt,
+        groundFt: this.groundFtAt(w.x, w.z),
         population: item.data.population,
         densityPerSqMi: item.data.densityPerSqMi,
         worldX: w.x,
         worldZ: w.z,
+        radius: baseRadius,
+        opacity: 1,
+        fade: 1,
+        covers: false,
         baseColor: new THREE.Color(0x38bdf8),
         mesh,
         capMesh,
@@ -1574,15 +2006,16 @@ export class OcMapStage {
       const shaped = Math.pow(ratio, 0.58);
       p.targetHeight = 0.55 + shaped * maxHeight;
       sampleRamp(PILLAR_STOPS, shaped, this.tmpColor);
-      p.baseColor.setRGB(this.tmpColor.r, this.tmpColor.g, this.tmpColor.b);
+      p.baseColor.setRGB(this.tmpColor.r, this.tmpColor.g, this.tmpColor.b, THREE.SRGBColorSpace);
       if (snap) {
         p.currentHeight = p.targetHeight;
       }
 
-      const groundY = Math.max(0.02, elevationFtToWorldY(p.elevationFt, exag));
-      p.mesh.scale.set(1, p.currentHeight, 1);
+      const groundY = Math.max(0.02, elevationFtToWorldY(p.groundFt, exag));
+      p.mesh.scale.set(this.towerScale, p.currentHeight, this.towerScale);
       p.mesh.position.set(p.worldX, groundY + p.currentHeight * 0.5, p.worldZ);
       p.capMesh.position.set(p.worldX, groundY + p.currentHeight + 0.05, p.worldZ);
+      p.capMesh.scale.set(this.towerScale, 1, this.towerScale);
       this.applyPillarStyle(p);
     }
   }
@@ -1594,7 +2027,7 @@ export class OcMapStage {
       p.mesh.material.color.setHex(0xffffff);
       p.mesh.material.emissive.setHex(0x38bdf8);
       p.mesh.material.emissiveIntensity = 1.15;
-      p.mesh.material.opacity = 1;
+      p.opacity = 1;
       p.capMesh.material.color.setHex(0xfef08a);
       p.capMesh.material.emissive.setHex(0xfacc15);
       p.capMesh.material.emissiveIntensity = 1.4;
@@ -1602,7 +2035,7 @@ export class OcMapStage {
       p.mesh.material.color.copy(p.baseColor).lerp(new THREE.Color(0xffffff), 0.35);
       p.mesh.material.emissive.copy(p.baseColor);
       p.mesh.material.emissiveIntensity = 0.95;
-      p.mesh.material.opacity = 0.98;
+      p.opacity = 0.98;
       p.capMesh.material.color.setHex(0xffffff);
       p.capMesh.material.emissive.copy(p.baseColor);
       p.capMesh.material.emissiveIntensity = 1.15;
@@ -1610,10 +2043,80 @@ export class OcMapStage {
       p.mesh.material.color.copy(p.baseColor);
       p.mesh.material.emissive.copy(p.baseColor);
       p.mesh.material.emissiveIntensity = 0.42;
-      p.mesh.material.opacity = 0.88;
+      p.opacity = 0.88;
       p.capMesh.material.color.copy(p.baseColor).lerp(new THREE.Color(0xffffff), 0.42);
       p.capMesh.material.emissive.copy(p.baseColor);
       p.capMesh.material.emissiveIntensity = 0.85;
+    }
+    this.applyPillarFade(p);
+  }
+
+  private applyPillarFade(p: PillarRecord): void {
+    p.mesh.material.opacity = p.opacity * p.fade;
+    p.capMesh.material.opacity = p.fade;
+    // Drawn after the harbor water and leaving no mark in depth, so what is behind a faded tower shows through it.
+    const solid = p.fade > 0.98;
+    for (const part of [p.mesh, p.capMesh]) {
+      part.material.depthWrite = solid;
+      part.renderOrder = solid ? 0 : 2;
+    }
+  }
+
+  /** Close up, what the camera looks at sits on the ground, and the camera never goes under a hill. */
+  private followGround(dt: number): void {
+    const { target } = this.controls;
+    const eye = this.camera.position;
+    const near = zoomFade(eye.distanceTo(target), CLOSE_VIEW);
+    if (near <= 0 || this.cameraGoal) return;
+    const up = (this.lineY(this.groundFtAt(target.x, target.z)) - target.y) * clamp(dt * 6, 0, 1) * near;
+    target.y += up;
+    eye.y = Math.max(eye.y + up, this.lineY(this.groundFtAt(eye.x, eye.z)) + 0.3);
+  }
+
+  /** Where place names, freeway names and cards are, for street names to stay off. */
+  private takenPixels(): Rect[] {
+    const at = new THREE.Vector3();
+    const roads = this.roadNames
+      .filter((r) => this.roadNameGroup.visible && r.sprite.visible)
+      .map((r) => {
+        const { w, h } = r.sprite.userData.px as { w: number; h: number };
+        at.copy(r.sprite.position).project(this.camera);
+        return { x: ((at.x + 1) / 2) * this.lastRenderW - w / 2, y: ((1 - at.y) / 2) * this.lastRenderH - h, w, h };
+      });
+    return [...this.nameBoxes, ...roads, ...this.cardRects];
+  }
+
+  private moveNearPlane(away: number): void {
+    const near = nearPlane(away);
+    // Small moves are not worth a new projection.
+    if (Math.abs(near - this.camera.near) < this.camera.near * 0.02) return;
+    this.camera.near = near;
+    this.camera.updateProjectionMatrix();
+  }
+
+  /** Towers get slimmer as the camera comes closer, and the ones before the chosen place fade. Their heights are the numbers: never touched. */
+  private updateTowers(dt: number): void {
+    const eye = this.camera.position;
+    const away = eye.distanceTo(this.controls.target);
+    this.moveNearPlane(away);
+    this.towerScale = towerWidth(away, CLOSE_VIEW, this.fullCountyAway);
+    this.lineWidth.value = towerWidth(away, CLOSE_VIEW, this.fullCountyAway, CLOSE_LINE_WIDTH) * clamp(away / CLOSE_VIEW, 0.22, 1);
+    this.detailOn.value = detailStrength(away, CLOSE_VIEW, this.fullCountyAway);
+    this.sizeDarkLines(away);
+    this.borderGroup.position.y = ROAD_RADIUS * BORDER_OVER_ROAD * this.lineWidth.value;
+    const chosen = entityKey(this.selected);
+    const y = this.selectionRing.position.y;
+    const spots = this.flownTo ? [this.flownTo] : this.focusSpots.map((s) => ({ x: s.x, y, z: s.z }));
+    for (const p of this.pillarRecords) {
+      p.mesh.scale.x = p.mesh.scale.z = p.capMesh.scale.x = p.capMesh.scale.z = this.towerScale;
+      const spare = p.covers ? COVER_CLEAR : COVER_NEAR;
+      const bottom = p.mesh.position.y - p.currentHeight / 2 - spare;
+      const tower = { x: p.worldX, z: p.worldZ, radius: p.radius * this.towerScale + spare, bottom, top: bottom + p.currentHeight + 0.12 + spare * 2 };
+      p.covers = p.key !== chosen && spots.some((s) => standsBetween(eye, s, tower));
+      const goal = p.covers || away < CLOSE_VIEW * 0.6 ? FADED : 1;
+      if (p.fade === goal) continue;
+      p.fade = Math.abs(goal - p.fade) < 0.01 ? goal : lerp(p.fade, goal, clamp(dt * FADE_PER_SEC, 0, 1));
+      this.applyPillarFade(p);
     }
   }
 
@@ -1627,9 +2130,24 @@ export class OcMapStage {
     const rng = seededRand(4219);
     const exag = this.currentExag;
 
-    // 1. Volumetric cloud decks & heavy-rain translucent shafts
+    this.clearGroupChildren(this.fogGroup);
+    this.clearGroupChildren(this.windGroup);
+    this.windStreaks = null;
+    const marine = this.weather.scenarioId === "marine_layer";
+    if (marine) {
+      this.fogGroup.add(...createFogSheets(this.grid));
+      this.moveFog();
+    } else if (this.weather.scenarioId === "santa_ana_winds") {
+      this.windStreaks = new WindStreaks(this.grid, this.weather);
+      this.windStreaks.update(this.elapsedSec, exag);
+      this.windGroup.add(this.windStreaks.lines);
+    }
+
+    // 1. Volumetric cloud decks
     for (const st of stations) {
-      if (st.cloudCoverPct < 28 && !st.isRaining) continue;
+      if (cloudDeckAt(st, st.elevationFt) === "none") continue;
+      // The marine layer's low deck is the fog sheet, not separate puffs.
+      if (marine && st.cloudBaseFt < 2000) continue;
       const w = latLngToWorld(st.lat, st.lng);
       const groundY = Math.max(0.05, elevationFtToWorldY(st.elevationFt, exag));
       const baseOffsetY = clamp(
@@ -1676,34 +2194,8 @@ export class OcMapStage {
         sprites.push(sp);
       }
 
-      let rainShaft: THREE.Mesh<THREE.CylinderGeometry, THREE.MeshBasicMaterial> | undefined;
-      if (st.isRaining && st.rainInPerHr >= 0.24) {
-        const shaftHeight = Math.max(2.5, baseOffsetY - 0.4);
-        const shaftRadiusTop = 3.2 + clamp(st.rainInPerHr, 0, 1) * 2.4;
-        const shaftRadiusBot = shaftRadiusTop * 1.25;
-        const shaftGeo = new THREE.CylinderGeometry(
-          shaftRadiusTop,
-          shaftRadiusBot,
-          shaftHeight,
-          16,
-          1,
-          true,
-        );
-        const shaftMat = new THREE.MeshBasicMaterial({
-          color: st.rainInPerHr >= 0.5 ? 0x38bdf8 : 0x60a5fa,
-          transparent: true,
-          opacity: clamp(0.08 + st.rainInPerHr * 0.14, 0.08, 0.22),
-          side: THREE.DoubleSide,
-          depthWrite: false,
-          blending: THREE.AdditiveBlending,
-        });
-        rainShaft = new THREE.Mesh(shaftGeo, shaftMat);
-        rainShaft.position.y = -shaftHeight * 0.5;
-        group.add(rainShaft);
-      }
-
       this.weatherCloudGroup.add(group);
-      const windRad = ((st.windDirDeg + 180) * Math.PI) / 180;
+      const wind = windToward(st.windDirDeg);
       this.cloudRecords.push({
         station: st,
         group,
@@ -1711,10 +2203,10 @@ export class OcMapStage {
         anchorZ: w.z,
         baseOffsetY,
         driftPhase: rng() * Math.PI * 2,
-        windRad,
+        windDx: wind.dx,
+        windDz: wind.dz,
         windSpeedWorld: clamp(st.windMph / 18, 0.15, 2.2),
         sprites,
-        rainShaft,
       });
     }
 
@@ -1738,9 +2230,7 @@ export class OcMapStage {
             ? "#cbd5e1"
             : "#34d399";
 
-      const detail = st.isRaining
-        ? `${Math.round(st.tempF)}°F · ${st.rainInPerHr.toFixed(2)}"/hr`
-        : `${Math.round(st.tempF)}°F · ${Math.round(st.windMph)} mph ${st.windDirLabel}`;
+      const detail = stationWeatherText(st);
       const title =
         st.elevationFt >= 2000
           ? `${st.name} (${st.elevationFt.toLocaleString("en-US")}')`
@@ -1771,10 +2261,9 @@ export class OcMapStage {
         title,
         detail,
         accent,
-        2.35,
         "rgba(6, 12, 24, 0.90)",
       );
-      sprite.position.y = heightOffset + 1.1;
+      sprite.position.y = heightOffset + 0.1;
       group.add(sprite);
 
       this.weatherBeaconGroup.add(group);
@@ -1829,93 +2318,80 @@ export class OcMapStage {
     return [...picked.values()];
   }
 
-  private rebuildRainPool(): void {
-    const raining = this.weather.stations.filter(
-      (s) => s.isRaining && s.rainInPerHr > 0.01,
-    );
-    this.rainDrops = [];
-    this.activeRainCount = 0;
-    if (raining.length === 0) {
-      this.rainGeo.setDrawRange(0, 0);
-      return;
-    }
-
-    let weightSum = 0;
-    for (const st of raining) weightSum += Math.max(0.08, st.rainInPerHr);
-
-    const rng = seededRand(7741);
+  /** The height a station's rain falls from at the current height exaggeration. */
+  private rainTop(st: WeatherStationReading): number {
     const exag = this.currentExag;
-    for (let si = 0; si < raining.length; si++) {
-      const st = raining[si];
-      if (!st) continue;
-      const share = Math.max(0.08, st.rainInPerHr) / weightSum;
-      const quota =
-        si === raining.length - 1
-          ? RAIN_COUNT - this.rainDrops.length
-          : Math.round(share * RAIN_COUNT);
-      const count = Math.max(0, Math.min(quota, RAIN_COUNT - this.rainDrops.length));
-      if (count === 0) continue;
+    const deck = elevationFtToWorldY(Math.max(st.cloudBaseFt - st.elevationFt, 1600), exag) * 0.65 + 4.2;
+    return Math.max(0, elevationFtToWorldY(st.elevationFt, exag)) + clamp(deck, 4.2, 13.2);
+  }
 
+  /** A drop's fall: from its station's cloud to the ground under it, or a short fall where a hill reaches into the cloud. */
+  private setDropColumn(d: RainDropState, stationTopY: number): void {
+    d.bottomY = Math.max(WATER_LEVEL_Y, elevationFtToWorldY(d.groundFt, this.currentExag));
+    d.topY = Math.max(stationTopY, d.bottomY + 3);
+  }
+
+  /** Slides the drops already falling into their new columns: the cheap stand-in for a rebuild while heights animate. */
+  private moveRainPool(): void {
+    const tops = this.rainStations.map((st) => this.rainTop(st));
+    for (const d of this.rainDrops) {
+      const fallen = (d.y - d.bottomY) / (d.topY - d.bottomY);
+      this.setDropColumn(d, tops[d.stationIdx]!);
+      d.y = lerp(d.bottomY, d.topY, fallen);
+    }
+  }
+
+  private rebuildRainPool(): void {
+    const raining = this.weather.stations.filter((s) => s.isRaining && s.rainInPerHr > 0.01);
+    this.rainStations = raining;
+    this.rainDrops = [];
+
+    const rateSum = raining.reduce((sum, st) => sum + st.rainInPerHr, 0);
+    const total = RAIN_COUNT * Math.min(1, rateSum / FULL_RAIN);
+    const halfW = OC_WORLD_WIDTH / 2;
+    const halfD = OC_WORLD_DEPTH / 2;
+    const rng = seededRand(7741);
+    raining.forEach((st, si) => {
+      const count = Math.floor((st.rainInPerHr / rateSum) * total);
       const w = latLngToWorld(st.lat, st.lng);
-      const groundY = Math.max(0.0, elevationFtToWorldY(st.elevationFt, exag));
-      const topY = groundY + clamp(
-        elevationFtToWorldY(Math.max(st.cloudBaseFt - st.elevationFt, 1600), exag) * 0.65 + 4.2,
-        4.2,
-        13.2,
-      );
-      const spread = st.rainInPerHr >= 0.4 ? 7.6 : 6.0;
-      const windRad = ((st.windDirDeg + 180) * Math.PI) / 180;
-      const windDrift = clamp(st.windMph / 10, 0.2, 2.8);
-      const dx = Math.cos(windRad) * windDrift;
-      const dz = Math.sin(windRad) * windDrift;
-      const speed = 13 + clamp(st.rainInPerHr, 0.05, 1.2) * 12;
-      const len = 0.85 + clamp(st.rainInPerHr, 0.05, 1.2) * 1.45;
-
-      const intensityColor =
-        st.rainInPerHr >= 0.45
-          ? { r: 0.42, g: 0.84, b: 1.0 }
-          : st.rainInPerHr >= 0.2
-            ? { r: 0.48, g: 0.78, b: 0.98 }
-            : { r: 0.65, g: 0.82, b: 0.96 };
+      const topY = this.rainTop(st);
+      const wind = windToward(st.windDirDeg);
+      const heavy = clamp(st.rainInPerHr / 0.6, 0, 1);
+      const speed = 11 + heavy * 13;
+      const slant = clamp(st.windMph / 10, 0.2, 2.8) / speed;
+      const alpha = lerp(0.26, 0.66, heavy);
 
       for (let i = 0; i < count; i++) {
-        const dropIdx = this.rainDrops.length;
+        // Thickest in the middle and thinning out with no edge, so neighbouring storms run into each other.
         const angle = rng() * Math.PI * 2;
-        const rad = Math.sqrt(rng()) * spread;
-        const x = w.x + Math.cos(angle) * rad;
-        const z = w.z + Math.sin(angle) * rad;
-        const y = lerp(groundY, topY, rng());
-
-        this.rainDrops.push({
+        const rad = Math.min(2.6, Math.sqrt(-2 * Math.log(1 - rng() * 0.999))) * RAIN_SPREAD;
+        const landX = clamp(w.x + Math.cos(angle) * rad, -halfW, halfW);
+        const landZ = clamp(w.z + Math.sin(angle) * rad, -halfD, halfD);
+        const drop: RainDropState = {
           stationIdx: si,
-          x,
-          y,
-          z,
+          landX,
+          landZ,
+          groundFt: this.groundFtAt(landX, landZ),
+          y: 0,
           speed: speed * (0.86 + rng() * 0.3),
-          length: len * (0.85 + rng() * 0.35),
-          dx,
-          dz,
-          topY,
-          bottomY: groundY,
-          spread,
-          anchorX: w.x,
-          anchorZ: w.z,
-        });
+          length: lerp(0.45, 1.7, heavy) * (0.8 + rng() * 0.4),
+          slantX: wind.dx * slant,
+          slantZ: wind.dz * slant,
+          topY: 0,
+          bottomY: 0,
+        };
+        this.setDropColumn(drop, topY);
+        drop.y = lerp(drop.bottomY, drop.topY, rng());
 
-        const ci = dropIdx * 6;
-        // Brighter tail at head, softer tail above
-        this.rainColors[ci] = intensityColor.r * 0.2;
-        this.rainColors[ci + 1] = intensityColor.g * 0.35;
-        this.rainColors[ci + 2] = intensityColor.b * 0.65;
-        this.rainColors[ci + 3] = intensityColor.r;
-        this.rainColors[ci + 4] = intensityColor.g;
-        this.rainColors[ci + 5] = intensityColor.b;
+        // Blue-grey, fading to nothing at the tail.
+        const ci = this.rainDrops.length * 8;
+        this.rainColors.set([0.4, 0.5, 0.62, 0, 0.5, 0.61, 0.74, alpha], ci);
+        this.rainDrops.push(drop);
       }
-    }
+    });
 
     this.activeRainCount = this.rainDrops.length;
-    const colAttr = this.rainGeo.getAttribute("color");
-    colAttr.needsUpdate = true;
+    this.rainGeo.getAttribute("color").needsUpdate = true;
     this.rainGeo.setDrawRange(0, this.activeRainCount * 2);
     this.writeRainVertices();
   }
@@ -1923,23 +2399,28 @@ export class OcMapStage {
   private writeRainVertices(): void {
     const pos = this.rainPositions;
     for (let i = 0; i < this.activeRainCount; i++) {
-      const d = this.rainDrops[i];
-      if (!d) continue;
+      const d = this.rainDrops[i]!;
       const vi = i * 6;
-      const tailX = d.x - d.dx * 0.16;
-      const tailZ = d.z - d.dz * 0.16;
-      pos[vi] = tailX;
+      const up = d.y - d.bottomY;
+      const tail = up + d.length;
+      pos[vi] = d.landX - d.slantX * tail;
       pos[vi + 1] = d.y + d.length;
-      pos[vi + 2] = tailZ;
-      pos[vi + 3] = d.x;
+      pos[vi + 2] = d.landZ - d.slantZ * tail;
+      pos[vi + 3] = d.landX - d.slantX * up;
       pos[vi + 4] = d.y;
-      pos[vi + 5] = d.z;
+      pos[vi + 5] = d.landZ - d.slantZ * up;
     }
-    const posAttr = this.rainGeo.getAttribute("position");
-    posAttr.needsUpdate = true;
+    this.rainGeo.getAttribute("position").needsUpdate = true;
+  }
+
+  private moveFog(): void {
+    for (const sheet of this.fogGroup.children) {
+      sheet.position.y = elevationFtToWorldY(sheet.userData.ft as number, this.currentExag);
+    }
   }
 
   private repositionWeatherOverlays(): void {
+    this.moveFog();
     const exag = this.currentExag;
     for (const c of this.cloudRecords) {
       const groundY = Math.max(0.05, elevationFtToWorldY(c.station.elevationFt, exag));
@@ -1953,26 +2434,24 @@ export class OcMapStage {
       );
       c.baseOffsetY = baseOffsetY;
       c.group.position.y = groundY + baseOffsetY;
-      if (c.rainShaft) {
-        const shaftHeight = Math.max(2.5, baseOffsetY - 0.4);
-        const origH = c.rainShaft.geometry.parameters.height || shaftHeight;
-        c.rainShaft.scale.y = shaftHeight / origH;
-        c.rainShaft.position.y = -shaftHeight * 0.5;
-      }
     }
     for (const b of this.beaconRecords) {
       const groundY = Math.max(0.05, elevationFtToWorldY(b.station.elevationFt, exag));
       b.group.position.y = groundY;
     }
-    this.rebuildRainPool();
   }
 
   private applyVisibilityFlags(): void {
     this.freewayGroup.visible = this.layers.showFreeways;
+    this.roadNameGroup.visible = this.layers.showFreeways;
+    this.streets.group.visible = this.layers.showStreets;
+    this.borderGroup.visible = this.layers.showCityBoundaries;
     this.riverGroup.visible = this.layers.showRivers;
     this.landmarkGroup.visible = this.layers.showPeaks;
     this.weatherCloudGroup.visible = this.layers.showRainAndClouds;
     this.rainGroup.visible = this.layers.showRainAndClouds;
+    this.fogGroup.visible = this.layers.showRainAndClouds;
+    this.windGroup.visible = this.layers.showRainAndClouds;
     this.weatherBeaconGroup.visible = this.layers.showWeatherBeacons;
   }
 
@@ -1986,11 +2465,15 @@ export class OcMapStage {
 
   private updateSelectionVisuals(): void {
     this.clearSelectionSprite();
+    this.selectionAnchor = null;
+    this.focusSpots = [];
     for (const p of this.pillarRecords) {
       this.applyPillarStyle(p);
     }
 
     const sel = this.selected;
+    this.setOutline(this.selectedOutline, sel?.kind === "city" ? sel.id : null);
+    this.hoverCity(this.hoverOutline.id);
     if (!sel) {
       this.selectionRing.visible = false;
       this.selectionHalo.visible = false;
@@ -1999,7 +2482,8 @@ export class OcMapStage {
 
     let x = 0;
     let z = 0;
-    let groundY = 0;
+    let elevationFt = 0;
+    let minGroundY = 0.06;
     let labelY = 2.6;
     let title = "";
     let subtitle = "";
@@ -2013,11 +2497,11 @@ export class OcMapStage {
         return;
       }
       const w = latLngToWorld(city.lat, city.lng);
-      x = w.x;
-      z = w.z;
-      groundY = Math.max(0.06, elevationFtToWorldY(city.elevationFt, this.currentExag));
       const pillar = this.pillarRecords.find((p) => p.key === `city:${city.id}`);
-      labelY = (pillar ? pillar.targetHeight : 0.8) + 2.4;
+      x = pillar?.worldX ?? w.x;
+      z = pillar?.worldZ ?? w.z;
+      elevationFt = this.groundFtAt(x, z);
+      labelY = (pillar ? pillar.targetHeight : 0.8) + LABEL_GAP;
       title = city.name;
       subtitle =
         this.layers.populationMetric === "population"
@@ -2032,11 +2516,11 @@ export class OcMapStage {
         return;
       }
       const w = latLngToWorld(zip.lat, zip.lng);
-      x = w.x;
-      z = w.z;
-      groundY = Math.max(0.06, elevationFtToWorldY(zip.elevationFt, this.currentExag));
       const pillar = this.pillarRecords.find((p) => p.key === `zip:${zip.zip}`);
-      labelY = (pillar ? pillar.targetHeight : 0.8) + 2.4;
+      x = pillar?.worldX ?? w.x;
+      z = pillar?.worldZ ?? w.z;
+      elevationFt = this.groundFtAt(x, z);
+      labelY = (pillar ? pillar.targetHeight : 0.8) + LABEL_GAP;
       title = `ZIP ${zip.zip} · ${zip.city}`;
       subtitle =
         this.layers.populationMetric === "population"
@@ -2044,7 +2528,7 @@ export class OcMapStage {
           : `${Math.round(zip.densityPerSqMi).toLocaleString("en-US")}/mi² · ${zip.neighborhood}`;
       accent = "#38bdf8";
     } else {
-      const lm = OC_LANDMARKS.find((l) => l.id === sel.id);
+      const lm = placeById(sel.id);
       if (!lm) {
         this.selectionRing.visible = false;
         this.selectionHalo.visible = false;
@@ -2053,24 +2537,23 @@ export class OcMapStage {
       const w = latLngToWorld(lm.lat, lm.lng);
       x = w.x;
       z = w.z;
-      groundY = Math.max(
-        0.08,
-        elevationFtToWorldY(
-          Math.max(lm.elevationFt, sampleElevationFt(lm.lat, lm.lng)),
-          this.currentExag,
-        ),
-      );
-      labelY = 5.4;
+      elevationFt = Math.max(lm.elevationFt, sampleElevationFt(lm.lat, lm.lng));
+      minGroundY = 0.08;
+      labelY = 4.4;
       title = lm.name;
-      subtitle = `${lm.elevationFt.toLocaleString("en-US")} ft · ${lm.kind}`;
+      const station = this.layers.showWeatherBeacons ? this.beaconRecords.find((b) => b.station.id === lm.id)?.station : undefined;
+      subtitle = `${lm.elevationFt.toLocaleString("en-US")} ft · ${station ? stationWeatherText(station) : lm.kind}`;
       accent = "#fbbf24";
     }
 
-    this.selectionRing.position.set(x, groundY + 0.14, z);
+    const harbor = sel.kind === "landmark" ? [...OC_HARBORS, ...OC_LAKES].find((h) => h.id === sel.id) : undefined;
+    this.focusSpots = harbor ? spotsAlong(harbor.line, 0.3) : [{ x, z }];
+
+    this.selectionRing.position.set(x, 0, z);
     this.selectionRing.material.color.set(accent);
     this.selectionRing.visible = true;
 
-    this.selectionHalo.position.set(x, groundY + 0.12, z);
+    this.selectionHalo.position.set(x, 0, z);
     this.selectionHalo.material.color.set(accent);
     this.selectionHalo.visible = true;
 
@@ -2078,68 +2561,94 @@ export class OcMapStage {
       title,
       subtitle,
       accent,
-      2.35,
       "rgba(7, 11, 20, 0.94)",
     );
-    sprite.position.set(x, groundY + labelY, z);
+    sprite.position.set(x, 0, z);
     this.selectionSprite = sprite;
     this.selectionGroup.add(sprite);
+    this.selectionAnchor = { elevationFt, minGroundY, labelY };
+    this.moveSelection();
+  }
+
+  /** Puts the ring, halo and label at the right height for the current exaggeration, without making a new label. */
+  private moveSelection(): void {
+    const at = this.selectionAnchor;
+    if (!at) return;
+    const groundY = Math.max(at.minGroundY, elevationFtToWorldY(at.elevationFt, this.currentExag));
+    this.selectionRing.position.y = groundY + 0.14;
+    this.selectionHalo.position.y = groundY + 0.12;
+    if (this.selectionSprite) this.selectionSprite.position.y = groundY + at.labelY;
+  }
+
+  private placeCamera(goal: CameraGoal): void {
+    this.camera.position.copy(goal.position);
+    this.controls.target.copy(goal.target);
+    this.controls.update();
+  }
+
+  /** A disc of ground to keep in view around one spot. */
+  private discAround(lat: number, lng: number, y: number, radius: number): Vec3[] {
+    const c = latLngToWorld(lat, lng);
+    return Array.from({ length: 8 }, (_, i) => ({
+      x: c.x + Math.cos((i * Math.PI) / 4) * radius,
+      y,
+      z: c.z + Math.sin((i * Math.PI) / 4) * radius,
+    }));
+  }
+
+  /** Where to stand, looking along `-from`, with every point in the part of the view the cards leave free. */
+  private fitted(points: readonly Vec3[], from: Vec3): CameraGoal {
+    const view = { w: this.lastRenderW, h: this.lastRenderH };
+    const fit = fitCamera(points, from, this.camera.fov, view, this.callbacks.freeRect?.() ?? null);
+    return {
+      position: new THREE.Vector3(fit.position.x, fit.position.y, fit.position.z),
+      target: new THREE.Vector3(fit.target.x, fit.target.y, fit.target.z),
+    };
   }
 
   private computePresetGoal(preset: CameraPresetId): CameraGoal {
-    const aim = (lat: number, lng: number, y: number): THREE.Vector3 => {
+    const exag = this.targetExag;
+    const place = (lat: number, lng: number, y: number): Vec3 => {
       const w = latLngToWorld(lat, lng);
-      return new THREE.Vector3(w.x, y, w.z);
+      return { x: w.x, y, z: w.z };
     };
-
+    let points: Vec3[];
+    let from: Vec3;
     switch (preset) {
-      case "saddleback": {
-        const t = aim(33.711, -117.534, elevationFtToWorldY(4200, this.targetExag));
-        return {
-          position: t.clone().add(new THREE.Vector3(-28, 17, 25)),
-          target: t,
-        };
-      }
-      case "coastal_bluffs": {
-        const t = aim(33.545, -117.785, 1.2);
-        return {
-          position: t.clone().add(new THREE.Vector3(-24, 10.5, 22)),
-          target: t,
-        };
-      }
-      case "central_basin": {
-        const t = aim(33.76, -117.91, 1.2);
-        return {
-          position: t.clone().add(new THREE.Vector3(-20, 26, 28)),
-          target: t,
-        };
-      }
-      case "south_foothills": {
-        const t = aim(33.56, -117.64, elevationFtToWorldY(800, this.targetExag));
-        return {
-          position: t.clone().add(new THREE.Vector3(-26, 20, 24)),
-          target: t,
-        };
-      }
-      case "top_down": {
-        const t = aim(33.72, -117.77, 0.5);
-        return {
-          position: t.clone().add(new THREE.Vector3(-2, 92, 16)),
-          target: t,
-        };
-      }
-      case "full_county":
+      case "saddleback":
+        points = this.discAround(33.711, -117.534, elevationFtToWorldY(4200, exag), 13);
+        from = { x: -28, y: 17, z: 25 };
+        break;
+      case "coastal_bluffs":
+        points = this.discAround(33.545, -117.785, 1.2, 12);
+        from = { x: -24, y: 10.5, z: 22 };
+        break;
+      case "central_basin":
+        points = this.discAround(33.76, -117.91, 1.2, 14);
+        from = { x: -20, y: 26, z: 28 };
+        break;
+      case "south_foothills":
+        points = this.discAround(33.56, -117.64, elevationFtToWorldY(800, exag), 13);
+        from = { x: -26, y: 20, z: 24 };
+        break;
       default: {
-        const t = aim(33.71, -117.75, 1.8);
-        return {
-          position: t.clone().add(new THREE.Vector3(-62, 59, 68)),
-          target: t,
-        };
+        // The border runs along the coast and over Santiago Peak; the peak also gets room for its pin.
+        points = OC_COUNTY_POLYGON.map((p) => {
+          const at = place(p.lat, p.lng, 0);
+          at.y = elevationFtToWorldY(Math.max(0, this.groundFtAt(at.x, at.z)), exag);
+          return at;
+        });
+        points.push(place(33.7106, -117.5342, elevationFtToWorldY(5689, exag) + 3.5));
+        from = preset === "top_down" ? NORTH_UP : { x: -62, y: 59, z: 68 };
       }
     }
+    const goal = this.fitted(points, from);
+    if (preset === "full_county") this.fullCountyAway = goal.position.distanceTo(goal.target);
+    return goal;
   }
 
   private readonly handleControlStart = (): void => {
+    this.heldPreset = null;
     this.cameraGoal = null;
   };
 
@@ -2164,12 +2673,21 @@ export class OcMapStage {
         targets.push(lm.hitMesh);
       }
     }
-    if (targets.length === 0) return null;
-    const hits = this.raycaster.intersectObjects(targets, false);
-    const first = hits[0];
-    if (!first) return null;
+    const first = this.raycaster.intersectObjects(targets, false)[0];
+    if (!first) return this.pickHarbor();
     const entity = first.object.userData.entity as SelectedMapEntity | undefined;
     return entity ?? null;
+  }
+
+  /** The harbor or lake whose water is under the pointer, with no hill in front of it. */
+  private pickHarbor(): SelectedMapEntity {
+    const drawn = this.terrainGeo.getAttribute("position");
+    const { origin, direction } = this.raycaster.ray;
+    const at = rayToGround(this.grid, (i) => drawn.getY(i), origin, direction);
+    if (!at) return null;
+    const { lat, lng } = worldToLatLng(at.x, at.z);
+    const harbor = harborAt(lat, lng) ?? lakeAt(lat, lng);
+    return harbor && { kind: "landmark", id: harbor.id };
   }
 
   private readonly handlePointerDown = (ev: PointerEvent): void => {
@@ -2200,6 +2718,7 @@ export class OcMapStage {
       this.callbacks.onHoverEntity?.(null);
     }
     this.renderer.domElement.style.cursor = "grab";
+    this.hoverCity(null);
     this.callbacks.onProbe?.(null);
   };
 
@@ -2222,15 +2741,19 @@ export class OcMapStage {
     this.lastProbeMs = now;
 
     this.raycaster.setFromCamera(this.pointerNdc, this.camera);
-    const hits = this.raycaster.intersectObject(this.terrainMesh, false);
-    const hit = hits[0];
-    if (!hit) {
+    const drawn = this.terrainGeo.getAttribute("position");
+    const { origin, direction } = this.raycaster.ray;
+    const pt = rayToGround(this.grid, (i) => drawn.getY(i), origin, direction);
+    const ground = pt && worldToLatLng(pt.x, pt.z);
+    const cityBoundary = ground && findCityBoundaryAt(ground.lat, ground.lng);
+    // On a city's tower that city is meant, not the one behind it.
+    this.hoverCity(entity?.kind === "city" ? entity.id : (cityBoundary?.id ?? null));
+    if (!ground) {
       this.callbacks.onProbe?.(null);
       return;
     }
 
-    const pt = hit.point;
-    const ll = worldToLatLng(pt.x, pt.z);
+    const ll = ground;
     const ocean = isOcean(ll.lat, ll.lng);
     const rawElevFt = Math.round(sampleElevationFt(ll.lat, ll.lng));
     const elevFt = ocean ? Math.min(0, rawElevFt) : Math.max(0, rawElevFt);
@@ -2242,8 +2765,6 @@ export class OcMapStage {
       Math.max(0, elevFt),
       this.weather,
     );
-    const nearestCity = findNearestCity(ll.lat, ll.lng);
-    const nearestZip = findNearestZip(ll.lat, ll.lng);
 
     this.callbacks.onProbe?.({
       lat: ll.lat,
@@ -2254,8 +2775,8 @@ export class OcMapStage {
       isInsideOc: insideOc,
       microclimateZone,
       weather: weatherSample,
-      nearestCityName: nearestCity.name,
-      nearestZip: nearestZip.zip,
+      ...nearestPlace(ll.lat, ll.lng),
+      cityBoundary: cityBoundary && { id: cityBoundary.id, name: cityBoundary.name },
     });
   };
 
@@ -2278,6 +2799,8 @@ export class OcMapStage {
       this.needsOverlaysReposition = true;
     }
 
+    if (this.contoursFailed) this.dropContourLines();
+    if (this.seaFailed) this.dropSeaPattern();
     if (this.needsTerrainVertsUpdate) {
       this.updateTerrainGeometry();
     }
@@ -2287,10 +2810,21 @@ export class OcMapStage {
     if (this.needsOverlaysReposition) {
       this.rebuildPolylineGeometries(this.freewayRecords);
       this.rebuildPolylineGeometries(this.riverRecords);
+      this.moveDrapedLines();
+      this.moveRoadNames();
+      if (this.currentExag === this.targetExag) this.streets.moveHeights();
+      this.moveHarbors();
       this.repositionLandmarks();
       this.repositionWeatherOverlays();
       this.updatePillarTargets(false);
-      this.updateSelectionVisuals();
+      if (this.currentExag === this.targetExag) {
+        this.rebuildRainPool();
+        this.updateSelectionVisuals();
+      } else {
+        // Still moving: 60 new labels and rain pools a second is what made the slider stutter.
+        this.moveRainPool();
+        this.moveSelection();
+      }
       this.needsOverlaysReposition = false;
     }
 
@@ -2301,8 +2835,8 @@ export class OcMapStage {
       const diff = p.targetHeight - p.currentHeight;
       if (Math.abs(diff) > 0.01) {
         p.currentHeight = lerp(p.currentHeight, p.targetHeight, clamp(dt * 7.5, 0, 1));
-        const groundY = Math.max(0.02, elevationFtToWorldY(p.elevationFt, exag));
-        p.mesh.scale.set(1, p.currentHeight, 1);
+        const groundY = Math.max(0.02, elevationFtToWorldY(p.groundFt, exag));
+        p.mesh.scale.set(this.towerScale, p.currentHeight, this.towerScale);
         p.mesh.position.set(p.worldX, groundY + p.currentHeight * 0.5, p.worldZ);
         p.capMesh.position.set(p.worldX, groundY + p.currentHeight + 0.05, p.worldZ);
         anyPillarMoved = true;
@@ -2312,8 +2846,8 @@ export class OcMapStage {
       const selKey = entityKey(this.selected);
       const selPillar = this.pillarRecords.find((p) => p.key === selKey);
       if (selPillar) {
-        const groundY = Math.max(0.06, elevationFtToWorldY(selPillar.elevationFt, exag));
-        this.selectionSprite.position.y = groundY + selPillar.currentHeight + 2.4;
+        const groundY = Math.max(0.06, elevationFtToWorldY(selPillar.groundFt, exag));
+        this.selectionSprite.position.y = groundY + selPillar.currentHeight + LABEL_GAP;
       }
     }
 
@@ -2345,28 +2879,22 @@ export class OcMapStage {
       for (const c of this.cloudRecords) {
         const sway = Math.sin(this.elapsedSec * 0.28 * c.windSpeedWorld + c.driftPhase) * 1.15;
         const bob = Math.sin(this.elapsedSec * 0.45 + c.driftPhase) * 0.25;
-        c.group.position.x = c.anchorX + Math.cos(c.windRad) * sway;
-        c.group.position.z = c.anchorZ + Math.sin(c.windRad) * sway;
+        c.group.position.x = c.anchorX + c.windDx * sway;
+        c.group.position.z = c.anchorZ + c.windDz * sway;
         c.group.position.y =
           Math.max(0.05, elevationFtToWorldY(c.station.elevationFt, exag)) +
           c.baseOffsetY +
           bob;
       }
 
+      this.windStreaks?.update(this.elapsedSec, exag);
+
       if (this.activeRainCount > 0) {
         for (let i = 0; i < this.activeRainCount; i++) {
           const d = this.rainDrops[i];
           if (!d) continue;
           d.y -= d.speed * dt;
-          d.x += d.dx * dt;
-          d.z += d.dz * dt;
-          if (d.y <= d.bottomY) {
-            d.y = d.topY - ((i * 0.037) % 1.2);
-            const angle = (i * 2.39996 + this.elapsedSec * 0.37) % (Math.PI * 2);
-            const r = Math.sqrt(((i * 0.61803) % 1)) * d.spread;
-            d.x = d.anchorX + Math.cos(angle) * r;
-            d.z = d.anchorZ + Math.sin(angle) * r;
-          }
+          if (d.y < d.bottomY) d.y = Math.max(d.bottomY, d.topY - ((i * 0.037) % 1.2));
         }
         this.writeRainVertices();
       }
@@ -2375,9 +2903,16 @@ export class OcMapStage {
     // 6. Smooth camera transition
     if (this.cameraGoal) {
       const alpha = clamp(dt * 4.5, 0, 1);
-      this.camera.position.lerp(this.cameraGoal.position, alpha);
-      this.controls.target.lerp(this.cameraGoal.target, alpha);
+      const { position, target } = this.cameraGoal;
+      // Turned, tilted and moved in as three separate glides: straight lines would leave the map askew until a last snap to north.
+      const from = new THREE.Spherical().setFromVector3(this.camera.position.clone().sub(this.controls.target));
+      const to = new THREE.Spherical().setFromVector3(position.clone().sub(target));
+      const turn = Math.atan2(Math.sin(to.theta - from.theta), Math.cos(to.theta - from.theta));
+      this.controls.target.lerp(target, alpha);
+      from.set(lerp(from.radius, to.radius, alpha), lerp(from.phi, to.phi, alpha), from.theta + turn * alpha);
+      this.camera.position.setFromSpherical(from).add(this.controls.target);
       if (
+        Math.abs(turn) < 0.01 &&
         this.camera.position.distanceTo(this.cameraGoal.position) < 0.12 &&
         this.controls.target.distanceTo(this.cameraGoal.target) < 0.12
       ) {
@@ -2388,51 +2923,133 @@ export class OcMapStage {
     }
 
     this.controls.update();
+    this.followGround(dt);
+    // A tall narrow view stands further back; the haze must not swallow the land from there.
+    const away = this.camera.position.distanceTo(this.controls.target);
+    this.updateTowers(dt);
+    this.haze.density = Math.min(0.0028, 0.3 / away);
     if (this.labelFrame++ % 4 === 0) this.declutterPills();
+    this.fadeRoadNames(dt);
+    this.streets.update(this.camera, this.controls.target, { w: this.lastRenderW, h: this.lastRenderH }, () => this.takenPixels(), dt);
     if (!this.contextLost) this.renderer.render(this.scene, this.camera);
   };
 
   /** Lays the place names out on screen and draws only those that stand clear (the selected one always). */
   private declutterPills(): void {
-    const pills: Array<{ sprite: THREE.Sprite; rank: number; keep?: boolean }> = [];
+    const pills: Array<{ sprite: THREE.Sprite; rank: number; keep?: boolean; afterSigns?: boolean }> = [];
     if (this.selectionSprite) pills.push({ sprite: this.selectionSprite, rank: 0, keep: true });
     if (this.weatherBeaconGroup.visible) {
-      for (const b of this.beaconRecords) pills.push({ sprite: b.sprite, rank: 1e6 });
+      for (const b of this.beaconRecords) {
+        // The selected peak's own label has its station's weather on it.
+        if (this.selected?.kind === "landmark" && this.selected.id === b.station.id) b.sprite.visible = false;
+        else pills.push({ sprite: b.sprite, rank: 1e6 });
+      }
     }
     if (this.landmarkGroup.visible) {
       for (const l of this.landmarkRecords) {
+        // A weather station on a peak names it too, height and all: one label for the two.
+        if (this.weatherBeaconGroup.visible && this.beaconRecords.some((b) => b.station.id === l.landmark.id)) {
+          l.labelSprite.visible = false;
+          continue;
+        }
         pills.push({ sprite: l.labelSprite, rank: l.landmark.elevationFt + (l.landmark.kind === "peak" ? 1e4 : 0) });
       }
     }
-    if (pills.length === 0) return;
+    this.placeCityLabels();
+    for (const [i, l] of this.cityLabels.entries()) {
+      // The selected city already has its own label.
+      if ((i >= CITY_LABELS && !this.dark) || (this.selected?.kind === "city" && this.selected.id === l.city.id)) l.sprite.visible = false;
+      else pills.push({ sprite: l.sprite, rank: 2e4 + l.city.population / 1000, afterSigns: this.dark && l.city.population < MAJOR_CITY });
+    }
     this.camera.updateMatrixWorld();
     const viewW = this.lastRenderW;
     const viewH = this.lastRenderH;
     const focal = viewH / (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)));
     const at = new THREE.Vector3();
+    const perPx = 1 / focal;
     const live: typeof pills = [];
     const boxes: LabelBox[] = [];
     for (const p of pills) {
+      const { w, h } = p.sprite.userData.px as { w: number; h: number };
+      p.sprite.scale.set(w * perPx, h * perPx, 1);
       p.sprite.updateWorldMatrix(true, false);
       at.setFromMatrixPosition(p.sprite.matrixWorld).applyMatrix4(this.camera.matrixWorldInverse);
       const distance = -at.z;
       if (distance <= this.camera.near) continue;
       const k = focal / distance;
+      const box = { x: viewW / 2 + at.x * k, y: viewH / 2 - at.y * k - h / 2, w, h };
+      if (p.keep) {
+        const spot = new THREE.Vector3().setFromMatrixPosition(this.selectionRing.matrixWorld).project(this.camera);
+        const place = { x: ((spot.x + 1) / 2) * viewW, y: ((1 - spot.y) / 2) * viewH };
+        const { dx, dy } = clearOfCards(box, { w: viewW, h: viewH }, this.cardRects, place);
+        // The point of the sprite that stands on the place: moving it one way moves the label the other.
+        p.sprite.center.set(0.5 - dx / w, dy / h);
+        box.x += dx;
+        box.y += dy;
+      }
       live.push(p);
       boxes.push({
-        x: viewW / 2 + at.x * k,
-        y: viewH / 2 - at.y * k,
-        w: p.sprite.scale.x * k,
-        h: p.sprite.scale.y * k,
+        ...box,
         rank: p.rank,
         distance,
         shown: p.sprite.visible,
         keep: p.keep,
       });
     }
-    const show = declutterLabels(boxes, viewW);
+    const first = boxes.filter((_, i) => !live[i]!.afterSigns);
+    const firstShown = declutterLabels(first, viewW, 16, viewH, this.cardRects);
+    const drawn = first.filter((_, i) => firstShown[i]);
+    if (this.roadNameGroup.visible) drawn.push(...this.placeRoadNames(drawn, focal));
+    const later = boxes.filter((_, i) => live[i]!.afterSigns);
+    const laterShown = declutterLabels([...drawn.map((l) => ({ ...l, keep: true })), ...later], viewW, 16, viewH, this.cardRects).slice(drawn.length);
+    const shown = new Set([...drawn, ...later.filter((_, i) => laterShown[i])]);
     live.forEach((p, i) => {
-      p.sprite.visible = show[i]!;
+      p.sprite.visible = shown.has(boxes[i]!);
     });
+    this.nameBoxes = boxes.filter((b) => shown.has(b));
+  }
+
+  /** Freeway names take the room the places leave, and stay put as long as they can. Returns the room they take themselves. */
+  private placeRoadNames(drawn: readonly LabelBox[], focal: number): LabelBox[] {
+    const viewW = this.lastRenderW;
+    const viewH = this.lastRenderH;
+    const at = new THREE.Vector3();
+    const names = this.roadNames.map((r) => {
+      const { w, h } = r.sprite.userData.px as { w: number; h: number };
+      const spots = r.spots.map((s) => {
+        at.set(s.x, this.lineY(s.elevFt), s.z).applyMatrix4(this.camera.matrixWorldInverse);
+        const k = focal / -at.z;
+        // Behind the camera: nowhere on screen.
+        if (-at.z <= this.camera.near) return { x: -1e6, y: -1e6, w, h };
+        return { x: viewW / 2 + at.x * k, y: viewH / 2 - at.y * k + (r.sprite.center.y - 0.5) * h, w, h };
+      });
+      return { spots, along: r.along, at: r.at, shown: r.shown, hiddenSec: r.hiddenSec, fading: r.sprite.visible };
+    });
+    const dt = this.elapsedSec - this.namesPlacedSec;
+    this.namesPlacedSec = this.elapsedSec;
+    const taken: LabelBox[] = [];
+    placeRovingLabels(names, drawn, viewW, viewH, this.cardRects, dt).forEach((place, i) => {
+      const r = this.roadNames[i]!;
+      if (place.at !== r.at || place.cut) r.sprite.material.opacity = 0;
+      r.at = place.at;
+      r.shown = place.shown;
+      r.hiddenSec = place.hiddenSec;
+      r.sprite.visible = r.shown || r.sprite.material.opacity > 0;
+      const s = r.spots[r.at];
+      if (!s) return;
+      const { w, h } = r.sprite.userData.px as { w: number; h: number };
+      r.sprite.scale.set(w / focal, h / focal, 1);
+      r.sprite.position.set(s.x, this.lineY(s.elevFt), s.z);
+      if (r.sprite.visible) taken.push({ ...names[i]!.spots[r.at]!, rank: 0, distance: 0, shown: true });
+    });
+    return taken;
+  }
+
+  private fadeRoadNames(dt: number): void {
+    for (const r of this.roadNames) {
+      const mat = r.sprite.material;
+      mat.opacity = clamp(mat.opacity + (r.shown ? dt : -dt) / NAME_FADE_SEC, 0, 1);
+      r.sprite.visible = r.shown || mat.opacity > 0;
+    }
   }
 }

@@ -44,19 +44,19 @@ export interface XraySystemProfile {
 
 export const SYSTEM_XRAY_PROFILES: Record<AnatomySystem, XraySystemProfile> = {
   integumentary: {
-    xrayDensity: 0.05,
-    xrayRimPower: 2.65,
-    xrayOpacity: 0.13,
-    xrayCoreTintMix: 0.88,
-    xrayCoreTintHex: 0x0c2138,
-    xrayRimTintHex: 0x56ccf2,
-    xrayRimTintMix: 0.88,
-    peelOpacity: 0.88,
+    xrayDensity: 0.06,
+    xrayRimPower: 2.55,
+    xrayOpacity: 0.14,
+    xrayCoreTintMix: 0.85,
+    xrayCoreTintHex: 0x0e2540,
+    xrayRimTintHex: 0x67d4f7,
+    xrayRimTintMix: 0.86,
+    peelOpacity: 0.86,
     solidOpacity: 0.28,
     ctOpacity: 0.14,
-    baseEmissive: 0.04,
-    ctEmissive: 0.06,
-    roughness: 0.66,
+    baseEmissive: 0.05,
+    ctEmissive: 0.07,
+    roughness: 0.64,
     metalness: 0.04,
     xrayDepthWrite: false,
   },
@@ -78,19 +78,19 @@ export const SYSTEM_XRAY_PROFILES: Record<AnatomySystem, XraySystemProfile> = {
     xrayDepthWrite: false,
   },
   skeletal: {
-    xrayDensity: 0.54,
-    xrayRimPower: 1.50,
-    xrayOpacity: 0.88,
-    xrayCoreTintMix: 0.82,
-    xrayCoreTintHex: 0x8ccdf7,
-    xrayRimTintHex: 0xf2fbff,
+    xrayDensity: 0.58,
+    xrayRimPower: 1.46,
+    xrayOpacity: 0.90,
+    xrayCoreTintMix: 0.80,
+    xrayCoreTintHex: 0x94d2f9,
+    xrayRimTintHex: 0xf4fcff,
     xrayRimTintMix: 0.92,
     peelOpacity: 1.0,
     solidOpacity: 0.96,
     ctOpacity: 0.98,
-    baseEmissive: 0.10,
-    ctEmissive: 0.34,
-    roughness: 0.44,
+    baseEmissive: 0.11,
+    ctEmissive: 0.36,
+    roughness: 0.42,
     metalness: 0.08,
     xrayDepthWrite: true,
   },
@@ -163,19 +163,19 @@ export const SYSTEM_XRAY_PROFILES: Record<AnatomySystem, XraySystemProfile> = {
     xrayDepthWrite: true,
   },
   lymphatic: {
-    xrayDensity: 0.48,
-    xrayRimPower: 1.58,
-    xrayOpacity: 0.88,
+    xrayDensity: 0.52,
+    xrayRimPower: 1.52,
+    xrayOpacity: 0.90,
     xrayCoreTintMix: 0.12,
     xrayCoreTintHex: 0x4ade80,
     xrayRimTintHex: 0xd9f99d,
-    xrayRimTintMix: 0.54,
-    peelOpacity: 0.92,
-    solidOpacity: 0.90,
-    ctOpacity: 0.94,
-    baseEmissive: 0.42,
-    ctEmissive: 0.58,
-    roughness: 0.30,
+    xrayRimTintMix: 0.58,
+    peelOpacity: 0.94,
+    solidOpacity: 0.92,
+    ctOpacity: 0.95,
+    baseEmissive: 0.44,
+    ctEmissive: 0.60,
+    roughness: 0.28,
     metalness: 0.12,
     xrayDepthWrite: false,
   },
@@ -231,6 +231,129 @@ export const SYSTEM_XRAY_PROFILES: Record<AnatomySystem, XraySystemProfile> = {
     xrayDepthWrite: true,
   },
 };
+
+export interface SoloSystemTuning {
+  /** Multiplier on base opacity when this system is viewed alone. */
+  opacityMult: number;
+  /** Minimum opacity floor so thin isolated vessels/nerves stay clearly visible. */
+  minOpacity: number;
+  /** Extra emissive glow added when this system is isolated. */
+  emissiveAdd: number;
+  /** Multiplier on X-Ray optical density when this system is isolated. */
+  densityMult: number;
+  /** Multiplier on X-Ray Fresnel rim exponent (< 1 broadens glowing rim for delicate trees). */
+  rimPowerMult: number;
+  /** Multiplier on the faint outer silhouette shell opacity when soloed. */
+  shellOpacityMult: number;
+  /** Light added to the front of the part in X-Ray, not only its rim: thin tubes show little rim. */
+  bodyLift: number;
+}
+
+export const SOLO_SYSTEM_TUNING: Record<AnatomySystem, SoloSystemTuning> = {
+  integumentary: {
+    opacityMult: 1.55,
+    minOpacity: 0.34,
+    emissiveAdd: 0.14,
+    densityMult: 1.9,
+    rimPowerMult: 0.84,
+    shellOpacityMult: 0.25,
+    bodyLift: 0.12,
+  },
+  muscular: {
+    opacityMult: 1.38,
+    minOpacity: 0.52,
+    emissiveAdd: 0.20,
+    densityMult: 2.1,
+    rimPowerMult: 0.82,
+    shellOpacityMult: 0.38,
+    bodyLift: 0.35,
+  },
+  skeletal: {
+    opacityMult: 1.08,
+    minOpacity: 0.90,
+    emissiveAdd: 0.16,
+    densityMult: 1.18,
+    rimPowerMult: 0.88,
+    shellOpacityMult: 0.42,
+    bodyLift: 0.3,
+  },
+  arterial: {
+    opacityMult: 1.06,
+    minOpacity: 0.94,
+    emissiveAdd: 0.24,
+    densityMult: 1.16,
+    rimPowerMult: 0.86,
+    shellOpacityMult: 0.46,
+    bodyLift: 0.5,
+  },
+  venous: {
+    opacityMult: 1.08,
+    minOpacity: 0.92,
+    emissiveAdd: 0.26,
+    densityMult: 1.22,
+    rimPowerMult: 0.85,
+    shellOpacityMult: 0.46,
+    bodyLift: 0.5,
+  },
+  pulmonary: {
+    opacityMult: 1.18,
+    minOpacity: 0.82,
+    emissiveAdd: 0.24,
+    densityMult: 1.28,
+    rimPowerMult: 0.86,
+    shellOpacityMult: 0.44,
+    bodyLift: 0.35,
+  },
+  organ: {
+    opacityMult: 1.32,
+    minOpacity: 0.72,
+    emissiveAdd: 0.22,
+    densityMult: 1.48,
+    rimPowerMult: 0.85,
+    shellOpacityMult: 0.42,
+    bodyLift: 0.35,
+  },
+  lymphatic: {
+    opacityMult: 1.16,
+    minOpacity: 0.92,
+    emissiveAdd: 0.34,
+    densityMult: 1.38,
+    rimPowerMult: 0.80,
+    shellOpacityMult: 0.48,
+    bodyLift: 0.5,
+  },
+  cns: {
+    opacityMult: 1.08,
+    minOpacity: 0.96,
+    emissiveAdd: 0.30,
+    densityMult: 1.26,
+    rimPowerMult: 0.82,
+    shellOpacityMult: 0.44,
+    bodyLift: 0.45,
+  },
+  peripheral: {
+    opacityMult: 1.10,
+    minOpacity: 0.94,
+    emissiveAdd: 0.34,
+    densityMult: 1.32,
+    rimPowerMult: 0.78,
+    shellOpacityMult: 0.48,
+    bodyLift: 0.5,
+  },
+  autonomic: {
+    opacityMult: 1.12,
+    minOpacity: 0.95,
+    emissiveAdd: 0.36,
+    densityMult: 1.38,
+    rimPowerMult: 0.76,
+    shellOpacityMult: 0.48,
+    bodyLift: 0.5,
+  },
+};
+
+export function getSoloSystemTuning(system: AnatomySystem): SoloSystemTuning {
+  return SOLO_SYSTEM_TUNING[system] ?? SOLO_SYSTEM_TUNING.organ;
+}
 
 export interface ViewModeTheme {
   background: number;
@@ -335,6 +458,7 @@ const RADIOGRAPH_FRAGMENT_SHADER = /* glsl */ `
   uniform float uRimPower;
   uniform float uDensity;
   uniform float uEmissiveBoost;
+  uniform float uBodyLift;
   uniform float uSliceEnabled;
   uniform vec3 uSlicePlanes;
   uniform vec3 uSliceActiveMask;
@@ -359,7 +483,7 @@ const RADIOGRAPH_FRAGMENT_SHADER = /* glsl */ `
     float atten = clamp(uDensity * (0.55 + 0.45 * ndv) + fresnel * (0.85 + 0.35 * uDensity), 0.0, 1.35);
     vec3 baseCol = mix(uColorCore, uColorRim, clamp(fresnel * 0.92 + uDensity * 0.22, 0.0, 1.0));
     vec3 col = mix(baseCol, uHighlightColor, clamp(uHighlightMix, 0.0, 1.0));
-    col *= (0.78 + atten * 0.42 + uEmissiveBoost * 0.65);
+    col *= (0.78 + atten * 0.42 + uEmissiveBoost * 0.65 + uBodyLift * 0.6);
 
     /* Subtle cross-section contour glow right along active CT/MRI cut planes. */
     float sliceEdge = 0.0;
@@ -379,7 +503,7 @@ const RADIOGRAPH_FRAGMENT_SHADER = /* glsl */ `
       col = mix(col, uSliceEdgeColor * 1.45, sliceEdge * 0.82);
     }
 
-    float alpha = clamp((uDensity * 0.52 + fresnel * 0.94 + sliceEdge * 0.55) * uOpacity, 0.0, 0.98);
+    float alpha = clamp((uDensity * 0.52 + uBodyLift + fresnel * 0.94 + sliceEdge * 0.55) * uOpacity, 0.0, 0.98);
     if (alpha < 0.004) discard;
     gl_FragColor = vec4(col, alpha);
   }
@@ -421,6 +545,7 @@ export function createRadiographStructureMaterial(
       uRimPower: { value: effectiveProfile.xrayRimPower },
       uDensity: { value: effectiveProfile.xrayDensity },
       uEmissiveBoost: { value: 0.0 },
+      uBodyLift: { value: 0.0 },
       uSliceEnabled: { value: 0.0 },
       uSlicePlanes: { value: new THREE.Vector3(0.45, 1.80, 0.22) },
       uSliceActiveMask: { value: new THREE.Vector3(0, 0, 0) },

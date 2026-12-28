@@ -39,6 +39,8 @@ const TestBoxMount = dynamic(() => import("@/features/testbox/Mount").then((m) =
 const FloatPaperSlot = dynamic(() => import("@/features/research/FloatPaperSlot").then((m) => m.FloatPaperSlot), { ssr: false });
 /* 🔷 BOXEDIT: hold Alt over any box to size it (edges: the box; corner: the box and its words); kept at once. */
 const BoxSizer = dynamic(() => import("@/features/boxsize/BoxSizer").then((m) => m.BoxSizer), { ssr: false });
+/* 🧩 SYSTEMS HOST: generic floating slot for optional systems; zero system bytes loaded until explicitly opened. */
+const SystemsFloatMount = dynamic(() => import("@/features/systemsHost/FloatMount").then((m) => m.SystemsFloatMount), { ssr: false });
 
 function Shortcuts() {
   useShortcuts();
@@ -80,6 +82,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <TestBoxMount />
           <FloatPaperSlot scope="shell" />
           <BoxSizer />
+          <SystemsFloatMount />
           <CommandPalette />
           <ShortcutsSheet />
           <ConfirmDialog />

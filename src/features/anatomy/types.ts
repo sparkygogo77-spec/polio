@@ -116,13 +116,33 @@ export type AnatomyOrganShapeKind =
   | "intestines"
   | "bladder"
   | "thymus"
-  | "lymph_nodes";
+  | "lymph_nodes"
+  | "vertebra"
+  | "hand_bones"
+  | "foot_bones"
+  | "thyroid"
+  | "adrenal"
+  | "hippocampus"
+  | "corpus_callosum"
+  | "ventricles"
+  | "larynx"
+  | "pelvic_floor"
+  | "muscle_fusiform"
+  | "cranial_nerve_root"
+  | "eye_globe"
+  | "inner_ear"
+  | "joint_capsule"
+  | "heart_chamber";
+
+/** Which broad trunk muscle a `muscle_sheet` is. Its outline lives in trunkMuscles.ts, the shoulder cap's in wrapMuscles.ts. */
+export type TrunkSheet = "pectoralis" | "rectus" | "trapezius" | "latissimus";
 
 export interface AnatomyOrganShape {
   kind: AnatomyOrganShapeKind;
   center: [number, number, number];
   scale: [number, number, number];
   rotation?: [number, number, number];
+  sheet?: TrunkSheet | "deltoid";
 }
 
 export interface AnatomyStructure {
@@ -144,6 +164,13 @@ export interface AnatomyStructure {
   clinicalImpact?: string;
   funFact: string;
   researchSectionId: string;
+  researchKey?: string;
+  histology?: string;
+  biologyTopics?: string[];
+  bloodSupply?: string;
+  innervation?: string;
+  originInsertion?: string;
+  articulations?: string;
   sources: AnatomySource[];
   organShape?: AnatomyOrganShape;
   layerDepth?: AnatomyLayerDepth;

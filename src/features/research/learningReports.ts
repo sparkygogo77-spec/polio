@@ -9,19 +9,39 @@ import type { ResearchRow } from "./disk.ts";
 import { ANATOMY_REPORT } from "./reports/anatomyVascularNervous.ts";
 import { OC_MAP_REPORT } from "./reports/ocTerrainWeatherPopulation.ts";
 import { LEARNING_ROADMAP_REPORT } from "./reports/learningModelsRoadmap.ts";
+import { SOCAL_FAULTS_REPORT } from "./reports/socalEarthquakeFaults.ts";
+import { HEART_HEMODYNAMICS_REPORT } from "./reports/humanHeartHemodynamics.ts";
+import { ELECTRONIC_CIRCUITS_REPORT } from "./reports/electronicCircuitsRf.ts";
+import { US_VEHICLE_REPORT } from "./reports/usVehicleEngineering.ts";
 
-export { ANATOMY_REPORT, OC_MAP_REPORT, LEARNING_ROADMAP_REPORT };
+export {
+  ANATOMY_REPORT,
+  OC_MAP_REPORT,
+  LEARNING_ROADMAP_REPORT,
+  SOCAL_FAULTS_REPORT,
+  HEART_HEMODYNAMICS_REPORT,
+  ELECTRONIC_CIRCUITS_REPORT,
+  US_VEHICLE_REPORT,
+};
 
 export const LEARNING_REPORTS: readonly unknown[] = [
   ANATOMY_REPORT,
   OC_MAP_REPORT,
   LEARNING_ROADMAP_REPORT,
+  SOCAL_FAULTS_REPORT,
+  HEART_HEMODYNAMICS_REPORT,
+  ELECTRONIC_CIRCUITS_REPORT,
+  US_VEHICLE_REPORT,
 ];
 
 export const LEARNING_REPORT_IDS = [
   "anatomy-vascular-nervous",
   "oc-terrain-weather-population",
   "learning-models-roadmap",
+  "socal-earthquake-faults",
+  "human-heart-hemodynamics",
+  "electronic-circuits-rf",
+  "us-vehicle-engineering",
 ] as const;
 
 /** The bundled learning reports as Library list rows, skipping any id already seen on disk. */

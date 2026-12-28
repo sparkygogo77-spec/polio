@@ -284,6 +284,49 @@ check("6. formatCoordinatorBrief formats selected briefs cleanly and handles emp
   return `${brief.length} chars (non-empty), ${emptyBrief.length} chars (empty)`;
 });
 
+// 6b. Blueprints that are built say so, open their page, and leave the "next" count
+check("6b. Faults, Heart and Circuits blueprints are linked to live modules and left out of what is next", () => {
+  const want = {
+    "socal-earthquake-faults": "/faults",
+    "human-heart-hemodynamics": "/heart",
+    "electronic-circuit-rf": "/circuits",
+  };
+  const linked = {};
+  for (const c of catalog.FUTURE_LEARNING_CONCEPTS) {
+    const live = catalog.liveModuleFor(c);
+    assert.equal(Boolean(c.liveModuleId), Boolean(live), `${c.id}: liveModuleId "${c.liveModuleId}" names no live module`);
+    if (live) linked[c.id] = live.route;
+  }
+  assert.deepEqual(linked, want);
+  assert.equal(catalog.NEXT_LEARNING_CONCEPTS.length, 12 - Object.keys(want).length);
+  const next = catalog.formatCoordinatorBrief([]);
+  for (const id of Object.keys(want)) assert.ok(!next.includes(`(${id})`), `the default brief still proposes ${id}`);
+  assert.equal((next.match(/^### /gm) ?? []).length, 3, "the default brief offers 3 concepts");
+
+  const circuits = catalog.LIVE_LEARNING_MODULES.find((m) => m.route === "/circuits");
+  assert.equal(circuits.reportId, "electronic-circuits-rf");
+  assert.equal(circuits.glbPath, undefined);
+
+  const page = fs.readFileSync(PAGE_PATH, "utf8");
+  assert.match(page, /\{NEXT_LEARNING_CONCEPTS\.length\} Next-Gen Blueprints/);
+  assert.match(page, /live \? "Live now" : concept\.complexity/);
+  assert.match(page, /live \? "Live now" : activeConcept\.complexity/);
+  assert.equal((page.match(/openPage\(live\.route\)/g) ?? []).length, 2, "card and drawer both open the live page");
+  return "3 live, 9 next";
+});
+
+// 6c. The vehicles page is live, but was never a blueprint
+check("6c. /vehicles is a live 3D module with its own card picture and no blueprint", () => {
+  const mods = catalog.LIVE_LEARNING_MODULES.filter((m) => m.route === "/vehicles");
+  assert.equal(mods.length, 1);
+  assert.equal(mods[0].id, "us-vehicles-3d");
+  assert.equal(mods[0].reportId, "us-vehicle-engineering");
+  assert.equal(mods[0].status, "LIVE 3D");
+  assert.ok(!catalog.FUTURE_LEARNING_CONCEPTS.some((c) => c.liveModuleId === "us-vehicles-3d"));
+  assert.match(fs.readFileSync(PAGE_PATH, "utf8"), /key\.includes\("vehicles"\)/);
+  return "us-vehicles-3d";
+});
+
 // 7. Both standalone GLB files exist on disk
 check("7a. Anatomy GLB exists on disk", () => {
   assert.ok(fs.existsSync(ANATOMY_GLB), `Missing GLB: ${ANATOMY_GLB}`);

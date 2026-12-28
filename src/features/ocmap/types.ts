@@ -6,6 +6,7 @@ export type MicroclimateZone =
   | "santa_ana_mountains";
 
 export type MapShadingMode =
+  | "dark_map"
   | "elevation"
   | "weather_radar"
   | "population_density"
@@ -72,6 +73,8 @@ export interface OcPolylineFeature {
   label: string;
   color: string;
   points: LatLng[];
+  /** Roads only: smooth out bumps shorter than about this, by lifting the road over the dips. */
+  easeKm?: number;
 }
 
 export interface TerrainGrid {
@@ -183,6 +186,8 @@ export interface TerrainProbeResult {
   weather: LocalWeatherSample;
   nearestCityName: string;
   nearestZip: string;
+  /** The city or community whose official boundary this spot is inside; null outside all of them. */
+  cityBoundary: { id: string; name: string } | null;
 }
 
 export type SelectedMapEntity =
@@ -200,6 +205,8 @@ export interface OcMapLayerState {
   showRainAndClouds: boolean;
   showWeatherBeacons: boolean;
   showFreeways: boolean;
+  showStreets: boolean;
+  showCityBoundaries: boolean;
   showRivers: boolean;
   showPeaks: boolean;
 }

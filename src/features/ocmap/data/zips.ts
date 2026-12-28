@@ -1173,3 +1173,15 @@ export function findNearestZip(lat: number, lng: number): OcZipCode {
   }
   return best;
 }
+
+/** The nearest ZIP and that ZIP's own city: looked up apart, the two could name different places. */
+export function nearestPlace(lat: number, lng: number): { nearestCityName: string; nearestZip: string } {
+  const { city, zip } = findNearestZip(lat, lng);
+  return { nearestCityName: city, nearestZip: zip };
+}
+
+/** The city by its official boundary. "Near" for the rest, because the nearest ZIP middle is a guess and not a real border. */
+export function nearPlaceText(place: { nearestCityName: string; nearestZip: string; cityBoundary?: { name: string } | null }): string {
+  if (place.cityBoundary) return `${place.cityBoundary.name} · near ZIP ${place.nearestZip}`;
+  return `Near ${place.nearestCityName} · ZIP ${place.nearestZip}`;
+}

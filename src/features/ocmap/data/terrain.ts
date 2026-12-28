@@ -8,6 +8,12 @@ import type {
   TerrainGrid,
   WorldXZ,
 } from "../types.ts";
+import { OC_CITIES } from "./cities.ts";
+import { OC_ZIPS } from "./zips.ts";
+// harbors.ts reads this file too: each only calls the other from inside functions.
+import { easeToHarborFt } from "../harbors.ts";
+import { levelForLakesFt } from "../lakes.ts";
+import { roundedLine, type FlatPoint } from "../lines.ts";
 
 /** Geographic bounding box covering Orange County and immediate coastal/mountain context. */
 export const OC_BOUNDS: GeoBounds = {
@@ -24,8 +30,8 @@ export const OC_WORLD_DEPTH = 114;
 /** Real USGS elevation of Santiago Peak, the highest summit in Orange County. */
 const SANTIAGO_PEAK_FT = 5689;
 
-const KM_PER_DEG_LAT = 110.916;
-const KM_PER_DEG_LNG = 92.42; // cos(33.665 deg) * 111.32
+export const KM_PER_DEG_LAT = 110.916;
+export const KM_PER_DEG_LNG = 92.42; // cos(33.665 deg) * 111.32
 
 /** Convert geographic lat/lng to Three.js world XZ (North = -Z, South = +Z, West = -X, East = +X). */
 export function latLngToWorld(lat: number, lng: number): WorldXZ {
@@ -56,8 +62,8 @@ export function elevationFtToWorldY(elevFt: number, verticalExaggeration = 2.6):
   return depthRatio * 0.45 * Math.min(verticalExaggeration, 3.5);
 }
 
-/** High-detail Orange County Pacific shoreline ordered strictly West-to-East (NW-to-SE). */
-export const OC_COASTLINE_POINTS: LatLng[] = [
+/** The Pacific shore as listed, ordered strictly West-to-East (NW-to-SE). Nothing is drawn from these: the map uses the rounded line below. */
+export const OC_SHORE_SOURCE_POINTS: readonly LatLng[] = [
   { lat: 33.742, lng: -118.113 }, // Seal Beach / San Gabriel River mouth
   { lat: 33.729, lng: -118.089 }, // Surfside
   { lat: 33.719, lng: -118.074 }, // Sunset Beach
@@ -86,12 +92,66 @@ export const OC_COASTLINE_POINTS: LatLng[] = [
   { lat: 33.386, lng: -117.594 }, // San Mateo Point (San Diego County line)
 ];
 
-/** Extended coastline used solely for smooth edge interpolation across the full bounding box. */
-const EXTENDED_COASTLINE: LatLng[] = [
+/** Furthest the rounded shore may leave a listed corner. Dana Point's two are so sharp that they need more. */
+export const SHORE_SHIFT_KM = 0.06;
+export const DANA_SHIFT_KM = 0.147;
+const DANA_CORNERS_LNG: readonly number[] = [-117.714, -117.686];
+
+/** Past the county's two ends the shore runs straight on for this long before it turns, so the ends themselves are not corners. */
+const END_STRAIGHT_KM = 0.2;
+
+function straightOn(end: LatLng, before: LatLng): LatLng {
+  const k = END_STRAIGHT_KM / Math.hypot((end.lng - before.lng) * KM_PER_DEG_LNG, (end.lat - before.lat) * KM_PER_DEG_LAT);
+  return { lat: end.lat + (end.lat - before.lat) * k, lng: end.lng + (end.lng - before.lng) * k };
+}
+
+function roundShore(points: readonly LatLng[]): LatLng[] {
+  const listed = new Map<FlatPoint, LatLng>(points.map((p) => [{ x: p.lng * KM_PER_DEG_LNG, z: p.lat * KM_PER_DEG_LAT }, p]));
+  const line = roundedLine([...listed.keys()], {
+    step: Infinity,
+    reach: Infinity,
+    maxShift: (corner) => (DANA_CORNERS_LNG.includes(listed.get(corner)!.lng) ? DANA_SHIFT_KM : SHORE_SHIFT_KM),
+  });
+  return line.map((p) => listed.get(p) ?? { lat: p.z / KM_PER_DEG_LAT, lng: p.x / KM_PER_DEG_LNG });
+}
+
+const SHORE_FIRST = OC_SHORE_SOURCE_POINTS[0]!;
+const SHORE_LAST = OC_SHORE_SOURCE_POINTS[OC_SHORE_SOURCE_POINTS.length - 1]!;
+
+/** The shore as drawn, run on past both ends of the county to the edges of the map. Longitude always rises along it. */
+export const EXTENDED_COASTLINE: LatLng[] = roundShore([
   { lat: 33.758, lng: -118.175 },
-  ...OC_COASTLINE_POINTS,
+  straightOn(SHORE_FIRST, OC_SHORE_SOURCE_POINTS[1]!),
+  ...OC_SHORE_SOURCE_POINTS,
+  straightOn(SHORE_LAST, OC_SHORE_SOURCE_POINTS[OC_SHORE_SOURCE_POINTS.length - 2]!),
   { lat: 33.338, lng: -117.528 },
-];
+]);
+
+/** The county's own part of that same line. */
+export const OC_COASTLINE_POINTS: LatLng[] = EXTENDED_COASTLINE.slice(
+  EXTENDED_COASTLINE.indexOf(SHORE_FIRST),
+  EXTENDED_COASTLINE.indexOf(SHORE_LAST) + 1,
+);
+
+/** The spot on the drawn shore nearest to a listed one: creeks end here, at the water. */
+function onShore(lat: number, lng: number): LatLng {
+  let best: LatLng = { lat, lng };
+  let least = Infinity;
+  for (let i = 1; i < OC_COASTLINE_POINTS.length; i++) {
+    const a = OC_COASTLINE_POINTS[i - 1]!;
+    const b = OC_COASTLINE_POINTS[i]!;
+    const dx = (b.lng - a.lng) * KM_PER_DEG_LNG;
+    const dy = (b.lat - a.lat) * KM_PER_DEG_LAT;
+    const px = (lng - a.lng) * KM_PER_DEG_LNG;
+    const py = (lat - a.lat) * KM_PER_DEG_LAT;
+    const u = Math.min(1, Math.max(0, (px * dx + py * dy) / (dx * dx + dy * dy)));
+    const far = Math.hypot(px - dx * u, py - dy * u);
+    if (far >= least) continue;
+    least = far;
+    best = { lat: a.lat + (b.lat - a.lat) * u, lng: a.lng + (b.lng - a.lng) * u };
+  }
+  return best;
+}
 
 /** Closed polygon tracing Orange County's real political & watershed boundary. */
 export const OC_COUNTY_POLYGON: LatLng[] = [
@@ -128,7 +188,7 @@ export const OC_COUNTY_POLYGON: LatLng[] = [
   { lat: 33.902, lng: -118.012 }, // Fullerton / Buena Park
   // LA County NW border along Coyote Creek / San Gabriel River
   { lat: 33.874, lng: -118.034 }, // Buena Park / La Palma
-  { lat: 33.848, lng: -118.046 }, // La Palma / Cerritos
+  { lat: 33.848, lng: -118.047 }, // La Palma / Cerritos
   { lat: 33.816, lng: -118.055 }, // Cypress
   { lat: 33.798, lng: -118.081 }, // Los Alamitos
   { lat: 33.777, lng: -118.096 }, // Rossmoor / Seal Beach
@@ -145,17 +205,18 @@ function coastlineLatAtLng(lng: number): number {
   if (lng <= first.lng) return first.lat;
   if (lng >= last.lng) return last.lat;
 
-  for (let i = 0; i < pts.length - 1; i++) {
-    const a = pts[i];
-    const b = pts[i + 1];
-    if (!a || !b) continue;
-    if (lng >= a.lng && lng <= b.lng) {
-      const span = b.lng - a.lng;
-      const t = span > 1e-9 ? (lng - a.lng) / span : 0;
-      return a.lat + (b.lat - a.lat) * t;
-    }
+  // Longitude rises along the line, so halve the search each time.
+  let lo = 0;
+  let hi = pts.length - 1;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (pts[mid]!.lng <= lng) lo = mid;
+    else hi = mid;
   }
-  return last.lat;
+  const a = pts[lo]!;
+  const b = pts[hi]!;
+  const span = b.lng - a.lng;
+  return span > 1e-9 ? a.lat + ((b.lat - a.lat) * (lng - a.lng)) / span : a.lat;
 }
 
 /** Minimum unsigned distance in km from (lat, lng) to a polyline in local tangent plane. */
@@ -186,14 +247,43 @@ function distanceKmToPolyline(lat: number, lng: number, pts: LatLng[]): number {
   return Math.sqrt(minSq);
 }
 
+/** Stretches of shore kept together, with the box round them: a box further off than the best stretch so far is skipped whole. */
+const SHORE_PIECE = 8;
+const shorePieces = Array.from({ length: Math.ceil((EXTENDED_COASTLINE.length - 1) / SHORE_PIECE) }, (_, n) => {
+  const line = EXTENDED_COASTLINE.slice(n * SHORE_PIECE, (n + 1) * SHORE_PIECE + 1);
+  const lats = line.map((p) => p.lat);
+  const lngs = line.map((p) => p.lng);
+  return { line, south: Math.min(...lats), north: Math.max(...lats), west: Math.min(...lngs), east: Math.max(...lngs) };
+});
+
+/** Kilometres to the shore, exact however far away. */
+function kmToShore(lat: number, lng: number): number {
+  const kmToBox = (p: (typeof shorePieces)[number]) => {
+    const x = Math.max(p.west - lng, lng - p.east, 0) * KM_PER_DEG_LNG;
+    const y = Math.max(p.south - lat, lat - p.north, 0) * KM_PER_DEG_LAT;
+    return Math.sqrt(x * x + y * y);
+  };
+  let first = shorePieces[0]!;
+  let nearest = Infinity;
+  for (const p of shorePieces) {
+    const km = kmToBox(p);
+    if (km >= nearest) continue;
+    nearest = km;
+    first = p;
+  }
+  let best = distanceKmToPolyline(lat, lng, first.line);
+  for (const p of shorePieces) if (p !== first && kmToBox(p) < best) best = Math.min(best, distanceKmToPolyline(lat, lng, p.line));
+  return best;
+}
+
 /** True if point lies southwest of the interpolated Orange County coastline curve (Pacific Ocean). */
 export function isOcean(lat: number, lng: number): boolean {
   return lat < coastlineLatAtLng(lng);
 }
 
 /** Signed distance in km to coastline: positive on land, negative over the Pacific Ocean. */
-function signedCoastDistanceKm(lat: number, lng: number): number {
-  const dist = distanceKmToPolyline(lat, lng, EXTENDED_COASTLINE);
+export function signedCoastDistanceKm(lat: number, lng: number): number {
+  const dist = kmToShore(lat, lng);
   return isOcean(lat, lng) ? -dist : dist;
 }
 
@@ -489,7 +579,7 @@ const CANYON_CUTS: Array<{ pts: LatLng[]; widthKm: number; depthFrac: number; ma
       { lat: 33.588, lng: -117.700 },
       { lat: 33.550, lng: -117.718 },
       { lat: 33.522, lng: -117.735 },
-      { lat: 33.510, lng: -117.752 },
+      onShore(33.510, -117.752),
     ],
     widthKm: 0.95,
     depthFrac: 0.48,
@@ -605,8 +695,257 @@ function evaluateRawLandElevationFt(lat: number, lng: number, coastKm: number): 
   return Math.max(4, elev);
 }
 
+/** How far each summit's raw height is from its real one. Worked out once, on first use. */
+let peakDeltasFt: number[] | null = null;
+
+function getPeakDeltasFt(): number[] {
+  peakDeltasFt ??= PEAK_CALIBRATIONS.map((peak) => {
+    const coastKm = Math.max(0.1, signedCoastDistanceKm(peak.lat, peak.lng));
+    return peak.targetFt - evaluateRawLandElevationFt(peak.lat, peak.lng, coastKm);
+  });
+  return peakDeltasFt;
+}
+
+/** The land's shape before it is fitted to the listed heights: ridges, canyons, texture and the exact summits. */
+export function shapedLandElevationFt(lat: number, lng: number, coastKm: number): number {
+  let elev = evaluateRawLandElevationFt(lat, lng, coastKm);
+
+  // Small-radius summit calibrations so every major named peak matches real USGS elevation
+  const deltas = getPeakDeltasFt();
+  for (let i = 0; i < PEAK_CALIBRATIONS.length; i++) {
+    const peak = PEAK_CALIBRATIONS[i]!;
+    const dx = (lng - peak.lng) * KM_PER_DEG_LNG;
+    const dy = (lat - peak.lat) * KM_PER_DEG_LAT;
+    const d2 = (dx * dx + dy * dy) / (peak.sigmaKm * peak.sigmaKm);
+    if (d2 > 12) continue;
+    elev += deltas[i]! * Math.exp(-d2);
+  }
+
+  return Math.max(2, elev);
+}
+
+// ---------------------------------------------------------------------------
+// Fitting the land to the heights the page lists for its cities, ZIPs and places
+// ---------------------------------------------------------------------------
+
+/** How far one listed height pulls the ground around it. */
+const FIT_SIGMA_KM = 1.5;
+/** Past this a listed height moves the ground by well under a foot. */
+const FIT_REACH_KM = 4.5;
+/** Keeps a lone listed height from pulling at full strength far away. */
+const FIT_DAMPING = 0.08;
+/** The fit fades to nothing over this last stretch before the water. */
+const FIT_SHORE_KM = 0.6;
+const FIT_CELL_KM = 1.5;
+/** Summits this tall keep their own height: the fit fades out around them. */
+const FIT_PEAK_MIN_FT = 1000;
+const FIT_PEAK_SIGMA_KM = 2.5;
+
+/** For each lookup cell, x km, y km and miss in feet of every listed height that can reach it. */
+let heightFit: Float64Array[] | null = null;
+
+const kmEast = (lng: number) => (lng - OC_BOUNDS.minLng) * KM_PER_DEG_LNG;
+const kmNorth = (lat: number) => (lat - OC_BOUNDS.minLat) * KM_PER_DEG_LAT;
+
+const FIT_COLS = Math.ceil(kmEast(OC_BOUNDS.maxLng) / FIT_CELL_KM);
+const FIT_ROWS = Math.ceil(kmNorth(OC_BOUNDS.maxLat) / FIT_CELL_KM);
+
+/** The lookup cell a spot is in. Spots off the map use the nearest edge cell. */
+function fitCell(x: number, y: number): number {
+  const col = clamp(Math.floor(x / FIT_CELL_KM), 0, FIT_COLS - 1);
+  const row = clamp(Math.floor(y / FIT_CELL_KM), 0, FIT_ROWS - 1);
+  return row * FIT_COLS + col;
+}
+
+/** Distance from a spot to the nearest edge of a lookup cell; 0 inside it. */
+function kmToFitCell(cell: number, x: number, y: number): number {
+  const left = (cell % FIT_COLS) * FIT_CELL_KM;
+  const bottom = Math.floor(cell / FIT_COLS) * FIT_CELL_KM;
+  return Math.hypot(x - clamp(x, left, left + FIT_CELL_KM), y - clamp(y, bottom, bottom + FIT_CELL_KM));
+}
+
+function getHeightFit(): Float64Array[] {
+  if (heightFit) return heightFit;
+  const refs: Array<[number, number, number]> = [];
+  const listed = [...OC_CITIES, ...OC_ZIPS, ...OC_LANDMARKS.filter((l) => l.kind !== "peak")];
+  for (const p of listed) {
+    const coastKm = signedCoastDistanceKm(p.lat, p.lng);
+    if (coastKm <= 0) continue;
+    refs.push([kmEast(p.lng), kmNorth(p.lat), p.elevationFt - shapedLandElevationFt(p.lat, p.lng, coastKm)]);
+  }
+  heightFit = Array.from({ length: FIT_COLS * FIT_ROWS }, (_, cell) =>
+    Float64Array.from(refs.filter(([x, y]) => kmToFitCell(cell, x, y) < FIT_REACH_KM).flat()),
+  );
+  return heightFit;
+}
+
+/** Feet to add at a spot so the ground agrees with the listed heights around it. */
+function heightFitFt(lat: number, lng: number, coastKm: number): number {
+  const x = kmEast(lng);
+  const y = kmNorth(lat);
+  const near = getHeightFit()[fitCell(x, y)]!;
+  let sum = 0;
+  let weights = FIT_DAMPING;
+  for (let i = 0; i < near.length; i += 3) {
+    const dx = near[i]! - x;
+    const dy = near[i + 1]! - y;
+    const d2 = dx * dx + dy * dy;
+    if (d2 > FIT_REACH_KM * FIT_REACH_KM) continue;
+    const w = Math.exp(-d2 / (FIT_SIGMA_KM * FIT_SIGMA_KM));
+    sum += w * near[i + 2]!;
+    weights += w;
+  }
+  if (sum === 0) return 0;
+
+  let fit = (sum / weights) * smoothstep(clamp(coastKm / FIT_SHORE_KM, 0, 1));
+  for (const peak of PEAK_CALIBRATIONS) {
+    if (peak.targetFt < FIT_PEAK_MIN_FT) continue;
+    const dx = (lng - peak.lng) * KM_PER_DEG_LNG;
+    const dy = (lat - peak.lat) * KM_PER_DEG_LAT;
+    const d2 = (dx * dx + dy * dy) / (FIT_PEAK_SIGMA_KM * FIT_PEAK_SIGMA_KM);
+    if (d2 < 9) fit *= 1 - Math.exp(-d2);
+  }
+  return fit;
+}
+
+function fittedLandElevationFt(lat: number, lng: number, coastKm: number): number {
+  return Math.max(2, shapedLandElevationFt(lat, lng, coastKm) + heightFitFt(lat, lng, coastKm));
+}
+
+// ---------------------------------------------------------------------------
+// Creek beds that only ever run downhill
+// ---------------------------------------------------------------------------
+
+const CREEK_STEP_KM = 0.2;
+/** Half the width of the bed itself: grid cells are 240 m wide, so a narrower bed would fall between them. */
+const CREEK_BED_KM = 0.26;
+/** Bank width on each side: a shallow cut gets the first figure, and deeper cuts widen into a valley. */
+const CREEK_BANK_KM = 0.8;
+const CREEK_BANK_KM_PER_FT = 1 / 130;
+const CREEK_BANK_MAX_KM = 3.2;
+const CREEK_MIN_FT = 2;
+/** No creek cuts this close to a named summit; the cut eases in over the next stretch. */
+const CREEK_PEAK_KM = 1.5;
+const CREEK_PEAK_EASE_KM = 0.5;
+
+/** One creek line, high end first: x km, y km, bed height and bank width at every step. */
+interface CreekBed {
+  x: number[];
+  y: number[];
+  bedFt: number[];
+  bankKm: number[];
+  /** For each lookup cell, the first and last step that can reach it; -1 where the creek is too far away. */
+  from: Int16Array;
+  to: Int16Array;
+}
+
+let creekBeds: CreekBed[] | null = null;
+
+/** Pull the ground down to the creek beds near it. Never raises ground. */
+function carveCreeks(lat: number, lng: number, groundFt: number, beds: CreekBed[]): number {
+  const px = kmEast(lng);
+  const py = kmNorth(lat);
+  const cell = fitCell(px, py);
+  let out = groundFt;
+  for (const c of beds) {
+    const from = c.from[cell]!;
+    if (from < 0) continue;
+    const to = c.to[cell]!;
+    let best = Number.POSITIVE_INFINITY;
+    let at = from;
+    let along = 0;
+    for (let i = from; i < to; i++) {
+      const ax = c.x[i]!;
+      const ay = c.y[i]!;
+      const dx = c.x[i + 1]! - ax;
+      const dy = c.y[i + 1]! - ay;
+      const t = clamp(((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy), 0, 1);
+      const ex = ax + dx * t - px;
+      const ey = ay + dy * t - py;
+      const d2 = ex * ex + ey * ey;
+      if (d2 < best) {
+        best = d2;
+        at = i;
+        along = t;
+      }
+    }
+    const bedFt = c.bedFt[at]! + (c.bedFt[at + 1]! - c.bedFt[at]!) * along;
+    if (out <= bedFt) continue;
+    const bankKm = c.bankKm[at]! + (c.bankKm[at + 1]! - c.bankKm[at]!) * along;
+    const up = clamp((Math.sqrt(best) - CREEK_BED_KM) / bankKm, 0, 1);
+    if (up < 1) out -= (out - bedFt) * (1 - smoothstep(up));
+  }
+  if (out === groundFt) return groundFt;
+
+  let ease = 1;
+  for (const peak of PEAK_CALIBRATIONS) {
+    const km = Math.hypot((lng - peak.lng) * KM_PER_DEG_LNG, (lat - peak.lat) * KM_PER_DEG_LAT);
+    ease *= smoothstep(clamp((km - CREEK_PEAK_KM) / CREEK_PEAK_EASE_KM, 0, 1));
+  }
+  return groundFt - (groundFt - out) * ease;
+}
+
+/** Walk every creek from its high end to the sea, keeping the lowest ground met so far as its bed. */
+function getCreekBeds(): CreekBed[] {
+  if (creekBeds) return creekBeds;
+  const beds: CreekBed[] = [];
+  for (const river of OC_RIVERS) {
+    const x: number[] = [];
+    const y: number[] = [];
+    const bedFt: number[] = [];
+    const cutFt: number[] = [];
+    let lowest = Number.POSITIVE_INFINITY;
+    const step = (lat: number, lng: number) => {
+      const coastKm = signedCoastDistanceKm(lat, lng);
+      const ground =
+        coastKm > 0 ? carveCreeks(lat, lng, fittedLandElevationFt(lat, lng, coastKm), beds) : CREEK_MIN_FT;
+      lowest = Math.max(CREEK_MIN_FT, Math.min(lowest, ground));
+      x.push(kmEast(lng));
+      y.push(kmNorth(lat));
+      bedFt.push(lowest);
+      cutFt.push(ground - lowest);
+    };
+    for (let i = 0; i < river.points.length - 1; i++) {
+      const a = river.points[i]!;
+      const b = river.points[i + 1]!;
+      const km = Math.hypot((b.lng - a.lng) * KM_PER_DEG_LNG, (b.lat - a.lat) * KM_PER_DEG_LAT);
+      const steps = Math.ceil(km / CREEK_STEP_KM);
+      for (let s = 0; s < steps; s++) {
+        step(a.lat + ((b.lat - a.lat) * s) / steps, a.lng + ((b.lng - a.lng) * s) / steps);
+      }
+    }
+    const mouth = river.points[river.points.length - 1]!;
+    step(mouth.lat, mouth.lng);
+
+    // Average the cut over about a kilometre each way, so the valley widens and narrows gently.
+    const bankKm = cutFt.map((_, i) => {
+      const around = cutFt.slice(Math.max(0, i - 5), i + 6);
+      const mean = around.reduce((sum, v) => sum + v, 0) / around.length;
+      return Math.min(CREEK_BANK_MAX_KM, CREEK_BANK_KM + mean * CREEK_BANK_KM_PER_FT);
+    });
+    const from = new Int16Array(FIT_COLS * FIT_ROWS).fill(-1);
+    const to = new Int16Array(FIT_COLS * FIT_ROWS).fill(-1);
+    const reach = CREEK_BED_KM + CREEK_BANK_MAX_KM + CREEK_STEP_KM;
+    for (let cell = 0; cell < from.length; cell++) {
+      for (let i = 0; i < x.length; i++) {
+        if (kmToFitCell(cell, x[i]!, y[i]!) > reach) continue;
+        if (from[cell] === -1) from[cell] = Math.max(0, i - 1);
+        to[cell] = Math.min(x.length - 1, i + 1);
+      }
+    }
+    beds.push({ x, y, bedFt, bankKm, from, to });
+  }
+  creekBeds = beds;
+  return beds;
+}
+
+/** The land before its two lakes are levelled into it. */
+function dryLandFt(lat: number, lng: number, coastKm = signedCoastDistanceKm(lat, lng)): number {
+  return easeToHarborFt(lat, lng, carveCreeks(lat, lng, fittedLandElevationFt(lat, lng, coastKm), getCreekBeds()));
+}
+
 /**
- * Sample deterministic USGS-grounded elevation in feet for any lat/lng in or near Orange County.
+ * Sample deterministic elevation in feet for any lat/lng in or near Orange County, fitted to the listed heights.
  * Pacific Ocean returns negative bathymetry (-10 to -450 ft).
  */
 export function sampleElevationFt(lat: number, lng: number): number {
@@ -618,22 +957,7 @@ export function sampleElevationFt(lat: number, lng: number): number {
     const seabedNoise = fbm2D(lng * 18.0, lat * 22.0, 2) * 14 * clamp(offKm / 3, 0, 1);
     return Math.min(-4, shelf + seabedNoise);
   }
-
-  let elev = evaluateRawLandElevationFt(lat, lng, coastKm);
-
-  // Small-radius summit calibrations so every major named peak matches real USGS elevation
-  for (const peak of PEAK_CALIBRATIONS) {
-    const dx = (lng - peak.lng) * KM_PER_DEG_LNG;
-    const dy = (lat - peak.lat) * KM_PER_DEG_LAT;
-    const d2 = (dx * dx + dy * dy) / (peak.sigmaKm * peak.sigmaKm);
-    if (d2 > 12) continue;
-    const peakCoastKm = Math.max(0.1, signedCoastDistanceKm(peak.lat, peak.lng));
-    const rawAtPeak = evaluateRawLandElevationFt(peak.lat, peak.lng, peakCoastKm);
-    const delta = peak.targetFt - rawAtPeak;
-    elev += delta * Math.exp(-d2);
-  }
-
-  return Math.max(2, elev);
+  return levelForLakesFt(lat, lng, dryLandFt(lat, lng, coastKm), dryLandFt);
 }
 
 /** Build a complete 2D terrain grid for Three.js heightfield mesh generation and CPU queries. */
@@ -653,8 +977,8 @@ export function buildTerrainGrid(resX = 128, resZ = 128): TerrainGrid {
       const lng = OC_BOUNDS.minLng + u * (OC_BOUNDS.maxLng - OC_BOUNDS.minLng);
       const idx = iz * resX + ix;
 
-      const ocean = isOcean(lat, lng);
       const elev = sampleElevationFt(lat, lng);
+      const ocean = elev < 0; // land is never under 2 ft, sea never above -4
       elevationsFt[idx] = elev;
 
       if (elev > maxElevationFt) {
@@ -857,7 +1181,7 @@ export const OC_FREEWAYS: OcPolylineFeature[] = [
     label: "I-5",
     color: "#f59e0b",
     points: [
-      { lat: 33.872, lng: -118.015 },
+      { lat: 33.8825, lng: -118.0273 }, // the county line
       { lat: 33.849, lng: -117.988 },
       { lat: 33.830, lng: -117.947 },
       { lat: 33.809, lng: -117.912 },
@@ -916,13 +1240,13 @@ export const OC_FREEWAYS: OcPolylineFeature[] = [
     label: "SR-91",
     color: "#fb923c",
     points: [
-      { lat: 33.860, lng: -118.044 },
+      { lat: 33.8599, lng: -118.0410 }, // the county line
       { lat: 33.858, lng: -117.992 },
       { lat: 33.856, lng: -117.926 },
       { lat: 33.853, lng: -117.856 },
       { lat: 33.854, lng: -117.795 },
       { lat: 33.866, lng: -117.734 },
-      { lat: 33.872, lng: -117.665 },
+      { lat: 33.8714, lng: -117.6713 }, // the county line
     ],
   },
   {
@@ -932,7 +1256,7 @@ export const OC_FREEWAYS: OcPolylineFeature[] = [
     label: "SR-22",
     color: "#fdba74",
     points: [
-      { lat: 33.776, lng: -118.082 },
+      { lat: 33.7718, lng: -118.082 }, // on the 405
       { lat: 33.772, lng: -118.034 },
       { lat: 33.773, lng: -117.982 },
       { lat: 33.775, lng: -117.920 },
@@ -952,6 +1276,7 @@ export const OC_FREEWAYS: OcPolylineFeature[] = [
       { lat: 33.876, lng: -117.888 },
       { lat: 33.840, lng: -117.880 },
       { lat: 33.798, lng: -117.878 },
+      { lat: 33.778, lng: -117.880 }, // the I-5 / SR-22 junction
     ],
   },
   {
@@ -961,13 +1286,13 @@ export const OC_FREEWAYS: OcPolylineFeature[] = [
     label: "SR-73",
     color: "#eab308",
     points: [
-      { lat: 33.680, lng: -117.890 },
+      { lat: 33.682, lng: -117.890 }, // on the 405
       { lat: 33.658, lng: -117.868 },
       { lat: 33.635, lng: -117.832 },
       { lat: 33.606, lng: -117.785 },
       { lat: 33.575, lng: -117.734 },
       { lat: 33.542, lng: -117.690 },
-      { lat: 33.509, lng: -117.668 },
+      { lat: 33.509, lng: -117.6657 }, // on the I-5
     ],
   },
   {
@@ -977,7 +1302,7 @@ export const OC_FREEWAYS: OcPolylineFeature[] = [
     label: "SR-241",
     color: "#facc15",
     points: [
-      { lat: 33.860, lng: -117.728 },
+      { lat: 33.8665, lng: -117.728 }, // on the 91
       { lat: 33.822, lng: -117.738 },
       { lat: 33.776, lng: -117.744 },
       { lat: 33.732, lng: -117.724 },
@@ -988,24 +1313,56 @@ export const OC_FREEWAYS: OcPolylineFeature[] = [
     ],
   },
   {
+    id: "sr-133",
+    name: "State Route 133",
+    kind: "freeway",
+    label: "SR-133",
+    color: "#fdba74",
+    points: [
+      { lat: 33.544, lng: -117.784 }, // on PCH, Laguna Beach
+      { lat: 33.577, lng: -117.763 },
+      { lat: 33.612, lng: -117.757 },
+      { lat: 33.6513, lng: -117.752 }, // the 405
+      { lat: 33.674, lng: -117.7362 }, // the I-5
+      { lat: 33.720, lng: -117.7126 }, // on SR-241
+    ],
+  },
+  {
+    id: "sr-261",
+    name: "State Route 261",
+    kind: "freeway",
+    label: "SR-261",
+    color: "#fcd34d",
+    points: [
+      { lat: 33.716, lng: -117.7908 }, // on the I-5
+      { lat: 33.745, lng: -117.765 },
+      { lat: 33.772, lng: -117.7422 }, // on SR-241
+    ],
+  },
+  {
     id: "pch-sr1",
     name: "Pacific Coast Highway (SR-1)",
     kind: "freeway",
     label: "PCH",
     color: "#fde68a",
+    easeKm: 0.4,
     points: [
       { lat: 33.743, lng: -118.106 },
       { lat: 33.720, lng: -118.069 },
       { lat: 33.686, lng: -118.031 },
       { lat: 33.658, lng: -118.001 },
       { lat: 33.628, lng: -117.951 },
-      { lat: 33.612, lng: -117.916 },
-      { lat: 33.600, lng: -117.874 },
+      { lat: 33.6175, lng: -117.925 }, // north of Newport Harbor
+      { lat: 33.6165, lng: -117.904 }, // the Back Bay bridge
+      { lat: 33.610, lng: -117.888 },
+      { lat: 33.600, lng: -117.873 },
       { lat: 33.575, lng: -117.837 },
       { lat: 33.544, lng: -117.784 },
-      { lat: 33.512, lng: -117.750 },
+      { lat: 33.530, lng: -117.766 }, // a little inland of the bluff's face
+      { lat: 33.512, lng: -117.749 },
       { lat: 33.481, lng: -117.721 },
       { lat: 33.465, lng: -117.684 },
+      { lat: 33.462, lng: -117.6664 }, // on the I-5
     ],
   },
 ];
@@ -1027,7 +1384,7 @@ export const OC_RIVERS: OcPolylineFeature[] = [
       { lat: 33.758, lng: -117.902 },
       { lat: 33.715, lng: -117.918 },
       { lat: 33.668, lng: -117.942 },
-      { lat: 33.631, lng: -117.959 },
+      onShore(33.631, -117.959),
     ],
   },
   {
@@ -1057,8 +1414,7 @@ export const OC_RIVERS: OcPolylineFeature[] = [
       { lat: 33.694, lng: -117.768 },
       { lat: 33.680, lng: -117.812 },
       { lat: 33.662, lng: -117.848 },
-      { lat: 33.648, lng: -117.876 },
-      { lat: 33.630, lng: -117.893 },
+      { lat: 33.650, lng: -117.868 }, // into the Back Bay
     ],
   },
   {
@@ -1088,13 +1444,23 @@ export const OC_RIVERS: OcPolylineFeature[] = [
       { lat: 33.536, lng: -117.584 },
       { lat: 33.504, lng: -117.648 },
       { lat: 33.482, lng: -117.669 },
-      { lat: 33.462, lng: -117.686 },
+      onShore(33.462, -117.686),
     ],
   },
 ];
 
+/** Said once on the page, by the terrain sources. */
+export const OC_TERRAIN_NOTE =
+  "Ground between the known heights is modelled, not surveyed. Creek and river lines are simplified, and the land beside them is shaped so the water runs downhill. Harbor and lake shapes are simplified too, and so are the two lakes' places and heights.";
+
 /** Authoritative public sources grounding Orange County terrain, boundaries, and watersheds. */
 export const OC_TERRAIN_SOURCES: SourceRef[] = [
+  {
+    label: "OpenStreetMap",
+    org: "© OpenStreetMap contributors (ODbL)",
+    url: "https://www.openstreetmap.org/copyright",
+    note: "Freeways, streets and their names.",
+  },
   {
     label: "USGS 3D Elevation Program (3DEP) & National Map",
     org: "U.S. Geological Survey",
