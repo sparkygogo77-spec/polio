@@ -148,10 +148,13 @@ const JUNCTION_KM = 0.09;
 const pieces = streets.flatMap((s) => s.segments.map((l) => ({ s, l })));
 for (const { s, l } of pieces) for (const first of [true, false]) {
   const end = first ? l[0] : l.at(-1);
+  const [ex, ey] = xy(end), [ix, iy] = xy(first ? l[1] : l.at(-2));
+  // Only onwards: a join that turns back would fold the street over itself.
+  const ahead = (q) => { const [qx, qy] = xy(q); return (ex - ix) * (qx - ex) + (ey - iy) * (qy - ey) > 0; };
   let best = null, bestKm = JUNCTION_KM;
   for (const o of pieces) {
     if (o.l === l || o.s === s) continue;
-    for (const q of [o.l[0], o.l.at(-1)]) { const d = km(end, q); if (d < bestKm) { bestKm = d; best = q; } }
+    for (const q of [o.l[0], o.l.at(-1)]) { const d = km(end, q); if (d < bestKm && ahead(q)) { bestKm = d; best = q; } }
   }
   const crosses = pieces.some((o) => o.l !== l && o.l.some((q, i) => i && toPiece(end, o.l[i - 1], q) < 0.012));
   if (best && bestKm > 0.001 && !crosses) { if (first) l.unshift(best); else l.push(best); }
