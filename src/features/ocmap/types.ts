@@ -6,6 +6,7 @@ export type MicroclimateZone =
   | "santa_ana_mountains";
 
 export type MapShadingMode =
+  | "dark_map"
   | "elevation"
   | "weather_radar"
   | "population_density"
