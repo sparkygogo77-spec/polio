@@ -42,6 +42,11 @@ function curveAt(a: FlatPoint, b: FlatPoint, c: FlatPoint, rules: RoundingRules)
   return out;
 }
 
+/** The same line with no two points further apart than `step`; every corner stays where it is. */
+export function steppedLine(points: readonly FlatPoint[], step: number): FlatPoint[] {
+  return roundedLine(points, { step, reach: 0, maxShift: 0, allow: () => false });
+}
+
 export function roundedLine(points: readonly FlatPoint[], rules: RoundingRules): FlatPoint[] {
   const out: FlatPoint[] = [];
   const straightTo = (to: FlatPoint) => {

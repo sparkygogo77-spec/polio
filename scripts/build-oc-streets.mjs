@@ -143,6 +143,19 @@ for (const [name, ways] of byName) {
   const primary = ways.filter((w) => w.tags.highway !== "secondary").length * 2 >= ways.length;
   streets.push({ id: slug(name), name, tier: primary ? "primary" : "secondary", totalKm: +totalKm.toFixed(1), segments: lines.map((l) => round(simplify(l, 0.006), 5)) });
 }
+// The two sides of a wide road meet the next street at slightly different spots: join ends left a junction's width apart.
+const JUNCTION_KM = 0.09;
+const pieces = streets.flatMap((s) => s.segments.map((l) => ({ s, l })));
+for (const { s, l } of pieces) for (const first of [true, false]) {
+  const end = first ? l[0] : l.at(-1);
+  let best = null, bestKm = JUNCTION_KM;
+  for (const o of pieces) {
+    if (o.l === l || o.s === s) continue;
+    for (const q of [o.l[0], o.l.at(-1)]) { const d = km(end, q); if (d < bestKm) { bestKm = d; best = q; } }
+  }
+  const crosses = pieces.some((o) => o.l !== l && o.l.some((q, i) => i && toPiece(end, o.l[i - 1], q) < 0.012));
+  if (best && bestKm > 0.001 && !crosses) { if (first) l.unshift(best); else l.push(best); }
+}
 streets.sort((a, b) => b.totalKm - a.totalKm);
 const ids = new Set(); for (const s of streets) { if (ids.has(s.id)) throw new Error("same id twice: " + s.id); ids.add(s.id); }
 

@@ -89,7 +89,9 @@ import { createWaterNormalTexture } from "../src/features/ocmap/surfaceTextures.
 import { clearOfCards, declutterLabels, placeRovingLabels } from "../src/features/ocmap/declutter.ts";
 import { coastCamera, fitCamera } from "../src/features/ocmap/framing.ts";
 import { pierLines, pierMesh, placePiers } from "../src/features/ocmap/piers.ts";
-import { roundedLine } from "../src/features/ocmap/lines.ts";
+import { roundedLine, steppedLine } from "../src/features/ocmap/lines.ts";
+import { OC_CITY_BOUNDARIES, findCityBoundaryAt, getCityBoundaryById } from "../src/features/ocmap/data/cityBoundaries.ts";
+import { OC_MAJOR_STREETS } from "../src/features/ocmap/data/streets.ts";
 import { CLOSE_WIDTH, standsBetween, towerWidth } from "../src/features/ocmap/towers.ts";
 import { OC_LAKES, lakeAt, lakeShapes } from "../src/features/ocmap/lakes.ts";
 import { DETAIL_GLSL, DETAIL_LIMIT, landDetail } from "../src/features/ocmap/landDetail.ts";
@@ -549,7 +551,7 @@ globalThis.document = { createElement: () => ({ getContext: () => null }) };
 
 const LAYERS = {
   shadingMode: "elevation", verticalExaggeration: 2.8, showContours: true, populationMode: "city",
-  populationMetric: "population", showRainAndClouds: true, showWeatherBeacons: true, showFreeways: true,
+  populationMetric: "population", showRainAndClouds: true, showWeatherBeacons: true, showFreeways: true, showStreets: true, showCityBoundaries: true,
   showRivers: true, showPeaks: true,
 };
 function makeStage({ w = 1050, h = 648, weather: id = "live", layers = {}, free = null } = {}) {
@@ -902,6 +904,7 @@ for (const [w, h] of [[455, 648], [748, 570], [1050, 648]]) {
   let moved = 0;
   let farBend = 0;
   let corners = 0;
+  let mappedTurn = 0;
   const sharp = { road: [], river: [] };
   let worstClimb = 0;
   for (const [kind, records] of [["road", stage.freewayRecords], ["river", stage.riverRecords]]) {
@@ -922,7 +925,10 @@ for (const [w, h] of [[455, 648], [748, 570], [1050, 648]]) {
         if (off > 0.02) farBend = Math.max(farBend, Math.min(...old.map((o) => Math.hypot(o.x - q.x, o.z - q.z))) * KM);
       }
       for (const o of old) moved = Math.max(moved, toLine(o, drawn) * KM);
-      old.slice(1, -1).forEach((b, i) => {
+      // I-605 and SR-74 come from mapped points, whose bends are real and close together: they have their own limit below.
+      const mapped = kind === "road" && !OC_FREEWAYS.some((f) => f.id === rec.feature.id);
+      if (mapped) for (let n = 1; n < now.length - 1; n++) mappedTurn = Math.max(mappedTurn, turn(now[n - 1], now[n], now[n + 1]));
+      else old.slice(1, -1).forEach((b, i) => {
         const was = turn(old[i], b, old[i + 2]);
         if (was < 2) return;
         corners++;
@@ -941,6 +947,7 @@ for (const [w, h] of [[455, 648], [748, 570], [1050, 648]]) {
     }
   }
   check("no rounded line is more than 150 m from the old one, and only near its bends", moved <= 0.15 && farBend <= 0.42, `${(moved * 1000).toFixed(0)} m at most, within ${farBend.toFixed(2)} km of a bend`);
+  check("I-605 and SR-74 turn a little at a time, hairpins included", mappedTurn > 0 && mappedTurn < 25, `${mappedTurn.toFixed(0)} deg at most between two points`);
   check("every road bend is at least twice as gentle as before, or under 12 degrees", sharp.road.length === 0 && corners > 40, `${corners} corners; ${sharp.road.join(", ")}`);
   check("river bends are too, but for the few that would climb the bank", sharp.river.length <= 6, `left sharp: ${sharp.river.join(", ") || "none"}`);
   check("rounded rivers still run downhill: no climb over 15 ft", worstClimb <= 15, `${worstClimb.toFixed(1)} ft`);
@@ -1773,8 +1780,9 @@ for (const [w, h] of [[455, 648], [748, 570], [1050, 648]]) {
   const ray = new THREE.Raycaster();
   const missed = lines.filter((r, i) => {
     if (lines.findIndex((l) => l.feature.id === r.feature.id) !== i) return false; // SR-22's short second stretch shares the 405
-    const { mid } = ringOf(r.tube, 20, 1);
-    const next = ringOf(r.tube, 21, 1).mid;
+    const n = r.feature.id === "sr-22" ? 120 : 20; // SR-22 starts on the 405's own pavement
+    const { mid } = ringOf(r.tube, n, 1);
+    const next = ringOf(r.tube, n + 1, 1).mid;
     const len = Math.hypot(next.x - mid.x, next.z - mid.z);
     ray.set(new THREE.Vector3(mid.x + ((next.z - mid.z) / len) * r.radius * 0.7, 90, mid.z - ((next.x - mid.x) / len) * r.radius * 0.7), new THREE.Vector3(0, -1, 0));
     const hit = ray.intersectObjects(lines.map((l) => l.tube), false)[0];
@@ -2153,6 +2161,113 @@ function groundPoints(points) {
   check("names run along their street, never upside down", Math.abs(Math.abs(two[0].angle) - Math.PI / 2) < 1e-6 && placeStreetNames([street("West", 0, [700, 300], [100, 300])], [], view, 9)[0].angle === 0);
   check("a street too short or too bent for its name has none", placeStreetNames([street("Short", 0, [400, 300], [450, 300]), street("Bent", 0, [350, 300], [400, 350], [450, 300])], [], view, 9).length === 0);
   check("no street name goes under a card", placeStreetNames([street("Under", 0, [0, 300], [800, 300])], [{ x: 0, y: 200, w: 800, h: 200 }], view, 9).length === 0);
+}
+
+// ---------------------------------------------------------------------------
+// 26. Major streets, city boundaries, I-605 and SR-74
+// ---------------------------------------------------------------------------
+{
+  check("cutting a line into steps keeps its corners", steppedLine([{ x: 0, z: 0 }, { x: 1, z: 0 }, { x: 1, z: 1 }], 0.3).some((p) => p.x === 1 && p.z === 0));
+
+  const ids = OC_CITY_BOUNDARIES.map((b) => b.id).sort();
+  check("42 boundaries, 34 of them cities, and each is one of the map's own places", ids.length === 42 && OC_CITY_BOUNDARIES.filter((b) => b.kind === "city").length === 34 && ids.join() === OC_CITIES.map((c) => c.id).sort().join());
+  const lost = OC_CITIES.filter((c) => findCityBoundaryAt(c.lat, c.lng)?.id !== c.id).map((c) => `${c.name} is in ${findCityBoundaryAt(c.lat, c.lng)?.name}`);
+  check("every place's own spot is inside its own boundary, also a town with a city all round it", lost.length === 0, lost.join(", "));
+  check("the open sea and Riverside are in none", findCityBoundaryAt(33.5, -118.0) === null && findCityBoundaryAt(33.9, -117.45) === null);
+  check("the probe text names the city inside a boundary and says near outside one", nearPlaceText({ nearestCityName: "Tustin", nearestZip: "92618", cityBoundary: { name: "Irvine" } }) === "Irvine · near ZIP 92618" && nearPlaceText({ nearestCityName: "Tustin", nearestZip: "92618", cityBoundary: null }) === "Near Tustin · ZIP 92618");
+
+  const { stage, container, frame } = makeStage({ layers: { populationMode: "off", showPeaks: false } });
+  const probes = [];
+  stage.callbacks.onProbe = (p) => probes.push(p);
+  const extra = ["i-605", "sr-74"].map((id) => stage.freewayRecords.find((r) => r.feature.id === id));
+  const kmLong = (r) => r.samples.slice(1).reduce((n, p, i) => n + Math.hypot(p.x - r.samples[i].x, p.z - r.samples[i].z), 0) * 0.5546;
+  check("I-605 and SR-74 are drawn with the freeways, once each, and named", extra.every(Boolean) && kmLong(extra[0]) > 3 && kmLong(extra[0]) < 5 && kmLong(extra[1]) > 28 && kmLong(extra[1]) < 33 && ["I-605", "SR-74"].every((l) => stage.roadNames.some((n) => n.road.feature.label === l)), extra.map((r) => `${r?.feature.label} ${r && kmLong(r).toFixed(1)} km`).join(", "));
+  check("the hand-drawn freeway list is as it was", OC_FREEWAYS.length === 11 && new Set(stage.freewayRecords.map((r) => r.feature.id)).size === 13);
+
+  const { hoverOutline, selectedOutline, streets } = stage;
+  const streetSets = streets.main.map((b) => b.mesh);
+  check("all main streets are two batches and all borders two, plus two outlines", streetSets.length === 2 && stage.borderGroup.children.length === 4);
+  check("every main street is drawn", OC_MAJOR_STREETS.every((s) => streets.main.some((b) => b.streets.some((d) => d.name === s.name))));
+
+  const [cityLines, townLines] = stage.borderGroup.children;
+  const spans = OC_CITY_BOUNDARIES.map((b) => ({ ...stage.borderSpans.get(b.id), kind: b.kind }));
+  const inside = (s, r) => s.start >= r.start && s.start + s.count <= r.start + r.count && s.count > 20;
+  check("cities are crisp, the 8 communities softer", spans.every((s) => inside(s, (s.kind === "city" ? cityLines : townLines).geometry.drawRange)) && cityLines.material.opacity >= 0.8 && townLines.material.opacity <= cityLines.material.opacity / 2);
+
+  for (const exag of [1, 2.8, 6]) {
+    stage.setLayers({ ...LAYERS, populationMode: "off", showPeaks: false, verticalExaggeration: exag });
+    for (let i = 0; i < 200 && stage.currentExag !== exag; i++) frame(50);
+    let low = Infinity;
+    let high = -Infinity;
+    for (const { position: p } of stage.draped) for (let i = 0; i < p.count; i += 2) for (const u of [0, 0.25, 0.5, 0.75]) {
+      const [x, y, z] = ["getX", "getY", "getZ"].map((get) => p[get](i) + (p[get](i + 1) - p[get](i)) * u);
+      const above = y - Math.max(-0.05, elevationFtToWorldY(gridElevationFt(stage.grid, x, z), exag));
+      low = Math.min(low, above);
+      high = Math.max(high, above / exag);
+    }
+    for (const b of streets.main) for (const s of b.streets) for (let i = 0; i < s.ft.length; i++) {
+      const above = stage.lineY(s.ft[i]) - Math.max(-0.05, elevationFtToWorldY(gridElevationFt(stage.grid, s.xz[i * 2], s.xz[i * 2 + 1]), exag));
+      low = Math.min(low, above);
+      high = Math.max(high, above / exag);
+    }
+    check(`streets and borders lie on the drawn ground at ${exag}x height`, stage.currentExag === exag && low > 0 && high < 0.25, `${low.toFixed(3)} to ${(high * exag).toFixed(2)} units over it`);
+  }
+
+  const look = (away) => {
+    const dir = stage.camera.position.clone().sub(stage.controls.target).normalize();
+    stage.cameraGoal = null;
+    stage.camera.position.copy(stage.controls.target).addScaledVector(dir, away);
+    streets.update(stage.camera, stage.controls.target, { w: 1200, h: 800 }, () => [], 0.016);
+    return streetSets.map((s) => s.material.opacity);
+  };
+  const [near, far] = [stage.controls.minDistance, stage.fullCountyAway];
+  const seen = [far * 1.5, far, (near + far) / 2, near].map(look);
+  check("main streets are faint from afar and firm close up, the smaller ones fainter", seen[1][0] > 0.2 && seen[1][0] < 0.6 && seen[1][1] < 0.2 && seen[2][1] > 0.3 && seen[3][0] > 0.8 && seen.every(([a, b], i) => a >= b && (i === 0 || a >= seen[i - 1][0])), seen.map((s) => s.map((v) => v.toFixed(2)).join("/")).join(", "));
+  look(far);
+
+  const point = (id) => {
+    const city = getCityById(id);
+    const w = latLngToWorld(city.lat, city.lng);
+    const v = new THREE.Vector3(w.x, elevationFtToWorldY(stage.groundFtAt(w.x, w.z), stage.currentExag), w.z);
+    stage.camera.updateMatrixWorld();
+    v.project(stage.camera);
+    stage.lastProbeMs = -1e9;
+    stage.handlePointerMove({ clientX: ((v.x + 1) / 2) * container.clientWidth, clientY: ((1 - v.y) / 2) * container.clientHeight });
+  };
+  const outlined = (o) => (o.mesh.visible ? o.id : null);
+  const points = (o) => o.mesh.geometry.getAttribute("instanceStart").count * 2;
+  point("irvine");
+  check("pointing at the ground in Irvine outlines Irvine and the probe says so", outlined(hoverOutline) === "irvine" && probes.at(-1)?.cityBoundary?.id === "irvine" && points(hoverOutline) === stage.borderSpans.get("irvine").count);
+  point("villa-park");
+  check("Villa Park, inside Orange, is outlined itself", outlined(hoverOutline) === "villa-park");
+  stage.setSelected({ kind: "city", id: "anaheim" });
+  point("anaheim");
+  check("the chosen city has its own outline and no second one under the pointer", outlined(selectedOutline) === "anaheim" && outlined(hoverOutline) === null);
+  stage.setLayers({ ...LAYERS, populationMode: "off", verticalExaggeration: 3 });
+  for (let i = 0; i < 200 && stage.currentExag !== 3; i++) frame(50);
+  const own = selectedOutline.mesh.geometry.getAttribute("instanceStart");
+  const shared = cityLines.geometry.getAttribute("position");
+  const { start } = stage.borderSpans.get("anaheim");
+  check("the outline moves with the height slider", own.getX(3) === shared.getX(start + 6) && own.getY(3) === shared.getY(start + 6) && own.data.version > 0);
+  point("irvine");
+  stage.handlePointerLeave();
+  stage.setSelected(null);
+  check("leaving the map and choosing nothing clears both", outlined(hoverOutline) === null && outlined(selectedOutline) === null);
+
+  stage.setLayers({ ...LAYERS, showStreets: false, showCityBoundaries: false });
+  const off = !streets.group.visible && !stage.borderGroup.visible && stage.freewayGroup.visible;
+  stage.setLayers(LAYERS);
+  check("each switch hides its own lines and brings them back", off && streets.group.visible && stage.borderGroup.visible);
+
+  const freed = new Map();
+  const parts = [...streetSets, ...stage.borderGroup.children].flatMap((m) => [m.geometry, m.material]);
+  for (const part of parts) part.addEventListener("dispose", () => freed.set(part, (freed.get(part) ?? 0) + 1));
+  const before = selectedOutline.mesh.geometry;
+  stage.setSelected({ kind: "city", id: "tustin" });
+  check("choosing another city frees the last outline", freed.get(before) === 1);
+  stage.dispose();
+  stage.dispose();
+  check("streets, borders and outlines are freed once each", parts.length === 12 && parts.every((p) => freed.get(p) === 1) && streets.group.children.length + stage.borderGroup.children.length === 0, `${freed.size} of ${parts.length}`);
 }
 
 // ---------------------------------------------------------------------------

@@ -110,7 +110,7 @@ export class StreetLayer {
     geo.setPositions(this.linePositions(streets));
     const mesh = new LineSegments2(geo, this.mats[rank]);
     mesh.raycast = () => {};
-    mesh.renderOrder = 1;
+    mesh.renderOrder = 2; // after the sea and the harbors
     this.group.add(mesh);
     return { streets, mesh };
   }

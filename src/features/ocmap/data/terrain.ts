@@ -1456,6 +1456,12 @@ export const OC_TERRAIN_NOTE =
 /** Authoritative public sources grounding Orange County terrain, boundaries, and watersheds. */
 export const OC_TERRAIN_SOURCES: SourceRef[] = [
   {
+    label: "OpenStreetMap",
+    org: "© OpenStreetMap contributors (ODbL)",
+    url: "https://www.openstreetmap.org/copyright",
+    note: "Freeways, streets and their names.",
+  },
+  {
     label: "USGS 3D Elevation Program (3DEP) & National Map",
     org: "U.S. Geological Survey",
     url: "https://apps.nationalmap.gov/3dep/",
