@@ -92,7 +92,7 @@ function oneSide(lines, near) {
       else if (run.length) { run.push(p); runs.push(run); run = []; }
     });
     if (run.length > 1) runs.push(run);
-    for (const r of runs) if (lengthKm(r) > 0.15 || kept.length === 0) { kept.push(r); for (let i = 1; i < r.length; i++) put(r[i - 1], r[i]); }
+    for (const r of runs) if (lengthKm(r) > 0.05 || kept.length === 0) { kept.push(r); for (let i = 1; i < r.length; i++) put(r[i - 1], r[i]); }
   }
   return kept;
 }

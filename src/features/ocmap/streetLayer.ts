@@ -62,7 +62,7 @@ export class StreetLayer {
   constructor(private readonly hooks: StreetLayerHooks) {
     const mat = (color: number, linewidth: number, opacity: number) =>
       new LineMaterial({ color, linewidth, transparent: true, opacity, depthWrite: false });
-    this.mats = { 0: mat(0xf1e6c8, 2, 0.8), 1: mat(0xd5dbe6, 1.4, 0.6), 2: mat(0xc3ccda, 1.1, 0) };
+    this.mats = { 0: mat(0xe6dcc0, 2, 0.8), 1: mat(0xc2cfc9, 1.4, 0.6), 2: mat(0x9dbba8, 1.1, 0) };
     this.group.name = "oc-streets";
     this.group.add(this.nameGroup);
     for (const rank of [0, 1] as const) {
@@ -182,11 +182,12 @@ export class StreetLayer {
     // Far out the main streets are a faint web under the freeways; close up they are clear roads.
     const close = zoomFade(away, 110);
     const near = zoomFade(away, 16);
-    this.mats[0].opacity = 0.22 + 0.6 * close;
+    // Whole close up: see-through pieces show a dot wherever two meet.
+    this.mats[0].opacity = 0.22 + 0.38 * close + 0.4 * near;
     this.mats[0].linewidth = 1 + 0.9 * close + 2.2 * near;
-    this.mats[1].opacity = 0.08 + 0.55 * zoomFade(away, 80);
+    this.mats[1].opacity = 0.08 + 0.47 * zoomFade(away, 80) + 0.45 * near;
     this.mats[1].linewidth = 0.9 + 0.5 * close + 1.6 * near;
-    this.mats[2].opacity = 0.5 * small;
+    this.mats[2].opacity = 0.5 * small + 0.5 * zoomFade(away, 7);
     this.mats[2].linewidth = 1 + 0.8 * zoomFade(away, 5);
     for (const t of this.tiles.values()) if (t) t.mesh.visible = small > 0;
 
