@@ -9,14 +9,15 @@ import { shownInterval } from "@/core/lib/atRest";
 import { drawnBoxes, FOOT_BARS, liftOver, type Span } from "@/features/models/float/clear";
 
 const EDGE = 16, /** the shortest its list is squeezed to */ LIST_LEAST = 120;
-const PANES = "[data-behaviour-pane],[data-model-pane],[data-anatomy-explainer],[data-oc-inspector],[data-heart-inspector],[data-faults-inspector],[data-mod-hub-panel]";
+const INSPECTORS = "[data-anatomy-explainer],[data-oc-inspector],[data-heart-inspector],[data-faults-inspector],[data-circuits-readings],[data-vehicles-readings]";
+const PANES = `[data-behaviour-pane],[data-model-pane],${INSPECTORS},[data-mod-hub-panel]`;
 /** C123: the Rate panel (Hide rating is in it) and the Rounds bar too: What's New stands beside them, not on them. */
 const TOOLS = "[data-highlight-target=rating],[data-one-panel-models],[data-behaviour-pane],[data-rate-drawer=open],[data-sandrounds-bar]";
 /** Bottom viewport legends on 3D learning pages so the compact pill sits clear of them too. */
 const LEGENDS = "[data-oc-legend],[data-anatomy-legend],[data-heart-wiggers]";
 /** Routes whose right-hand inspector or sandbox UI should never be occluded by an auto-expanded drawer. */
-export const INSPECTOR_ROUTES = /^\/(anatomy|oc-map|heart|faults)(?:\/|$)/;
-export const COLLAPSED_START_ROUTES = /^\/(anatomy|oc-map|heart|faults|home)?(?:\/|$)/;
+export const INSPECTOR_ROUTES = /^\/(anatomy|oc-map|heart|faults|circuits|vehicles)(?:\/|$)/;
+export const COLLAPSED_START_ROUTES = /^\/(anatomy|oc-map|heart|faults|circuits|vehicles|home)?(?:\/|$)/;
 
 /** Pure: whether What's New should auto-expand on load (false on /anatomy, /oc-map, /heart, /faults, /home or whenever a right inspector or full-width C-Panel is drawn). */
 export function shouldAutoExpandNews(
@@ -35,7 +36,7 @@ export function shouldAutoExpandNews(
 /** Whether a right-hand learning inspector (/anatomy, /oc-map, /heart, or /faults) is currently drawn on screen. */
 export function rightInspectorDrawn(): boolean {
   if (typeof document === "undefined") return false;
-  if (drawnBoxes(document, "[data-anatomy-explainer],[data-oc-inspector],[data-heart-inspector],[data-faults-inspector]").length > 0) return true;
+  if (drawnBoxes(document, INSPECTORS).length > 0) return true;
   const ws = document.querySelector<HTMLElement>("[data-workspace-page]");
   const wsPath = ws?.getAttribute("data-workspace-page") ?? "";
   return !!wsPath && INSPECTOR_ROUTES.test(wsPath);

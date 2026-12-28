@@ -58,13 +58,17 @@ export class StreetLayer {
   private readonly tiles = new Map<string, Batch | null>();
   private readonly names = new Map<string, NameSprite>();
   private readonly stop = new AbortController();
+  private readonly retries = new Set<ReturnType<typeof setTimeout>>();
   private known: ReadonlySet<string> = new Set();
   private step = 0.05;
   private indexAsked = false;
   private tick = 0;
   private lastView = "";
 
-  constructor(private readonly hooks: StreetLayerHooks) {
+  private readonly hooks: StreetLayerHooks;
+
+  constructor(hooks: StreetLayerHooks) {
+    this.hooks = hooks;
     const mat = (color: number, linewidth: number, opacity: number) =>
       new LineMaterial({ color, linewidth, transparent: true, opacity, depthWrite: false });
     this.mats = { 0: mat(LIT_COLORS[0], 2, 0.8), 1: mat(LIT_COLORS[1], 1.4, 0.6), 2: mat(LIT_COLORS[2], 1.1, 0) };
@@ -145,17 +149,31 @@ export class StreetLayer {
     this.lastView = "";
   }
 
+  private retry(action: () => void): void {
+    if (this.stop.signal.aborted) return;
+    const timer = setTimeout(() => {
+      this.retries.delete(timer);
+      action();
+    }, 10_000);
+    this.retries.add(timer);
+  }
+
   private async loadIndex(): Promise<void> {
     this.indexAsked = true;
     try {
       const res = await fetch(`${TILE_URL}/index.json`, { signal: this.stop.signal });
       if (!res.ok) throw new Error(String(res.status));
       const index = (await res.json()) as { step: number; tiles: string[] };
+      if (this.stop.signal.aborted) return;
+      if (!Number.isFinite(index?.step) || index.step <= 0 || !Array.isArray(index.tiles) ||
+          !index.tiles.every(key => typeof key === "string" && /^-?\d+_-?\d+$/.test(key))) {
+        throw new Error("Invalid street index");
+      }
       this.step = index.step;
       this.known = new Set(index.tiles);
     } catch {
       // Offline: main streets still show. Asked again in a while.
-      if (!this.stop.signal.aborted) setTimeout(() => (this.indexAsked = false), 10_000);
+      this.retry(() => (this.indexAsked = false));
     }
   }
 
@@ -169,7 +187,7 @@ export class StreetLayer {
       this.tiles.set(key, this.batch(readStreetTile(tile).map((s) => this.drape(s.name, 2, s.points)), 2));
       this.lastView = "";
     } catch {
-      if (!this.stop.signal.aborted) setTimeout(() => this.tiles.delete(key), 10_000);
+      this.retry(() => this.tiles.delete(key));
     }
   }
 
@@ -333,6 +351,8 @@ export class StreetLayer {
 
   dispose(): void {
     this.stop.abort();
+    for (const timer of this.retries) clearTimeout(timer);
+    this.retries.clear();
     for (const b of this.batches()) b.mesh.geometry.dispose();
     for (const [key, n] of [...this.names]) this.dropName(key, n);
     for (const mat of Object.values(this.mats)) mat.dispose();

@@ -56,13 +56,14 @@ const hooks = registerHooks({
     const source = readFileSync(fileURLToPath(url), "utf8")
       .replace("new THREE.WebGLRenderer(", "new FakeRenderer(")
       .replace("new OrbitControls(", "new FakeControls(");
-    return { format: "module-typescript", shortCircuit: true, source: source + FAKES };
+    const labels = url.endsWith("/ocmap/scene.ts") ? "\nexport { createHaloSprite, createPillSprite };" : "";
+    return { format: "module-typescript", shortCircuit: true, source: source + FAKES + labels };
   },
 });
 const { HeartStage } = await import("../src/features/heart/scene.ts");
 const { CircuitsStage } = await import("../src/features/circuits/scene.ts");
 const { FaultsStage } = await import("../src/features/faults/scene.ts");
-const { OcMapStage } = await import("../src/features/ocmap/scene.ts");
+const { OcMapStage, createHaloSprite, createPillSprite } = await import("../src/features/ocmap/scene.ts");
 hooks.deregister();
 const { sampleCardiacCycle } = await import("../src/features/heart/data/physiology.ts");
 const { getScenarioById } = await import("../src/features/faults/data/faults.ts");
@@ -552,6 +553,58 @@ await check("OC Map: water and cloud pictures are smooth pixel data, canvas is o
 });
 
 // ── Pages ───────────────────────────────────────────────────────────────────
+await check("OC Map: malformed grids and street points cannot reach geometry", async () => {
+  const { tilesAround, readStreetTile } = await import("../src/features/ocmap/streetNames.ts");
+  const keys = new Set(["673_-2358"]);
+  for (const step of [null, NaN, Infinity, -1, 0, 1e-9]) {
+    assert.deepEqual(tilesAround(33.675, -117.875, 0.06, step, keys), []);
+  }
+  assert.deepEqual(tilesAround(33.675, -117.875, 0.06, 0.05, keys), [...keys]);
+  for (const value of [null, Infinity, NaN, "12", 20000000]) {
+    assert.throws(() => readStreetTile({ names: ["Main"], lines: [[0, 3367500, -11787500, value, 1]] }));
+  }
+});
+
+await check("OC Map: leaving cancels failed index and street retries", async () => {
+  const { StreetLayer } = await import("../src/features/ocmap/streetLayer.ts");
+  const layer = new StreetLayer({ groundFt: () => 0, lineY: () => 0 });
+  const { fetch, setTimeout, clearTimeout } = globalThis;
+  const pending = new Set();
+  try {
+    globalThis.fetch = async () => ({ ok: true, json: async () => ({ step: null, tiles: [] }) });
+    globalThis.setTimeout = fn => { pending.add(fn); return fn; };
+    globalThis.clearTimeout = fn => pending.delete(fn);
+    await layer.loadIndex();
+    await layer.loadTile("673_-2358");
+    assert.equal(pending.size, 2);
+    layer.dispose();
+    assert.equal(pending.size, 0);
+  } finally {
+    Object.assign(globalThis, { fetch, setTimeout, clearTimeout });
+  }
+});
+
+await check("OC Map: measuring a label reuses its drawing canvas", () => {
+  const before = canvases;
+  const halo = createHaloSprite(["Orange"], 14, 600, "white");
+  const pill = createPillSprite("Orange", "Station", "blue").sprite;
+  assert.equal(canvases - before, 2);
+  for (const sprite of [halo, pill]) {
+    sprite.material.map.dispose();
+    sprite.material.dispose();
+  }
+});
+
+await check("What's New leaves the reading panels clear on direct and workspace routes", async () => {
+  await import("./lib/ts-resolve.mjs");
+  const { shouldAutoExpandNews } = await import("../src/features/whatsnew/corner.ts");
+  for (const id of ["circuits", "vehicles"]) {
+    assert.equal(shouldAutoExpandNews("/" + id, null, false, false), false);
+    assert.equal(shouldAutoExpandNews("/builder", "/" + id, false, false), false);
+  }
+  assert.equal(shouldAutoExpandNews("/builder", null, false, false), true);
+});
+
 await check("Weather: only the newest request may answer; a new one or leaving the page aborts the old", () => {
   const requests = createLatestRequest();
   const first = requests.start();

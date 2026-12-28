@@ -137,13 +137,19 @@ export interface SmallStreet {
 }
 
 export function readStreetTile(tile: StreetTile): SmallStreet[] {
+  if (!Array.isArray(tile?.lines) || !Array.isArray(tile.names)) throw new Error("Invalid street tile");
   return tile.lines.map((nums) => {
+    if (!Array.isArray(nums) || nums.length < 5 || nums.length % 2 !== 1 ||
+        !nums.every(Number.isSafeInteger) || typeof tile.names[nums[0]!] !== "string") {
+      throw new Error("Invalid street line");
+    }
     const points: SmallStreet["points"] = [];
     let y = 0;
     let x = 0;
     for (let i = 1; i + 1 < nums.length; i += 2) {
       y += nums[i]!;
       x += nums[i + 1]!;
+      if (Math.abs(y) > 9e6 || Math.abs(x) > 18e6) throw new Error("Invalid street coordinates");
       points.push({ lat: y / 1e5, lng: x / 1e5 });
     }
     return { name: tile.names[nums[0]!] ?? "", points };
@@ -152,12 +158,15 @@ export function readStreetTile(tile: StreetTile): SmallStreet[] {
 
 /** The map squares within `reachDeg` of a place, nearest first. */
 export function tilesAround(lat: number, lng: number, reachDeg: number, step: number, known: ReadonlySet<string>): string[] {
+  if (![lat, lng, reachDeg, step].every(Number.isFinite) || step <= 0 || reachDeg < 0) return [];
   const found: { key: string; d: number }[] = [];
-  for (let i = Math.floor((lat - reachDeg) / step); i <= Math.floor((lat + reachDeg) / step); i++) {
-    for (let j = Math.floor((lng - reachDeg) / step); j <= Math.floor((lng + reachDeg) / step); j++) {
-      const key = `${i}_${j}`;
-      if (known.has(key)) found.push({ key, d: Math.hypot((i + 0.5) * step - lat, (j + 0.5) * step - lng) });
-    }
+  // Bound work by the published squares even if the index reports a tiny grid size.
+  const south = Math.floor((lat - reachDeg) / step), north = Math.floor((lat + reachDeg) / step);
+  const west = Math.floor((lng - reachDeg) / step), east = Math.floor((lng + reachDeg) / step);
+  for (const key of known) {
+    const [i, j] = key.split("_").map(Number);
+    if (i === undefined || j === undefined || !(i >= south && i <= north && j >= west && j <= east)) continue;
+    found.push({ key, d: Math.hypot((i + 0.5) * step - lat, (j + 0.5) * step - lng) });
   }
   return found.sort((a, b) => a.d - b.d).map((f) => f.key);
 }

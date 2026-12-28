@@ -311,8 +311,8 @@ function createPillSprite(
   const dpr = 2;
   const padX = 16;
   const padY = 9;
-  const measureCanvas = document.createElement("canvas");
-  const mctx = measureCanvas.getContext("2d");
+  const canvas = document.createElement("canvas");
+  const mctx = canvas.getContext("2d");
   const titleFont = "700 22px system-ui, -apple-system, Segoe UI, sans-serif";
   const subFont = "600 17px ui-monospace, SFMono-Regular, Menlo, monospace";
 
@@ -329,7 +329,6 @@ function createPillSprite(
 
   const logicalW = Math.ceil(textW + padX * 2 + 12);
   const logicalH = subtitle ? 58 : 38;
-  const canvas = document.createElement("canvas");
   canvas.width = logicalW * dpr;
   canvas.height = logicalH * dpr;
   const ctx = canvas.getContext("2d");
@@ -399,9 +398,8 @@ function labelSprite(canvas: HTMLCanvasElement, w: number, h: number, typePx: nu
 const LABEL_FONT = "system-ui, -apple-system, Segoe UI, Roboto, sans-serif";
 
 /** An empty label canvas of `w` by `h` screen pixels, drawn at twice the screen's own sharpness. */
-function labelCanvas(w: number, h: number): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D | null } {
+function labelCanvas(w: number, h: number, canvas = newLabelCanvas()): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D | null } {
   const sharp = Math.min(window.devicePixelRatio || 1, 2) * 2;
-  const canvas = document.createElement("canvas");
   canvas.width = Math.ceil(w * sharp);
   canvas.height = Math.ceil(h * sharp);
   const ctx = canvas.getContext("2d");
@@ -409,17 +407,22 @@ function labelCanvas(w: number, h: number): { canvas: HTMLCanvasElement; ctx: Ca
   return { canvas, ctx };
 }
 
+function newLabelCanvas() {
+  return document.createElement("canvas");
+}
+
 /** White type with a dark halo and no box. Its true colours: no film look, no haze. */
 function createHaloSprite(lines: readonly string[], typePx: number, weight: number, color: string): THREE.Sprite {
   const font = `${weight} ${typePx}px ${LABEL_FONT}`;
-  const measure = document.createElement("canvas").getContext("2d");
+  const surface = newLabelCanvas();
+  const measure = surface.getContext("2d");
   if (measure) measure.font = font;
   const textW = Math.max(...lines.map((line) => measure?.measureText(line).width ?? line.length * typePx * 0.55));
   const halo = 2.5;
   const lineH = Math.round(typePx * 1.12);
   const w = Math.ceil(textW + halo * 2 + 2);
   const h = Math.ceil(lineH * lines.length + halo * 2);
-  const { canvas, ctx } = labelCanvas(w, h);
+  const { canvas, ctx } = labelCanvas(w, h, surface);
   if (ctx) {
     ctx.font = font;
     ctx.textAlign = "center";

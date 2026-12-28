@@ -24,7 +24,6 @@ export function SystemsFloatMount() {
   const activeId = useFloatingSystem((s) => s.activeId);
   const openFloat = useFloatingSystem((s) => s.openFloat);
   const closeFloat = useFloatingSystem((s) => s.closeFloat);
-  const [Comp, setComp] = React.useState<React.ComponentType<SystemMountProps> | null>(null);
 
   React.useEffect(() => {
     const qs = new URLSearchParams(window.location.search);
@@ -32,25 +31,32 @@ export function SystemsFloatMount() {
     if (req) openFloat(req);
   }, [openFloat]);
 
+  return activeId ? <FloatingView key={activeId} activeId={activeId} closeFloat={closeFloat} /> : null;
+}
+
+function FloatingView({ activeId, closeFloat }: { activeId: string; closeFloat: () => void }) {
+  const [Comp, setComp] = React.useState<React.ComponentType<SystemMountProps> | null>(null);
   React.useEffect(() => {
-    if (!activeId) {
-      setComp(null);
-      return;
-    }
     let alive = true;
-    void import("@/systems/registry")
-      .then((reg) => reg.getSystemById(activeId))
-      .then((manifest) => (manifest?.loadFloat ? manifest.loadFloat() : null))
-      .then((mod) => {
-        if (alive) setComp(() => (mod ? mod.default : null));
+    let unsubscribe: (() => void) | undefined;
+    void Promise.all([import("@/systems/registry"), import("@/systems/store")])
+      .then(async ([reg, store]) => {
+        if (!alive) return;
+        const manifest = reg.getSystemById(activeId);
+        if (!manifest?.loadFloat) return closeFloat();
+        unsubscribe = store.watchFloatingSystem(activeId, closeFloat);
+        if (!unsubscribe) return;
+        const mod = await manifest.loadFloat();
+        if (alive) setComp(() => mod.default);
       })
       .catch(() => {
-        if (alive) setComp(null);
+        if (alive) closeFloat();
       });
     return () => {
       alive = false;
+      unsubscribe?.();
     };
-  }, [activeId]);
+  }, [activeId, closeFloat]);
 
   if (!activeId || !Comp) return null;
   return <Comp systemId={activeId} onExit={closeFloat} />;

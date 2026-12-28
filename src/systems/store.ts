@@ -17,6 +17,19 @@ export interface SystemsHostState {
 
 const DEFAULT_ENABLED = SYSTEMS_CATALOG.filter((s) => s.defaultEnabled).map((s) => s.id);
 
+/** A floating view must obey the same shelf switch as a routed view. */
+export function watchFloatingSystem(id: string, onUnload: () => void) {
+  useSystemsHost.getState().hydrate();
+  const enabled = () => useSystemsHost.getState().enabledIds.includes(id);
+  if (!enabled()) {
+    onUnload();
+    return;
+  }
+  return useSystemsHost.subscribe(() => {
+    if (!enabled()) onUnload();
+  });
+}
+
 function persist(enabledIds: string[], remoteUrls: Record<string, string>) {
   try {
     if (typeof localStorage === "undefined") return;

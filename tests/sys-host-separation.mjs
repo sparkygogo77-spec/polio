@@ -41,8 +41,8 @@ const SYSTEM_IDS = fs
 
 console.log(`Builder Thin-Host Recursive Separation Gate — ${SYSTEM_IDS.length} discovered systems`);
 
-test("discovers all 7 separated system folders dynamically under src/systems/", () => {
-  for (const expected of ["aero-sim", "car-service", "demolition-sim", "equalizer", "nano-banana", "phone-teardown", "vfx-studio"]) {
+test("discovers all 8 separated system folders dynamically under src/systems/", () => {
+  for (const expected of ["aero-sim", "car-service", "demolition-sim", "equalizer", "mod-workshop", "nano-banana", "phone-teardown", "vfx-studio"]) {
     assert.ok(SYSTEM_IDS.includes(expected), `Missing system folder src/systems/${expected}`);
   }
 });
@@ -126,6 +126,33 @@ await test("SystemsHostPage enforces shelf enabled gate, isolates external ifram
   assert.equal(sanitizeExternalUrl("http://127.0.0.1:4100/app"), "http://127.0.0.1:4100/app");
   assert.equal(sanitizeExternalUrl("https://evil.example.com/app"), "");
   assert.equal(sanitizeExternalUrl("javascript:alert(1)"), "");
+});
+
+await test("floating modules respect saved unload, live unload and listener cleanup", async () => {
+  const { useSystemsHost, watchFloatingSystem } = await import("../src/systems/store.ts");
+  const original = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  Object.defineProperty(globalThis, "localStorage", { configurable: true, value: {
+    getItem: () => '{"enabledIds":[]}', setItem() {},
+  } });
+  try {
+    let closed = 0;
+    const close = () => closed++;
+    assert.equal(watchFloatingSystem("equalizer", close), undefined);
+    assert.equal(closed, 1);
+    const { setEnabled } = useSystemsHost.getState();
+    setEnabled("equalizer", true);
+    const unsubscribe = watchFloatingSystem("equalizer", close);
+    setEnabled("mod-workshop", false);
+    assert.equal(closed, 1);
+    setEnabled("equalizer", false);
+    assert.equal(closed, 2);
+    unsubscribe();
+    setEnabled("mod-workshop", true);
+    assert.equal(closed, 2);
+  } finally {
+    if (original) Object.defineProperty(globalThis, "localStorage", original);
+    else delete globalThis.localStorage;
+  }
 });
 
 console.log(`All ${passed} checks passed.`);
