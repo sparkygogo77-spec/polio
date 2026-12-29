@@ -36,6 +36,21 @@ export type BoatBoostKind = "na" | "marine-supercharger" | "marine-turbo";
 export type BoatTrimKind = "fixed-hull" | "hydraulic-trim-tabs";
 export type BoatExhaustKind = "wet-stock" | "thru-hull-cooled";
 
+/** Every part the physics knows, across cars and boats. */
+export type PartKind =
+  | CarInductionKind
+  | BrakeKind
+  | TireKind
+  | DiffKind
+  | SuspensionKind
+  | CoolingKind
+  | ExhaustKind
+  | AeroKind
+  | BoatPropKind
+  | BoatBoostKind
+  | BoatTrimKind
+  | BoatExhaustKind;
+
 export type CarSlotId =
   | "induction"
   | "brakes"
@@ -65,6 +80,11 @@ export interface TuningKnobSpec {
 export interface ModOption {
   id: string;
   slotId: ModSlotId;
+  /**
+   * Which part the physics should treat this as, e.g. "carbon-ceramic". Only needed when neither `id` nor
+   * `visualVariant` is exactly that word. Several options may share one kind; each keeps its own weight.
+   */
+  kind?: PartKind;
   name: string;
   shortName: string;
   plainSummary: string;
@@ -191,6 +211,10 @@ export interface CarBaseSpecs {
   stockCooling: CoolingKind;
   stockExhaust: ExhaustKind;
   stockAero: AeroKind;
+  /** The factory turbo or supercharger's real peak boost. Left out: the boost slider's default, else a typical value. */
+  stockBoostPsi?: number;
+  /** Electronic top-speed limit, when the maker fits one. */
+  speedLimiterMph?: number;
   cornerUnsprungLb: number;
   dragCdA: number;
   gearRatios: readonly number[];
@@ -209,6 +233,10 @@ export interface BoatBaseSpecs {
   stockBoost: BoatBoostKind;
   stockTrim: BoatTrimKind;
   stockExhaust: BoatExhaustKind;
+  /** Engine turns per propeller turn (typically 1.36 to 2.2). Left out: the closest real gear to suit the hull and redline. */
+  driveGearRatio?: number;
+  /** Share of each propeller turn lost to slip at speed, 0 to 0.5. Left out: a typical value. */
+  propSlip?: number;
 }
 
 export interface ModdableItemPack {
@@ -265,6 +293,14 @@ export interface BumpSamplePoint {
   displacementIn: number;
 }
 
+/** A selected part the physics does not recognise. The build is solved with the original part in its place. */
+export interface UnknownPart {
+  slotId: ModSlotId;
+  partId: string;
+}
+
+export type TopSpeedLimit = "air-drag" | "gearing" | "speed-limiter";
+
 export interface CarPhysicsReport {
   kind: "car";
   peakHp: number;
@@ -291,6 +327,13 @@ export interface CarPhysicsReport {
   heatPullRetentionPct: number;
   turboGlowTempF: number;
   brakePeakTempF: number;
+  /** The five fields below are always filled in by evaluateCarBuild. */
+  quarterMileSec?: number;
+  /** Speed at the end of the quarter mile. */
+  quarterMileMph?: number;
+  topSpeedMph?: number;
+  topSpeedLimitedBy?: TopSpeedLimit;
+  unknownParts?: readonly UnknownPart[];
   dynoCurve: readonly DynoPoint[];
   heatPulls: readonly HeatPullPoint[];
   brakeStops: readonly BrakeStopPoint[];
@@ -317,6 +360,10 @@ export interface BoatPhysicsReport {
   porpoiseAmplitudeDeg: number;
   thermalRetentionPct: number;
   propPitchIn: number;
+  /** Speed at which this propeller has the engine at redline. Always filled in by evaluateBoatBuild. */
+  redlineSpeedMph?: number;
+  /** Always filled in by evaluateBoatBuild. */
+  unknownParts?: readonly UnknownPart[];
   planingCurve: readonly PlaningPoint[];
   heatPulls: readonly HeatPullPoint[];
   causeNotes: readonly CauseEffectNote[];
