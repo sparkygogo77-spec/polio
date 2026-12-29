@@ -15,7 +15,7 @@ registerHooks({ resolve(spec, ctx, next) {
 } });
 
 const { gunFit } = await import("../src/features/models/held/fit.ts");
-const { sightLine, setPose, poseFor, placeGun, posePreviewGun } = await import("../src/features/models/held/place.ts");
+const { sightLine, setPose, poseFor, placeGun, posePreviewGun, previewEye } = await import("../src/features/models/held/place.ts");
 const { GunPlay } = await import("../src/features/play/gun.ts");
 const { setValue, resetPart } = await import("../src/features/models/anvil/tune.ts");
 
@@ -179,7 +179,7 @@ for (const [file, expected] of [
   const eye = holder.localToWorld(line.point);
   close(eye.x, 0);
   close(eye.y, 0);
-  close(eye.z, -0.14); // the nearest a sight may come, since 807f914d7 (gun.ts keeps the same distance)
+  close(eye.z, previewEye(root, fit).peep ? -0.12 : -0.14); // the nearest a sight may come: a shouldered gun's ring 12 cm, any other 14 cm as in gun.ts
   close(line.axis.transformDirection(holder.matrixWorld).z, -1);
   // Roll combined with a small windage correction can tilt the bore by a few microradians.
   assert.ok(Math.abs(new THREE.Vector3(1, 0, 0).transformDirection(holder.matrixWorld).y) < 1e-5);

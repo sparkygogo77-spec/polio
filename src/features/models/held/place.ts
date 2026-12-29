@@ -252,6 +252,18 @@ const OPTIC_MOUNT_RE = /(mount|clamp|rail|riser|turret|knob|screw|cap|base|lug|b
 const matrix = new THREE.Matrix4(), box = new THREE.Box3(), rearMatrices: THREE.Matrix4[] = [];
 let rearMeshes: RearMesh[] = [];
 
+/** 🎯 PEEPEYE (J, 23 Dec: his M16 picture, the rear ring filling the view): how far the eye is behind the closed rear ring of a long
+ *  gun "In your hands", in the hand view's metres. Every other gun keeps `ADS`. */
+export const PEEP_EYE = 0.17;
+/** The nearest that ring comes to the eye, kick and all. Every other gun stops at `ADS_CLEAR`, where Play stops it (`MIN_ADS_EYE_DIST`). */
+const EYE_CLEAR = 0.12, ADS_CLEAR = 0.14;
+/** Held against the shoulder, so your eye is up at the sight. A Ray Gun is as long and has a ring, but no stock: it is held out like a pistol. */
+function shouldered(root: THREE.Object3D) {
+  let stock = false;
+  root.traverse((n) => { stock ||= /stock|butt(?!on)/i.test(n.name); });
+  return stock;
+}
+
 /** Read edited boxes in holder space, before hand sway or camera projection.
  * Transform each local box once so rotating the wrist cannot inflate its bounds.
  * `sign` takes everything the sight line is worked out from. */
@@ -301,10 +313,10 @@ function readSights(root: THREE.Object3D, fit: GunFit, sign: Sign) {
 function solveSights(fit: GunFit) {
   const top = (b: THREE.Box3) => b.getCenter(new THREE.Vector3()).setY(b.max.y);
   const axis = new THREE.Vector3(1, 0, 0);
-  if (!reticle.isEmpty()) return { point: reticle.getCenter(new THREE.Vector3()), axis, hasOptic: true, measured: true };
+  if (!reticle.isEmpty()) return { point: reticle.getCenter(new THREE.Vector3()), axis, hasOptic: true, measured: true, peep: false };
   if (!optic.isEmpty()) {
     const bore = !opticLens.isEmpty() ? opticLens : !opticBody.isEmpty() ? opticBody : optic;
-    return { point: bore.getCenter(new THREE.Vector3()), axis, hasOptic: true, measured: true };
+    return { point: bore.getCenter(new THREE.Vector3()), axis, hasOptic: true, measured: true, peep: false };
   }
   if (!rear.isEmpty()) {
     const point = rear.getCenter(new THREE.Vector3()), h = rear.max.y - rear.min.y;
@@ -334,10 +346,10 @@ function solveSights(fit: GunFit) {
       if (!blades) frontPt.y = point.y;
       axis.subVectors(frontPt, point).normalize();
     }
-    return { point, axis, hasOptic: false, measured: true };
+    return { point, axis, hasOptic: false, measured: true, peep: section.center !== undefined };
   }
   const bounds = [front, iron, receiver].find(b => !b.isEmpty());
-  return { point: bounds ? top(bounds) : v3(fit.sight), axis, hasOptic: false, measured: false };
+  return { point: bounds ? top(bounds) : v3(fit.sight), axis, hasOptic: false, measured: false, peep: false };
 }
 
 /** What a sight line was worked out from: the meshes and shapes by uuid, and their numbers. */
@@ -364,6 +376,15 @@ export function sightLine(root: THREE.Object3D, fit: GunFit) {
   return { ...line, point: line.point.clone(), axis: line.axis.clone() };
 }
 
+const throughPeep = (line: { peep: boolean }, root: THREE.Object3D, fit: GunFit, dot?: boolean) => line.peep && fit.long && !dot && shouldered(root);
+/** How far the eye is from this gun's rear sight "In your hands" before Size and Rear shrink, and whether it is a ring held up close.
+ *  `dot`: a sight put on the gun is looked through instead. A ring's distance counts ADS Reach too, as Play's does. */
+export function previewEye(root: THREE.Object3D, fit: GunFit, adsDist = 0, dot = false) {
+  const peep = throughPeep(keptSightLine(root, fit), root, fit, dot), dist = finiteTune(adsDist);
+  return peep ? { peep, eye: Math.max(EYE_CLEAR, PEEP_EYE + dist + poseFor("ads").reach * 0.01) }
+    : { peep, eye: Math.max(ADS_CLEAR, -(fit.long ? ADS.long : ADS.short).z + dist) };
+}
+
 const point = new THREE.Vector3(), axis = new THREE.Vector3(), correction = new THREE.Quaternion(), part = new THREE.Quaternion();
 const adsEuler = new THREE.Euler(), adsQuat = new THREE.Quaternion(), adsPivot = new THREE.Vector3();
 
@@ -384,11 +405,12 @@ export function applyAdsPoseAngles(holder: THREE.Object3D, eyeAt: THREE.Vector3,
 }
 
 const finiteTune = (n: number | undefined, fallback = 0) => n !== undefined && Number.isFinite(n) ? n : fallback;
-export type PreviewAdsTune = { adsSize?: number; adsDist?: number; adsX?: number; adsY?: number; extraDist?: number };
+export type PreviewAdsTune = { adsSize?: number; adsDist?: number; adsX?: number; adsY?: number; extraDist?: number; dot?: boolean };
 
 /** Apply once after Hands.pose resets the group. Move both arms with the gun.
  * At full aim only roll and motion along the sight line remain free.
- * Applies all 7 PoseControls ADS sliders (size, out, down, reach, pitch, yaw, roll) plus optional GunTune ADS values. */
+ * Applies all 7 PoseControls ADS sliders (size, out, down, reach, pitch, yaw, roll) plus optional GunTune ADS values.
+ * `tune.dot`: a sight you put on it is looked through instead of its own. */
 export function posePreviewGun(group: THREE.Group, holder: THREE.Group, root: THREE.Object3D,
   fit: GunFit, timeSec: number, aim: number, tune?: PreviewAdsTune) {
   const breath = idleBreathPose(timeSec, aim);
@@ -399,6 +421,10 @@ export function posePreviewGun(group: THREE.Group, holder: THREE.Group, root: TH
   if (!blend) return;
   const line = keptSightLine(root, fit);
   point.copy(line.point); axis.copy(line.axis);
+  /* A ring is looked through from close up. A slide along the view, so the kick, the breath and the arms go with it. Only from `ADS` to
+     `PEEP_EYE`: Reach, Distance and Rear shrink are added once, below, for every gun. */
+  const peep = throughPeep(line, root, fit, tune?.dot);
+  if (peep) group.position.z += ((line.point.x - fit.sight[0]) * holder.scale.x - ADS.long.z - PEEP_EYE) * blend;
   axis.multiply(holder.scale).normalize().applyQuaternion(holder.quaternion).applyQuaternion(group.quaternion);
   correction.setFromUnitVectors(axis, AHEAD);
   group.quaternion.premultiply(part.identity().slerp(correction, blend));
@@ -431,5 +457,5 @@ export function posePreviewGun(group: THREE.Group, holder: THREE.Group, root: TH
   }
   // A long receiver or negative adsDist can put the rear post behind the near plane even with a centered axis.
   point.copy(line.point).applyMatrix4(holder.matrix).applyQuaternion(group.quaternion);
-  group.position.z -= Math.max(0, group.position.z + point.z + 0.14);
+  group.position.z -= Math.max(0, group.position.z + point.z + (peep ? EYE_CLEAR : ADS_CLEAR));
 }
