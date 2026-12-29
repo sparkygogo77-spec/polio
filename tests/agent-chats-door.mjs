@@ -164,6 +164,21 @@ ${B.replace("BEGIN", "END")}`).includes(body));
   });
   check("a Codex record outside Codex's folder is never opened", () => { assert.equal(chat(12, "codex").readable, false); assert.equal(read(12, {}, "codex").ok, false); });
   check("Antigravity's names, listed but not readable", () => { const c = chat(21, "antigravity"); assert.deepEqual([c.title, c.state, c.folder, c.readable, c.at], ["⚡ Neon Ridge", "done", "New folder", false, now]); assert.equal(read(21, {}, "antigravity").ok, false); });
+  check("an Antigravity chat with its record here is read: prompts, words, tools, never thinking or answers", () => {
+    const brain = join(root, "brain"), at = iso(now), step = (n, source, type, more) => ({ step_index: n, source, type, status: "DONE", created_at: at, ...more });
+    const put = (k, ...r) => { const d = join(brain, id(k), ".system_generated", "logs"); mkdirSync(d, { recursive: true }); writeFileSync(join(d, "transcript.jsonl"), J(...r)); };
+    put(21,
+      step(0, "USER_EXPLICIT", "USER_INPUT", { content: "<USER_REQUEST>\nFix the bow\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nlocal time\n</ADDITIONAL_METADATA>" }),
+      step(1, "MODEL", "PLANNER_RESPONSE", { thinking: "private thought", tool_calls: [{ name: "update_focus", args: {} }, { name: "run_command", args: { CommandLine: "secret stuff" } }, { name: "browser_open", args: {} }] }),
+      step(2, "MODEL", "GENERIC", { content: "tool answer" }), step(3, "SYSTEM", "SYSTEM_MESSAGE", { content: "app note" }), step(4, "SYSTEM", "CHECKPOINT", { content: "summary" }),
+      step(5, "MODEL", "PLANNER_RESPONSE", { content: "The bow is fixed", thinking: "more" }));
+    assert.equal(chat(21, "antigravity").readable, true);
+    const p = read(21, {}, "antigravity"); assert.equal(p.title, "⚡ Neon Ridge");
+    assert.deepEqual(p.items.map((i) => [i.who, i.text, i.at]), [["prompt", "Fix the bow", now], ["tool", "Ran a command", now], ["tool", "browser open", now], ["agent", "The bow is fixed", now]]);
+    const end = read(21, { limit: 1 }, "antigravity"); assert.deepEqual(end.items.map((i) => i.text), ["The bow is fixed"]);
+    assert.deepEqual(read(21, { limit: 5, before: end.older }, "antigravity").items.map((i) => i.text), ["Fix the bow", "Ran a command", "browser open"]);
+    assert.equal(read(22, {}, "antigravity").ok, false);
+  });
   check("a database whose app is shut is read without leaving a file beside it", () => {
     const w = new DatabaseSync(dirs.codexDb); w.exec("PRAGMA journal_mode=WAL");
     w.prepare("UPDATE threads SET name = ? WHERE id = ?").run("Still in the log", id(11)); assert.ok(existsSync(dirs.codexDb + "-wal")); assert.equal(chat(11, "codex").title, "Still in the log");

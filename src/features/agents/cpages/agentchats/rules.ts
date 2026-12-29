@@ -173,7 +173,7 @@ export function emptyWords(total: number, f: Filter, working: boolean, search: s
 export const neonWords = (c: Pick<AgentChat, "app">): string => `Neon ran this in the background, so the ${APP_NAME[c.app]} app doesn't list it`;
 /** Why a chat the Helper marks as not readable stays shut. */
 export const shutWords = (c: Pick<AgentChat, "app">): string =>
-  c.app === "antigravity" ? "This chat can't be read here: Antigravity keeps it in its own format. Open it in Antigravity to read it." : `This chat can't be read: its words are not on this PC any more. Look for it in the ${APP_NAME[c.app]} app.`;
+  `This chat can't be read: its words are not on this PC any more. Look for it in the ${APP_NAME[c.app]} app.`;
 /** What J pastes in a terminal to carry the chat on; none for another app, or for an id that is not a plain one. */
 export const resumeWords = (c: Pick<AgentChat, "app" | "startedBy" | "sessionId">): string | null =>
   c.app === "claude" && c.startedBy === "neon" && /^[\w-]{8,80}$/.test(c.sessionId) && !c.sessionId.startsWith("-") ? `claude --resume ${c.sessionId}` : null;

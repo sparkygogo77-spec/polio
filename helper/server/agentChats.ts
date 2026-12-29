@@ -37,6 +37,8 @@ export interface ChatDirs {
   projects: string; desktop: string[]; neonLog: string; codexHome: string; codexDb: string; antigravityDb: string;
   /** Optional Antigravity `~/.gemini/antigravity/annotations` folder (primary `.pbtxt` title source). */
   antigravityAnnotations?: string;
+  /** Optional Antigravity `~/.gemini/antigravity/brain` folder: each chat's own record is inside it. */
+  antigravityBrain?: string;
   /** Optional Codex `~/.codex/session_index.jsonl` lock-free title index. */
   codexIndex?: string;
   /** Claude's `~/.claude/sessions`: one `<pid>.json` per running program. Without it nothing is said about programs. */
@@ -67,7 +69,7 @@ export function chatDirsFor(lanesFile: string): ChatDirs {
   return {
     projects, sessions: sessionsBeside(projects), desktop: roaming.map((r) => join(r, "Claude", "claude-code-sessions")), neonLog: join(pleo, "handovers", "neon-prompts.json"),
     codexHome, codexDb: join(codexHome, "state_5.sqlite"), codexIndex: join(codexHome, "session_index.jsonl"),
-    antigravityDb: join(agyHome, "conversation_summaries.db"), antigravityAnnotations: join(agyHome, "annotations"),
+    antigravityDb: join(agyHome, "conversation_summaries.db"), antigravityAnnotations: join(agyHome, "annotations"), antigravityBrain: join(agyHome, "brain"),
   };
 }
 
@@ -165,6 +167,37 @@ function claudeItems(line: string, failed: Set<string>): Bare[] {
 }
 /** Most of a transcript is the app's own bookkeeping, some of it megabytes a line: told by its first letters, never parsed. */
 const claudeLine = (head: string) => !head.startsWith('{"type":"') || /^\{"type":"(?:user|assistant|attachment)"/.test(head);
+
+/* ------------------------------------------------------------ Antigravity's own record */
+
+const brainOf = (dirs: ChatDirs) => dirs.antigravityBrain ?? join(dirname(dirs.antigravityDb), "brain");
+/** A chat's record, only when it really is inside Antigravity's own folder. */
+function geminiFile(dirs: ChatDirs, session: string): string | null {
+  if (!SESSION.test(session)) return null;
+  try {
+    const file = realpathSync(join(brainOf(dirs), session, ".system_generated", "logs", "transcript.jsonl"));
+    return file.startsWith(realpathSync(brainOf(dirs)) + sep) && statSync(file).isFile() ? file : null;
+  } catch { return null; }
+}
+const GEMINI_TOOLS: Record<string, string> = { run_command: "Ran a command", read_file: "Read a file", write_file: "Wrote a file", update_steps: "Updated its steps" };
+/** Prompts, the agent's words and one line per tool. Never its thinking, a tool's answer or the app's own messages. */
+function geminiItems(line: string): Bare[] {
+  const row = parse(line), at = time(row?.created_at), content = str(row?.content).trim();
+  if (row?.type === "USER_INPUT" && row.source === "USER_EXPLICIT") {
+    /* The words sit in a tag, with the time and the settings in tags of their own after it. */
+    const words = promptWords(content.match(/<USER_REQUEST>([\s\S]*)<\/USER_REQUEST>/)?.[1] ?? content.replace(/<(ADDITIONAL_METADATA|USER_SETTINGS_CHANGE)>[\s\S]*?<\/\1>/g, ""));
+    return words ? [{ at, who: "prompt", text: shown(words), tool: null, failed: false }] : [];
+  }
+  if (row?.type !== "PLANNER_RESPONSE" || row.source !== "MODEL") return [];
+  const out: Bare[] = content ? [{ at, who: "agent", text: shown(content), tool: null, failed: row.status === "ERROR" }] : [];
+  for (const c of list(row.tool_calls)) {
+    const tool = str(c.name);
+    /* Its focus line is a caption for the calls beside it, not a tool. */
+    if (tool && tool !== "update_focus") out.push({ at, who: "tool", text: GEMINI_TOOLS[tool] ?? cut(oneLine(maskKeys(tool.replace(/_/g, " "))), 80), tool, failed: false });
+  }
+  return out;
+}
+const geminiLine = (head: string) => !head.startsWith('{"step_index":') || /"type":"(?:USER_INPUT|PLANNER_RESPONSE)"/.test(head);
 
 /* ------------------------------------------------------------ Codex's own record */
 
@@ -444,7 +477,7 @@ function codexChat(dirs: ChatDirs, r: Obj, neon: Neon[], now: number, codexIndex
 }
 const GEMINI = "SELECT conversation_id, title, preview, last_modified_time, workspace_uris, status, not_fully_idle, killed FROM conversation_summaries WHERE nesting_depth = 0 AND parent_conversation_id = ''";
 const sqlTime = (v: unknown) => time(str(v).replace(" ", "T").replace(/(\.\d{3})\d+/, "$1"));
-function geminiChat(r: Obj, pbtxt: ReadonlyMap<string, TitleEntry>, now: number): AgentChat | null {
+function geminiChat(dirs: ChatDirs, r: Obj, pbtxt: ReadonlyMap<string, TitleEntry>, now: number): AgentChat | null {
   const session = str(r.conversation_id), at = sqlTime(r.last_modified_time), dbTitle = str(r.title).trim();
   if (!SESSION.test(session) || !at) return null;
   const title = realTitle(pbtxt.get(session)?.title, dbTitle);
@@ -452,7 +485,7 @@ function geminiChat(r: Obj, pbtxt: ReadonlyMap<string, TitleEntry>, now: number)
   try { folder = last(decodeURIComponent(str((JSON.parse(str(r.workspace_uris)) as unknown[])[0]))); } catch { /* no folder */ }
   const state: ChatState = num(r.killed) ? "stopped" : num(r.not_fully_idle) || /RUNNING/.test(str(r.status)) ? (now - at < QUIET_MS ? "working" : "stopped") : /IDLE/.test(str(r.status)) ? "done" : "unknown";
   /* Its table has no start time, so the last change stands in for it. */
-  return { id: `antigravity:${session}`, app: "antigravity", title: named(title) || firstWords(str(r.preview)) || "Untitled chat", titleFrom: title ? "app" : "words", desktopId: session, startedBy: "app", code: null, role: null, model: null, effort: null, state, startedAt: at, at, folder, readable: false, sessionId: session };
+  return { id: `antigravity:${session}`, app: "antigravity", title: named(title) || firstWords(str(r.preview)) || "Untitled chat", titleFrom: title ? "app" : "words", desktopId: session, startedBy: "app", code: null, role: null, model: null, effort: null, state, startedAt: at, at, folder, readable: !!geminiFile(dirs, session), sessionId: session };
 }
 
 /* ------------------------------------------------------------ the two doors */
@@ -473,7 +506,7 @@ export function readAgentChats(dirs: ChatDirs, hours?: unknown, now = Date.now()
     if (f) add(claudeChat(session, f, desk.get(session), neon, now, runs));
   }
   for (const r of rows(dirs.codexDb, `${CODEX} WHERE updated_at >= ? ORDER BY updated_at DESC LIMIT 500`, Math.floor(since / 1000))) add(codexChat(dirs, r, neon, now, codexIndex));
-  for (const r of rows(dirs.antigravityDb, `${GEMINI} ORDER BY last_modified_time DESC LIMIT 500`)) add(geminiChat(r, agyPbtxt, now));
+  for (const r of rows(dirs.antigravityDb, `${GEMINI} ORDER BY last_modified_time DESC LIMIT 500`)) add(geminiChat(dirs, r, agyPbtxt, now));
   /* Primary Antigravity annotations (.pbtxt) also populate chats not yet indexed in conversation_summaries.db. */
   for (const [session, entry] of agyPbtxt) {
     if (by.has(`antigravity:${session}`)) continue;
@@ -481,7 +514,7 @@ export function readAgentChats(dirs: ChatDirs, hours?: unknown, now = Date.now()
     add({
       id: `antigravity:${session}`, app: "antigravity", title: named(entry.title) || "Untitled chat", titleFrom: "app",
       desktopId: session, startedBy: "app", code: null, role: null, model: null, effort: null,
-      state: "unknown", startedAt: entry.at, at: entry.at, folder: "", readable: false, sessionId: session,
+      state: "unknown", startedAt: entry.at, at: entry.at, folder: "", readable: !!geminiFile(dirs, session), sessionId: session,
     });
   }
   return { ok: true, now, chats: [...by.values()].sort((a, b) => b.at - a.at) };
@@ -511,10 +544,17 @@ function page(file: string, limit: number, before: number | null, wanted: (head:
 export function readAgentChat(dirs: ChatDirs, ask: { id: string; limit?: unknown; before?: string | null }, now = Date.now()): ChatPage | ChatNo {
   const m = /^(claude|codex|antigravity):(.+)$/.exec(ask.id), session = m?.[2] ?? "";
   if (!m || !SESSION.test(session)) return { ok: false, error: "That is not a chat's id." };
-  if (m[1] === "antigravity") return { ok: false, error: "Antigravity keeps this chat in its own format. Open it in Antigravity to read it." };
   if (ask.before && !/^\d{1,15}$/.test(ask.before)) return { ok: false, error: "That is not a place in this chat." };
   const before = ask.before ? Number(ask.before) : null, limit = within(ask.limit, LIMIT, LIMIT_MAX), neon = neonItems(dirs.neonLog);
   try {
+    if (m[1] === "antigravity") {
+      const file = geminiFile(dirs, session);
+      if (!file) return { ok: false, error: "Antigravity's record of this chat is not on this PC. Open it in Antigravity to read it." };
+      const pbtxt = readAntigravityAnnotations(dirs.antigravityAnnotations ?? join(dirname(dirs.antigravityDb), "annotations"));
+      const row = rows(dirs.antigravityDb, "SELECT title, preview FROM conversation_summaries WHERE conversation_id = ?", session)[0];
+      const title = named(realTitle(pbtxt.get(session)?.title, str(row?.title).trim())) || firstWords(str(row?.preview)) || "Untitled chat";
+      return { ok: true, id: `antigravity:${session}`, title, at: Math.round(statSync(file).mtimeMs), ...page(file, limit, before, geminiLine, geminiItems) };
+    }
     if (m[1] === "codex") {
       const codexIndex = readCodexSessionIndex(dirs.codexIndex ?? join(dirs.codexHome, "session_index.jsonl"));
       const row = rows(dirs.codexDb, `${CODEX} WHERE id = ?`, session)[0], chat = row ? codexChat(dirs, row, neon, now, codexIndex) : null, file = chat && codexFile(dirs, str(row!.rollout_path));
