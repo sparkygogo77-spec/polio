@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { existsSync, readdirSync, readFileSync, mkdtempSync, mkdirSync, rmSync } from "node:fs";
+import { readdirSync, readFileSync, mkdtempSync, mkdirSync, rmSync } from "node:fs";
 import { execFile } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,6 +7,7 @@ import { promisify } from "node:util";
 import { encodeGif } from "@/features/tweets/gif";
 import { decodePng } from "../../tweets/png";
 import { asDevice, findPlaywright, NO_PLAYWRIGHT, NO_VIDEO, takeDoc, withPreview } from "../headless";
+import { findFfmpeg } from "./ffmpeg";
 import { tourPlan } from "./plan";
 
 /**
@@ -28,26 +29,6 @@ export const runtime = "nodejs";
 export const maxDuration = 180;
 
 const run = promisify(execFile);
-
-/** An ffmpeg, if there is one: named, on the path, or the one Playwright ships. */
-function findFfmpeg(): string {
-  if (process.env.FFMPEG && existsSync(process.env.FFMPEG)) return process.env.FFMPEG;
-  const roots = [process.env.PLAYWRIGHT_BROWSERS_PATH, "/opt/pw-browsers", join(process.env.HOME ?? "", ".cache/ms-playwright")].filter(Boolean) as string[];
-  for (const root of roots) {
-    try {
-      for (const d of readdirSync(/* turbopackIgnore: true */ root)) {
-        if (!d.startsWith("ffmpeg")) continue;
-        for (const name of ["ffmpeg-linux", "ffmpeg-mac", "ffmpeg-win64.exe", "ffmpeg"]) {
-          const p = join(/* turbopackIgnore: true */ root, d, name);
-          if (existsSync(/* turbopackIgnore: true */ p)) return p;
-        }
-      }
-    } catch {
-      /* no such root */
-    }
-  }
-  return "ffmpeg";
-}
 
 /**
  * The tour, self-contained so it can run inside the page. Mirrors `tour.ts`.

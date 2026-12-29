@@ -94,7 +94,9 @@ export async function POST(request: Request) {
     }
     if (typeof b.look === "string" && ID.test(b.look)) {
       const r = await call(key, `/predictions/${b.look}`);
-      const status = String(r.body.status ?? "unknown");
+      /* Gone, or a key that no longer works: asking again will not change it. A busy moment (429, 5xx) is asked again. */
+      if ([401, 402, 403, 404].includes(r.status)) return NextResponse.json({ ok: false, reason: "failed", message: scrub(String(r.body.detail ?? r.body.title ?? `Replicate said ${r.status}`), key) });
+      const status = r.status >= 400 ? "unknown" : String(r.body.status ?? "unknown");
       const metrics = r.body.metrics as { predict_time?: number } | undefined;
       return NextResponse.json({ ok: true, status, outputs: status === "succeeded" ? outputsOf(r.body.output) : [], error: r.body.error ? scrub(String(r.body.error), key) : undefined, seconds: metrics?.predict_time });
     }

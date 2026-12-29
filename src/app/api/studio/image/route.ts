@@ -937,7 +937,9 @@ async function answer(request: Request, parsed: Body | null, token: string | nul
   const meters = dones.map((d) => meterFirst(kind, d.metrics, Date.now() - began));
   const succeeded = dones.filter((d) => d.status === "succeeded");
   const priced = meters.every((m) => m.priced === "reported") ? "reported" : "card";
-  const meter = { ms: Math.max(...meters.map((m) => m.ms)), cost: meters.reduce((sum, m) => sum + (m.cost ?? 0), 0), priced };
+  /* The published rate is the usual model's. For another model he picked, no reported price is no price: its number would be kept as what that model costs him. */
+  const unpriced = priced === "card" && model !== RENDER_MODELS[kind];
+  const meter = { ms: Math.max(...meters.map((m) => m.ms)), cost: unpriced ? null : meters.reduce((sum, m) => sum + (m.cost ?? 0), 0), priced: unpriced ? undefined : priced };
   if (!succeeded.length) {
     const done = dones[0]!;
     const said = typeof done.error === "string" ? safe(done.error, token) : String(done.status ?? "no answer");
@@ -969,7 +971,7 @@ async function answer(request: Request, parsed: Body | null, token: string | nul
     return NextResponse.json({ ok: false, ...why, ms: meter.ms, cost: meter.cost, priced: meter.priced });
   }
   // A card price is per picture: a count asked of one prediction is that many.
-  const cost = priced === "card" && many ? meter.cost * answers.length : meter.cost;
+  const cost = meter.cost !== null && priced === "card" && many ? meter.cost * answers.length : meter.cost;
   const images = answers.flatMap((a) => (a.ok && a.image ? [a.image] : []));
   return NextResponse.json({ ...answers[0], ...(images.length ? { images } : {}), cost, priced: meter.priced, ms: meter.ms, model });
 }
