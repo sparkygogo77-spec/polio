@@ -33,6 +33,8 @@ const OLD_BLOCK = `${BLOCK_START}\nan older contract\n${BLOCK_END}`;
 const OWN_CLAUDE = `# Notes for Claude\n\nBefore.\n\n${OLD_BLOCK}\n\nAfter, still mine.\n`;
 const onBranch = new Map([["AGENTS.md", OWN_AGENTS], ["CLAUDE.md", OWN_CLAUDE]]);
 
+/** GitHub answering 500 for a file it does have. */
+let hiccup = false;
 const seen = [];
 const blobs = [];
 const stub = http.createServer(async (req, res) => {
@@ -48,6 +50,7 @@ const stub = http.createServer(async (req, res) => {
   if (rest.startsWith("/contents/site/capture")) return send(404, { message: "Not Found" });
   if (rest.startsWith("/contents/") && req.method === "GET") {
     const file = decodeURIComponent(rest.slice("/contents/".length));
+    if (hiccup) return send(500, { message: "Server Error" });
     if (!onBranch.has(file)) return send(404, { message: "Not Found" });
     return send(200, { type: "file", encoding: "base64", content: Buffer.from(onBranch.get(file), "utf8").toString("base64") });
   }
@@ -102,6 +105,13 @@ check("every other file is pushed as sent", out.get("TASKS.md") === "# Tasks\n" 
 onBranch.delete("AGENTS.md");
 const second = await push([{ path: "AGENTS.md", content: agentsFile() }]);
 check("where there is no AGENTS.md, the contract is the whole file", second.out.get("AGENTS.md") === agentsFile());
+
+/* GitHub hiccups while the owner's AGENTS.md is read: nothing is pushed over it. */
+onBranch.set("AGENTS.md", OWN_AGENTS);
+hiccup = true;
+const third = await push([{ path: "AGENTS.md", content: agentsFile() }]);
+hiccup = false;
+check("when GitHub cannot hand AGENTS.md over just now, the publish stops rather than write over it", third.r.ok === false && third.r.reason === "github" && !seen.some((l) => /^(PATCH|POST) .*\/git\//.test(l)), third.r.message ?? "");
 
 stub.close();
 const failed = results.filter((x) => !x).length;

@@ -284,6 +284,45 @@ export function isTaken(v: unknown): v is Taken {
 /* The merge                                                           */
 /* ------------------------------------------------------------------ */
 
+/** Never searched for a part's id: who the part is, where it was read from, and words a person reads. */
+const NO_IDS = new Set(["id", "pageId", "from", "source", "hooks", "content", "label", "prompt"]);
+
+/** A value with every part id in it that has moved written as the id it moved to: alone, or in a list ("n_a, n_b"). */
+function movedIds(v: unknown, moved: ReadonlyMap<string, string>): unknown {
+  if (typeof v === "string") return moved.get(v) ?? (/[\s,|;]/.test(v) && v.length < 4000 ? v.split(/([\s,|;]+)/).map((bit) => moved.get(bit) ?? bit).join("") : v);
+  if (Array.isArray(v)) return v.map((x) => movedIds(x, moved));
+  if (isRec(v)) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, movedIds(x, moved)]));
+  return v;
+}
+
+/**
+ * THE NEW DOCUMENT UNDER THE BOARD'S IDS. An imported part is numbered by its
+ * place on the page (`n_home_box_63`), so one part added above it shifts every
+ * number after. A part the board has keeps the board's id; any other part whose
+ * number the board already uses gets one of its own; and what names a part by
+ * id inside the document (`follows`) is written to match. Mixed, two parts
+ * shared an id and a part the owner had added was dropped for one that took its
+ * number (`tests/sitehunt-import.mjs`).
+ */
+function underBoardIds<N extends MergeNode>(board: MergeDoc<N>, next: MergeDoc<N>, bKeys: readonly string[], nKeys: readonly string[]): MergeDoc<N> {
+  const boardId = new Map(board.nodes.map((n, i) => [bKeys[i]!, n.id]));
+  const used = new Set([...board.nodes, ...next.nodes].map((n) => n.id));
+  const held = new Set(board.nodes.map((n) => n.id));
+  const ids = next.nodes.map((n, i) => {
+    const own = boardId.get(nKeys[i]!);
+    if (own !== undefined) return own;
+    if (!held.has(n.id)) return n.id;
+    let k = 2;
+    while (used.has(`${n.id}_${k}`)) k++;
+    used.add(`${n.id}_${k}`);
+    return `${n.id}_${k}`;
+  });
+  const moved = new Map<string, string>();
+  next.nodes.forEach((n, i) => { if (n.id !== ids[i]) moved.set(n.id, ids[i]!); });
+  if (!moved.size) return next;
+  return { ...next, nodes: next.nodes.map((n, i) => ({ ...Object.fromEntries(Object.entries(n).map(([k, v]) => [k, NO_IDS.has(k) ? v : movedIds(v, moved)])), id: ids[i]! }) as N) };
+}
+
 /** With no record: the facets the owner alone writes, or that are his once he has moved the part. */
 function carefulEdited(p: string, board: MergeNode, v: unknown, next: unknown): boolean {
   if (p.startsWith("work/")) return !empty(v) && print(v) !== print(next);
@@ -296,14 +335,16 @@ function carefulEdited(p: string, board: MergeNode, v: unknown, next: unknown): 
  * The new document laid over the board, the owner's changes kept.
  * `taken` is the record of the board as brought in, or null for the careful
  * merge. The new document is as imported (attached, swept, its palette
- * landed); what comes back is the document to load.
+ * landed); what comes back is the document to load, and `next` as it is under
+ * the board's ids, which is what the new record is taken of.
  */
-export function keepOwnerEdits<N extends MergeNode>(board: MergeDoc<N>, given: Taken | null, next: MergeDoc<N>): { doc: MergeDoc<N>; kept: Kept } {
+export function keepOwnerEdits<N extends MergeNode>(board: MergeDoc<N>, given: Taken | null, incoming: MergeDoc<N>): { doc: MergeDoc<N>; kept: Kept; next: MergeDoc<N> } {
   const kept: Kept = { edited: [], added: [], stayDeleted: 0, gone: 0, fresh: 0, doc: [], by: given ? "record" : "careful" };
   /* A record from before hooks were the key is read by hooks where the board says which, and by path for the parts the board no longer has. */
   const legacy = !!given && given.keys !== "hook";
   const taken = given && legacy ? rekeyed(given, board) : given;
-  const bKeys = keysOf(board.nodes), nKeys = keysOf(next.nodes);
+  const bKeys = keysOf(board.nodes), nKeys = keysOf(incoming.nodes);
+  const next = underBoardIds(board, incoming, bKeys, nKeys);
   const nPaths = legacy ? keysOf(next.nodes, "selector") : null;
   const onBoard = new Map(board.nodes.map((n, i) => [bKeys[i]!, n]));
   const inNext = new Set(nKeys);
@@ -329,7 +370,8 @@ export function keepOwnerEdits<N extends MergeNode>(board: MergeDoc<N>, given: T
       const v = bf.get(p);
       if (!edited(key, p, bn, v, nf.get(p))) continue;
       if (print(v) === print(nf.get(p))) continue;
-      if (empty(v)) merged.delete(p); else merged.set(p, v);
+      /* Emptied is a value (words cleared are "", never no words at all); only what the board does not have goes. */
+      if (v === undefined) merged.delete(p); else merged.set(p, v);
       mine.push(p);
     }
     /* A feature he kept switched on stays on even where the new capture dropped it; one he took off stays off. */
@@ -372,7 +414,7 @@ export function keepOwnerEdits<N extends MergeNode>(board: MergeDoc<N>, given: T
     if (v === undefined) delete o[k]; else o[k] = v;
     kept.doc.push(p);
   }
-  return { doc: { ...next, ...doc, nodes: out } as MergeDoc<N>, kept };
+  return { doc: { ...next, ...doc, nodes: out } as MergeDoc<N>, kept, next };
 }
 
 /** One line saying what was kept, for the import's toast and strip. */

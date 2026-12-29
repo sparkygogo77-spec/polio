@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { findPlaywright, NO_PLAYWRIGHT, type PWContext, type PWPage } from "../headless";
 import { readZipInfo } from "@/features/studio/zipFile";
-import { checkZip, contentType, fileFor, hadScripts, MAX_ZIP_BYTES, sansScripts, ZIP_BUDGET_MS, ZIP_REFUSAL_SAYS } from "@/features/studio/bring-in";
+import { checkZip, contentType, fileFor, hadScripts, macJunk, MAX_ZIP_BYTES, sansScripts, ZIP_BUDGET_MS, ZIP_REFUSAL_SAYS } from "@/features/studio/bring-in";
 import { MAX_ELEMENTS } from "@/features/studio/siteFetch";
 import { CANDIDATES, FACES, MEASURE, PARTS, type Candidate, type PageRead } from "@/features/studio/bring-in";
 import { carryFaces, type FacesRead } from "@/features/studio/look";
@@ -63,8 +63,9 @@ export async function POST(request: Request) {
   const name = (file.name || "page.zip").replace(/[^\w.\- ]+/g, "").slice(0, 80) || "page.zip";
 
   const bytes = new Uint8Array(await file.arrayBuffer());
-  const { files, why } = readZipInfo(bytes);
-  if (!files) return no(why ?? "not-a-zip", ZIP_REFUSAL_SAYS[why ?? "not-a-zip"]);
+  const { files: all, why } = readZipInfo(bytes);
+  if (!all) return no(why ?? "not-a-zip", ZIP_REFUSAL_SAYS[why ?? "not-a-zip"]);
+  const files = all.filter((f) => !macJunk(f.name));
   const checked = checkZip(files, bytes.length);
   if (!checked.ok) return no(checked.why, checked.says);
   /* The page a builder.json names is the page, when the zip has it; else the one the zip would open. */

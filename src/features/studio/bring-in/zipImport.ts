@@ -96,6 +96,15 @@ export function insideZip(name: string): boolean {
 }
 
 /**
+ * A Mac's own litter in a zip: the __MACOSX folder and the "._name" beside a
+ * file (its Finder notes, under the file's own extension), and .DS_Store. A
+ * "._about.html" was read as a page of the site, all of it noise.
+ */
+export function macJunk(name: string): boolean {
+  return /(^|\/)__MACOSX\//.test(name) || /(^|\/)(\._[^/]*|\.DS_Store)$/.test(name);
+}
+
+/**
  * Which file is the page.
  *
  * `index.html` nearest the root; failing that, `index.htm`; failing that,

@@ -312,11 +312,13 @@ export function FromASite({ space }: { space: Space }) {
     /* The board as brought in, recorded; and, keeping, the owner's changes laid back over it. */
     const src = sourceNote((copy.document as { source?: unknown }).source);
     const brought = boardNow();
-    const record = fingerprint(brought, src ? `${src.repo}${src.dir ? `/${src.dir}` : ""}@${src.commit ?? src.branch ?? copy.ref}` : `${of.owner}/${of.name}@${copy.ref}`);
+    const readFrom = src ? `${src.repo}${src.dir ? `/${src.dir}` : ""}@${src.commit ?? src.branch ?? copy.ref}` : `${of.owner}/${of.name}@${copy.ref}`;
+    let record = fingerprint(brought, readFrom);
     let keptLine = "";
     let keptDetails = "";
     if (board) {
-      const { doc, kept } = keepOwnerEdits(board, taken, brought);
+      const { doc, kept, next } = keepOwnerEdits(board, taken, brought);
+      record = fingerprint(next, readFrom);
       type S = ReturnType<typeof useStudio.getState>;
       useStudio.setState({ nodes: doc.nodes, format: doc.format as S["format"], brief: doc.brief as S["brief"], look: doc.look as S["look"] });
       /* One short line with no names in it; the part-by-part account is the strip's "details". */
@@ -532,11 +534,13 @@ export function FromASite({ space }: { space: Space }) {
     }
     /* The board as brought in, recorded; and, keeping, the owner's changes laid back over it (`reimport.ts`). */
     const brought = boardNow();
-    const record = fingerprint(brought, `${styleSource.repo}@${styleSource.commit ?? styleSource.ref}`);
+    const readFrom = `${styleSource.repo}@${styleSource.commit ?? styleSource.ref}`;
+    let record = fingerprint(brought, readFrom);
     let keptLine = "";
     let keptDetails = "";
     if (board) {
-      const { doc: merged, kept } = keepOwnerEdits(board, taken, brought);
+      const { doc: merged, kept, next } = keepOwnerEdits(board, taken, brought);
+      record = fingerprint(next, readFrom);
       type S = ReturnType<typeof useStudio.getState>;
       /* The look is his where he changed it (the palette); where the code stands (`styleSource`) is this reading's, never the board's old one. */
       const look = { ...(merged.look as S["look"]), styleSource: (brought.look as { styleSource?: StyleSource }).styleSource };

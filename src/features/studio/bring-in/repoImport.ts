@@ -161,6 +161,11 @@ export interface Repo {
  * suffix is dropped, because that is what a clone line ends with and it is
  * the line most likely to be pasted.
  */
+/** An address's escapes undone; one with a stray % in it ("50%-off.png") is read as it is written, never a throw. */
+function unescaped(s: string): string {
+  try { return decodeURIComponent(s); } catch { return s; }
+}
+
 export function readRepo(raw: string): Repo | null {
   let text = (raw ?? "").trim();
   if (!text || text.length > 400) return null;
@@ -179,7 +184,7 @@ export function readRepo(raw: string): Repo | null {
     if (parts.length < 2) return null;
     const at = parts.indexOf("tree");
     /* `/tree/<ref>/<folder…>`: the ref is one segment, and what follows is the site's folder. */
-    if (at === 2 && parts[3]) { ref = decodeURIComponent(parts[3]); dir = parts.slice(4).map(decodeURIComponent).join("/") || null; }
+    if (at === 2 && parts[3]) { ref = unescaped(parts[3]); dir = parts.slice(4).map(unescaped).join("/") || null; }
     text = `${parts[0]}/${parts[1]}`;
   }
   const cut = text.lastIndexOf("@");
@@ -266,14 +271,15 @@ export function referenced(text: string, from: string, paths: ReadonlySet<string
     for (const b of p.split("/")) { if (b === "..") { if (!bits.length) return null; bits.pop(); } else if (b && b !== ".") bits.push(b); }
     return bits.join("/");
   };
-  const re = /(?:\b(?:src|href|poster|data-src)\s*=\s*["']([^"'#?]+)|url\(\s*["']?([^"')#?]+)|@import\s+["']([^"'#?]+)|\bsrcset\s*=\s*["']([^"']+))/gi;
+  const re = /(?:\b(?:src|href|poster|data-src)\s*=\s*(?:["']([^"'#?]+)|([^\s"'>#?]+))|url\(\s*["']?([^"')#?]+)|@import\s+["']([^"'#?]+)|\bsrcset\s*=\s*["']([^"']+))/gi;
   for (const m of text.matchAll(re)) {
-    const raw = m[4] ? m[4].split(",").map((c) => c.trim().split(/\s+/)[0] ?? "") : [m[1] ?? m[2] ?? m[3] ?? ""];
+    /* Quoted, unquoted (minified HTML), url(), @import; a srcset is a list. */
+    const raw = m[5] ? m[5].split(",").map((c) => c.trim().split(/\s+/)[0] ?? "") : [m[1] ?? m[2] ?? m[3] ?? m[4] ?? ""];
     for (const r0 of raw) {
       const r = r0.trim();
       if (!r || /^[a-z][a-z0-9+.-]*:|^\/\//i.test(r)) continue;
       const tries = r.startsWith("/") ? [...folders.map((f) => `${f}${r.slice(1)}`), r.slice(1)] : [`${dir}${r}`];
-      for (const t of tries) { const n = norm(decodeURIComponent(t)); if (n && paths.has(n)) { out.add(n); break; } }
+      for (const t of tries) { const n = norm(unescaped(t)); if (n && paths.has(n)) { out.add(n); break; } }
     }
   }
   return [...out];
