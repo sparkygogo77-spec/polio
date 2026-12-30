@@ -11,22 +11,21 @@ Read **AGENTS.md** first (§2b is the quick reference). It is the contract; this
 
 ## Reaching another project
 Only when the task names one. Look it up, then open that one folder:
-- `../agents/project-repos.json`: each project's source folder
-- `../agents/model-folders.json`: each project's model folders
+- `../New folder/agents/project-repos.json` (or `../agents/project-repos.json`): each project's source folder
+- `../New folder/agents/model-folders.json` (or `../agents/model-folders.json`): each project's model folders
 
-Never scan `..` or the other `work-*` checkouts.
+Never scan `../New folder` or old `work-*` checkouts.
 
 ## Commands
 ```
 npm.cmd run typecheck
 npm.cmd run test:changed
-npm.cmd run build      # set POLIO_TURBO_ROOT to the parent folder first
+npm.cmd run build
 ```
-Never run `npm ci` in a `work-*` checkout; its packages are shared.
 
 ## Coordinating (only if you hold the Neon seat)
-- Rules: `../handovers/COORDINATOR-PLAYBOOK.md` · Live state: `../handovers/HANDOVER.json`
-- Solved problems, before changing a subsystem: `../knowledge/INDEX.md`
+- Rules: `../New folder/handovers/COORDINATOR-PLAYBOOK.md` · Live state: `../New folder/handovers/HANDOVER.json`
+- Solved problems, before changing a subsystem: `../New folder/knowledge/INDEX.md`
 
 ## Talking to J
 `✓` done · `→` running or next · `?` needs J. One subject a line, plain words,
