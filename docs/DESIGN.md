@@ -640,8 +640,8 @@ guess at:
    is made — not after, not at the next prompt — fetch the remote, look at
    every branch that moved (`git fetch --prune`, then ahead/behind against
    each), read what arrived, merge what relates, and only then commit and
-   push. `.claude/hooks/catch-up.sh` does the fetch and the report at the
-   start of every turn; the check before the commit is the session's own.
+   push. `.claude/hooks/catch-up.sh` reports at the start of every turn, from
+   a fetch at most 10 minutes old; the check before the commit is the session's own.
 10. **A check presses a wheel piece by its label, never by its bounding
     box.** On a square wheel the outer blocks are L-shaped, and an L's box
     centre is the empty corner it wraps: a click aimed there lands on

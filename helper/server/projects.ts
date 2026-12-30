@@ -31,8 +31,8 @@ export interface ModelFile { name: string; path: string; ext: "blend" | "glb"; s
 export interface ModelGroup { name: string; models: ModelFile[] }
 export interface ProjectList { ok: true; projects: { id: string; name: string; groups: ModelGroup[]; count: number; problems?: ShelfProblem[] }[]; blender: boolean; shelf?: ShelfState }
 
-/** Folders that are working or old copies, never models J looks at: anything starting "_" or "." as well. */
-const SKIP = ["node_modules", "renders", "review-site", "review-data", "site-data", "site-10", "bridge", "mods", "texture_library", "ref"];
+/** Folders that are working or old copies, never models J looks at: anything starting "_" or "." as well. "mc-*": the mod's Java worktrees. */
+const SKIP = ["node_modules", "renders", "review-site", "review-data", "site-data", "site-10", "bridge", "mods", "texture_library", "ref", "mc-*"];
 const MODEL = /\.(blend|glb)$/i;
 /** Blender's own and the bridge's safety copies. */
 const COPY = /\.(bridge|polio)-\d+\.blend$/i;
@@ -103,7 +103,15 @@ function dirCards(dir: string, idx?: DirIndex, names?: string[]): DirCards | nul
   return v;
 }
 
-function walk(dir: string, rootRel: string, depth: number, skip: Set<string>, out: ModelFile[], idx: DirIndex) {
+/** Whether a folder's name is skipped: a whole name, or a prefix when the entry ends in "*" ("mc-*"). Any case. */
+export function skipper(list: string[]): (name: string) => boolean {
+  const all = list.map((s) => s.toLowerCase());
+  const names = new Set(all.filter((s) => !s.endsWith("*")));
+  const starts = all.filter((s) => s.endsWith("*")).map((s) => s.slice(0, -1)).filter(Boolean);
+  return (name) => { const n = name.toLowerCase(); return names.has(n) || starts.some((s) => n.startsWith(s)); };
+}
+
+function walk(dir: string, rootRel: string, depth: number, skip: (name: string) => boolean, out: ModelFile[], idx: DirIndex) {
   let ents: Dirent[];
   try { ents = readdirSync(dir, { withFileTypes: true }); } catch { return; }
   dirCards(dir, idx, ents.map((e) => e.name));
@@ -114,7 +122,7 @@ function walk(dir: string, rootRel: string, depth: number, skip: Set<string>, ou
     let isDir = e.isDirectory();
     if (e.isSymbolicLink()) { try { isDir = statSync(full).isDirectory(); } catch { continue; } }
     if (isDir) {
-      if (depth <= 0 || n.startsWith("_") || n.startsWith(".") || skip.has(n.toLowerCase())) continue;
+      if (depth <= 0 || n.startsWith("_") || n.startsWith(".") || skip(n)) continue;
       walk(full, rootRel, depth - 1, skip, out, idx);
     } else if (MODEL.test(n) && !COPY.test(n)) {
       let st;
@@ -195,7 +203,7 @@ function statsOf(file: string, ext: "blend" | "glb", idx?: DirIndex): ModelStats
 
 /** A project's models, grouped by the first folder under its root ("Loose" for the root's own files), newest first. */
 export function groupsOf(p: ModelProject): ModelGroup[] {
-  const skip = new Set([...SKIP, ...(p.skip ?? [])].map((s) => s.toLowerCase()));
+  const skip = skipper([...SKIP, ...(p.skip ?? [])]);
   const all: ModelFile[] = [];
   walk(p.root, p.root, DEPTH, skip, all, new Map());
   const by = new Map<string, ModelFile[]>();

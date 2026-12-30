@@ -22,6 +22,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { startJob, type Job } from "../jobs/job.ts";
 import { PROGRESS_RULES } from "./brief.ts";
+import { withPrivacy } from "./privacy.ts";
 import { readLines, StreamReader } from "./stream.ts";
 import type { Adapter, AgentEvent, AgentRun, LaneSpec } from "./types.ts";
 
@@ -73,7 +74,7 @@ export function pcPlanAdapter({ command, permissionMode = "auto" }: PlanOptions)
         ...(spec.resume ? ["--resume", spec.resume] : []),
         ...(spec.model ? ["--model", spec.model] : []),
       ];
-      const job: Job = startJob(command.file, args, { cwd: spec.cwd, env: spec.env });
+      const job: Job = startJob(command.file, args, { cwd: spec.cwd, env: withPrivacy(spec.env) });
       job.child.stdin!.write(userLine(spec.prompt));
       const reader = new StreamReader();
       async function* events(): AsyncGenerator<AgentEvent> {

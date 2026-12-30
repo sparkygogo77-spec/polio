@@ -7,6 +7,7 @@
  * Tests never use this: they pass their own Ask.
  */
 import { spawn } from "node:child_process";
+import { withPrivacy } from "../agents/privacy.ts";
 import type { Ask } from "./lead.ts";
 
 /**
@@ -22,7 +23,7 @@ export function claudeAsk({ file, args: before = [], cwd, env = process.env, tim
 }): Ask {
   return (prompt, { model }) => new Promise((resolve, reject) => {
     const args = [...before, "-p", "--output-format", "json", "--model", model, "--allowedTools", "Read,Grep,Glob", "--disallowedTools", LEAD_NEVER.join(",")];
-    const child = spawn(file, args, { cwd, env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+    const child = spawn(file, args, { cwd, env: withPrivacy(env), stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
     let out = "", err = "";
     const timer = setTimeout(() => { child.kill(); reject(new Error(`the lead took over ${timeoutMs / 1000} s`)); }, timeoutMs);
     child.stdout.on("data", (d) => (out += d));

@@ -1,0 +1,35 @@
+# Kept out of Gemini's view of the Builder: installed, built, captured or binary, never source.
+# Anything here can still be opened by naming it.
+node_modules/
+.next/
+out/
+build/
+.screenshots/
+.scratch/
+.test-timings.json
+*.tsbuildinfo
+*.log
+package-lock.json
+
+# Captured sites (the capture tool's code stays visible)
+capture/sites/
+capture/versions/
+capture/assets/
+capture/.fixtures/
+capture/site/capture/routes/
+capture/fixtures/*.tar.xz
+
+# Models, sounds and pictures
+public/range/
+public/models/
+public/sounds/
+public/samples/
+public/skins/
+public/construct/
+public/ocmap/
+docs/shots/
+tests/*.png
+
+# Large generated or historical text
+handovers/interface-map.json
+docs/BUILDER-HISTORY.md

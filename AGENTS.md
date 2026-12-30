@@ -74,12 +74,15 @@ Checklist before you say a feature is done:
 
 The Builder lives in `src/features/studio/`, `src/features/agents/`, `src/features/models/`, `src/features/hub/`, and `src/features/previews/`.
 - **Full historical Builder changelog & feature notes (3,500 lines):** archived in `docs/BUILDER-HISTORY.md` (read only when debugging an older feature).
-- **Team Language & Hybrid C+ Rules (all agents: Claude, Opus, Fable, Astra, Dot, Neon):**
-  1. Talk to J in short, plain English — answer first, no walls of file links, explain any technical word in everyday language.
-  2. Routing: **Astra** = blocky guns, gun animations, fast local UI tweaks; **Opus** = large multi-file game/mod code & sculpted bosses; **Fable** = risky multi-file refactors, deep cross-system bugs, independent audits, release gating; **Neon** = visual/ADS checks, parallel blocky guns, cross-agent steering.
-  3. 3D Models: **320–480 bold chunky boxes** (matching J's 9/10 `1911`), embedded `NearestFilter` pixel-art atlas, true forward (`+X`) First-Person ADS sights, real `idle`/`fire`/`reload` clips, zero smooth primitives or stars, must pass `node agents/round-check.mjs --file <glb> --expect-clips`.
-  4. 3D Rounds in `handovers/lanes.json`: always include `view: model`, full `glb: C:/Users/Josh/Documents/LanternLive/...`, `card: ...card.json`, `model`, `clip`, `box_count`, `faces`, and `part_ids` so Builder opens the interactive 3D floating `+Use` + cameras + cyclable options view instead of static pictures.
-  5. Local Builder & Helper: registered local previews (`handovers/sessions/test-servers.json`) may read Helper & save J's ratings/notes/scenes (`POST /lanes/press`, `/lanes/answer`, `/lanes/ask`, `/lanes/archive`, `/lanes/name`, `/lanes/tune`, `/lanes/scene`, `/lanes/mobs`), while system/process actions stay `403`. Use `POLIO_TURBO_ROOT` set to workspace parent when running `npm run build` in a junctioned worktree.
+- **Start here, not in the parent folder.** This checkout is the whole Builder. Reach into another project only when the task names it: `../agents/project-repos.json` says which folder holds each project's source, `../agents/model-folders.json` which folders hold its models. Open that one folder; never scan `..` or its other `work-*` checkouts.
+- **Team rules (v4.1; the full text is `../handovers/COORDINATOR-PLAYBOOK.md`):**
+  1. Talk to J in the symbol checklist: `✓` done, `→` running or next, `?` needs J; one subject a line, plain words, no file names, hashes or lane codes. Show screenshots for visual changes.
+  2. Who does what: **Neon** leads and may edit code; **Opus 5.6 Low** codes, reviews and polishes 3D; **Opus 5.6 Medium** plans multi-file work and reviews deep diffs; **Fable 5.2 Medium** does periodic architecture and risk checks; **Astra** reviews, fixes and tests code, never 3D modelling; **Helium** scouts and drafts geometry, never alone on a hero model.
+  3. 3D box budgets: pistols 1,000–1,350; SMGs 1,350–1,650; rifles and shotguns 1,600–2,000; snipers 1,900–2,400; rings and props 320–650; large props and vehicles 8k–25k+; maps and bosses 40k–160k+. Guns carry all 7 clips (`idle`, `fire`, `fire_last`, `reload`, `reload_empty`, `inspect`, `sprint`), a `NearestFilter` pixel atlas, no smooth meshes. Gate: `node ../agents/round-check.mjs --file <glb> --expect-clips`.
+  4. 3D rounds are staged live in `../handovers/lanes.json` with `"view": "model"`, never as still pictures.
+  5. Playable work goes into the Builder's existing sandbox, never a separate test plane or server. Optional simulators live in `src/systems/<id>/` and load on demand.
+  6. Look up `../knowledge/INDEX.md` before changing maps, 3D models, game or physics, website or design, or controls.
+  7. In a `work-*` checkout set `POLIO_TURBO_ROOT` to the parent folder before `npm run build`, and never run `npm ci`.
 
 ## 3. Toasts: never repeat yourself
 
@@ -450,9 +453,10 @@ can be older than the code that is live. Before changing a shared file — the
 Builder's canvas, wheel, panels and store are the ones that move — fetch the
 default branch, read what is there now, and write your change to fit it.
 
-`.claude/hooks/catch-up.sh` does the fetch on every prompt and reports how far
-this branch has drifted — from the default branch, and from every other branch
-that has commits this one lacks, naming their newest work. It only reports:
+`.claude/hooks/catch-up.sh` runs on every prompt and reports how far this branch
+has drifted — from the default branch, and from up to 8 branches that moved in
+the last 7 days, naming their newest work. It fetches only when the last fetch
+is over 10 minutes old (`CATCHUP_FETCH=1` fetches now). It only reports:
 whether to merge is yours to judge, because only you know what is half-finished
 in your tree. Nothing about it is required for the app to build; delete it and
 the rule above still stands.
