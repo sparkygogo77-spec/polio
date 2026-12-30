@@ -64,6 +64,8 @@ export function ContextMenuProvider({ children }: { children: React.ReactNode })
 
   React.useEffect(() => {
     const onContext = (e: MouseEvent) => {
+      // Respect canvases/controls (like 3D OrbitControls on the OC 3D Map) that already claimed right-click.
+      if (e.defaultPrevented) return;
       const stack = collectStack(e.target, e.clientX, e.clientY);
       // Native menu inside text fields unless a scope explicitly claims them.
       if (stack.length === 0 && isTypingTarget(e.target)) return;

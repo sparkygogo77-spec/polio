@@ -989,6 +989,7 @@ export class OcMapStage {
     this.renderer.domElement.addEventListener("pointermove", this.handlePointerMove);
     this.renderer.domElement.addEventListener("pointerup", this.handlePointerUp);
     this.renderer.domElement.addEventListener("pointerleave", this.handlePointerLeave);
+    this.renderer.domElement.addEventListener("contextmenu", this.handleContextMenu);
     this.renderer.domElement.addEventListener("webglcontextlost", this.handleContextLost, false);
     this.renderer.domElement.addEventListener("webglcontextrestored", this.handleContextRestored, false);
 
@@ -1170,6 +1171,11 @@ export class OcMapStage {
     this.cameraGoal = { position: pos, target };
   }
 
+  private readonly handleContextMenu = (ev: MouseEvent): void => {
+    ev.preventDefault();
+    ev.stopPropagation();
+  };
+
   private readonly handleContextLost = (ev: Event): void => {
     ev.preventDefault();
     this.contextLost = true;
@@ -1226,6 +1232,7 @@ export class OcMapStage {
     dom.removeEventListener("pointermove", this.handlePointerMove);
     dom.removeEventListener("pointerup", this.handlePointerUp);
     dom.removeEventListener("pointerleave", this.handlePointerLeave);
+    dom.removeEventListener("contextmenu", this.handleContextMenu);
     dom.removeEventListener("webglcontextlost", this.handleContextLost);
     dom.removeEventListener("webglcontextrestored", this.handleContextRestored);
 
