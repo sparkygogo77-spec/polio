@@ -3,7 +3,7 @@ import * as React from "react";
 import { ImagePlus } from "lucide-react";
 import { Button } from "@/core/ui";
 import { selection } from "@/features/models/float/oneFocus";
-import type { PromptPictures } from "../park/promptPictures";
+import { PICS_MAX, type PromptPictures } from "../park/promptPictures";
 
 export function modelChips(model?: string, part?: string) {
   return model ? `[Model: ${model}] [Part: ${part || "Whole model"}]` : "";
@@ -31,7 +31,7 @@ export function NoteUpload({ pictures, busy }: { pictures: PromptPictures; busy:
       void pictures.upload(files);
     }} />
     <Button type="button" size="iconXs" aria-label="Attach images" title="Choose images or paste in the note"
-      disabled={busy || pictures.reading || pictures.count >= 8} loading={pictures.reading}
+      disabled={busy || pictures.reading || pictures.count >= PICS_MAX} loading={pictures.reading}
       onClick={() => input.current?.click()}><ImagePlus /></Button>
   </>;
 }

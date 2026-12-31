@@ -36,7 +36,7 @@ import { useSandbox } from "@/features/creatures/sandbox";
 import { drawnBoxes, FOOT_BARS, keepRateLow, liftOver, modelBox } from "@/features/models/float/clear";
 import { readModelList, modelUrl, useModelList } from "@/features/agents/coordpanel/files/data";
 import { takesOf } from "@/features/playtest/takes";
-import { postPress } from "@/features/markup/MarkupLayer";
+import { postPress } from "@/features/markup/postPress";
 import { usePanels } from "../pane/panels";
 import { findAt, whereWords, boxNow, type Found } from "./pick";
 import { SWATCHES, clearBlocks, coatCount, paintBlocks, paintObject, isPainted } from "./paint";

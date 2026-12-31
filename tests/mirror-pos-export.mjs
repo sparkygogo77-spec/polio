@@ -208,6 +208,7 @@ if (process.argv[2]) await test("by hand in the Builder: bring in, press, remap,
       await page.waitForFunction(() => !!window.__home, null, { timeout: 60_000 });
       await page.evaluate(() => window.__home.open());
       await page.click("[data-home-tab='pages']");
+      await page.click("[data-home-page-tab='helpers']"); // Pages shows one category at a time
       await page.click("[data-home-page='tray']");
       await page.waitForSelector("[data-mirror-menu]");
       await page.click("[data-mirror-tab='external']");

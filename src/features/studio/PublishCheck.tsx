@@ -12,7 +12,6 @@
  * back. A fixed line goes from the list at once. `tests/publish-check.mjs`.
  */
 import * as React from "react";
-import { create } from "zustand";
 import { AlertTriangle, Check, Eye, GitPullRequest, Globe, Wrench } from "lucide-react";
 import { Dialog } from "@/core/ui/dialog";
 import { Button } from "@/core/ui/button";
@@ -27,7 +26,8 @@ import { activeProject } from "@/features/builds/store";
 import { issueFiles, pushBranch } from "./send-out";
 import { goToPart } from "./panels/ui";
 import { stillCopyWords, useStillCopy } from "./stillCopy";
-import { closeRepoPicker, openRepoPicker } from "./RepoPicker";
+import { closeRepoPicker, openRepoPicker } from "./repoDoor";
+import { useCheck } from "./dialogDoors";
 
 /** The board read now, as the check wants it. */
 export async function readBoard(): Promise<Problem[]> {
@@ -46,8 +46,6 @@ export async function readBoard(): Promise<Problem[]> {
     },
   });
 }
-
-const useCheck = create<{ open: boolean; problems: Problem[]; go: (() => void) | null }>(() => ({ open: false, problems: [], go: null }));
 
 /**
  * Read the board, and publish when it is clean; otherwise show the list,

@@ -38,6 +38,7 @@ import { useHeadSlot } from "@/features/studio/page/headSlots";
 import { InstallHelper } from "./connect/InstallHelper";
 import { ACTION_WORDS, DOCK_URL, HELPER_ORIGIN, PART_ACTIONS, START_LINK, checkContext, contextFor, installLine, uninstallLine, type AgentsContext, type PartAction, type PartLike, type SystemLike } from "./context";
 import { readOrbit, useOrbitState } from "./coordpanel/orbit";
+import { ACTION_ICONS } from "./actionIcons";
 import { closeAction, closeAsk, closeDock, openDock, openManager, pressCoordinator, reachHelper, useAgents } from "./store";
 import { AgentsManager, warmManager } from "./AgentsManagerLazy";
 import { listen } from "./bridge";
@@ -54,7 +55,6 @@ import { COMPACT_CSS } from "./panel/compact";
 import { OFF_WORDS, askWords, blockedWords, pressAllow, reachCase, rowsFromWords, rowsStale, useAllow } from "./panel/connect";
 import { NOT_PAIRED_WORDS, QuoteButton, QuoteComposer, canSend, hearPairing, needsPair, sendWords, startPairing, stopPairing, useConnect } from "./panel";
 
-export const ACTION_ICONS: Record<PartAction, typeof Bot> = { change: Pencil, features: Lightbulb, security: ShieldCheck, backend: Server, explain: Code2 };
 
 /** The context for a part (or the picked one), read from the board as it is now. */
 export function readContext(action: PartAction | null, partId: string | null): AgentsContext {

@@ -22,7 +22,7 @@ import { LAYERS } from "@/core/layers";
 import * as React from "react";
 import { CropPicker } from "@/features/studio/CropPicker";
 import { elementMap } from "@/features/markup/register";
-import { postPress } from "@/features/markup/MarkupLayer";
+import { postPress } from "@/features/markup/postPress";
 import { markSent, useMarkup } from "@/features/markup/store";
 import { isOpen as pastePicOpen, openPastePic } from "@/features/studio/pastepic/store";
 import { composeLook, layerRows, OWN, rowsWithPictures, rowWords } from "./compose";

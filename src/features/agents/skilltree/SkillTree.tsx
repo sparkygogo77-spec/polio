@@ -15,7 +15,7 @@ import { STATE_COLOUR } from "../lanes";
 import { CORE, changedLabel, mayWords, setLiveKits, useKits, usesOf, wordsLabel, type Kit, type KitId, type KitRead } from "./kits";
 import { KitIcon } from "./KitIcon";
 import { DETAIL_W, detailSpot } from "./detailSpot";
-import { postPress } from "@/features/markup/MarkupLayer";
+import { postPress } from "@/features/markup/postPress";
 import { closeSkillTree, openKitNode, setLook, useSkillTree, type TreeLook } from "./store";
 
 const INK = "#f6f1ff", SOFT = "#d9d0ee";

@@ -171,9 +171,13 @@ function serverOf(header) {
 /** The arguments a test takes, from its usage line, filled in for this run. */
 function argsOf(name, header, src, url) {
   if (ARGS[name]) return ARGS[name](url);
-  const usage = header.split("\n").find((l) => l.includes(`node tests/${name}.mjs`));
+  /* A header may show the test twice, without a server ("the rules alone") and with one: the line with the address is the whole test. */
+  const usages = header.split("\n").filter((l) => l.includes(`tests/${name}.mjs`));
+  const plain = usages.find((l) => l.includes(`node tests/${name}.mjs`));
+  const usage = plain && (usages.find((l) => /https?:\/\//.test(l)) ?? plain);
   if (usage) {
-    const rest = usage.slice(usage.indexOf(`${name}.mjs`) + name.length + 4).replace(/#.*$/, "").trim();
+    /* Two spaces or more end the command: what follows says in words what it does. */
+    const rest = usage.slice(usage.indexOf(`${name}.mjs`) + name.length + 4).replace(/#.*$/, "").trim().split(/\s{2,}/)[0];
     const tokens = rest.match(/<[^>]*>|\[[^\]]*\]|\S+/g) ?? [];
     const out = [];
     for (const t of tokens) {

@@ -2,13 +2,17 @@ import { AppWindow, Bot, Flag, LineChart, PanelLeftClose, PanelLeftOpen } from "
 import { openPage } from "@/core/shell/workspacePages";
 import { defineFeature, type MenuEntry } from "@/core/types";
 import { useStudio } from "@/features/studio/board/store";
-import { AgentsHost, ACTION_ICONS } from "./AgentsLeft";
+import dynamic from "next/dynamic";
+import { ACTION_ICONS } from "./actionIcons";
 import { ACTION_WORDS, PART_ACTIONS } from "./context";
-import { NamingLayer } from "./naming/NamingLayer";
 import { closeDock, openDock, useAgents } from "./store";
 import { toggleFloat } from "./FloatPanel";
 import { leadSetting } from "@/features/ext/leadSwitch";
 import { neonSetting } from "@/features/ext/neonSwitch";
+
+/* The board's own pieces load with the board, not with every page (`tests/route-split.mjs`). */
+const AgentsHost = dynamic(() => import("./AgentsLeft").then((m) => m.AgentsHost));
+const NamingLayer = dynamic(() => import("./naming/NamingLayer").then((m) => m.NamingLayer));
 
 const onSiteRoutes = ["/builder", "/builder/*", "/studio", "/studio/*"];
 

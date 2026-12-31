@@ -37,6 +37,7 @@ const tryImport = async (p) => { try { return await import(p); } catch (e) { che
 /* ------------------------------------------------------------ 1. pure: where a drop lands, the list, the words */
 const E = await tryImport("../src/features/markup/edits.ts");
 const HL = await tryImport("../helper/server/lanes.ts");
+const { MAX_EDITS } = await tryImport("../helper/server/markup.ts");
 const part = (id, name, place) => ({ how: "moved", nodeId: id, name, tag: "div", box: { x: 0, y: 0, w: 100, h: 40 }, ...(place ? { place } : {}) });
 const mv = (id, t, rel, of, ofName, after = []) => ({ id, kind: "move", note: "", after, target: t, from: { x: 0, y: 0, w: 100, h: 40 }, drop: { x: 10, y: 300, w: 100, h: 40 }, landing: { relation: rel, of, ofName, words: E ? E.landingWords(rel, ofName) : "" } });
 if (E) {
@@ -89,9 +90,9 @@ if (HL?.pressLanes) {
     { edits: [{ kind: "move", targets: [], landing: { relation: "beside", of: "x" } }] },
     { edits: [{ kind: "swap", targets: [{ how: "moved", tag: "div", box: { x: 0, y: 0, w: 1, h: 1 } }] }] },
     { edits: [{ kind: "stroke", shape: "line", points: [[0, 0]] }] },
-    { edits: Array.from({ length: 41 }, () => ({ kind: "area", targets: [] })) },
+    { edits: Array.from({ length: MAX_EDITS + 1 }, () => ({ kind: "area", targets: [] })) },
   ].map((b) => HL.pressLanes(file, { kind: "markup", target: "coordinator", ...b }, at));
-  check("4: no edits, an odd kind, a landing that isn't one, a swap of one part, a one-point stroke, 41 edits: refused", bad.every((x) => !x.ok && x.status === 400) && JSON.parse(readFileSync(file, "utf8")).length === 2, bad.map((x) => x.status).join());
+  check("4: no edits, an odd kind, a landing that isn't one, a swap of one part, a one-point stroke, one edit past the limit: refused", bad.every((x) => !x.ok && x.status === 400) && JSON.parse(readFileSync(file, "utf8")).length === 2, bad.map((x) => x.status).join());
 }
 
 /* ------------------------------------------------------------ the Builder */

@@ -33,8 +33,9 @@ import { wordsElement } from "@/features/studio/WordsInPlace";
 import { BoardChip, CHIP, chipColour, chipKind } from "./Chip";
 import { areaHolding, boxOfEdit, doOrder, isPartEdit, lineWords, nextOf, pressEdits, RESHAPES, reshapeWords, rowWords, summaryOf, toggleAfter, without, type AreaEdit, type CreateEdit, type Edit, type EdgeAction, type Reshape, type StrokeEdit } from "./edits";
 import { edgeAt, edgeLines, lookOf, type EdgeFind, type Side } from "./looks";
-import { keepSent, unansweredWords } from "./pending";
-import { clearKept, shownN, loadKept, nextIdOf, overlapOf, refusedRename, sentWords, setEdits as keepEdits, setFocus, setPics, setViewPic, setZoom, sigOf, useKept, withNoteShots, withoutRenames, type Pic, type Pics } from "./kept";
+import { keepSent } from "./pending";
+import { post, postPress } from "./postPress";
+import { clearKept, shownN, loadKept, nextIdOf, overlapOf, sentWords, setEdits as keepEdits, setFocus, setPics, setViewPic, setZoom, sigOf, useKept, withNoteShots, type Pic, type Pics } from "./kept";
 import { noteShotField } from "./NotePrompt";
 import { PartMenu, type PartAct } from "./PartMenu";
 import { onCopy } from "@/features/editbatch/onCopy";
@@ -66,7 +67,6 @@ export const INK = "#ffffff";
 export const INK_EDGE = "rgba(4,6,12,.9)";
 const BLUE = "#3aa0ff";
 const AMBER = "#ffc23a";
-const LIVE_BUILDER = "https://polio-two.vercel.app";
 const PAD = 28;
 /* 🧰 MBAR: the tool row's own colours when it has no panel to take them from (the panel gives --mk-inner / --mk-outer). */
 const SOFT = "#c9c6d6";
@@ -208,28 +208,6 @@ function wordsOfStroke(s: Pick<StrokeEdit, "elements" | "near" | "shape">): stri
   if (!names.length) return s.near.length ? `empty board, near ${s.near.map((e) => e.name || e.nodeId).slice(0, 2).join(", ")}` : "nothing named here";
   const first = names.slice(0, 3).map((n) => (n!.length > 28 ? `${n!.slice(0, 27)}…` : n)).join(", ");
   return names.length > 3 ? `${first} +${names.length - 3}` : first;
-}
-
-/** Post a press; a Helper older than renames is sent the same press with them as areas (`withoutRenames`). */
-export async function postPress(body: Record<string, unknown> & { edits?: Record<string, unknown>[] }, went?: (at?: string) => void): Promise<string> {
-  const r = await post(body, went);
-  return r && refusedRename(r) && body.edits ? post(withoutRenames(body as typeof body & { edits: Record<string, unknown>[] }), went) : r;
-}
-
-/** 🌱 GROW: the `at` the Helper gave the last press that went through. */
-async function post(body: Record<string, unknown>, went?: (at?: string) => void): Promise<string> {
-  const stop = new AbortController();
-  const timer = setTimeout(() => stop.abort(), 20_000);
-  try {
-    const r = await fetch(`${HELPER_ORIGIN}/lanes/press`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), cache: "no-store", signal: stop.signal });
-    /* Our own time limit can also end it halfway through the answer: that is a slow Helper, not a refusal. */
-    const j = (await r.json().catch((e) => { if (stop.signal.aborted) throw e; return null; })) as { ok?: boolean; error?: string; at?: string } | null;
-    /* 🌱 GROW: the press's own time, so its edits' ghosts can find their group in marks-status.json. */
-    if (r.ok && j?.ok) { went?.(typeof j.at === "string" ? j.at : undefined); return ""; }
-    return r.status === 403 ? "Not saved: the Helper on your PC is older than this Builder. It takes mark-ups once it is updated." : `Not saved: ${j?.error ?? `the Helper answered ${r.status}`}.`;
-  } catch {
-    return unansweredWords(stop.signal.aborted, window.location.origin === LIVE_BUILDER);
-  } finally { clearTimeout(timer); }
 }
 
 /** The stroke's box with room round it, and never thinner than a readable strip: a flat line keeps what is above and below it. */

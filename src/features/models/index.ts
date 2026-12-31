@@ -1,8 +1,10 @@
 import { Box } from "lucide-react";
-import { defineFeature } from "@/core/types";
-import { ModelsRedirect } from "./ModelsRedirect";
+import dynamic from "next/dynamic";
+import { defineFeature, type RouteProps } from "@/core/types";
 import { openHome } from "@/features/home/store";
 import { defaultsFor, useBallistics } from "../play/ballistics";
+
+const ModelsRedirect = dynamic<RouteProps>(() => import("./ModelsRedirect").then((m) => m.ModelsRedirect));
 
 /** 🧯 AUDITFIX: these opened the Builder, which is Home: every model's card now, in place when the Builder is up. */
 function goModels(ctx: { navigate: (path: string) => void }) {

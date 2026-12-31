@@ -15,7 +15,8 @@ import { draftOf } from "./draftShape";
  * Nothing about the box's size or look changes: `field` is three handlers, `row` is nothing until a picture is in.
  */
 
-const MAX = 8;
+/** The most pictures one box carries: the Helper's own limit (`helper/server/ext.ts#PICS_MAX`; `tests/pics-limit.mjs` holds them equal). */
+export const PICS_MAX = 32;
 
 /** The press a box sends, with the pictures on it: no pictures, the body as it is; with some, the terminal line's press. */
 export function pressWithPictures<T extends { kind?: string; target: string; text: string }>(body: T, pics: readonly LinePic[]): Record<string, unknown> {
@@ -164,7 +165,7 @@ export function usePromptPictures(text: string, setText: (v: string) => void, ke
       if (!f.type.startsWith("image/")) continue;
       const p = await readPicture(f);
       if (!aliveRef.current || startKey !== keyRef.current) return;
-      if (p && live.current.pics.length + got.length < MAX) got.push({ ...p, tag: ++next.current, line: 0 });
+      if (p && live.current.pics.length + got.length < PICS_MAX) got.push({ ...p, tag: ++next.current, line: 0 });
     }
     if (!got.length) return;
     let at = { text: live.current.text, caret: typeof el?.selectionStart === "number" ? el.selectionStart : live.current.text.length };

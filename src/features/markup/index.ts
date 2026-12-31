@@ -1,7 +1,7 @@
 import { PenLine } from "lucide-react";
 import { defineFeature } from "@/core/types";
 import { MarkupButton } from "./MarkupButton";
-import { MarkupLayer } from "./MarkupLayer";
+import dynamic from "next/dynamic";
 import { RemovedMarks } from "./RemovedMarks";
 import { DrawboxButton } from "@/features/drawbox/DrawboxButton";
 import { toggleDrawbox } from "@/features/drawbox/store";
@@ -11,6 +11,9 @@ import { MARKUP_KEY, PICK_KEY } from "./startKeys";
 import { readKept, universalEntries } from "./menu";
 import { togglePick } from "@/features/studio/interface/pick/PickMode";
 import { promptEntries } from "@/features/studio/interface/pick/toPrompt";
+
+/* Loads with the board, not with every page (`tests/route-split.mjs`). */
+const MarkupLayer = dynamic(() => import("./MarkupLayer").then((m) => m.MarkupLayer));
 
 const onSiteRoutes = ["/builder", "/builder/*", "/studio", "/studio/*"];
 

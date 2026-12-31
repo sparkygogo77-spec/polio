@@ -25,7 +25,7 @@ import { cn } from "@/core/lib/cn";
 import { publishStatus, type PublishStatus } from "@/features/studio/loop/run";
 import { useBuilds } from "@/features/builds/store";
 import { useKeys } from "@/features/keys/store";
-import { openRepoPicker } from "@/features/studio/RepoPicker";
+import { openRepoPicker } from "@/features/studio/repoDoor";
 
 /**
  * The GitHub mark.

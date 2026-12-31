@@ -26,7 +26,7 @@ import { PaneLayout, PanelIcons, useLayout, useOpenCount } from "./pane/PaneLayo
 import { WideTool } from "./pane/WideTool";
 import { Advanced } from "./pane/Advanced";
 import { savedSize, saveSetting } from "@/features/creatures/sizes";
-import { postPress } from "@/features/markup/MarkupLayer";
+import { postPress } from "@/features/markup/postPress";
 import { withIterations, type Iterations } from "@/features/markup/store";
 import { IterPick } from "@/features/models/float/IterPick";
 import type { ModelStage } from "@/features/models/viewer";

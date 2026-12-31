@@ -214,10 +214,10 @@ type Done = { ok: true; [k: string]: unknown } | { ok: false; status: number; er
 const isoNow = (now: Date) => now.toISOString();
 
 /** 🖼 PROMPTPICS3: the most pictures one line or task carries, and each one's size (base64 characters). */
-export const PICS_MAX = 8;
+export const PICS_MAX = 32;
 export const PIC_DATA_MAX = 2_000_000;
-/** Ext's own body cap: eight pictures and the words. */
-export const EXT_MAX_BODY = 18 << 20;
+/** Ext's own body cap: 32 pictures and the words. */
+export const EXT_MAX_BODY = 72 << 20;
 const PIC_EXT: Record<string, string> = { "image/webp": "webp", "image/png": "png", "image/jpeg": "jpg" };
 /** J's pasted pictures, checked: the list (empty with none), or what is wrong. */
 export function picturesOf(v: unknown): { ext: string; data: Buffer }[] | string {

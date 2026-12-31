@@ -18,13 +18,13 @@
  * (`send-out/exportSync.ts`). Nothing else is new here.
  */
 import * as React from "react";
-import { create } from "zustand";
 import { Download, GitBranch } from "lucide-react";
 import { Dialog } from "@/core/ui/dialog";
 import { Button } from "@/core/ui/button";
 import { play } from "@/core/audio/engine";
 import { useActions } from "@/core/actions";
 import { useStudio } from "./board/store";
+import { useExportDialog } from "./dialogDoors";
 import { buildExport, exportTarget, exportToRepo, exportZip, planExport, readBranch } from "./send-out/run";
 import { lastExportSays, type ExportMode } from "./send-out";
 import { useBuilds } from "@/features/builds/store";
@@ -34,9 +34,6 @@ function noteExport(mode: ExportMode, to: "zip" | "repo", repo?: string | null):
   const { activeId, setExported } = useBuilds.getState();
   if (activeId) setExported(activeId, mode, to, repo);
 }
-
-const useExportDialog = create<{ open: boolean }>(() => ({ open: false }));
-export const openExportDialog = () => useExportDialog.setState({ open: true });
 
 type Say = Parameters<typeof exportToRepo>[2]["say"];
 

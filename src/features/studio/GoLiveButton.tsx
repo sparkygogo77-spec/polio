@@ -29,7 +29,7 @@ import { checkThenPublish } from "./PublishCheck";
 import { stepWords } from "./publishWords";
 import { PublishLinks } from "./PublishLinks";
 import { Popover } from "@/core/ui/popover";
-import { openRepoPicker } from "./RepoPicker";
+import { openRepoPicker } from "./repoDoor";
 import { useStudio } from "./board/store";
 
 export function GoLiveButton() {

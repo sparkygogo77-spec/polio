@@ -5,17 +5,15 @@ import { openLearned } from "./LearnedPanel";
 import { defineFeature, type RouteProps, type ContextTarget, type MenuEntry } from "@/core/types";
 import { GithubButton } from "./GithubButton";
 import { LiveSiteLink } from "./LiveSiteLink";
-import { GoLiveButton } from "./GoLiveButton";
-import { openRepoPicker, RepoMenuHost } from "./RepoPicker";
+import { openRepoPicker } from "./repoDoor";
 import { siteFormatSettings } from "./siteSettings";
 import { QueueStrip } from "./QueueStrip";
 import { SaveLine } from "./SaveLine";
-import { PublishCheckDialog } from "./PublishCheck";
-import { ExportDialog, openExportDialog } from "./ExportDialog";
+import { openExportDialog } from "./dialogDoors";
+import { ExportHost, PublishCheckHost, RepoMenuHost } from "./DialogHosts";
 import { LaunchKitKey } from "./LaunchKit";
 import { interfaceAddEntries, interfaceOpen, siteOnly } from "./interface/onBoard";
 import { copyMoves, PickPress, togglePick } from "./interface/pick/PickMode";
-import { SaveChangesKey } from "@/features/markup/SaveChanges";
 import { isLinkable } from "./shelf/ui";
 import { CATEGORIES, categoryOf, featuresByCategory, type FeatureDef } from "./shelf";
 import { FORMAT_FIELDS } from "./format";
@@ -23,7 +21,6 @@ import { compileSpec, specToJson, specToMarkdown } from "./spec";
 import { BACKGROUND_ID, heldBackground, heldNodes, HUES, livePath, useStudio, type StudioGroup, type StudioNode, type StudioPage as PageType, type StudioShape } from "./board/store";
 import { createSpaceAt } from "./createSpace";
 import { addFeatureToCanvas, dropPoint } from "./shelf/screens";
-import { openBoard } from "./RadialMenu";
 import { emptyWrappers, saysWhat, slimSays } from "./reassemble";
 import { ridersOf } from "./owner";
 import { resolvePalette } from "./shelf/run";
@@ -33,6 +30,9 @@ import dynamic from "next/dynamic";
 /* The route's page loads with its route: a static import here put every page of the Builder in every route's script (`tests/route-split.mjs`). */
 const StudioPage = dynamic<RouteProps>(() => import("./StudioPage").then((m) => m.StudioPage));
 /* The top bar's far left on the Builder: the site's mark, Builds, the Agents key (J's Mark up, 17 Nov 2026). Loaded with the Builder, not with every route. */
+/* The open site's own controls load on the pages that show them. */
+const GoLiveButton = dynamic(() => import("./GoLiveButton").then((m) => m.GoLiveButton));
+const SaveChangesKey = dynamic(() => import("@/features/markup/SaveChanges").then((m) => m.SaveChangesKey));
 const HelperKey = dynamic(() => import("@/features/home/HelperKey").then((m) => m.HelperKey), { ssr: false });
 /* 🔨 JARNOW: the mod jar on one press, beside the Helper key. */
 const JarKey = dynamic(() => import("@/features/home/JarKey").then((m) => m.JarKey), { ssr: false });
@@ -238,9 +238,9 @@ export const studio = defineFeature({
     /* Beside it, labelled: the owner could not find Go live at the foot of the book. */
     { id: "studio.golive", order: 21, component: siteOnly(GoLiveButton), routes: onSiteRoutes },
     /* The list Update live site shows first when the board has something wrong (`PublishCheck.tsx`). Draws nothing in the bar itself. */
-    { id: "studio.publishCheck", order: 98, component: PublishCheckDialog },
+    { id: "studio.publishCheck", order: 98, component: PublishCheckHost },
     /* The Export dialog: Exact look or Clean code, Next.js + Tailwind, to the site's repository or a zip (`ExportDialog.tsx`). Draws nothing in the bar itself. */
-    { id: "studio.exportDialog", order: 98.5, component: ExportDialog },
+    { id: "studio.exportDialog", order: 98.5, component: ExportHost },
     /* The launch kit: share card, X banner, icons and memes from the site's own style (`LaunchKit.tsx`). */
     { id: "studio.launchKit", order: 22, component: siteOnly(LaunchKitKey), routes: onSiteRoutes },
     /* The one repo menu, mounted once so every way in opens the same one. It draws nothing in the bar itself. */
@@ -621,7 +621,7 @@ export const studio = defineFeature({
           { id: "studio.canvas.space", label: "Create a space here", icon: CircleDashed, onSelect: () => { createSpaceAt(at.x, at.y); } },
           // The same drawing board a part's wheel opens, with no part under
           // it: draw a shape, and a new part lands here in that shape.
-          { id: "studio.canvas.draw", label: "Draw a new part here", icon: Brush, onSelect: () => openBoard(target.x, target.y, at) },
+          { id: "studio.canvas.draw", label: "Draw a new part here", icon: Brush, onSelect: () => { void import("./radial/open").then((m) => m.openBoard(target.x, target.y, at)); } },
           { type: "separator" },
           {
             id: "studio.canvas.tool",

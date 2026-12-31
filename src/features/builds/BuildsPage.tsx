@@ -69,7 +69,6 @@ import { EmptyState } from "@/core/ui/empty-state";
 import { cn } from "@/core/lib/cn";
 import { fmtAge } from "@/core/lib/format";
 import { ctxProps } from "@/core/context-menu/ctx";
-import { useTour } from "@/features/tour/store";
 import { docOf, docOfStored, isSite, kindOf, KIND_WORDS, shapeOf, repoLabel as labelOf, sharedTargetSays, sourceOf, sourceWords, targetKey, targetWords, useBuilds, type BuildKind, type Project, type ProjectGroup } from "./store";
 import { SitePreview } from "@/features/studio/SitePreview";
 import { compareHref } from "@/features/studio/compare/model";
@@ -86,7 +85,7 @@ import { useActions } from "@/core/actions";
 import { PublishLinks } from "@/features/studio/PublishLinks";
 import { downloadBackup, pickAndLoadBackup } from "@/features/studio/backup";
 import { LearnedButton, LearnedDialog } from "@/features/studio/LearnedPanel";
-import { askRoute, token as githubToken } from "@/features/studio/RepoPicker";
+import { askRoute, token as githubToken } from "@/features/studio/repoDoor";
 import { keysReady, useKeys } from "@/features/keys/store";
 import { useFiles } from "@/features/agents/coordpanel/files/store";
 
@@ -942,7 +941,7 @@ export function BuildsPage() {
             </Button>
           </nav>
           {/* The tour is offered where arriving happens, not buried in a menu. */}
-          <Button size="md" variant="outline" onClick={() => useTour.getState().start()}>
+          <Button size="md" variant="outline" onClick={() => { void import("@/features/tour/store").then((m) => m.useTour.getState().start()); }}>
             <Compass />
             Take the tour
           </Button>

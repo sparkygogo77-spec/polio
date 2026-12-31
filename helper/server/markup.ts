@@ -20,7 +20,7 @@ export const MAX_MAP = 1500;
 /** 🧩 PASTEUP: pasted pictures one look or snapshot carries. */
 export const MAX_LAYERS = 12;
 /** 🧲 SHIFT: a mark-up of numbered edits (moves, swaps, strokes, areas; handovers/open/markup3-format.md). */
-export const MAX_EDITS = 40;
+export const MAX_EDITS = 72;
 /** 💭 BUBBLE: and a rename ("Change 'X' to 'Y'", the page unchanged). */
 /** 🔮 PLACE: and a place ("Put <feature> here, w×h": an unplaced feature's orb dropped and stretched; `group` is its id). */
 /** 🖍️ MARKUP4: and a look copied, a part removed, a part reshaped, a line on a part's edge. */
@@ -38,7 +38,7 @@ export const MAX_PICTURE = 2_000_000;
  */
 export const MAX_WORDS = 100_000;
 /** The body a mark-up press may be: its pictures are in it. The other presses keep the helper's 1 MB. */
-export const MARKUP_MAX_BODY = 12 << 20;
+export const MARKUP_MAX_BODY = 72 << 20;
 
 const PIC_TYPES: Record<string, string> = { "image/webp": "webp", "image/png": "png", "image/jpeg": "jpg" };
 

@@ -11,7 +11,7 @@ import * as React from "react";
 import { shownInterval } from "@/core/lib/atRest";
 import { createPortal } from "react-dom";
 import { HELPER_ORIGIN } from "@/features/agents/context";
-import { postPress } from "@/features/markup/MarkupLayer";
+import { postPress } from "@/features/markup/postPress";
 import { register, toPage, type Box, type Pt } from "@/features/markup/register";
 import { orbsOf, placeEdit, placeWords, sizeWords, squareAt, stretch, usePlaced, type Grip, type Orb, type Placed } from "./orbs";
 
