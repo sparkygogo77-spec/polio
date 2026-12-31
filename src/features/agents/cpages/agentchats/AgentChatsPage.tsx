@@ -24,6 +24,13 @@ const CSS = `
 [data-ac-head]{flex:none;max-height:45%;overflow-y:auto;display:flex;flex-direction:column;gap:5px}
 [data-ac-back]{display:none}
 [data-ac-foot]{flex:none}
+[data-ac-post]{color:#ffe1f4;padding:8px 11px;border-radius:9px;background:rgba(255,122,209,.1);border:1px solid rgba(255,122,209,.5);overflow-wrap:anywhere}
+[data-ac-post-state]{margin-left:8px;color:#ffc83d}
+[data-ac-post][data-seen] [data-ac-post-state]{color:#3dffae}
+[data-ac-post-box]{flex:none;display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px}
+[data-ac-post-box] textarea{flex:1 1 160px;min-width:0;resize:none;field-sizing:content;max-height:140px;min-height:44px;padding:8px 10px;border-radius:9px;border:1px solid rgba(255,122,209,.45);background:rgba(5,7,16,.72);color:#f1eefb;font:inherit;font-size:14px;line-height:1.4}
+[data-ac-post-box] textarea:focus-visible{outline:2px solid #ff7ad1;outline-offset:1px}
+[data-ac-post-said]{flex:1 1 100%;font-size:13px;line-height:1.4;color:#ffc83d}
 [data-ac-scroll]{flex:1 1 0;min-height:0;overflow-y:auto;overflow-anchor:none;border-radius:9px;border:1px solid rgba(167,139,250,.3);background:rgba(5,7,16,.72)}
 [data-ac-inner]{display:flex;flex-direction:column;gap:var(--cp-gap,14px);max-width:var(--cp-width,none);margin:0 auto;padding:12px 14px;font-size:var(--cp-font,14px);line-height:var(--cp-line,1.55);user-select:text}
 [data-ac-inner]>*{min-width:0;flex:none}

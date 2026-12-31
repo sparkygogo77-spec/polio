@@ -26,6 +26,7 @@ npm.cmd run build
 ## Coordinating (only if you hold the Neon seat)
 - Rules: `../New folder/handovers/COORDINATOR-PLAYBOOK.md` · Live state: `../New folder/handovers/HANDOVER.json`
 - Solved problems, before changing a subsystem: `../New folder/knowledge/INDEX.md`
+- Messages J leaves in All chats: `node "../New folder/agents/neon/groupchat.mjs" --inbox` at the start of every turn and before your final reply
 
 ## Talking to J
 `✓` done · `→` running or next · `?` needs J. One subject a line, plain words,

@@ -420,7 +420,7 @@ export function Conversation({now,embedded=false}:{now:number;embedded?:boolean}
       const raw=sender==="j"?"":clean(m.text??"");
       const {said,shortened}=raw?agentWords(raw):{said:sender==="j"?clean(m.text??""):"Status updated",shortened:false};
       return {id,root:thread(m.text||"")||id,at:m.at,who:asks?"":"You",meta:"",asks,sender:sender==="j"?undefined:sender,
-        raw,shortened,text:said,from:ref(m.text||""),mark:m.to && m.to!=="all"?"@"+m.to:"Group",accent:"#233650",remote:m};
+        raw,shortened,text:said,from:ref(m.text||""),mark:m.to && m.to!=="all"?(m.to.startsWith("antigravity:")?"@Antigravity chat":"@"+m.to):"Group",accent:"#233650",remote:m};
     });
     let number=0;
     /* normalizeMessages gave every message its id, time and words. */
