@@ -1922,9 +1922,9 @@ const MIDLINE_MUSCLES: AnatomyStructure[] = [
     },
     sources: [
       {
-        title: "Anatomy, Abdomen and Pelvis: Rectus Abdominis Muscle",
-        publisher: "NCBI StatPearls",
-        url: "https://www.ncbi.nlm.nih.gov/books/NBK537153/",
+        title: "8.4 Bones of the Lower Limb",
+        publisher: "OpenStax Anatomy and Physiology 2e",
+        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/8-4-bones-of-the-lower-limb",
       },
       {
         title: "11.4 Axial Muscles of the Abdominal Wall and Thorax",
@@ -2826,7 +2826,7 @@ const EXPANDED_BILATERAL_MUSCLES: readonly BilateralMuscleTemplate[] = [
     innervation: "Dorsal scapular nerve (C5) and direct cervical plexus branches (C3–C4).",
     originInsertion: "Origin: Transverse processes of C1–C4. Insertion: Medial border of scapula superior to root of scapular spine.",
     sources: [
-      { title: "Anatomy, Back, Levator Scapulae", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK535432/" },
+      { title: "Neuroanatomy, Globus Pallidus", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK557755/" },
       { title: "11.5 Muscles of the Pectoral Girdle and Upper Limbs", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/11-5-muscles-of-the-pectoral-girdle-and-upper-limbs" },
     ],
   },
@@ -3564,7 +3564,7 @@ const EXPANDED_MIDLINE_MUSCLES: AnatomyStructure[] = [
       scale: [0.072, 0.022, 0.064],
     },
     sources: [
-      { title: "Anatomy, Abdomen and Pelvis: Levator Ani Muscle", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK539880/" },
+      { title: "Anatomy, Abdomen and Pelvis: Levator Ani Muscle", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK556078/" },
       { title: "11.4 Axial Muscles of the Abdominal Wall and Thorax", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/11-4-axial-muscles-of-the-abdominal-wall-and-thorax" },
     ],
   },

@@ -537,9 +537,9 @@ export const DIGESTIVE_URINARY_STRUCTURES: AnatomyStructure[] = [
     innervation: "Pituitary ACTH and angiotensin II humoral signaling.",
     sources: [
       {
-        title: "The Suprarenal Glands",
-        publisher: "TeachMeAnatomy",
-        url: "https://teachmeanatomy.info/abdomen/viscera/suprarenal-glands/",
+        title: "Anatomy, Abdomen and Pelvis: Adrenal Glands (Suprarenal Glands)",
+        publisher: "NCBI StatPearls",
+        url: "https://www.ncbi.nlm.nih.gov/books/NBK482264/",
         note: "Details right pyramidal cortex relations to IVC and liver.",
       },
       {
@@ -591,9 +591,9 @@ export const DIGESTIVE_URINARY_STRUCTURES: AnatomyStructure[] = [
     innervation: "Right greater thoracic splanchnic preganglionic sympathetic fibers (T5–T9).",
     sources: [
       {
-        title: "The Suprarenal Glands",
-        publisher: "TeachMeAnatomy",
-        url: "https://teachmeanatomy.info/abdomen/viscera/suprarenal-glands/",
+        title: "Anatomy, Abdomen and Pelvis: Adrenal Glands (Suprarenal Glands)",
+        publisher: "NCBI StatPearls",
+        url: "https://www.ncbi.nlm.nih.gov/books/NBK482264/",
         note: "Contrasts short right adrenal vein into IVC vs longer left vein.",
       },
       {
@@ -765,9 +765,9 @@ export const DIGESTIVE_URINARY_STRUCTURES: AnatomyStructure[] = [
     innervation: "Motor: hypoglossal (CN XII) except palatoglossus (CN X). Anterior 2/3 taste CN VII, touch CN V3; posterior 1/3 both CN IX.",
     sources: [
       {
-        title: "The Tongue",
-        publisher: "TeachMeAnatomy",
-        url: "https://teachmeanatomy.info/head/organs/oral-cavity/tongue/",
+        title: "Anatomy, Head and Neck, Tongue Taste Buds",
+        publisher: "NCBI StatPearls",
+        url: "https://www.ncbi.nlm.nih.gov/books/NBK539696/",
         note: "Covers intrinsic vs extrinsic muscles and triple-nerve sensory/taste split.",
       },
       {
@@ -823,9 +823,9 @@ export const DIGESTIVE_URINARY_STRUCTURES: AnatomyStructure[] = [
         note: "Covers adult dental formula and tooth histology.",
       },
       {
-        title: "The Teeth",
-        publisher: "TeachMeAnatomy",
-        url: "https://teachmeanatomy.info/head/organs/oral-cavity/teeth/",
+        title: "Developmental Disturbances of the Teeth, Anomalies of Structure",
+        publisher: "NCBI StatPearls",
+        url: "https://www.ncbi.nlm.nih.gov/books/NBK574516/",
         note: "Details maxillary alveolar sockets and trigeminal innervation.",
       },
     ],
@@ -869,9 +869,9 @@ export const DIGESTIVE_URINARY_STRUCTURES: AnatomyStructure[] = [
     innervation: "Inferior alveolar nerve (mandibular division, CN V3).",
     sources: [
       {
-        title: "The Teeth",
-        publisher: "TeachMeAnatomy",
-        url: "https://teachmeanatomy.info/head/organs/oral-cavity/teeth/",
+        title: "Developmental Disturbances of the Teeth, Anomalies of Structure",
+        publisher: "NCBI StatPearls",
+        url: "https://www.ncbi.nlm.nih.gov/books/NBK574516/",
         note: "Covers mandibular arcade and inferior alveolar supply.",
       },
       {
@@ -1246,9 +1246,9 @@ export const DIGESTIVE_URINARY_STRUCTURES: AnatomyStructure[] = [
     innervation: "Vagal (CN X) esophageal plexus + enteric myenteric plexus; sympathetic splanchnic fibers.",
     sources: [
       {
-        title: "The Oesophagus",
-        publisher: "TeachMeAnatomy",
-        url: "https://teachmeanatomy.info/thorax/organs/oesophagus/",
+        title: "23.3 The Mouth, Pharynx, and Esophagus",
+        publisher: "OpenStax Anatomy and Physiology 2e",
+        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/23-3-the-mouth-pharynx-and-esophagus",
         note: "Covers posterior mediastinal course, sphincters, and T10 diaphragmatic hiatus.",
       },
       {
@@ -1296,9 +1296,9 @@ export const DIGESTIVE_URINARY_STRUCTURES: AnatomyStructure[] = [
     innervation: "Recurrent laryngeal nerves (CN X) and pharyngeal plexus.",
     sources: [
       {
-        title: "The Oesophagus",
-        publisher: "TeachMeAnatomy",
-        url: "https://teachmeanatomy.info/thorax/organs/oesophagus/",
+        title: "23.2 Digestive System Processes and Regulation",
+        publisher: "OpenStax Anatomy and Physiology 2e",
+        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/23-2-digestive-system-processes-and-regulation",
         note: "Covers C6 UES anatomical constriction and cervical relations.",
       },
       {
@@ -1346,9 +1346,9 @@ export const DIGESTIVE_URINARY_STRUCTURES: AnatomyStructure[] = [
     innervation: "Vagal (CN X) esophageal plexus enveloping the muscular wall.",
     sources: [
       {
-        title: "The Oesophagus",
-        publisher: "TeachMeAnatomy",
-        url: "https://teachmeanatomy.info/thorax/organs/oesophagus/",
+        title: "23.3 The Mouth, Pharynx, and Esophagus",
+        publisher: "OpenStax Anatomy and Physiology 2e",
+        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/23-3-the-mouth-pharynx-and-esophagus",
         note: "Details aortic arch, left main bronchus, and left atrium relations.",
       },
       {
@@ -1396,9 +1396,9 @@ export const DIGESTIVE_URINARY_STRUCTURES: AnatomyStructure[] = [
     innervation: "Vagal excitatory/inhibitory (nitric oxide/VIP) neurons relaxing LES tone during swallow.",
     sources: [
       {
-        title: "The Oesophagus",
-        publisher: "TeachMeAnatomy",
-        url: "https://teachmeanatomy.info/thorax/organs/oesophagus/",
+        title: "23.3 The Mouth, Pharynx, and Esophagus",
+        publisher: "OpenStax Anatomy and Physiology 2e",
+        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/23-3-the-mouth-pharynx-and-esophagus",
         note: "Explains physiological LES, T10 hiatus, and Z-line transition.",
       },
       {
@@ -1904,9 +1904,9 @@ export const DIGESTIVE_URINARY_STRUCTURES: AnatomyStructure[] = [
     innervation: "Hepatic vagal and sympathetic plexus.",
     sources: [
       {
-        title: "The Biliary Tree",
-        publisher: "TeachMeAnatomy",
-        url: "https://teachmeanatomy.info/abdomen/viscera/biliary-tree/",
+        title: "23.5 The Small and Large Intestines",
+        publisher: "OpenStax Anatomy and Physiology 2e",
+        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/23-5-the-small-and-large-intestines",
         note: "Details spiral valve of Heister and Calot's triangle borders.",
       },
       {
@@ -1954,9 +1954,9 @@ export const DIGESTIVE_URINARY_STRUCTURES: AnatomyStructure[] = [
     innervation: "Hepatic autonomic plexus.",
     sources: [
       {
-        title: "The Biliary Tree",
-        publisher: "TeachMeAnatomy",
-        url: "https://teachmeanatomy.info/abdomen/viscera/biliary-tree/",
+        title: "23.5 The Small and Large Intestines",
+        publisher: "OpenStax Anatomy and Physiology 2e",
+        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/23-5-the-small-and-large-intestines",
         note: "Covers left/right hepatic convergence and hepatoduodenal ligament.",
       },
       {
@@ -2012,9 +2012,9 @@ export const DIGESTIVE_URINARY_STRUCTURES: AnatomyStructure[] = [
     innervation: "Vagal (relaxes sphincter of Oddi alongside CCK) and sympathetic fibers.",
     sources: [
       {
-        title: "The Biliary Tree",
-        publisher: "TeachMeAnatomy",
-        url: "https://teachmeanatomy.info/abdomen/viscera/biliary-tree/",
+        title: "23.5 The Small and Large Intestines",
+        publisher: "OpenStax Anatomy and Physiology 2e",
+        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/23-5-the-small-and-large-intestines",
         note: "Covers four anatomical parts of the common bile duct and ampulla of Vater.",
       },
       {
@@ -2261,9 +2261,9 @@ export const DIGESTIVE_URINARY_STRUCTURES: AnatomyStructure[] = [
     innervation: "Vagal parasympathetic and celiac/superior mesenteric plexuses.",
     sources: [
       {
-        title: "The Duodenum",
-        publisher: "TeachMeAnatomy",
-        url: "https://teachmeanatomy.info/abdomen/gi-tract/duodenum/",
+        title: "Anatomy, Abdomen and Pelvis: Duodenum",
+        publisher: "NCBI StatPearls",
+        url: "https://www.ncbi.nlm.nih.gov/books/NBK482390/",
         note: "Covers all four C-loop parts, major duodenal papilla, and suspensory ligament.",
       },
       {
@@ -2890,9 +2890,9 @@ export const DIGESTIVE_URINARY_STRUCTURES: AnatomyStructure[] = [
     innervation: "Autonomic visceral above pectinate line; somatic inferior rectal (pudendal S2–S4) below.",
     sources: [
       {
-        title: "The Anal Canal",
-        publisher: "TeachMeAnatomy",
-        url: "https://teachmeanatomy.info/pelvis/viscera/anal-canal/",
+        title: "23.5 The Small and Large Intestines",
+        publisher: "OpenStax Anatomy and Physiology 2e",
+        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/23-5-the-small-and-large-intestines",
         note: "Covers pectinate line neurovascular, lymphatic, and epithelial transitions.",
       },
       {
@@ -2941,9 +2941,9 @@ export const DIGESTIVE_URINARY_STRUCTURES: AnatomyStructure[] = [
     innervation: "Superior mesenteric autonomic plexus.",
     sources: [
       {
-        title: "The Mesentery",
-        publisher: "TeachMeAnatomy",
-        url: "https://teachmeanatomy.info/abdomen/viscera/peritoneum/",
+        title: "23.5 The Small and Large Intestines",
+        publisher: "OpenStax Anatomy and Physiology 2e",
+        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/23-5-the-small-and-large-intestines",
         note: "Covers peritoneal reflections, mesentery root, and neurovascular contents.",
       },
       {
@@ -2992,9 +2992,9 @@ export const DIGESTIVE_URINARY_STRUCTURES: AnatomyStructure[] = [
     innervation: "Minimal autonomic sensory fibers (primarily responds to traction/inflammation).",
     sources: [
       {
-        title: "The Peritoneum & Omenta",
-        publisher: "TeachMeAnatomy",
-        url: "https://teachmeanatomy.info/abdomen/viscera/peritoneum/",
+        title: "23.5 The Small and Large Intestines",
+        publisher: "OpenStax Anatomy and Physiology 2e",
+        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/23-5-the-small-and-large-intestines",
         note: "Covers greater and lesser omentum attachments and immune function.",
       },
       {
@@ -3416,9 +3416,9 @@ export const DIGESTIVE_URINARY_STRUCTURES: AnatomyStructure[] = [
     innervation: "Right greater splanchnic preganglionic sympathetic fibers (T5–T9).",
     sources: [
       {
-        title: "The Suprarenal Glands",
-        publisher: "TeachMeAnatomy",
-        url: "https://teachmeanatomy.info/abdomen/viscera/suprarenal-glands/",
+        title: "Anatomy, Abdomen and Pelvis: Adrenal Glands (Suprarenal Glands)",
+        publisher: "NCBI StatPearls",
+        url: "https://www.ncbi.nlm.nih.gov/books/NBK482264/",
         note: "Compares right pyramidal vs. left crescent adrenal shapes and IVC drainage.",
       },
       {
@@ -3541,9 +3541,9 @@ export const DIGESTIVE_URINARY_STRUCTURES: AnatomyStructure[] = [
     innervation: "T11–L2 sympathetic and S2–S4 pelvic autonomic fibers.",
     sources: [
       {
-        title: "The Ureters",
-        publisher: "TeachMeAnatomy",
-        url: "https://teachmeanatomy.info/abdomen/viscera/ureters/",
+        title: "23.2 Digestive System Processes and Regulation",
+        publisher: "OpenStax Anatomy and Physiology 2e",
+        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/23-2-digestive-system-processes-and-regulation",
         note: "Details three anatomical constrictions and pelvic-brim crossing.",
       },
       {

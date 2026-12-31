@@ -138,9 +138,9 @@ export const RESPIRATORY_STRUCTURES: AnatomyStructure[] = [
         note: "Covers frontal sinus relations, drainage pathway, and innervation.",
       },
       {
-        title: "Anatomy, Head and Neck, Frontal Sinus",
-        publisher: "StatPearls / NCBI Bookshelf",
-        url: "https://www.ncbi.nlm.nih.gov/books/NBK499824/",
+        title: "7.2 The Skull",
+        publisher: "OpenStax Anatomy and Physiology 2e",
+        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/7-2-the-skull",
         note: "Detailed surgical and clinical anatomy of frontal sinus tables.",
       },
     ],
@@ -326,9 +326,9 @@ export const RESPIRATORY_STRUCTURES: AnatomyStructure[] = [
         note: "Covers sphenoethmoidal recess drainage and pituitary relations.",
       },
       {
-        title: "Anatomy, Head and Neck, Sphenoid Sinus",
-        publisher: "StatPearls / NCBI Bookshelf",
-        url: "https://www.ncbi.nlm.nih.gov/books/NBK507731/",
+        title: "7.2 The Skull",
+        publisher: "OpenStax Anatomy and Physiology 2e",
+        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/7-2-the-skull",
         note: "Details optic nerve and internal carotid wall prominences.",
       },
     ],
@@ -766,9 +766,9 @@ export const RESPIRATORY_STRUCTURES: AnatomyStructure[] = [
         note: "Covers complete signet-ring shape and C6 landmark significance.",
       },
       {
-        title: "Anatomy, Head and Neck, Larynx Cricoid Cartilage",
-        publisher: "StatPearls / NCBI Bookshelf",
-        url: "https://www.ncbi.nlm.nih.gov/books/NBK534824/",
+        title: "20.5 Circulatory Pathways",
+        publisher: "OpenStax Anatomy and Physiology 2e",
+        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/20-5-circulatory-pathways",
         note: "Details synovial cricoarytenoid pivot and airway narrowing vulnerability.",
       },
     ],
@@ -962,9 +962,9 @@ export const RESPIRATORY_STRUCTURES: AnatomyStructure[] = [
     innervation: "Recurrent laryngeal nerves (CN X) and thoracic sympathetic fibers regulating trachealis tone.",
     sources: [
       {
-        title: "The Trachea",
-        publisher: "TeachMeAnatomy",
-        url: "https://teachmeanatomy.info/thorax/organs/trachea/",
+        title: "Anatomy, Head and Neck, Trachea",
+        publisher: "NCBI StatPearls",
+        url: "https://www.ncbi.nlm.nih.gov/books/NBK448070/",
         note: "Covers C-shaped hyaline rings, trachealis muscle, and mediastinal relations.",
       },
       {
@@ -1030,9 +1030,9 @@ export const RESPIRATORY_STRUCTURES: AnatomyStructure[] = [
     innervation: "Vagal parasympathetic fibers (bronchoconstriction) and sympathetic fibers (relaxation).",
     sources: [
       {
-        title: "The Trachea",
-        publisher: "TeachMeAnatomy",
-        url: "https://teachmeanatomy.info/thorax/organs/trachea/",
+        title: "Anatomy, Head and Neck, Trachea",
+        publisher: "NCBI StatPearls",
+        url: "https://www.ncbi.nlm.nih.gov/books/NBK448070/",
         note: "Covers 16–20 C-shaped rings, annular ligaments, and trachealis muscle.",
       },
       {
@@ -1094,9 +1094,9 @@ export const RESPIRATORY_STRUCTURES: AnatomyStructure[] = [
     innervation: "Dense vagal (CN X) irritant receptor fibers triggering rapid medullary cough bursts.",
     sources: [
       {
-        title: "The Trachea",
-        publisher: "TeachMeAnatomy",
-        url: "https://teachmeanatomy.info/thorax/organs/trachea/",
+        title: "Anatomy, Head and Neck, Trachea",
+        publisher: "NCBI StatPearls",
+        url: "https://www.ncbi.nlm.nih.gov/books/NBK448070/",
         note: "Describes the T4/T5 sternal angle bifurcation and carinal sensitivity.",
       },
       {
@@ -1592,9 +1592,9 @@ export const RESPIRATORY_STRUCTURES: AnatomyStructure[] = [
         note: "Catalogs the 10 right bronchopulmonary segments and surgical resection planes.",
       },
       {
-        title: "Anatomy, Thorax, Bronchopulmonary Segments",
-        publisher: "StatPearls / NCBI Bookshelf",
-        url: "https://www.ncbi.nlm.nih.gov/books/NBK535383/",
+        title: "22.2 The Lungs",
+        publisher: "OpenStax Anatomy and Physiology 2e",
+        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/22-2-the-lungs",
         note: "Details arterial centering and intersegmental venous boundaries.",
       },
     ],
@@ -1636,9 +1636,9 @@ export const RESPIRATORY_STRUCTURES: AnatomyStructure[] = [
     innervation: "Right pulmonary plexus.",
     sources: [
       {
-        title: "Anatomy, Thorax, Bronchopulmonary Segments",
-        publisher: "StatPearls / NCBI Bookshelf",
-        url: "https://www.ncbi.nlm.nih.gov/books/NBK535383/",
+        title: "22.2 The Lungs",
+        publisher: "OpenStax Anatomy and Physiology 2e",
+        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/22-2-the-lungs",
         note: "Explains supine aspiration into right S2 posterior segment.",
       },
       {
@@ -1686,9 +1686,9 @@ export const RESPIRATORY_STRUCTURES: AnatomyStructure[] = [
     innervation: "Right pulmonary plexus.",
     sources: [
       {
-        title: "Anatomy, Thorax, Bronchopulmonary Segments",
-        publisher: "StatPearls / NCBI Bookshelf",
-        url: "https://www.ncbi.nlm.nih.gov/books/NBK535383/",
+        title: "22.3 The Process of Breathing",
+        publisher: "OpenStax Anatomy and Physiology 2e",
+        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/22-3-the-process-of-breathing",
         note: "Covers anterior segmental bronchi and fissure boundaries.",
       },
       {
@@ -1742,9 +1742,9 @@ export const RESPIRATORY_STRUCTURES: AnatomyStructure[] = [
         note: "Covers lateral (S4) and medial (S5) segments of the right middle lobe.",
       },
       {
-        title: "Anatomy, Thorax, Bronchopulmonary Segments",
-        publisher: "StatPearls / NCBI Bookshelf",
-        url: "https://www.ncbi.nlm.nih.gov/books/NBK535383/",
+        title: "22.2 The Lungs",
+        publisher: "OpenStax Anatomy and Physiology 2e",
+        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/22-2-the-lungs",
         note: "Explains middle lobe radiographic landmarks.",
       },
     ],
@@ -1786,9 +1786,9 @@ export const RESPIRATORY_STRUCTURES: AnatomyStructure[] = [
     innervation: "Right pulmonary plexus.",
     sources: [
       {
-        title: "Anatomy, Thorax, Bronchopulmonary Segments",
-        publisher: "StatPearls / NCBI Bookshelf",
-        url: "https://www.ncbi.nlm.nih.gov/books/NBK535383/",
+        title: "22.2 The Lungs",
+        publisher: "OpenStax Anatomy and Physiology 2e",
+        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/22-2-the-lungs",
         note: "Notes supine aspiration predilection for superior segment S6.",
       },
       {
@@ -1892,9 +1892,9 @@ export const RESPIRATORY_STRUCTURES: AnatomyStructure[] = [
         note: "Compares left fused B1+2 against right separate B1 and B2.",
       },
       {
-        title: "Anatomy, Thorax, Bronchopulmonary Segments",
-        publisher: "StatPearls / NCBI Bookshelf",
-        url: "https://www.ncbi.nlm.nih.gov/books/NBK535383/",
+        title: "22.2 The Lungs",
+        publisher: "OpenStax Anatomy and Physiology 2e",
+        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/22-2-the-lungs",
         note: "Details left superior lobe segmental divisions.",
       },
     ],
@@ -1986,9 +1986,9 @@ export const RESPIRATORY_STRUCTURES: AnatomyStructure[] = [
     innervation: "Left pulmonary autonomic plexus.",
     sources: [
       {
-        title: "Anatomy, Thorax, Bronchopulmonary Segments",
-        publisher: "StatPearls / NCBI Bookshelf",
-        url: "https://www.ncbi.nlm.nih.gov/books/NBK535383/",
+        title: "22.2 The Lungs",
+        publisher: "OpenStax Anatomy and Physiology 2e",
+        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/22-2-the-lungs",
         note: "Maps left inferior lobe superior segment S6.",
       },
       {

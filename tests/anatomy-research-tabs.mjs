@@ -133,6 +133,28 @@ await check("the organ file cites none of the NCBI numbers that open an unrelate
   }
 });
 
+await check("none of the 11 anatomy files cite the dead TeachMeAnatomy/OpenStax links or wrong-topic NCBI numbers", () => {
+  const badSubstrings = [
+    "NBK554516", "NBK535383", "NBK546664", "NBK554558", "NBK554471", "NBK554443", "NBK539886",
+    "NBK554446", "NBK554502", "NBK554504", "NBK554479", "NBK554478", "NBK554551", "NBK554473",
+    "NBK541114", "NBK539887", "NBK532255", "NBK535361", "NBK554534", "NBK554535", "NBK554531",
+    "5-4-functions-of-the-integumentary-system",
+    "teachmeanatomy.info/lower-limb/vessels/arteries/tibial/",
+    "teachmeanatomy.info/upper-limb/vessels/arteries/radial-artery/",
+    "teachmeanatomy.info/head/vessels/dural-venous-sinuses/",
+    "teachmeanatomy.info/head/vessels/carotid-system/",
+    "teachmeanatomy.info/thorax/vessels/lymphatics/",
+    "teachmeanatomy.info/thorax/vessels/aorta/",
+  ];
+  for (const part of ALL_ANATOMY_STRUCTURES) {
+    for (const s of part.sources) {
+      for (const bad of badSubstrings) {
+        assert.ok(!s.url.includes(bad), `${part.id}: still cites ${bad} (${s.url})`);
+      }
+    }
+  }
+});
+
 await check("all 11 systems give a whole, cited document that lists every one of their parts", () => {
   assert.equal(ALL_SYSTEMS.length, 11);
   let listed = 0;

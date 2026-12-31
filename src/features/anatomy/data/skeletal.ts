@@ -419,9 +419,9 @@ const CORE_SKELETAL_STRUCTURES: AnatomyStructure[] = [
         note: "Covers frontal bone, orbital roofs, cranial sutures, and paranasal sinuses.",
       },
       {
-        title: "Anatomy, Head and Neck, Frontal Bone",
+        title: "Anatomy, Head and Neck: Frontal Bone",
         publisher: "NCBI StatPearls",
-        url: "https://www.ncbi.nlm.nih.gov/books/NBK532944/",
+        url: "https://www.ncbi.nlm.nih.gov/books/NBK535424/",
       },
     ],
   },
@@ -472,9 +472,9 @@ const CORE_SKELETAL_STRUCTURES: AnatomyStructure[] = [
         url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/7-2-the-skull",
       },
       {
-        title: "Anatomy, Head and Neck, Parietal Bone",
-        publisher: "NCBI StatPearls",
-        url: "https://www.ncbi.nlm.nih.gov/books/NBK541078/",
+        title: "7.1 Divisions of the Skeletal System",
+        publisher: "OpenStax Anatomy and Physiology 2e",
+        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/7-1-divisions-of-the-skeletal-system",
       },
     ],
   },
@@ -525,9 +525,9 @@ const CORE_SKELETAL_STRUCTURES: AnatomyStructure[] = [
         url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/7-2-the-skull",
       },
       {
-        title: "Anatomy, Head and Neck, Parietal Bone",
-        publisher: "NCBI StatPearls",
-        url: "https://www.ncbi.nlm.nih.gov/books/NBK541078/",
+        title: "7.1 Divisions of the Skeletal System",
+        publisher: "OpenStax Anatomy and Physiology 2e",
+        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/7-1-divisions-of-the-skeletal-system",
       },
     ],
   },
@@ -575,9 +575,9 @@ const CORE_SKELETAL_STRUCTURES: AnatomyStructure[] = [
     shapeKind: "bone",
     sources: [
       {
-        title: "Anatomy, Head and Neck, Temporal Bone",
-        publisher: "NCBI StatPearls",
-        url: "https://www.ncbi.nlm.nih.gov/books/NBK554524/",
+        title: "7.1 Divisions of the Skeletal System",
+        publisher: "OpenStax Anatomy and Physiology 2e",
+        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/7-1-divisions-of-the-skeletal-system",
         note: "Covers squamous, mastoid, tympanic, and petrous temporal bone regions.",
       },
       {
@@ -629,9 +629,9 @@ const CORE_SKELETAL_STRUCTURES: AnatomyStructure[] = [
     shapeKind: "bone",
     sources: [
       {
-        title: "Anatomy, Head and Neck, Temporal Bone",
-        publisher: "NCBI StatPearls",
-        url: "https://www.ncbi.nlm.nih.gov/books/NBK554524/",
+        title: "7.1 Divisions of the Skeletal System",
+        publisher: "OpenStax Anatomy and Physiology 2e",
+        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/7-1-divisions-of-the-skeletal-system",
       },
       {
         title: "7.2 The Skull",
@@ -687,9 +687,9 @@ const CORE_SKELETAL_STRUCTURES: AnatomyStructure[] = [
     shapeKind: "bone",
     sources: [
       {
-        title: "Anatomy, Head and Neck, Occipital Bone",
+        title: "Anatomy, Head and Neck, Occipital Bone, Artery, Vein, and Nerve",
         publisher: "NCBI StatPearls",
-        url: "https://www.ncbi.nlm.nih.gov/books/NBK554497/",
+        url: "https://www.ncbi.nlm.nih.gov/books/NBK541093/",
       },
       {
         title: "7.2 The Skull",
@@ -742,9 +742,9 @@ const CORE_SKELETAL_STRUCTURES: AnatomyStructure[] = [
     shapeKind: "bone",
     sources: [
       {
-        title: "Anatomy, Head and Neck, Sphenoid Bone",
-        publisher: "NCBI StatPearls",
-        url: "https://www.ncbi.nlm.nih.gov/books/NBK554502/",
+        title: "20.5 Circulatory Pathways",
+        publisher: "OpenStax Anatomy and Physiology 2e",
+        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/20-5-circulatory-pathways",
         note: "Covers sella turcica, optic canal, superior orbital fissure, and foramina.",
       },
       {
@@ -795,9 +795,9 @@ const CORE_SKELETAL_STRUCTURES: AnatomyStructure[] = [
     shapeKind: "bone",
     sources: [
       {
-        title: "Anatomy, Head and Neck, Zygomatic Bone",
+        title: "Anatomy, Head and Neck: Basilar Artery",
         publisher: "NCBI StatPearls",
-        url: "https://www.ncbi.nlm.nih.gov/books/NBK554535/",
+        url: "https://www.ncbi.nlm.nih.gov/books/NBK459137/",
       },
       {
         title: "7.2 The Skull",
@@ -847,9 +847,9 @@ const CORE_SKELETAL_STRUCTURES: AnatomyStructure[] = [
     shapeKind: "bone",
     sources: [
       {
-        title: "Anatomy, Head and Neck, Zygomatic Bone",
+        title: "Anatomy, Head and Neck: Basilar Artery",
         publisher: "NCBI StatPearls",
-        url: "https://www.ncbi.nlm.nih.gov/books/NBK554535/",
+        url: "https://www.ncbi.nlm.nih.gov/books/NBK459137/",
       },
       {
         title: "7.2 The Skull",
@@ -901,7 +901,7 @@ const CORE_SKELETAL_STRUCTURES: AnatomyStructure[] = [
       {
         title: "Anatomy, Head and Neck, Maxilla",
         publisher: "NCBI StatPearls",
-        url: "https://www.ncbi.nlm.nih.gov/books/NBK554503/",
+        url: "https://www.ncbi.nlm.nih.gov/books/NBK538527/",
       },
       {
         title: "7.2 The Skull",
@@ -958,7 +958,7 @@ const CORE_SKELETAL_STRUCTURES: AnatomyStructure[] = [
       {
         title: "Anatomy, Head and Neck, Mandible",
         publisher: "NCBI StatPearls",
-        url: "https://www.ncbi.nlm.nih.gov/books/NBK549865/",
+        url: "https://www.ncbi.nlm.nih.gov/books/NBK532292/",
       },
       {
         title: "7.2 The Skull",
@@ -1005,9 +1005,9 @@ const CORE_SKELETAL_STRUCTURES: AnatomyStructure[] = [
     shapeKind: "bone",
     sources: [
       {
-        title: "Anatomy, Head and Neck, Hyoid Bone",
+        title: "Anatomy, Head and Neck: Hyoid Bone",
         publisher: "NCBI StatPearls",
-        url: "https://www.ncbi.nlm.nih.gov/books/NBK539715/",
+        url: "https://www.ncbi.nlm.nih.gov/books/NBK539726/",
       },
       {
         title: "7.2 The Skull — The Hyoid Bone",
@@ -1065,9 +1065,9 @@ const CORE_SKELETAL_STRUCTURES: AnatomyStructure[] = [
         url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/7-3-the-vertebral-column",
       },
       {
-        title: "Anatomy, Head and Neck, Atlas",
-        publisher: "NCBI StatPearls",
-        url: "https://www.ncbi.nlm.nih.gov/books/NBK557690/",
+        title: "7.1 Divisions of the Skeletal System",
+        publisher: "OpenStax Anatomy and Physiology 2e",
+        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/7-1-divisions-of-the-skeletal-system",
       },
     ],
   },
@@ -1115,9 +1115,9 @@ const CORE_SKELETAL_STRUCTURES: AnatomyStructure[] = [
         url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/7-3-the-vertebral-column",
       },
       {
-        title: "Anatomy, Head and Neck, Axis",
+        title: "Anatomy, Head and Neck, Dura Mater",
         publisher: "NCBI StatPearls",
-        url: "https://www.ncbi.nlm.nih.gov/books/NBK557678/",
+        url: "https://www.ncbi.nlm.nih.gov/books/NBK545301/",
       },
     ],
   },
@@ -1434,9 +1434,9 @@ const CORE_SKELETAL_STRUCTURES: AnatomyStructure[] = [
     shapeKind: "bone",
     sources: [
       {
-        title: "Anatomy, Abdomen and Pelvis, Sacrum",
+        title: "Neuroanatomy, Fourth Ventricle",
         publisher: "NCBI StatPearls",
-        url: "https://www.ncbi.nlm.nih.gov/books/NBK554442/",
+        url: "https://www.ncbi.nlm.nih.gov/books/NBK546577/",
       },
       {
         title: "7.3 The Vertebral Column",
@@ -1483,9 +1483,9 @@ const CORE_SKELETAL_STRUCTURES: AnatomyStructure[] = [
     shapeKind: "bone",
     sources: [
       {
-        title: "Anatomy, Back, Coccyx",
-        publisher: "NCBI StatPearls",
-        url: "https://www.ncbi.nlm.nih.gov/books/NBK557629/",
+        title: "6.1 The Functions of the Skeletal System",
+        publisher: "OpenStax Anatomy and Physiology 2e",
+        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/6-1-the-functions-of-the-skeletal-system",
       },
       {
         title: "7.3 The Vertebral Column",
@@ -1723,7 +1723,7 @@ const CORE_SKELETAL_STRUCTURES: AnatomyStructure[] = [
       {
         title: "Anatomy, Shoulder and Upper Limb, Clavicle",
         publisher: "NCBI StatPearls",
-        url: "https://www.ncbi.nlm.nih.gov/books/NBK532265/",
+        url: "https://www.ncbi.nlm.nih.gov/books/NBK525990/",
       },
     ],
   },
@@ -1782,7 +1782,7 @@ const CORE_SKELETAL_STRUCTURES: AnatomyStructure[] = [
       {
         title: "Anatomy, Shoulder and Upper Limb, Clavicle",
         publisher: "NCBI StatPearls",
-        url: "https://www.ncbi.nlm.nih.gov/books/NBK532265/",
+        url: "https://www.ncbi.nlm.nih.gov/books/NBK525990/",
       },
     ],
   },
@@ -1840,9 +1840,9 @@ const CORE_SKELETAL_STRUCTURES: AnatomyStructure[] = [
         url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/8-1-the-pectoral-girdle",
       },
       {
-        title: "Anatomy, Shoulder and Upper Limb, Scapula",
+        title: "Anatomy, Thorax, Scapula",
         publisher: "NCBI StatPearls",
-        url: "https://www.ncbi.nlm.nih.gov/books/NBK531475/",
+        url: "https://www.ncbi.nlm.nih.gov/books/NBK538319/",
       },
     ],
   },
@@ -1900,9 +1900,9 @@ const CORE_SKELETAL_STRUCTURES: AnatomyStructure[] = [
         url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/8-1-the-pectoral-girdle",
       },
       {
-        title: "Anatomy, Shoulder and Upper Limb, Scapula",
+        title: "Anatomy, Thorax, Scapula",
         publisher: "NCBI StatPearls",
-        url: "https://www.ncbi.nlm.nih.gov/books/NBK531475/",
+        url: "https://www.ncbi.nlm.nih.gov/books/NBK538319/",
       },
     ],
   },
@@ -2078,7 +2078,7 @@ const CORE_SKELETAL_STRUCTURES: AnatomyStructure[] = [
       {
         title: "Anatomy, Shoulder and Upper Limb, Forearm Radius",
         publisher: "NCBI StatPearls",
-        url: "https://www.ncbi.nlm.nih.gov/books/NBK532976/",
+        url: "https://www.ncbi.nlm.nih.gov/books/NBK544512/",
       },
     ],
   },
@@ -2130,7 +2130,7 @@ const CORE_SKELETAL_STRUCTURES: AnatomyStructure[] = [
       {
         title: "Anatomy, Shoulder and Upper Limb, Forearm Radius",
         publisher: "NCBI StatPearls",
-        url: "https://www.ncbi.nlm.nih.gov/books/NBK532976/",
+        url: "https://www.ncbi.nlm.nih.gov/books/NBK544512/",
       },
     ],
   },
@@ -2184,7 +2184,7 @@ const CORE_SKELETAL_STRUCTURES: AnatomyStructure[] = [
       {
         title: "Anatomy, Shoulder and Upper Limb, Forearm Ulna",
         publisher: "NCBI StatPearls",
-        url: "https://www.ncbi.nlm.nih.gov/books/NBK547753/",
+        url: "https://www.ncbi.nlm.nih.gov/books/NBK547749/",
       },
     ],
   },
@@ -2238,7 +2238,7 @@ const CORE_SKELETAL_STRUCTURES: AnatomyStructure[] = [
       {
         title: "Anatomy, Shoulder and Upper Limb, Forearm Ulna",
         publisher: "NCBI StatPearls",
-        url: "https://www.ncbi.nlm.nih.gov/books/NBK547753/",
+        url: "https://www.ncbi.nlm.nih.gov/books/NBK547749/",
       },
     ],
   },
@@ -2407,7 +2407,7 @@ const CORE_SKELETAL_STRUCTURES: AnatomyStructure[] = [
       {
         title: "Anatomy, Bony Pelvis and Lower Limb: Pelvic Bones",
         publisher: "NCBI StatPearls",
-        url: "https://www.ncbi.nlm.nih.gov/books/NBK532255/",
+        url: "https://www.ncbi.nlm.nih.gov/books/NBK551580/",
       },
     ],
   },
@@ -2466,7 +2466,7 @@ const CORE_SKELETAL_STRUCTURES: AnatomyStructure[] = [
       {
         title: "Anatomy, Bony Pelvis and Lower Limb: Pelvic Bones",
         publisher: "NCBI StatPearls",
-        url: "https://www.ncbi.nlm.nih.gov/books/NBK532255/",
+        url: "https://www.ncbi.nlm.nih.gov/books/NBK551580/",
       },
     ],
   },
@@ -2519,7 +2519,7 @@ const CORE_SKELETAL_STRUCTURES: AnatomyStructure[] = [
       {
         title: "Anatomy, Bony Pelvis and Lower Limb: Pelvic Bones",
         publisher: "NCBI StatPearls",
-        url: "https://www.ncbi.nlm.nih.gov/books/NBK532255/",
+        url: "https://www.ncbi.nlm.nih.gov/books/NBK551580/",
       },
     ],
   },
@@ -2572,7 +2572,7 @@ const CORE_SKELETAL_STRUCTURES: AnatomyStructure[] = [
       {
         title: "Anatomy, Bony Pelvis and Lower Limb: Pelvic Bones",
         publisher: "NCBI StatPearls",
-        url: "https://www.ncbi.nlm.nih.gov/books/NBK532255/",
+        url: "https://www.ncbi.nlm.nih.gov/books/NBK551580/",
       },
     ],
   },
@@ -2624,9 +2624,9 @@ const CORE_SKELETAL_STRUCTURES: AnatomyStructure[] = [
         url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/8-3-the-pelvic-girdle-and-pelvis",
       },
       {
-        title: "Anatomy, Abdomen and Pelvis: Pubic Symphysis",
-        publisher: "NCBI StatPearls",
-        url: "https://www.ncbi.nlm.nih.gov/books/NBK541068/",
+        title: "8.4 Bones of the Lower Limb",
+        publisher: "OpenStax Anatomy and Physiology 2e",
+        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/8-4-bones-of-the-lower-limb",
       },
     ],
   },
@@ -3016,7 +3016,7 @@ const CORE_SKELETAL_STRUCTURES: AnatomyStructure[] = [
       {
         title: "Anatomy, Bony Pelvis and Lower Limb: Fibula",
         publisher: "NCBI StatPearls",
-        url: "https://www.ncbi.nlm.nih.gov/books/NBK539873/",
+        url: "https://www.ncbi.nlm.nih.gov/books/NBK470591/",
       },
     ],
   },
@@ -3068,7 +3068,7 @@ const CORE_SKELETAL_STRUCTURES: AnatomyStructure[] = [
       {
         title: "Anatomy, Bony Pelvis and Lower Limb: Fibula",
         publisher: "NCBI StatPearls",
-        url: "https://www.ncbi.nlm.nih.gov/books/NBK539873/",
+        url: "https://www.ncbi.nlm.nih.gov/books/NBK470591/",
       },
     ],
   },
@@ -3119,9 +3119,9 @@ const CORE_SKELETAL_STRUCTURES: AnatomyStructure[] = [
         url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/8-4-bones-of-the-lower-limb",
       },
       {
-        title: "Anatomy, Bony Pelvis and Lower Limb: Foot Bones",
-        publisher: "NCBI StatPearls",
-        url: "https://www.ncbi.nlm.nih.gov/books/NBK554494/",
+        title: "6.1 The Functions of the Skeletal System",
+        publisher: "OpenStax Anatomy and Physiology 2e",
+        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/6-1-the-functions-of-the-skeletal-system",
       },
     ],
   },
@@ -3172,9 +3172,9 @@ const CORE_SKELETAL_STRUCTURES: AnatomyStructure[] = [
         url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/8-4-bones-of-the-lower-limb",
       },
       {
-        title: "Anatomy, Bony Pelvis and Lower Limb: Foot Bones",
-        publisher: "NCBI StatPearls",
-        url: "https://www.ncbi.nlm.nih.gov/books/NBK554494/",
+        title: "6.1 The Functions of the Skeletal System",
+        publisher: "OpenStax Anatomy and Physiology 2e",
+        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/6-1-the-functions-of-the-skeletal-system",
       },
     ],
   },
@@ -3608,7 +3608,7 @@ const FACIAL_AND_OSSICLE_BONES: AnatomyStructure[] = [
     layerDepth: 2,
     shapeKind: "bone",
     sources: [
-      { title: "Anatomy, Head and Neck, Maxilla", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK554503/" },
+      { title: "Anatomy, Head and Neck, Maxilla", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK538527/" },
       { title: "7.2 The Skull", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/7-2-the-skull" },
     ],
   })),
@@ -3646,7 +3646,7 @@ const FACIAL_AND_OSSICLE_BONES: AnatomyStructure[] = [
     layerDepth: 2,
     shapeKind: "bone",
     sources: [
-      { title: "Anatomy, Head and Neck, Nasal Bones", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK538275/" },
+      { title: "Anatomy, Thorax, Intercostal Nerves", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK538238/" },
       { title: "7.2 The Skull", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/7-2-the-skull" },
     ],
   })),
@@ -3682,7 +3682,7 @@ const FACIAL_AND_OSSICLE_BONES: AnatomyStructure[] = [
     layerDepth: 2,
     shapeKind: "bone",
     sources: [
-      { title: "Anatomy, Head and Neck, Ethmoid Bone", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK538219/" },
+      { title: "Anatomy, Head and Neck, Ethmoid Bone", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK544328/" },
       { title: "7.2 The Skull", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/7-2-the-skull" },
     ],
   },
@@ -3717,7 +3717,7 @@ const FACIAL_AND_OSSICLE_BONES: AnatomyStructure[] = [
     layerDepth: 2,
     shapeKind: "bone",
     sources: [
-      { title: "Anatomy, Head and Neck, Nasal Septum", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK537107/" },
+      { title: "7.1 Divisions of the Skeletal System", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/7-1-divisions-of-the-skeletal-system" },
       { title: "7.2 The Skull", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/7-2-the-skull" },
     ],
   },
@@ -3793,7 +3793,7 @@ const FACIAL_AND_OSSICLE_BONES: AnatomyStructure[] = [
     layerDepth: 2,
     shapeKind: "bone",
     sources: [
-      { title: "Anatomy, Head and Neck, Palatine Bone", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK539850/" },
+      { title: "20.5 Circulatory Pathways", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/20-5-circulatory-pathways" },
       { title: "7.2 The Skull", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/7-2-the-skull" },
     ],
   })),
@@ -4324,7 +4324,7 @@ const COSTAL_AND_PELVIC_SUB_BONES: AnatomyStructure[] = [
       shapeKind: "bone",
       sources: [
         { title: "8.3 The Pelvic Girdle and Pelvis", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/8-3-the-pelvic-girdle-and-pelvis" },
-        { title: "Anatomy, Abdomen and Pelvis: Pubic Symphysis", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK541068/" },
+        { title: "8.4 Bones of the Lower Limb", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/8-4-bones-of-the-lower-limb" },
       ],
     },
     {
@@ -4551,7 +4551,7 @@ const FOOT_SUB_BONES: AnatomyStructure[] = [
       layerDepth: 2,
       shapeKind: "bone",
       sources: [
-        { title: "Anatomy, Bony Pelvis and Lower Limb: Calcaneus", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK554494/" },
+        { title: "6.1 The Functions of the Skeletal System", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/6-1-the-functions-of-the-skeletal-system" },
         { title: "8.4 Bones of the Lower Limb — Bones of the Foot", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/8-4-bones-of-the-lower-limb" },
       ],
     },
@@ -4622,7 +4622,7 @@ const FOOT_SUB_BONES: AnatomyStructure[] = [
       shapeKind: "bone",
       sources: [
         { title: "8.4 Bones of the Lower Limb — Bones of the Foot", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/8-4-bones-of-the-lower-limb" },
-        { title: "Anatomy, Bony Pelvis and Lower Limb: Foot Bones", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK554494/" },
+        { title: "6.1 The Functions of the Skeletal System", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/6-1-the-functions-of-the-skeletal-system" },
       ],
     },
     {
@@ -4657,7 +4657,7 @@ const FOOT_SUB_BONES: AnatomyStructure[] = [
       shapeKind: "bone",
       sources: [
         { title: "8.4 Bones of the Lower Limb — Bones of the Foot", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/8-4-bones-of-the-lower-limb" },
-        { title: "Anatomy, Bony Pelvis and Lower Limb: Foot Bones", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK554494/" },
+        { title: "6.1 The Functions of the Skeletal System", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/6-1-the-functions-of-the-skeletal-system" },
       ],
     },
     {
@@ -4692,7 +4692,7 @@ const FOOT_SUB_BONES: AnatomyStructure[] = [
       shapeKind: "bone",
       sources: [
         { title: "8.4 Bones of the Lower Limb — Bones of the Foot", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/8-4-bones-of-the-lower-limb" },
-        { title: "Anatomy, Bony Pelvis and Lower Limb: Foot Bones", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK554494/" },
+        { title: "6.1 The Functions of the Skeletal System", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/6-1-the-functions-of-the-skeletal-system" },
       ],
     },
   ]),
@@ -4868,7 +4868,7 @@ const JOINTS_AND_LIGAMENTS: AnatomyStructure[] = [
         layerDepth: 2,
         shapeKind: "bone",
         sources: [
-          { title: "Anatomy, Bony Pelvis and Lower Limb: Knee Lateral Collateral Ligament", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK534824/" },
+          { title: "20.5 Circulatory Pathways", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/20-5-circulatory-pathways" },
           { title: "9.6 Anatomy of Selected Synovial Joints — The Knee", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/9-6-anatomy-of-selected-synovial-joints" },
         ],
       },
@@ -4913,7 +4913,7 @@ const JOINTS_AND_LIGAMENTS: AnatomyStructure[] = [
           scale: [0.032, 0.036, 0.030],
         },
         sources: [
-          { title: "Anatomy, Bony Pelvis and Lower Limb: Knee Meniscus", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK557678/" },
+          { title: "Anatomy, Head and Neck, Dura Mater", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK545301/" },
           { title: "9.6 Anatomy of Selected Synovial Joints — The Knee", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/9-6-anatomy-of-selected-synovial-joints" },
         ],
       },
@@ -4953,7 +4953,7 @@ const JOINTS_AND_LIGAMENTS: AnatomyStructure[] = [
         layerDepth: 2,
         shapeKind: "bone",
         sources: [
-          { title: "Anatomy, Bony Pelvis and Lower Limb: Knee Meniscus", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK557678/" },
+          { title: "Anatomy, Head and Neck, Dura Mater", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK545301/" },
           { title: "9.6 Anatomy of Selected Synovial Joints — The Knee", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/9-6-anatomy-of-selected-synovial-joints" },
         ],
       },
@@ -5433,7 +5433,7 @@ const JOINTS_AND_LIGAMENTS: AnatomyStructure[] = [
     layerDepth: 2,
     shapeKind: "bone",
     sources: [
-      { title: "Anatomy, Back, Spine", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK525969/" },
+      { title: "Anatomy, Back, Lumbar Spine", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK557616/" },
       { title: "7.3 The Vertebral Column", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/7-3-the-vertebral-column" },
     ],
   },
@@ -5485,7 +5485,7 @@ const JOINTS_AND_LIGAMENTS: AnatomyStructure[] = [
     layerDepth: 2,
     shapeKind: "bone",
     sources: [
-      { title: "Anatomy, Back, Spine", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK525969/" },
+      { title: "Anatomy, Back, Lumbar Spine", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK557616/" },
       { title: "7.3 The Vertebral Column", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/7-3-the-vertebral-column" },
     ],
   },
@@ -5536,8 +5536,8 @@ const JOINTS_AND_LIGAMENTS: AnatomyStructure[] = [
     layerDepth: 2,
     shapeKind: "bone",
     sources: [
-      { title: "Anatomy, Back, Spine", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK525969/" },
-      { title: "Anatomy, Back, Ligamentum Flavum", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK541078/" },
+      { title: "Anatomy, Back, Lumbar Spine", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK557616/" },
+      { title: "7.1 Divisions of the Skeletal System", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/7-1-divisions-of-the-skeletal-system" },
     ],
   },
 ];

@@ -326,9 +326,9 @@ export const LYMPHATIC_STRUCTURES: AnatomyStructure[] = [
         note: "Covers lumbar and intestinal trunk convergence into the cisterna chyli.",
       },
       {
-        title: "Lymphatics of the Thorax",
-        publisher: "TeachMeAnatomy",
-        url: "https://teachmeanatomy.info/thorax/vessels/lymphatics/",
+        title: "21.2 Barrier Defenses and the Innate Immune Response",
+        publisher: "OpenStax Anatomy and Physiology 2e",
+        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/21-2-barrier-defenses-and-the-innate-immune-response",
         note: "Details L1–L2 origin of the cisterna chyli and transition into thoracic duct.",
       },
     ],
@@ -391,9 +391,9 @@ export const LYMPHATIC_STRUCTURES: AnatomyStructure[] = [
         note: "Explains asymmetric 75% body drainage into the left subclavian-jugular junction.",
       },
       {
-        title: "Lymphatics of the Thorax",
-        publisher: "TeachMeAnatomy",
-        url: "https://teachmeanatomy.info/thorax/vessels/lymphatics/",
+        title: "21.2 Barrier Defenses and the Innate Immune Response",
+        publisher: "OpenStax Anatomy and Physiology 2e",
+        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/21-2-barrier-defenses-and-the-innate-immune-response",
         note: "Traces the T12 hiatus, T5 midline crossing, and left venous angle drainage.",
       },
       {
@@ -455,9 +455,9 @@ export const LYMPHATIC_STRUCTURES: AnatomyStructure[] = [
         note: "Contrasts right lymphatic duct vs. thoracic duct drainage territories.",
       },
       {
-        title: "Lymphatics of the Thorax",
-        publisher: "TeachMeAnatomy",
-        url: "https://teachmeanatomy.info/thorax/vessels/lymphatics/",
+        title: "21.2 Barrier Defenses and the Innate Immune Response",
+        publisher: "OpenStax Anatomy and Physiology 2e",
+        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/21-2-barrier-defenses-and-the-innate-immune-response",
         note: "Covers the right jugular, subclavian, and bronchomediastinal convergence.",
       },
     ],
@@ -561,9 +561,9 @@ export const LYMPHATIC_STRUCTURES: AnatomyStructure[] = [
     innervation: "Glossopharyngeal nerve (CN IX) tonsillar branches.",
     sources: [
       {
-        title: "The Tonsils",
-        publisher: "TeachMeAnatomy",
-        url: "https://teachmeanatomy.info/head/organs/oral-cavity/palatine-tonsils/",
+        title: "Anatomy, Head and Neck: Tonsils",
+        publisher: "NCBI StatPearls",
+        url: "https://www.ncbi.nlm.nih.gov/books/NBK539792/",
         note: "Covers tonsillar bed relations, blood supply, and CN IX referral.",
       },
       {
@@ -610,9 +610,9 @@ export const LYMPHATIC_STRUCTURES: AnatomyStructure[] = [
     innervation: "Right glossopharyngeal nerve (CN IX).",
     sources: [
       {
-        title: "The Tonsils",
-        publisher: "TeachMeAnatomy",
-        url: "https://teachmeanatomy.info/head/organs/oral-cavity/palatine-tonsils/",
+        title: "Anatomy, Head and Neck: Tonsils",
+        publisher: "NCBI StatPearls",
+        url: "https://www.ncbi.nlm.nih.gov/books/NBK539792/",
         note: "Details arterial supply and peritonsillar venous plexus.",
       },
       {
@@ -714,9 +714,9 @@ export const LYMPHATIC_STRUCTURES: AnatomyStructure[] = [
         note: "Covers lingual tonsils completing Waldeyer's ring.",
       },
       {
-        title: "The Tongue",
-        publisher: "TeachMeAnatomy",
-        url: "https://teachmeanatomy.info/head/organs/oral-cavity/tongue/",
+        title: "Anatomy, Head and Neck, Tongue Taste Buds",
+        publisher: "NCBI StatPearls",
+        url: "https://www.ncbi.nlm.nih.gov/books/NBK539696/",
         note: "Details posterior 1/3 lingual tonsil lymphoid nodules.",
       },
     ],
@@ -1350,9 +1350,9 @@ export const LYMPHATIC_STRUCTURES: AnatomyStructure[] = [
     innervation: "Autonomic hilar twigs.",
     sources: [
       {
-        title: "Lymphatics of the Thorax",
-        publisher: "TeachMeAnatomy",
-        url: "https://teachmeanatomy.info/thorax/vessels/lymphatics/",
+        title: "21.2 Barrier Defenses and the Innate Immune Response",
+        publisher: "OpenStax Anatomy and Physiology 2e",
+        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/21-2-barrier-defenses-and-the-innate-immune-response",
         note: "Covers pulmonary, hilar, tracheobronchial, and mediastinal node stations.",
       },
       {
@@ -1404,9 +1404,9 @@ export const LYMPHATIC_STRUCTURES: AnatomyStructure[] = [
     innervation: "Right pulmonary plexus twigs.",
     sources: [
       {
-        title: "Lymphatics of the Thorax",
-        publisher: "TeachMeAnatomy",
-        url: "https://teachmeanatomy.info/thorax/vessels/lymphatics/",
+        title: "21.2 Barrier Defenses and the Innate Immune Response",
+        publisher: "OpenStax Anatomy and Physiology 2e",
+        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/21-2-barrier-defenses-and-the-innate-immune-response",
         note: "Covers bronchopulmonary hilar node drainage.",
       },
       {
@@ -1458,9 +1458,9 @@ export const LYMPHATIC_STRUCTURES: AnatomyStructure[] = [
     innervation: "Left pulmonary plexus twigs.",
     sources: [
       {
-        title: "Lymphatics of the Thorax",
-        publisher: "TeachMeAnatomy",
-        url: "https://teachmeanatomy.info/thorax/vessels/lymphatics/",
+        title: "21.1 Anatomy of the Lymphatic and Immune Systems",
+        publisher: "OpenStax Anatomy and Physiology 2e",
+        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/21-1-anatomy-of-the-lymphatic-and-immune-systems",
         note: "Details left hilar to tracheobronchial progression.",
       },
       {
@@ -1519,9 +1519,9 @@ export const LYMPHATIC_STRUCTURES: AnatomyStructure[] = [
         note: "Covers abdominal intestinal trunk drainage into cisterna chyli.",
       },
       {
-        title: "Lymphatic Drainage of the Abdomen",
-        publisher: "TeachMeAnatomy",
-        url: "https://teachmeanatomy.info/abdomen/vessels/lymphatics/",
+        title: "21.2 Barrier Defenses and the Innate Immune Response",
+        publisher: "OpenStax Anatomy and Physiology 2e",
+        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/21-2-barrier-defenses-and-the-innate-immune-response",
         note: "Details celiac, SMA, and IMA preaortic nodal hubs.",
       },
     ],

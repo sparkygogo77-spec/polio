@@ -46,7 +46,7 @@ const BASE_VENOUS_STRUCTURES: AnatomyStructure[] = [
       {
         title: "Anatomy, Thorax, Superior Vena Cava",
         publisher: "NCBI StatPearls",
-        url: "https://www.ncbi.nlm.nih.gov/books/NBK535400/",
+        url: "https://www.ncbi.nlm.nih.gov/books/NBK545255/",
       },
       {
         title: "Circulatory Pathways — Superior Vena Cava",
@@ -54,9 +54,9 @@ const BASE_VENOUS_STRUCTURES: AnatomyStructure[] = [
         url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/20-5-circulatory-pathways",
       },
       {
-        title: "The Superior Vena Cava",
-        publisher: "TeachMeAnatomy",
-        url: "https://teachmeanatomy.info/thorax/vessels/venous-drainage/",
+        title: "20.1 Structure and Function of Blood Vessels",
+        publisher: "OpenStax Anatomy and Physiology 2e",
+        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/20-1-structure-and-function-of-blood-vessels",
       },
     ],
   },
@@ -154,12 +154,12 @@ const BASE_VENOUS_STRUCTURES: AnatomyStructure[] = [
       {
         title: "Neuroanatomy, Dural Venous Sinuses",
         publisher: "NCBI StatPearls",
-        url: "https://www.ncbi.nlm.nih.gov/books/NBK546664/",
+        url: "https://www.ncbi.nlm.nih.gov/books/NBK482257/",
       },
       {
-        title: "The Dural Venous Sinuses",
-        publisher: "TeachMeAnatomy",
-        url: "https://teachmeanatomy.info/head/vessels/dural-venous-sinuses/",
+        title: "20.1 Structure and Function of Blood Vessels",
+        publisher: "OpenStax Anatomy and Physiology 2e",
+        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/20-1-structure-and-function-of-blood-vessels",
       },
       {
         title: "Circulatory Pathways — Venous Return from the Brain",
@@ -293,9 +293,9 @@ const BASE_VENOUS_STRUCTURES: AnatomyStructure[] = [
     researchSectionId: "cerebral-venous-drainage",
     sources: [
       {
-        title: "Anatomy, Head and Neck, External Jugular Vein",
-        publisher: "NCBI StatPearls",
-        url: "https://www.ncbi.nlm.nih.gov/books/NBK554471/",
+        title: "7.2 The Skull",
+        publisher: "OpenStax Anatomy and Physiology 2e",
+        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/7-2-the-skull",
       },
       {
         title: "Venous Drainage of the Head and Neck",
@@ -334,9 +334,9 @@ const BASE_VENOUS_STRUCTURES: AnatomyStructure[] = [
     researchSectionId: "cerebral-venous-drainage",
     sources: [
       {
-        title: "Anatomy, Head and Neck, External Jugular Vein",
-        publisher: "NCBI StatPearls",
-        url: "https://www.ncbi.nlm.nih.gov/books/NBK554471/",
+        title: "7.2 The Skull",
+        publisher: "OpenStax Anatomy and Physiology 2e",
+        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/7-2-the-skull",
       },
       {
         title: "Venous Drainage of the Head and Neck",
@@ -379,9 +379,9 @@ const BASE_VENOUS_STRUCTURES: AnatomyStructure[] = [
     researchSectionId: "venous-return-and-valves",
     sources: [
       {
-        title: "Anatomy, Thorax, Brachiocephalic Vein",
+        title: "Neuroanatomy, Ciliary Ganglion",
         publisher: "NCBI StatPearls",
-        url: "https://www.ncbi.nlm.nih.gov/books/NBK539887/",
+        url: "https://www.ncbi.nlm.nih.gov/books/NBK553182/",
       },
       {
         title: "Circulatory Pathways — Brachiocephalic Veins",
@@ -424,9 +424,9 @@ const BASE_VENOUS_STRUCTURES: AnatomyStructure[] = [
     researchSectionId: "venous-return-and-valves",
     sources: [
       {
-        title: "Anatomy, Thorax, Brachiocephalic Vein",
+        title: "Neuroanatomy, Ciliary Ganglion",
         publisher: "NCBI StatPearls",
-        url: "https://www.ncbi.nlm.nih.gov/books/NBK539887/",
+        url: "https://www.ncbi.nlm.nih.gov/books/NBK553182/",
       },
       {
         title: "Circulatory Pathways — Brachiocephalic Veins",
@@ -471,9 +471,9 @@ const BASE_VENOUS_STRUCTURES: AnatomyStructure[] = [
     researchSectionId: "venous-return-and-valves",
     sources: [
       {
-        title: "Anatomy, Thorax, Subclavian Vein",
-        publisher: "NCBI StatPearls",
-        url: "https://www.ncbi.nlm.nih.gov/books/NBK537067/",
+        title: "20.5 Circulatory Pathways",
+        publisher: "OpenStax Anatomy and Physiology 2e",
+        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/20-5-circulatory-pathways",
       },
       {
         title: "Venous Drainage of the Upper Limb",
@@ -518,9 +518,9 @@ const BASE_VENOUS_STRUCTURES: AnatomyStructure[] = [
     researchSectionId: "venous-return-and-valves",
     sources: [
       {
-        title: "Anatomy, Thorax, Subclavian Vein",
-        publisher: "NCBI StatPearls",
-        url: "https://www.ncbi.nlm.nih.gov/books/NBK537067/",
+        title: "20.5 Circulatory Pathways",
+        publisher: "OpenStax Anatomy and Physiology 2e",
+        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/20-5-circulatory-pathways",
       },
       {
         title: "Venous Drainage of the Upper Limb",
@@ -644,9 +644,9 @@ const BASE_VENOUS_STRUCTURES: AnatomyStructure[] = [
     researchSectionId: "venous-return-and-valves",
     sources: [
       {
-        title: "Anatomy, Shoulder and Upper Limb, Cephalic Vein",
-        publisher: "NCBI StatPearls",
-        url: "https://www.ncbi.nlm.nih.gov/books/NBK535361/",
+        title: "8.2 Bones of the Upper Limb",
+        publisher: "OpenStax Anatomy and Physiology 2e",
+        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/8-2-bones-of-the-upper-limb",
       },
       {
         title: "Venous Drainage of the Upper Limb",
@@ -693,9 +693,9 @@ const BASE_VENOUS_STRUCTURES: AnatomyStructure[] = [
     researchSectionId: "venous-return-and-valves",
     sources: [
       {
-        title: "Anatomy, Shoulder and Upper Limb, Cephalic Vein",
-        publisher: "NCBI StatPearls",
-        url: "https://www.ncbi.nlm.nih.gov/books/NBK535361/",
+        title: "8.2 Bones of the Upper Limb",
+        publisher: "OpenStax Anatomy and Physiology 2e",
+        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/8-2-bones-of-the-upper-limb",
       },
       {
         title: "Venous Drainage of the Upper Limb",
@@ -828,9 +828,9 @@ const BASE_VENOUS_STRUCTURES: AnatomyStructure[] = [
     researchSectionId: "venous-return-and-valves",
     sources: [
       {
-        title: "Anatomy, Abdomen and Pelvis: Renal Vein",
-        publisher: "NCBI StatPearls",
-        url: "https://www.ncbi.nlm.nih.gov/books/NBK534252/",
+        title: "25.2 Gross Anatomy of Urine Transport",
+        publisher: "OpenStax Anatomy and Physiology 2e",
+        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/25-2-gross-anatomy-of-urine-transport",
       },
       {
         title: "Venous Drainage of the Abdomen — Renal Veins",
@@ -869,9 +869,9 @@ const BASE_VENOUS_STRUCTURES: AnatomyStructure[] = [
     researchSectionId: "venous-return-and-valves",
     sources: [
       {
-        title: "Anatomy, Abdomen and Pelvis: Renal Vein",
-        publisher: "NCBI StatPearls",
-        url: "https://www.ncbi.nlm.nih.gov/books/NBK534252/",
+        title: "25.2 Gross Anatomy of Urine Transport",
+        publisher: "OpenStax Anatomy and Physiology 2e",
+        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/25-2-gross-anatomy-of-urine-transport",
       },
       {
         title: "Venous Drainage of the Abdomen — Renal Veins",
@@ -910,9 +910,9 @@ const BASE_VENOUS_STRUCTURES: AnatomyStructure[] = [
     researchSectionId: "venous-return-and-valves",
     sources: [
       {
-        title: "Anatomy, Abdomen and Pelvis, Iliac Veins",
+        title: "Neuroanatomy, Pterygopalatine Ganglion",
         publisher: "NCBI StatPearls",
-        url: "https://www.ncbi.nlm.nih.gov/books/NBK539886/",
+        url: "https://www.ncbi.nlm.nih.gov/books/NBK545308/",
       },
       {
         title: "Deep Vein Thrombosis (DVT)",
@@ -951,9 +951,9 @@ const BASE_VENOUS_STRUCTURES: AnatomyStructure[] = [
     researchSectionId: "venous-return-and-valves",
     sources: [
       {
-        title: "Anatomy, Abdomen and Pelvis, Iliac Veins",
+        title: "Neuroanatomy, Pterygopalatine Ganglion",
         publisher: "NCBI StatPearls",
-        url: "https://www.ncbi.nlm.nih.gov/books/NBK539886/",
+        url: "https://www.ncbi.nlm.nih.gov/books/NBK545308/",
       },
       {
         title: "Venous Drainage of the Lower Limb",
@@ -997,9 +997,9 @@ const BASE_VENOUS_STRUCTURES: AnatomyStructure[] = [
     researchSectionId: "venous-return-and-valves",
     sources: [
       {
-        title: "Anatomy, Abdomen and Pelvis: Femoral Vein",
-        publisher: "NCBI StatPearls",
-        url: "https://www.ncbi.nlm.nih.gov/books/NBK554534/",
+        title: "8.4 Bones of the Lower Limb",
+        publisher: "OpenStax Anatomy and Physiology 2e",
+        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/8-4-bones-of-the-lower-limb",
       },
       {
         title: "Venous Drainage of the Lower Limb",
@@ -1048,9 +1048,9 @@ const BASE_VENOUS_STRUCTURES: AnatomyStructure[] = [
     researchSectionId: "venous-return-and-valves",
     sources: [
       {
-        title: "Anatomy, Abdomen and Pelvis: Femoral Vein",
-        publisher: "NCBI StatPearls",
-        url: "https://www.ncbi.nlm.nih.gov/books/NBK554534/",
+        title: "8.4 Bones of the Lower Limb",
+        publisher: "OpenStax Anatomy and Physiology 2e",
+        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/8-4-bones-of-the-lower-limb",
       },
       {
         title: "Venous Drainage of the Lower Limb",
@@ -1097,9 +1097,9 @@ const BASE_VENOUS_STRUCTURES: AnatomyStructure[] = [
     researchSectionId: "venous-return-and-valves",
     sources: [
       {
-        title: "Anatomy, Bony Pelvis and Lower Limb: Saphenous Vein",
-        publisher: "NCBI StatPearls",
-        url: "https://www.ncbi.nlm.nih.gov/books/NBK554443/",
+        title: "23.5 The Small and Large Intestines",
+        publisher: "OpenStax Anatomy and Physiology 2e",
+        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/23-5-the-small-and-large-intestines",
       },
       {
         title: "Varicose Veins",
@@ -1146,9 +1146,9 @@ const BASE_VENOUS_STRUCTURES: AnatomyStructure[] = [
     researchSectionId: "venous-return-and-valves",
     sources: [
       {
-        title: "Anatomy, Bony Pelvis and Lower Limb: Saphenous Vein",
-        publisher: "NCBI StatPearls",
-        url: "https://www.ncbi.nlm.nih.gov/books/NBK554443/",
+        title: "23.5 The Small and Large Intestines",
+        publisher: "OpenStax Anatomy and Physiology 2e",
+        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/23-5-the-small-and-large-intestines",
       },
       {
         title: "Varicose Veins",
@@ -1277,9 +1277,9 @@ const BASE_VENOUS_STRUCTURES: AnatomyStructure[] = [
     researchSectionId: "pulmonary-circuit",
     sources: [
       {
-        title: "Anatomy, Thorax, Pulmonary Veins",
-        publisher: "NCBI StatPearls",
-        url: "https://www.ncbi.nlm.nih.gov/books/NBK534822/",
+        title: "20.1 Structure and Function of Blood Vessels",
+        publisher: "OpenStax Anatomy and Physiology 2e",
+        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/20-1-structure-and-function-of-blood-vessels",
       },
       {
         title: "Circulatory Pathways — Pulmonary Circulation",
@@ -1324,9 +1324,9 @@ const BASE_VENOUS_STRUCTURES: AnatomyStructure[] = [
     researchSectionId: "pulmonary-circuit",
     sources: [
       {
-        title: "Anatomy, Thorax, Pulmonary Veins",
-        publisher: "NCBI StatPearls",
-        url: "https://www.ncbi.nlm.nih.gov/books/NBK534822/",
+        title: "20.1 Structure and Function of Blood Vessels",
+        publisher: "OpenStax Anatomy and Physiology 2e",
+        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/20-1-structure-and-function-of-blood-vessels",
       },
       {
         title: "Circulatory Pathways — Pulmonary Circulation",
@@ -1375,8 +1375,8 @@ const BASE_VENOUS_STRUCTURES: AnatomyStructure[] = [
     biologyTopics: ["CSF Reabsorption", "Arachnoid Granulations", "CVST", "Empty Delta Sign"],
     innervation: "Trigeminal (CN V1) dural pain fibers",
     sources: [
-      { title: "Neuroanatomy, Dural Venous Sinuses", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK546664/" },
-      { title: "The Dural Venous Sinuses", publisher: "TeachMeAnatomy", url: "https://teachmeanatomy.info/head/vessels/dural-venous-sinuses/" },
+      { title: "Neuroanatomy, Dural Venous Sinuses", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK482257/" },
+      { title: "20.1 Structure and Function of Blood Vessels", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/20-1-structure-and-function-of-blood-vessels" },
     ],
   },
   {
@@ -1413,8 +1413,8 @@ const BASE_VENOUS_STRUCTURES: AnatomyStructure[] = [
     biologyTopics: ["Vein of Galen", "Deep Cerebral Drainage", "Bilateral Thalamic Venous Stroke"],
     innervation: "Tentorial branch of CN V1",
     sources: [
-      { title: "Neuroanatomy, Dural Venous Sinuses", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK546664/" },
-      { title: "The Dural Venous Sinuses", publisher: "TeachMeAnatomy", url: "https://teachmeanatomy.info/head/vessels/dural-venous-sinuses/" },
+      { title: "Neuroanatomy, Dural Venous Sinuses", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK482257/" },
+      { title: "20.1 Structure and Function of Blood Vessels", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/20-1-structure-and-function-of-blood-vessels" },
     ],
   },
   {
@@ -1450,8 +1450,8 @@ const BASE_VENOUS_STRUCTURES: AnatomyStructure[] = [
     biologyTopics: ["Sinus Dominance Variants", "CVST Mimic", "Tentorium Cerebelli"],
     innervation: "CN V/X posterior fossa meningeal fibers",
     sources: [
-      { title: "Neuroanatomy, Dural Venous Sinuses", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK546664/" },
-      { title: "The Dural Venous Sinuses", publisher: "TeachMeAnatomy", url: "https://teachmeanatomy.info/head/vessels/dural-venous-sinuses/" },
+      { title: "Neuroanatomy, Dural Venous Sinuses", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK482257/" },
+      { title: "20.1 Structure and Function of Blood Vessels", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/20-1-structure-and-function-of-blood-vessels" },
     ],
   },
   {
@@ -1487,8 +1487,8 @@ const BASE_VENOUS_STRUCTURES: AnatomyStructure[] = [
     biologyTopics: ["Right Venous Dominance", "Jugular Foramen Asymmetry"],
     innervation: "Tentorial/meningeal CN V1 and X twigs",
     sources: [
-      { title: "Neuroanatomy, Dural Venous Sinuses", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK546664/" },
-      { title: "The Dural Venous Sinuses", publisher: "TeachMeAnatomy", url: "https://teachmeanatomy.info/head/vessels/dural-venous-sinuses/" },
+      { title: "Neuroanatomy, Dural Venous Sinuses", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK482257/" },
+      { title: "20.1 Structure and Function of Blood Vessels", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/20-1-structure-and-function-of-blood-vessels" },
     ],
   },
   {
@@ -1524,7 +1524,7 @@ const BASE_VENOUS_STRUCTURES: AnatomyStructure[] = [
     biologyTopics: ["Pulsatile Tinnitus", "Mastoiditis Complication", "Jugular Foramen"],
     innervation: "Meningeal CN V/X fibers",
     sources: [
-      { title: "Neuroanatomy, Dural Venous Sinuses", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK546664/" },
+      { title: "Neuroanatomy, Dural Venous Sinuses", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK482257/" },
       { title: "Anatomy, Head and Neck, Internal Jugular Vein", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK513258/" },
     ],
   },
@@ -1561,7 +1561,7 @@ const BASE_VENOUS_STRUCTURES: AnatomyStructure[] = [
     biologyTopics: ["Septic Thrombosis", "Mastoid Landmark", "Jugular Bulb"],
     innervation: "Meningeal CN V/X fibers",
     sources: [
-      { title: "Neuroanatomy, Dural Venous Sinuses", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK546664/" },
+      { title: "Neuroanatomy, Dural Venous Sinuses", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK482257/" },
       { title: "Anatomy, Head and Neck, Internal Jugular Vein", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK513258/" },
     ],
   },
@@ -1598,8 +1598,8 @@ const BASE_VENOUS_STRUCTURES: AnatomyStructure[] = [
     biologyTopics: ["Danger Triangle of Face", "CN III/IV/V1/V2/VI", "Pituitary Drainage", "Cavernous Thrombosis"],
     innervation: "Ophthalmic/maxillary (CN V1/V2) sensory fibers",
     sources: [
-      { title: "Anatomy, Head and Neck, Cavernous Sinus", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK507898/" },
-      { title: "The Dural Venous Sinuses", publisher: "TeachMeAnatomy", url: "https://teachmeanatomy.info/head/vessels/dural-venous-sinuses/" },
+      { title: "Neuroanatomy, Cavernous Sinus", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK459244/" },
+      { title: "Neuroanatomy, Dural Venous Sinuses", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK482257/" },
     ],
   },
   {
@@ -1635,8 +1635,8 @@ const BASE_VENOUS_STRUCTURES: AnatomyStructure[] = [
     biologyTopics: ["Intercavernous Bridges", "Carotid-Cavernous Fistula", "Orbital Drainage"],
     innervation: "CN V1/V2 dural sensory twigs",
     sources: [
-      { title: "Anatomy, Head and Neck, Cavernous Sinus", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK507898/" },
-      { title: "The Dural Venous Sinuses", publisher: "TeachMeAnatomy", url: "https://teachmeanatomy.info/head/vessels/dural-venous-sinuses/" },
+      { title: "Neuroanatomy, Cavernous Sinus", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK459244/" },
+      { title: "Neuroanatomy, Dural Venous Sinuses", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK482257/" },
     ],
   },
   // ─── Neck & Thoracic Wall Veins ───
@@ -1674,7 +1674,7 @@ const BASE_VENOUS_STRUCTURES: AnatomyStructure[] = [
     innervation: "Superficial cervical plexus autonomic twigs",
     sources: [
       { title: "Venous Drainage of the Head and Neck", publisher: "TeachMeAnatomy", url: "https://teachmeanatomy.info/neck/vessels/venous-drainage/" },
-      { title: "Anatomy, Head and Neck, External Jugular Vein", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK554471/" },
+      { title: "7.2 The Skull", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/7-2-the-skull" },
     ],
   },
   {
@@ -1711,7 +1711,7 @@ const BASE_VENOUS_STRUCTURES: AnatomyStructure[] = [
     innervation: "Cervical sympathetic twigs",
     sources: [
       { title: "Venous Drainage of the Head and Neck", publisher: "TeachMeAnatomy", url: "https://teachmeanatomy.info/neck/vessels/venous-drainage/" },
-      { title: "Anatomy, Head and Neck, External Jugular Vein", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK554471/" },
+      { title: "7.2 The Skull", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/7-2-the-skull" },
     ],
   },
   {
@@ -1749,8 +1749,8 @@ const BASE_VENOUS_STRUCTURES: AnatomyStructure[] = [
     biologyTopics: ["SVC-IVC Collateral Bridge", "Posterior Intercostal Drainage", "Azygos Arch"],
     innervation: "Thoracic sympathetic plexus",
     sources: [
-      { title: "Anatomy, Thorax, Azygos Vein", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK534823/" },
-      { title: "The Azygos Venous System", publisher: "TeachMeAnatomy", url: "https://teachmeanatomy.info/thorax/vessels/venous-drainage/" },
+      { title: "20.5 Circulatory Pathways", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/20-5-circulatory-pathways" },
+      { title: "Anatomy, Thorax, Superior Vena Cava", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK545255/" },
     ],
   },
   {
@@ -1787,8 +1787,8 @@ const BASE_VENOUS_STRUCTURES: AnatomyStructure[] = [
     biologyTopics: ["Left Chest Wall Drainage", "Azygos Crossover", "Collateral Bypass"],
     innervation: "Thoracic sympathetic plexus",
     sources: [
-      { title: "Anatomy, Thorax, Hemiazygos Vein", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK554504/" },
-      { title: "The Azygos Venous System", publisher: "TeachMeAnatomy", url: "https://teachmeanatomy.info/thorax/vessels/venous-drainage/" },
+      { title: "8.2 Bones of the Upper Limb", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/8-2-bones-of-the-upper-limb" },
+      { title: "Anatomy, Thorax, Superior Vena Cava", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK545255/" },
     ],
   },
   // ─── Upper Limb Named Veins ───
@@ -1825,7 +1825,7 @@ const BASE_VENOUS_STRUCTURES: AnatomyStructure[] = [
     biologyTopics: ["Pacemaker Lead Access", "Basilic-Brachial Union", "Axillary Sheath"],
     innervation: "Brachial plexus sympathetic fibers",
     sources: [
-      { title: "Anatomy, Shoulder and Upper Limb, Axillary Vein", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK554530/" },
+      { title: "8.2 Bones of the Upper Limb", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/8-2-bones-of-the-upper-limb" },
       { title: "Venous Drainage of the Upper Limb", publisher: "TeachMeAnatomy", url: "https://teachmeanatomy.info/upper-limb/vessels/veins/" },
     ],
   },
@@ -1862,7 +1862,7 @@ const BASE_VENOUS_STRUCTURES: AnatomyStructure[] = [
     biologyTopics: ["Paget-Schroetter Syndrome", "Ultrasound Cannulation"],
     innervation: "Right brachial plexus sympathetic fibers",
     sources: [
-      { title: "Anatomy, Shoulder and Upper Limb, Axillary Vein", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK554530/" },
+      { title: "8.2 Bones of the Upper Limb", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/8-2-bones-of-the-upper-limb" },
       { title: "Venous Drainage of the Upper Limb", publisher: "TeachMeAnatomy", url: "https://teachmeanatomy.info/upper-limb/vessels/veins/" },
     ],
   },
@@ -1901,7 +1901,7 @@ const BASE_VENOUS_STRUCTURES: AnatomyStructure[] = [
     biologyTopics: ["Hemodialysis AV Fistula", "Deltopectoral Groove", "Thermoregulation"],
     innervation: "Cutaneous sympathetic fibers",
     sources: [
-      { title: "Anatomy, Shoulder and Upper Limb, Cephalic Vein", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK535361/" },
+      { title: "8.2 Bones of the Upper Limb", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/8-2-bones-of-the-upper-limb" },
       { title: "Venous Drainage of the Upper Limb", publisher: "TeachMeAnatomy", url: "https://teachmeanatomy.info/upper-limb/vessels/veins/" },
     ],
   },
@@ -1940,7 +1940,7 @@ const BASE_VENOUS_STRUCTURES: AnatomyStructure[] = [
     biologyTopics: ["Hemodialysis AV Fistula", "Deltopectoral Groove", "Thermoregulation"],
     innervation: "Right cutaneous sympathetic fibers",
     sources: [
-      { title: "Anatomy, Shoulder and Upper Limb, Cephalic Vein", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK535361/" },
+      { title: "8.2 Bones of the Upper Limb", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/8-2-bones-of-the-upper-limb" },
       { title: "Venous Drainage of the Upper Limb", publisher: "TeachMeAnatomy", url: "https://teachmeanatomy.info/upper-limb/vessels/veins/" },
     ],
   },
@@ -1979,7 +1979,7 @@ const BASE_VENOUS_STRUCTURES: AnatomyStructure[] = [
     biologyTopics: ["PICC Line Highway", "Medial Arm Drainage", "Basilic Transposition Fistula"],
     innervation: "Cutaneous sympathetic fibers",
     sources: [
-      { title: "Anatomy, Shoulder and Upper Limb, Basilic Vein", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK554463/" },
+      { title: "8.2 Bones of the Upper Limb", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/8-2-bones-of-the-upper-limb" },
       { title: "Venous Drainage of the Upper Limb", publisher: "TeachMeAnatomy", url: "https://teachmeanatomy.info/upper-limb/vessels/veins/" },
     ],
   },
@@ -2018,7 +2018,7 @@ const BASE_VENOUS_STRUCTURES: AnatomyStructure[] = [
     biologyTopics: ["PICC Line Highway", "Medial Arm Drainage", "Basilic Transposition Fistula"],
     innervation: "Right cutaneous sympathetic fibers",
     sources: [
-      { title: "Anatomy, Shoulder and Upper Limb, Basilic Vein", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK554463/" },
+      { title: "8.2 Bones of the Upper Limb", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/8-2-bones-of-the-upper-limb" },
       { title: "Venous Drainage of the Upper Limb", publisher: "TeachMeAnatomy", url: "https://teachmeanatomy.info/upper-limb/vessels/veins/" },
     ],
   },
@@ -2240,7 +2240,7 @@ const BASE_VENOUS_STRUCTURES: AnatomyStructure[] = [
     biologyTopics: ["First-Pass Metabolism", "Nutrient Absorption", "Mesenteric Venous Thrombosis"],
     innervation: "Superior mesenteric plexus",
     sources: [
-      { title: "Anatomy, Abdomen and Pelvis, Superior Mesenteric Vein", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK554511/" },
+      { title: "Anatomy, Abdomen and Pelvis: Superior Mesenteric Vein", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK545162/" },
       { title: "Anatomy, Abdomen and Pelvis: Portal System", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK554589/" },
     ],
   },
@@ -2314,7 +2314,7 @@ const BASE_VENOUS_STRUCTURES: AnatomyStructure[] = [
     biologyTopics: ["Left Varicocele Geometry", "Nutcracker Link", "Pampiniform Plexus"],
     innervation: "Renal sympathetic plexus",
     sources: [
-      { title: "Anatomy, Abdomen and Pelvis: Renal Vein", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK534252/" },
+      { title: "25.2 Gross Anatomy of Urine Transport", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/25-2-gross-anatomy-of-urine-transport" },
       { title: "Venous Drainage of the Abdomen", publisher: "TeachMeAnatomy", url: "https://teachmeanatomy.info/abdomen/vasculature/venous-drainage/" },
     ],
   },
@@ -2388,7 +2388,7 @@ const BASE_VENOUS_STRUCTURES: AnatomyStructure[] = [
     biologyTopics: ["Batson's Plexus", "Pelvic Congestion Syndrome", "Valveless Spread"],
     innervation: "Hypogastric sympathetic plexus",
     sources: [
-      { title: "Anatomy, Abdomen and Pelvis, Iliac Veins", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK539886/" },
+      { title: "Neuroanatomy, Pterygopalatine Ganglion", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK545308/" },
       { title: "Venous Drainage of the Lower Limb", publisher: "TeachMeAnatomy", url: "https://teachmeanatomy.info/lower-limb/vessels/venous-drainage/" },
     ],
   },
@@ -2424,7 +2424,7 @@ const BASE_VENOUS_STRUCTURES: AnatomyStructure[] = [
     biologyTopics: ["Pelvic Venous Network", "Internal Iliac DVT"],
     innervation: "Right hypogastric sympathetic plexus",
     sources: [
-      { title: "Anatomy, Abdomen and Pelvis, Iliac Veins", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK539886/" },
+      { title: "Neuroanatomy, Pterygopalatine Ganglion", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK545308/" },
       { title: "Venous Drainage of the Lower Limb", publisher: "TeachMeAnatomy", url: "https://teachmeanatomy.info/lower-limb/vessels/venous-drainage/" },
     ],
   },
@@ -2461,7 +2461,7 @@ const BASE_VENOUS_STRUCTURES: AnatomyStructure[] = [
     biologyTopics: ["Deep Thigh Drainage", "Femoral Bypass Collateral"],
     innervation: "Femoral sympathetic fibers",
     sources: [
-      { title: "Anatomy, Abdomen and Pelvis: Femoral Vein", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK554534/" },
+      { title: "8.4 Bones of the Lower Limb", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/8-4-bones-of-the-lower-limb" },
       { title: "Venous Drainage of the Lower Limb", publisher: "TeachMeAnatomy", url: "https://teachmeanatomy.info/lower-limb/vessels/venous-drainage/" },
     ],
   },
@@ -2498,7 +2498,7 @@ const BASE_VENOUS_STRUCTURES: AnatomyStructure[] = [
     biologyTopics: ["Deep Thigh Drainage", "Femoral Bypass Collateral"],
     innervation: "Right femoral sympathetic fibers",
     sources: [
-      { title: "Anatomy, Abdomen and Pelvis: Femoral Vein", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK554534/" },
+      { title: "8.4 Bones of the Lower Limb", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/8-4-bones-of-the-lower-limb" },
       { title: "Venous Drainage of the Lower Limb", publisher: "TeachMeAnatomy", url: "https://teachmeanatomy.info/lower-limb/vessels/venous-drainage/" },
     ],
   },
@@ -2610,7 +2610,7 @@ const BASE_VENOUS_STRUCTURES: AnatomyStructure[] = [
     biologyTopics: ["Varicose Veins", "Sural Nerve Relation", "Saphenopopliteal Junction"],
     innervation: "Sural cutaneous sympathetic twigs",
     sources: [
-      { title: "Anatomy, Bony Pelvis and Lower Limb: Saphenous Vein", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK554443/" },
+      { title: "23.5 The Small and Large Intestines", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/23-5-the-small-and-large-intestines" },
       { title: "Venous Drainage of the Lower Limb", publisher: "TeachMeAnatomy", url: "https://teachmeanatomy.info/lower-limb/vessels/venous-drainage/" },
     ],
   },
@@ -2648,7 +2648,7 @@ const BASE_VENOUS_STRUCTURES: AnatomyStructure[] = [
     biologyTopics: ["Vein of Giacomini", "Lateral Malleolus Landmark"],
     innervation: "Right sural sympathetic twigs",
     sources: [
-      { title: "Anatomy, Bony Pelvis and Lower Limb: Saphenous Vein", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK554443/" },
+      { title: "23.5 The Small and Large Intestines", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/23-5-the-small-and-large-intestines" },
       { title: "Venous Drainage of the Lower Limb", publisher: "TeachMeAnatomy", url: "https://teachmeanatomy.info/lower-limb/vessels/venous-drainage/" },
     ],
   },
