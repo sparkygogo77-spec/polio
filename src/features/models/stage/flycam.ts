@@ -21,6 +21,7 @@ import type { ModelStage } from "../viewer";
 import { openAnvil } from "../anvil/store";
 import { heldFor } from "./anvil";
 import { freeScene } from "./kit";
+import { villagerFire, villagerShot } from "./life";
 import { worldTargets, peelTargets } from "./targets";
 
 
@@ -148,9 +149,9 @@ export function playDress(this: ModelStage) {
     f.onUse = () => { if (!this.anvilHere()) return false; f.freeMouse(); const r = this.renderer.domElement.getBoundingClientRect(); openAnvil({ x: r.width / 2, y: r.height / 2 }); return true; };
     const creatures = (): Creature[] => {
       const out: Creature[] = [];
-      if (this.root && this.world && !this.status.dead && !this.mainIsItem()) out.push({ id: "main", root: this.root, name: this.mainName(), alive: () => !this.status.dead, hurt: (d, by = 1) => { this.mainKnock[0] += d[0] * 0.4; this.mainKnock[1] += d[1] * 0.4; this.hurt(by); } });
+      if (this.root && this.world && !this.status.dead && !this.mainIsItem()) out.push({ id: "main", root: this.root, name: this.mainName(), alive: () => !this.status.dead, hurt: (d, by = 1, hit) => { if (hit) villagerShot.call(this, "main", hit.caliber ?? "9mm", hit.zone ?? "chest", { x: d[0], z: d[1] }, hit.point); this.mainKnock[0] += d[0] * 0.4; this.mainKnock[1] += d[1] * 0.4; this.hurt(by); }, ignite: (where = "torso") => { villagerFire.call(this, "main", where); } });
       /* 🏙️ CITY96: architecture is no target */
-      for (const g of this.guests) if (!g.isCityScenery) out.push({ id: g.id, root: g.root, name: g.name, alive: () => !g.status.dead, hurt: (d, by = 1) => { g.hurt(by, undefined, { from: "you", hit: { kind: "hit", from: "you", to: g.id, at: [g.root.position.x, g.root.position.z], gap: 0, damage: by, knock: 0.4, dir: d, mass: 70, speed: 4, blocked: false } }); } });
+      for (const g of this.guests) if (!g.isCityScenery) out.push({ id: g.id, root: g.root, name: g.name, alive: () => !g.status.dead, hurt: (d, by = 1, hit) => { if (hit) villagerShot.call(this, g.id, hit.caliber ?? "9mm", hit.zone ?? "chest", { x: d[0], z: d[1] }, hit.point); g.hurt(by, undefined, { from: "you", hit: { kind: "hit", from: "you", to: g.id, at: [g.root.position.x, g.root.position.z], gap: 0, damage: by, knock: 0.4, dir: d, mass: 70, speed: 4, blocked: false } }); }, ignite: (where = "torso") => { villagerFire.call(this, g.id, where); } });
       /* 🌍 SANDWORLD (note 63): the villagers, a place's stand-ins and the zombies take your shots too */
       out.push(...worldTargets(this));
       return peelTargets(this, out);

@@ -68,7 +68,7 @@ export function disposeRoomResources(grid: THREE.GridHelper | null, lamps: reado
  * axis), its girth x and z. "size" scales the whole model, "height" stretches it up; it stays standing on the floor.
  */
 export type ModelBuild = Record<string, number>;
-type Part = { node: THREE.Object3D; kind: string; base: THREE.Vector3 };
+type Part = { node: THREE.Object3D; kind: string; base: THREE.Vector3; anim?: THREE.Vector3 };
 type SimModel = { name: string; obj: THREE.Object3D; mixer: THREE.AnimationMixer | null; base: THREE.Vector3; floorY: number; minY: number; parts: Part[]; animated: Set<string>; build: ModelBuild };
 function partsOf(obj: THREE.Object3D): Part[] {
   const out: Part[] = [];
@@ -76,15 +76,21 @@ function partsOf(obj: THREE.Object3D): Part[] {
   /* A part inside another of the same kind (a mesh under its bone) would be scaled twice: keep the outer one. */
   return out.filter((p) => { for (let a = p.node.parent; a && a !== obj; a = a.parent) if (out.some((q) => q.node === a && q.kind === p.kind)) return false; return true; });
 }
-function applyModelBuild(m: SimModel) {
+export function applyModelBuild(m: SimModel, dt?: number) {
+  if (dt !== undefined && m.mixer) {
+    // Three skips unchanged tracks. Restore the raw pose before sampling a held keyframe.
+    for (const p of m.parts) if (m.animated.has(p.node.name)) p.node.scale.copy(p.anim ?? p.base);
+    m.mixer.update(dt);
+    for (const p of m.parts) if (m.animated.has(p.node.name)) (p.anim ??= new THREE.Vector3()).copy(p.node.scale);
+  }
   const b = m.build, size = b.size ?? 1, height = b.height ?? 1, thick = b.thick ?? 1;
   m.obj.scale.set(m.base.x * size, m.base.y * size * height, m.base.z * size);
   m.obj.position.y = m.floorY + m.minY - m.minY * size * height;
   for (const p of m.parts) {
     const k = b[p.kind] ?? 1;
     if (k === 1 && thick === 1 && !m.animated.has(p.node.name)) { p.node.scale.copy(p.base); continue; }
-    /* A clip that animates this part's scale sets it each frame: scale what it set; otherwise scale the part's own. */
-    const from = m.animated.has(p.node.name) ? p.node.scale.clone() : p.base;
+    /* A clip that animates this part's scale sets it on mixer update: snapshot that scale instead of compounding on p.node.scale while paused. */
+    const from = m.animated.has(p.node.name) ? (p.anim ?? p.base) : p.base;
     p.node.scale.set(from.x * thick, from.y * k, from.z * thick);
   }
 }
@@ -488,8 +494,8 @@ export class CreatureStage {
       this.camera.rotation.set(p.pitch, p.yaw, 0, "YXZ");
     }
     if (this.courseSeen !== w.course.id) this.buildRoom();
-    if (!this.paused) { step(w, dt); for (const m of this.models) m.mixer?.update(dt * w.timeScale); }
-    for (const m of this.models) applyModelBuild(m);
+    if (!this.paused) step(w, dt);
+    for (const m of this.models) applyModelBuild(m, this.paused ? undefined : dt * w.timeScale);
     if (this.carried) {
       /* Carried: it hangs in front of you, legs spread, until G puts it down. */
       if (!w.creatures.includes(this.carried) || !this.firstPerson) this.carried = null;

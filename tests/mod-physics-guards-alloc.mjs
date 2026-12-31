@@ -1,5 +1,5 @@
 /**
- * LIVE-46, LIVE-46R, LIVE-46R2: slides, web lines, black holes and slams (play/modPhysics.ts) survive bad and very long frames, and a steady
+ * LIVE-46, LIVE-46R, LIVE-46R2, LIVE-46R3: slides, web lines, black holes and slams (play/modPhysics.ts) survive bad and very long frames, and a steady
  * frame makes no new vectors; web lines and black holes take no memory at all. No page and no canvas.
  *
  *   node --import ./tests/lib/ts-resolve.mjs tests/mod-physics-guards-alloc.mjs
@@ -227,6 +227,23 @@ test("black hole: real frame rates, where some frames run no tick or two, take n
     const n = bytes(() => f.step(dt, things));
     assert.ok(n < 8, `${fps} FPS, ${many} things: ${n} bytes a frame`);
     f.dispose();
+  }
+});
+test("black hole: things coming and going every frame take no memory once each number has been seen", () => {
+  const all = Array.from({ length: 40 }, (_, i) => thing(1 + i / 10));
+  for (const fps of [60, 30, 20]) for (const mix of [[40, 12, 35, 0], [1, 40], [3, 2, 1, 0, 1, 2]]) {
+    const dt = 1 / fps, f = new BlackHoleField(), groups = mix.map(n => all.slice(0, n));
+    for (const x of [0, 2]) f.spawn(new V(x, x / 2, 0), 8, 1, 1e6);
+    for (let i = 0; i < 20; i++) f.step(.05, all);
+    let at = 0;
+    const frame = () => { const got = f.step(dt, groups[at]); at = (at + 1) % groups.length; return got; };
+    const seen = new Set();
+    for (let i = 0; i < 600; i++) seen.add(frame().length);
+    assert.ok(seen.size > 1, `${fps} FPS, ${mix}: the length changes`);
+    const n = bytes(frame);
+    assert.ok(n < 8, `${fps} FPS, ${mix} things: ${n} bytes a frame`);
+    f.dispose();
+    assert.equal(f.lists.length, 0, "closing lets the lists go");
   }
 });
 test("black hole: every list is exactly this frame's pushes, however many ticks it ran", () => {

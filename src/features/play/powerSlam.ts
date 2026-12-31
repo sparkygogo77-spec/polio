@@ -7,6 +7,7 @@ export const STOP = 0, DISSOLVE = 1, PLOUGH = 2;
 export const DISSOLVE_ABOVE = 25, PLOUGH_ABOVE = 15, MAX_SLIDE = 5, FULL_SPEED = 28;
 export const STOP_SIDE = 6, STOP_CORNER = 8;
 const LIGHT_AHEAD = 1.6, BUMP_EARLY = 2, HZ = 20;
+const modes = ["stop", "dissolve", "plough"] as const;
 const takes = { stop: STOP, dissolve: DISSOLVE, plough: PLOUGH } as const;
 export type LandingMode = keyof typeof takes;
 let hideNote: ReturnType<typeof setTimeout> | undefined;
@@ -27,6 +28,11 @@ export const usePowerSlam = create<PowerSlam>((set) => ({
 type Point = Readonly<Vec3> | THREE.Vector3Like;
 type Direction = Point | readonly [number, number] | Pick<THREE.Vector3Like, "x" | "z">;
 const vector = (p: Point) => "x" in p ? new THREE.Vector3(p.x, p.y, p.z) : new THREE.Vector3(...p);
+// Past about 1e15 a block coordinate no longer changes when you add one, so a scan never ends.
+// A billion blocks is far outside any world. NaN and Infinity fail the test too.
+const placeable = (p: THREE.Vector3) => Math.max(Math.abs(p.x), Math.abs(p.y), Math.abs(p.z)) <= 1e9;
+const nowhere = (): PowerLandingPlan => ({ mode: "stop", take: STOP, from: new THREE.Vector3(), to: new THREE.Vector3(),
+  dir: new THREE.Vector3(), length: 0, speed: 0, ticks: 0, cells: [] });
 // A boolean world treats all solids as removable. Richer worlds can mark containers,
 // claims and constructs protected, and bedrock unbreakable (halts the slide on it).
 type Solid = (x: number, y: number, z: number) => boolean | "protected" | "unbreakable";
@@ -37,6 +43,11 @@ export type LandingCell = {
   side: number;
   /** PowerLandingFx velocity, blocks per tick. */
   throwVelocity?: THREE.Vector3;
+};
+
+type PowerLandingPlan = {
+  mode: LandingMode; take: number; from: THREE.Vector3; to: THREE.Vector3; dir: THREE.Vector3;
+  length: number; speed: number; ticks: number; cells: LandingCell[];
 };
 
 export function aboveLandingThreshold(speed: number, mode: LandingMode) {
@@ -73,17 +84,22 @@ function clip(from: THREE.Vector3, dir: THREE.Vector3, y: number, length: number
 
 /** Plan against the touchdown snapshot, before carving any cells. Origin is the feet. */
 export function computePowerLanding(speed: number, dirXZ: Direction, origin: Point,
-  preferred: LandingMode | typeof STOP | typeof DISSOLVE | typeof PLOUGH, isSolid: Solid) {
-  const from = vector(origin), cx = Math.floor(from.x), cz = Math.floor(from.z);
+  preferred: LandingMode | typeof STOP | typeof DISSOLVE | typeof PLOUGH, isSolid: Solid): PowerLandingPlan {
+  const from = vector(origin);
+  if (!placeable(from)) return nowhere();
+  const cx = Math.floor(from.x), cz = Math.floor(from.z);
   const dir = "x" in dirXZ ? new THREE.Vector3(dirXZ.x, 0, dirXZ.z)
     : new THREE.Vector3(dirXZ[0], 0, dirXZ.length === 2 ? dirXZ[1] : dirXZ[2]);
-  let mode: LandingMode = typeof preferred === "number" ? (["stop", "dissolve", "plough"] as const)[preferred] : preferred;
+  let mode: LandingMode = (typeof preferred === "number" ? modes[preferred] : modes.find(m => m === preferred)) ?? "stop";
+  const heading = dir.lengthSq();
+  if (!Number.isFinite(speed)) { speed = 0; mode = "stop"; }
   for (let h = Math.floor(from.y + .2); h >= Math.floor(from.y) - 3; h--) {
     if (isSolid(cx, h, cz)) { from.y = h + 1; break; }
   }
   const y = Math.floor(from.y - .05);
-  if (!aboveLandingThreshold(speed, mode) || dir.lengthSq() <= 1e-6) mode = "stop";
-  dir.normalize();
+  if (!aboveLandingThreshold(speed, mode) || !Number.isFinite(heading) || heading <= 1e-6) mode = "stop";
+  if (mode === "stop") dir.setScalar(0);
+  else dir.normalize();
   let length = mode === "stop" ? 0 : clip(from, dir, y, Math.min(MAX_SLIDE, MAX_SLIDE * speed / FULL_SPEED), isSolid);
   if (length < .3) { mode = "stop"; length = 0; dir.setScalar(0); }
   const ticks = length ? Math.max(1, Math.round(2 * length / speed * HZ)) : 0;
@@ -136,8 +152,10 @@ export function computePowerLanding(speed: number, dirXZ: Direction, origin: Poi
 
 /** FlightSlams.cells: the top block of each column goes, ring by ring outward, following the ground 2 blocks up and
  * down. The block under your feet stays. A flight slam clears the whole 7x7; other hard landings a round `radius`. */
-export function computeSlamCrater(origin: Point, radius: number, square: boolean, isSolid: Solid): ReturnType<typeof computePowerLanding> {
-  const from = vector(origin), cx = Math.floor(from.x), cz = Math.floor(from.z), y = Math.floor(from.y - .05);
+export function computeSlamCrater(origin: Point, radius: number, square: boolean, isSolid: Solid): PowerLandingPlan {
+  const from = vector(origin);
+  if (!placeable(from) || !Number.isFinite(radius)) return nowhere();
+  const cx = Math.floor(from.x), cz = Math.floor(from.z), y = Math.floor(from.y - .05);
   const cells: LandingCell[] = [], reach = square ? Math.floor(radius) : Math.ceil(radius);
   for (let dx = -reach; dx <= reach; dx++) for (let dz = -reach; dz <= reach; dz++) {
     const d = Math.hypot(dx, dz), ring = Math.round(d);
@@ -158,6 +176,7 @@ function randomSource() {
   return () => (seed = seed * 16807 % 2147483647) / 2147483647;
 }
 
+const MAX_FLIGHT = 600; // 30 seconds of ticks. A real throw lands in about one.
 const WAVE = 7, WAVE_SPEED = .6;
 
 /** FlightSlams.launch sets velocity on tick one. Shockwaves.SPEED controls the
@@ -166,14 +185,14 @@ const WAVE = 7, WAVE_SPEED = .6;
 export function computeSlamShockwave<T extends Point | { position: Point }>(
   origin: Point, impactSpeed: number, targets: readonly T[],
 ) {
-  const centre = vector(origin);
+  const centre = vector(origin), placed = placeable(centre);
   const hits: { target: T; impulse: THREE.Vector3 }[] = [];
-  for (const target of new Set(targets)) {
+  if (placed) for (const target of new Set(targets)) {
     const out = vector("position" in target ? target.position : target).sub(centre);
-    if (Math.abs(out.y) > 3) continue;
+    if (!(Math.abs(out.y) <= 3)) continue; // written so that NaN is skipped as well
     out.y = 0;
     const d = out.length();
-    if (d > WAVE) continue;
+    if (!(d <= WAVE)) continue;
     if (d < .001) out.set(1, 0, 0);
     else out.divideScalar(d);
     out.multiplyScalar(Math.max(.15, .95 - .111 * d));
@@ -184,19 +203,19 @@ export function computeSlamShockwave<T extends Point | { position: Point }>(
   const geometry = new THREE.RingGeometry(.966, 1, 96).rotateX(-Math.PI / 2);
   const material = hardLight();
   const mesh = new THREE.Mesh(geometry, material);
-  mesh.position.copy(centre);
+  if (placed) mesh.position.copy(centre);
   mesh.position.y += .035;
   for (const scale of [.84, .7]) {
     const echo = new THREE.Mesh(geometry, material);
     echo.scale.setScalar(scale);
     mesh.add(echo);
   }
-  const brightness = .5 + .5 * THREE.MathUtils.clamp(impactSpeed / FULL_SPEED, 0, 1);
+  const brightness = .5 + .5 * THREE.MathUtils.clamp(Number.isFinite(impactSpeed) ? impactSpeed / FULL_SPEED : 0, 0, 1);
   function update(seconds: number) {
-    const radius = Math.min(WAVE, Math.max(0, seconds) * HZ * WAVE_SPEED);
+    const radius = Math.min(WAVE, (Number.isFinite(seconds) ? Math.max(0, seconds) : 0) * HZ * WAVE_SPEED);
     mesh.scale.setScalar(radius);
     material.opacity = brightness * (1 - THREE.MathUtils.smoothstep(radius, WAVE * .72, WAVE));
-    mesh.visible = radius > 0 && radius < WAVE;
+    mesh.visible = placed && radius > 0 && radius < WAVE;
     return radius;
   }
   update(0);
@@ -215,14 +234,14 @@ function hardLight() {
 
 /** PowerLandingFx. Advance using elapsed seconds from touchdown. Each update
  * returns only newly cleared cells, ready for BlockEdits.carveCells. */
-export function createLandingEffect(plan: ReturnType<typeof computePowerLanding>) {
+export function createLandingEffect(plan: PowerLandingPlan) {
   const { cells, from, dir, length, speed, ticks, mode } = plan;
   const group = new THREE.Group(), material = hardLight();
   const cubes = new THREE.InstancedMesh(new THREE.BoxGeometry(), material, Math.max(1, cells.length * 10));
   cubes.frustumCulled = false;
   cubes.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   group.add(cubes);
-  const blade = mode === "plough" ? ploughBlade(material) : null;
+  const blade = mode === "plough" && placeable(from) ? ploughBlade(material) : null;
   if (blade) {
     blade.rotation.y = Math.atan2(dir.x, dir.z);
     group.add(blade);
@@ -230,7 +249,9 @@ export function createLandingEffect(plan: ReturnType<typeof computePowerLanding>
   const random = randomSource();
   const pieces = cells.map(cell => {
     const centre = new THREE.Vector3(...cell.at).addScalar(.5);
-    const rest = centre.clone(), v = cell.throwVelocity;
+    const rest = centre.clone();
+    // A throw with no real speed or floor just crumbles where it is.
+    const v = cell.throwVelocity && placeable(cell.throwVelocity) && placeable(from) ? cell.throwVelocity : null;
     let flight = 0;
     if (v) {
       const vel = v.clone();
@@ -238,7 +259,7 @@ export function createLandingEffect(plan: ReturnType<typeof computePowerLanding>
         rest.add(vel);
         vel.y -= .045;
         flight++;
-      } while (vel.y >= 0 || rest.y > from.y + .5);
+      } while (flight < MAX_FLIGHT && (vel.y >= 0 || rest.y > from.y + .5));
       rest.set(Math.floor(rest.x) + .5, from.y + .5, Math.floor(rest.z) + .5);
     }
     const burst = cell.cleared + (v ? flight + 12 : 0);
@@ -249,7 +270,7 @@ export function createLandingEffect(plan: ReturnType<typeof computePowerLanding>
         .addScaledVector(dir, v ? 0 : speed / HZ * .35),
       size: .09 + random() * .08, life: 12 + Math.floor(random() * 11),
     }));
-    return { cell, centre, rest, flight, burst, pixels };
+    return { cell, v, centre, rest, flight, burst, pixels };
   });
   const matrix = new THREE.Matrix4(), pos = new THREE.Vector3();
   function cube(at: THREE.Vector3, size: number, turn = 0) {
@@ -259,18 +280,18 @@ export function createLandingEffect(plan: ReturnType<typeof computePowerLanding>
   const scale = new THREE.Vector3();
   let previous = -1;
   function update(seconds: number) {
-    const age = seconds * HZ;
+    const ticked = seconds * HZ, age = Number.isFinite(ticked) ? Math.max(0, ticked) : 0;
     const due: LandingCell[] = [];
     cubes.count = 0;
-    for (const { cell, centre, rest, flight, burst, pixels } of pieces) {
+    for (const { cell, v, centre, rest, flight, burst, pixels } of pieces) {
       if (age < cell.lit) continue;
       const t = age - cell.cleared;
       if (t < 0) { cube(centre, 1.008); continue; }
       if (previous < cell.cleared) due.push(cell);
-      if (cell.throwVelocity && age < burst) {
+      if (v && age < burst) {
         if (t >= flight) cube(rest, .98);
         else {
-          pos.copy(centre).addScaledVector(cell.throwVelocity, t);
+          pos.copy(centre).addScaledVector(v, t);
           pos.y -= .045 * t * (t - 1) / 2;
           cube(pos, .98, t * .24);
         }
@@ -287,7 +308,7 @@ export function createLandingEffect(plan: ReturnType<typeof computePowerLanding>
     }
     if (blade) {
       const after = Math.max(0, age - ticks);
-      const forward = length * (1 - (1 - Math.min(1, age / ticks)) ** 2);
+      const forward = length * (1 - (1 - (ticks > 0 ? Math.min(1, age / ticks) : 1)) ** 2);
       blade.position.copy(from).addScaledVector(dir, forward + .65 + after * .25);
       blade.scale.y = Math.min(1, age / 1.5) * Math.max(0, 1 - after / 9);
       blade.visible = blade.scale.y > 0;

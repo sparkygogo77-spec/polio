@@ -216,7 +216,7 @@ export class SniperAds {
     // The gun applies this frame's aim after frame() returns.
     const optic = gun as { gunName?(): string; load?: number; over?: boolean; hasOptic?: boolean };
     this.paint(throughScope(optic.gunName?.() ?? "", s.aim, optic.load ?? 0,
-      !optic.over && !!optic.hasOptic && this.detected === "sniper_scope"));
+      !optic.over && !!optic.hasOptic && this.detected === "sniper_scope", !!optic.hasOptic));
     this.undoPending();
     const player = active?.player;
     if (!s.aim || !player || player.mode !== "walk") return s;

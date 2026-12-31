@@ -89,7 +89,7 @@ import { muzzleVentAt } from "../src/features/play/specialWeaponsFx.ts";
   assert.ok(marks && marks.mag_out > 0 && marks.mag_in > marks.mag_out && marks.slide_home > marks.mag_in);
 
   const gunSrc = readFileSync(new URL("../src/features/play/gun.ts", import.meta.url), "utf8");
-  for (const sym of ["export function handClips(", "export function withHandNames<", "private atRest<", "export const locksOpen", "aimBreath(", "sprintPose(", "pressCheck("]) {
+  for (const sym of ["export function handClips(", "withHandNames(", "private atRest<", "export const locksOpen", "aimBreath(", "sprintPose(", "pressCheck("]) {
     assert.ok(gunSrc.includes(sym), `gun.ts wires ${sym}`);
   }
   for (const mod of ["gunRules.ts", "handMoves.ts", "recoilAndPellets.ts", "adsViewmodelRules.ts", "specialWeaponsFx.ts"]) {

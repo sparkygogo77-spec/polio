@@ -419,6 +419,7 @@ export function posePreviewGun(group: THREE.Group, holder: THREE.Group, root: TH
   group.rotateZ(breath.roll);
   const blend = THREE.MathUtils.smoothstep(aim, 0, 1);
   if (!blend) return;
+  /* FABLEGUNS: the night's kept sight line, read into this function's own vectors (the kept one is never changed), and PEEPEYE's ring */
   const line = keptSightLine(root, fit);
   point.copy(line.point); axis.copy(line.axis);
   /* A ring is looked through from close up. A slide along the view, so the kick, the breath and the arms go with it. Only from `ADS` to

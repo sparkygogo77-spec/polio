@@ -47,7 +47,7 @@ import { GunState } from "../src/features/play/gunRules.ts";
   assert.equal(throughScope("helium_high_gun_dsr50_v1", 1.0, 0.5, true), false);
 }
 
-// 4. PlayBar ignores radial wheel & review.css hides floating Doom shortcut in Void/ADS
+// 4. The hotbar ignores radial wheel & review.css hides floating Doom shortcut in Void/ADS
 {
   const bar = readFileSync(new URL("../src/features/play/PlayBar.tsx", import.meta.url), "utf8");
   assert.ok(bar.includes("[data-small-wheel]"), "PlayHotbar ignores radial context wheel");

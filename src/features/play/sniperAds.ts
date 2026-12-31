@@ -64,24 +64,31 @@ export function sniperSight(name: string, optic: string, dot: boolean, hasOptic?
   return dot && !/scope/i.test(words) ? "red_dot" : "sniper_scope";
 }
 
+/** How far the aim is in, 0 to 1. A broken value is the hip. */
+const travel = (v: number) => Number.isNaN(v) ? 0 : Math.max(0, Math.min(1, v));
+
 // Keep linear travel separate from the eased sample so reversing never jumps.
+// A broken or zero aim time snaps; a broken frame time waits for the next frame.
 export function advanceAds(progress: number, aiming: boolean, ms: number, p: Profile) {
-  const duration = aiming ? p.enter : p.exit;
-  const step = duration ? Math.max(0, ms) / duration : 1;
-  const next = progress + (aiming ? step : -step);
+  const set = aiming ? p.enter : p.exit;
+  const duration = Number.isFinite(set) && set > 0 ? set : 0;
+  const elapsed = Number.isFinite(ms) && ms > 0 ? ms : 0;
+  const step = duration ? elapsed / duration : 1;
+  const next = travel(progress) + (aiming ? step : -step);
   return next < 1e-9 ? 0 : next > 1 - 1e-9 ? 1 : next;
 }
 
 export function sampleAds(p: Profile, progress: number, lens: number) {
-  const a = progress * progress * (3 - 2 * progress);
+  const t = travel(progress), a = t * t * (3 - 2 * t);
   const mix = (target: number) => 1 + (target - 1) * a;
-  const cm = a / 100;
+  // `+ 0` turns the -0 of a negative setting at the hip into 0.
+  const cm = (v: number) => v * (a / 100) + 0;
   return {
-    aim: a, zoom: mix(p.fov / lens), pull: p.pull * cm, lean: p.lean * cm,
-    x: p.x * cm, y: p.y * cm, z: p.z * cm, tilt: p.tilt * a * Math.PI / 180,
-    vignette: p.vignette * cm, blur: p.blur * a,
-    ambient: 1 - p.ambient * cm, handling: 1 + p.handling * cm, shot: 1 + p.shot * cm,
-    heartbeat: p.heartbeat * cm, breath: p.breath * cm,
+    aim: a, zoom: mix(p.fov / (Number.isFinite(lens) && lens > 0 ? lens : p.fov)), pull: cm(p.pull), lean: cm(p.lean),
+    x: cm(p.x), y: cm(p.y), z: cm(p.z), tilt: p.tilt * a * Math.PI / 180 + 0,
+    vignette: cm(p.vignette), blur: p.blur * a + 0,
+    ambient: 1 - cm(p.ambient), handling: 1 + cm(p.handling), shot: 1 + cm(p.shot),
+    heartbeat: cm(p.heartbeat), breath: cm(p.breath),
     walk: mix(p.walk), slide: mix(p.slide),
   };
 }

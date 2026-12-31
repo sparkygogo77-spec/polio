@@ -19,6 +19,19 @@ let ctx: AudioContext | null = null;
 const bufs = new Map<string, Promise<AudioBuffer | null>>();
 /** What was played (tests read it). */
 export const played: { name: string; gain: number }[] = [];
+/** One recording, fetched and decoded. A server that never answers is given up on; anything thrown is a failed load. */
+async function loadSound(c: AudioContext, url: string): Promise<AudioBuffer> {
+  const stop = new AbortController(), t = setTimeout(() => stop.abort(), 5_000);
+  let raw: ArrayBuffer;
+  try {
+    const r = await fetch(url, { signal: stop.signal });
+    if (!r.ok) throw new Error(String(r.status));
+    raw = await r.arrayBuffer();
+  } finally { clearTimeout(t); }
+  const buf = await c.decodeAudioData(raw);
+  if (!buf) throw new Error("no sound in it");
+  return buf;
+}
 export function playSound(set: string, name: string, gain: number) {
   played.push({ name: `${set}/${name}`, gain: Math.round(gain * 1000) / 1000 });
   if (played.length > 40) played.shift();
@@ -27,7 +40,8 @@ export function playSound(set: string, name: string, gain: number) {
   const c = ctx, url = `/sounds/gun1911b/${set}/${name}.wav`;
   if (c.state === "suspended") void c.resume();
   let b = bufs.get(url);
-  if (!b) { b = fetch(url).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status))))).then((x) => c.decodeAudioData(x)).catch(() => null); bufs.set(url, b); }
+  /* a failed load is forgotten, so the next shot asks again */
+  if (!b) { b = loadSound(c, url).catch(() => { bufs.delete(url); return null; }); bufs.set(url, b); }
   void b.then((buf) => { if (!buf) return; const s = c.createBufferSource(), g = c.createGain(); s.buffer = buf; g.gain.value = Math.min(1.2, gain); s.connect(g).connect(c.destination); s.start(); });
 }
 
@@ -44,6 +58,9 @@ export class Shot {
   now = "";
   shots = 0;
   private left = 0;
+  /** Sounds still to come (the spent case landing), dropped when it goes. */
+  private timers = new Set<number>();
+  private disposed = false;
   /** 🔊 SOUNDEAR: its sounds, at the marks of the clip it plays (null: a thing that makes none, or a copy that keeps quiet). */
   ear: ClipEar | null = null;
   /** Gives it its voice: a creature's or a gun's, by its name. */
@@ -98,7 +115,11 @@ export class Shot {
     /* 🔊 SOUNDEAR: its own shot plays off the clip's mark; another option's recording (the mix) still plays when he picked one */
     if (this.ear && isGun(this.ear.thing) && this.want.set === this.own.set) { played.push({ name: `${this.ear.thing}/shot`, gain: heard(this.want, d) }); return true; }
     playSound(this.want.set, "shot", heard(this.want, d));
-    window.setTimeout(() => { if (this.want.shell > 0) playSound(this.want.set, "case_eject", 0.35 * Math.max(0, 1 - d / 12)); }, 380);
+    const t = window.setTimeout(() => {
+      this.timers.delete(t);
+      if (!this.disposed && this.want.shell > 0) playSound(this.want.set, "case_eject", 0.35 * Math.max(0, 1 - d / 12));
+    }, 380);
+    this.timers.add(t);
     return true;
   }
   /* 🎪 SANDSTAGE: the bar under the view: the clip playing, its length, where it is; held, dragged, let go */
@@ -140,5 +161,10 @@ export class Shot {
       p.wrote = this.read(p.node, p.what);
     }
   }
-  dispose() { this.ear?.hush(); this.mixer.stopAllAction(); this.mixer.uncacheRoot(this.root); }
+  dispose() {
+    this.disposed = true;
+    for (const t of this.timers) window.clearTimeout(t);
+    this.timers.clear();
+    this.ear?.hush(); this.mixer.stopAllAction(); this.mixer.uncacheRoot(this.root);
+  }
 }

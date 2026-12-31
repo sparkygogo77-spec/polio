@@ -1,4 +1,5 @@
 // Covers: src/features/creatures/villagerFall.ts
+// No server. node --import ./tests/lib/ts-resolve.mjs tests/villager-live-hooks.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Group } from "three";
@@ -64,7 +65,11 @@ test("shot selection drives the corresponding joints or fall and only returns bl
     ["chest", 3, "backward_launch"],
   ]);
   for (const [zone, vx, pose, joint, axis] of cases) {
+    // The fall starts each joint with a random turn as big as the shot's own, which hid the shot one run in four: hold it at none.
+    const random = Math.random;
+    Math.random = () => .5;
     const { root, doll } = body();
+    Math.random = random;
     const hit = doll.recoil("9mm", zone, { x: 1, z: 0 }, vx);
     assert.equal(hit.pose, pose);
     assert.deepEqual(hit.events, zone === "stomach" ? ["blood"] : ["blood", "bone"]);

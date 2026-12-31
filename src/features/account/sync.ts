@@ -162,6 +162,9 @@ export function api(key: string) {
         if (!res.ok) throw await fail(res);
         return ((await res.json()) as { etag: string }).etag;
       }
+      /* Asked first in our own words: `upload()` turns every refusal into "Failed to retrieve the client token", which lost the reason and failed the whole site. */
+      const door = await fetchWithTimeout("/api/account/upload", { method: "POST", headers: { ...auth, "content-type": "application/json" }, body: JSON.stringify({ type: "polio.may-upload", path }) }, READ_MS);
+      if (!door.ok) throw await fail(door);
       const r = await upload(path, body, { access: "private", handleUploadUrl: "/api/account/upload", headers: auth, contentType: type });
       return r.etag;
     },
@@ -353,8 +356,8 @@ async function pushSites(a: Api, man: Map<string, { etag: string }>, links: Link
       links[p.id] = { aid, etag, edited: editedOf(p) };
       writeLinks(links);
       report.up++;
-    } catch {
-      report.failed.push(p.name);
+    } catch (err) {
+      report.failed.push(aboutTheFile(err) ? `${p.name} (${err.message})` : p.name);
     }
   }
 }

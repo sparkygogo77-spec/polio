@@ -36,8 +36,8 @@ if (BASE) {
   const st = await until(async () => { const s = await F("sandboxState", id); return s?.mainAt ? s : null; }, 300_000); ok(!!st, "the mammoth's sandbox opens", JSON.stringify({ id, state: await F("sandboxState", id), errors: errors.slice(0, 4) }).slice(0, 900)); if (!st) { await shot("stuck"); await browser.close(); process.exit(1); }
   await page.waitForTimeout(2000); await page.locator("[data-model-game]:visible").first().evaluate((b) => b.click(), null, { timeout: 120_000 }); await until(() => F("playHand", id));
   const doom = async () => (await F("playHand", id))?.doom;
-  for (let i = 0; i < 12 && !(await doom()); i++) { await F("playSlot", id, 0); await page.waitForTimeout(150); }
-  let d0 = await doom(); for (let i = 0; i < 30 && !(d0?.lamps?.length); i++) { await page.waitForTimeout(100); d0 = await doom(); } ok(d0?.power === "gauntlet", "key 1 brings the gauntlet beam", JSON.stringify(await F("playHand", id)).slice(0, 300));
+  for (let i = 0; i < 12 && !(await doom()); i++) { await page.evaluate((id) => { const k = window.__floatModels.smart(id).playKit(); k.hotbar.pick("doom_gauntlet"); k.equip(k.hotbar.held); }, id); await page.waitForTimeout(150); }
+  let d0 = await doom(); for (let i = 0; i < 30 && !(d0?.lamps?.length); i++) { await page.waitForTimeout(100); d0 = await doom(); } ok(d0?.power === "gauntlet", "the gauntlet beam, picked from the bag, is in hand", JSON.stringify(await F("playHand", id)).slice(0, 300));
   ok(d0?.feel === "rift", "the Rift feel is on", JSON.stringify(d0));
   ok(d0?.lamps?.length === 4, "its four lamps are in the scene as soon as it is in hand", JSON.stringify(d0?.lamps));
   ok((await F("playHand", id))?.shadow === true, "your own body casts its shadow in first person (note 65)");
@@ -94,6 +94,9 @@ if (BASE) {
   await page.evaluate(() => { localStorage.setItem("polio.sandbox.layout.v1", "icons"); window.dispatchEvent(new Event("polio:pane-layout")); }); await page.waitForTimeout(800);
   const icon = page.locator('[data-sandbox-panel-icon="hand"]'); ok(await icon.count() === 1, "it has its icon in the panel column");
   if (await icon.count()) { await icon.evaluate((b) => b.click()); await page.waitForTimeout(400); }
+  /* it opens on the power in hand: its feels are the next page */
+  const page2 = async (name) => { await page.evaluate((n) => [...document.querySelectorAll("[data-hand-icons] button")].find((b) => n.test ? n.test(b.title) : (b.title + (b.getAttribute("aria-label") ?? "")).includes(n))?.click(), name); await page.waitForTimeout(400); };
+  if (!(await page.locator("[data-doom-feel]").count())) await page2("Feel of");
   ok(await page.locator("[data-hand-panel]").count() === 1 && await page.locator("[data-doom-feel]").count() >= 5, "its icon opens it, with the feels", await page.locator("body").innerText().then((t) => t.slice(0, 200)));
   await shot("panel_feels"); { const bad = overlaps(await panelBoxes(page)).filter((o) => JSON.stringify(o).includes("hand panel")); ok(!bad.length, "the panel has its own pixels (no overlap)", JSON.stringify(bad)); }
   await page.click("[data-doom-how] summary"); ok(/Find him/.test(await page.textContent("[data-doom-how]")) && await page.isVisible("[data-doom-how] b"), "how to find and use Doom is written in the panel (brief 8)"); await shot("panel_how"); await page.click("[data-doom-how] summary");

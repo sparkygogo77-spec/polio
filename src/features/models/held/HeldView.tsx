@@ -36,6 +36,7 @@ import { builderSeed } from "../genWorld";
 import { heldKind, CORNERS, panes, type Corner, type Pane } from "./fit";
 import { DESIGNS, ReticleMenu, ReticleSvg, useReticle } from "./Reticle";
 import { HeldStage, SIDES } from "./view";
+import { putBackSizes } from "./stretches";
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.22)", CYAN = "#46e6ff", FONT = "700 11.5px Inter, system-ui, sans-serif", GLASS = "rgba(10,8,26,.78)";
 const key: React.CSSProperties = { height: 28, minWidth: 28, width: "max-content", padding: "0 8px", borderRadius: 7, color: "#fff", background: "rgba(255,255,255,.09)", border: `1px solid ${EDGE}`, font: FONT, cursor: "pointer", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 5, whiteSpace: "nowrap", flex: "none" };
@@ -301,10 +302,8 @@ export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords
   }, [busy, openTag, rating]);
   React.useEffect(() => {
     if (busy || !stage.current) return;
-    for (const p of stage.current.partNames()) {
-      const length = draft(p,"Stretch");
-      if (length) stage.current.stretch(p, parseInt(length,10));
-    }
+    const on = stage.current;
+    putBackSizes(on.partNames(), draft, (p, k, side) => on.stretch(p, k, side));
   }, [busy, swaps]);
   React.useEffect(()=>{
     if (!mag || busy || !stage.current || stage.current.model?.url!==url) return;
@@ -315,7 +314,8 @@ export function HeldView({ url, name, clip, part, feel, label, onPlay, playWords
       if (!live || !ok) return;
       setSwapState("");
       if (!original) storeAssembly(mag,assembly);
-      for (const p of stage.current?.partNames()??[]) stage.current?.stretch(p,parseInt(draft(p,"Stretch")??"100",10));
+      const on = stage.current;
+      if (on) putBackSizes(on.partNames(), draft, (p, k, side) => on.stretch(p, k, side), true);
     }).catch(()=>{ if(live) setSwapState("Could not load this set. Reset or choose another."); });
     return ()=>{ live=false; };
   },[mag,url,busy,assembly,original]);

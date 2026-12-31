@@ -22,12 +22,18 @@ const screen = (w, h) => ({
   },
 });
 
-test("throughScope opens only for a scoped DSR50 that is aimed and not reloading", () => {
+test("throughScope opens only for a scoped sniper that is aimed and not reloading", () => {
   assert.equal(throughScope(GUN, 1, 0, true), true);
   assert.equal(throughScope(GUN, 0.85, 0, true), true);
   assert.equal(throughScope(GUN, 0.84, 0, true), false);
   assert.equal(throughScope(GUN, 1, 0.2, true), false);
   assert.equal(throughScope(GUN, 1, 0, false), false);
+  /* the AWM, the Barrett and the Ballista looked down the inside of their own scope tube */
+  for (const g of ["gun_awm_540_anim_v1.glb", "gun_barrett_classic_anim_v1.glb", "gun_ballista_combo_anim_v1.glb"]) {
+    assert.equal(throughScope(g, 1, 0, true, true), true, g);
+    assert.equal(throughScope(g, 1, 0, true), false, g + ": a model with no scope part");
+    assert.equal(throughScope(g, 1, 0, false, true), false, g + " with its scope off");
+  }
   assert.equal(throughScope("m1911", 1, 0, true), false);
   assert.equal(throughScope("", 1, 0, true), false);
 });

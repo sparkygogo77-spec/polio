@@ -9,6 +9,7 @@ import { SkinBody, partBox } from "@/features/skins/body";
 import { castPose, project } from "./cast";
 import type { V3 } from "./fit";
 import { scaleWorldGun, upright } from "./hands";
+import { HandPath, stepReach } from "../../play/handMoves";
 import { hang, wearOn, type HeldCopy } from "./item";
 
 const v3 = (a: V3) => new THREE.Vector3(...a), mix = (a: V3, b: V3, k: number) => v3(a).lerp(v3(b), k), Y = new THREE.Vector3(0, 1, 0);
@@ -45,6 +46,15 @@ function bendKnee(slab: THREE.Object3D, angle: number) {
   }
 }
 
+/** 🎬 C131MOVES: the point nearest `p` on the way to `to` that an arm of `long` from `from` reaches; where none is, the nearest it gets. (Tenths of the way
+ *  were tried before, and when none would do the hand sprang most of the way back.) */
+function withinReach(p: THREE.Vector3, to: THREE.Vector3, from: THREE.Vector3, long: number): THREE.Vector3 {
+  if (p.distanceTo(from) <= long) return p;
+  const way = to.clone().sub(p), top = THREE.MathUtils.clamp(from.clone().sub(p).dot(way) / Math.max(1e-9, way.lengthSq()), 0, 0.72), at = new THREE.Vector3();
+  if (at.copy(p).addScaledVector(way, top).distanceTo(from) > long) return at;
+  let lo = 0, hi = top; for (let n = 0; n < 10; n++) { const m = (lo + hi) / 2; if (at.copy(p).addScaledVector(way, m).distanceTo(from) > long) lo = m; else hi = m; }
+  return at.copy(p).addScaledVector(way, hi);
+}
 export class HeldMan {
   readonly body = new SkinBody();
   item: HeldCopy | null = null;
@@ -53,6 +63,8 @@ export class HeldMan {
   private fresh = true;
   private clock = 0;
   /** How far each fist is from where it should hold, in blocks (tests). */
+  /** How far each hand is onto the magazine and the bolt, and where those are. */
+  private hand = { look: 0, load: 0, two: 0, mag: 0, bolt: 0, side: "right" as "left" | "right", magAt: null as THREE.Vector3 | null, boltAt: null as THREE.Vector3 | null, magPath: new HandPath(), boltPath: new HandPath() };
   miss = { right: 0, left: 0 };
   get root() { return this.body.root; }
   constructor() { this.body.hold.add(this.pivot); }
@@ -90,18 +102,35 @@ export class HeldMan {
     this.miss = { right: 0, left: 0 };
     const casting = c && (c.kind === "ring" || c.kind === "glove") && castPose(b, c, e, pitch, breath, 1 - (1 - k) ** 2);
     if (c?.kind === "gun" && c.m.gun) {
-      const f = c.m.gun, loading = /reload|inspect/i.test(c.shot.now), up = Math.max(slide.track, loading ? Math.min(e, 0.35) : e);
+      const f = c.m.gun, H = this.hand;
+      H.look = stepReach(H.look, /inspect/i.test(c.shot.now) ? 1 : 0, i.dt, 0.22); H.load = stepReach(H.load, /reload|inspect/i.test(c.shot.now) ? 1 : 0, i.dt, 0.22);
+      const load = THREE.MathUtils.smoothstep(H.load, 0, 1), up = Math.max(slide.track, THREE.MathUtils.lerp(e, Math.min(e, 0.35), THREE.MathUtils.smoothstep(H.look, 0, 1)));
       yaw = f.long ? -0.45 - 0.3 * up : -0.12 * (1 - up);
       b.upper.rotation.y += (yaw - b.upper.rotation.y) * k;
       const turn = -b.upper.rotation.y;
       /* along the barrel, in his own space: low and ready, or at what he looks at; then in the turned upper body's */
-      const want = mix([0.2, -0.52, 0.82], [0, Math.sin(pitch), Math.cos(pitch)], loading ? Math.max(.75, slide.track) : up).normalize().applyAxisAngle(new THREE.Vector3(1,0,0), slide.recline).applyAxisAngle(Y, turn);
+      const want = mix([0.2, -0.52, 0.82], [0, Math.sin(pitch), Math.cos(pitch)], THREE.MathUtils.lerp(up, Math.max(.75, up), load)).normalize().applyAxisAngle(new THREE.Vector3(1,0,0), slide.recline).applyAxisAngle(Y, turn);
       const main = f.long ? mix([-0.22, 1.1, 0.14], [-0.17, 1.31, 0.13], up) : mix([-0.2, 1.06, 0.36], [-0.035, 1.37 + Math.sin(pitch) * 0.2, 0.42], up);
-      if (loading) main.lerp(v3(f.long ? [-0.2, 1.18, 0.14] : [-0.1, 1.2, 0.34]), 0.8);
+      /* 🎬 C131MOVES: a reload while he aims stays at his eye, as in your own view */
+      if (load) main.lerp(v3(f.long ? [-0.2, 1.18, 0.14] : [-0.1, 1.2, 0.34]), 0.8 * (1 - up) * load);
       main.y += breath;
       const top = new THREE.Vector3(0, 1, 0).addScaledVector(want, -want.y).normalize(), side = new THREE.Vector3().crossVectors(want, top), q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(want, top, side));
       q.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0), slide.cant));
       const z = f.scale / 0.9375, P = this.pivot;
+      /* Long-stocked rifles/snipers (AWM, DSR-50): seat the buttstock in front of the right shoulder pocket instead of
+         driving it backward through Steve's right upper arm/sleeve (z ∈ [-0.125, +0.125]), keeping the grip within arm reach. */
+      if (f.long) {
+        const stockBack = Math.max(0, f.grip[0] - (c.m.all?.min.x ?? f.grip[0])) * z;
+        const buttZ = main.z - want.z * stockBack;
+        const needZ = Math.max(0, 0.13 - buttZ);
+        if (needZ > 0) {
+          main.z += needZ;
+          main.x += Math.min(0.07, needZ * 0.22);
+          const sh = b.right.root.position;
+          const off = main.clone().sub(sh);
+          if (off.length() > 0.52) main.copy(sh).add(off.setLength(0.52));
+        }
+      }
       P.scale.setScalar(z); P.quaternion.slerp(q, Math.max(k, slide.track));
       P.position.lerp(main.clone().sub(v3(f.grip).multiplyScalar(z).applyQuaternion(P.quaternion)), Math.max(k, slide.track)); P.updateMatrix();
       /* One update of the gun's matrices a frame: a resized gun gets it from scaleWorldGun, any other here. The
@@ -110,16 +139,30 @@ export class HeldMan {
       scaleWorldGun(this, e, tpScale, tpWidth);
       if (!sized) c.root.updateWorldMatrix(true, true);
       const R = c.follow.now(f.grip, false).applyMatrix4(P.matrix), mag = c.follow.magOut(false);
+      /* 🎬 C131MOVES: each hand travels to the magazine and the bolt and back; it used to be there from one frame to the next */
+      const work = c.boltHand?.(false), at = (p: THREE.Vector3 | null | undefined, path: HandPath) => (p ? new THREE.Vector3(...path.step(p.applyMatrix4(P.matrix).toArray(), i.dt, 0.05)) : null);
+      if (mag) { if (!H.mag) H.magPath.reset(); H.magAt = at(mag, H.magPath); }
+      if (work) { if (!H.bolt) H.boltPath.reset(); H.boltAt = at(work.point, H.boltPath); H.side = work.side; }
+      H.mag = stepReach(H.mag, mag ? 1 : 0, i.dt, 0.28); H.bolt = stepReach(H.bolt, work?.amount ?? 0, i.dt, 0.18);
+      const onMag = H.magAt ? THREE.MathUtils.smoothstep(H.mag, 0, 1) : 0, onBolt = H.boltAt ? H.bolt : 0, rack = H.side === "left" ? onBolt * (1 - onMag) : 0;
+      if (onBolt && H.side === "right") { R.lerp(H.boltAt!, onBolt); R.y += 0.03 * Math.sin(Math.PI * onBolt); }
       b.right.reach(R, 1);
-      const two = f.long || up > 0.3 || !!mag, L = (mag ?? c.follow.now(f.off, false)).applyMatrix4(P.matrix);
+      const L = c.follow.now(f.off, false).add(c.pumped?.(false) ?? new THREE.Vector3()).applyMatrix4(P.matrix), busy = Math.max(onMag, rack);
+      if (!f.long) L.x += 0.07;
+      if (onMag) L.lerp(H.magAt!, onMag);
+      if (rack) L.lerp(H.boltAt!, rack);
+      const two = f.long || up > 0.3 || busy > 0;
+      H.two = stepReach(H.two, two ? 1 : 0, i.dt, 0.3);
+      /* FABLEGUNS: a gun J resized was sent its left hand by scaleWorldGun above, as on the live site (there it goes
+         straight to the foregrip or the magazine); every other gun's left hand travels there and back. The points
+         here are the gun's at its own size, as both sides had them: on a resized gun the bolt hand is off by the resize. */
       sent = sized && (f.long || e > 0.3 || !!mag);
-      if (!f.long && !mag) L.x += 0.07;
       if (sent) { /* nothing left to do for it */ }
       else if (two) {
-        /* a hand that cannot reach that far slides back along the gun */
-        const sh = b.left.root.position; for (let n = 0; n < 12 && L.distanceTo(sh) > 0.555; n++) L.lerp(R, 0.1);
-        b.left.reach(L, mag ? 1 - Math.exp(-i.dt * 20) : Math.max(k, 0.5));
-      } else b.rest(k, "left");
+        /* a hand that cannot reach that far slides back along the gun, just as far as it must */
+        L.copy(withinReach(L, R, b.left.root.position, 0.555));
+        b.left.reach(L, Math.max(k, 0.5 * (1 - busy) + busy * (1 - Math.exp(-i.dt * 30))) * THREE.MathUtils.smoothstep(H.two, 0, 1));
+      } else b.rest(k * (1 - THREE.MathUtils.smoothstep(H.two, 0, 1)), "left");
       /* both sides of a miss bring their own parents up to date: the whole body need not be */
       this.miss = { right: b.right.miss(b.upper.localToWorld(R.clone())), left: sent ? this.miss.left : two ? b.left.miss(b.upper.localToWorld(L.clone())) : 0 };
     } else if (!casting) {

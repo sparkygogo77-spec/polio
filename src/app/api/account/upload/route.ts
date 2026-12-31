@@ -17,8 +17,16 @@ export const POST = said(async (request: Request) => {
   const g = await guard(request, "any");
   if (g instanceof Response) return g;
   const store = g.store;
+  const body = (await request.json().catch(() => null)) as HandleUploadBody | { type: "polio.may-upload"; path?: string } | null;
+  /* A refusal about this one item (413), in words. It was 503, "the server is down", which failed the whole site on every
+     sync with no reason; a picture refused for its size is skipped, and the site and the rest of it are saved. */
+  if (store?.kind === "github") {
+    const picture = body?.type !== "polio.may-upload" || !!body.path?.startsWith("data/pictures/");
+    return answer({ ok: false, code: "too-big", says: `It is over 4 MB, the most the private GitHub repository your account is kept in can be sent at once.${picture ? "" : " It is safe in this browser; Download a backup on the Builds page keeps a copy."}` }, 413);
+  }
   if (store?.kind !== "blob") return answer({ ok: false, says: "Big items need the Vercel Blob store." }, 503);
-  const body = (await request.json().catch(() => null)) as HandleUploadBody | null;
+  /* The sync asks this first, because the Blob client throws every refusal away as one fixed sentence. */
+  if (body?.type === "polio.may-upload") return answer({ ok: true });
   if (!body || body.type !== "blob.generate-client-token") return answer({ ok: false, says: "Not an upload request." }, 400);
   try {
     const out = await handleUpload({

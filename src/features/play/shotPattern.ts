@@ -84,26 +84,31 @@ export function shotProfile(name: string) {
   const p = gunKick(name);
   return { count: p.count, strength: p.strength, variation: p.variation, charge: p.charge, energy: p.energy, family: p.family };
 }
-/** Shot `index`'s kick: its strength, a `rand` that gives the kick's yaw then its roll (as `Recoil.kick` asks), its shape. */
+/** Shot `index`'s kick: its strength, a `rand` that gives the kick's yaw then its roll (as `Recoil.kick` asks), its shape. A broken
+ *  `index` is the first shot. */
 export function shotMotion(name: string, index: number) {
-  const k = kickTable(name)[((index % KICKS) + KICKS) % KICKS]!;
+  const idx = Number.isFinite(index) ? Math.trunc(index) : 0;
+  const k = kickTable(name)[((idx % KICKS) + KICKS) % KICKS]!;
   let turn = 0;
   return { strength: k.strength, rand: () => (turn++ % 2 ? k.roll : k.yaw), shape: k.shape, kick: k };
 }
-/** Where each pellet goes (radians off the aim, right and up) and the energy it carries. Aimed closes the cone. */
+/** Where each pellet goes (radians off the aim, right and up) and the energy it carries. Aimed (`aim` 0 to 1) closes the cone. */
 export function shotPattern(name: string, index: number, aim: number) {
   const p = gunKick(name), n = p.count;
-  const r = seeded(hash(p.family) + index * 977);
+  const idx = Number.isFinite(index) ? index : 0;
+  const aimed = aim > 0 ? Math.min(1, aim) : 0;
+  const r = seeded(hash(p.family) + idx * 977);
   return Array.from({ length: n }, (_, i) => {
-    const angle = i * 2.39996 + index * 1.73 + (r() - 0.5) * 0.6;
-    const radius = n > 1 ? p.cone * Math.sqrt((i + 0.5 * r()) / n) * (1 - 0.22 * aim) : 0;
+    const angle = i * 2.39996 + idx * 1.73 + (r() - 0.5) * 0.6;
+    const radius = n > 1 ? p.cone * Math.sqrt((i + 0.5 * r()) / n) * (1 - 0.22 * aimed) : 0;
     return { x: Math.cos(angle) * radius, y: Math.sin(angle) * radius, energy: p.energy };
   });
 }
-/** What a round still carries at a distance (blocks): all of it to `near`, down to `floor` at `far`. */
+/** What a round still carries at a distance (blocks): all of it to `near`, down to `floor` at `far`. A distance that is no number loses none. */
 export function energyAt(name: string, dist: number) {
   const p = gunKick(name);
-  if (dist <= p.near) return p.energy;
+  if (!(dist > p.near)) return p.energy;
+  if (dist === Infinity) return p.energy * p.floor;
   const k = Math.min(1, (dist - p.near) / Math.max(1e-6, p.far - p.near));
   return p.energy * (1 - k * (1 - p.floor));
 }

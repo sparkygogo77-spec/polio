@@ -1,3 +1,4 @@
+// No server. node --import ./tests/lib/ts-resolve.mjs tests/spider-fall.mjs
 // Runs the live guest code on three installed spider rigs. Do not count absent assets as passes.
 import assert from "node:assert/strict"
 import * as THREE from "three"

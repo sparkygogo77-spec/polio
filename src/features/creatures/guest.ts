@@ -33,6 +33,8 @@ import { Patrol, mayBe, sheetOf, type Sheet, classifyLoaded, fileOf } from "./be
 import { isStaticPropOrStructure } from "./brain";
 import { Ragdoll } from "./ragdoll";
 import { Drips } from "./drip";
+import { TUNE } from "./senses";
+import { damageBy } from "./mobDamage";
 
 /* 🏃 MOBMOVE: the movement sliders, in the Tune panel as soon as creatures are loaded. */
 registerSettings(moveSettings());
@@ -1000,8 +1002,21 @@ export class Guest {
     if (h && !this.task) { this.state = "act"; this.target = null; this.setBase(h, true); }
     return false;
   }
+  /** True while asleep, eating or drinking — unable to dodge an incoming strike. */
+  get unaware(): boolean {
+    return this.scene === "sleep" || this.scene === "eat" || this.smartAs === "sleep" || this.smartAs === "eat" || this.smartAs === "drink" || /^(sleeping|eating)\b/i.test(this.why);
+  }
   /** ⚔ FIGHTS: it saw a strike coming and hopped aside. */
-  dodge(from: { x: number; z: number }) { if (this.fighter) takeDodge(this.fighter, from, this.r); this.why = "dodged"; }
+  dodge(from: { x: number; z: number }) {
+    if (this.unaware) return;
+    if (this.fighter) takeDodge(this.fighter, from, this.r);
+    else if (!this.status.dead && !this.item) {
+      /* Not in a fight of its own, so nothing carries a push: it steps aside here. It stood still while the blow was thrown away. */
+      const nx = this.base.x - from.x, nz = this.base.z - from.z, n = Math.max(1e-6, Math.hypot(nx, nz)), side = this.r() < 0.5 ? 1 : -1, hop = Math.min(2, 0.4 + this.radius * 0.5);
+      this.base.x += ((-nz / n) * side + (nx / n) * 0.3) * hop; this.base.z += ((nx / n) * side + (nz / n) * 0.3) * hop;
+    }
+    this.why = "dodged";
+  }
   private flash(part?: string) {
     this.unflash();
     const red = (RED ??= new THREE.MeshStandardMaterial({ color: "#ff2a2a", emissive: "#a00000", roughness: 0.6 }));
@@ -1257,7 +1272,7 @@ export class Guest {
       this.why = at && foe.dead() ? `killed ${foe.id}` : ""; if (at && foe.dead()) this.mind.feel("kill");
       this.restNow(1); return;
     }
-    const them = foe.fighter?.() ?? { ...makeFighter({ id: foe.id, x: at?.x ?? this.base.x, z: at?.z ?? this.base.z, r: foe.radius(), walk: 0 }), phase: "recover" as const };
+    const them = foe.fighter?.() ?? { ...makeFighter({ id: foe.id, x: at?.x ?? this.base.x, z: at?.z ?? this.base.z, r: foe.radius(), walk: 0 }), /* a cow or a fish has no dodge of its own, so it is never ready to make one: what touches it lands */ phase: foe.dodge ? "recover" as const : "stagger" as const };
     f.x = this.base.x; f.z = this.base.z; f.r = this.radius; f.mass = this.mass; f.hp = this.status.hp; f.maxHp = this.status.maxHp;
     f.walk = this.walkTop();
     const was = [f.x, f.z];
@@ -1299,7 +1314,7 @@ export class Guest {
     if (f.phase === "windup") {
       if (f.t <= 0) {
         f.phase = "strike"; f.t = 0.25;
-        if (d < need + 1.2 && Math.abs(turn) < 0.7) out.push({ kind: "hit", from: this.id, to: foe.id, at: [them.x, them.z], gap: 0, damage: Math.max(1, f.mc.damage), knock: 1.5, dir: [dx / d, dz / d], mass: f.mass, speed: Math.abs(f.speed), blocked: false });
+        if (d < need + 1.2 && Math.abs(turn) < 0.7) out.push({ kind: "hit", from: this.id, to: foe.id, at: [them.x, them.z], gap: 0, damage: Math.round(Math.max(1, f.mc.damage) * TUNE.damage * damageBy(this.id) * 100) / 100, knock: 1.5, dir: [dx / d, dz / d], mass: f.mass, speed: Math.abs(f.speed), blocked: false });
         else out.push({ kind: "whiff", from: this.id, to: foe.id, at: [f.x + (dx / d) * f.r, f.z + (dz / d) * f.r] });
       }
     } else if (f.phase === "strike") { if (f.t <= 0) { f.phase = "recover"; f.t = 0.5; } }

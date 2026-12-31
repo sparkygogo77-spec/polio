@@ -200,7 +200,7 @@ function drawBody(mesh: LabBoxes, body: DeathPose, jacket: number) {
 
 type LiveBlast = Pick<BlastEvent, "craterRadius" | "craterDepth" | "killRadius" | "visualScale">;
 
-export type Creature = { id: string; root: THREE.Object3D; name?: string; /** false once it lies dead */ alive?: () => boolean; hurt: (dir: [number, number], by?: number, hit?: GunHit) => void };
+export type Creature = { id: string; root: THREE.Object3D; name?: string; /** false once it lies dead */ alive?: () => boolean; hurt: (dir: [number, number], by?: number, hit?: GunHit) => void; /** fire or beam contact on a limb/zone */ ignite?: (where?: string) => void };
 export type PlayCtx = {
   dt: number;
   camera: THREE.PerspectiveCamera;

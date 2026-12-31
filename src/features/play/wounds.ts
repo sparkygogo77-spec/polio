@@ -760,8 +760,9 @@ export class Wounds {
     const at = cut.getWorldPosition(new THREE.Vector3());
     // A plain box has its origin in the middle, unlike a shoulder or elbow pivot.
     if (cut instanceof THREE.Mesh) {
-      const b = cut.geometry.boundingBox!;
-      cut.localToWorld(b.getCenter(at).setY(b.max.y));
+      if (!cut.geometry.boundingBox) cut.geometry.computeBoundingBox();
+      const b = cut.geometry.boundingBox;
+      if (b) cut.localToWorld(b.getCenter(at).setY(b.max.y));
     }
     const s = THREE.MathUtils.clamp(Math.min(size.x, size.y, size.z) * .85, .08, .42);
     const stump = this.stump(part.under, at, s, inside, cut.getWorldQuaternion(new THREE.Quaternion()));
@@ -814,8 +815,18 @@ export class Wounds {
       }
       this.group.add(limb);
       const v = new THREE.Vector3(...limbLaunch(d.velocity));
-      this.spray(limb.position, v.clone().normalize(), 8, .05, gore, 3.2);
-      const stump = cut ? this.stump((cut as THREE.Object3D).parent ?? c.root, limb.position.clone(), THREE.MathUtils.clamp(Math.min(size.x, size.z) * 0.2, .08, .3), gore) : null;
+      const stumpAt = limb.position.clone();
+      if (cut) {
+        const top = cut as THREE.Object3D;
+        top.getWorldPosition(stumpAt);
+        if (top instanceof THREE.Mesh) {
+          if (!top.geometry.boundingBox) top.geometry.computeBoundingBox();
+          const b = top.geometry.boundingBox;
+          if (b) top.localToWorld(b.getCenter(stumpAt).setY(b.max.y));
+        }
+      }
+      this.spray(stumpAt, v.clone().normalize(), 8, .05, gore, 3.2);
+      const stump = cut ? this.stump((cut as THREE.Object3D).parent ?? c.root, stumpAt, THREE.MathUtils.clamp(Math.min(size.x, size.z) * 0.2, .08, .3), gore, (cut as THREE.Object3D).getWorldQuaternion(new THREE.Quaternion())) : null;
       this.gone.push({ root: c.root, alive: c.alive, died: c.alive?.() === false, t: 0, stump: stump ?? undefined, limb, velocity: v, spin: new THREE.Vector3(...d.spin).multiplyScalar(0.5),
         undo: () => { restore(); stump?.removeFromParent(); limb.removeFromParent(); } });
       this.made++; n++;
@@ -1113,16 +1124,19 @@ function skeletonContact(hit: THREE.Intersection, names: string[], zone: Zone, r
   const left = root.worldToLocal(hit.point.clone()).x >= 0;
   const m = hit.object;
   if (m instanceof THREE.Mesh && m.geometry.type === "BoxGeometry") {
-    const b = m.geometry.boundingBox!;
-    const local = m.worldToLocal(hit.point.clone());
-    const h = (local.y-b.min.y)/Math.max(.001,b.max.y-b.min.y);
-    if (/^(head|skull)$/i.test(name) && h < .2) return "jaw";
-    if (/arm|leg/i.test(name) && !/upper|lower|fore/i.test(name) && h < .5)
-      return boneForZone(name,left).replace("_upper","_lower");
-    if (/body|torso|chest|ribcage/i.test(name)) {
-      if (h < .2) return "pelvis";
-      if (h < .4) return "spine_lower";
-      return boneForZone("chest",local.x >= (b.min.x+b.max.x)/2,h > .74 ? 1 : h > .56 ? 2 : 3);
+    if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
+    const b = m.geometry.boundingBox;
+    if (b) {
+      const local = m.worldToLocal(hit.point.clone());
+      const h = (local.y-b.min.y)/Math.max(.001,b.max.y-b.min.y);
+      if (/^(head|skull)$/i.test(name) && h < .2) return "jaw";
+      if (/arm|leg/i.test(name) && !/upper|lower|fore/i.test(name) && h < .5)
+        return boneForZone(name,left).replace("_upper","_lower");
+      if (/body|torso|chest|ribcage/i.test(name)) {
+        if (h < .2) return "pelvis";
+        if (h < .4) return "spine_lower";
+        return boneForZone("chest",local.x >= (b.min.x+b.max.x)/2,h > .74 ? 1 : h > .56 ? 2 : 3);
+      }
     }
   }
   return boneForZone(name,left);
@@ -1193,7 +1207,9 @@ function skinOf(h: THREE.Intersection): THREE.Color {
   const data = (img as unknown as { data?: Uint8Array }).data;
   if (data instanceof Uint8Array && data.length === img.width * img.height * 4) {
     const uv = mt.map!.transformUv(h.uv.clone());
-    const i = 4 * (Math.min(img.height - 1, Math.floor(uv.y * img.height)) * img.width + Math.min(img.width - 1, Math.floor(uv.x * img.width)));
+    const px = Math.max(0, Math.min(img.width - 1, Math.floor(uv.x * img.width)));
+    const py = Math.max(0, Math.min(img.height - 1, Math.floor(uv.y * img.height)));
+    const i = 4 * (py * img.width + px);
     if (data[i + 3]! > 20) c.setRGB(data[i]! / 255, data[i + 1]! / 255, data[i + 2]! / 255, THREE.SRGBColorSpace);
   }
   return c;

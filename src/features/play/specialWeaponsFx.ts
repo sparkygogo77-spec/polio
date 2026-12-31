@@ -296,11 +296,12 @@ export class SpecialWeaponsFx {
   private boxOf(root: THREE.Object3D) {
     root.updateMatrixWorld(true);
     this.bounds.makeEmpty();
-    root.traverse(this.addPart);
+    root.traverseVisible(this.addPart);
     return this.bounds;
   }
   private addPart = (o: THREE.Object3D) => {
-    const m = o as THREE.SkinnedMesh; if (!m.geometry) return;
+    const m = o as THREE.SkinnedMesh;
+    if (!m.geometry || /dragline|prey|boulder|web_|^wound/.test(o.name) || /^wound/.test(o.parent?.name ?? "")) return;
     /* a skinned or instanced mesh has a box of its own; any other uses its shape's */
     const own = m.boundingBox !== undefined ? m : m.geometry;
     if (own.boundingBox === null) own.computeBoundingBox();

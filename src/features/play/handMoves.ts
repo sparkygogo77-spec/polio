@@ -14,6 +14,8 @@ export function moves(kit: PlayKit): { id: string; icon: string; label: string; 
 export type GunPose = { pitch: number; yaw: number; roll: number; x: number; y: number; z: number };
 export const NO_POSE: GunPose = { pitch: 0, yaw: 0, roll: 0, x: 0, y: 0, z: 0 };
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+/** A number to reckon with: 0 for one that is none (NaN, endless). */
+const real = (v: number) => (Number.isFinite(v) ? v : 0);
 const smooth = (v: number) => { const t = clamp(v, 0, 1); return t * t * (3 - 2 * t); };
 
 /** Walking is 4.3 blocks a second and a sprint 5.6: on over the first, off under the second, so the edge never flickers. */
@@ -21,9 +23,11 @@ export const SPRINT_ON = 5, SPRINT_OFF = 4.7;
 export function sprintingAt(was: boolean, ahead: number, speed: number) {
   return speed > (was ? SPRINT_OFF : SPRINT_ON) && ahead > speed * 0.75;
 }
-/** Eases the sprint pose: up in about a fifth of a second, and out faster than that, since a shot or the sights are waiting on it. */
-export function stepSprint(now: number, on: boolean, dt: number) {
-  return clamp(now + dt * (on ? 1 / 0.22 : -1 / 0.13), 0, 1);
+/** Eases the sprint pose: up in about a fifth of a second, and out faster than that, since a shot or the sights are waiting on it; with nothing `waiting` it is simply let down. A bad frame time leaves it. */
+export function stepSprint(now: number, on: boolean, dt: number, waiting = true) {
+  now = clamp(real(now), 0, 1);
+  if (!Number.isFinite(dt) || dt <= 0) return now;
+  return clamp(now + dt * (on ? 1 / 0.22 : waiting ? -1 / 0.13 : -1 / 0.26), 0, 1);
 }
 /**
  * A sprint: a long gun comes across the chest with its muzzle out to the left, a pistol drops low and pumps with the arm. `k` 0
@@ -38,19 +42,21 @@ export function sprintPose(k: number, stride: number, long: boolean): GunPose {
 
 /**
  * The gun's weight: it trails when you set off, stop, strafe, jump and land. A spring per axis, exact at any frame rate, fed the
- * body's speed in the view's own axes (blocks a second). `drag` and `lean` are the class's (`GUN_FEEL`).
+ * body's speed in the view's own axes (blocks a second). A bad frame time moves nothing, and a bad speed counts as standing still. `drag` and `lean` are the class's (`GUN_FEEL`).
  */
 export class BodyLag {
   private at = [0, 0, 0]; private v = [0, 0, 0];
   reset() { this.at = [0, 0, 0]; this.v = [0, 0, 0]; }
   step(dt: number, right: number, up: number, ahead: number, i: { follow: number; drag: number; lean: number }): GunPose {
-    const want = [clamp(right, -7, 7), clamp(up, -9, 9), clamp(ahead, -7, 7)], w = 5 + i.follow * 0.32, z = 0.6, wd = w * Math.sqrt(1 - z * z);
-    if (dt > 0) for (let a = 0; a < 3; a++) {
+    const want = [clamp(real(right), -7, 7), clamp(real(up), -9, 9), clamp(real(ahead), -7, 7)], drag = real(i.drag), lean = real(i.lean), w = 5 + Math.max(0, real(i.follow)) * 0.32, z = 0.6, wd = w * Math.sqrt(1 - z * z);
+    /* After a second or more it has long settled: straight there. */
+    if (Number.isFinite(dt) && dt >= 1) { this.at = want; this.v = [0, 0, 0]; }
+    else if (dt > 0 && dt < 1) for (let a = 0; a < 3; a++) {
       const x = this.at[a]! - want[a]!, v = this.v[a]!, e = Math.exp(-z * w * dt), c = Math.cos(wd * dt), n = Math.sin(wd * dt), b = (v + z * w * x) / wd, x1 = e * (x * c + b * n);
       this.at[a] = want[a]! + x1; this.v[a] = e * (b * wd * c - x * wd * n) - z * w * x1;
     }
     const [r, u, f] = this.at as [number, number, number];
-    return { x: -r * 0.0036 * i.drag, y: -u * 0.0042 * i.drag, z: f * 0.0026 * i.drag, roll: -r * 0.75 * i.lean, pitch: -u * 0.5 * i.drag, yaw: r * 0.28 * i.lean };
+    return { x: -r * 0.0036 * drag, y: -u * 0.0042 * drag, z: f * 0.0026 * drag, roll: -r * 0.75 * lean, pitch: -u * 0.5 * drag, yaw: r * 0.28 * lean };
   }
   get still() { return this.at.every((x) => Math.abs(x) < 0.02) && this.v.every((x) => Math.abs(x) < 0.02); }
 }
@@ -153,3 +159,58 @@ export function pressCheck(p: number) {
 /** Every action a gun has in the hand, and what moves in it (the panel's words, and what the test walks through). */
 export const GUN_ACTIONS = ["fire", "fire_last", "dry", "reload", "reload_empty", "inspect", "aim", "sprint", "slide"] as const;
 export type GunAction = (typeof GUN_ACTIONS)[number];
+
+/* ─────────────── 🎬 C131MOVES (J: "transitions should be smoother"; "reloading while aiming ... shouldnt disrupt the ads") ─────────────── */
+
+/** How long one move takes to become the next (seconds): a shot answers at once, a reload is lifted into, a move cut short is let down slower. */
+export function moveBlend(from: string, to: string, cutShort: boolean): number {
+  const is = (s: string, re: RegExp) => re.test(s.replace(/^g_/, ""));
+  if (!from || from === to && is(to, /^idle|^empty/)) return 0;
+  if (is(to, /^fire|^burst/)) return is(from, /^fire|^burst/) ? 0.03 : 0.06;
+  if (is(to, /^dry/)) return 0.05;
+  if (is(to, /^reload|^inspect/)) return 0.16;
+  return cutShort ? 0.24 : 0.14;
+}
+/** What a reload may still move with the sights up: nothing at the eye. 1 from the hip, 0 aimed. */
+export function reloadFree(aim: number) { return 1 - smooth(aim / 0.85); }
+
+type Track = { times: ArrayLike<number>; values: ArrayLike<number> };
+/** When a clip works its bolt or handle (seconds): the first and last moment it is on the move, after `after` (a shot's own recoil, the magazine going in). */
+export function workSpan(tracks: readonly Track[], after: number): { from: number; to: number } | null {
+  let from = Infinity, to = -Infinity;
+  for (const t of tracks) {
+    const n = t.times.length, size = t.values.length / n;
+    let top = 0; for (let i = 1; i < n; i++) for (let k = 0; k < size; k++) top = Math.max(top, Math.abs(t.values[i * size + k]! - t.values[k]!));
+    if (top < 0.004) continue;
+    for (let i = 1; i < n; i++) {
+      if (t.times[i]! <= after) continue;
+      let d = 0; for (let k = 0; k < size; k++) d = Math.max(d, Math.abs(t.values[i * size + k]! - t.values[(i - 1) * size + k]!));
+      if (d > top * 0.004) { from = Math.min(from, Math.max(after, t.times[i - 1]!)); to = Math.max(to, t.times[i]!); }
+    }
+  }
+  return to > from ? { from, to } : null;
+}
+/** The hand on the bolt: it has hold before the bolt moves, stays on until it is home, then goes back to the grip. */
+export function boltReach(at: number, span: { from: number; to: number }) {
+  return smooth((at - span.from + 0.17) / 0.15) * (1 - smooth((at - span.to - 0.02) / 0.18));
+}
+/** A hand's amount follows its target, never quicker than a real reach (none to all in `seconds`). */
+export function stepReach(now: number, want: number, dt: number, seconds = 0.1) { const by = dt / seconds; return now + clamp(want - now, -by, by); }
+/** The sights come up (and go down) from a standing start: the first frame was a third of the way on its own. The same time in all. */
+export function aimPace(since: number) { return 1.35 * clamp(since / 0.05, 0.12, 1); }
+
+/** A point a hand follows. Where the thing itself skips (an empty magazine put away, a full one taken from the belt), the hand travels there instead of skipping with it. */
+export class HandPath {
+  private was: number[] | null = null; private v = [0, 0, 0]; private off = [0, 0, 0]; private t = 1;
+  reset() { this.was = null; this.off = [0, 0, 0]; this.t = 1; }
+  step(p: readonly number[], dt: number, skip = 0.03, seconds = 0.26): number[] {
+    if (this.was && dt > 0) {
+      const w = this.weight(seconds), go = p.map((x, a) => x - this.was![a]!);
+      if (Math.hypot(...go.map((x, a) => x - this.v[a]!)) > skip) { this.off = this.off.map((o, a) => o * w - go[a]! + this.v[a]!); this.t = 0; }
+      else this.v = go;
+    }
+    this.was = [...p]; this.t += dt;
+    const w = this.weight(seconds); return p.map((x, a) => x + this.off[a]! * w);
+  }
+  private weight(seconds: number) { return 1 - smooth(this.t / seconds); }
+}

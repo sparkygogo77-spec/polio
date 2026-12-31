@@ -8,7 +8,7 @@ import * as React from "react";
 import { sampleTake, type Take } from "@/features/fplab/clip";
 import lanternCharge from "@/features/fplab/clips/lantern-charge.json";
 import ringConstruct from "@/features/fplab/clips/ring-construct.json";
-import type { ClipRef, Role } from "./mapRules";
+import { puppetKind, type ClipRef, type Role } from "./mapRules";
 import { BullPuppet } from "./BullPuppet";
 
 type ClipLite = { id: string; takes: Take[] };
@@ -63,7 +63,10 @@ export function drawFrame(g: CanvasRenderingContext2D, w: number, h: number, cli
 
 /** A canvas that loops `clip` while it is on screen; a step that names a model (🐂 BULLMAP) plays that model small. */
 export function Puppet({ model, ...p }: { clip?: ClipRef; tint: string; role: Role; w?: number; h?: number; t?: number; model?: string }) {
-  if (model === "rage_bull") return <BullPuppet role={p.role} tint={p.tint} w={p.w} h={p.h} t={p.t} />;
+  const kind = puppetKind({ clip: p.clip, model });
+  /* The line is a web line: on a step of Doctor Doom's it showed another thing's move. */
+  if (kind === "none") return <span data-animmap-puppet="none" style={{ display: "grid", placeItems: "center", width: p.w ?? 132, height: p.h ?? 92, color: "rgba(230,220,255,.6)", fontSize: (p.w ?? 132) < 100 ? 9 : 11, textAlign: "center" }}>No preview yet</span>;
+  if (kind === "bull") return <BullPuppet role={p.role} tint={p.tint} w={p.w} h={p.h} t={p.t} />;
   return <TakePuppet {...p} />;
 }
 

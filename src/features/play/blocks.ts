@@ -96,6 +96,10 @@ export class BlockEdits {
   readonly broken = new Set<string>();
   /** Blocks this layer draws: placed ones and ones uncovered under a broken block. */
   readonly own = new Map<string, Own>();
+  /** Columns touched by breaks, placements, or block models (`"bx,bz"`), plus monotonically increasing edit counter. */
+  private editedCols = new Set<string>();
+  private colTop = new Map<string, number>();
+  editVersion = 0;
   private drawn = new Map<string, Drawn>();
   private plants = new Map<string, Drawn[]>();
   private indexed = new Set<THREE.Object3D>();
@@ -108,7 +112,14 @@ export class BlockEdits {
   /** 💍 ITEMFIX: cells a block model of the sandbox fills (gold_block_A): solid like a placed block, drawn by the model. */
   readonly models = new Set<string>();
   /** 💍 ITEMFIX: the sandbox's block models now (lowest corners). */
-  setModels(cells: readonly (readonly [number, number, number])[]) { this.models.clear(); for (const [x, y, z] of cells) this.models.add(key(x, y, z)); }
+  setModels(cells: readonly (readonly [number, number, number])[]) {
+    const next = new Set<string>();
+    for (const [x, y, z] of cells) if (Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z)) next.add(key(x, y, z));
+    if (next.size === this.models.size && [...next].every(k => this.models.has(k))) return;
+    this.models.clear();
+    for (const k of next) this.models.add(k);
+    this.rebuildColIndex();
+  }
   /** Counts kept (tests read them). */
   stats = { broken: 0, placed: 0, picked: 0 };
   private dirtyOwn = false;
@@ -177,6 +188,42 @@ export class BlockEdits {
     const d = this.drawn.get(k);
     if (d && d.kind !== "block") return d.kind;
     try { return base.blockAt(x + 0.5, y + 0.5, z + 0.5); } catch { return "stone"; }
+  }
+
+  /** Surface height at (x, z) including dug craters, placed blocks and block models. Fast O(1) pass-through for untouched columns. */
+  heightAt(base: Pick<World, "solid" | "heightAt">, x: number, z: number, fallback?: number): number {
+    const h = fallback ?? base.heightAt(x, z);
+    if (!this.broken.size && !this.own.size && !this.models.size) return h;
+    const bx = Math.floor(x), bz = Math.floor(z), ck = `${bx},${bz}`;
+    if (!this.editedCols.has(ck)) return h;
+    const placedTop = this.colTop.get(ck);
+    const baseTop = Number.isFinite(h) ? Math.floor(h + 0.55) : 0;
+    const top = placedTop !== undefined ? Math.max(baseTop, placedTop + 1) : baseTop;
+    for (let y = top; y > top - 48; y--) if (this.solid(base, bx, y - 1, bz)) return y;
+    return Number.isFinite(h) ? h - 48 : h;
+  }
+
+  /** Rebuilds the column edit index after bulk restores (e.g. resetTerrain). */
+  private rebuildColIndex() {
+    this.editedCols.clear();
+    this.colTop.clear();
+    for (const k of this.broken) {
+      const [bx, , bz] = k.split(",");
+      this.editedCols.add(`${bx},${bz}`);
+    }
+    for (const o of this.own.values()) {
+      if (!o.placed) continue;
+      const ck = `${o.x},${o.z}`;
+      this.editedCols.add(ck);
+      this.colTop.set(ck, Math.max(this.colTop.get(ck) ?? -Infinity, o.y));
+    }
+    for (const k of this.models) {
+      const [bx, by, bz] = k.split(",").map(Number);
+      const ck = `${bx},${bz}`;
+      this.editedCols.add(ck);
+      this.colTop.set(ck, Math.max(this.colTop.get(ck) ?? -Infinity, by!));
+    }
+    this.editVersion++;
   }
 
   /** The World with the edits: the ground under you counts holes dug and blocks placed (`feet`: your feet's height). */
@@ -266,6 +313,7 @@ export class BlockEdits {
   resetTerrain() {
     for (const undo of this.craterUndo.reverse()) undo();
     this.craterUndo.length = 0;
+    this.rebuildColIndex();
     this.drawOwn();
   }
 
@@ -274,6 +322,7 @@ export class BlockEdits {
     this.resetTerrain();
     this.own.clear();
     this.broken.clear();
+    this.rebuildColIndex();
     this.defenses = new WeakMap();
     for (const d of this.drops) { d.mesh.removeFromParent(); d.mesh.geometry.dispose(); (d.mesh.material as THREE.Material).dispose(); }
     this.drops.length = 0;
@@ -370,6 +419,9 @@ export class BlockEdits {
     }
     if (d) { colour.copy(d.colour); d.mesh.setMatrixAt(d.i, HIDDEN); d.mesh.instanceMatrix.needsUpdate = true; this.drawn.delete(k); }
     this.broken.add(k);
+    if (o?.placed && this.colTop.get(`${x},${z}`) === y) this.rebuildColIndex();
+    this.editedCols.add(`${x},${z}`);
+    this.editVersion++;
     /* A plant standing on it goes too. */
     hidePlants(key(x, y + 1, z));
     /* Uncover: a solid neighbour the world does not draw is drawn here. */
@@ -400,6 +452,10 @@ export class BlockEdits {
     }
     this.broken.delete(k);
     this.own.set(k, placed);
+    const ck = `${at[0]},${at[2]}`;
+    this.editedCols.add(ck);
+    this.colTop.set(ck, Math.max(this.colTop.get(ck) ?? -Infinity, at[1]));
+    this.editVersion++;
     this.dirtyOwn = true;
     this.urgentOwn = true;
     this.stats.placed++;

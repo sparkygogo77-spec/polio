@@ -61,6 +61,8 @@ export class CourseStage {
   private w = 0; private h = 0;
   private target = new THREE.Vector3();
   private gone = false;
+  /** Counts the loads asked for: only the newest may change the stage. */
+  private loadSeq = 0;
   mob = "";
   course: Course = { scenario: "course", legs: [], seconds: 0, out: [], end: { x: 0, z: 0, yaw: 0 } };
   ground: Ground | null = null;
@@ -86,8 +88,10 @@ export class CourseStage {
 
   /** Opens a model and reads its clips: each one's length, and where its own travel leaves the body. */
   async load(url: string, mob: string) {
+    const seq = ++this.loadSeq;
     const gltf = await loadModel(url);
-    if (this.gone) return;
+    if (this.gone || seq !== this.loadSeq) return;
+    this.stopMixer();
     this.mob = mob;
     const root = cloneSkinned(gltf.scene);
     const clips = mergeParts(gltf.animations ?? []);
@@ -156,6 +160,14 @@ export class CourseStage {
       this.actions.set(c.name, a);
     }
     this.clipsIn = ins;
+  }
+
+  /** Stops the model's clips and lets go of everything the mixer kept for it (before `root` changes). */
+  private stopMixer() {
+    if (!this.mixer) return;
+    this.mixer.stopAllAction();
+    if (this.root) this.mixer.uncacheRoot(this.root);
+    this.mixer = null;
   }
 
   /**
@@ -406,7 +418,7 @@ export class CourseStage {
 
   dispose() {
     this.gone = true;
-    this.mixer?.stopAllAction();
+    this.stopMixer();
     this.land.traverse((x) => { const me = x as THREE.Mesh; me.geometry?.dispose(); const mt = me.material as THREE.Material | THREE.Material[] | undefined; for (const k of Array.isArray(mt) ? mt : mt ? [mt] : []) k.dispose(); });
     /* 🧯 C117: the 3D picture goes back to the browser once the canvas is off the page. React mounts a panel twice in
        development and the second stage draws on the same canvas, so `letGo` looks a tick later. */

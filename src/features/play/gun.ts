@@ -20,11 +20,12 @@ import { castNearest, ShotBodies } from "./castNearest";
 import { lightHand } from "@/features/models/light/hand";
 import { SkinArm } from "@/features/skins/body";
 import { gunFit, muzzleNow, type Box, type GunFit } from "../models/held/fit";
-import { applyAdsPoseAngles, reloadReach, sightLine, poseFor } from "../models/held/place";
+import { applyAdsPoseAngles, reloadReach, sightLine, poseFor, NO_TURN, type Turn } from "../models/held/place";
 import { InspectHold, gunArms, placeGun, scaleFirstPersonGun } from "../models/held/hands";
 import { groupOf, PLAIN_HAND, slotOf } from "../models/anvil/forgeRules";
 import { setGunInHand, releaseGunInHand } from "./inHand.ts";
 import { Follow, measure, shownBoxes } from "../models/held/item";
+import { boltSpans, plainNames, withHandNames } from "../models/held/handNames";
 import type { Mirror } from "./held.ts";
 import { LookOver, type Over } from "./lookOver.ts";
 import { stoppedShare, Wounds } from "./wounds.ts";
@@ -47,7 +48,8 @@ import { computeRayGunSplash, type SurfaceBlock } from "./craterSim";
 import { getPhysicsSettings, PHYSICS_DEFAULTS, splashRadius, type PhysicsSettings } from "./physicsSettings.ts";
 import { resolveRayGunImpact, type RayGunMob, type RayGunOutcome, type V3 } from "./woundRules.ts";
 import { brassPlan, generateKickSequence, gunClassOf, gunFeel, simulateShot, weapons as recoilWeapons, type GunClass, type Weapon as RecoilWeapon } from "./recoilAndPellets.ts";
-import { AWAY_S, awayPose, BodyLag, boltHand, DRAW_S, drawPose, PART_S, partReach, partsMoved, THROW_S, throwHand, pressCheck, SWITCH_S, switchPose, reloadBeat, reloadHold, sprintingAt, sprintPose, stepSprint, type GunPose } from "./handMoves.ts";
+import { AWAY_S, awayPose, BodyLag, boltHand, DRAW_S, drawPose, PART_S, partReach, partsMoved, THROW_S, throwHand, pressCheck, SWITCH_S, switchPose, reloadBeat, reloadHold, sprintingAt, sprintPose, stepSprint, type GunPose, moveBlend, reloadFree, boltReach, stepReach, aimPace, HandPath } from "./handMoves.ts";
+import { PoseCarry } from "@/features/creatures/blend";
 import { detectSpecialWeapon } from "./specialWeaponsFx";
 import { Damage, blastHurt, blastRadius, materialOf, propagate, type Material } from "./shred.ts";
 import { ChipVolume, ChippedBlock, Debris, SpentCases } from "./debris.ts";
@@ -367,7 +369,7 @@ function poseAboutGrip(holder: THREE.Object3D, grip: THREE.Vector3, p: GunPose, 
   holder.updateMatrix();
 }
 /** Guns whose slide or bolt stays back on the last round (an MP5's, an AK's, a pump's and a bolt gun's do not). */
-export const locksOpen = (name: string, kind: GunClass) => (kind === "pistol" || kind === "smg" || kind === "rifle") && !/mp5|ak|revolver|python|magnum(?!.*eagle)/i.test(name);
+export const locksOpen = (name: string, kind: GunClass) => (kind === "pistol" || kind === "smg" || kind === "rifle") && !/mp5|mp40|(?:^|[^a-z])ak|galil|an-?94|stg|railgun|revolver|python|magnum(?!.*eagle)/i.test(name);
 
 const MAX_EMBEDDED = 120;
 type Fx = { obj: THREE.Object3D; t: number; life: number; vel?: THREE.Vector3; grow?: number; fade?: boolean; kind: string };
@@ -468,7 +470,7 @@ export function handClips(raw: readonly THREE.AnimationClip[], burst: boolean, l
       if (st && locks && !have.has("fire_last")) clips.push(cutClip(c, "g_fire_last", st.back, Math.max(.16, st.back)));
       continue;
     }
-    const m = /^reload(_empty)?$/.test(k) ? reloadMarks(c) : null;
+    const m = /^reload(_empty)?$/.test(k) ? reloadMarks(plainNames(c)) : null;
     if (!m) { clips.push(c); continue; }
     /* the chamber is filled when the slide goes home; a clip that never moves one is racked by hand once the magazine is in */
     const racked = (long: number) => { const release = m.slide_release ?? Math.min(m.mag_in! + .34, long - .16); return { ...m, slide_release: release, slide_home: m.slide_home ?? release + .06 }; };
@@ -485,30 +487,7 @@ export function handClips(raw: readonly THREE.AnimationClip[], burst: boolean, l
   }
   return { clips, marks, settles, backAt };
 }
-/**
- * 🔫 C117: the hands find a gun's body, slide and magazine by the names `g_root`, `g_slide`, `g_mag`. Most of the B23R takes are
- * named plainly (`root`, `slide`), so the fists stayed still while the gun turned in them and nobody worked the slide. The parts
- * wear the names the hands know while `read` looks them up, and get their own back before a clip is bound.
- */
-export function withHandNames<T>(root: THREE.Object3D, clips: readonly THREE.AnimationClip[], read: () => T): T {
-  const was = new Map<THREE.Object3D, string>(), call = (o: THREE.Object3D, name: string) => { if (!was.has(o)) was.set(o, o.name); o.name = name; };
-  const all: THREE.Object3D[] = []; root.traverse(o => { all.push(o); });
-  const named = (re: RegExp) => all.find(o => re.test(o.name));
-  const known = (n: string) => all.some(o => /^[gh]_/i.test(o.name) && partName(o.name) === n);
-  if (!known("root")) { const b = named(/^root$/i); if (b) call(b, "g_root"); }
-  if (!named(/^(g_|h_)?(mag|magazine)(_mesh)?(_\d+)*$/i)) { const shell = named(/^(g_)?shell$/i); if (shell) call(shell, "g_mag"); }
-  const pump = named(/^(g_)?pump(_forend)?$/i);
-  if (pump || !["bolt", "charging", "lever", "slide"].some(known)) {
-    /* of the parts a hand could work, the one the reload really moves: a handle before the bolt behind it */
-    const moves = (o: THREE.Object3D) => clips.some(c => /reload|fire/i.test(c.name) && c.tracks.some(t => t.name === o.name + ".position" && SLIDE_TRACK.test(t.name)));
-    const pick = pump ?? [/^(g_)?(cocking|charging)_handle$/i, /^(g_)?slide$/i, /^(g_)?bolt(_carrier)?$/i].map(named).find(o => o && moves(o)) ?? named(/^slide$/i);
-    if (pick) {
-      for (const o of all) if (o !== pick && /^[gh]_/i.test(o.name) && /^(bolt|charging|lever|slide)$/.test(partName(o.name))) call(o, "_" + o.name);
-      call(pick, "g_bolt");
-    }
-  }
-  try { return read(); } finally { for (const [o, name] of was) o.name = name; }
-}
+export { plainNames, withHandNames } from "../models/held/handNames";
 
 export class GunPlay {
   readonly state = new GunState({ ...GUN_1911 });
@@ -540,6 +519,12 @@ export class GunPlay {
   /** The gun's own body, and where its clip last put it (before the hand steadied it). */
   private body: { o: THREE.Object3D; p: THREE.Vector3; q: THREE.Quaternion } | null = null;
   private settles = new Set<string>();
+  /** 🎬 C131MOVES: each part eases from where it is seen into the next move; when a clip works the bolt; how far each hand has reached. */
+  private carry: PoseCarry | null = null;
+  private works = new Map<string, { from: number; to: number }>();
+  private onMag = 0; private onBolt = 0; private boltAt: THREE.Vector3 | null = null; private boltHand: "left" | "right" = "left";
+  private magPath = new HandPath(); private boltPath = new HandPath();
+  private turned: Turn = NO_TURN; private turnFrom: Turn = NO_TURN; private turnAge = 1; private aimFor = 0; private aimSince = 1;
   private marks: Record<string, Record<string, number>> = {};
   /** A pump: the support hand never leaves it. Where it rests, in the model's space. */
   private pumpRest: THREE.Vector3 | null = null;
@@ -680,12 +665,14 @@ export class GunPlay {
   /** 🎯 C138: the lock-in as the sights arrive: seconds since they did (null: at rest), and the pulse now. */
   private settleAt: number | null = null;
   private adsSettle = 0;
+  /** How much of a sniper's zoom a reload has given back (0 none). */
+  private lensBack = 0;
   private lens?: ScopeLens;
   get usesBakedScope() {
     return !this.sightMeasured && this.ads.holdsSniper() && this.ads.detected === "sniper_scope";
   }
   private scoped() {
-    return throughScope(this.gunName(), this.aim, this.load, !this.over && this.hasOptic && this.ads.detected === "sniper_scope");
+    return throughScope(this.gunName(), this.aim, this.load, !this.over && this.hasOptic && this.ads.detected === "sniper_scope", this.hasOptic);
   }
   /** 🔫 C117: runs `read` with every moving part where it rests. Right-clicking in the middle of a shot or a reload measured the
    *  sights off the moving slide, up to 10 cm out, and kept that until the next right-click: the B23R could not be aimed. */
@@ -872,6 +859,7 @@ export class GunPlay {
       }
       const body = scene.getObjectByName("g_root") ?? scene.getObjectByName("root"), at = body && this.rest.get(body);
       this.body = body && at ? { o: body, p: at.p.clone(), q: at.q.clone() } : null;
+      this.carry = new PoseCarry(this.rest.keys());
       this.readSlide(clips, locks);
       const { all, parts } = measure(scene), box = { min: all.min.toArray() as [number, number, number], max: all.max.toArray() as [number, number, number] };
       // Multi-material glTF nodes carry their name on the group, not the meshes.
@@ -889,6 +877,7 @@ export class GunPlay {
         : gunFit(box, parts);
       this.holder.add(scene);
       this.follow = withHandNames(scene, clips, () => { this.looking.hold(scene); return new Follow(scene, () => this.playing); });
+      this.readWorks(own.clips);
       this.pumpRest = this.feel.kind === "shotgun" && clips.some(c => c.tracks.some(t => /pump(_forend)?\.position$/i.test(t.name))) ? this.follow.boltHandle() : null;
       this.flashBox = parts.flash;
       if (this.shown) this.takeOut();
@@ -897,6 +886,24 @@ export class GunPlay {
       this.playing = "";
       this.wear();
     }).catch(() => { if (this.cache.get(url) === p) this.cache.delete(url); });
+  }
+
+  /** 🎬 C131MOVES: a look over cut short is put down, not dropped: the turn eases home from where the hand had it. */
+  private easeTurn(dt: number, to: Turn): Turn {
+    if (to.lift > 0 || to.roll || to.yaw || to.tip) { this.turnAge = 0; return this.turned = this.turnFrom = to; }
+    this.turnAge += dt; const w = 1 - smooth01(this.turnAge / .24), f = this.turnFrom;
+    return this.turned = w > 0 ? { ...to, lift: f.lift * w, roll: f.roll * w, yaw: f.yaw * w, tip: f.tip * w } : to;
+  }
+  /** When each clip works a bolt on the right side, so the hand has hold before it moves (after every shot of a bolt rifle). */
+  private readWorks(clips: readonly THREE.AnimationClip[]) {
+    this.works.clear(); this.onMag = this.onBolt = 0; this.boltAt = null;
+    this.magPath.reset(); this.boltPath.reset();
+    const bolt = this.follow?.["bolt"]; if (!bolt) return;
+    for (const [k, span] of boltSpans(clips, bolt.name, this.follow!["boltSide"] === "right", k => this.marks["g_" + k]?.mag_in)) {
+      /* a bolt that is home and only turning shut lets the hand go in its last moments, so a reload never leaves it there */
+      const home = this.marks["g_" + k]?.slide_home;
+      this.works.set("g_" + k, home !== undefined && home > span.from ? { from: span.from, to: Math.min(span.to, home + .1) } : span);
+    }
   }
 
   /** 🔫 C117: what rides with the slide, and how far it stands back when it locks, from the gun's own clips. */
@@ -927,13 +934,15 @@ export class GunPlay {
     this.shiftSlide(0);
     this.follow?.proceduralReload?.(0);
     this.looking.hold(null);
-    this.slide = null; this.drivenSlides.clear();
+    this.slide = null; this.drivenSlides.clear(); this.carry = null; this.works.clear(); this.onMag = this.onBolt = 0; this.boltAt = null;
     this.riders = []; this.lockTravel = 0; this.rest.clear(); this.body = null; this.settles.clear(); this.marks = {}; this.pumpRest = null;
     this.queued = -1; this.brassDue = []; this.heat = this.sprint = 0; this.tip = { x: 0, y: 0 };
     this.state.len = {};
     this.settleAt = null; this.adsSettle = 0;
-    this.handPush = this.camKick = 0;
+    this.handPush = this.camKick = this.lensBack = 0;
     this.hasOptic = this.sightMeasured = false;
+    /* FABLEGUNS: a look over or a raise cut by a swap is not carried into the next gun (the settle above is C138's, these are C131MOVES's) */
+    this.turned = this.turnFrom = NO_TURN; this.turnAge = 1; this.aimFor = 0; this.aimSince = 1; this.magPath.reset(); this.boltPath.reset();
     this.aim = this.quick = this.load = this.flashFrames = this.flashPower = 0;
     this.recoil.reset();
     this.lag.set(0, 0, 0, 0);
@@ -1097,7 +1106,7 @@ export class GunPlay {
   /** The world view's narrowing while aiming (a multiplier on the FOV); relaxes back out during reload. */
   zoom() {
     const raw = this.ads.sample?.zoom ?? 1 - (1 - 1 / this.worn.tune.zoom) * this.aim;
-    return 1 + (raw - 1) * (1 - this.load);
+    return 1 + (raw - 1) * (1 - Math.max(this.load, this.lensBack));
   }
 
   private shoot(ctx: GunCtx, settings: GunSettings) {
@@ -1167,8 +1176,9 @@ export class GunPlay {
   private muzzleAt(cam: THREE.PerspectiveCamera) { return this.outside?.(this.fit.muzzle) ?? this.toWorld(v3(this.fit.muzzle), cam, 0.9); }
   /** 🔫 C117: a sound of the gun's own workings is felt in the hand too: the magazine seats, the slide slams home. */
   private work(sound: string, cam: THREE.PerspectiveCamera) {
-    if (sound === "mag_in") this.recoil.jolt(34, -.35);
-    if (sound === "slide_home") this.recoil.jolt(-46, -.5);
+    const felt = reloadFree(this.aim);
+    if (sound === "mag_in") this.recoil.jolt(34 * felt, -.35 * felt);
+    if (sound === "slide_home") this.recoil.jolt(-46 * felt, -.5 * felt);
     if (sound === "mag_out" && this.brass.when === "reload") for (let i = 0; i < Math.min(this.brass.count, this.state.w.magazine + 1); i++) this.eject(cam, .45);
   }
   private eject(cam: THREE.PerspectiveCamera, push = 1) {
@@ -1755,13 +1765,15 @@ export class GunPlay {
     }
     /* the clip on the model */
     this.shiftSlide(0);
+    this.carry?.undo();
     this.follow?.proceduralReload?.(0);
     if (this.demo && (this.state.act || (this.demo.left -= dt) <= 0)) this.demo = null;
     const want = this.state.act ? ACT_CLIP[this.state.act] : this.demo ? this.demo.clip : this.state.slideLocked ? "g_empty" : "g_idle";
     const started = this.demo ? -1 - this.demo.from : this.state.starts;
     if (want !== this.playing || ((this.state.act || this.demo) && started !== this.lastStart)) {
       this.lastStart = started;
-      const next = this.actions.get(want);
+      const next = this.actions.get(want), old = this.actions.get(this.playing);
+      if (next) this.carry?.from(moveBlend(this.playing, want, !!old && old.time < old.getClip().duration - .05));
       if (!next) {
         this.mixer?.stopAllAction();
         this.playing = want;
@@ -1773,30 +1785,41 @@ export class GunPlay {
         next.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce, loop ? Infinity : 1);
         next.clampWhenFinished = true;
         next.play();
+        /* what is left to ease away is measured from the clip's own first frame: a slide that starts back at once is as quick as ever */
+        this.mixer!.update(0); this.carry?.ease(0); this.carry?.undo();
         this.playing = want;
       }
     }
-    /* the clip moves the body from where it left it, not from where the hand steadied it */
+    /* the clip moves each part from where it left it (`carry.undo`), not from where the hand steadied it */
     const body = this.body;
-    if (body) { body.o.position.copy(body.p); body.o.quaternion.copy(body.q); }
     this.mixer?.update(dt * pace);
+    this.carry?.ease(dt);
     const action = this.actions.get(want), clipAt = action?.time ?? 0, marks = this.marks[this.playing];
     const inReload = /reload/.test(this.playing) ? action : undefined, long = inReload?.getClip().duration ?? 0;
     if (body) {
       body.p.copy(body.o.position); body.q.copy(body.o.quaternion);
       /* 🔫 C117: aimed, the idle's own sway no longer walks the sights off the middle; a reload cut short is eased home */
-      const calm = inReload ? (this.settles.has(this.playing) ? smooth01((clipAt - long + .3) / .3) : 0) : /idle|empty/.test(this.playing) ? smooth01(this.aim) : 0, home = this.rest.get(body.o);
+      /* 🎬 C131MOVES (J: "reloading while aiming is kind of odd it shouldnt disrupt the ads"): aimed, only the magazine, the bolt and the hand move */
+      const calm = inReload ? Math.max(1 - reloadFree(this.aim), this.settles.has(this.playing) ? smooth01((clipAt - long + .3) / .3) : 0) : /idle|empty/.test(this.playing) ? smooth01(this.aim) : 0, home = this.rest.get(body.o);
       if (calm > 0 && home) { body.o.position.lerp(home.p, calm); body.o.quaternion.slerp(home.q, calm); }
+      this.carry?.saw(body.o);
     }
     if (this.slide) this.shiftSlide(this.slideBack(action, clipAt, marks));
     /* 🎛 SANDGUN2: an inspect is the hand turning the gun, not the gun turning in a still fist */
-    const turn = this.looking.step(dt * pace, this.playing, this.actions.get(this.playing)?.getClip().duration ?? this.state.len.g_inspect ?? 2.4);
+    const turn = this.easeTurn(dt, this.looking.step(dt * pace, this.playing, this.actions.get(this.playing)?.getClip().duration ?? this.state.len.g_inspect ?? 2.4));
+    if (body) this.carry?.saw(body.o);
     /* aim */
     const aimTo = (this.aimWant || this.locked) ? 1 : 0;
-    const ads = this.shown && !this.outside ? this.ads.frame(this, !!aimTo && !this.state.busy(), dt * this.worn.tune.aim) : undefined;
+    /* a reload leaves the sights where they are (J: "it shouldnt disrupt the ads"); a sniper only gives back some of its zoom meanwhile */
+    const reloading = this.state.busy();
+    const ads = this.shown && !this.outside ? this.ads.frame(this, !!aimTo, dt * this.worn.tune.aim) : undefined;
     const aimWas = this.aim;
     if (ads) this.aim = ads.aim;
-    else this.aim = stepAim(this.aim, aimTo, dt * this.worn.tune.aim);
+    else {
+      this.aimSince = aimTo === this.aimFor ? this.aimSince + dt : dt; this.aimFor = aimTo;
+      this.aim = stepAim(this.aim, aimTo, dt * this.worn.tune.aim * aimPace(this.aimSince));
+    }
+    this.lensBack += ((ads && reloading ? .35 : 0) - this.lensBack) * (1 - Math.exp(-dt * 8)); if (this.lensBack < 1e-3) this.lensBack = 0;
     if (aimWas <= .85 && this.aim > .85) this.settleAt = 0;
     else if (this.settleAt !== null && (this.settleAt += dt) > .35) this.settleAt = null;
     this.adsSettle = this.settleAt === null ? 0 : Math.exp(-16 * this.settleAt) * Math.sin(36 * this.settleAt) * (1 - this.settleAt / .35);
@@ -1850,10 +1873,12 @@ export class GunPlay {
     this.follow?.proceduralReload?.(reload ? 0 : progress);
     /* 🔫 C117: a reload whose clip says when its magazine and slide move nods, and lifts the gun, at those moments */
     const timed = inReload && marks?.mag_in !== undefined, beat = timed ? reloadBeat(clipAt, long, marks!) : progress;
-    this.load += ((timed ? reloadHold(clipAt, long) : reloadShakeOffset(progress, e).hold) - this.load) * (1 - Math.exp(-dt * (timed ? 14 : 8)));
+    const free1 = reloadFree(e);
+    this.load += (free1 * (timed ? reloadHold(clipAt, long) : reloadShakeOffset(progress, e).hold) - this.load) * (1 - Math.exp(-dt * (timed ? 14 : 8)));
     const walking = ctx.moving && !ctx.slide?.active;
     const r = this.recoil, kick = { pitch: r.pitch + r.climb, back: r.back, up: r.up, roll: r.roll, yaw: r.yaw - r.drift * 0.5, side: r.side * (1 - 0.55 * e) };
-    placeGun(this.holder, this.fit, e, kick, this.eyeAt, this.load, turn, ctx.flying ? "fly" : walking ? "walk" : "rest", dt, beat, this.adsSettle);
+    /* aimed, a nod of the reload would take the sights off what you look at */
+    placeGun(this.holder, this.fit, e, kick, this.eyeAt, this.load * free1, turn, ctx.flying ? "fly" : walking ? "walk" : "rest", dt, free1 > 0 ? beat : 0, this.adsSettle);
     // View-space metres, applied before either hand follows the grip. Ease back onto the sight line in ADS.
     const { handX = 0, handY = 0, handZ = 0 }: GunSettings = this.settings();
     if (handX || handY || handZ) {
@@ -1865,7 +1890,7 @@ export class GunPlay {
     // placeGun's shared preview pose puts the rear sight at .52/.80 m.
     // Bring that pivot forward in Play, preserving recoil and optic offsets.
     // Also apply live per-gun ADS tuning (GunTune: adsSize/adsDist/adsPersp/adsX/adsY) + all 7 global ADS pose axes (PoseControls).
-    const adsBlend = e * (1 - turn.lift) * (1 - this.load);
+    const adsBlend = e * (1 - turn.lift) * (1 - this.load * free1);
     const look = adsView(this.gunName(), adsBlend);
     const gunTune = this.url ? partValues(this.url, "gun") : {};
     scaleFirstPersonGun(this.holder, this.fit, e, this.eyeAt, gunTune.fpScale, gunTune.fpWidth);
@@ -1968,15 +1993,26 @@ export class GunPlay {
     const check = this.pressing(turn.lift > 0 && leftHand ? this.state.t / (this.state.len.g_inspect || 2.6) : 0);
     if (this.follow) bolt = boltHand(leftHand ? "left" : "right", !!timed, clipAt, marks, bolt, knob);
     if (handle && check.hand > 1e-3) bolt = { side: "left", amount: check.hand, point: handle };
+    /* 🎬 C131MOVES: a bolt on the right is in the hand before it lifts, all the way back and home, after every shot and at the end of a reload */
+    const span = this.follow ? this.works.get(this.playing) : undefined;
+    if (/fire/.test(this.playing) && !leftHand) bolt = null; // it cycles on its own
+    if (span && knob) bolt = { side: leftHand ? "left" : "right", amount: boltReach(clipAt, span), point: knob };
+    if (bolt) { this.boltAt = new THREE.Vector3(...this.boltPath.step(bolt.point.toArray(), dt)); this.boltHand = bolt.side; }
+    this.onBolt = stepReach(this.onBolt, bolt?.amount ?? 0, dt); this.onMag = stepReach(this.onMag, contact, dt);
+    bolt = this.boltAt && this.onBolt > 1e-3 ? { side: this.boltHand, amount: this.onBolt, point: this.boltAt } : null;
     if (this.follow) {
-      const on: Parameters<typeof gunArms>[4] = !timed && !this.pumpRest ? this.follow : {
+      /* FABLEGUNS: the night's one read of the gun's matrices (every question below asks with `false`), and C131MOVES's
+         hand that travels with the magazine. */
+      const on: Parameters<typeof gunArms>[4] = {
         now: p => this.pumpRest && p === this.fit.off ? this.follow!.now(p, false).add(this.follow!.boltHandle(false)!.sub(this.pumpRest)) : this.follow!.now(p, false),
-        magazinePalm: () => this.follow!.magazinePalm(false),
+        magazinePalm: () => { const p = this.follow!.magazinePalm(false); return p && new THREE.Vector3(...this.magPath.step(p.toArray(), dt)); },
+        /* a reload with no times of its own and no bolt move read from its clip still has its rack found by hand, as on the live site */
+        ...(!timed && !this.pumpRest && !span ? { boltHandle: () => this.follow!.boltHandle(false) } : {}),
       };
       if (this.pumpRest) bolt = null;
-      gunArms(this.right, this.left, this.holder, this.fit, on, e, contact, this.load, turn, bolt, beat, true, true);
+      gunArms(this.right, this.left, this.holder, this.fit, on, e, this.onMag, this.load * free1, turn, bolt, beat, true, true);
       // reach() rebuilds the arm from the clip each frame, so the tuck never accumulates.
-      const leftBusy = Math.max(contact, bolt?.side === "left" ? bolt.amount : 0);
+      const leftBusy = Math.max(this.onMag, bolt?.side === "left" ? bolt.amount : 0);
       const drop = Math.max(tuck, flipLoose * 0.12) * (1 - leftBusy);
       this.left.group.position.y -= drop;
       this.left.group.position.z += drop * .35;
@@ -2035,7 +2071,7 @@ export class GunPlay {
     this.drawHud(ctx);
     return cases || !!this.ghost || this.thrown < THROW_S || this.reached < PART_S || this.state.refilling || pieces || kicking || turning || falling || !!this.demo || this.live.length > 0 || this.flash.visible || !!this.state.act || Math.abs(this.aim - aimTo) > 0 || this.settleAt !== null || this.quick > 0 || this.trigger.active
       /* 🔫 C117: a click waiting, brass on its way, a barrel still smoking, the breath down the sights, the gun catching up */
-      || this.queued >= 0 || this.brassDue.length > 0 || this.heat >= .22 || (this.shown && e > 0) || this.sprint > 0 || this.drawn < DRAW_S || this.switched < SWITCH_S || !this.weight.still || !!ctx.wallJump?.active;
+      || this.queued >= 0 || this.brassDue.length > 0 || this.heat >= .22 || (this.shown && e > 0) || this.sprint > 0 || this.drawn < DRAW_S || this.switched < SWITCH_S || !!this.carry?.busy || this.turnAge < .24 || this.lensBack > 0 || this.onMag > 0 || this.onBolt > 0 || !this.weight.still || !!ctx.wallJump?.active;
   }
 
   /** 🔫 C117: how far back the slide stands now, past what its own clip does: a stroke where a gun has none, held open on the last
@@ -2077,7 +2113,7 @@ export class GunPlay {
     const speed = Math.hypot(this.pace.x, this.pace.z);
     this.sprinting = ctx.moving && !ctx.flying && !ctx.slide?.active && sprintingAt(this.sprinting, this.pace.z, speed);
     const hold = this.aimWant || this.locked || this.state.act !== null || this.trigger.active || this.queued >= 0 || this.clock - this.shotAt < .4;
-    this.sprint = stepSprint(this.sprint, this.sprinting && !hold && !this.outside, dt);
+    this.sprint = stepSprint(this.sprint, this.sprinting && !hold && !this.outside, dt, hold);
     if (this.sprint > 0) this.stride = (this.stride + dt * Math.min(9, speed) * .6 * Math.PI) % (Math.PI * 2);
   }
 

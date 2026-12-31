@@ -388,8 +388,8 @@ export class BlackHoleField {
   private acc = 0;
   // Used again every step.
   private impulses: Impulse[] = [];
-  /** The lists handed out, one for each number of ticks a frame can run: each keeps about the same length from frame to
-   * frame. One list for all would be cut short and grown again, a new store each time, as frames of 0, 1 and 2 ticks mix. */
+  /** The lists handed out, by length: lists[n] is the first n impulses, made the first time a frame has n pushes and never
+   * cut or grown. One list for all would need a new store each time the number of ticks or targets changed. */
   private lists: Impulse[][] = [];
   /** Each target's velocity as this step changes it, by its place in the list; `moved` says which are in use. */
   private speeds: Vec[] = [];
@@ -412,11 +412,11 @@ export class BlackHoleField {
     if (!runs(dt)) return NO_IMPULSES;
     if (!this.active) return NO_IMPULSES;
     const { impulses, speeds, moved } = this;
-    let count = 0, ticks = 0;
+    let count = 0;
     for (let i = 0; i < targets.length; i++) moved[i] = false;
     this.acc = Math.min(this.acc + dt * HZ, HOLE_TICKS);
     while (this.acc >= 1 - 1e-9 && this.active) {
-      this.acc -= 1; ticks++;
+      this.acc -= 1;
       for (let i = 0; i < this.holes.length; i++) {
         const h = this.holes[i]!, hole = h.group.position;
         const remaining = h.duration * HZ - ++h.age, collapse = remaining <= 1e-9;
@@ -473,11 +473,8 @@ export class BlackHoleField {
     for (let i = 0; i < this.holes.length; i++) this.holes[i]!.disk.rotation.z -= turn;
     // No pushes (most often a frame between ticks): the lists stay as they are.
     if (!count) return NO_IMPULSES;
-    // Entry i is always the same object, already written above: only the length can be wrong.
-    const list = this.lists[ticks] ??= [];
-    if (list.length > count) list.length = count;
-    for (let i = list.length; i < count; i++) list.push(impulses[i]!);
-    return list;
+    // Entry i is always the same object, already written above, so a list of this length is always up to date.
+    return this.lists[count] ??= impulses.slice(0, count);
   }
   dispose() {
     for (const h of this.holes) h.dispose();
@@ -585,14 +582,17 @@ function bindSlam(st: ModelStage, player: Player, toss: (root: THREE.Object3D, v
   const steep = Math.sin(THREE.MathUtils.degToRad(TUNE.slamPitch));
   const say = (note: string) => usePowerSlam.getState().say(note);
   const onImpact = (e: LandingImpact) => { impact = e; };
+  player.body.onLandingImpact = onImpact;
+  let flyVel: Vec3 = [0, 0, 0];
 
   function dive() {
-    const v = player.body.vel, speed = Math.hypot(...v);
+    const rawV = player.body.vel;
+    let v: Vec3 = [...rawV];
+    let speed = Math.hypot(...v);
     /* W flies level, so looking down with W and Ctrl never dives: say what does, once a try. */
     if (triesToDive((c) => player.keys.has(c) || player.held.has(c), player.dir()[1], steep)) {
       if (!level && v[1] > -4) { level = true; say(TOO_SLOW); }
     } else level = false;
-    if (v[1] > -4 || -v[1] < speed * steep) { warned = false; return; }
     const feet: Vec3 = [...player.body.pos];
     // With the holes already dug and the blocks placed.
     const world = st.playKit()?.edits.world(st.oneWorld(), () => feet[1]) ?? st.oneWorld();
@@ -602,7 +602,14 @@ function bindSlam(st: ModelStage, player: Player, toss: (root: THREE.Object3D, v
     let floor = smooth <= feet[1] ? smooth : -Infinity;
     if (world.solid) for (let y = Math.floor(feet[1]) - 1; y >= feet[1] - TUNE.slamHeight - 1 && y + 1 > floor; y--)
       if (world.solid(feet[0], y + .5, feet[2])) { if (!(smooth > y && smooth < y + 1)) floor = y + 1; break; }
-    if (water !== null && water > floor && water <= feet[1] && feet[1] - water <= TUNE.slamHeight) {
+    // A fast steep dive can collide with the floor inside flyBody before onPhysicsFrame runs, zeroing vel[1].
+    const prevSpeed = Math.hypot(...flyVel);
+    const clippedGround = Math.abs(v[1]) < 0.1 && feet[1] - floor <= 0.65 &&
+      flyVel[1] <= -4 && -flyVel[1] >= prevSpeed * steep && prevSpeed >= TUNE.slamSpeed;
+    if (clippedGround) { v = [...flyVel]; speed = prevSpeed; }
+    flyVel = [...rawV];
+    if (v[1] > -4 || -v[1] < speed * steep) { warned = false; return; }
+    if (water !== null && water > floor && feet[1] - water <= TUNE.slamHeight) {
       if (speed >= TUNE.slamSpeed && !warned) { warned = true; say("No slam: that is water"); }
       return;
     }
@@ -614,12 +621,26 @@ function bindSlam(st: ModelStage, player: Player, toss: (root: THREE.Object3D, v
     }
     player.setMode("walk");
     const b = player.body;
+    b.onLandingImpact = onImpact;
     b.vel = [...v];
     b.dm = [v[0] / HZ, v[1] / HZ, v[2] / HZ];
     b.peak += 28;
     b.flightEnded = true;
     b.slamArmed = true;
     b.note = SLAM_NOTE;
+    flyVel = [0, 0, 0];
+    if (clippedGround) {
+      // Touchdown already happened in flyBody: fire the slam landing immediately so it is never swallowed.
+      const along = Math.hypot(v[0], v[2]);
+      impact = { speed: along, dirXZ: along > 1e-6 ? [v[0] / along, v[2] / along] : [0, 0], pos: [...feet] };
+      b.slamArmed = false;
+      b.vel = [0, 0, 0];
+      b.dm = [0, 0, 0];
+      b.landing = { kind: "slam", left: TUNE.slamLock, crater: 3.5, at: [feet[0], floor, feet[2]], power: true };
+      b.note = "flight slam: 7×7 crater";
+      seen = b.landing;
+      hit(b.landing);
+    }
   }
 
   function hit(l: NonNullable<Player["body"]["landing"]>) {
@@ -658,6 +679,7 @@ function bindSlam(st: ModelStage, player: Player, toss: (root: THREE.Object3D, v
       if (!runs(dt)) return;
       if (player.mode === "fly") { seen = null; wasSuper = tried = false; fall = 0; dive(); }
       else {
+        flyVel = [0, 0, 0];
         const b = player.body;
         b.onLandingImpact = onImpact;
         const landed = b.landing && b.landing !== seen ? b.landing : null;

@@ -24,11 +24,16 @@ type Line = { points: [number, number][] };
 /** At most 200 points a line: the PC keeps no more. */
 const thin = (p: [number, number][]) => { const k = Math.ceil(p.length / 200); return k < 2 ? p : p.filter((_, i) => i % k === 0 || i === p.length - 1); };
 
+const NO_PICTURE = "Not sent: the picture could not be made. Try again.";
+
 /** Mark up: the frame stands still, a finger draws on it, the words and the picture go as one note. */
 function MarkUp({ stage, onDone }: { stage: ModelStage; onDone: (said: string) => void }) {
   const { home } = usePhone(), lead = home?.chats.find((c) => c.lead);
   const ink = React.useRef<HTMLCanvasElement>(null), now = React.useRef<Line | null>(null);
   const [lines, setLines] = React.useState<Line[]>([]), [words, setWords] = React.useState(""), [said, setSaid] = React.useState(""), [busy, setBusy] = React.useState(false);
+  /* Still on screen, and one note on its way at a time (a second tap can land before the button greys out). */
+  const aliveRef = React.useRef(true), inFlightRef = React.useRef(false);
+  React.useEffect(() => { aliveRef.current = true; return () => { aliveRef.current = false; }; }, []);
   const paint = React.useCallback((list: Line[]) => {
     const c = ink.current, g = c?.getContext("2d");
     if (!c || !g) return;
@@ -41,28 +46,38 @@ function MarkUp({ stage, onDone }: { stage: ModelStage; onDone: (said: string) =
   const at = (e: React.PointerEvent): [number, number] => { const r = e.currentTarget.getBoundingClientRect(); return [Math.round(e.clientX - r.left), Math.round(e.clientY - r.top)]; };
   const end = () => { const l = now.current; now.current = null; if (l && l.points.length > 1) setLines((a) => [...a, l].slice(-40)); };
   const send = async () => {
+    if (inFlightRef.current) return;
     const c = ink.current;
     if (!c || !lead) { setSaid("No coordinator is working: nothing to send it to."); return; }
-    setBusy(true);
-    const img = new Image(), flat = document.createElement("canvas");
-    /* The world is drawn at its own size: the part under the ink is what he marked. */
-    img.src = stage.snapshot(null);
-    await img.decode().catch(() => {});
-    const host = stage.renderer.domElement, kx = img.width / Math.max(1, host.clientWidth), ky = img.height / Math.max(1, host.clientHeight);
-    const k = Math.min(1, 1400 / Math.max(c.clientWidth * kx, c.clientHeight * ky, 1));
-    flat.width = Math.round(c.clientWidth * kx * k); flat.height = Math.round(c.clientHeight * ky * k);
-    const g = flat.getContext("2d")!;
-    g.drawImage(img, 0, 0, c.clientWidth * kx, c.clientHeight * ky, 0, 0, flat.width, flat.height);
-    g.drawImage(c, 0, 0, flat.width, flat.height);
-    const f = stage.flyState(), where = f ? ` (at ${f.pos.map((v) => v.toFixed(1)).join(", ")}, looking ${f.yaw}, ${f.pitch})` : "";
-    const why = await press("/lanes/press", {
-      kind: "markup", target: lead.id, note: `[phone sandbox] ${words.trim() || "Marked"}${where}`,
-      view: { w: c.clientWidth, h: c.clientHeight, page: "/phone/home#sandbox" },
-      picture: { mime: "image/jpeg", data: flat.toDataURL("image/jpeg", 0.85).split(",")[1] },
-      strokes: lines.map((l) => ({ shape: "line", points: thin(l.points), elements: [] })),
-    });
-    setBusy(false);
-    if (why) setSaid(why); else onDone(`Sent to ${lead.badge}`);
+    inFlightRef.current = true;
+    setBusy(true); setSaid("");
+    try {
+      const img = new Image(), flat = document.createElement("canvas");
+      /* The world is drawn at its own size: the part under the ink is what he marked. */
+      img.src = stage.snapshot(null);
+      await img.decode().catch(() => {});
+      if (!aliveRef.current) return;
+      if (!(img.width > 0 && img.height > 0)) { setSaid(NO_PICTURE); return; }
+      const host = stage.renderer.domElement, kx = img.width / Math.max(1, host.clientWidth), ky = img.height / Math.max(1, host.clientHeight);
+      const k = Math.min(1, 1400 / Math.max(c.clientWidth * kx, c.clientHeight * ky, 1));
+      flat.width = Math.round(c.clientWidth * kx * k); flat.height = Math.round(c.clientHeight * ky * k);
+      const g = flat.getContext("2d");
+      if (!g) { setSaid(NO_PICTURE); return; }
+      g.drawImage(img, 0, 0, c.clientWidth * kx, c.clientHeight * ky, 0, 0, flat.width, flat.height);
+      g.drawImage(c, 0, 0, flat.width, flat.height);
+      const f = stage.flyState(), where = f ? ` (at ${f.pos.map((v) => v.toFixed(1)).join(", ")}, looking ${f.yaw}, ${f.pitch})` : "";
+      const why = await press("/lanes/press", {
+        kind: "markup", target: lead.id, note: `[phone sandbox] ${words.trim() || "Marked"}${where}`,
+        view: { w: c.clientWidth, h: c.clientHeight, page: "/phone/home#sandbox" },
+        picture: { mime: "image/jpeg", data: flat.toDataURL("image/jpeg", 0.85).split(",")[1] },
+        strokes: lines.map((l) => ({ shape: "line", points: thin(l.points), elements: [] })),
+      });
+      if (!aliveRef.current) return;
+      if (why) setSaid(why); else onDone(`Sent to ${lead.badge}`);
+    } catch { if (aliveRef.current) setSaid(NO_PICTURE); } finally {
+      inFlightRef.current = false;
+      if (aliveRef.current) setBusy(false);
+    }
   };
   return (
     <div data-ph-markup={lines.length} style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column" }}>
@@ -87,7 +102,7 @@ export function SandboxPage({ bring }: { bring: string }) {
   const { list } = useModels(), brought = React.useRef("");
 
   React.useEffect(() => {
-    let gone = false, s: ModelStage | null = null;
+    let gone = false, s: ModelStage | null = null, heldTimer = 0;
     void Promise.all([import("../../models/viewer"), import("./light"), import("./walk")]).then(async ([{ ModelStage }, { lighten }, { Walker }]) => {
       if (gone || !host.current) return;
       s = new ModelStage(host.current, { floating: true });
@@ -103,10 +118,13 @@ export function SandboxPage({ bring }: { bring: string }) {
       const w = (walker.current = new Walker(s));
       (window as unknown as { __phone?: ModelStage }).__phone = s;
       setStage(s); setSaid("");
-      window.setTimeout(() => { if (!gone) setHeld(w.held()); }, 600);
+      heldTimer = window.setTimeout(() => { if (!gone) setHeld(w.held()); }, 600);
     });
-    return () => { gone = true; walker.current?.letGo(); walker.current = null; if (s?.flyer?.on) s.land(true); s?.dispose(); };
+    return () => { gone = true; window.clearTimeout(heldTimer); walker.current?.letGo(); walker.current = null; if (s?.flyer?.on) s.land(true); s?.dispose(); };
   }, []);
+  /* "Sent to…" goes after a while. */
+  const saidTimer = React.useRef(0);
+  React.useEffect(() => () => window.clearTimeout(saidTimer.current), []);
   React.useEffect(() => { if (!stage) return; stage.paused = mode === "mark"; walker.current?.letGo(); stage.dirty = true; }, [mode, stage]);
 
   const join = React.useCallback(async (m: Model) => {
@@ -168,7 +186,7 @@ export function SandboxPage({ bring }: { bring: string }) {
             </div>
           </>
         ) : null}
-        {mode === "mark" && stage ? <MarkUp stage={stage} onDone={(w) => { setMode("walk"); setSaid(w); window.setTimeout(() => setSaid((x) => (x === w ? "" : x)), 4000); }} /> : null}
+        {mode === "mark" && stage ? <MarkUp stage={stage} onDone={(w) => { setMode("walk"); setSaid(w); window.clearTimeout(saidTimer.current); saidTimer.current = window.setTimeout(() => setSaid((x) => (x === w ? "" : x)), 4000); }} /> : null}
         {mode === "pick" ? <div style={{ position: "absolute", inset: 0, display: "flex", background: "#0e0820" }}><ModelList onPick={(m) => void join(m)} /></div> : null}
         {said ? <p data-ph-sandsaid="" style={{ position: "absolute", left: 12, top: 4, margin: 0, textShadow: "0 1px 3px #000", pointerEvents: "none" }}>{said}</p> : null}
       </div>

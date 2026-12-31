@@ -134,8 +134,8 @@ export function foeStage(this: ModelStage, id: string): Foe | null {
   const g = this.guest(id);
   return g ? {
     id, at: () => (this.guests.includes(g) ? g.base.clone() : null), radius: () => g.radius, hurt: (by, blow) => { villagerBlow.call(this, id, blow); return g.hurt(by, blow?.part, blow); }, dead: () => g.status.dead,
-    /* Not fighting: it stands ready (it can still dodge or block). */
-    fighter: () => g.fighter ? this.shaped(id, g.fighter) : this.shaped(id, { ...makeFighter({ id, name: g.name + " " + g.url, x: g.base.x, z: g.base.z, heading: g.heading, r: g.radius, walk: 0, hp: g.status.hp, maxHp: g.status.maxHp, fear: 0.2, anger: 0.4 }, () => 0.5), phase: g.status.dead ? "dead" as const : "circle" as const }),
+    /* Not fighting: it stands ready unless asleep or eating (cannot dodge while unaware). */
+    fighter: () => g.fighter ? this.shaped(id, g.fighter) : this.shaped(id, { ...makeFighter({ id, name: g.name + " " + g.url, x: g.base.x, z: g.base.z, heading: g.heading, r: g.radius, walk: 0, hp: g.status.hp, maxHp: g.status.maxHp, fear: 0.2, anger: 0.4 }, () => 0.5), phase: g.status.dead ? "dead" as const : g.unaware ? "stagger" as const : "circle" as const }),
     parts: () => g.parts(), dodge: (from) => g.dodge(from),
   } : null;
 }
@@ -734,8 +734,12 @@ export function stepLife(this: ModelStage, dt: number) {
       else { const out = blendTime(this.mainR * this.sized, d); if (a.time > d - out && a.getEffectiveWeight() >= 1) a.fadeOut(out); }
     }
   }
-  /* 🔥 Pain flinch, arm flail and singes ride on top of the pose the clips just put on; the burn hurts it. */
-  if (V) burnHurt.call(this, V, V.step(dt, this.gen ? (x, z) => this.groundAt(x, z) : undefined), (by) => { this.hurt(by, "own"); });
+  /* 🔥 Pain flinch, arm flail and singes ride on top of the pose the clips just put on; water puts it out, the burn hurts it. */
+  if (V) {
+    const waterTop = this.gen?.waterAt(w.base.x, w.base.z) ?? null;
+    if (V.burn && waterTop !== null && waterTop > w.base.y + 0.1) V.extinguish("water");
+    burnHurt.call(this, V, V.step(dt, this.gen ? (x, z) => this.groundAt(x, z) : undefined), (by) => { this.hurt(by, "own"); });
+  }
   this.dirty = true;
 }
 
@@ -1050,6 +1054,8 @@ function stepGuestVillagers(this: ModelStage, dt: number) {
   for (const [id, v] of [...all]) {
     const g = this.guest(id);
     if (!g || g.status.dead || !this.guests.includes(g) || g.root !== v.root) { v.dispose(); all.delete(id); continue; }
+    const waterTop = this.gen?.waterAt(g.base.x, g.base.z) ?? null;
+    if (v.burn && waterTop !== null && waterTop > g.base.y + 0.1) v.extinguish("water");
     burnHurt.call(this, v, v.step(dt, this.gen ? (x, z) => this.groundAt(x, z) : undefined), (by) => { g.hurt(by); });
   }
 }

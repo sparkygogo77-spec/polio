@@ -23,6 +23,15 @@ export function fitArmor(body: Body): Fit {
   };
 }
 
+// Indexed own-property checks: every() and forEach() skip holes, so a sparse box would pass.
+function snappedBox(box: unknown): box is Box {
+  if (!Array.isArray(box) || box.length !== 6) return false;
+  for (let i = 0; i < 6; i++) {
+    if (!Object.hasOwn(box, i) || !Number.isSafeInteger(box[i])) return false;
+  }
+  return true;
+}
+
 // Independent face constraints catch incorrect dimensions as well as translations.
 export function validateArmorFit(body: Body, fit = fitArmor(body)) {
   const [neck, hip] = body === "player" ? [0, 12] as const : [1, 11] as const;
@@ -37,22 +46,23 @@ export function validateArmorFit(body: Body, fit = fitArmor(body)) {
     const edges = outer ? [-8, 4] : piece === "legs" || piece === "boots" ? [-4, 0] : [-4];
     const depth = piece === "helmet" ? 4 : 2;
     const boxes = fit[piece];
-    if (boxes?.length !== edges.length) {
+    if (!Array.isArray(boxes) || boxes.length !== edges.length) {
       violations.push(piece + " missing or extra part");
       continue;
     }
-    edges.forEach((left, i) => {
-      const box = boxes[i];
-      if (!box || box.length !== 6 || !box.every(Number.isSafeInteger)) {
+    for (let i = 0; i < edges.length; i++) {
+      const left = edges[i]!;
+      const box = Object.hasOwn(boxes, i) ? boxes[i] : undefined;
+      if (!snappedBox(box)) {
         violations.push(piece + " off grid");
-        return;
+        continue;
       }
       const [x, y, z, w, h, d] = box;
       const errors = [x - left, y - top, z + depth, left + 8 / edges.length - x - w,
         bottom - y - h, depth - z - d];
       if (errors.some(n => n > 0)) violations.push(piece + " gap");
       if (errors.some(n => n < 0)) violations.push(piece + " clip");
-    });
+    }
   }
   return { valid: violations.length === 0, violations };
 }
@@ -121,7 +131,8 @@ export function exportSuitSnapshot(s: SuitSnapshot): SuitSnapshot {
 }
 
 // Only feed this receiver packets from the authenticated server channel.
-export function applySuitSnapshot(current: SuitSnapshot, packet: SuitSnapshot) {
+export function applySuitSnapshot(current: SuitSnapshot, packet: SuitSnapshot | null | undefined) {
+  if (!packet || typeof packet !== "object") return current;
   if (packet.version !== 1 || packet.slot !== current.slot || packet.tick <= current.tick ||
       !Number.isSafeInteger(packet.tick) || !Object.hasOwn(poses, packet.pose) ||
       !Array.isArray(packet.from) || packet.from.length !== 5 ||
@@ -161,7 +172,8 @@ export interface SuitInput { pose?: Pose; charge?: boolean; fire?: boolean; unib
 export function stepSuit(previous: SuitSnapshot, input: SuitInput = {}) {
   const s = exportSuitSnapshot(previous);
   s.tick++;
-  if (input.pose && input.pose !== s.pose && s.phase !== "fire" && s.phase !== "cooldown") {
+  if (input.pose && Object.hasOwn(poses, input.pose) && input.pose !== s.pose &&
+      s.phase !== "fire" && s.phase !== "cooldown") {
     const v = sampleSuit(previous);
     s.from = [v.leftDeg, v.rightDeg, v.bootJets, v.leftJet, v.rightJet];
     s.pose = input.pose;

@@ -88,7 +88,7 @@ export type BlastCell = { at: [number, number, number]; d: number; energy: numbe
  * layer only (a board). No power, or a broken power or place, reaches nothing.
  */
 export function propagate(centre: [number, number, number], power: number, solid: (x: number, y: number, z: number) => boolean, kind: (x: number, y: number, z: number) => string, damage: Damage, flat = false): BlastCell[] {
-  if (!Number.isFinite(power) || power <= 0 || !centre.every(Number.isFinite)) return [];
+  if (!Number.isFinite(power) || power <= 0 || !centre || centre.length !== 3 || !centre.every(Number.isFinite)) return [];
   const R = blastRadius(power), r = Math.ceil(R);
   const [cx, cy, cz] = centre.map(Math.floor) as [number, number, number];
   const cells: { x: number; y: number; z: number; d: number }[] = [];
@@ -101,7 +101,9 @@ export function propagate(centre: [number, number, number], power: number, solid
   const key = (x: number, y: number, z: number) => `${x},${y},${z}`;
   for (const c of cells) {
     let through = 0;
-    if (c.x === cx && c.y === cy && c.z === cz) through = 1;
+    // A face, edge or corner belongs to every touching cell. None shields another at the source.
+    if (Math.abs(c.x + .5 - centre[0]) <= .5 && Math.abs(c.y + .5 - centre[1]) <= .5 &&
+        (flat || Math.abs(c.z + .5 - centre[2]) <= .5)) through = 1;
     else for (const [dx, dy, dz] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]] as const) {
       const o = out.get(key(c.x + dx, c.y + dy, c.z + dz));
       if (o !== undefined && o > through) through = o;

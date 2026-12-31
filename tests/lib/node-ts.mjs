@@ -13,6 +13,8 @@ const ts = createRequire(new URL("package.json", ROOT))("typescript");
 registerHooks({
   resolve(spec, ctx, next) {
     if (spec.startsWith("@/")) spec = SRC + spec.slice(2);
+    else if (spec === "@site") spec = new URL("site.config.ts", ROOT).href;
+    else if (/^next\/[\w-]+$/.test(spec)) spec += ".js";
     try { return next(spec, ctx); } catch (e) {
       if ((spec.startsWith(".") || spec.startsWith("file:")) && !/\.[a-z]+$/i.test(spec)) {
         for (const end of [".ts", ".tsx", "/index.ts", "/index.tsx"]) { try { return next(spec + end, ctx); } catch {} }
@@ -21,7 +23,7 @@ registerHooks({
     }
   },
   load(url, ctx, next) {
-    if (!/^file:.*\/src\/.*\.tsx?$/.test(url)) return next(url, ctx);
+    if (!/^file:.*\/(?:src\/.*\.tsx?|site\.config\.ts)$/.test(url)) return next(url, ctx);
     const text = readFileSync(fileURLToPath(url), "utf8");
     const out = ts.transpileModule(text, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX, verbatimModuleSyntax: false, isolatedModules: true }, fileName: fileURLToPath(url) });
     return { format: "module", source: out.outputText, shortCircuit: true };
