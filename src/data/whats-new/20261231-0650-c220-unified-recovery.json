@@ -4,45 +4,66 @@
   "added": [
     {
       "words": "3D Lightsaber Physics Lab in Systems: slicing, clash lock, blaster deflection, and throw/return.",
-      "where": "[data-topbar-pages]",
-      "open": [],
-      "in": "Top bar → Systems"
+      "where": "[data-lightsaber-lab]",
+      "open": ["lightsaber"],
+      "in": "Systems → Lightsaber Lab",
+      "explain": "Interactive 3D lightsaber physics workbench with kyber colors, drills, clash lock, and throw/return."
     },
     {
       "words": "Live Spell & Skill Trainer NPC panel inside Sandbox Labs.",
-      "where": "[data-topbar-pages]",
-      "open": [],
-      "in": "Sandbox → Labs"
+      "where": "[data-lab=\"spellTrainer\"]",
+      "open": ["play", "[data-physics-btn=\"Crater\"]"],
+      "in": "Play → Crater → UI & Studio",
+      "explain": "Press Spell Trainer here to open Frost/Fire spell crafting, skill trees, and the Sandbox Trainer NPC."
     },
     {
       "words": "External App/POS 1-to-1 Mirror importer, remapper, and exporter.",
-      "where": "[data-topbar-pages]",
+      "where": "[data-mirror-tab=\"external\"]",
       "open": [],
-      "in": "Top bar → Systems"
+      "in": "Home → Helper tray icon",
+      "explain": "Switch to External App Mirror here to import, remap 1-to-1, and export any app or POS menu layout."
     },
     {
-      "words": "C-Panel adds voice prompt, All-in-One tab, per-pane zoom, chat reply font menu, and desktop tray launcher.",
-      "where": "[data-agents-left]",
+      "words": "Voice prompt button right inside the C-Panel message bar.",
+      "where": "[data-voice-prompt]",
+      "open": ["agents", "[data-cpage-key=\"hub\"]"],
+      "in": "C-Panel → Hub",
+      "explain": "Tap the microphone here to dictate prompts straight into the coordinator bar."
+    },
+    {
+      "words": "All-in-One Hub tab promoted to a first-class C-Panel tab.",
+      "where": "[data-cpage-key=\"hub\"]",
       "open": ["agents"],
-      "in": "C-Panel"
+      "in": "C-Panel → Hub",
+      "explain": "Opens the unified Command Hub with live models, group chat, and plan limits in one place."
     },
     {
-      "words": "Smooth 7-clip gun moves/scopes/rate-at-any-FPS, 15s phone viewer guard, and saved-site overwrite safety.",
-      "where": "[data-float-layer]",
-      "open": [],
-      "in": "Sandbox → Play"
+      "words": "Per-pane zoom controls (C-Panel, Top Bar, Workspace) inside Customise.",
+      "where": "[data-cplook-zoom=\"cpanel\"]",
+      "open": ["agents", "[data-cplook-key]"],
+      "in": "C-Panel → Customise → Zoom",
+      "explain": "Scale the C-Panel, Top Bar, and Workspace independently from 70% to 130%."
+    },
+    {
+      "words": "All chats dedup, 32-picture chat limit, and right-click font menu on replies.",
+      "where": "[data-cpage-key=\"agents\"]",
+      "open": ["agents"],
+      "in": "C-Panel → All chats",
+      "explain": "Open any chat here to attach up to 32 pictures or right-click any reply to change its font."
     },
     {
       "words": "331 verified citations across all 10 remaining Human Anatomy 3D catalogs.",
-      "where": "[data-topbar-pages]",
+      "where": "[data-anatomy-open-research=\"topbar\"]",
       "open": [],
-      "in": "Top bar → Anatomy"
+      "in": "Human Anatomy 3D",
+      "explain": "Open Research here to browse verified citations across all 11 Human Anatomy 3D body systems."
     },
     {
-      "words": "Chat picture limit raised to 32 and Polio Helper updater hardened against local checkout conflicts.",
-      "where": "[data-agents-left]",
-      "open": ["agents"],
-      "in": "C-Panel → All chats"
+      "words": "Smooth 7-clip gun moves/scopes/rate-at-any-FPS and 15s phone viewer guard.",
+      "where": "[data-model-game]",
+      "open": ["model"],
+      "in": "Sandbox → Play",
+      "explain": "Press Play here to try smooth 7-clip gun animations, scopes, and frame-rate-independent firing."
     }
   ],
   "removed": []
