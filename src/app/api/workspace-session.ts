@@ -1,14 +1,18 @@
 import fs from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
+import { remoteReason } from "@/features/agents/swarmData";
 
+/**
+ * Whether this request is from this PC's own Builder. Headers alone cannot prove it (any caller can write Host and
+ * x-forwarded-for), so the server must be the one scripts/local-builder.mjs starts: `next dev` listening on
+ * 127.0.0.1 only, with POLIO_LOCAL_BUILDER=1. A production build always refuses. The header check then keeps out
+ * other websites open in the browser, DNS rebinding, proxies and tunnels.
+ */
 export function localSession(req: Request) {
-  const host = req.headers.get("host") ?? "";
-  const origin = req.headers.get("origin");
-  const site = req.headers.get("sec-fetch-site");
-  return /^(127\.0\.0\.1|localhost):\d{1,5}$/.test(host)
-    && (!site || site === "same-origin" || site === "none")
-    && (origin === null || origin === "http://" + host);
+  return process.env.NODE_ENV !== "production"
+    && process.env.POLIO_LOCAL_BUILDER === "1"
+    && remoteReason(req.headers) === null;
 }
 
 export function sessionFile(name: string) {
