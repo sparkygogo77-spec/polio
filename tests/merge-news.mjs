@@ -41,8 +41,8 @@ const J = (x) => JSON.stringify(x);
 /*
  * 0. ✨ NEWSGO (J, 28 Nov: "clicking on this also never always takes me to an example"): from merge 210 on, every line
  *    says what pressing it opens. An added line has `where` and `open` (a list, [] when it is on the Builder as it
- *    opens) or a `demo`; a removed line has `near` (where it was) or `gone: true`. Step and demo names must be real
- *    ones (`src/features/whatsnew/open.ts` STEPS, `demos.tsx` DEMOS); any other step is a selector. Whether each jump
+ *    opens); a removed line has `near` (where it was) or `gone: true`. Step names must be real
+ *    ones (`src/features/whatsnew/open.ts` STEPS); any other step is a selector. Whether each jump
  *    really lands is `tests/newsgo.mjs`.
  */
 {
@@ -50,7 +50,7 @@ const J = (x) => JSON.stringify(x);
   const block = (text, name) => text.slice(text.indexOf(name), text.indexOf("\n};", text.indexOf(name)));
   const names = (text) => [...text.matchAll(/^ {2}([a-z]+): /gm)].map((m) => m[1]);
   const steps = names(block(src("open.ts"), "export const STEPS"));
-  const demos = names(block(src("demos.tsx"), "export const DEMOS"));
+  /* RATESEND (13 Dec) removed the made-up demos: a line's `demo` is ignored by the Builder, so it no longer counts here. */
   const FROM = 210;
   const bad = [];
   /* 📰 WHATSNEW (29 Nov): base's numbered entries from 210 on skipped this ~100 times (renumbering moved 210 too), so the
@@ -63,14 +63,13 @@ const J = (x) => JSON.stringify(x);
       const id = `${m.merge}${k}${i}`;
       if (l.open && !Array.isArray(l.open)) bad.push(`${id}: open is not a list`);
       for (const st of l.open ?? []) if (!steps.includes(st) && !st.startsWith("[")) bad.push(`${id}: no step "${st}"`);
-      if (l.demo && !demos.includes(l.demo)) bad.push(`${id}: no demo "${l.demo}"`);
-      if (k === "+" && (!l.where || !(Array.isArray(l.open) || l.demo))) bad.push(`${id}: says nothing to open`);
+      if (k === "+" && (!l.where || !Array.isArray(l.open))) bad.push(`${id}: says nothing to open`);
       if (k === "-" && !l.near && !l.gone) bad.push(`${id}: neither where it was (near) nor gone`);
     }
     if (!m.id) old.push(...bad.splice(bad0));
   }
   if (old.length) console.log(`  note  ${old.length} older numbered lines say nothing to open (not counted)`);
-  check("0. every one-file entry's line says what pressing it opens", steps.length >= 4 && demos.length >= 2 && bad.length === 0, bad.length ? bad.slice(0, 6).join("; ") : `${steps.length} steps, ${demos.length} demos`);
+  check("0. every one-file entry's line says what pressing it opens", steps.length >= 4 && bad.length === 0, bad.length ? `${bad.length} lines: ${bad.slice(0, 6).join("; ")}` : `${steps.length} steps`);
   if (process.argv.includes("--static")) { console.log(results.every(Boolean) ? "static check passed" : "static check failed"); process.exit(results.every(Boolean) ? 0 : 1); }
 }
 const AT = process.env.PLAYWRIGHT_CHROMIUM ?? "/opt/pw-browsers/chromium";
