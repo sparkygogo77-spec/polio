@@ -20,7 +20,7 @@ export interface WhatsNewEntry {
 }
 
 export const WHATS_NEW: WhatsNewEntry[] = [
-  { id:"chatpost-message-box",find:"[data-allinone-cpanel]",text:"Open an Antigravity chat in All chats and the terminal line at the bottom sends to it, see your message pop up in the chat, and watch it turn from Waiting to Seen. Neon reads it on its next turn.",since:"CHATPOST" },
+  { id:"chatpost-message-box",find:"[data-allinone-cpanel]",text:"Open an Antigravity chat in All chats and the terminal line at the bottom sends to it, with your pictures, chips and marks, see your message pop up in the chat, and watch it turn from Waiting to Seen. Neon reads it on its next turn.",since:"CHATPOST" },
   { id:"c219-allchats-pills-and-nested-agents",find:"[data-allinone-cpanel]",text:"All chats now collapses consecutive tool calls into one Antigravity-style status pill showing focus, step count, and elapsed time (click to expand every command/file/edit), with spawned child agents looping right underneath as collapsible one-line live status rows (run Update Polio Helper once).",since:"C219_PILLS_AGENTS" },
   { id:"c219-anatomy-11-system-tabs",find:"[data-topbar-pages]",text:"Adult Human Anatomy 3D now has dedicated floating Research tabs for all 11 body systems (solo any system and click Study <System>), verified organ citations, full glass-shatter break physics, and clean Windows-10 icons.",since:"C219_ANATOMY_11" },
   { id:"c219-indepth-tool-calls",find:"[data-allinone-cpanel]",text:"All chats now shows real commands, file paths, line ranges, and edits in depth when you expand any Antigravity, Claude, or Codex tool call instead of generic 'Ran a command' lines (run Update Polio Helper once).",since:"C219_TOOL_DEPTH" },
