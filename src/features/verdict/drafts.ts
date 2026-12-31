@@ -7,6 +7,9 @@ import { dropRows, putDraft, type Draft, type Drafts } from "./draftRules";
 const KEY = "polio.round.drafts", BACK_KEY = "polio.round.tookback";
 const parse = <T,>(k: string, empty: T): T => { if (typeof window === "undefined") return empty; try { return (JSON.parse(localStorage.getItem(k) ?? "null") as T | null) ?? empty; } catch { return empty; } };
 export const useDrafts = create<{ all: Drafts }>()(() => ({ all: parse<Drafts>(KEY, {}) }));
+let otherTab = false;
+/** True while the drafts change because another tab changed them: that tab saves them, this one only shows them. */
+export const fromOtherTab = (): boolean => otherTab;
 const keep = (all: Drafts) => { useDrafts.setState({ all }); saveSmall(KEY, JSON.stringify(all)); };
 
 /** Changes one option's draft. `null` takes it away. */
@@ -28,5 +31,9 @@ export function setTookBack(id: string, on: boolean) {
 
 if (typeof window !== "undefined") {
   restoreSmall(KEY, (t) => { try { useDrafts.setState({ all: JSON.parse(t) as Drafts }); } catch { /* none */ } });
-  window.addEventListener("storage", (e) => { if (e.key === KEY) useDrafts.setState({ all: parse<Drafts>(KEY, {}) }); });
+  window.addEventListener("storage", (e) => {
+    if (e.key !== KEY) return;
+    otherTab = true;
+    try { useDrafts.setState({ all: parse<Drafts>(KEY, {}) }); } finally { otherTab = false; }
+  });
 }
