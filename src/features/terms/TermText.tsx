@@ -2,7 +2,8 @@
 /**
  * 📖 TERMTABS: a message with its new words marked. `TermWords` wraps one message and hands its drawing a `mark`: give
  * it each piece of plain text, in reading order, and it gives the same words back with the new ones marked, each once a
- * message. In the strip look `mark` changes nothing and the words stand in one line under the message.
+ * message. Call it in the function itself, not in a component inside it: it remembers what it has marked, and React may
+ * draw a component twice. In the strip look `mark` changes nothing and the words stand in one line under the message.
  */
 import * as React from "react";
 import { findTerms } from "./match";
