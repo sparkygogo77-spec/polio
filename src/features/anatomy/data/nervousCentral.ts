@@ -1084,7 +1084,7 @@ const BASE_CNS_STRUCTURES: AnatomyStructure[] = [
     biologyTopics: ["Interoception", "Gustation", "Salience Network", "Autonomic Integration", "Pain Perception"],
     bloodSupply: "Middle cerebral artery (M2 insular branches)",
     sources: [
-      { title: "13.3 Circulation and the Central Nervous System", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/13-3-circulation-and-the-central-nervous-system" },
+      { title: "Neuroanatomy, Sylvian Fissure", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK574552/" },
       { title: "Anatomy and Physiology 2e — 13.2 The Central Nervous System", publisher: "OpenStax", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/13-2-the-central-nervous-system" },
     ],
   },
@@ -1316,7 +1316,7 @@ const BASE_CNS_STRUCTURES: AnatomyStructure[] = [
     biologyTopics: ["Papez Circuit", "Memory Relay", "White Matter Tract", "Hippocampal Output"],
     bloodSupply: "Anterior cerebral artery (short perforators) and posterior choroidal arteries",
     sources: [
-      { title: "13.3 Circulation and the Central Nervous System", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/13-3-circulation-and-the-central-nervous-system" },
+      { title: "Neuroanatomy, Mammillary Bodies", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK537192/" },
       { title: "Anatomy and Physiology 2e — 13.2 The Central Nervous System", publisher: "OpenStax", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/13-2-the-central-nervous-system" },
     ],
   },
@@ -2220,7 +2220,7 @@ const BASE_CNS_STRUCTURES: AnatomyStructure[] = [
     bloodSupply: "Major arterial circle of the iris (anterior and long posterior ciliary arteries)",
     innervation: "Parasympathetic (CN III via ciliary ganglion) constricts; Sympathetic (SCG/T1) dilates",
     sources: [
-      { title: "Anatomy, Shoulder and Upper Limb, Forearm Radial Artery", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK546626/" },
+      { title: "Anatomy, Head and Neck, Eye", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK482428/" },
       { title: "How the Eyes Work", publisher: "National Eye Institute (NIH)", url: "https://www.nei.nih.gov/learn-about-eye-health/healthy-vision/how-eyes-work" },
     ],
   },
@@ -2259,7 +2259,7 @@ const BASE_CNS_STRUCTURES: AnatomyStructure[] = [
     bloodSupply: "Right major arterial circle of the iris",
     innervation: "Right parasympathetic CN III (constrict) and sympathetic SCG (dilate)",
     sources: [
-      { title: "Anatomy, Shoulder and Upper Limb, Forearm Radial Artery", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK546626/" },
+      { title: "Anatomy, Head and Neck, Eye", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK482428/" },
       { title: "How the Eyes Work", publisher: "National Eye Institute (NIH)", url: "https://www.nei.nih.gov/learn-about-eye-health/healthy-vision/how-eyes-work" },
     ],
   },
@@ -2296,7 +2296,7 @@ const BASE_CNS_STRUCTURES: AnatomyStructure[] = [
     bloodSupply: "Avascular; nourished solely by surrounding aqueous humor diffusion",
     innervation: "None directly (shaped mechanically via zonules by ciliary muscle)",
     sources: [
-      { title: "7.2 The Skull", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/7-2-the-skull" },
+      { title: "Anatomy, Head and Neck, Eye", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK482428/" },
       { title: "Cataracts", publisher: "National Eye Institute (NIH)", url: "https://www.nei.nih.gov/learn-about-eye-health/eye-conditions-and-diseases/cataracts" },
     ],
   },
@@ -2333,7 +2333,7 @@ const BASE_CNS_STRUCTURES: AnatomyStructure[] = [
     bloodSupply: "Avascular; aqueous humor nutrient exchange",
     innervation: "Indirect mechanical control via ciliary body (CN III parasympathetic)",
     sources: [
-      { title: "7.2 The Skull", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/7-2-the-skull" },
+      { title: "Anatomy, Head and Neck, Eye", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK482428/" },
       { title: "How the Eyes Work", publisher: "National Eye Institute (NIH)", url: "https://www.nei.nih.gov/learn-about-eye-health/healthy-vision/how-eyes-work" },
     ],
   },
@@ -2371,7 +2371,7 @@ const BASE_CNS_STRUCTURES: AnatomyStructure[] = [
     bloodSupply: "Major arterial circle of iris (anterior and long posterior ciliary arteries)",
     innervation: "Parasympathetic postganglionic fibers from left ciliary ganglion (CN III)",
     sources: [
-      { title: "7.2 The Skull", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/7-2-the-skull" },
+      { title: "Anatomy, Head and Neck, Eye Ciliary Muscles", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK482132/" },
       { title: "Glaucoma", publisher: "National Eye Institute (NIH)", url: "https://www.nei.nih.gov/learn-about-eye-health/eye-conditions-and-diseases/glaucoma" },
     ],
   },
@@ -2409,7 +2409,7 @@ const BASE_CNS_STRUCTURES: AnatomyStructure[] = [
     bloodSupply: "Right anterior and long posterior ciliary arteries",
     innervation: "Parasympathetic postganglionic fibers from right ciliary ganglion (CN III)",
     sources: [
-      { title: "7.2 The Skull", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/7-2-the-skull" },
+      { title: "Anatomy, Head and Neck, Eye Ciliary Muscles", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK482132/" },
       { title: "How the Eyes Work", publisher: "National Eye Institute (NIH)", url: "https://www.nei.nih.gov/learn-about-eye-health/healthy-vision/how-eyes-work" },
     ],
   },
@@ -2448,7 +2448,7 @@ const BASE_CNS_STRUCTURES: AnatomyStructure[] = [
     bloodSupply: "Inner 2/3 by central retinal artery; outer 1/3 (photoreceptors) by diffusion from choroid (choriocapillaris)",
     innervation: "Specialized CNS neuroepithelium projecting via retinal ganglion axons into CN II",
     sources: [
-      { title: "7.2 The Skull", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/7-2-the-skull" },
+      { title: "Anatomy, Head and Neck, Eye", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK482428/" },
       { title: "How the Eyes Work", publisher: "National Eye Institute (NIH)", url: "https://www.nei.nih.gov/learn-about-eye-health/healthy-vision/how-eyes-work" },
     ],
   },
@@ -2487,7 +2487,7 @@ const BASE_CNS_STRUCTURES: AnatomyStructure[] = [
     bloodSupply: "Right central retinal artery and choriocapillaris",
     innervation: "Specialized CNS neuroepithelium projecting into right CN II",
     sources: [
-      { title: "7.2 The Skull", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/7-2-the-skull" },
+      { title: "Anatomy, Head and Neck, Eye", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK482428/" },
       { title: "Macular Degeneration", publisher: "National Eye Institute (NIH)", url: "https://www.nei.nih.gov/learn-about-eye-health/eye-conditions-and-diseases/age-related-macular-degeneration" },
     ],
   },
@@ -2611,7 +2611,7 @@ const BASE_CNS_STRUCTURES: AnatomyStructure[] = [
     bloodSupply: "Circle of Zinn–Haller (short posterior ciliary arteries) and central retinal artery",
     innervation: "Contains ~1.2 million afferent retinal ganglion axons forming CN II",
     sources: [
-      { title: "20.5 Circulatory Pathways", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/20-5-circulatory-pathways" },
+      { title: "Anatomy, Head and Neck, Eye", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK482428/" },
       { title: "How the Eyes Work", publisher: "National Eye Institute (NIH)", url: "https://www.nei.nih.gov/learn-about-eye-health/healthy-vision/how-eyes-work" },
     ],
   },
@@ -2647,7 +2647,7 @@ const BASE_CNS_STRUCTURES: AnatomyStructure[] = [
     bloodSupply: "Right short posterior ciliary arteries and central retinal artery",
     innervation: "Contains ~1.2 million afferent retinal ganglion axons forming right CN II",
     sources: [
-      { title: "20.5 Circulatory Pathways", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/20-5-circulatory-pathways" },
+      { title: "Anatomy, Head and Neck, Eye", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK482428/" },
       { title: "Glaucoma", publisher: "National Eye Institute (NIH)", url: "https://www.nei.nih.gov/learn-about-eye-health/eye-conditions-and-diseases/glaucoma" },
     ],
   },
@@ -2683,7 +2683,7 @@ const BASE_CNS_STRUCTURES: AnatomyStructure[] = [
     bloodSupply: "Lacrimal artery (branch of ophthalmic artery from ICA)",
     innervation: "Parasympathetic CN VII via greater petrosal nerve & pterygopalatine ganglion",
     sources: [
-      { title: "7.2 The Skull", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/7-2-the-skull" },
+      { title: "Anatomy, Head and Neck: Eye Lacrimal Gland", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK532914/" },
       { title: "Dry Eye", publisher: "National Eye Institute (NIH)", url: "https://www.nei.nih.gov/learn-about-eye-health/eye-conditions-and-diseases/dry-eye" },
     ],
   },
@@ -2719,7 +2719,7 @@ const BASE_CNS_STRUCTURES: AnatomyStructure[] = [
     bloodSupply: "Right lacrimal artery (ophthalmic branch of ICA)",
     innervation: "Right parasympathetic CN VII via pterygopalatine ganglion",
     sources: [
-      { title: "7.2 The Skull", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/7-2-the-skull" },
+      { title: "Anatomy, Head and Neck: Eye Lacrimal Gland", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK532914/" },
       { title: "Dry Eye", publisher: "National Eye Institute (NIH)", url: "https://www.nei.nih.gov/learn-about-eye-health/eye-conditions-and-diseases/dry-eye" },
     ],
   },

@@ -1069,10 +1069,10 @@ const BASE_PERIPHERAL_NERVOUS_STRUCTURES: AnatomyStructure[] = [
     researchSectionId: "autonomic-regulation",
     sources: [
       {
-        title: "8.4 Bones of the Lower Limb",
-        publisher: "OpenStax Anatomy and Physiology 2e",
-        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/8-4-bones-of-the-lower-limb",
-        note: "Covers T12–L1 location around the celiac trunk and pain-relay pathways.",
+        title: "Anatomy, Abdomen and Pelvis, Nerves",
+        publisher: "NCBI StatPearls",
+        url: "https://www.ncbi.nlm.nih.gov/books/NBK542245/",
+        note: "Autonomic nerves and plexuses of the abdomen.",
       },
       {
         title: "Autonomic Nervous System Disorders",
@@ -1353,7 +1353,7 @@ const BASE_PERIPHERAL_NERVOUS_STRUCTURES: AnatomyStructure[] = [
     bloodSupply: "Ascending cervical and vertebral arterial branches",
     innervation: "Anterior/lateral neck skin, ear lobule, infrahyoid muscles (via ansa), diaphragm (via phrenic)",
     sources: [
-      { title: "13.1 The Embryologic Perspective", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/13-1-the-embryologic-perspective" },
+      { title: "Anatomy, Head and Neck: Cervical Nerves", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK538136/" },
       { title: "13.4 The Peripheral Nervous System", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/13-4-the-peripheral-nervous-system" },
     ],
   },
@@ -1391,7 +1391,7 @@ const BASE_PERIPHERAL_NERVOUS_STRUCTURES: AnatomyStructure[] = [
     bloodSupply: "Vertebral and ascending cervical arteries",
     innervation: "Right lateral neck/ear/clavicle skin, strap muscles, right diaphragm via phrenic nerve",
     sources: [
-      { title: "13.1 The Embryologic Perspective", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/13-1-the-embryologic-perspective" },
+      { title: "Anatomy, Head and Neck: Cervical Nerves", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK538136/" },
       { title: "13.4 The Peripheral Nervous System", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/13-4-the-peripheral-nervous-system" },
     ],
   },
@@ -1430,7 +1430,7 @@ const BASE_PERIPHERAL_NERVOUS_STRUCTURES: AnatomyStructure[] = [
     bloodSupply: "Superior thyroid and cervical carotid sheath vasa nervorum",
     innervation: "Omohyoid, sternohyoid, and sternothyroid muscles",
     sources: [
-      { title: "13.1 The Embryologic Perspective", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/13-1-the-embryologic-perspective" },
+      { title: "Anatomy, Head and Neck: Cervical Nerves", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK538136/" },
       { title: "13.4 The Peripheral Nervous System", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/13-4-the-peripheral-nervous-system" },
     ],
   },
@@ -1819,7 +1819,7 @@ const BASE_PERIPHERAL_NERVOUS_STRUCTURES: AnatomyStructure[] = [
     bloodSupply: "Deep circumflex iliac and superficial epigastric twigs",
     innervation: "Internal oblique/transversus abdominis, inguinal/upper inner thigh/suprapubic skin",
     sources: [
-      { title: "8.4 Bones of the Lower Limb", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/8-4-bones-of-the-lower-limb" },
+      { title: "Ilioinguinal Neuralgia", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK538256/" },
       { title: "Anatomy, Back, Lumbar Plexus", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK545137/" },
     ],
   },
@@ -1937,7 +1937,7 @@ const BASE_PERIPHERAL_NERVOUS_STRUCTURES: AnatomyStructure[] = [
     bloodSupply: "Descending genicular and saphenous arterial twigs",
     innervation: "Skin of medial knee, medial leg, medial malleolus, and medial foot arch (sensory only)",
     sources: [
-      { title: "7.2 The Skull", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/7-2-the-skull" },
+      { title: "Anatomy, Bony Pelvis and Lower Limb: Saphenous Nerve, Artery, and Vein", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK541045/" },
       { title: "The Femoral Nerve", publisher: "TeachMeAnatomy", url: "https://teachmeanatomy.info/lower-limb/nerves/femoral-nerve/" },
     ],
   },
@@ -1977,7 +1977,7 @@ const BASE_PERIPHERAL_NERVOUS_STRUCTURES: AnatomyStructure[] = [
     bloodSupply: "Right descending genicular artery branches",
     innervation: "Right medial knee, shin, ankle, and medial arch skin",
     sources: [
-      { title: "7.2 The Skull", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/7-2-the-skull" },
+      { title: "Anatomy, Bony Pelvis and Lower Limb: Saphenous Nerve, Artery, and Vein", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK541045/" },
       { title: "The Femoral Nerve", publisher: "TeachMeAnatomy", url: "https://teachmeanatomy.info/lower-limb/nerves/femoral-nerve/" },
     ],
   },
@@ -2015,7 +2015,7 @@ const BASE_PERIPHERAL_NERVOUS_STRUCTURES: AnatomyStructure[] = [
     bloodSupply: "Internal iliac artery branches (superior/inferior gluteal, lateral sacral)",
     innervation: "Gluteals, piriformis, hamstrings, entire leg/foot (except saphenous), pelvic floor",
     sources: [
-      { title: "Anatomy, Bony Pelvis and Lower Limb: Fascia Lata", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK557497/" },
+      { title: "Anatomy, Bony Pelvis and Lower Limb: Nerves", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK532304/" },
       { title: "13.4 The Peripheral Nervous System", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/13-4-the-peripheral-nervous-system" },
     ],
   },
@@ -2053,7 +2053,7 @@ const BASE_PERIPHERAL_NERVOUS_STRUCTURES: AnatomyStructure[] = [
     bloodSupply: "Right internal iliac pelvic branches",
     innervation: "Right gluteals, hip rotators, hamstrings, lower leg/foot, pelvic floor",
     sources: [
-      { title: "Anatomy, Bony Pelvis and Lower Limb: Fascia Lata", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK557497/" },
+      { title: "Anatomy, Bony Pelvis and Lower Limb: Nerves", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK532304/" },
       { title: "13.4 The Peripheral Nervous System", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/13-4-the-peripheral-nervous-system" },
     ],
   },
@@ -2215,7 +2215,7 @@ const BASE_PERIPHERAL_NERVOUS_STRUCTURES: AnatomyStructure[] = [
     innervation: "External urethral/anal sphincters, pelvic floor, perineal skin",
     sources: [
       { title: "Anatomy, Abdomen and Pelvis, Pudendal Nerve", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK554736/" },
-      { title: "13.1 The Embryologic Perspective", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/13-1-the-embryologic-perspective" },
+      { title: "Anatomy, Bony Pelvis and Lower Limb: Nerves", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK532304/" },
     ],
   },
   // ─── Rich Autonomic Nervous System Expansion (4 -> 21 structures!) ───
@@ -2428,7 +2428,7 @@ const BASE_PERIPHERAL_NERVOUS_STRUCTURES: AnatomyStructure[] = [
     biologyTopics: ["White & Gray Rami", "Hyperhidrosis", "Splanchnic Origins", "Thoracolumbar Outflow"],
     bloodSupply: "Posterior intercostal arteries",
     sources: [
-      { title: "Anatomy, Head and Neck, Sympathetic Chain", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK563206/" },
+      { title: "Anatomy, Autonomic Nervous System", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK539845/" },
       { title: "15.1 Divisions of the Autonomic Nervous System", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/15-1-divisions-of-the-autonomic-nervous-system" },
     ],
   },
@@ -2503,7 +2503,7 @@ const BASE_PERIPHERAL_NERVOUS_STRUCTURES: AnatomyStructure[] = [
     bloodSupply: "Median and lateral sacral arteries",
     sources: [
       { title: "Anatomy, Autonomic Nervous System", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK539845/" },
-      { title: "Anatomy, Bony Pelvis and Lower Limb: Fascia Lata", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK557497/" },
+      { title: "Anatomy, Abdomen and Pelvis, Splanchnic Nerves", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK560504/" },
     ],
   },
   {
@@ -2540,7 +2540,7 @@ const BASE_PERIPHERAL_NERVOUS_STRUCTURES: AnatomyStructure[] = [
     bloodSupply: "Descending thoracic aorta segmental twigs",
     sources: [
       { title: "Anatomy, Abdomen and Pelvis, Splanchnic Nerves", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK560504/" },
-      { title: "8.4 Bones of the Lower Limb", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/8-4-bones-of-the-lower-limb" },
+      { title: "Anatomy, Abdomen and Pelvis, Nerves", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK542245/" },
     ],
   },
   {
@@ -2764,7 +2764,7 @@ const BASE_PERIPHERAL_NERVOUS_STRUCTURES: AnatomyStructure[] = [
     biologyTopics: ["Bladder Storage vs Voiding", "Pelvic Autonomics", "Nerve-Sparing Surgery"],
     bloodSupply: "Median sacral and internal iliac visceral branches",
     sources: [
-      { title: "8.4 Bones of the Lower Limb", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/8-4-bones-of-the-lower-limb" },
+      { title: "Anatomy, Abdomen and Pelvis, Nerves", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK542245/" },
       { title: "15.2 Autonomic Reflexes and Homeostasis", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/15-2-autonomic-reflexes-and-homeostasis" },
     ],
   },
@@ -2838,7 +2838,7 @@ const BASE_PERIPHERAL_NERVOUS_STRUCTURES: AnatomyStructure[] = [
     biologyTopics: ["Craniosacral Outflow", "Detrusor Contraction", "Defecation Reflex", "S2–S4 Parasympathetics"],
     bloodSupply: "Internal iliac pelvic visceral twigs",
     sources: [
-      { title: "8.4 Bones of the Lower Limb", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/8-4-bones-of-the-lower-limb" },
+      { title: "Anatomy, Abdomen and Pelvis, Splanchnic Nerves", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK560504/" },
       { title: "15.1 Divisions of the Autonomic Nervous System", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/15-1-divisions-of-the-autonomic-nervous-system" },
     ],
   },
@@ -2878,7 +2878,7 @@ const BASE_PERIPHERAL_NERVOUS_STRUCTURES: AnatomyStructure[] = [
     bloodSupply: "Posterior auricular and superficial temporal arteries (external carotid branches)",
     innervation: "Great auricular (C2–C3), lesser occipital, auriculotemporal (CN V3), and vagus (Arnold's branch)",
     sources: [
-      { title: "Anatomy, Head and Neck, Ear", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK470359/" },
+      { title: "Anatomy, Head and Neck: External Ear", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK470359/" },
       { title: "How Do We Hear?", publisher: "NIDCD (NIH)", url: "https://www.nidcd.nih.gov/health/how-do-we-hear" },
     ],
   },
@@ -2917,7 +2917,7 @@ const BASE_PERIPHERAL_NERVOUS_STRUCTURES: AnatomyStructure[] = [
     bloodSupply: "Right posterior auricular and superficial temporal arteries",
     innervation: "Right great auricular (C2–C3), auriculotemporal (CN V3), lesser occipital, and CN X",
     sources: [
-      { title: "Anatomy, Head and Neck, Ear", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK470359/" },
+      { title: "Anatomy, Head and Neck: External Ear", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK470359/" },
       { title: "How Do We Hear?", publisher: "NIDCD (NIH)", url: "https://www.nidcd.nih.gov/health/how-do-we-hear" },
     ],
   },
@@ -2954,7 +2954,7 @@ const BASE_PERIPHERAL_NERVOUS_STRUCTURES: AnatomyStructure[] = [
     bloodSupply: "Posterior auricular, deep auricular (maxillary), and superficial temporal arteries",
     innervation: "Auriculotemporal nerve (CN V3) anteriorly/superiorly; vagus (CN X) and CN VII posteriorly/inferiorly",
     sources: [
-      { title: "23.5 The Small and Large Intestines", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/23-5-the-small-and-large-intestines" },
+      { title: "Anatomy, Head and Neck: External Ear", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK470359/" },
       { title: "How Do We Hear?", publisher: "NIDCD (NIH)", url: "https://www.nidcd.nih.gov/health/how-do-we-hear" },
     ],
   },
@@ -2991,7 +2991,7 @@ const BASE_PERIPHERAL_NERVOUS_STRUCTURES: AnatomyStructure[] = [
     bloodSupply: "Right posterior auricular, deep auricular, and superficial temporal arteries",
     innervation: "Right CN V3, CN X (Arnold's branch), and CN VII cutaneous twigs",
     sources: [
-      { title: "23.5 The Small and Large Intestines", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/23-5-the-small-and-large-intestines" },
+      { title: "Anatomy, Head and Neck: External Ear", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK470359/" },
       { title: "How Do We Hear?", publisher: "NIDCD (NIH)", url: "https://www.nidcd.nih.gov/health/how-do-we-hear" },
     ],
   },
@@ -3101,7 +3101,7 @@ const BASE_PERIPHERAL_NERVOUS_STRUCTURES: AnatomyStructure[] = [
     bloodSupply: "Labyrinthine (internal auditory) artery, typically from AICA",
     innervation: "Cochlear division of CN VIII (spiral ganglion bipolar neurons)",
     sources: [
-      { title: "7.2 The Skull", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/7-2-the-skull" },
+      { title: "Inner Ear Anatomy and Cochlear Physiology", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK538335/" },
       { title: "How Do We Hear?", publisher: "NIDCD (NIH)", url: "https://www.nidcd.nih.gov/health/how-do-we-hear" },
     ],
     organShape: {
@@ -3144,7 +3144,7 @@ const BASE_PERIPHERAL_NERVOUS_STRUCTURES: AnatomyStructure[] = [
     bloodSupply: "Right labyrinthine artery (branch of AICA)",
     innervation: "Right cochlear nerve (CN VIII)",
     sources: [
-      { title: "7.2 The Skull", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/7-2-the-skull" },
+      { title: "Inner Ear Anatomy and Cochlear Physiology", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK538335/" },
       { title: "How Do We Hear?", publisher: "NIDCD (NIH)", url: "https://www.nidcd.nih.gov/health/how-do-we-hear" },
     ],
     organShape: {
@@ -3419,7 +3419,7 @@ const BASE_PERIPHERAL_NERVOUS_STRUCTURES: AnatomyStructure[] = [
     biologyTopics: ["Peristalsis", "Achalasia", "Hirschsprung Disease", "Gut-Brain Axis", "Second Brain"],
     bloodSupply: "Segmental mesenteric, gastric, and colic arterial arcades",
     sources: [
-      { title: "8.4 Bones of the Lower Limb", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/8-4-bones-of-the-lower-limb" },
+      { title: "23.1 Overview of the Digestive System", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/23-1-overview-of-the-digestive-system" },
       { title: "15.1 Divisions of the Autonomic Nervous System", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/15-1-divisions-of-the-autonomic-nervous-system" },
     ],
   },
@@ -3458,7 +3458,7 @@ const BASE_PERIPHERAL_NERVOUS_STRUCTURES: AnatomyStructure[] = [
     biologyTopics: ["Secretomotor Reflex", "Mucosal Blood Flow", "Chloride Secretion", "Hirschsprung Biopsy"],
     bloodSupply: "Submucosal arterial plexus from mesenteric arcades",
     sources: [
-      { title: "8.4 Bones of the Lower Limb", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/8-4-bones-of-the-lower-limb" },
+      { title: "23.1 Overview of the Digestive System", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/23-1-overview-of-the-digestive-system" },
       { title: "Anatomy, Abdomen and Pelvis, Small Intestine", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK459366/" },
     ],
   },
@@ -3496,7 +3496,7 @@ const BASE_PERIPHERAL_NERVOUS_STRUCTURES: AnatomyStructure[] = [
     biologyTopics: ["Slow-Wave Pacemaker", "Gastroparesis", "Receptive Relaxation", "GIST Origin"],
     bloodSupply: "Left/right gastric and gastroepiploic arterial arches",
     sources: [
-      { title: "8.4 Bones of the Lower Limb", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/8-4-bones-of-the-lower-limb" },
+      { title: "23.1 Overview of the Digestive System", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/23-1-overview-of-the-digestive-system" },
       { title: "Anatomy, Abdomen and Pelvis, Stomach", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK482334/" },
     ],
   },
@@ -3536,7 +3536,7 @@ const BASE_PERIPHERAL_NERVOUS_STRUCTURES: AnatomyStructure[] = [
     biologyTopics: ["Gastrocolic Reflex", "Mass Movements", "Rectoanal Inhibitory Reflex", "Gut Microbiome Signaling"],
     bloodSupply: "SMA colic branches (proximal 2/3) and IMA branches (distal 1/3)",
     sources: [
-      { title: "8.4 Bones of the Lower Limb", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/8-4-bones-of-the-lower-limb" },
+      { title: "23.1 Overview of the Digestive System", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/23-1-overview-of-the-digestive-system" },
       { title: "Anatomy, Abdomen and Pelvis, Large Intestine", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK470577/" },
     ],
   },
@@ -3712,7 +3712,7 @@ const BASE_PERIPHERAL_NERVOUS_STRUCTURES: AnatomyStructure[] = [
     biologyTopics: ["Chorda Tympani", "Salivation Reflex", "Lingual Nerve Hitchhike"],
     bloodSupply: "Facial and lingual artery branches",
     sources: [
-      { title: "13.1 The Embryologic Perspective", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/13-1-the-embryologic-perspective" },
+      { title: "Anatomy, Head and Neck, Submandibular Gland", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK542272/" },
       { title: "15.1 Divisions of the Autonomic Nervous System", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/15-1-divisions-of-the-autonomic-nervous-system" },
     ],
   },
@@ -3747,7 +3747,7 @@ const BASE_PERIPHERAL_NERVOUS_STRUCTURES: AnatomyStructure[] = [
     biologyTopics: ["Baseline Saliva", "Xerostomia", "Muscarinic Receptors"],
     bloodSupply: "Right facial and lingual artery branches",
     sources: [
-      { title: "13.1 The Embryologic Perspective", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/13-1-the-embryologic-perspective" },
+      { title: "Anatomy, Head and Neck, Submandibular Gland", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK542272/" },
       { title: "15.1 Divisions of the Autonomic Nervous System", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/15-1-divisions-of-the-autonomic-nervous-system" },
     ],
   },
@@ -3931,7 +3931,7 @@ const BASE_PERIPHERAL_NERVOUS_STRUCTURES: AnatomyStructure[] = [
     bloodSupply: "Posterior intercostal radicular arteries",
     sources: [
       { title: "Neuroanatomy, Dorsal Root Ganglion", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK532291/" },
-      { title: "Anatomy, Head and Neck, Sympathetic Chain", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK563206/" },
+      { title: "Anatomy, Autonomic Nervous System", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK539845/" },
     ],
   },
   {

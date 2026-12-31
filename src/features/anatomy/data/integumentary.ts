@@ -185,10 +185,10 @@ export const INTEGUMENTARY_STRUCTURES: AnatomyStructure[] = [
     },
     sources: [
       {
-        title: "Anatomy, Skin Bursa",
+        title: "Anatomy, Head and Neck: Face",
         publisher: "NCBI StatPearls",
-        url: "https://www.ncbi.nlm.nih.gov/books/NBK554438/",
-        note: "Covers facial skin thickness, tension lines, and subcutaneous fascia.",
+        url: "https://www.ncbi.nlm.nih.gov/books/NBK551530/",
+        note: "Facial anatomy beneath the skin.",
       },
       {
         title: "5.1 Layers of the Skin",
@@ -253,9 +253,9 @@ export const INTEGUMENTARY_STRUCTURES: AnatomyStructure[] = [
         note: "Covers superficial cervical fascia, platysma boundary, and deep investing layers.",
       },
       {
-        title: "11.5 Muscles of the Pectoral Girdle and Upper Limbs",
-        publisher: "OpenStax Anatomy and Physiology 2e",
-        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/11-5-muscles-of-the-pectoral-girdle-and-upper-limbs",
+        title: "Anatomy, Head and Neck, Platysma",
+        publisher: "NCBI StatPearls",
+        url: "https://www.ncbi.nlm.nih.gov/books/NBK545294/",
       },
     ],
   },
@@ -532,10 +532,10 @@ export const INTEGUMENTARY_STRUCTURES: AnatomyStructure[] = [
     },
     sources: [
       {
-        title: "11.5 Muscles of the Pectoral Girdle and Upper Limbs",
-        publisher: "OpenStax Anatomy and Physiology 2e",
-        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/11-5-muscles-of-the-pectoral-girdle-and-upper-limbs",
-        note: "Three-layer lumbar fascial anatomy and mechanical coupling to core muscles.",
+        title: "Anatomy, Back",
+        publisher: "NCBI StatPearls",
+        url: "https://www.ncbi.nlm.nih.gov/books/NBK539746/",
+        note: "Back muscles and their relationship to the thoracolumbar fascia.",
       },
       {
         title: "5.1 Layers of the Skin",
@@ -592,10 +592,10 @@ export const INTEGUMENTARY_STRUCTURES: AnatomyStructure[] = [
     shapeKind: "shell",
     sources: [
       {
-        title: "11.5 Muscles of the Pectoral Girdle and Upper Limbs",
-        publisher: "OpenStax Anatomy and Physiology 2e",
-        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/11-5-muscles-of-the-pectoral-girdle-and-upper-limbs",
-        note: "Covers posterior, middle, and anterior lumbar layers.",
+        title: "Anatomy, Back",
+        publisher: "NCBI StatPearls",
+        url: "https://www.ncbi.nlm.nih.gov/books/NBK539746/",
+        note: "Thoracolumbar fascia in the context of back anatomy.",
       },
       {
         title: "5.1 Layers of the Skin",
@@ -1105,9 +1105,9 @@ export const INTEGUMENTARY_STRUCTURES: AnatomyStructure[] = [
         note: "Contrasts five-layer glabrous thick skin of palms/soles with four-layer thin skin.",
       },
       {
-        title: "8.2 Bones of the Upper Limb",
-        publisher: "OpenStax Anatomy and Physiology 2e",
-        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/8-2-bones-of-the-upper-limb",
+        title: "Dupuytren Contracture",
+        publisher: "NCBI StatPearls",
+        url: "https://www.ncbi.nlm.nih.gov/books/NBK526074/",
       },
     ],
   },
@@ -1163,9 +1163,9 @@ export const INTEGUMENTARY_STRUCTURES: AnatomyStructure[] = [
         url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/5-1-layers-of-the-skin",
       },
       {
-        title: "8.2 Bones of the Upper Limb",
-        publisher: "OpenStax Anatomy and Physiology 2e",
-        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/8-2-bones-of-the-upper-limb",
+        title: "Dupuytren Contracture",
+        publisher: "NCBI StatPearls",
+        url: "https://www.ncbi.nlm.nih.gov/books/NBK526074/",
       },
     ],
   },
@@ -1206,9 +1206,9 @@ export const INTEGUMENTARY_STRUCTURES: AnatomyStructure[] = [
     shapeKind: "shell",
     sources: [
       {
-        title: "8.2 Bones of the Upper Limb",
-        publisher: "OpenStax Anatomy and Physiology 2e",
-        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/8-2-bones-of-the-upper-limb",
+        title: "Dupuytren Contracture",
+        publisher: "NCBI StatPearls",
+        url: "https://www.ncbi.nlm.nih.gov/books/NBK526074/",
       },
       {
         title: "Dupuytren Contracture",
@@ -1255,9 +1255,9 @@ export const INTEGUMENTARY_STRUCTURES: AnatomyStructure[] = [
     shapeKind: "shell",
     sources: [
       {
-        title: "8.2 Bones of the Upper Limb",
-        publisher: "OpenStax Anatomy and Physiology 2e",
-        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/8-2-bones-of-the-upper-limb",
+        title: "Dupuytren Contracture",
+        publisher: "NCBI StatPearls",
+        url: "https://www.ncbi.nlm.nih.gov/books/NBK526074/",
       },
       {
         title: "Dupuytren Contracture",
@@ -1828,10 +1828,10 @@ export const INTEGUMENTARY_STRUCTURES: AnatomyStructure[] = [
     shapeKind: "shell",
     sources: [
       {
-        title: "8.4 Bones of the Lower Limb",
-        publisher: "OpenStax Anatomy and Physiology 2e",
-        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/8-4-bones-of-the-lower-limb",
-        note: "Covers windlass mechanism, calcaneal attachment, and heel fat pad.",
+        title: "Anatomy, Bony Pelvis and Lower Limb, Foot Fascia",
+        publisher: "NCBI StatPearls",
+        url: "https://www.ncbi.nlm.nih.gov/books/NBK526043/",
+        note: "Plantar fascia and its attachments in the foot.",
       },
       {
         title: "Plantar Fasciitis",
@@ -1886,9 +1886,9 @@ export const INTEGUMENTARY_STRUCTURES: AnatomyStructure[] = [
     shapeKind: "shell",
     sources: [
       {
-        title: "8.4 Bones of the Lower Limb",
-        publisher: "OpenStax Anatomy and Physiology 2e",
-        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/8-4-bones-of-the-lower-limb",
+        title: "Anatomy, Bony Pelvis and Lower Limb, Foot Fascia",
+        publisher: "NCBI StatPearls",
+        url: "https://www.ncbi.nlm.nih.gov/books/NBK526043/",
       },
       {
         title: "Plantar Fasciitis",
@@ -1934,9 +1934,9 @@ export const INTEGUMENTARY_STRUCTURES: AnatomyStructure[] = [
     shapeKind: "shell",
     sources: [
       {
-        title: "8.4 Bones of the Lower Limb",
-        publisher: "OpenStax Anatomy and Physiology 2e",
-        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/8-4-bones-of-the-lower-limb",
+        title: "Anatomy, Bony Pelvis and Lower Limb, Foot Fascia",
+        publisher: "NCBI StatPearls",
+        url: "https://www.ncbi.nlm.nih.gov/books/NBK526043/",
       },
       {
         title: "Plantar Fasciitis",
@@ -1982,9 +1982,9 @@ export const INTEGUMENTARY_STRUCTURES: AnatomyStructure[] = [
     shapeKind: "shell",
     sources: [
       {
-        title: "8.4 Bones of the Lower Limb",
-        publisher: "OpenStax Anatomy and Physiology 2e",
-        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/8-4-bones-of-the-lower-limb",
+        title: "Anatomy, Bony Pelvis and Lower Limb, Foot Fascia",
+        publisher: "NCBI StatPearls",
+        url: "https://www.ncbi.nlm.nih.gov/books/NBK526043/",
       },
       {
         title: "Plantar Fasciitis",

@@ -155,6 +155,152 @@ await check("none of the 11 anatomy files cite the dead TeachMeAnatomy/OpenStax 
   }
 });
 
+await check("replacement citations reach the intended profiles, including both sides of paired structures", () => {
+  // A real article can still be wrong for a part. Check the destination in the rendered document.
+  const profilesByArticle = {
+    "NBK459200": ["bone-vertebra-c1-atlas", "bone-vertebra-c2-axis"],
+    "NBK459246": ["dig-cystic-duct", "dig-common-hepatic-duct", "dig-common-bile-duct"],
+    "NBK470334": ["musc-rectus-abdominis"],
+    "NBK470359": ["pns-ear-meatus-left", "pns-ear-meatus-right"],
+    "NBK482132": ["cns-eye-ciliary-body-left", "cns-eye-ciliary-body-right"],
+    "NBK482428": [
+      "cns-eye-iris-pupil-left", "cns-eye-iris-pupil-right", "cns-eye-lens-left",
+      "cns-eye-lens-right", "cns-eye-retina-macula-left", "cns-eye-retina-macula-right",
+      "cns-eye-optic-disc-left", "cns-eye-optic-disc-right",
+    ],
+    "NBK482497": ["bone-temporal-left", "bone-temporal-right"],
+    "NBK482513": ["dig-esophagus", "dig-esophagus-upper", "dig-esophagus-mid", "dig-esophagus-lower-les"],
+    "NBK499826": ["resp-sinus-frontal", "resp-sinus-sphenoid"],
+    "NBK499834": ["bone-parietal-left", "bone-parietal-right"],
+    "NBK513227": ["lymph-cisterna-chyli", "lymph-thoracic-duct"],
+    "NBK513247": ["lymph-right-duct"],
+    "NBK513269": ["bone-palatine-left", "bone-palatine-right"],
+    "NBK519494": ["cart-knee-lateral-meniscus-left", "cart-knee-lateral-meniscus-right"],
+    "NBK519544": ["bone-calcaneus-left", "bone-calcaneus-right"],
+    "NBK525959": ["art-gonadal-left", "art-gonadal-right"],
+    "NBK526043": ["skin-plantar-left", "skin-plantar-right", "skin-aponeurosis-plantar-left", "skin-aponeurosis-plantar-right"],
+    "NBK526074": ["skin-palmar-left", "skin-palmar-right", "skin-aponeurosis-palmar-left", "skin-aponeurosis-palmar-right"],
+    "NBK531490": ["bone-sphenoid", "bone-zygomatic-left", "bone-zygomatic-right"],
+    "NBK532304": ["pns-sacral-plexus-left", "pns-sacral-plexus-right", "pns-pudendal-nerve"],
+    "NBK532863": ["lymph-mediastinal-hilar", "lymph-hilar-right", "lymph-hilar-left"],
+    "NBK532870": ["bone-vomer"],
+    "NBK532914": ["cns-eye-lacrimal-gland-left", "cns-eye-lacrimal-gland-right"],
+    "NBK534788": ["dig-mesentery", "dig-greater-omentum"],
+    "NBK536941": ["bone-foot-phalanges-left", "bone-foot-phalanges-right"],
+    "NBK537192": ["cns-fornix"],
+    "NBK537276": ["cart-knee-medial-meniscus-left", "cart-knee-medial-meniscus-right"],
+    "NBK537311": ["art-iliac-internal-left", "art-iliac-internal-right"],
+    "NBK538136": ["pns-cervical-plexus-left", "pns-cervical-plexus-right", "pns-ansa-cervicalis"],
+    "NBK538140": ["art-brachiocephalic", "art-posterior-intercostals"],
+    "NBK538202": ["resp-cricoid-cartilage"],
+    "NBK538222": ["vein-jugular-ext-left", "vein-jugular-ext-right", "vein-jugular-anterior-left", "vein-jugular-anterior-right"],
+    "NBK538256": ["pns-ilioinguinal-left"],
+    "NBK538298": ["vein-renal-left", "vein-renal-right", "vein-gonadal-left"],
+    "NBK538335": ["pns-ear-cochlea-left", "pns-ear-cochlea-right"],
+    "NBK538523": ["bone-pubis-symphysis", "bone-pubis-left", "bone-pubis-right"],
+    "NBK539736": ["art-subclavian-left", "art-subclavian-right", "art-internal-thoracic-left", "art-internal-thoracic-right"],
+    "NBK539746": ["skin-dorsal-thoracolumbar", "skin-fascia-thoracolumbar"],
+    "NBK539792": ["lymph-tonsil-lingual"],
+    "NBK539845": ["ans-ganglia-thoracic-chain", "ans-drg-thoracic-left"],
+    "NBK540995": ["art-vertebral-left", "art-vertebral-right"],
+    "NBK541045": ["vein-saphenous-left", "vein-saphenous-right", "pns-saphenous-left", "pns-saphenous-right"],
+    "NBK541117": ["bone-nasal-left", "bone-nasal-right"],
+    "NBK542245": ["ans-celiac-enteric-plexus", "ans-nerve-greater-splanchnic-left", "ans-plexus-hypogastric"],
+    "NBK542272": ["ans-ganglion-submandibular-left", "ans-ganglion-submandibular-right"],
+    "NBK542313": ["art-carotid-common-right", "art-carotid-external-left", "art-carotid-external-right"],
+    "NBK544319": [
+      "art-popliteal-left", "art-popliteal-right", "art-anterior-tibial-left",
+      "art-anterior-tibial-right", "art-posterior-tibial-left", "art-posterior-tibial-right",
+      "art-fibular-left", "art-fibular-right",
+    ],
+    "NBK545155": ["art-radial-left", "art-radial-right"],
+    "NBK545205": ["pulm-vein-left", "pulm-vein-right"],
+    "NBK545255": ["vein-brachiocephalic-left", "vein-brachiocephalic-right"],
+    "NBK545294": ["skin-cervical-platysma"],
+    "NBK545377": [
+      "art-palmar-arch-superficial-left", "art-palmar-arch-superficial-right", "art-palmar-arch-deep-left",
+      "art-palmar-arch-deep-right",
+    ],
+    "NBK546605": [
+      "vein-dural-sinuses", "vein-sinus-superior-sagittal", "vein-sinus-inferior-sagittal",
+      "vein-sinus-transverse-left", "vein-sinus-transverse-right",
+    ],
+    "NBK546652": ["dig-tongue"],
+    "NBK549870": ["bone-coccyx"],
+    "NBK551530": ["skin-facial-epidermis"],
+    "NBK551653": ["bone-sacrum"],
+    "NBK553120": ["musc-levator-scapulae-left", "musc-levator-scapulae-right"],
+    "NBK554430": ["vein-azygos", "vein-hemiazygos"],
+    "NBK554574": ["vein-iliac-left", "vein-iliac-right", "vein-iliac-internal-left", "vein-iliac-internal-right"],
+    "NBK556044": [
+      "resp-seg-r-apical", "resp-seg-r-posterior", "resp-seg-r-anterior",
+      "resp-seg-r-mid-lat", "resp-seg-r-inf-sup", "resp-seg-l-apicopost",
+      "resp-seg-l-inf-sup",
+    ],
+    "NBK557543": ["dig-dental-arch-upper", "dig-dental-arch-lower"],
+    "NBK557585": ["dig-anal-canal"],
+    "NBK557720": ["lymph-celiac"],
+    "NBK560504": ["ans-ganglia-sacral-chain", "ans-pelvic-splanchnic-nerves"],
+    "NBK560556": ["urin-ureter-right"],
+    "NBK560847": ["lig-knee-lcl-left", "lig-knee-lcl-right"],
+    "NBK560912": ["art-dorsalis-pedis-left", "art-dorsalis-pedis-right"],
+    "NBK574552": ["cns-insula-cortex"],
+    "NBK587361": [
+      "bone-foot-left", "bone-foot-right", "bone-tarsals-midfoot-left",
+      "bone-metatarsals-left", "bone-tarsals-midfoot-right", "bone-metatarsals-right",
+    ],
+    "7-3-the-vertebral-column": ["lig-spine-flavum"],
+    "20-5-circulatory-pathways": [
+      "art-tibial-pedis-left", "art-tibial-pedis-right", "art-axillary-left",
+      "art-axillary-right", "art-profunda-femoris-left", "art-profunda-femoris-right",
+      "art-anterior-tibial-left", "art-anterior-tibial-right", "vein-cephalic-basilic-left",
+      "vein-cephalic-basilic-right", "vein-femoral-left", "vein-femoral-right",
+      "vein-axillary-left", "vein-axillary-right", "vein-cephalic-left",
+      "vein-cephalic-right", "vein-basilic-left", "vein-basilic-right",
+      "vein-profunda-femoris-left", "vein-profunda-femoris-right", "vein-saphenous-small-left",
+      "vein-saphenous-small-right", "vein-popliteal-left", "vein-popliteal-right",
+    ],
+    "23-1-overview-of-the-digestive-system": [
+      "ans-enteric-myenteric-plexus", "ans-enteric-submucosal-plexus", "ans-enteric-gastric-plexus",
+      "ans-enteric-colonic-plexus",
+    ],
+  };
+  for (const [article, ids] of Object.entries(profilesByArticle)) {
+    const url = article.startsWith("NBK")
+      ? `https://www.ncbi.nlm.nih.gov/books/${article}/`
+      : `https://openstax.org/books/anatomy-and-physiology-2e/pages/${article}`;
+    for (const id of ids) {
+      const sources = docOf(id).sources;
+      assert.equal(sources.filter((s) => s.url === url).length, 1, `${id}: expected one citation of ${article}`);
+    }
+  }
+});
+
+await check("shared Bookshelf links keep the article title and source notes describe the replacement", () => {
+  const titles = new Map([
+    ["NBK544319", "Anatomy, Bony Pelvis and Lower Limb: Arteries"],
+    ["NBK554574", "Anatomy, Abdomen and Pelvis: Veins"],
+    ["NBK470359", "Anatomy, Head and Neck: External Ear"],
+  ]);
+  for (const part of ALL_ANATOMY_STRUCTURES) {
+    for (const source of docOf(part.id).sources) {
+      const title = titles.get(source.url.split("/").at(-2));
+      if (title) assert.equal(source.title, title, part.id);
+    }
+  }
+  for (const [id, article, topic] of [
+    ["dig-tongue", "NBK546652", /lingual nerve/i],
+    ["resp-seg-r-mid-lat", "NBK556044", /bronchial branches/i],
+    ["bone-sphenoid", "NBK531490", /orbit/i],
+    ["skin-fascia-thoracolumbar", "NBK539746", /back anatomy/i],
+    ["lymph-right-duct", "NBK513247", /drain/i],
+    ["ans-celiac-enteric-plexus", "NBK542245", /autonomic/i],
+  ]) {
+    const source = docOf(id).sources.find((s) => s.url.endsWith("/" + article + "/"));
+    assert.match(source?.note ?? "", topic, id);
+  }
+});
+
 await check("all 11 systems give a whole, cited document that lists every one of their parts", () => {
   assert.equal(ALL_SYSTEMS.length, 11);
   let listed = 0;

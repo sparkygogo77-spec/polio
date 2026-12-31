@@ -346,9 +346,9 @@ const BASE_ARTERIAL_STRUCTURES: AnatomyStructure[] = [
     researchSectionId: "systemic-arterial-tree",
     sources: [
       {
-        title: "Coarctation of the Aorta",
+        title: "Anatomy, Thorax, Heart Aorta",
         publisher: "NCBI StatPearls",
-        url: "https://www.ncbi.nlm.nih.gov/books/NBK430913/",
+        url: "https://www.ncbi.nlm.nih.gov/books/NBK538140/",
       },
       {
         title: "20.5 Circulatory Pathways",
@@ -436,9 +436,9 @@ const BASE_ARTERIAL_STRUCTURES: AnatomyStructure[] = [
     researchSectionId: "cerebral-perfusion",
     sources: [
       {
-        title: "Anatomy, Thorax, Heart",
+        title: "Anatomy, Head and Neck, Neck",
         publisher: "NCBI StatPearls",
-        url: "https://www.ncbi.nlm.nih.gov/books/NBK470256/",
+        url: "https://www.ncbi.nlm.nih.gov/books/NBK542313/",
       },
       {
         title: "Carotid Artery Disease",
@@ -643,9 +643,9 @@ const BASE_ARTERIAL_STRUCTURES: AnatomyStructure[] = [
     researchSectionId: "visceral-and-limb-perfusion",
     sources: [
       {
-        title: "Anatomy, Thorax, Heart",
+        title: "Anatomy, Thorax, Subclavian Arteries",
         publisher: "NCBI StatPearls",
-        url: "https://www.ncbi.nlm.nih.gov/books/NBK470256/",
+        url: "https://www.ncbi.nlm.nih.gov/books/NBK539736/",
       },
       {
         title: "20.5 Circulatory Pathways",
@@ -687,9 +687,9 @@ const BASE_ARTERIAL_STRUCTURES: AnatomyStructure[] = [
     researchSectionId: "visceral-and-limb-perfusion",
     sources: [
       {
-        title: "Anatomy, Thorax, Heart",
+        title: "Anatomy, Thorax, Subclavian Arteries",
         publisher: "NCBI StatPearls",
-        url: "https://www.ncbi.nlm.nih.gov/books/NBK470256/",
+        url: "https://www.ncbi.nlm.nih.gov/books/NBK539736/",
       },
       {
         title: "20.5 Circulatory Pathways",
@@ -1201,7 +1201,7 @@ const BASE_ARTERIAL_STRUCTURES: AnatomyStructure[] = [
     researchSectionId: "visceral-and-limb-perfusion",
     sources: [
       {
-        title: "Anatomy, Bony Pelvis and Lower Limb, Femoral Artery",
+        title: "Anatomy, Bony Pelvis and Lower Limb: Arteries",
         publisher: "NCBI StatPearls",
         url: "https://www.ncbi.nlm.nih.gov/books/NBK544319/",
       },
@@ -1244,7 +1244,7 @@ const BASE_ARTERIAL_STRUCTURES: AnatomyStructure[] = [
     researchSectionId: "visceral-and-limb-perfusion",
     sources: [
       {
-        title: "Anatomy, Bony Pelvis and Lower Limb, Femoral Artery",
+        title: "Anatomy, Bony Pelvis and Lower Limb: Arteries",
         publisher: "NCBI StatPearls",
         url: "https://www.ncbi.nlm.nih.gov/books/NBK544319/",
       },
@@ -1288,9 +1288,9 @@ const BASE_ARTERIAL_STRUCTURES: AnatomyStructure[] = [
     researchSectionId: "visceral-and-limb-perfusion",
     sources: [
       {
-        title: "8.4 Bones of the Lower Limb",
+        title: "20.5 Circulatory Pathways",
         publisher: "OpenStax Anatomy and Physiology 2e",
-        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/8-4-bones-of-the-lower-limb",
+        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/20-5-circulatory-pathways",
       },
       {
         title: "Peripheral Arterial Disease",
@@ -1332,9 +1332,9 @@ const BASE_ARTERIAL_STRUCTURES: AnatomyStructure[] = [
     researchSectionId: "visceral-and-limb-perfusion",
     sources: [
       {
-        title: "8.4 Bones of the Lower Limb",
+        title: "20.5 Circulatory Pathways",
         publisher: "OpenStax Anatomy and Physiology 2e",
-        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/8-4-bones-of-the-lower-limb",
+        url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/20-5-circulatory-pathways",
       },
       {
         title: "Peripheral Arterial Disease",
@@ -1522,7 +1522,7 @@ const BASE_ARTERIAL_STRUCTURES: AnatomyStructure[] = [
     biologyTopics: ["Vertebrobasilar Circulation", "PICA Syndrome", "Foramen Transversarium", "Subclavian Steal"],
     innervation: "Vertebral sympathetic plexus (from stellate ganglion)",
     sources: [
-      { title: "7.3 The Vertebral Column", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/7-3-the-vertebral-column" },
+      { title: "Neuroanatomy, Vertebrobasilar System", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK540995/" },
       { title: "Neuroanatomy, Circle of Willis", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK534861/" },
     ],
   },
@@ -1561,7 +1561,7 @@ const BASE_ARTERIAL_STRUCTURES: AnatomyStructure[] = [
     biologyTopics: ["Anterior Spinal Artery Origin", "Posterior Fossa Perfusion", "Vertebral Dissection"],
     innervation: "Right vertebral sympathetic plexus",
     sources: [
-      { title: "7.3 The Vertebral Column", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/7-3-the-vertebral-column" },
+      { title: "Neuroanatomy, Vertebrobasilar System", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK540995/" },
       { title: "Neuroanatomy, Circle of Willis", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK534861/" },
     ],
   },
@@ -1974,7 +1974,7 @@ const BASE_ARTERIAL_STRUCTURES: AnatomyStructure[] = [
     innervation: "External carotid sympathetic plexus",
     sources: [
       { title: "20.5 Circulatory Pathways", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/20-5-circulatory-pathways" },
-      { title: "Anatomy, Thorax, Heart", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK470256/" },
+      { title: "Anatomy, Head and Neck, Neck", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK542313/" },
     ],
   },
   {
@@ -2012,7 +2012,7 @@ const BASE_ARTERIAL_STRUCTURES: AnatomyStructure[] = [
     innervation: "Right external carotid sympathetic plexus",
     sources: [
       { title: "20.5 Circulatory Pathways", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/20-5-circulatory-pathways" },
-      { title: "Anatomy, Thorax, Heart", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK470256/" },
+      { title: "Anatomy, Head and Neck, Neck", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK542313/" },
     ],
   },
   {
@@ -2049,7 +2049,7 @@ const BASE_ARTERIAL_STRUCTURES: AnatomyStructure[] = [
     biologyTopics: ["CABG Gold Standard", "LAD Bypass", "Anterior Chest Collateral", "Superior Epigastric Link"],
     innervation: "Subclavian sympathetic plexus",
     sources: [
-      { title: "20.5 Circulatory Pathways", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/20-5-circulatory-pathways" },
+      { title: "Anatomy, Thorax, Subclavian Arteries", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK539736/" },
       { title: "Coronary Artery Disease", publisher: "MedlinePlus (NLM)", url: "https://medlineplus.gov/coronaryarterydisease.html" },
     ],
   },
@@ -2087,7 +2087,7 @@ const BASE_ARTERIAL_STRUCTURES: AnatomyStructure[] = [
     biologyTopics: ["Bilateral CABG", "Ribcage Collateral", "Epigastric Anastomosis"],
     innervation: "Right subclavian sympathetic plexus",
     sources: [
-      { title: "Anatomy, Thorax, Heart", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK470256/" },
+      { title: "Anatomy, Thorax, Subclavian Arteries", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK539736/" },
       { title: "20.5 Circulatory Pathways", publisher: "OpenStax Anatomy & Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/20-5-circulatory-pathways" },
     ],
   },
@@ -2127,7 +2127,7 @@ const BASE_ARTERIAL_STRUCTURES: AnatomyStructure[] = [
     innervation: "Thoracic sympathetic gray rami",
     sources: [
       { title: "Anatomy, Thorax, Superior Intercostal Arteries", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK549847/" },
-      { title: "Coarctation of the Aorta", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK430913/" },
+      { title: "Anatomy, Thorax, Heart Aorta", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK538140/" },
     ],
   },
   // ─── Upper Limb Named Arteries ───
@@ -2165,7 +2165,7 @@ const BASE_ARTERIAL_STRUCTURES: AnatomyStructure[] = [
     innervation: "Brachial plexus sympathetic hitchhiking fibers",
     sources: [
       { title: "Anatomy, Shoulder and Upper Limb, Axillary Artery", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK482174/" },
-      { title: "Anatomy, Thorax, Heart", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK470256/" },
+      { title: "20.5 Circulatory Pathways", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/20-5-circulatory-pathways" },
     ],
   },
   {
@@ -2202,7 +2202,7 @@ const BASE_ARTERIAL_STRUCTURES: AnatomyStructure[] = [
     innervation: "Right brachial plexus sympathetic fibers",
     sources: [
       { title: "Anatomy, Shoulder and Upper Limb, Axillary Artery", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK482174/" },
-      { title: "Anatomy, Thorax, Heart", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK470256/" },
+      { title: "20.5 Circulatory Pathways", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/20-5-circulatory-pathways" },
     ],
   },
   {
@@ -2240,7 +2240,7 @@ const BASE_ARTERIAL_STRUCTURES: AnatomyStructure[] = [
     innervation: "Radial and median sympathetic fibers",
     sources: [
       { title: "Anatomy, Shoulder and Upper Limb, Forearm Radial Artery", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK546626/" },
-      { title: "Anatomy, Thorax, Heart", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK470256/" },
+      { title: "Anatomy, Shoulder and Upper Limb, Forearm Arteries", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK545155/" },
     ],
   },
   {
@@ -2278,7 +2278,7 @@ const BASE_ARTERIAL_STRUCTURES: AnatomyStructure[] = [
     innervation: "Right radial and median sympathetic fibers",
     sources: [
       { title: "Anatomy, Shoulder and Upper Limb, Forearm Radial Artery", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK546626/" },
-      { title: "Anatomy, Thorax, Heart", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK470256/" },
+      { title: "Anatomy, Shoulder and Upper Limb, Forearm Arteries", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK545155/" },
     ],
   },
   {
@@ -2390,7 +2390,7 @@ const BASE_ARTERIAL_STRUCTURES: AnatomyStructure[] = [
     biologyTopics: ["Collateral Hand Circulation", "Modified Allen Test", "Digital Arteries"],
     innervation: "Median and ulnar sympathetic vasoconstrictor fibers",
     sources: [
-      { title: "8.2 Bones of the Upper Limb", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/8-2-bones-of-the-upper-limb" },
+      { title: "Anatomy, Shoulder and Upper Limb, Hand Volar Arch Arteries", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK545377/" },
       { title: "Anatomy, Shoulder and Upper Limb, Forearm Radial Artery", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK546626/" },
     ],
   },
@@ -2427,7 +2427,7 @@ const BASE_ARTERIAL_STRUCTURES: AnatomyStructure[] = [
     biologyTopics: ["Collateral Hand Circulation", "Modified Allen Test", "Digital Arteries"],
     innervation: "Right median and ulnar sympathetic vasoconstrictor fibers",
     sources: [
-      { title: "8.2 Bones of the Upper Limb", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/8-2-bones-of-the-upper-limb" },
+      { title: "Anatomy, Shoulder and Upper Limb, Hand Volar Arch Arteries", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK545377/" },
       { title: "Anatomy, Shoulder and Upper Limb, Forearm Radial Artery", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK546626/" },
     ],
   },
@@ -2463,7 +2463,7 @@ const BASE_ARTERIAL_STRUCTURES: AnatomyStructure[] = [
     biologyTopics: ["Thumb Blood Supply", "Raynaud Phenomenon", "Dual Palmar Arcades"],
     innervation: "Deep ulnar sympathetic fibers",
     sources: [
-      { title: "8.2 Bones of the Upper Limb", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/8-2-bones-of-the-upper-limb" },
+      { title: "Anatomy, Shoulder and Upper Limb, Hand Volar Arch Arteries", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK545377/" },
       { title: "Anatomy, Shoulder and Upper Limb, Forearm Radial Artery", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK546626/" },
     ],
   },
@@ -2499,7 +2499,7 @@ const BASE_ARTERIAL_STRUCTURES: AnatomyStructure[] = [
     biologyTopics: ["Thumb Blood Supply", "Raynaud Phenomenon", "Dual Palmar Arcades"],
     innervation: "Right deep ulnar sympathetic fibers",
     sources: [
-      { title: "8.2 Bones of the Upper Limb", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/8-2-bones-of-the-upper-limb" },
+      { title: "Anatomy, Shoulder and Upper Limb, Hand Volar Arch Arteries", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK545377/" },
       { title: "Anatomy, Shoulder and Upper Limb, Forearm Radial Artery", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK546626/" },
     ],
   },
@@ -2650,7 +2650,7 @@ const BASE_ARTERIAL_STRUCTURES: AnatomyStructure[] = [
     biologyTopics: ["Embryologic Descent", "Counter-Current Cooling", "Ureter Crossing"],
     innervation: "Aorticorenal/renal sympathetic plexus (T10–T11)",
     sources: [
-      { title: "8.4 Bones of the Lower Limb", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/8-4-bones-of-the-lower-limb" },
+      { title: "Anatomy, Abdomen and Pelvis: Arteries", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK525959/" },
       { title: "20.5 Circulatory Pathways", publisher: "OpenStax Anatomy & Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/20-5-circulatory-pathways" },
     ],
   },
@@ -2688,7 +2688,7 @@ const BASE_ARTERIAL_STRUCTURES: AnatomyStructure[] = [
     biologyTopics: ["Embryologic Migration", "Retroperitoneal Crossing", "IVC Relation"],
     innervation: "Aorticorenal sympathetic plexus",
     sources: [
-      { title: "8.4 Bones of the Lower Limb", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/8-4-bones-of-the-lower-limb" },
+      { title: "Anatomy, Abdomen and Pelvis: Arteries", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK525959/" },
       { title: "20.5 Circulatory Pathways", publisher: "OpenStax Anatomy & Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/20-5-circulatory-pathways" },
     ],
   },
@@ -2726,7 +2726,7 @@ const BASE_ARTERIAL_STRUCTURES: AnatomyStructure[] = [
     biologyTopics: ["Pelvic Fracture Bleeding", "Gluteal Claudication", "Umbilical Remnant"],
     innervation: "Hypogastric sympathetic plexus",
     sources: [
-      { title: "8.4 Bones of the Lower Limb", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/8-4-bones-of-the-lower-limb" },
+      { title: "Anatomy, Abdomen and Pelvis: Internal Iliac Arteries", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK537311/" },
       { title: "20.5 Circulatory Pathways", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/20-5-circulatory-pathways" },
     ],
   },
@@ -2763,7 +2763,7 @@ const BASE_ARTERIAL_STRUCTURES: AnatomyStructure[] = [
     biologyTopics: ["Pelvic Visceral Supply", "Internal Iliac Embolization", "Gluteal Supply"],
     innervation: "Right hypogastric sympathetic plexus",
     sources: [
-      { title: "8.4 Bones of the Lower Limb", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/8-4-bones-of-the-lower-limb" },
+      { title: "Anatomy, Abdomen and Pelvis: Internal Iliac Arteries", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK537311/" },
       { title: "20.5 Circulatory Pathways", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/20-5-circulatory-pathways" },
     ],
   },
@@ -2801,8 +2801,8 @@ const BASE_ARTERIAL_STRUCTURES: AnatomyStructure[] = [
     biologyTopics: ["Hip Fracture AVN Risk", "Medial Circumflex Femoral", "Thigh Collateral Loop"],
     innervation: "Femoral sympathetic plexus",
     sources: [
-      { title: "8.4 Bones of the Lower Limb", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/8-4-bones-of-the-lower-limb" },
-      { title: "Anatomy, Bony Pelvis and Lower Limb, Femoral Artery", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK544319/" },
+      { title: "20.5 Circulatory Pathways", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/20-5-circulatory-pathways" },
+      { title: "Anatomy, Bony Pelvis and Lower Limb: Arteries", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK544319/" },
     ],
   },
   {
@@ -2839,8 +2839,8 @@ const BASE_ARTERIAL_STRUCTURES: AnatomyStructure[] = [
     biologyTopics: ["Deep Thigh Perfusion", "Retinacular Hip Vessels", "PAD Collateralization"],
     innervation: "Right femoral sympathetic plexus",
     sources: [
-      { title: "8.4 Bones of the Lower Limb", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/8-4-bones-of-the-lower-limb" },
-      { title: "Anatomy, Bony Pelvis and Lower Limb, Femoral Artery", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK544319/" },
+      { title: "20.5 Circulatory Pathways", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/20-5-circulatory-pathways" },
+      { title: "Anatomy, Bony Pelvis and Lower Limb: Arteries", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK544319/" },
     ],
   },
   {
@@ -2877,7 +2877,7 @@ const BASE_ARTERIAL_STRUCTURES: AnatomyStructure[] = [
     innervation: "Tibial sympathetic fibers",
     sources: [
       { title: "Anatomy, Bony Pelvis and Lower Limb: Popliteal Artery", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK537125/" },
-      { title: "8.4 Bones of the Lower Limb", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/8-4-bones-of-the-lower-limb" },
+      { title: "Anatomy, Bony Pelvis and Lower Limb: Arteries", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK544319/" },
     ],
   },
   {
@@ -2914,7 +2914,7 @@ const BASE_ARTERIAL_STRUCTURES: AnatomyStructure[] = [
     innervation: "Right tibial sympathetic fibers",
     sources: [
       { title: "Anatomy, Bony Pelvis and Lower Limb: Popliteal Artery", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK537125/" },
-      { title: "8.4 Bones of the Lower Limb", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/8-4-bones-of-the-lower-limb" },
+      { title: "Anatomy, Bony Pelvis and Lower Limb: Arteries", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK544319/" },
     ],
   },
   {
@@ -2951,8 +2951,8 @@ const BASE_ARTERIAL_STRUCTURES: AnatomyStructure[] = [
     biologyTopics: ["Anterior Compartment Syndrome", "Dorsalis Pedis Continuity", "Shin Perfusion"],
     innervation: "Deep fibular sympathetic fibers",
     sources: [
-      { title: "8.4 Bones of the Lower Limb", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/8-4-bones-of-the-lower-limb" },
-      { title: "Anatomy, Thorax, Heart", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK470256/" },
+      { title: "Anatomy, Bony Pelvis and Lower Limb: Arteries", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK544319/" },
+      { title: "20.5 Circulatory Pathways", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/20-5-circulatory-pathways" },
     ],
   },
   {
@@ -2989,8 +2989,8 @@ const BASE_ARTERIAL_STRUCTURES: AnatomyStructure[] = [
     biologyTopics: ["Anterior Compartment Syndrome", "Dorsalis Pedis Continuity", "Shin Perfusion"],
     innervation: "Right deep fibular sympathetic fibers",
     sources: [
-      { title: "8.4 Bones of the Lower Limb", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/8-4-bones-of-the-lower-limb" },
-      { title: "Anatomy, Thorax, Heart", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK470256/" },
+      { title: "Anatomy, Bony Pelvis and Lower Limb: Arteries", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK544319/" },
+      { title: "20.5 Circulatory Pathways", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/20-5-circulatory-pathways" },
     ],
   },
   {
@@ -3029,7 +3029,7 @@ const BASE_ARTERIAL_STRUCTURES: AnatomyStructure[] = [
     innervation: "Tibial sympathetic fibers",
     sources: [
       { title: "Anatomy, Bony Pelvis and Lower Limb: Posterior Tibial Artery", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK536981/" },
-      { title: "8.4 Bones of the Lower Limb", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/8-4-bones-of-the-lower-limb" },
+      { title: "Anatomy, Bony Pelvis and Lower Limb: Arteries", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK544319/" },
     ],
   },
   {
@@ -3068,7 +3068,7 @@ const BASE_ARTERIAL_STRUCTURES: AnatomyStructure[] = [
     innervation: "Right tibial sympathetic fibers",
     sources: [
       { title: "Anatomy, Bony Pelvis and Lower Limb: Posterior Tibial Artery", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK536981/" },
-      { title: "8.4 Bones of the Lower Limb", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/8-4-bones-of-the-lower-limb" },
+      { title: "Anatomy, Bony Pelvis and Lower Limb: Arteries", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK544319/" },
     ],
   },
   {
@@ -3106,7 +3106,7 @@ const BASE_ARTERIAL_STRUCTURES: AnatomyStructure[] = [
     innervation: "Tibial sympathetic fibers",
     sources: [
       { title: "Anatomy, Bony Pelvis and Lower Limb: Peroneal Artery", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK538280/" },
-      { title: "8.4 Bones of the Lower Limb", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/8-4-bones-of-the-lower-limb" },
+      { title: "Anatomy, Bony Pelvis and Lower Limb: Arteries", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK544319/" },
     ],
   },
   {
@@ -3144,7 +3144,7 @@ const BASE_ARTERIAL_STRUCTURES: AnatomyStructure[] = [
     innervation: "Right tibial sympathetic fibers",
     sources: [
       { title: "Anatomy, Bony Pelvis and Lower Limb: Peroneal Artery", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK538280/" },
-      { title: "8.4 Bones of the Lower Limb", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/8-4-bones-of-the-lower-limb" },
+      { title: "Anatomy, Bony Pelvis and Lower Limb: Arteries", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK544319/" },
     ],
   },
   {
@@ -3179,7 +3179,7 @@ const BASE_ARTERIAL_STRUCTURES: AnatomyStructure[] = [
     biologyTopics: ["Foot Pulse Exam", "Diabetic Foot Screening", "Plantar-Dorsal Arch Link"],
     innervation: "Deep fibular sympathetic fibers",
     sources: [
-      { title: "8.4 Bones of the Lower Limb", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/8-4-bones-of-the-lower-limb" },
+      { title: "Anatomy, Bony Pelvis and Lower Limb: Foot Arteries", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK560912/" },
       { title: "Peripheral Arterial Disease", publisher: "MedlinePlus (NLM)", url: "https://medlineplus.gov/peripheralarterialdisease.html" },
     ],
   },
@@ -3215,7 +3215,7 @@ const BASE_ARTERIAL_STRUCTURES: AnatomyStructure[] = [
     biologyTopics: ["Foot Pulse Exam", "Diabetic Foot Screening", "Plantar-Dorsal Arch Link"],
     innervation: "Right deep fibular sympathetic fibers",
     sources: [
-      { title: "8.4 Bones of the Lower Limb", publisher: "OpenStax Anatomy and Physiology 2e", url: "https://openstax.org/books/anatomy-and-physiology-2e/pages/8-4-bones-of-the-lower-limb" },
+      { title: "Anatomy, Bony Pelvis and Lower Limb: Foot Arteries", publisher: "NCBI StatPearls", url: "https://www.ncbi.nlm.nih.gov/books/NBK560912/" },
       { title: "Peripheral Arterial Disease", publisher: "MedlinePlus (NLM)", url: "https://medlineplus.gov/peripheralarterialdisease.html" },
     ],
   },
