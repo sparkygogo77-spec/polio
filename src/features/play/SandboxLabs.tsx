@@ -19,7 +19,6 @@ import { SndMatchPanel } from "./SndMatchPanel";
 import { KillstreakTabletPanel } from "./KillstreakTabletPanel";
 import { LanternStoryPanel } from "./LanternStoryPanel";
 import { UniversalUiPanel } from "../hub/uiStudio/UniversalUiPanel";
-import { SpellTrainerPanel } from "../hub/uiStudio/SpellTrainerPanel";
 import type { UiLayoutDoc } from "../hub/uiStudio/types";
 import { FpsStutterHud } from "./FpsStutterHud";
 import * as React from "react";
@@ -56,7 +55,7 @@ const labs = {
   story: "Lantern 5-Act Story",
   unrealBundle: "Unreal Engine 5 Bundle",
   uiStudio: "Universal UI Studio",
-  spellTrainer: "Frost/Fire & Trainer Layouts",
+  spellTrainer: "Spells, Skill Trees & Trainers",
 };
 type LabId = keyof typeof labs;
 type DockId = LabId | "fps";
@@ -73,7 +72,7 @@ const short: Record<DockId, string> = {
   mobs: "Mobs & MIB AI", sniper: "Sniper ADS", anatomy: "Wounds", moon: "Moon & Ring", doomBoss: "Doom Boss",
   momentum: "Knockback", mpSync: "2P Sync", recoilPellets: "Recoil", adsView: "ADS View", wizard: "Wizard Tree",
   ironMan: "Iron Man", villagerBurn: "Villager Burn", titanoboa: "Titanoboa", nuketown: "Nuketown", killCam: "Kill Cam", sndMatch: "S&D + TTK", killstreakTablet: "Tablet & Strikes", story: "Story",
-  unrealBundle: "UE5 Bundle", uiStudio: "UI Studio", spellTrainer: "Spell Layouts", fps: "FPS HUD",
+  unrealBundle: "UE5 Bundle", uiStudio: "UI Studio", spellTrainer: "Spell Trainer", fps: "FPS HUD",
 };
 const fullName = (id: DockId) => (id === "fps" ? "FPS & Stutter HUD" : labs[id]);
 const groups: [string, DockId[]][] = [
@@ -210,6 +209,20 @@ function LabDock({ kit, on, hidden, disabled, press, show }: Props & { on: (id: 
   </div>;
 }
 
+/** The trainer's code is fetched the first time it is opened, not with the sandbox. */
+type TrainerProps = { onClose: () => void; onOpenInStudio: (doc: UiLayoutDoc) => void };
+function SpellTrainer(props: TrainerProps) {
+  const [Panel, setPanel] = React.useState<React.ComponentType<TrainerProps> | null>(null);
+  const [failed, setFailed] = React.useState(false);
+  React.useEffect(() => {
+    let here = true;
+    import("../hub/uiStudio/SpellTrainerPanel").then(m => { if (here) setPanel(() => m.SpellTrainerPanel); }, () => { if (here) setFailed(true); });
+    return () => { here = false; };
+  }, []);
+  if (failed) return <p role="alert" className="text-small text-fg-muted">The trainer could not load. Close it and open it again.</p>;
+  return Panel && createPortal(<Panel {...props}/>, document.body);
+}
+
 /** `first`: the lab open from the start (Mod Hub's shortcuts bring their own dock when none is on screen). */
 export function SandboxLabs({ kit, first }: Props & { first?: string }) {
   const [active, setActive] = React.useState<LabId | null>(() => (first && Object.hasOwn(labs, first) ? first as LabId : null));
@@ -252,7 +265,7 @@ export function SandboxLabs({ kit, first }: Props & { first?: string }) {
     {active === "story" && <LanternStoryPanel onClose={close}/>}
     {active === "unrealBundle" && <UnrealBundlePanel onClose={close}/>}
     {active === "uiStudio" && <UniversalUiPanel key={studioDoc?.id ?? "default"} initialDoc={studioDoc} onClose={close}/>}
-    {active === "spellTrainer" && <SpellTrainerPanel onClose={close} onOpenInStudio={openInStudio}/>}
+    {active === "spellTrainer" && <SpellTrainer onClose={close} onOpenInStudio={openInStudio}/>}
     {(active === "anatomy" || (active === "sniper" && kit && sniper)) && createPortal(
       <section aria-label={labs[active]} onKeyDown={e => e.stopPropagation()}
         className="pointer-events-auto fixed right-4 top-14 z-[60] max-h-[80vh] w-88 max-w-[95vw] overflow-auto overscroll-contain rounded-xl border border-border bg-panel p-2 text-plain text-fg shadow-xl">

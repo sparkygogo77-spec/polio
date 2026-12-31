@@ -126,6 +126,20 @@ export const SYSTEMS_CATALOG: readonly SystemManifest[] = [
     defaultEnabled: true,
     load: () => import("./aero-sim/AeroSimSystem").then((m) => ({ default: m.AeroSimSystem })),
   },
+  {
+    id: "lightsaber-lab",
+    name: "Lightsaber Physics Lab",
+    shortName: "Lightsaber Lab",
+    tagline: "Build a saber, ignite it, then cut, clash, deflect and throw it.",
+    description:
+      "A 3D plasma-blade bench: swings with real weight, posts that split where the blade went with glowing edges that cool, a sparring partner that parries, bolts to send back, a thrown saber that flies home, and a slider for every number.",
+    category: "physics",
+    accent: "#3b8bff",
+    estBundleKb: 150,
+    runtimeTech: ["Three.js 3D", "Convex Cut Solver", "Web Audio Hum"],
+    defaultEnabled: true,
+    load: () => import("./lightsaber-lab/LightsaberLabSystem").then((m) => ({ default: m.LightsaberLabSystem })),
+  },
 ];
 
 export function getSystemById(id: string | undefined): SystemManifest | undefined {
