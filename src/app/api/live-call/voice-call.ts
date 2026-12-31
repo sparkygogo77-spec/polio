@@ -50,7 +50,7 @@ export function parseCall(json: string, changedMs: number, nowMs: number): Voice
     lines.push({
       id: `call-${i}`,
       at: time(l.time),
-      speaker: typeof l.role === "string" && Object.hasOwn(SPEAKERS, l.role) ? SPEAKERS[l.role] : "unclear",
+      speaker: (typeof l.role === "string" && Object.hasOwn(SPEAKERS, l.role) && SPEAKERS[l.role]) || "unclear",
       text: l.text,
       ...(typeof l.spokenChars === "number" && l.spokenChars < l.text.length ? { cutOff: true } : {}),
     });
