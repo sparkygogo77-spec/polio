@@ -7,15 +7,15 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
+import { PLEO, lanesFiles } from "./lib/pleo.mjs";
 import { RATINGS, assumeOf, assumeQuestion, cardLines, isAlt, linkWithNote, nextCards, pressWithNote, promptWithNote, ratedAs, ratingAnswer, readClosed, shownCards, wantsNext } from "../src/features/agents/queue/next/next.ts";
 
-const HERE = path.dirname(fileURLToPath(import.meta.url));
-const PLEO = process.env.POLIO_TURBO_ROOT || path.resolve(HERE, "..", "..");
 let n = 0; const ok = (name, fn) => { fn(); n++; console.log(`ok ${n} ${name}`); };
 
-const real = JSON.parse(fs.readFileSync(path.join(PLEO, "handovers", "lanes.json"), "utf8").replace(/^﻿/, ""));
-const assumeQs = real.decisions.filter((d) => /^c73-assume-/.test(d.id));
+// The live file has let the answered questions go; an archived copy of it still has them.
+const assumeIn = (file) => (JSON.parse(fs.readFileSync(file, "utf8").replace(/^\uFEFF/, "")).decisions ?? []).filter((d) => /^c73-assume-/.test(d.id));
+let assumeQs = [];
+for (const file of lanesFiles()) if ((assumeQs = assumeIn(file)).length) break;
 const C = "local_coord";
 const feed = () => ({ questions: assumeQs.map((d) => ({ id: d.id, lane: d.lane, answer: d.answer ?? "", what: d.what })), coordinators: [{ id: C, chats: [
   { id: C, kind: "coordinator", state: "work", code: "C73" },

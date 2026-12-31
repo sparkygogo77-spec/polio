@@ -7,11 +7,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
+import { PLEO, handoverFile } from "./lib/pleo.mjs";
 import { preparedOf, workingOf, followOns, queueWords, startPrompt, startLink, startPress, stopPress, newCoordinatorPrompt, PLEO_FOLDER } from "../src/features/agents/queue/queue.ts";
 
-const HERE = path.dirname(fileURLToPath(import.meta.url));
-const PLEO = process.env.POLIO_TURBO_ROOT || path.resolve(HERE, "..", "..");
 let n = 0; const ok = (name, fn) => { fn(); n++; console.log(`ok ${n} ${name}`); };
 
 // A sample lanes.json: one coordinator, two working, one finished with a follow-on, two prepared (one twice), one archived.
@@ -70,8 +68,8 @@ const lanes = path.join(tmp, "lanes.json");
 const run = (script, args, lanesJson) => { if (lanesJson) fs.writeFileSync(lanes, JSON.stringify(lanesJson)); return spawnSync(process.execPath, [path.join(PLEO, "agents", "queue", script), ...args], { env: { ...process.env, LANES_FILE: lanes, SPENT_TEST: JSON.stringify({ context: 600_000, tokens: 12_000_000 }) }, encoding: "utf8", input: "" }); };
 try {
   ok("successor.mjs on a copy of web3.md makes a WEB4 brief and row", () => {
-    fs.copyFileSync(path.join(PLEO, "handovers", "open", "web3.md"), path.join(tmp, "open", "web3.md"));
-    fs.copyFileSync(path.join(PLEO, "handovers", "open", "web3-brief.md"), path.join(tmp, "open", "web3-brief.md"));
+    fs.copyFileSync(handoverFile("web3.md"), path.join(tmp, "open", "web3.md"));
+    fs.copyFileSync(handoverFile("web3-brief.md"), path.join(tmp, "open", "web3-brief.md"));
     const j = sample(); j.coordinators[0].chats = j.coordinators[0].chats.filter((x) => x.code !== "WEB4");
     const r = run("successor.mjs", ["WEB3", "WEB4"], j);
     assert.equal(r.status, 0, r.stderr);

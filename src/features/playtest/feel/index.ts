@@ -3,8 +3,8 @@
  * its feel (events, sums, comfort); `applyFeel` turns a sample into the camera's nod, turn, roll and view width.
  */
 import type * as THREE from "three";
-import gameFeel from "./feel.json";
-import builderFeel from "./feel-builder.json";
+import gameFeel from "./feel.json" with { type: "json" };
+import builderFeel from "./feel-builder.json" with { type: "json" };
 import { Feel, layered, type FeelFile, type FeelSample } from "./feel";
 import { comfortScales } from "./comfort";
 import { FeelWatch, footfallAt } from "./watch";

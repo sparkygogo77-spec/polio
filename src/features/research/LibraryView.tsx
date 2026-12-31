@@ -28,7 +28,7 @@ const hostOf = (url: string) => { try { return new URL(url).hostname.replace(/^w
 /** The site's own icon, asked of that site only; a letter tile when it has none. */
 /* 🧺 SWEEPUP (NEONRESEARCH): a site that had no icon is not asked again on this visit, and icons load only when on screen. */
 /** A body part's own study tab. By prefix: anatomyProfiles.ts would pull the whole anatomy catalogue in here. */
-export const isStudyTab = (doc: ResearchDoc): boolean => doc.id.startsWith("anatomy-structure-");
+export const isStudyTab = (doc: ResearchDoc): boolean => doc.id.startsWith("anatomy-structure-") || doc.id.startsWith("anatomy-system-");
 
 const NO_ICON = new Set<string>();
 function SiteIcon({ s }: { s: Source }) {

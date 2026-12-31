@@ -14,7 +14,7 @@ export const HEART_HEMODYNAMICS_REPORT = {
   "updatedAt": 1798318800000,
   "by": {
     "code": "HEART",
-    "emoji": "🫀"
+    "emoji": "❤️"
   },
   "premises": [
     {

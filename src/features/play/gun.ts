@@ -1309,7 +1309,8 @@ export class GunPlay {
       }
       // A through shot cuts a channel even if the rest of the cube stays standing.
       volume.carve(entry, dir, energy, penetration.stopsBullet ? result.damage : Math.max(result.damage, mat.hp), mat);
-      if (!volume.collapsed) {
+      // Glass has no chipped state: the hit that breaks it shatters the whole pane.
+      if (!volume.collapsed && !(mat.name === "glass" && result.broke)) {
         this.shred.chipped++;
         if (!this.chipBlock(vox, hit?.mesh, volume, mat)) {
           this.hole(at, normal, Math.sqrt(shot.bulletMm / (9 * count)) * (2 - volume.remaining / volume.cut.length), vox.at);

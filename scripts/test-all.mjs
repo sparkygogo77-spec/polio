@@ -54,6 +54,9 @@
  *      motion, and a busy machine changes what it measures. These run one
  *      at a time after the batch, where their result is the result.
  *
+ * Node flags in a usage line (`--import …`, `--experimental-transform-types`)
+ * are passed on, and the second is added for a test that needs it.
+ *
  * At the end: the table (every test, its result, its checks, its time) and
  * a short summary: passed, failed, flaky, timed out, skipped, the wall
  * time, and the slowest ten. The times go into `.test-timings.json`
@@ -75,7 +78,7 @@ import { spawn, execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { availableParallelism, tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const TESTS = join(ROOT, "tests");
@@ -120,6 +123,7 @@ const SKIP = {
   "ground-growth": "a measurement, not a pass or fail (twelve minutes)",
   "ground-readback": "a measurement, not a pass or fail",
   "pan-cost": "a measurement, not a pass or fail",
+  "sandface2-mem": "a memory recorder that wraps another test: give it a log and a command by hand",
 };
 /* Tests that read something outside this checkout say so in the table when it is not there, instead of failing for want of it. */
 const OUTSIDE = [
@@ -188,6 +192,43 @@ function argsOf(name, header, src, url) {
   return [];
 }
 
+
+/*
+ * The Node flags a test asks for, from its usage line (`node --import ./tests/lib/ts-resolve.mjs tests/x.mjs`), whichever
+ * comment style it is in. Only the flags the suites use are passed on. `pw-args.mjs` (J's browser preload) is written with
+ * other machines' paths and placeholders, so it is looked for here and left out when this machine has none.
+ */
+const PW_ARGS = [process.env.POLIO_TURBO_ROOT, resolve(ROOT, ".."), resolve(ROOT, "..", "New folder")].filter(Boolean).map((p) => join(p, "shared", "pw-args.mjs")).find((p) => existsSync(p));
+function nodeFlagsOf(name, src) {
+  const usage = [...src.slice(0, 6000).matchAll(new RegExp(`\\bnode[ \\t]+(--[^\\n]*?)(?:\\./)?tests/${name}\\.mjs`, "g"))][0]?.[1] ?? "";
+  const words = usage.match(/"[^"]*"|\S+/g)?.map((w) => w.replace(/^"|"$/g, "")) ?? [];
+  const flags = [];
+  for (let i = 0; i < words.length; i++) {
+    const [flag, inline] = words[i].split(/=(.*)/s);
+    if (/^--experimental-(?:strip|transform)-types$/.test(flag)) flags.push(flag);
+    else if (flag === "--import") {
+      const what = inline ?? words[++i] ?? "";
+      if (/pw-args/.test(what)) { if (PW_ARGS) flags.push("--import", pathToFileURL(PW_ARGS).href); }
+      else if (/^\.{1,2}\//.test(what)) { if (existsSync(join(ROOT, what))) flags.push("--import", pathToFileURL(join(ROOT, what)).href); }
+      else if (/^[\w@]/.test(what)) flags.push("--import", what);
+    }
+  }
+  /* Node strips types by itself, but not an enum, a namespace or a constructor's `private x`: those need this one.
+     ts-resolve.mjs hands the app's files to TypeScript, which does them all. */
+  if (!flags.includes("--experimental-transform-types") && !flags.some((f) => f.endsWith("/ts-resolve.mjs")) && [...closureOf([`tests/${name}.mjs`])].some(needsTransform)) flags.push("--experimental-transform-types");
+  return flags;
+}
+const transforms = new Map();
+/** A .ts file with syntax that Node cannot simply strip. */
+function needsTransform(file) {
+  if (!/\.ts$/.test(file)) return false;
+  if (!transforms.has(file)) {
+    let src = "";
+    try { src = readFileSync(join(ROOT, file), "utf8"); } catch { /* gone */ }
+    transforms.set(file, /^\s*(?:export\s+)?(?:const\s+)?enum\s+\w+\s*\{|^\s*(?:export\s+)?namespace\s+\w+\s*\{|\bconstructor\s*\([^)]*\b(?:private|public|protected|readonly)\s+\w/m.test(src));
+  }
+  return transforms.get(file);
+}
 
 /** A header line `Runs alone: why` keeps a test out of the parallel batch. */
 const aloneOf = (header) => /^\s*Runs alone\s*:\s*(.+)$/mi.exec(header)?.[1]?.trim() ?? null;
@@ -381,7 +422,7 @@ const plan = picked.map((f) => {
   const src = readFileSync(join(TESTS, f), "utf8");
   const header = headerOf(src);
   const env = serverOf(header);
-  return { name, src, header, env, standIn: /\bcreateServer\(/.test(src), ports: portsOf(src, env), alone: aloneOf(header) };
+  return { name, src, header, env, standIn: /\bcreateServer\(/.test(src), ports: portsOf(src, env), alone: aloneOf(header), flags: nodeFlagsOf(name, src) };
 });
 
 /*
@@ -509,7 +550,7 @@ async function runOnce(t, url) {
   if (!Array.isArray(args)) return { name: t.name, result: "skip", count: "", s: 0, note: `needs ${args.needs}` };
   /* Its own temp dir, so two tests side by side never write over each other's files. */
   const tmp = mkdtempSync(join(tmpdir(), `polio-${t.name}-`));
-  const r = await run(process.execPath, [join("tests", `${t.name}.mjs`), ...args], { env: { ...baseEnv(), TMPDIR: tmp, TMP: tmp, TEMP: tmp }, timeout: TIMEOUT, name: t.name });
+  const r = await run(process.execPath, [...t.flags, join("tests", `${t.name}.mjs`), ...args], { env: { ...baseEnv(), TMPDIR: tmp, TMP: tmp, TEMP: tmp }, timeout: TIMEOUT, name: t.name });
   try { rmSync(tmp, { recursive: true, force: true }); } catch { /* kept */ }
   const result = r.code === 0 ? "pass" : r.code === 124 ? "timeout" : "FAIL";
   const firstFail = r.code === 0 ? "" : (/^\s*FAIL\b.*$/m.exec(r.out)?.[0].trim().replace(/^FAIL\s+/, "") ?? r.out.trim().split("\n").filter(Boolean).slice(-1)[0] ?? "");
@@ -559,11 +600,12 @@ if (LIST) {
   const batch = plan.filter((t) => !SKIP[t.name] && !t.alone).sort((a, b) => est(b.name) - est(a.name));
   const alone = plan.filter((t) => !SKIP[t.name] && t.alone);
   const named = (t) => Object.entries(t.env).map(([k, v]) => `${k}=${v}`).join(" ") || "no stand-ins";
+  const flagWords = (t) => (t.flags.length ? `; node ${t.flags.map((f) => f.replace(/^file:.*\//, "")).join(" ")}` : "");
   console.log(`\n1. The parallel batch, ${JOBS} at a time, longest first — ${batch.length} tests, about ${Math.round(batch.reduce((n, t) => n + est(t.name), 0) / 60)} min of work`);
-  for (const t of batch) { const a = argsOf(t.name, t.header, t.src, "<url>"); console.log(`  ${String(est(t.name)).padStart(4)}s  ${t.name}${t.standIn ? " (its own server)" : ""} — ${named(t)}${Array.isArray(a) ? "" : `; needs ${a.needs}`}${pickedWhy.has(t.name) ? `; ${pickedWhy.get(t.name)}` : ""}`); }
+  for (const t of batch) { const a = argsOf(t.name, t.header, t.src, "<url>"); console.log(`  ${String(est(t.name)).padStart(4)}s  ${t.name}${t.standIn ? " (its own server)" : ""} — ${named(t)}${flagWords(t)}${Array.isArray(a) ? "" : `; needs ${a.needs}`}${pickedWhy.has(t.name) ? `; ${pickedWhy.get(t.name)}` : ""}`); }
   console.log(`\n2. Any that failed in the batch, again, alone`);
   console.log(`\n3. Tagged to run alone — ${alone.length} tests`);
-  for (const t of alone) console.log(`  ${String(est(t.name)).padStart(4)}s  ${t.name} — ${t.alone}`);
+  for (const t of alone) console.log(`  ${String(est(t.name)).padStart(4)}s  ${t.name} — ${t.alone}${flagWords(t)}`);
   for (const t of plan) if (SKIP[t.name]) console.log(`  skip ${t.name}: ${SKIP[t.name]}`);
   process.exit(0);
 }

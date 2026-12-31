@@ -611,6 +611,10 @@ export class ModelStage {
   /** 🦶 GROUNDUP: its lowest contact's height above the ground under that part, after it was stood (tests). */
   mainGap: number | null = null;
   standMain(...a: Parameters<typeof life.standMain>) { return life.standMain.call(this, ...a); }
+  villagerFire(...a: Parameters<typeof life.villagerFire>) { return life.villagerFire.call(this, ...a); }
+  villagerDouse(...a: Parameters<typeof life.villagerDouse>) { return life.villagerDouse.call(this, ...a); }
+  villagerShot(...a: Parameters<typeof life.villagerShot>) { return life.villagerShot.call(this, ...a); }
+  villagerBurnNow(...a: Parameters<typeof life.villagerBurnNow>) { return life.villagerBurnNow.call(this, ...a); }
   groundAt(...a: Parameters<typeof places.groundAt>) { return places.groundAt.call(this, ...a); }
   oneWorld(...a: Parameters<typeof places.oneWorld>) { return places.oneWorld.call(this, ...a); }
   setCursor(...a: Parameters<typeof gaze.setCursor>) { return gaze.setCursor.call(this, ...a); }

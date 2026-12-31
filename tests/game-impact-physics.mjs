@@ -128,13 +128,15 @@ console.log("ok  Pistol hits cut progressively into stone until a tenth is left,
   dispose();
 }
 for (const kind of ["glass", "bedrock", "steel", "dirt", "grass"]) {
-  const { gun, fire, dispose } = fixture(kind);
+  const { gun, blocks, fire, dispose } = fixture(kind);
   fire();
   const hard = ["steel", "bedrock"].includes(kind), left = gun.volumes.get("0,0,0")?.remaining;
-  assert.equal(gun.shred.broke, 0, "one round leaves far more than a tenth of any block");
+  /* Glass has no chipped state: the round that breaks it shatters the whole pane. */
+  assert.equal(gun.shred.broke, kind === "glass" ? 1 : 0, kind === "glass" ? "one round shatters glass" : "one round leaves far more than a tenth of any other block");
+  assert.equal(blocks.broken.has("0,0,0"), kind === "glass", kind + (kind === "glass" ? " is gone" : " still stands"));
   /* Glass takes less than a round, so its count starts again. Iron stops the round and keeps it, uncut (C121). */
   assert.equal(gun.info().shred.damaged, hard || kind === "glass" ? 0 : 1);
-  if (hard) assert.equal(left, undefined, kind + " is never cut");
+  if (hard || kind === "glass") assert.equal(left, undefined, kind + (hard ? " is never cut" : " leaves no half-cut block"));
   else assert.ok(left > 0 && left < 4096, kind + " is cut");
   assert.equal(gun.live.some(f => f.kind === "spark"), ["steel", "bedrock"].includes(kind));
   dispose();

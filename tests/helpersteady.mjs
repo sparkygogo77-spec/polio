@@ -35,7 +35,9 @@ check("it comes back by itself at the first answer", st({ read: "paired", was: "
 const tmp = mkdtempSync(join(tmpdir(), "steady-")), ho = join(tmp, "Pleo", "handovers");
 for (const d of [join(ho, "open", "markup", "2026-12-11"), join(tmp, "Pleo", "agents", "lanes")]) mkdirSync(d, { recursive: true });
 const lanesFile = join(ho, "lanes.json"), B = "https://polio-two.vercel.app";
-const big = (name) => JSON.stringify({ updated: "x", decisions: 0, coordinators: [{ id: "c", name, chats: Array.from({ length: 9000 }, (_, i) => ({ id: `local_${i}`, name: `chat ${i}`, state: "done", sentAt: "2026-12-11T09:00:00Z", lastSeen: "2026-12-11T10:00:00Z", log: Array.from({ length: 30 }, (_, k) => ({ at: "2026-12-11T10:00:00Z", text: `step ${k} of it, some words to read`, kind: "step" })) })) }] });
+/* Heard from just now: the Helper leaves out a coordinator that has been silent for a day. */
+const HEARD = new Date().toISOString();
+const big = (name) => JSON.stringify({ updated: "x", decisions: 0, coordinators: [{ id: "c", name, chats: Array.from({ length: 9000 }, (_, i) => ({ id: `local_${i}`, name: `chat ${i}`, state: "done", sentAt: "2026-12-11T09:00:00Z", lastSeen: HEARD, log: Array.from({ length: 30 }, (_, k) => ({ at: "2026-12-11T10:00:00Z", text: `step ${k} of it, some words to read`, kind: "step" })) })) }] });
 writeFileSync(lanesFile, big("first"));
 const { startHelperServer } = await import("../helper/server/server.ts");
 const { Pairing } = await import("../helper/server/pairing.ts");

@@ -15,7 +15,7 @@ export const ANATOMY_REPORT = {
   "updatedAt": 1798232400000,
   "by": {
     "code": "ANATOMY",
-    "emoji": "🫀"
+    "emoji": "❤️"
   },
   "premises": [
     {

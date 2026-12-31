@@ -76,6 +76,8 @@ console.log("4 · the doors, on a real Helper");
 const root = mkdtempSync(join(tmpdir(), "helper2-"));
 const ho = join(root, "handovers"), jars = join(root, "LanternLive", "jars"), tv = join(root, "agents", "testview", "run-001");
 for (const d of [join(ho, "sessions"), join(ho, "open"), jars, tv, join(root, "agents", "lanes")]) mkdirSync(d, { recursive: true });
+/* Heard from just now: the Helper leaves out a coordinator that has been silent for a day, and the sample is from 7 Dec. */
+for (const x of fresh.coordinators[0].chats) x.lastSeen = new Date().toISOString();
 writeFileSync(join(ho, "lanes.json"), JSON.stringify(fresh, null, 1));
 writeFileSync(join(ho, "sessions", "2026-12-06-1524.json"), JSON.stringify({ id: "2026-12-06-1524", minutes: 80 }));
 writeFileSync(join(ho, "sessions", "notes.txt"), "not served");

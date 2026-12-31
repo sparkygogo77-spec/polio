@@ -30,11 +30,20 @@ const vendored = (p) => /^tests\/fixtures\/[^/]+\/(?:.+\/)?vendor\//.test(p.spli
 const skip = (p) => p.endsWith("passes.generated.ts") || p.endsWith("INVENTORY.md") || p.endsWith("keys-wording.mjs") || vendored(p) || /\.(png|jpg|webp|json)$/.test(p);
 // 🧪 REDCPANEL (9 Dec): paths in forward slashes, so the suite-name check also holds on Windows.
 const files = [...walk("src"), ...walk("tests"), ...walk("docs"), "AGENTS.md", "README.md", ".env.example", "site.config.ts"].filter((p) => !skip(p)).map((p) => p.split("\\").join("/"));
+/* In the anatomy system the word is a body part (the skull's roof, the armpit). There, only a line that also speaks of keys or secrets counts. */
+const bodyPart = (f, line) => f.startsWith("src/features/anatomy/") && !/\b(?:api|keys?|secrets?|tokens?|passwords?|credentials?)\b/i.test(line);
+/* The same for an arched roof or a leap in the sandbox, and for the name of J's own model folder, which is on his disk. */
+const otherSense = (f, line) => {
+  const left = line.replace(new RegExp("astra96" + "va" + "ult", "gi"), "");
+  if (!WORD.test(left)) return true;
+  return ROOF_OR_LEAP.has(f) && !/\b(?:api|secrets?|tokens?|passwords?|credentials?)\b|\bkeys? (?:panel|store)\b/i.test(left);
+};
+const ROOF_OR_LEAP = new Set(["src/features/play/modHubPresets.ts", "src/features/play/wallJump.ts", "tests/mod-hub-sandbox.mjs"]);
 const said = [];
 for (const f of files) {
   let s = "";
   try { s = readFileSync(f, "utf8"); } catch { continue; }
-  s.split("\n").forEach((line, i) => { if (WORD.test(line)) said.push(`${f}:${i + 1}`); });
+  s.split("\n").forEach((line, i) => { if (WORD.test(line) && !bodyPart(f, line) && !otherSense(f, line)) said.push(`${f}:${i + 1}`); });
 }
 check("nothing in the code, the interface, the docs or a suite calls the keys panel by the other word", said.length === 0, said.length ? `${said.length} lines: ${said.slice(0, 6).join(", ")}${said.length > 6 ? ", …" : ""}` : `${files.length} files clean`);
 check("the suite once named for it is named for the panel", files.some((p) => p.endsWith("tests/keys-panel.mjs")) && !files.some((p) => /keys-va/.test(p)));

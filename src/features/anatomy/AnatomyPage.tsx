@@ -9,7 +9,7 @@ import {
   useWorkspaceOwner,
 } from "@/core/shell/workspacePages";
 import * as floatMod from "@/features/research/float";
-import { anatomyProfileId } from "@/features/research/anatomyProfiles";
+import { anatomyProfileId, anatomySystemId } from "@/features/research/anatomyProfiles";
 import { AnatomyStage } from "./scene";
 import { SINGLE_DRAWER_WIDTH, activeFilterCount, bringRowIntoView, drawerCover, drawersForWidth, movedRow, revealPart } from "./headerState";
 import { anatomyKeyAction } from "./keys";
@@ -232,6 +232,14 @@ function launchResearchFloat(
 function openStudyTab(part: AnatomyStructure) {
   floatMod.openFloatPaper(`/research/${anatomyProfileId(part.id)}`, {
     title: part.name,
+    dock: "right",
+  });
+}
+
+/** A whole system's biology tab, beside the 3D body. */
+function openSystemStudyTab(system: AnatomySystem) {
+  floatMod.openFloatPaper(`/research/${anatomySystemId(system)}`, {
+    title: getSystemLabel(system),
     dock: "right",
   });
 }
@@ -1408,6 +1416,22 @@ export function AnatomyPage(_props: RouteProps) {
                   {selectedItem ? `Study ${selectedItem.name}` : "Research"}
                 </span>
               </button>
+
+              {soloSystem && (
+                <button
+                  type="button"
+                  onClick={() => openSystemStudyTab(soloSystem)}
+                  data-anatomy-study-system={soloSystem}
+                  aria-label={`Study ${getSystemLabel(soloSystem)}`}
+                  className="flex items-center gap-1.5 rounded-lg border border-amber-300/45 bg-amber-500/15 px-2.5 py-1.5 text-[11px] font-medium text-amber-50 transition hover:bg-amber-500/28"
+                  title={`Study ${getSystemLabel(soloSystem)} in its own research tab`}
+                >
+                  <BookOpen className="h-3.5 w-3.5" />
+                  <span className="hidden max-w-[180px] truncate md:inline">
+                    Study {SYSTEM_META[soloSystem]?.shortLabel ?? soloSystem}
+                  </span>
+                </button>
+              )}
 
               <button
                 type="button"

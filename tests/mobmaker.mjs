@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join, dirname, resolve } from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { PLEO } from "./lib/pleo.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, "..");
@@ -49,7 +50,7 @@ check("15. a second mob of the same name gets its own code", r2.ok && r2.code ==
 check("16. a bad picture is refused", !startMob(H, { name: "Bad pic", tags: ["air"], refs: ["data:text/html;base64,AAAA"] }).ok);
 
 // 4. mob-pick.mjs: J clicks B → the script prints it; no answer → the chat's own pick, said so. Both in choices.json.
-const SCRIPT = resolve(REPO, "..", "agents", "mob-pick.mjs");
+const SCRIPT = join(PLEO, "agents", "mob-pick.mjs");
 const run = (args) => new Promise((res) => {
   const p = spawn(process.execPath, [SCRIPT, ...args], { env: { ...process.env, MOBPICK_HANDOVERS: H }, windowsHide: true });
   let out = ""; p.stdout.on("data", (d) => (out += d)); p.stderr.on("data", (d) => (out += d));
