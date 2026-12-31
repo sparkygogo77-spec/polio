@@ -537,17 +537,31 @@ export function oneWorld(this: ModelStage): World {
     return o;
   }
   if (this.gen) return this.gen.world;
-  const key = this.world ?? this;
+  const wScene = this.world;
+  const key = wScene ?? this;
   let open = loose.get(key);
-  if (!open) loose.set(key, open = looseWorld((x, z) => this.groundAt(x, z), () => null));
+  if (!open) loose.set(key, open = looseWorld((x, z) => sceneGround(wScene, x, z), () => null));
   return open;
 }
 
-/** 🎬 SIMSTUDIO part 2: the scene's ground (not water) under a spot, asked once per 2-block cell. */
+/** 🎬 SIMSTUDIO part 2: the scene's ground (not water) under a spot, asked once per 2-block cell. Counts dug craters & placed blocks. */
 export function groundAt(this: ModelStage, x: number, z: number): number | null {
   const w = this.world;
   if (!w) return null;
-  if (this.gen) return this.gen.groundAt(x, z);
+  if (this.gen) {
+    const h = this.gen.groundAt(x, z);
+    const edits = this.playKit()?.edits ?? this.flyer?.edits;
+    return edits ? edits.heightAt(this.oneWorld(), x, z, h) : h;
+  }
+  const baseH = sceneGround(w, x, z);
+  if (baseH === null) return null;
+  const edits = this.playKit()?.edits ?? this.flyer?.edits;
+  return edits ? edits.heightAt(this.oneWorld(), x, z, baseH) : baseH;
+}
+
+// Loose-world solidity must sample the original scene, never the edits that query it.
+function sceneGround(w: ModelStage["world"], x: number, z: number) {
+  if (!w) return null;
   const key = `${Math.round(x / 2)},${Math.round(z / 2)}`;
   if (!w.grounds.has(key)) {
     const hit = new THREE.Raycaster(new THREE.Vector3(Math.round(x / 2) * 2, w.bounds.max[1] + 50, Math.round(z / 2) * 2), new THREE.Vector3(0, -1, 0)).intersectObject(w.env, true).find((h) => !/water/i.test(h.object.name));

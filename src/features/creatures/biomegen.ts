@@ -148,9 +148,9 @@ export class Grid {
   readonly w: number; readonly d: number; readonly h: number; readonly y0: number;
   constructor(w: number, d: number, h: number, y0: number) { this.w = w; this.d = d; this.h = h; this.y0 = y0; this.cells = new Uint16Array(w * d * h); }
   id(name: string) { const n = name.includes(":") ? name : `minecraft:${name}`; let p = this.ix.get(n); if (p === undefined) { p = this.pal.length; this.pal.push(n); this.ix.set(n, p); } return p; }
-  /** Minecraft y; outside the window does nothing. */
-  set(i: number, y: number, k: number, name: string) { const j = y - this.y0; if (i < 0 || k < 0 || j < 0 || i >= this.w || k >= this.d || j >= this.h) return; this.cells[(j * this.d + k) * this.w + i] = this.id(name); }
-  get(i: number, y: number, k: number): string { const j = y - this.y0; if (i < 0 || k < 0 || j < 0 || i >= this.w || k >= this.d || j >= this.h) return "minecraft:air"; return this.pal[this.cells[(j * this.d + k) * this.w + i]!]!; }
+  /** Minecraft y; outside the window does nothing. Integer-coerced so float offsets never silently miss Uint16Array. */
+  set(i: number, y: number, k: number, name: string) { const ii = Math.floor(i), kk = Math.floor(k), j = Math.floor(y) - this.y0; if (!Number.isFinite(i) || !Number.isFinite(y) || !Number.isFinite(k) || ii < 0 || kk < 0 || j < 0 || ii >= this.w || kk >= this.d || j >= this.h) return; this.cells[(j * this.d + kk) * this.w + ii] = this.id(name); }
+  get(i: number, y: number, k: number): string { const ii = Math.floor(i), kk = Math.floor(k), j = Math.floor(y) - this.y0; if (!Number.isFinite(i) || !Number.isFinite(y) || !Number.isFinite(k) || ii < 0 || kk < 0 || j < 0 || ii >= this.w || kk >= this.d || j >= this.h) return "minecraft:air"; return this.pal[this.cells[(j * this.d + kk) * this.w + ii]!]!; }
   isAir(i: number, y: number, k: number) { return this.get(i, y, k) === "minecraft:air"; }
 }
 

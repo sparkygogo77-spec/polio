@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  orderedAnims, moveBefore, cycle, nextRelation, withOverrides, branchesOf, queueAnim, queueItem, soundTrack, playingAt, guessLinks, findNode, secondsOf, labAt, drawLink, allLinks,
+  orderedAnims, moveBefore, cycle, nextRelation, withOverrides, branchesOf, queueAnim, queueItem, soundTrack, playingAt, guessLinks, findNode, puppetKind, secondsOf, labAt, drawLink, allLinks,
 } from "../src/features/animmap/mapRules.ts";
 
 const load = (id) => JSON.parse(readFileSync(new URL(`../src/features/animmap/maps/${id}.animmap.json`, import.meta.url), "utf8"));
@@ -12,6 +12,12 @@ let n = 0; const ok = (name, f) => { f(); n++; console.log("ok", name); };
 
 ok("every link names a real anim or step", () => {
   for (const m of [ring, web, spider]) for (const l of m.links) { assert.ok(findNode(m, l.from), `${m.id} ${l.from}`); assert.ok(findNode(m, l.to), `${m.id} ${l.to}`); }
+});
+ok("no step of Doctor Doom's draws the web line; the webshooter's still do", () => {
+  const steps = (m) => m.anims.flatMap((a) => a.chain);
+  for (const s of steps(load("doom"))) assert.equal(puppetKind(s), "none", s.id);
+  assert.ok(steps(web).some((s) => puppetKind(s) === "line") && steps(ring).some((s) => puppetKind(s) === "take"));
+  assert.ok(steps(load("rage-bull")).every((s) => puppetKind(s) === "bull"));
 });
 ok("universal orbs first, then the model's own; a dragged order wins", () => {
   const ids = orderedAnims(ring).map((a) => a.id);

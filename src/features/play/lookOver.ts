@@ -70,23 +70,33 @@ export function floatHeld(kit: { lookOver: Over | null }) {
   kit.lookOver = { ...OVER_START };
   return () => { kit.lookOver = null; };
 }
+const turns = ["yaw", "pitch", "zoom"] as const, places = ["x", "y", "fit"] as const;
+const AT_REST = { yaw: 0, pitch: 0, zoom: 1, ...OVER_SPOT };
+/** Scratch for place(), which runs every frame: used up inside one call, never kept. */
+const q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion(), e1 = new THREE.Euler(), e2 = new THREE.Euler();
+const vPos = new THREE.Vector3(), vMid = new THREE.Vector3(), vScale = new THREE.Vector3();
 export class LookOver {
   /** 0 in the hand, 1 before your eyes. */
   k = 0;
   private at = { yaw: 0, pitch: 0, zoom: 1, ...OVER_SPOT };
   /** Moves `thing` (already placed in the hand) toward the middle. `mid`, `size`: its own box. `face`: the turn that shows its left side. */
   place(thing: THREE.Object3D, mid: THREE.Vector3, size: number, to: Over | null, dt: number, arms: SkinArm[], face = 0): boolean {
-    this.k += ((to ? 1 : 0) - this.k) * (1 - Math.exp(-dt * 9)); if (Math.abs(this.k - (to ? 1 : 0)) < 2e-3) this.k = to ? 1 : 0;
-    if (this.k <= 0) { this.at = { yaw: 0, pitch: 0, zoom: 1, ...OVER_SPOT }; for (const a of arms) this.limb(a, true); return false; }
-    const s = 1 - Math.exp(-dt * 12); if (to) for (const i of ["yaw", "pitch", "zoom"] as const) this.at[i] += (to[i] - this.at[i]) * s;
-    const spot = to?.at ?? OVER_SPOT; if (to) for (const i of ["x", "y", "fit"] as const) this.at[i] += (spot[i] - this.at[i]) * s;
+    // One bad frame time or size would otherwise stay in k and at for good.
+    const safeDt = Number.isFinite(dt) && dt > 0 ? Math.min(0.25, dt) : 0, safeSize = Number.isFinite(size) && size > 1e-3 ? size : 1;
+    this.k += ((to ? 1 : 0) - this.k) * (1 - Math.exp(-safeDt * 9)); this.k = Math.max(0, Math.min(1, this.k)); if (Math.abs(this.k - (to ? 1 : 0)) < 2e-3) this.k = to ? 1 : 0;
+    if (this.k <= 0) { Object.assign(this.at, AT_REST); for (const a of arms) this.limb(a, true); return false; }
+    const s = 1 - Math.exp(-safeDt * 12); if (to) for (const i of turns) if (Number.isFinite(to[i])) this.at[i] += (to[i] - this.at[i]) * s;
+    const spot = to?.at ?? OVER_SPOT; if (to) for (const i of places) if (Number.isFinite(spot[i])) this.at[i] += (spot[i] - this.at[i]) * s;
     const e = this.k * this.k * (3 - 2 * this.k), D = THREE.MathUtils.degToRad;
-    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(D(this.at.pitch), 0, 0)).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(0, D(this.at.yaw) + face, 0)));
-    const scale = (OVER_LONG * this.at.zoom * this.at.fit) / Math.max(1e-3, size), p = new THREE.Vector3(this.at.x, this.at.y, -OVER_FAR).sub(mid.clone().multiplyScalar(scale).applyQuaternion(q));
-    thing.position.lerp(p, e); thing.quaternion.slerp(q, e); thing.scale.lerp(new THREE.Vector3().setScalar(scale), e); thing.updateMatrix();
+    const q = q1.setFromEuler(e1.set(D(this.at.pitch), 0, 0)).multiply(q2.setFromEuler(e2.set(0, D(this.at.yaw) + face, 0)));
+    const scale = (OVER_LONG * this.at.zoom * this.at.fit) / safeSize, p = vPos.set(this.at.x, this.at.y, -OVER_FAR).sub(vMid.copy(mid).multiplyScalar(scale).applyQuaternion(q));
+    thing.position.lerp(p, e); thing.quaternion.slerp(q, e); thing.scale.lerp(vScale.setScalar(scale), e); thing.updateMatrix();
     for (const a of arms) { a.group.position.y -= 1.3 * e; a.group.position.z += 0.2 * e; this.limb(a, this.k < 0.97); }
-    return this.k < 1 || (!!to && Math.abs(to.yaw - this.at.yaw) + Math.abs(to.pitch - this.at.pitch) + Math.abs(to.zoom - this.at.zoom) * 50 + (Math.abs(spot.x - this.at.x) + Math.abs(spot.y - this.at.y) + Math.abs(spot.fit - this.at.fit)) * 50 > 0.1);
+    const off = (i: (typeof places)[number]) => (Number.isFinite(spot[i]) ? Math.abs(spot[i] - this.at[i]) : 0);
+    return this.k < 1 || (!!to && this.gap(to, "yaw") + this.gap(to, "pitch") + (this.gap(to, "zoom") + off("x") + off("y") + off("fit")) * 50 > 0.1);
   }
+  /** How far one turn still has to go (a bad number has nowhere to go). */
+  private gap(to: Over, i: (typeof turns)[number]) { return Number.isFinite(to[i]) ? Math.abs(to[i] - this.at[i]) : 0; }
   /** The arm's own body out of the picture (what it wears stays). */
   private limb(a: SkinArm, on: boolean) { for (const c of a.group.children) if (c !== a.hand) c.visible = on; }
 }

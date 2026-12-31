@@ -41,24 +41,37 @@ export function penetrationPower(b: Pick<Ballistics, "bulletMm" | "power">) {
   return b.power * b.bulletMm / 9;
 }
 
+const positive = (v: number) => Number.isFinite(v) && v > 0;
+/** Far past any real gun, but small enough that the sums below can never reach Infinity. */
+const HUGE = 1e6;
+const MAX_RPM = 1200;
+
 /** Game units. A standard 9 mm at 1× keeps the Anvil's damage and one unit of impact.
- * Velocity drives tracer travel. Damage is for the whole shot before distance and armour. */
+ * Velocity drives tracer travel. Damage is for the whole shot before distance and armour.
+ * A broken number falls back to the gun's own (a negative power or damage to 0), so every result is a real number, 0 or more. */
 export function deriveBallistics(name: string, b: Ballistics, baseDamage = 40, pellets = gunKick(name).count) {
-  const kind = gunClass(name);
-  const impact = penetrationPower(b);
-  const strength = b.power * (b.bulletMm / 10) * (b.chipScale ?? 1);
-  const eligible = kind !== "pistol" && ((b.bulletMm >= 11.5 && b.power >= 3) || (kind === "shotgun" && pellets >= 4));
+  const kind = gunClass(name), own = defaultsFor(name);
+  const bulletMm = Math.min(HUGE, Math.max(0.01, positive(b.bulletMm) ? b.bulletMm : own.bulletMm));
+  const power = Math.min(HUGE, Math.max(0, Number.isFinite(b.power) ? b.power : own.power));
+  const chipScale = b.chipScale !== undefined && positive(b.chipScale) ? b.chipScale : 1;
+  const base = Math.min(HUGE, Math.max(0, Number.isFinite(baseDamage) ? baseDamage : 40));
+  const impact = penetrationPower({ bulletMm, power });
+  const strength = power * (bulletMm / 10) * chipScale;
+  const eligible = kind !== "pistol" && ((bulletMm >= 11.5 && power >= 3) || (kind === "shotgun" && pellets >= 4));
   return {
-    velocity: Math.round(360 * Math.sqrt(b.power * 9 / b.bulletMm)),
-    impact, damage: Math.round(baseDamage * Math.sqrt(impact)),
-    radius: strength < 3.2 ? 0 : Math.min(2, 1 + Math.floor((strength - 3.2) / 3)),
+    velocity: Math.round(360 * Math.sqrt(power * 9 / bulletMm)),
+    impact, damage: Math.round(base * Math.sqrt(impact)),
+    radius: strength >= 3.2 ? Math.min(2, 1 + Math.floor((strength - 3.2) / 3)) : 0,
     canBurst: eligible, canBreakTusk: eligible,
   };
 }
 
+/** Rounds a minute: the slowest of the limits that make sense. A broken limit is left out; with neither the cap nor the
+ * gun's own rate to go by, it is the panel's top rate. */
 export function cyclicRate(b: Ballistics, anvilRate: number, fireClip = 0) {
-  return Math.min(b.rpm, anvilRate, fireClip > 0.8 ? 60 / fireClip : Infinity,
-    b.mode === "Burst" && b.gapMs ? 60000 / b.gapMs : Infinity);
+  const caps = [b.rpm, anvilRate].filter(positive);
+  return Math.min(...(caps.length ? caps : [MAX_RPM]), Number.isFinite(fireClip) && fireClip > 0.8 ? 60 / fireClip : Infinity,
+    b.mode === "Burst" && positive(b.gapMs) ? 60000 / b.gapMs : Infinity);
 }
 
 /** The magazine clock owns all cooldowns, including the gap before the next burst.
@@ -83,7 +96,10 @@ export class FireControl {
     const result = gun.pull(cyclicRate(b, gun.w.rpm_max, gun.len.g_fire));
     if (result === "wait") return;
     if (result !== "shot") this.cancel();
-    else if (b.mode === "Burst") this.remaining = press ? b.burstCount - 1 : this.remaining - 1;
+    else if (b.mode === "Burst") {
+      const count = Number.isFinite(b.burstCount) ? Math.max(1, Math.round(b.burstCount)) : 1;
+      this.remaining = press ? count - 1 : this.remaining - 1;
+    }
     return result;
   }
 }
@@ -92,14 +108,15 @@ function validated(name: string, input: Partial<Ballistics>): LoadedBallistics {
   const d = defaultsFor(name);
   const read = (key: Exclude<keyof Ballistics, "mode">, min: number, max: number) => {
     const n = input[key];
-    return typeof n === "number" && Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : d[key];
+    // `|| 0` turns -0 into 0.
+    return (typeof n === "number" && Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : d[key]) || 0;
   };
   return {
     kickScale: read("kickScale", .2, 3), flashScale: read("flashScale", 0, 3), chipScale: read("chipScale", .2, 3),
     handX: read("handX", -.25, .25), handY: read("handY", -.25, .25), handZ: read("handZ", -.25, .25),
     mode: input.mode === "Auto" || input.mode === "Burst" || input.mode === "Semi" ? input.mode : d.mode,
     burstCount: Math.round(read("burstCount", 2, 5)), gapMs: Math.round(read("gapMs", 0, 1000)),
-    rpm: Math.round(read("rpm", 60, 1200)), bulletMm: read("bulletMm", 4, 25), power: read("power", 0.5, 6),
+    rpm: Math.round(read("rpm", 60, MAX_RPM)), bulletMm: read("bulletMm", 4, 25), power: read("power", 0.5, 6),
   };
 }
 

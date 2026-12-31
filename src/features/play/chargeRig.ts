@@ -259,8 +259,8 @@ export class ChargeRig {
       if (m) { const url = m.url; void loadHeld(url, m.name).then((x) => { if (this.manUrl === url && this.man) { this.man.hold(new HeldCopy(x)); this.manStarts = -1; this.wake(); } }, () => {}); }
     }
     const shot = man.item?.shot;
-    if (m && shot && (this.manStarts !== m.starts || this.manClip !== m.clip)) { this.manStarts = m.starts; this.manClip = m.clip; if (m.clip) shot.play(m.clip, m.loop); else shot.rest(); }
-    shot?.step(dt);
+    if (m && shot && (this.manStarts !== m.starts || this.manClip !== m.clip)) { this.manStarts = m.starts; this.manClip = m.clip; man.item!.change(m.clip, m.loop); }
+    man.item?.step(dt);
     if (dt > 0 && !Number.isNaN(this.manAt.x)) { const v = Math.hypot(feet.x - this.manAt.x, feet.z - this.manAt.z) / dt; this.manSpeed += (Math.min(6, v) - this.manSpeed) * (1 - Math.exp(-dt * 10)); }
     this.manAt.copy(feet);
     man.root.position.copy(feet); man.root.rotation.y = Math.atan2(dir.x, dir.z);

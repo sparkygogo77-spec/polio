@@ -64,6 +64,7 @@ export function boneForZone(zone: string, left = true, row = 2): BoneId {
 }
 
 function stress(state: SkeletonState, id: BoneId, amount: number) {
+  if (!Number.isFinite(amount) || amount <= 0) return;
   const b = state.bones[id];
   b.hp = Math.max(0, b.hp - amount);
   b.jointStrength = b.hp ? Math.max(0, b.jointStrength - amount) : 0;
@@ -83,7 +84,8 @@ export function collapseSkeleton(state: SkeletonState) {
 }
 
 export function applySkeletonHit(state: SkeletonState, hit: Hit) {
-  const power = Math.max(0, hit.impact ?? (hit.bulletMm ?? 9) / 9);
+  const rawPower = hit.impact ?? (hit.bulletMm ?? 9) / 9;
+  const power = Number.isFinite(rawPower) ? Math.max(0, rawPower) : 0;
   const zone = hit.hitZone ?? "chest";
   let id = boneForZone(zone);
   const sword = hit.weaponKind === "sword";
@@ -138,8 +140,10 @@ export function launchFragment(position: Vector, direction: Vector, index: numbe
 
 /** Each substep samples the support height of the rotating cluster. */
 export function stepFragment(f: Fragment, dt: number, support: (pose: Fragment) => number) {
+  if (!Number.isFinite(dt) || dt <= 0 || f.settled) return 0;
+  const capped = Math.min(dt, 4); // 480 substeps at most: enough to settle a fragment in one call, never a runaway
   let contactSpeed = 0;
-  for (let left = dt; left > 1e-9 && !f.settled; left -= 1/120) {
+  for (let left = capped; left > 1e-9 && !f.settled; left -= 1/120) {
     const h = Math.min(left, 1/120);
     f.velocity[1] -= 14*h;
     for (const k of [0,1,2] as const) {

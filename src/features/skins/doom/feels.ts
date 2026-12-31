@@ -35,7 +35,7 @@ export const FEELS: Feel[] = [
   { id: "inferno", name: "Inferno", emoji: "🔥", note: "Heavy and molten: the cut stays lava-hot for a long time, thick smoke rolls off and embers rain.",
     core: 0.13, glow: 0.48, coreI: 3, glowI: 0.55, flow: 6, pulse: 0.35, body: "#2bd94e", hot: "#fff3c4", molten: "#ff9a1f", warm: "#c2180a", soot: "#1c1916", skin: 0.8,
     light: 1.1, flicker: 0.5, width: 2, depth: 26, least: 5, ahead: 5, rate: 420, chips: 1.5, crumble: 0.6, smoke: 4, embers: 14, bolts: 0.3, cool: 14, shake: 0.9 },
-  { id: "classic", name: "Classic", emoji: "🖌️", note: "As it was: J's hand-drawn beam alone, breaking a block or two.",
+  { id: "classic", name: "Classic", emoji: "🖌️", note: "As it was: J's hand-drawn beam alone: walls and trees burst, the ground gives a block or two.",
     core: 0, glow: 0, coreI: 0, glowI: 0, flow: 5, pulse: 0, body: "#1fd65a", hot: "#f2ffd0", molten: "#ffb347", warm: "#ff3d12", soot: "#2b2a28", skin: 1,
     light: 0, flicker: 0, width: 0, depth: 0, least: 0, ahead: 0, rate: 0, chips: 0, crumble: 0, smoke: 0, embers: 0, bolts: 0, cool: 0, shake: 0.5 },
 ];

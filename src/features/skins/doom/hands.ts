@@ -19,10 +19,12 @@ import { dialsNow, feelNow, feelPower, nextFeel, type Dials, type Feel } from ".
 import { powerDials } from "./powerDials";
 import { postFeel } from "@/features/playtest/feel/bus";
 import { postQuake } from "@/features/creatures/smart/quakes";
-import { Embers, Glow, Lamps, Molten, Pieces, Rift, Rings, Smoke, type RendBlocks } from "./rend";
+import { Embers, Glow, Lamps, Molten, Pieces, Rift, Rings, Smoke, BeamCut, cutHalf, isEarth, type RendBlocks } from "./rend";
 
 type V3 = [number, number, number];
 type Touch = { at: V3; dist: number; kind: string; face?: V3 };
+/** ☄️ C131DOOMBEAM: the most blocks the beam bursts in one frame; what is over waits a frame. */
+const BURST = 260;
 type Being = { id: string; root: THREE.Object3D; hurt: (dir: [number, number]) => void };
 /** The part of Play's blocks the powers use. */
 type Blocks = RendBlocks & { target(w: World, eye: THREE.Vector3, dir: THREE.Vector3, reach?: number): Touch | null; breakAt(w: World, at: V3, kind?: string, quiet?: boolean): void };
@@ -47,7 +49,7 @@ export class DoomHands {
   k = 0; charge = 0; let = 0;
   /** 🎭 DOOMBEAM: when the feel last changed (the panel shows its name for a moment). */
   feelAt = -9;
-  private reach = 0; private time = 0; private slow = 0; private heat = 0; private still = 0; private flash = 0; private hotUntil = 0; private bored = 0;
+  private reach = 0; private time = 0; private slow = 0; private heat = 0; private still = 0; private flash = 0; private hotUntil = 0; private being = FAR * 3; private readonly blade = new BeamCut();
   private hurtAt = new Map<string, number>();
   private last = { dist: 0, on: "" };
   /** 🫨 FEELPACK: the beam reached something last frame; seconds to the next held-beam feel. */
@@ -65,7 +67,7 @@ export class DoomHands {
   use(down: boolean) {
     if (down === this.firing) return;
     this.firing = down;
-    if (down) { this.fired++; this.reach = 0; this.charge = 0; this.wasThere = false; this.holdFeel = 0.35; if (!this.held && this.shown) postFeel("doom_beam_start", 1); } else if (this.held && this.charge > 0.08) this.let = 1;
+    if (down) { this.fired++; this.reach = 0; this.charge = 0; this.blade.rest(); this.wasThere = false; this.holdFeel = 0.35; if (!this.held && this.shown) postFeel("doom_beam_start", 1); } else if (this.held && this.charge > 0.08) this.let = 1;
   }
   hide() { this.shown = false; this.firing = false; this.charge = 0; }
   /** V: the next feel. */
@@ -159,6 +161,7 @@ export class DoomHands {
     for (const g of [K.vol, ...K.pairVol, ...K.flare, K.impact]) g.mesh.visible = false;
     K.lamps.palm.intensity = K.lamps.mid.intensity = 0; K.lamps.hit.intensity = 14 * this.flash * f.light * d.light;
     if (this.shown) { if (this.held) { if (on) this.gather(c, K, eye, dir, f, d); } else this.pour(c, K, eye, dir, on, f, d); }
+    if (!on && this.blade.lines.length) this.carve(c, K, f, d);
     if (this.held && !on && this.charge > 0.08 && this.let > 0) this.release(c, K, eye, dir);
     this.fly(c, K);
     const open = on ? this.k : 0;
@@ -177,28 +180,44 @@ export class DoomHands {
     return t - this.still < 1.2; // long enough for the last loose dots to go out
   }
 
+  /** ☄️ C131DOOMBEAM: what the beam's lines touch bursts now, as wide as the ravine. The land is the ravine's. Returns the land it met. */
+  private carve(c: PowerCtx, K: Kit, f: Feel, d: Dials) {
+    const twin = this.power === "twin", soft = f.id === "classic" || d.ruin <= 0.01, half = (soft ? (d.ruin <= 0.01 ? 0 : 1) : cutHalf(f, d)) + (twin ? 1 : 0), feet = this.feet(c), before = K.rift.cut;
+    let land: Touch | null = null;
+    this.blade.run(c.blocks, c.world, half, BURST, (at) => K.rift.burst(at, c.blocks, c.world, f, feet), (t, dir, last) => {
+      if (!(isEarth(t.kind, t.at[1], c.world.heightAt(t.at[0] + 0.5, t.at[2] + 0.5)) && (soft || (t.face?.[1] ?? 0) === 1 || dir.y < -0.3))) return "go";
+      if (last) land = t; return "leave";
+    });
+    this.broke += K.rift.cut - before; if (K.rift.cut > before) this.hotUntil = Math.max(this.hotUntil, this.time + f.cool * 1.4 + 1);
+    return land as Touch | null;
+  }
+
   /** The two beams. */
   private pour(c: PowerCtx, K: Kit, eye: THREE.Vector3, dir: THREE.Vector3, on: boolean, f: Feel, d: Dials) {
     const t = this.time, dt = c.dt, twin = this.power === "twin", pd = powerDials(this.power), [R, L] = c.palms, p = on ? clamp((this.k - 0.5) * 2.4, 0, 1) : clamp(this.k * 1.6 - 0.35, 0, 1), classic = f.id === "classic";
     if (p <= 0.01) { this.reach = 0; this.heat = 0; return; }
-    this.slow -= dt; this.bored -= dt;
-    if (on && this.slow <= 0) { // twenty looks a second is plenty, and cheap
-      this.slow = 0.05; const m = this.meet(c, eye, dir, pd.reach ?? FAR, twin ? 0.35 : 0.2); this.last = { dist: m.dist, on: m.being?.id ?? m.block?.kind ?? "" };
-      if (this.reach >= m.dist - 1.5) {
-        if (m.being) this.hurt(m.being, dir, twin ? 0.25 : 0.4);
-        if (classic || d.ruin <= 0.01) {
-          this.heat = m.block ? this.heat + Math.max(0.05, dt) * (twin ? 2 : 1) : 0;
-          if (m.block && this.heat > 0.3) { this.heat = 0; this.smash(c, new THREE.Vector3(...m.block.at).addScalar(0.5), twin ? 1.2 : 0.6, twin ? 7 : 1); }
-        } else if (m.block) {
-          /* 🎭 DOOMBEAM: into the ground, a ravine; into a wall, a bore */
-          c.blocks.index(c.worldRoot, new THREE.Vector3(...m.block.at));
-          const before = K.rift.cut, ground = (m.block.face?.[1] ?? 0) === 1 || dir.y < -0.3, feet = this.feet(c);
-          if (ground) { const ff = twin ? { ...f, width: f.width + 1, depth: f.depth * 1.2 } : f; K.rift.hit(m.block.at, dir, ff, d, feet); postQuake(m.block.at[0] + 0.5, m.block.at[2] + 0.5, 12 + 4 * ff.width); }
-          else if (this.bored <= 0) { this.bored = 0.09; K.rift.bore(m.block.at, dir, (twin ? 1.9 : 1.3) * Math.max(0.5, f.width) * (0.6 + 0.4 * d.width), Math.round(2 * Math.max(0.5, d.ruin)), feet, c.blocks, c.world, f); }
-          this.broke += K.rift.cut - before; this.hotUntil = Math.max(this.hotUntil, this.time + f.cool * 1.4 + 1);
+    this.slow -= dt;
+    const top = pd.reach ?? FAR, wide = twin ? 0.35 : 0.2;
+    if (on) {
+      const look = this.slow <= 0; if (look) this.slow = 0.05;
+      this.blade.look(c.blocks, c.worldRoot, eye, dir, top);
+      /* who stands in it: twenty looks a second is plenty, and cheap */
+      if (look) { const m = this.meet(c, eye, dir, top, wide); this.being = m.being ? m.dist : top; this.last = { dist: m.dist, on: m.being?.id ?? m.block?.kind ?? "" }; if (m.being && this.reach >= m.dist - 1.5) this.hurt(m.being, dir, twin ? 0.25 : 0.4); }
+      /* every frame: all it touches, from where it was to where it is, bursts */
+      const front = Math.min(this.being, this.reach + dt * (pd.run ?? 95) + 1.5);
+      this.blade.aim(eye, dir, front);
+      const land = this.carve(c, K, f, d);
+      K.pieces.hitBy(eye, dir, front, twin ? 1.2 : 0.7, (p) => K.rift.landed(p));
+      if (!look) { const b = c.blocks.target(c.world, eye, dir, this.being); if (b && b.kind !== "plant") this.last = { dist: b.dist, on: b.kind }; else if (!b) this.last.dist = this.being; }
+      if (land && look) {
+        if (classic || d.ruin <= 0.01) { this.heat += 0.05 * (twin ? 2 : 1); if (this.heat > 0.3) { this.heat = 0; this.smash(c, new THREE.Vector3(...land.at).addScalar(0.5), twin ? 1.2 : 0.6, twin ? 7 : 1); } }
+        else {
+          /* 🎭 DOOMBEAM: into the ground, a ravine */
+          c.blocks.index(c.worldRoot, new THREE.Vector3(...land.at));
+          const ff = twin ? { ...f, width: f.width + 1, depth: f.depth * 1.2 } : f; K.rift.hit(land.at, dir, ff, d, this.feet(c)); postQuake(land.at[0] + 0.5, land.at[2] + 0.5, 12 + 4 * ff.width); this.hotUntil = Math.max(this.hotUntil, this.time + f.cool * 1.4 + 1);
         }
       }
-    }
+    } else this.blade.rest();
     this.reach = Math.min(this.last.dist, on ? this.reach + dt * (pd.run ?? 95) : this.reach);
     const far = eye.clone().addScaledVector(dir, Math.max(1.6, this.reach)), breathe = 1 + Math.sin(t * 23) * 0.035 + Math.sin(t * 9.1) * 0.05, there = this.reach >= this.last.dist - 0.2 && this.last.dist < (pd.reach ?? FAR) - 1;
     const wd = d.width, flow = f.flow * d.speed, skin = classic ? 1 : f.skin, glowK = d.glow, vis = classic ? 0 : 1;
@@ -303,6 +322,7 @@ export class DoomHands {
       feel: f.id, volume: !!K?.vol.mesh.visible, lamps: K ? K.lamps.all().map((l) => r(l.intensity)) : [], at: K ? K.rift.glowAt.toArray().map(r) : null, cut: K?.rift.cut ?? 0, deep: K?.rift.deep ?? 0, fell: K?.rift.fell ?? 0, landed: K?.pieces.landed ?? 0, pieces: K?.pieces.list.length ?? 0, falling: K?.pieces.falling ?? 0, molten: K?.molten.count ?? 0, smoke: K?.smoke.live ?? 0, embers: K?.embers.live ?? 0, rifting: K?.rift.busy ?? 0, shake: r(this.shake) };
   }
   dispose() {
+    this.blade.lines.length = 0;
     for (const s of [...this.shots, ...this.bursts]) s.ball.dispose();
     const k = this.kit; if (!k) return;
     for (const x of [k.beam, ...k.pair, ...k.palms, k.hit, k.sparks, ...k.runes, k.bolts, k.vol, ...k.pairVol, ...k.flare, k.impact, k.molten, k.pieces, k.smoke, k.embers, k.rings, k.lamps]) x.dispose();

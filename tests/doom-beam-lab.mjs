@@ -16,7 +16,7 @@ register("./lib/ts-resolve.mjs", import.meta.url);
 globalThis.performance ??= { now: () => Date.now() };
 
 const THREE = await import("three");
-const { AirBeam, AIR_DEFAULTS, CrackleSwarm, FORMATIONS, moteSize, moteRadius, DoomBeamLab, ironWallCells, HOLD } = await import("../src/features/play/doomBeamLab.ts");
+const { AirBeam, AIR_DEFAULTS, CrackleSwarm, FORMATIONS, moteSize, moteRadius, DoomBeamLab, ironWallCells } = await import("../src/features/play/doomBeamLab.ts");
 const { Hotbar, ITEMS, POWERS, DOOM_ABILITIES, DOOM_EXTRA } = await import("../src/features/play/hotbar.ts");
 const { BlockEdits } = await import("../src/features/play/blocks.ts");
 
@@ -95,7 +95,6 @@ const r2 = (n) => Math.round(n * 100) / 100;
   const first = plan.walls[0].cells, second = plan.walls[1].cells;
   ok(placed === 216 && plan.cells.every((c) => edits.solid(world, ...c) && edits.kindOf(world, ...c) === "iron_block"), `${placed} real iron blocks placed (solid, kind iron_block)`);
   ok(edits.own.size >= 216 && [...edits.own.values()].filter((o) => o.kind === "iron_block" && o.placed).length === 216, "they are the sandbox's own block layer (breakable like any placed block)");
-  ok(HOLD.iron > HOLD.other * 3, "iron holds the beam longer than other blocks");
   /* mobs: one walking behind both walls in the beam's line, one well off to the side */
   const mob = (id, x, z) => { const root = new THREE.Mesh(new THREE.BoxGeometry(0.6, 1.8, 0.6)); root.position.set(x, GROUND + 0.9, z); root.updateMatrixWorld(); const m = { id, root, hits: 0, hurt() { m.hits++; } }; return m; };
   const behind = mob("behind", 0.5, -22), aside = mob("aside", 9.5, -12), mobs = [behind, aside];
@@ -110,7 +109,7 @@ const r2 = (n) => Math.round(n * 100) / 100;
   const info = lab.info();
   const pierced = (cells) => cells.filter((c) => !edits.solid(world, ...c)).length;
   ok(info.k === 1 && info.motes > 50 && info.modes.lance > 0 && info.modes.dissipate > 0 && info.modes.absorb > 0, "firing: the orb is formed, crackle runs down the beam and is drawn in from the air", JSON.stringify(info.modes));
-  ok(firstIron >= HOLD.iron - 0.05, `the first iron gives after ${r2(firstIron)} s of beam`);
+  ok(firstIron === 0, `C131: the first iron bursts the frame the beam touches it (${r2(firstIron)} s)`);
   ok(pierced(first) > 0 && pierced(second) > 0, `the beam bores through the first wall (${pierced(first)} blocks) and the one behind it (${pierced(second)})`, JSON.stringify(info));
   ok(info.iron > 0, `iron broken: ${info.iron} of ${info.broke}`);
   ok(behind.hits > 0 && aside.hits === 0, `the mob behind the walls is struck (${behind.hits}), the one off to the side is not`);

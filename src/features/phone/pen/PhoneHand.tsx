@@ -37,7 +37,8 @@ export function HandOver({ hands, state }: { hands: Hands; state: HandState }) {
     if (!c) return;
     const r = c.getBoundingClientRect(), d = Math.min(2, window.devicePixelRatio || 1), W = Math.round(r.width * d), H = Math.round(r.height * d);
     if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
-    const g = c.getContext("2d")!;
+    const g = c.getContext("2d");
+    if (!g) return;
     g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, r.width, r.height); g.lineCap = "round"; g.strokeStyle = state.note || "#ff3b6b";
     hands.ink.forEach((p, i) => { const a = hands.ink[i - 1]; if (!a) return; g.lineWidth = 1.5 + p.p * 9; g.beginPath(); g.moveTo(a.x - r.left, a.y - r.top); g.lineTo(p.x - r.left, p.y - r.top); g.stroke(); });
   });
@@ -56,7 +57,12 @@ export function HandOver({ hands, state }: { hands: Hands; state: HandState }) {
   );
 }
 
-const LONG = 1280, SMALL = 720;
+const LONG = 1280, SMALL = 720, /** a send the Helper leaves hanging this long is given up, so the next can go */ POST_MS = 10_000;
+
+/** One line of the stream, or null when it is not one. */
+function lineOf(text: string): Line | null {
+  try { const m: unknown = JSON.parse(text); return m && typeof m === "object" ? (m as Line) : null; } catch { return null; }
+}
 
 export function PhoneHand({ on, stage, mark, model }: { on: boolean; stage: () => ModelStage | null; mark: Mark3d | null; model: string }) {
   const [wanted, setWanted] = React.useState(false);
@@ -66,11 +72,16 @@ export function PhoneHand({ on, stage, mark, model }: { on: boolean; stage: () =
   React.useEffect(() => {
     const st = stage();
     if (!on || !wanted || !mark || !st) return;
+    const small = document.createElement("canvas"), g = small.getContext("2d", { alpha: false });
+    if (!g) return;
     let over = false, phone = false, seen = 0, sentState = "", n = 0, out = 0, posting = false, stateBusy = false, retry = 0, raf = 0, drawn = -1, sentSeen = -1, lastFrame = 0, long = LONG, statePaint = 0;
     const went = new Map<number, number>();
     const stop = new AbortController();
-    const small = document.createElement("canvas"), g = small.getContext("2d", { alpha: false })!;
-    const post = (path: string, body: BodyInit) => fetch(`${HELPER_ORIGIN}/phone/pad/${path}`, { method: "POST", body, signal: stop.signal }).then((r) => r.ok, () => false);
+    const post = async (path: string, body: BodyInit): Promise<boolean> => {
+      const mine = new AbortController(), end = () => mine.abort(), t = setTimeout(end, POST_MS);
+      if (stop.signal.aborted) end(); else stop.signal.addEventListener("abort", end);
+      try { return (await fetch(`${HELPER_ORIGIN}/phone/pad/${path}`, { method: "POST", body, signal: mine.signal })).ok; } catch { return false; } finally { clearTimeout(t); stop.signal.removeEventListener("abort", end); }
+    };
     const paint = () => { if (!statePaint) statePaint = requestAnimationFrame(() => { statePaint = 0; if (!over) setView({ hands, state: hands.state(), phone }); }); };
     const tell = () => {
       if (!phone || stateBusy) return;
@@ -117,19 +128,20 @@ export function PhoneHand({ on, stage, mark, model }: { on: boolean; stage: () =
       if (m.notes?.length) void post("took", JSON.stringify({ ids: takeNotes(m.notes) }));
     };
     const join = async () => {
+      let read: ReadableStreamDefaultReader<string> | null = null;
       try {
         const r = await fetch(`${HELPER_ORIGIN}/phone/pad/moves`, { cache: "no-store", signal: stop.signal });
         if (!r.ok || !r.body) throw new Error(String(r.status));
-        const read = r.body.pipeThrough(new TextDecoderStream()).getReader();
+        read = r.body.pipeThrough(new TextDecoderStream()).getReader();
         let rest = "";
         for (;;) {
           const { done, value } = await read.read();
           if (done) break;
           const lines = (rest + value).split("\n");
           rest = lines.pop()!;
-          for (const l of lines) if (l) hear(JSON.parse(l) as Line);
+          for (const l of lines) { const m = l ? lineOf(l) : null; if (m) hear(m); }
         }
-      } catch { /* off, or the Helper went: asked again below */ }
+      } catch { /* off, or the Helper went: asked again below */ } finally { void read?.cancel().catch(() => {}); }
       if (phone) phoneIs(false);
       if (!over) retry = window.setTimeout(() => void join(), 4000);
     };

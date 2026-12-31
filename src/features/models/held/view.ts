@@ -358,8 +358,7 @@ export class HeldStage {
     this.showFit();
     this.tags = []; this.rated = this.partsOf(this.alone.root); this.shells = []; this.lit = "";
     this.dress();
-    /* a gun with a light is seen at night, or its light is not seen at all (note 57) */
-    if (this.worn?.light && !this.nightSet) this.setNight(true, false);
+    this.nightForLight();
     this.moves = movesOf(m.kind, m.clips.map((c) => c.name));
     /* a ring that carries its own light casts your shadow in it (note 56: "light traced shadow") */
     this.glow.castShadow = m.kind === "ring" && ringLevel(m.scene) !== null;
@@ -377,6 +376,9 @@ export class HeldStage {
   private asked = "";
 
   private nightSet = false;
+  /** A gun with a light is seen at night, or its light is not seen at all (note 57); the next thing without one is seen by day
+   *  again. Once J has pressed Night or Day himself it stays as he set it. */
+  private nightForLight() { const on = !!this.worn?.light; if (!this.nightSet && this.night !== on) this.setNight(on, false); }
   private fits: { gun: THREE.Group | null; part: THREE.Group | null } = { gun: null, part: null };
   /** Rating its parts: the whole gun by itself, big. */
   rating = false;
@@ -387,7 +389,10 @@ export class HeldStage {
   private copies() { return [this.hands.item, this.man.item, this.alone].filter((x): x is HeldCopy => !!x); }
   /** What a gun wears, from the anvil's list, on all three copies; a laser's beam is never drawn (only its dot). */
   private dress() {
-    if (!this.model || this.model.kind !== "gun") { this.worn = null; this.hasLaser = false; return; }
+    if (!this.model || this.model.kind !== "gun") {
+      /* the last gun's torch and silencer do not stay on what is not a gun */
+      this.worn = null; this.hasLaser = this.partCan = false; this.silenced = this.wordsCan; this.lamp.set(this.yard, null); this.sound(); return;
+    }
     let worn: Worn | null = null, laser = false, colour: THREE.Color | null = null;
     for (const c of this.copies()) {
       const w = wearSet(c.root, this.model.url); if (c === this.hands.item) worn = w;

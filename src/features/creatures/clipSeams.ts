@@ -31,34 +31,63 @@ const ONCE = /death|die|dead|attack|bite|strike|hit|hurt|jump|leap|land|get_?up|
 export const loops = (name: string) => LOOPING.test(name) && !ONCE.test(name);
 
 const DEG = 180 / Math.PI;
-/** The turn between two unit quaternions (degrees; the short way). */
+/** How long the quaternion at `a` is, or 0 for one that is no rotation (a number missing, NaN or endless, or all of them 0). */
+function size(v: ArrayLike<number>, a: number): number {
+  for (let k = a; k < a + 4; k++) if (!Number.isFinite(v[k])) return 0;
+  const l = Math.hypot(v[a]!, v[a + 1]!, v[a + 2]!, v[a + 3]!);
+  return Number.isFinite(l) ? l : 0;
+}
+/** The turn between two quaternions (degrees; the short way). Endless when either is no rotation, so no limit lets it by. */
 function turn(v: ArrayLike<number>, a: number, b: number): number {
-  const la = Math.hypot(v[a]!, v[a + 1]!, v[a + 2]!, v[a + 3]!) || 1, lb = Math.hypot(v[b]!, v[b + 1]!, v[b + 2]!, v[b + 3]!) || 1;
-  const dot = Math.abs((v[a]! * v[b]! + v[a + 1]! * v[b + 1]! + v[a + 2]! * v[b + 2]! + v[a + 3]! * v[b + 3]!) / (la * lb));
-  return 2 * Math.acos(Math.min(1, dot)) * DEG;
+  const la = size(v, a), lb = size(v, b);
+  if (!la || !lb) return Infinity;
+  let dot = 0;
+  for (let k = 0; k < 4; k++) dot += (v[a + k]! / la) * (v[b + k]! / lb);
+  return 2 * Math.acos(Math.min(1, Math.abs(dot))) * DEG;
 }
 
-/** Every rotation track of a clip that breaks a limit (the seam only for a looping clip), worst first. */
+/** The first broken key of a rotation track: its time (0 when that is broken or missing), or null when all are sound. Every
+ *  number is read, also the ones past the last whole key (a time with no rotation, a rotation with no time or cut short). */
+function brokenAt({ times, values }: SeamTrack): number | null {
+  const ok = (a: ArrayLike<number>, i: number) => i in a && Number.isFinite(a[i]);
+  const whole = Math.min(times.length, Math.floor(values.length / 4)), all = Math.max(times.length, Math.ceil(values.length / 4));
+  for (let i = 0; i < all; i++) {
+    const timed = i < times.length;
+    if (timed && !ok(times, i)) return 0;
+    let bad = i < whole && !size(values, i * 4);
+    for (let j = i * 4; j < Math.min(i * 4 + 4, values.length); j++) if (!ok(values, j)) bad = true;
+    if (bad) return timed ? times[i]! : 0;
+  }
+  return null;
+}
+
+/** Every rotation track of a clip that breaks a limit (the seam only for a looping clip), worst first. One with a broken
+ *  key (a time or a rotation that is no number) is always flagged "fast", with an endless speed: at the key's time, or 0 for a broken or missing time. */
 export function clipSeams(clip: SeamClip, limits: SeamLimits = SEAM_LIMITS, looping = loops(clip.name)): SeamFlag[] {
   const out: SeamFlag[] = [];
   for (const t of clip.tracks) {
     if (!t.name.endsWith(".quaternion")) continue;
-    const n = Math.min(t.times.length, Math.floor(t.values.length / 4));
-    if (n < 2) continue;
-    const seamDeg = turn(t.values, 0, (n - 1) * 4);
-    let fastDegPerSec = 0, fastAt = 0;
-    for (let i = 1; i < n; i++) {
+    /* looked for before the track is cut to its whole keys, so a broken number at the very end counts too */
+    const brokenTime = brokenAt(t), n = Math.min(t.times.length, Math.floor(t.values.length / 4));
+    if (n < 1 && brokenTime === null) continue;
+    const seamDeg = n < 1 ? 0 : turn(t.values, 0, (n - 1) * 4);
+    let fastDegPerSec = 0, fastAt = brokenTime ?? 0, broken = brokenTime !== null;
+    if (broken) fastDegPerSec = Infinity;
+    else for (let i = 1; i < n; i++) {
       const dt = t.times[i]! - t.times[i - 1]!;
+      if (!Number.isFinite(dt)) { broken = true; fastDegPerSec = Infinity; fastAt = 0; break; }
       if (dt <= 1e-6) continue;
       const s = turn(t.values, (i - 1) * 4, i * 4) / dt;
       if (s > fastDegPerSec) { fastDegPerSec = s; fastAt = t.times[i - 1]!; }
     }
     const why: SeamFlag["why"] = [];
     if (looping && seamDeg > limits.seamDeg) why.push("seam");
-    if (fastDegPerSec > limits.maxDegPerSec) why.push("fast");
+    if (broken || fastDegPerSec > limits.maxDegPerSec) why.push("fast");
     if (why.length) out.push({ clip: clip.name, track: t.name, seamDeg, fastDegPerSec, fastAt, why });
   }
-  return out.sort((a, b) => Math.max(b.seamDeg / limits.seamDeg, b.fastDegPerSec / limits.maxDegPerSec) - Math.max(a.seamDeg / limits.seamDeg, a.fastDegPerSec / limits.maxDegPerSec));
+  const worst = (f: SeamFlag) => Math.max(f.seamDeg / limits.seamDeg, f.fastDegPerSec / limits.maxDegPerSec);
+  /* two broken ones are equally bad (endless less endless is no number) */
+  return out.sort((a, b) => { const x = worst(a), y = worst(b); return x === y ? 0 : y - x; });
 }
 
 /** One line per flag, for the pipeline's log. */

@@ -10,7 +10,7 @@
  * - Molten: the stone the beam cuts glows white, then the feel's colour, then cools to nothing (lava cracks in it).
  * - Pieces: chips and whole blocks that fall, spin, bounce and break; Smoke rolls up; Embers streak and fall.
  * - Rift: the cutter. Into the ground: a ravine (width blocks either side of the line) down to a cave or its depth, the
- *   split running ahead of the beam, loose blocks falling in after it and its lips crumbling. Into a wall: a bore.
+ *   split running ahead of the beam, loose blocks falling in after it and its lips crumbling. A wall or a tree bursts (BeamCut).
  * One unit is one block.
  */
 import * as THREE from "three";
@@ -178,6 +178,11 @@ export class Molten {
 type Piece = { p: THREE.Vector3; v: THREE.Vector3; axis: THREE.Vector3; ang: number; spin: number; size: number; life: number; full: number; whole: boolean; rest: number; c: THREE.Color };
 /** Chips of stone and whole falling blocks: lit, shadowed, they spin, bounce and settle; a whole block breaks where it lands. */
 export class Pieces {
+  /** ☄️ C131DOOMBEAM: whole blocks in the air that the beam passes through burst too. */
+  hitBy(from: THREE.Vector3, dir: THREE.Vector3, far: number, r: number, land: (p: Piece) => void) {
+    const o = new THREE.Vector3();
+    for (let i = this.list.length - 1; i >= 0; i--) { const p = this.list[i]!; if (!p.whole) continue; const s = o.copy(p.p).sub(from).dot(dir); if (s < 0 || s > far || o.addScaledVector(dir, -s).length() > r + 0.5) continue; this.list.splice(i, 1); this.landed++; land(p); }
+  }
   mesh: THREE.InstancedMesh<THREE.BoxGeometry, THREE.MeshStandardMaterial>;
   list: Piece[] = []; private n: number; private m = new THREE.Matrix4(); private q = new THREE.Quaternion(); private s = new THREE.Vector3();
   landed = 0;
@@ -324,6 +329,73 @@ export class Rings {
   dispose() { for (const r of this.live) { r.mesh.geometry.dispose(); r.mesh.material.dispose(); } this.group.removeFromParent(); }
 }
 
+/** Blocks cut either side of the beam's line: the ravine's width and, since C131, a wall's and a tree's too. */
+export const cutHalf = (f: Feel, d: Dials) => Math.max(0, Math.round(f.width * Math.min(1.6, 0.6 + 0.4 * d.ruin)));
+
+type Touched = { at: V3; dist: number; kind: string; face?: V3 };
+/** What a beam needs of Play's blocks. */
+export type BeamBlocks = { index: RendBlocks["index"]; breakAt: RendBlocks["breakAt"]; solid(w: World, x: number, y: number, z: number): boolean; target(w: World, eye: THREE.Vector3, dir: THREE.Vector3, reach?: number): Touched | null };
+const EARTH = /^(minecraft:)?(grass(_block)?|(coarse_)?dirt|podzol|mud|(red_)?sand|gravel|clay|stone|solid|block)$/;
+/** The land itself (the ravine's work), not a wall, a tree or a placed block. */
+export const isEarth = (kind: string, y: number, top: number) => y < top && EARTH.test(kind);
+
+/**
+ * ☄️ C131DOOMBEAM (J, 16 Dec 2026: "dooms beam doesnt destroy things on contact fast enough like the ravine instant
+ * destruction is displayed"): the beam as a blade. `aim` each frame: every line between the last aim and this one, at most
+ * a block apart at its far end, so a sweep leaves one cut with nothing skipped. `run` breaks all each line touches, at
+ * once and right through, `half` blocks either side. Past the frame's budget the lines wait for the next frame, none lost.
+ * No chance in it: the same aims cut the same blocks for every player.
+ */
+export class BeamCut {
+  readonly lines: { from: THREE.Vector3; dir: THREE.Vector3; far: number }[] = [];
+  private was: { from: THREE.Vector3; dir: THREE.Vector3 } | null = null;
+  private ahead = 0;
+  /** The beam is off, or a new shot: the next aim starts a cut of its own. */
+  rest() { this.was = null; }
+  /** Reads what the world draws along the beam, one spot a call (trees far off are only solid once read). */
+  look(b: BeamBlocks, root: THREE.Object3D | null, from: THREE.Vector3, dir: THREE.Vector3, far: number) {
+    const n = Math.max(1, Math.ceil(far / 16)); this.ahead = (this.ahead + 1) % n;
+    b.index(root, from.clone().addScaledVector(dir, this.ahead * 16));
+  }
+  aim(from: THREE.Vector3, dir: THREE.Vector3, far: number) {
+    const a = this.was, end = from.clone().addScaledVector(dir, far), gap = a ? Math.max(a.from.distanceTo(from), a.from.clone().addScaledVector(a.dir, far).distanceTo(end)) : 0, n = Math.max(1, Math.min(240, Math.ceil(gap)));
+    for (let i = 1; i <= n; i++) {
+      const k = i / n;
+      this.lines.push({ from: a ? a.from.clone().lerp(from, k) : from.clone(), dir: a && i < n ? a.dir.clone().lerp(dir, k).normalize() : dir.clone(), far });
+    }
+    this.was = { from: from.clone(), dir: dir.clone() };
+  }
+  /**
+   * `cell` breaks one block (true: it broke). `land`: what to do with a touched block: "go" (burst it and carry on through),
+   * "once" (burst it, stop) or "leave" (stop: the ravine takes it). `last`: this line is where the beam is now.
+   */
+  run(b: BeamBlocks, w: World, half: number, budget: number, cell: (at: V3) => boolean, land: (t: Touched, dir: THREE.Vector3, last: boolean) => "go" | "once" | "leave", layers = 8) {
+    let broke = 0;
+    const r = half + 0.51, R = Math.ceil(r) + 1, off = new THREE.Vector3();
+    while (this.lines.length && broke < budget) {
+      const l = this.lines[0]!, last = this.lines.length === 1;
+      let deep = 0, plants = 0, through = true;
+      while (deep < layers) {
+        if (broke >= budget) { through = false; break; }
+        const t = b.target(w, l.from, l.dir, l.far); if (!t || t.dist > l.far) break;
+        if (t.kind === "plant") { if (++plants > 24) break; b.breakAt(w, t.at, "plant"); continue; }
+        const how = land(t, l.dir, last); if (how === "leave") break;
+        deep++;
+        const cx = Math.floor(t.at[0]), cy = Math.floor(t.at[1]), cz = Math.floor(t.at[2]);
+        if (cell([cx, cy, cz])) broke++;
+        for (let x = -R; x <= R; x++) for (let y = -R; y <= R; y++) for (let z = -R; z <= R; z++) {
+          off.set(x, y, z); /* round the touched block, not the line: always the whole width, wherever in the block the light lands */ const along = off.dot(l.dir);
+          if (along < -0.8 || along > 1.01 || off.addScaledVector(l.dir, -along).length() > r) continue;
+          if (cell([cx + x, cy + y, cz + z])) broke++;
+        }
+        if (how === "once" || b.solid(w, cx, cy, cz)) break; // it holds (your own footing, a model): the light stops there
+      }
+      if (through) this.lines.shift();
+    }
+    return broke;
+  }
+}
+
 type Column = { x: number; z: number; y: number; top: number; floor: number; least: number; due: number; through: boolean };
 const K = (x: number, y: number, z: number) => `${x},${y},${z}`;
 const SIDES: V3[] = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
@@ -331,22 +403,24 @@ const SIDES: V3[] = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0
 /**
  * The cutter. `hit` each time the beam is on the ground: the line from the last spot to this one is cut, width blocks
  * either side across it, each column down to a cave (past `least`) or `depth`; the split runs `ahead` blocks on,
- * shallower as it goes. Cut stone glows. Blocks left hanging fall; the lips crumble in after it, for a while.
+ * shallower as it goes. Cut stone glows. Blocks left hanging fall; the lips crumble in after it, for a while. Walls and
+ * trees are BeamCut's: `burst` breaks what it hands over.
  */
 export class Rift {
   private cols: Column[] = []; private planned = new Set<string>(); private loose: { k: string; at: V3; due: number; force: boolean }[] = []; private looseSet = new Set<string>();
   private last: { x: number; z: number; y: number; t: number } | null = null;
   cut = 0; fell = 0; time = 0; /** the deepest a ravine column has gone below the ground it was cut from */ deep = 0; /** where the newest cut is (the cut light sits there) */ readonly glowAt = new THREE.Vector3(); glowUntil = 0;
-  constructor(private fx: { pieces: Pieces; smoke: Smoke; embers: Embers; molten: Molten }) {}
+  private fx: { pieces: Pieces; smoke: Smoke; embers: Embers; molten: Molten };
+  constructor(fx: { pieces: Pieces; smoke: Smoke; embers: Embers; molten: Molten }) { this.fx = fx; }
 
   /** The ground at `at` (a block), the beam going `dir`; `feet` is your own spot, never cut away under you. */
   hit(at: V3, dir: THREE.Vector3, f: Feel, d: Dials, feet: THREE.Vector3) {
     const t = this.time, ruin = d.ruin; if (ruin <= 0.01 || f.depth <= 0) return;
     const fx = Math.floor(at[0]), fz = Math.floor(at[2]), top = Math.floor(at[1]);
     let flat = new THREE.Vector2(dir.x, dir.z); if (flat.lengthSq() < 1e-4) flat.set(1, 0); flat = flat.normalize();
-    const across = new THREE.Vector2(-flat.y, flat.x), w = Math.max(0, Math.round(f.width * Math.min(1.6, 0.6 + 0.4 * ruin))), depth = Math.max(3, Math.round(f.depth * ruin)), least = Math.min(depth, Math.round(f.least * Math.min(1.4, ruin)));
+    const across = new THREE.Vector2(-flat.y, flat.x), w = cutHalf(f, d), depth = Math.max(3, Math.round(f.depth * ruin)), least = Math.min(depth, Math.round(f.least * Math.min(1.4, ruin)));
     /* the line from the last spot (if the beam was dragged), so a fast sweep leaves no gaps */
-    const from = this.last && t - this.last.t < 0.35 && Math.hypot(this.last.x - fx, this.last.z - fz) < 10 ? this.last : null;
+    const from = this.last && t - this.last.t < 0.35 && Math.hypot(this.last.x - fx, this.last.z - fz) < 24 ? this.last : null;
     const steps = from ? Math.max(1, Math.ceil(Math.hypot(fx - from.x, fz - from.z))) : 0;
     for (let i = 0; i <= steps; i++) {
       const k = steps ? i / steps : 1, cx = from ? from.x + (fx - from.x) * k : fx, cz = from ? from.z + (fz - from.z) * k : fz, cy = from ? Math.round(from.y + (top - from.y) * k) : top;
@@ -360,16 +434,8 @@ export class Rift {
     }
     this.last = { x: fx, z: fz, y: top, t };
   }
-  /** A wall in the way: bore a round hole `r` across, `deep` blocks on into it. */
-  bore(at: V3, dir: THREE.Vector3, r: number, deep: number, feet: THREE.Vector3, b: RendBlocks, w: World, f: Feel) {
-    const c = new THREE.Vector3(at[0] + 0.5, at[1] + 0.5, at[2] + 0.5), p = new THREE.Vector3(), R = Math.ceil(r) + 1;
-    for (let s = 0; s <= deep; s++) for (let x = -R; x <= R; x++) for (let y = -R; y <= R; y++) for (let z = -R; z <= R; z++) {
-      p.set(c.x + x + dir.x * s, c.y + y + dir.y * s, c.z + z + dir.z * s); const cell: V3 = [Math.floor(p.x), Math.floor(p.y), Math.floor(p.z)];
-      const off = new THREE.Vector3(cell[0] + 0.5, cell[1] + 0.5, cell[2] + 0.5).sub(c), along = off.dot(dir), side = off.addScaledVector(dir, -along).length();
-      if (side > r || along < -0.5 || along > deep + 0.5) continue;
-      this.breakOne(cell, b, w, f, feet, 0.4);
-    }
-  }
+  /** One block the beam touched, gone now (BeamCut finds them). */
+  burst(c: V3, b: RendBlocks, w: World, f: Feel, feet: THREE.Vector3) { return this.breakOne(c, b, w, f, feet, 0.4); }
   /** A round hole of radius r (the sphere and the burst land). */
   crater(at: THREE.Vector3, r: number, feet: THREE.Vector3, b: RendBlocks, w: World, f: Feel) {
     const R = Math.ceil(r), o = [at.x, at.y, at.z].map(Math.floor) as V3;
@@ -391,7 +457,7 @@ export class Rift {
     if (!b.solid(w, x, y, z)) return false;
     if (Math.hypot(x + 0.5 - feet.x, z + 0.5 - feet.z) < 1.05 && y < feet.y && y >= feet.y - 2) return false; // never the ground under your feet
     const colour = b.colourAt(w, x, y, z);
-    b.breakAt(w, c, "block", true); this.cut++; this.fx.molten.drop(x, y, z);
+    b.breakAt(w, c, "block", true); if (b.solid(w, x, y, z)) return false; /* a block model of the scene's: not ours to break */ this.cut++; this.fx.molten.drop(x, y, z);
     const mid = new THREE.Vector3(x + 0.5, y + 0.5, z + 0.5), open = !b.solid(w, x, y + 1, z);
     /* chips: most from the surface, thrown up and out */
     const n = (open ? f.chips : f.chips * 0.25) * (blast > 0 ? 1.4 : 1);

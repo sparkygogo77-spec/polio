@@ -17,7 +17,7 @@ const storageKey = (id:string) => id.endsWith("_v3") ? "polio.magnum.3."+id.slic
 export function savedAssembly(id: string): Assembly {
   try {
     const a = JSON.parse(localStorage.getItem(storageKey(id)) ?? "null");
-    if (a && typeof a.parts === "object" && Object.values(a.parts).every(v=>known.includes(String(v))) && Number.isInteger(a.finish) && finishes[a.finish]) return a;
+    if (a && a.parts !== null && typeof a.parts === "object" && !Array.isArray(a.parts) && Object.values(a.parts).every(v=>known.includes(String(v))) && Number.isInteger(a.finish) && finishes[a.finish]) return a;
   } catch { /* storage off */ }
   return stock;
 }
@@ -54,8 +54,11 @@ export function applyAssembly(root: THREE.Object3D, source: Awaited<ReturnType<t
     const raw=piece.material as THREE.MeshStandardMaterial;
     if (!finish || name==="g_grip" || name==="g_sight_front") { mesh.material=raw; continue; }
     let coat=materials.get(raw);
-    if(!coat){
+    /* the caller keeps this map between calls: a coat of another finish is replaced, never worn */
+    if(!coat||coat.userData.magnumFinish!==finish){
+      coat?.dispose();
       coat=raw.clone();
+      coat.userData.magnumFinish=finish;
       coat.color.setHex([0xffffff,0x7195be,0x737477,0xf7ba7a,0xffffff][finish]??0xffffff);
       coat.roughness=finish === 2 ? .68 : finish === 4 ? .23 : .38;
       if(finish===4)coat.color.multiplyScalar(1.65);

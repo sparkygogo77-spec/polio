@@ -83,7 +83,7 @@ const S = await import("../src/features/creatures/sizes.ts");
 /* D */
 {
   const R = await import("../src/features/models/stage/labride.ts");
-  const fake = { scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera(), isDirty: false, flyer: { player: { x: 3, y: 11.62, z: -4, pitch: 0.4 } } };
+  const fake = { scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera(), isDirty: false, flyer: { feet: 10, player: { x: 3, y: 11.62, z: -4, pitch: 0.4 } } };
   const host = R.labHost.call(fake);
   const rider = { view3() {}, overlay() {} };
   host.rider = rider;
@@ -92,10 +92,10 @@ const S = await import("../src/features/creatures/sizes.ts");
   const feet = host.player.pos;
   host.rider = null;
   const off = R.labRider.call(fake) === null;
-  /* the sandbox's draw and hand read the rider (viewer.ts draw, flycam.ts playDress / chargeFrame) */
+  /* the sandbox's draw and hand read the rider (viewer.ts draw, flycam.ts playDress / chargeFrame); its panel left the bar on 19 Dec (HOTBARINV, "remove FpLab/ViewBar clutter"): Held alone is the way in */
   const { readFileSync } = await import("node:fs");
   const viewer = withParts(new URL("../", import.meta.url), "src/features/models/viewer.ts"), fly = readFileSync(new URL("../src/features/models/stage/flycam.ts", import.meta.url), "utf8"), bar = readFileSync(new URL("../src/features/models/ViewBar.tsx", import.meta.url), "utf8");
-  const wired = /rider\.view3\(this\.camera\)/.test(viewer) && /rider\?\.overlay\(this\.renderer\)/.test(viewer) && /kit\.show\(playing && !this\.labRider\(\)\)/.test(fly) && /data-sandbox-lab/.test(bar) && /<LabPanel play=\{labHost\}/.test(bar);
+  const wired = /rider\.view3\(this\.camera\)/.test(viewer) && /rider\?\.overlay\(this\.renderer\)/.test(viewer) && /kit\.show\(playing && !this\.labRider\(\)\)/.test(fly) && /st\.flyer\.hand = true;\s*setHand\(true\)/.test(bar) && !/<LabPanel/.test(bar);
   check("D. the first-person lab rides on the creature sandbox's Play (rider slot, the player's feet and look; its hand steps aside)",
     rides && off && fake.flyer.player.pitch === 0 && feet[0] === 3 && Math.abs(feet[1] - 10) < 1e-9 && feet[2] === -4 && wired,
     `rides ${rides} · feet ${feet.map((v) => v.toFixed(2)).join(",")} · pitch levelled ${fake.flyer.player.pitch} · off ${off} · drawn, hand and panel wired ${wired}`);

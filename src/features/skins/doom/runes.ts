@@ -1,27 +1,57 @@
 /**
- * 🎭 DOOMTEN: clean geometric energy aperture rings that turn around the hands while holding a power,
- * and lightning that jumps from them. ZERO occult symbols, ZERO stars, ZERO triangles/runes.
- * 10 clean sci-fi geometric styles (1-10) selectable via localStorage["polio.doom.sigil"].
+ * 🎭 DOOMTEN: the rune circles that turn at the hands while a power is held, and the lightning that jumps from them.
+ * ☄️ C131DOOMBEAM (J, 16 Dec 2026, over his own drawing: "make this the rune with some smaller crosses placed neatly
+ * within"): the default is his: a ring, a big cross running right to it, a smaller cross turned on the slant in each
+ * quarter. The game's pictures are drawn from the same numbers (mod: tools/doom_cross_rune.py). The ten plain ring styles
+ * stay (the Doom panel's rune button). Never a star of any kind (J, 16 Dec: "stop using this symbol").
  */
 import * as THREE from "three";
 import type { Look } from "./crackle";
 
 const SIGIL_KEY = "polio.doom.sigil";
-function chosenStyle(): number {
-  try {
-    const v = Number(typeof localStorage !== "undefined" ? localStorage.getItem(SIGIL_KEY) : 1);
-    return Number.isFinite(v) && v >= 1 && v <= 10 ? Math.floor(v) : 1;
-  } catch {
-    return 1;
+/** Every rune style: J's cross first, then the plain rings, by the number kept in this browser. */
+export const RUNE_STYLES = ["Cross", "Iris", "Arc dial", "Gauge", "Hexagon", "Orbit", "Blocks", "Octagon", "Ripples", "Turbine", "Lock"] as const;
+let picked: number | null = null, version = 0;
+const listeners = new Set<() => void>();
+export function runeStyle(): number {
+  if (picked !== null) return picked;
+  try { const v = typeof localStorage === "undefined" ? 0 : Number(localStorage.getItem(SIGIL_KEY) ?? 0); picked = Number.isInteger(v) && v >= 0 && v < RUNE_STYLES.length ? v : 0; } catch { picked = 0; }
+  return picked;
+}
+/** Shows at once on every hand, and is kept. */
+export function setRuneStyle(v: number) {
+  picked = ((Math.round(v) % RUNE_STYLES.length) + RUNE_STYLES.length) % RUNE_STYLES.length; version++;
+  try { localStorage.setItem(SIGIL_KEY, String(picked)); } catch { /* this visit */ }
+  for (const l of listeners) l();
+}
+export function onRuneStyle(f: () => void) { listeners.add(f); return () => { listeners.delete(f); }; }
+
+/** J's rune, in shares of its size (the mod's tools/doom_cross_rune.py has the same numbers). `signs` small crosses round its band. */
+function crossRune(g: CanvasRenderingContext2D, S: number, signs: number) {
+  const line = (x0: number, y0: number, x1: number, y1: number, w: number) => { g.lineWidth = w * S; g.beginPath(); g.moveTo(x0 * S, y0 * S); g.lineTo(x1 * S, y1 * S); g.stroke(); };
+  const ring = (r: number, w: number) => { g.lineWidth = w * S; g.beginPath(); g.arc(0, 0, r * S, 0, Math.PI * 2); g.stroke(); };
+  g.lineCap = "butt"; ring(0.473, 0.014); ring(0.35, 0.012);
+  /* small crosses round the band, a tick between each two */
+  for (let i = 0; i < signs; i++) {
+    const a = (i / signs) * Math.PI * 2, sx = Math.sin(a), sy = -Math.cos(a), tx = Math.cos(a), ty = Math.sin(a), b = a + Math.PI / signs;
+    line(sx * 0.387, sy * 0.387, sx * 0.439, sy * 0.439, 0.012);
+    line(sx * 0.413 - tx * 0.026, sy * 0.413 - ty * 0.026, sx * 0.413 + tx * 0.026, sy * 0.413 + ty * 0.026, 0.012);
+    line(Math.sin(b) * 0.455, -Math.cos(b) * 0.455, Math.sin(b) * 0.37, -Math.cos(b) * 0.37, 0.007);
   }
+  /* the small circle ahead of the palm is the band alone: two crosses turning against each other read as a star */
+  if (signs < 12) return;
+  /* the big cross, right to the ring, a short bar near each end */
+  line(-0.35, 0, 0.35, 0, 0.026); line(0, -0.35, 0, 0.35, 0.026);
+  for (const s of [-1, 1]) { line(s * 0.27, -0.038, s * 0.27, 0.038, 0.016); line(-0.038, s * 0.27, 0.038, s * 0.27, 0.016); }
+  /* a smaller cross on the slant in each quarter */
+  for (const x of [-0.15, 0.15]) for (const y of [-0.15, 0.15]) { line(x - 0.06, y - 0.06, x + 0.06, y + 0.06, 0.016); line(x - 0.06, y + 0.06, x + 0.06, y - 0.06, 0.016); }
 }
 
 /** Clean concentric geometric energy rings & aperture ticks, white on transparent; shader tints them. */
-function circle(segments: number, _seed: number): THREE.CanvasTexture {
-  const S = 512, c = document.createElement("canvas"); c.width = c.height = S;
+export function runeCanvas(segments: number, style = runeStyle(), S = 512): HTMLCanvasElement {
+  const c = document.createElement("canvas"); c.width = c.height = S;
   const g = c.getContext("2d")!;
-  const style = chosenStyle();
-  g.translate(S / 2, S / 2); g.strokeStyle = "#fff"; g.fillStyle = "#fff"; g.lineCap = "round";
+  g.translate(S / 2, S / 2); if (style) g.scale(S / 512, S / 512); g.strokeStyle = "#fff"; g.fillStyle = "#fff"; g.lineCap = "round";
 
   const ring = (r: number, w: number) => { g.lineWidth = w; g.beginPath(); g.arc(0, 0, r, 0, Math.PI * 2); g.stroke(); };
   const poly = (sides: number, r: number, w: number, rot = 0) => {
@@ -34,7 +64,8 @@ function circle(segments: number, _seed: number): THREE.CanvasTexture {
     g.stroke();
   };
 
-  if (style === 2) {
+  if (style === 0) crossRune(g, S, segments);
+  else if (style === 2) {
     // Segmented Arc Dial
     ring(168, 4);
     for (let i = 0; i < 6; i++) {
@@ -98,7 +129,7 @@ function circle(segments: number, _seed: number): THREE.CanvasTexture {
       g.lineWidth = 10; g.beginPath(); g.arc(0, 0, 220, a - 0.24, a + 0.24); g.stroke();
     }
   } else {
-    // Style 1 (Default): Concentric Aperture Iris (clean camera-blade geometry, zero stars/runes)
+    // Style 1: Concentric Aperture Iris (clean camera-blade geometry, zero stars/runes)
     ring(240, 7); ring(188, 3); ring(114, 5);
     const blades = Math.max(8, Math.min(12, segments));
     for (let i = 0; i < blades; i++) {
@@ -110,19 +141,21 @@ function circle(segments: number, _seed: number): THREE.CanvasTexture {
     }
   }
 
-  const t = new THREE.CanvasTexture(c); t.anisotropy = 4; return t;
+  return c;
 }
+const circle = (segments: number) => { const t = new THREE.CanvasTexture(runeCanvas(segments)); t.anisotropy = 4; return t; };
+const RUNES = [12, 8];
 const add = { transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, toneMapped: false, side: THREE.DoubleSide } as const;
 
 /** Two circles on one axis, turning against each other: the big one at the wrist, a small one ahead of the palm. */
 export class Runes {
   readonly group = new THREE.Group();
   private rings: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>[] = [];
-  private open = 0;
+  private open = 0; private drawn = version;
   private static Z = new THREE.Vector3(0, 0, 1);
   constructor(look: Look, /** drawn over a hand that is itself drawn over the world */ over = false) {
-    for (const [i, n] of [12, 8].entries()) {
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ ...add, depthTest: !over, uniforms: { uMap: { value: circle(n, 11 + i * 31) }, uA: { value: look.a }, uB: { value: look.b }, uPower: { value: 0 } },
+    for (const n of RUNES) {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ ...add, depthTest: !over, uniforms: { uMap: { value: circle(n) }, uA: { value: look.a }, uB: { value: look.b }, uPower: { value: 0 } },
         vertexShader: "varying vec2 vU; void main(){ vU=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }",
         fragmentShader: "varying vec2 vU; uniform sampler2D uMap; uniform vec3 uA,uB; uniform float uPower; void main(){ float l=texture2D(uMap,vU).a; float r=length(vU-.5)*2.; float haze=smoothstep(.55,.9,r)*(1.-smoothstep(.94,1.,r))*.16; gl_FragColor=vec4((mix(uA,uB,l*.55)*l+uA*haze)*uPower,1.);\n#include <colorspace_fragment>\n}" }));
       m.frustumCulled = false; m.renderOrder = over ? 1002 : 8; this.rings.push(m); this.group.add(m);
@@ -133,10 +166,13 @@ export class Runes {
   set(at: THREE.Vector3, way: THREE.Vector3, size: number, power: number, time: number, dt: number) {
     this.open += ((power > 0.04 ? 1 : 0) - this.open) * (1 - Math.exp(-dt * 11));
     this.group.visible = this.open > 0.01; if (!this.group.visible) return;
+    /* another style was picked: drawn anew, now */
+    if (this.drawn !== version) { this.drawn = version; this.rings.forEach((m, i) => { const u = m.material.uniforms.uMap!; (u.value as THREE.Texture).dispose(); u.value = circle(RUNES[i]!); }); }
     this.group.position.copy(at); this.group.quaternion.setFromUnitVectors(Runes.Z, way);
     const a = this.rings[0]!, b = this.rings[1]!;
     a.scale.setScalar(size * (0.3 + 0.7 * this.open)); b.scale.setScalar(size * 0.56 * (0.2 + 0.8 * this.open));
-    a.rotation.z = time * 0.9 + (1 - this.open) * 2.5; b.rotation.z = -time * 1.7; b.position.z = size * 0.42 * this.open;
+    const pace = runeStyle() === 0 ? 0.35 : 1; // his cross turns slowly enough to be read
+    a.rotation.z = time * 0.9 * pace + (1 - this.open) * 2.5; b.rotation.z = -time * 1.7 * pace; b.position.z = size * 0.42 * this.open;
     for (const m of this.rings) m.material.uniforms.uPower!.value = this.open * (0.85 + Math.sin(time * 13) * 0.1);
   }
   dispose() { for (const m of this.rings) { (m.material.uniforms.uMap!.value as THREE.Texture).dispose(); m.material.dispose(); m.geometry.dispose(); } this.group.removeFromParent(); }

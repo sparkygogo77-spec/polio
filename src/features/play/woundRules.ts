@@ -183,10 +183,13 @@ function basis(dir: V3) {
 
 export const RAYGUN_SPLASH_MAX = 6, RAYGUN_BODY_MAX = 2;
 
+/** A slider's number, or 1 (as it comes) for one that is broken. */
+const scaleOf = (v: number) => (Number.isFinite(v) && v >= 0 ? v : 1);
+
 /** `s`: J's physics sliders (the saved ones unless given): how hard it shoves, how wide the splash's push is, and how
  *  strong a blast takes legs off. `hit.splashRadius` is the gun's own radius; it is scaled here, once. */
 export function resolveRayGunImpact(hit: RayGunHit, s: Readonly<PhysicsSettings> = getPhysicsSettings()): { mode: RayGunHit["mode"]; pushRadius: number; affected: RayGunOutcome[] } {
-  const dir = norm(hit.bulletDir), speed = Math.max(1, hit.bulletSpeed ?? 60), rand = rng(hit.seed ?? 1);
+  const dir = norm(hit.bulletDir), speed = Number.isFinite(hit.bulletSpeed) ? Math.max(1, hit.bulletSpeed!) : 60, shove = scaleOf(s.knockbackScale), rand = rng(hit.seed ?? 1);
   const { side, up } = basis(dir);
   const living = hit.mobs.filter(m => m.alive !== false);
   const limb = (part: DetachedLimb["part"], base: V3, sideSign: number, forward: number): DetachedLimb => {
@@ -198,14 +201,15 @@ export function resolveRayGunImpact(hit: RayGunHit, s: Readonly<PhysicsSettings>
   };
 
   if (hit.mode === "splash") {
-    const pushRadius = Math.max(0.75, Math.min(1.6, (hit.splashRadius ?? 3) * 0.35)) * s.rayGunSplashScale;
+    const pushRadius = Math.max(0.75, Math.min(1.6, (Number.isFinite(hit.splashRadius) ? hit.splashRadius! : 3) * 0.35)) * scaleOf(s.rayGunSplashScale);
+    if (pushRadius <= 0) return { mode: "splash", pushRadius: 0, affected: [] }; // the slider at nothing: no push, not even at its centre
     const near = living.map(m => ({ m, d: len(sub(m.at, hit.origin)) }))
       .filter(x => x.d <= pushRadius).sort((a, b) => a.d - b.d).slice(0, RAYGUN_SPLASH_MAX);
     const affected = near.map(({ m, d }): RayGunOutcome => {
       const strength = Math.round((1 - d / pushRadius * 0.7) * 1000) / 1000; // 1 at the centre, 0.3 at the edge
       const out = norm(sub(m.at, hit.origin), side);
       const flat = norm([out[0], 0, out[2]], side);
-      const push = r3(mul(add(add(mul(flat, 14 * strength), mul(up, 6 * strength)), mul(dir, 3 * strength)), s.knockbackScale));
+      const push = r3(mul(add(add(mul(flat, 14 * strength), mul(up, 6 * strength)), mul(dir, 3 * strength)), shove));
       const legs = losesLimb(strength, s);
       const base: RayGunOutcome = { id: m.id, kind: m.kind, distance: Math.round(d * 1000) / 1000, strength, knockbackImpulse: push,
         legsSevered: false, armsSevered: false, state: "staggered", alive: true, detached: [] };
@@ -226,7 +230,7 @@ export function resolveRayGunImpact(hit: RayGunHit, s: Readonly<PhysicsSettings>
     .filter(x => x.t > tAt && x.t - tAt < 1.2 && x.off < 0.6).sort((a, b) => a.t - b.t).slice(0, RAYGUN_BODY_MAX - 1).map(x => x.m);
   const affected = [target, ...behind].map((m, i): RayGunOutcome => {
     const strength = i === 0 ? 1 : 0.4;
-    const push = r3(mul(add(mul(dir, speed * 0.45 * strength), mul(up, speed * 0.12 * strength)), s.knockbackScale));
+    const push = r3(mul(add(mul(dir, speed * 0.45 * strength), mul(up, speed * 0.12 * strength)), shove));
     if (i > 0) return { id: m.id, kind: m.kind, distance: Math.round(len(sub(m.at, hit.origin)) * 1000) / 1000, strength, knockbackImpulse: push,
       legsSevered: false, armsSevered: false, state: "staggered", alive: true, detached: [] };
     const crawl = crawls(m.kind);

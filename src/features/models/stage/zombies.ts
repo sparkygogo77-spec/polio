@@ -145,6 +145,7 @@ export class ZombieMode {
   flow: Flow | null = null;
   flowKey = 0;
   flowCheck = 0;
+  private editSeen = -1;
   labels: Label[] = [];
   group = new THREE.Group();
   moment: Moment | null = null;
@@ -199,7 +200,7 @@ export class ZombieMode {
     const i = Math.floor(x), k = Math.floor(z), h = Math.floor(near + 1e-3), key = ((i + 1e4) * 2e4 + k + 1e4) * 1024 + h + 512;
     let y = this.floors.get(key);
     if (y === undefined) {
-      if (this.edited.has(x, z)) y = this.edited.floor(x, z, h, this.stage.groundAt(i + 0.5, k + 0.5));
+      if (this.edited.has(x, z)) y = this.edited.floor(x, z, h, this.stage.gen?.groundAt?.(i + 0.5, k + 0.5) ?? this.stage.groundAt(i + 0.5, k + 0.5));
       else y = floorOnWay(this.stage.oneWorld(), i + 0.5, k + 0.5, h);
       this.floors.set(key, y);
     }
@@ -323,12 +324,15 @@ export class ZombieMode {
     const me = this.playerAt();
     /* another place under him: the old spots are inside its rock, or over it */
     if (this.stage.gen !== this.madeIn) { this.placeSpawners(); this.flow = null; }
-    /* The flow field: again when the player crosses a cell or the ground under it changes (checked each second). */
+    /* The flow field: again when the player crosses a cell, terrain is edited (dug crater / placed wall), or the ground under it changes. */
+    const editVer = this.stage.playKit?.()?.edits.editVersion ?? this.stage.flyer?.edits?.editVersion ?? 0;
+    const edited = editVer !== this.editSeen;
     this.flowCheck -= dt;
-    if (this.flowCheck <= 0 || !this.flow || flowStale(this.flow, me.x, me.z)) this.lookRound(me);
-    if (!this.flow || flowStale(this.flow, me.x, me.z) || (this.flowCheck <= 0 && groundKey(this.flow, (x, z) => this.ground(x, z)) !== this.flowKey)) {
+    if (edited || this.flowCheck <= 0 || !this.flow || flowStale(this.flow, me.x, me.z)) this.lookRound(me);
+    if (!this.flow || edited || flowStale(this.flow, me.x, me.z) || (this.flowCheck <= 0 && groundKey(this.flow, (x, z) => this.ground(x, z)) !== this.flowKey)) {
       this.flow = this.makeFlow(me);
       this.flowKey = groundKey(this.flow, (x, z) => this.ground(x, z));
+      this.editSeen = editVer;
       this.flowCheck = 1;
     } else if (this.flowCheck <= 0) this.flowCheck = 1;
     const live = this.zs.filter((z) => z.alive);
@@ -337,10 +341,21 @@ export class ZombieMode {
     /* 🎛 GRAVITY: how fast a shoved body drops off a ledge, and how hard the ground grips it as it slides. At any
        setting a body off a ledge falls all the way before it walks again. */
     const g = getPhysicsSettings().gravityScale;
-    /* 🌍 SANDWORLD: a hit's shove carries the body back over the ground (never up a wall or into water), dying away */
+    /* 🌍 SANDWORLD: a hit's shove carries the body back over the ground (never up a wall or into water), dying away;
+       a crater dug under a standing zombie drops it into air so it falls to the new floor instead of hovering. */
     for (const z of this.zs) {
+      if (edited && z.rise <= 0) {
+        const surface = this.ground(z.p.x, z.p.z, z.p.y);
+        if (surface !== null && surface > z.p.y) { z.p.y = surface; z.air = false; }
+      }
       const still = z.knock.lengthSq() < 1e-4;
-      if (still && !z.air) continue;
+      if (still && !z.air) {
+        if (z.rise <= 0) {
+          const here = this.ground(z.p.x, z.p.z, z.p.y);
+          if (here !== null && z.p.y > here + 0.05) z.air = true;
+        }
+        if (!z.air) continue;
+      }
       const nx = z.p.x + z.knock.x * dt, nz = z.p.z + z.knock.z * dt, gy = this.ground(nx, nz, z.p.y);
       if (gy !== null && gy - z.p.y <= 0.6 && !this.wet(nx, nz, z.p.y)) {
         z.p.set(nx, Math.max(gy, z.p.y - FALL * g * dt), nz);
@@ -419,10 +434,11 @@ export class ZombieMode {
         gy = this.ground(nx, nz, z.p.y);
         if (live.some((o) => o !== z && Math.hypot(nx - o.p.x, nz - o.p.z) < 2 * HALF)) return;
       }
-      /* Up a block at most, down three at most, never into water. */
+      /* Up a block at most, down three at most, never into water. Stepping over a drop > 0.6 drops smoothly with gravity. */
       if (gy !== null && gy - z.p.y <= 1.05 && z.p.y - gy <= 3.05 && !this.wet(nx, nz, z.p.y) && !this.cutsCorner(z, nx, nz)) {
         z.moved = Math.hypot(nx - z.p.x, nz - z.p.z);
-        z.p.set(nx, gy, nz);
+        if (z.p.y - gy > 0.6) { z.p.set(nx, z.p.y, nz); z.air = true; }
+        else z.p.set(nx, gy, nz);
       }
       turnToward(z, x, y, dt);
     } else {

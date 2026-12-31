@@ -109,6 +109,8 @@ export class Scorch {
     this.frame++;
     let keep = 0;
     for (const b of this.burning) {
+      /* Already smashed into debris: never resurrect the hidden instance slot or double-count done.burnt. */
+      if (!this.refs.has(b.c)) continue;
       b.t += stepDt;
       if (b.t < 0) { this.burning[keep++] = b; continue; }
       if (b.t >= CATCH + CHAR + SHRINK) { this.drop(b.c, b.refs, this.dirtyMatrix); this.done.burnt++; this.onChange(b.x, b.z); if (b.a < 0.3) this.onAsh(b.x, b.y, b.z); continue; }

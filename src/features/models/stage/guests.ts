@@ -10,6 +10,7 @@ import { classifyLoaded, isScenery } from "@/features/creatures/behave";
 import { massOf } from "@/features/creatures/fight";
 import { natureOf } from "@/features/creatures/mind";
 import { savedSize } from "@/features/creatures/sizes";
+import { realOf } from "@/features/creatures/realSize";
 import { standing } from "@/features/sizechart/measure";
 import { groundStep, separate, spots, type Body } from "@/features/creatures/herd";
 import { ModelStage } from "../viewer";
@@ -66,11 +67,11 @@ export async function applyGuests(this: ModelStage, list: { id: string; name: st
   const errors: string[] = [];
   if (items.length || this.anvil?.shelf.length) errors.push(...((await this.anvilOf()?.setShelf(items.map(({ id, name, url }) => ({ id, name, url })))) ?? []));
   const want = new Map(list.map((g) => [g.id, g]));
-  const kept = new Map<string, { x: number; z: number; heading: number; size: number }>();
+  const kept = new Map<string, { x: number; z: number; heading: number; size: number; boss: boolean }>();
   for (const g of [...this.guests]) {
     const w = want.get(g.id);
     if (w && w.url === g.url) continue;
-    if (w) kept.set(g.id, { x: g.base.x, z: g.base.z, heading: g.heading, size: g.size });
+    if (w) kept.set(g.id, { x: g.base.x, z: g.base.z, heading: g.heading, size: g.size, boss: !!realOf(g.url) });
     g.dispose();
     this.shapes?.delete(g.id);
     this.hunterOf?.delete(g.id + g.url);
@@ -101,7 +102,8 @@ export async function applyGuests(this: ModelStage, list: { id: string; name: st
     const saved = savedSize(g.url, () => standing(g.root, g.clips)?.dims ?? null); /* 📏 SIZECHART: at the size chart's size */
     if (saved) g.setSize(saved);
     const k = kept.get(g.id);
-    if (k) { g.setSize(k.size); g.heading = k.heading; g.place(k.x, k.z, ground); } else added.push(g);
+    /* A size is a number for ONE file. The file swapped in keeps its own (J's slider, the chart, life size); one with none takes the last one's over, but never a boss's: Godzilla is about ten times its file. */
+    if (k) { if (!saved && !k.boss && !realOf(g.url)) g.setSize(k.size); g.heading = k.heading; g.place(k.x, k.z, ground); } else added.push(g);
   }
   const firstFill = this.guests.length === added.length && added.length > 0;
   const order = (id: string) => list.findIndex((x) => x.id === id);

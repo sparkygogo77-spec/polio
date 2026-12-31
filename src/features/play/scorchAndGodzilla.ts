@@ -36,18 +36,20 @@ type Cell = { x: number; z: number };
 type Wood = Cell & { y: number; kind: "trunk" | "canopy" };
 type Pig = Cell & { id: string; dose: number; stage: typeof pig.stages[number] };
 type Strike = Cell & { foot: "left" | "right"; cameraImpulse: number; groundImpulse: number };
+/** Joining to text writes -0 as "0", so both zeros share one cell. */
 const key = (x: number, z: number) => Math.floor(x) + "," + Math.floor(z);
+const real = (x: number, z: number) => Number.isFinite(x) && Number.isFinite(z);
 const smooth = (t: number) => t * t * (3 - 2 * t);
 
 /** Sparse map. Ash persists until the host unloads the cell or reheats it. */
 export class ScorchMap {
   private lit = new Map<string, number>();
   private tick = 0;
-  ignite(x: number, z: number) { this.lit.set(key(x, z), this.tick); }
-  unload(x: number, z: number) { this.lit.delete(key(x, z)); }
+  ignite(x: number, z: number) { if (real(x, z)) this.lit.set(key(x, z), this.tick); }
+  unload(x: number, z: number) { if (real(x, z)) this.lit.delete(key(x, z)); }
   step() { this.tick++; }
   sample(x: number, z: number) {
-    const start = this.lit.get(key(x, z));
+    const start = real(x, z) ? this.lit.get(key(x, z)) : undefined;
     if (start === undefined) return { stage: heat.stages[0], emission: 0 };
     const remaining = 1 - (this.tick - start) / heat.coolingTicks;
     if (remaining <= 0) return { stage: heat.stages[2], emission: 0 };
@@ -67,7 +69,9 @@ export class BurningTree {
   constructor(blocks: Wood[]) {
     const trunks = blocks.filter(b => b.kind === "trunk");
     if (!trunks.length) throw new Error("A tree needs a trunk");
-    this.base = { ...trunks.reduce((a, b) => a.y <= b.y ? a : b) };
+    // The lowest trunk with a real place; a broken one is the base only when there is nothing else.
+    const placed = trunks.filter(b => real(b.x, b.z) && Number.isFinite(b.y));
+    this.base = { ...(placed.length ? placed : trunks).reduce((a, b) => a.y <= b.y ? a : b) };
     this.blocks = blocks.map(b => ({ ...b, stage: "intact" }));
   }
 
@@ -78,7 +82,9 @@ export class BurningTree {
     this.age++;
     let support = 0, trunks = 0;
     for (const b of this.blocks) {
-      const elapsed = this.age - Math.max(0, b.y - y) * tree.ticksPerLevel;
+      // A block with a broken height burns along with the base.
+      const rise = Number.isFinite(b.y - y) ? Math.max(0, b.y - y) : 0;
+      const elapsed = this.age - rise * tree.ticksPerLevel;
       const duration = b.kind === "trunk" ? tree.trunkBurnTicks : tree.canopyBurnTicks;
       b.stage = elapsed < 0 ? "intact" : elapsed < duration ? "burning" : "charred";
       if (b.kind === "trunk") {
@@ -86,8 +92,8 @@ export class BurningTree {
         support += 1 - Math.min(1, Math.max(0, elapsed / duration));
       }
     }
-    this.integrity = support / trunks;
-    if (this.integrity > tree.collapseIntegrity) return [];
+    this.integrity = trunks ? Math.min(1, Math.max(0, support / trunks)) : 0;
+    if (!(Number.isFinite(this.integrity) && this.integrity <= tree.collapseIntegrity)) return [];
     this.falling++;
     this.fallDegrees = tree.fallDegrees * (this.falling / tree.fallTicks) ** 2;
     return this.falling === tree.fallTicks ? this.blocks.splice(0) : [];
@@ -101,6 +107,7 @@ export function createPig(id: string, x: number, z: number): Pig {
 /** Crisp is terminal. Remove the actor on receipt of its drop. */
 export function cookPig(actor: Pig, ground: ScorchMap, fire = false, drop: "cooked_pork" | "bacon" = "cooked_pork") {
   if (actor.stage === "crisp") return [];
+  if (!Number.isFinite(actor.dose)) actor.dose = 0;
   actor.dose += fire ? pig.fireHeat : ground.sample(actor.x, actor.z).emission;
   if (actor.dose >= pig.singedDose) actor.stage = "singed";
   if (actor.dose < pig.crispDose) return [];

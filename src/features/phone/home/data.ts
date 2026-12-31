@@ -14,6 +14,14 @@ export const usePhone = create<Now>()(() => ({ home: null, off: "", asked: false
 
 /** Through the phone's door the small feed; on the PC itself the Helper's whole one, cut the same way. */
 let road: "door" | "helper" | null = null, last = "", reading: AbortController | null = null;
+const isRow = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+/** The door's answer, or null when it is cut short or not a feed. */
+function feedIn(text: string): HomeFeed | null {
+  try {
+    const home = (JSON.parse(text) as { home?: Partial<HomeFeed> | null } | null)?.home;
+    return home && [home.chats, home.notes, home.starts, home.rounds, home.asks].every((list) => Array.isArray(list) && list.every(isRow)) ? (home as HomeFeed) : null;
+  } catch { return null; }
+}
 /** `again`: a Retry press: drop the read that hangs and ask anew. */
 export async function readPhone(again = false): Promise<void> {
   if (reading && !again) return;
@@ -26,20 +34,28 @@ export async function readPhone(again = false): Promise<void> {
   try {
     if (road !== "helper") {
       const r = await fetch("/phone/home/feed", { cache: "no-cache", signal }).catch(() => null);
+      /* given up or replaced: the catch below says which */
+      if (signal.aborted) throw new Error("off");
       if (r?.status === 401) { window.location.href = "/phone"; return; }
       if (r?.ok && /json/.test(r.headers.get("content-type") ?? "")) {
-        road = "door";
-        const text = await r.text();
-        if (text !== last) { last = text; usePhone.setState({ home: (JSON.parse(text) as { home: HomeFeed }).home, off: "", asked: true }); } else usePhone.setState({ off: "", asked: true });
-        return;
+        const text = await r.text(), same = !!text && text === last, home = same ? null : feedIn(text);
+        /* only a feed that reads settles the road: a broken one counts as no answer, so the Helper is still tried */
+        if (same || home) {
+          road = "door"; last = text;
+          usePhone.setState(home ? { home, off: "", asked: true } : { off: "", asked: true });
+          return;
+        }
       }
       if (road === "door") throw new Error("off");
     }
     const r = await fetch(`${HELPER_ORIGIN}/lanes`, { cache: "no-store", signal });
     if (!r.ok) throw new Error("off");
+    /* the same here: a broken answer throws before it settles the road, so the door is asked again next time */
+    const j: unknown = await r.json();
+    if (!isRow(j)) throw new Error("off");
+    const home = homeOf(j.feed, Array.isArray(j.presses) ? j.presses : []);
     road = "helper";
-    const j = (await r.json()) as { feed?: unknown; presses?: unknown[] };
-    usePhone.setState({ home: homeOf(j.feed, Array.isArray(j.presses) ? j.presses : []), off: "", asked: true });
+    usePhone.setState({ home, off: "", asked: true });
   } catch { if (reading === mine) usePhone.setState({ off: PC_OFF, asked: true }); } finally { clearTimeout(slow); clearTimeout(stop); if (reading === mine) reading = null; }
 }
 let feeds = 0, stopFeed: (() => void) | null = null;

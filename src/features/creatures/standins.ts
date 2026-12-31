@@ -1,3 +1,4 @@
+import type { Caliber } from "../play/momentumKnockback";
 import type { HeatSource, Extinguisher } from "../play/villagerBurn";
 import { burnZoneOf, standingVillager, hitZoneOf, type StandingVillager } from "./ragdoll";
 import { Ragdoll } from "./villagerFall";
@@ -83,9 +84,9 @@ export class Standins {
     return m.villager?.extinguish(how) ?? true;
   }
   /** 🌍 SANDWORLD (J, note 63: "kill him and all that"): a hit from your gun or a power; it falls at 0 and gets up 8 s later. */
-  hurt(m: Standin, dir: [number, number], by = 1, damage?: number, zone?: string) {
+  hurt(m: Standin, dir: [number, number], by = 1, damage?: number, zone?: string, caliber: Caliber = "9mm", point?: THREE.Vector3) {
     if (m.down !== null) return;
-    m.villager?.hit("9mm", hitZoneOf(zone ?? "chest"), { x: dir[0], z: dir[1] });
+    m.villager?.hit(caliber, hitZoneOf(zone ?? "chest"), { x: dir[0], z: dir[1] }, point);
     m.reaction?.motor.strike(zone, damage ? damage/36 : by*0.7, dir, m.heading);
     m.hp -= by >= 1e5 ? 1e9 : damage ? damage / 6 : by * 4;
     m.x += dir[0] * 0.25; m.z += dir[1] * 0.25;
@@ -121,13 +122,17 @@ export class Standins {
         head.rotation.set(0, 0, motor.neck); torso.rotation.z = motor.bend;
         legs[0]!.rotation.x = motor.stagger; legs[1]!.rotation.x = -0.55 * motor.stagger;
       }
-      // Advance even off camera. Only charge the new burn damage, preserving shot damage.
-      const before = m.villager?.burn?.hp ?? 20;
-      const status = m.villager?.step(dt, this.ground);
-      if (status && m.down === null) {
-        m.hp -= before - status.hp;
-        if (m.hp <= 0) this.drop(m, [Math.sin(m.heading), Math.cos(m.heading)], status.origin ?? undefined, .4);
-        else if (far) continue;
+      // Advance even off camera while alive (dead corpses stay down without ticking burn AI or pose offsets).
+      let status: ReturnType<NonNullable<Standin["villager"]>["step"]> | undefined;
+      if (m.down === null) {
+        if (m.villager?.burn && (this.waterLevel?.(m.x, m.z) ?? -Infinity) > this.ground(m.x, m.z) + .1) m.villager.extinguish("water");
+        const before = m.villager?.burn?.hp ?? 20;
+        status = m.villager?.step(dt, this.ground);
+        if (status) {
+          m.hp -= before - status.hp;
+          if (m.hp <= 0) this.drop(m, [Math.sin(m.heading), Math.cos(m.heading)], status.origin ?? undefined, .4);
+          else if (far) continue;
+        }
       }
       if (m.down !== null) {
         m.down += dt;

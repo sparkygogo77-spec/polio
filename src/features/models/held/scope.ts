@@ -1,10 +1,14 @@
 import * as THREE from "three";
 import { DSR50 } from "../../play/rifleDefaults";
 
-export function throughScope(name: string, aim: number, load: number, scope: boolean) {
+/** The other rifles whose scope is a hollow tube: aimed with no lens, the tube's inside filled nine tenths of the screen (FABLEGUNS).
+ *  Some of their models have no scope at all: only one that was found on the model (`optic`) opens the lens. */
+const TUBE = /awm|barrett|ballista/i;
+
+export function throughScope(name: string, aim: number, load: number, scope: boolean, optic = false) {
   if (!scope || !Number.isFinite(aim) || !Number.isFinite(load)) return false;
   const a = Math.min(1, Math.max(0, aim)), l = Math.min(1, Math.max(0, load));
-  return a * (1 - l) >= .85 && DSR50.test(name);
+  return a * (1 - l) >= .85 && (DSR50.test(name) || (optic && TUBE.test(name)));
 }
 
 /** Replace the hand pass at eye relief. The world is already zoomed.

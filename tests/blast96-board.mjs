@@ -3,7 +3,7 @@
  * 💥 BLAST96 (no server): the held view's practice board as it is (PracticeBoard.ts with three, no page): an eye 5 m out
  * fires each gun's family at it, the same spot again through the hole, then the Blast; pieces fly and are bounded.
  *
- *   node tests/blast96-board.mjs
+ *   node --import ./tests/lib/ts-resolve.mjs tests/blast96-board.mjs
  */
 import { registerHooks } from "node:module";
 import { checker } from "./header-lib.mjs";

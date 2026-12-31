@@ -1,3 +1,4 @@
+// No server. node --import ./tests/lib/ts-resolve.mjs tests/wound-rounds.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as T from "three";

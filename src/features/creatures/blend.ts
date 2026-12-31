@@ -104,3 +104,39 @@ export function loopClip<C extends { name: string; duration: number; tracks: THR
   if (!k) { k = mendLoop(clip, seconds, make); seamless.set(clip, k); seamless.set(k, k); }
   return k;
 }
+
+/**
+ * 🎬 C131MOVES (J: "transitions should be smoother"): one clip straight into another with no step, for a rig whose clips are
+ * played one at a time (a gun in the hand). On a change every part keeps the pose it is seen in; what is left between that and
+ * the new clip's own pose is eased away over `seconds`. A part already where the new clip starts is never slowed, so a shot's
+ * slide is as quick as before. A change in the middle of another change starts from what is on screen, not from either clip.
+ *
+ * Each frame: `undo()`, change clip (`from()` first), `mixer.update()`, `ease(dt)`.
+ */
+export class PoseCarry {
+  private parts: { o: THREE.Object3D; p: THREE.Vector3; q: THREE.Quaternion; dp: THREE.Vector3; dq: THREE.Quaternion; seenP: THREE.Vector3; seenQ: THREE.Quaternion }[] = [];
+  private t = 1; private long = 0; private fresh = false;
+  constructor(objects: Iterable<THREE.Object3D>) {
+    for (const o of new Set(objects)) this.parts.push({ o, p: o.position.clone(), q: o.quaternion.clone(), dp: o.position.clone().set(0, 0, 0), dq: o.quaternion.clone().identity(), seenP: o.position.clone(), seenQ: o.quaternion.clone() });
+  }
+  get busy() { return this.fresh || this.t < this.long; }
+  /** The clip's own pose again (the mixer only writes what changed, so it must find what it left). */
+  undo() { for (const a of this.parts) { a.o.position.copy(a.p); a.o.quaternion.copy(a.q); } }
+  /** The clip is about to change: ease from what was last seen. */
+  from(seconds: number) { this.fresh = seconds > 0; this.t = 0; this.long = Math.max(0, seconds); }
+  ease(dt: number) {
+    const start = this.fresh;
+    if (!start) this.t += dt;
+    const x = this.long > 0 ? Math.min(1, this.t / this.long) : 1, w = start ? 1 : 1 - x * x * x * (x * (x * 6 - 15) + 10);
+    for (const a of this.parts) {
+      const { o } = a;
+      a.p.copy(o.position); a.q.copy(o.quaternion);
+      if (start) { a.dp.copy(a.seenP).sub(o.position); a.dq.copy(o.quaternion).invert().premultiply(a.seenQ); if (a.dq.w < 0) a.dq.set(-a.dq.x, -a.dq.y, -a.dq.z, -a.dq.w); }
+      if (w > 0) { o.position.addScaledVector(a.dp, w); o.quaternion.premultiply(a.seenQ.identity().slerp(a.dq, w)); }
+      a.seenP.copy(o.position); a.seenQ.copy(o.quaternion);
+    }
+    this.fresh = false;
+  }
+  /** Something after this moved a part (a hand steadying the gun): that is what is on screen. */
+  saw(o: THREE.Object3D) { const a = this.parts.find((x) => x.o === o); if (a) { a.seenP.copy(o.position); a.seenQ.copy(o.quaternion); } }
+}

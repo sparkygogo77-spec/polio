@@ -179,19 +179,19 @@ function coral(G: Grid, i: number, k: number, g: number, r: () => number) {
 
 /** A whale fall: a spine along x and arching ribs of bone block, a skull at the front. */
 function whale(G: Grid, i: number, k: number, g: number, len: number) {
-  const y = g + 1;
-  for (let s = -len / 2; s < len / 2; s++) G.set(i + s, y + 2, k, "bone_block");
-  for (let s = -len / 2 + 4; s < len / 2 - 6; s += 3) {
-    const rib = Math.round(5 * Math.sin(((s + len / 2) / len) * Math.PI) + 2);
+  const y = g + 1, half = Math.floor(len / 2), end = len - half;
+  for (let s = -half; s < end; s++) G.set(i + s, y + 2, k, "bone_block");
+  for (let s = -half + 4; s < end - 6; s += 3) {
+    const rib = Math.round(5 * Math.sin(((s + half) / Math.max(1, len)) * Math.PI) + 2);
     for (const side of [-1, 1]) for (let t = 0; t <= rib; t++) { const a = (t / rib) * Math.PI * 0.95; G.set(i + s, y + 2 + Math.round(Math.sin(a) * rib * 0.9), k + side * Math.round((1 - Math.cos(a)) * rib * 0.6), "bone_block"); }
   }
-  for (let a = 0; a < 5; a++) for (let b = -2; b <= 2; b++) for (let c = 0; c < 3; c++) if (a === 0 || a === 4 || Math.abs(b) === 2 || c === 2) G.set(i + len / 2 + a, y + c, k + b, "bone_block");
+  for (let a = 0; a < 5; a++) for (let b = -2; b <= 2; b++) for (let c = 0; c < 3; c++) if (a === 0 || a === 4 || Math.abs(b) === 2 || c === 2) G.set(i + end + a, y + c, k + b, "bone_block");
 }
 
 /** A sunken hull on its side: spruce planks with holes, a broken mast, a sea lantern still lit. */
 function wreck(G: Grid, i: number, k: number, g: number, along: boolean, L: number, seed: number) {
-  const y = g + 1, tilt = 1;
-  for (let a = -L / 2; a < L / 2; a++) for (let b = -3; b <= 3; b++) for (let t = 0; t < 6; t++) {
+  const y = g + 1, tilt = 1, half = Math.floor(L / 2), end = L - half;
+  for (let a = -half; a < end; a++) for (let b = -3; b <= 3; b++) for (let t = 0; t < 6; t++) {
     const taper = Math.max(0, Math.abs(a) - (L / 2 - 4)) * 0.8;
     const r = 3 - taper;
     if (Math.abs(b) > r) continue;

@@ -46,14 +46,25 @@ export class GodView {
     this.ash.setColorAt(i, this.C.setScalar(0.06 + Math.random() * 0.22)); this.ash.instanceMatrix.needsUpdate = true; this.ash.instanceColor!.needsUpdate = true;
   }
   step(dt: number, d: Debris) {
-    this.clock += dt; (this.haze.material as THREE.ShaderMaterial).uniforms.t!.value = this.clock;
-    for (let i = 0; i < EMBERS; i++) { if (this.ev[i * 4 + 3]! <= 0) continue; this.ev[i * 4 + 3]! -= dt; if (this.ev[i * 4 + 3]! <= 0) { this.ep[i * 3 + 1] = -999; continue; } for (let k = 0; k < 3; k++) this.ep[i * 3 + k]! += this.ev[i * 4 + k]! * dt; }
-    this.embers.geometry.getAttribute("position").needsUpdate = true;
-    if (d.moving || this.blocks.count !== d.n) {
-      for (let i = 0; i < d.n; i++) { const s = d.size[i]!; this.blocks.setMatrixAt(i, this.M.compose(this.P.set(d.x[i]!, d.y[i]! + s / 2, d.z[i]!), this.Q.setFromEuler(this.E.set(d.turn[i]!, i, d.turn[i]! * 0.6)), this.S.setScalar(s))); this.blocks.setColorAt(i, this.C.setHex(d.colour[i]!)); }
-      this.blocks.count = d.n; this.blocks.instanceMatrix.needsUpdate = true; this.blocks.instanceColor!.needsUpdate = true;
+    /* A bad frame time holds the haze and embers still; the blocks are still drawn where they are. */
+    if (Number.isFinite(dt) && dt >= 0) {
+      this.clock += dt; (this.haze.material as THREE.ShaderMaterial).uniforms.t!.value = this.clock;
+      let movedEmbers = false;
+      for (let i = 0; i < EMBERS; i++) { if (this.ev[i * 4 + 3]! <= 0) continue; movedEmbers = true; this.ev[i * 4 + 3]! -= dt; if (this.ev[i * 4 + 3]! <= 0) { this.ep[i * 3 + 1] = -999; continue; } for (let k = 0; k < 3; k++) this.ep[i * 3 + k]! += this.ev[i * 4 + k]! * dt; }
+      if (movedEmbers) this.embers.geometry.getAttribute("position").needsUpdate = true;
+    }
+    const n = Number.isFinite(d.n) ? Math.max(0, Math.min(MOST, Math.floor(d.n))) : 0;
+    if (d.moving || this.blocks.count !== n) {
+      for (let i = 0; i < n; i++) { const s = d.size[i]!; this.blocks.setMatrixAt(i, this.M.compose(this.P.set(d.x[i]!, d.y[i]! + s / 2, d.z[i]!), this.Q.setFromEuler(this.E.set(d.turn[i]!, i, d.turn[i]! * 0.6)), this.S.setScalar(s))); this.blocks.setColorAt(i, this.C.setHex(d.colour[i]!)); }
+      this.blocks.count = n; this.blocks.instanceMatrix.needsUpdate = true; this.blocks.instanceColor!.needsUpdate = true;
     }
   }
-  clear() { this.ash.count = 0; this.nextAsh = 0; this.blocks.count = 0; this.born.fill(-99); (this.haze.geometry.getAttribute("born") as THREE.BufferAttribute).needsUpdate = true; }
+  clear() {
+    this.ash.count = 0; this.nextAsh = 0; this.blocks.count = 0;
+    this.clock = 0; (this.haze.material as THREE.ShaderMaterial).uniforms.t!.value = 0;
+    this.born.fill(-99); this.nextHaze = 0; (this.haze.geometry.getAttribute("born") as THREE.BufferAttribute).needsUpdate = true;
+    this.M.makeScale(0, 0, 0); for (let i = 0; i < HAZE; i++) this.haze.setMatrixAt(i, this.M); this.haze.instanceMatrix.needsUpdate = true;
+    this.ep.fill(-999); this.ev.fill(0); this.nextEmber = 0; this.embers.geometry.getAttribute("position").needsUpdate = true;
+  }
   dispose() { for (const o of [this.blocks, this.ash, this.haze, this.embers]) { if (o !== this.blocks) o.geometry.dispose(); (o.material as THREE.Material).dispose(); if (o instanceof THREE.InstancedMesh) o.dispose(); } this.group.removeFromParent(); }
 }

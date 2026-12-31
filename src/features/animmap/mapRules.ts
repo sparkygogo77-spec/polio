@@ -31,6 +31,12 @@ export const relationOf = (t: Relation) => RELATIONS.find((r) => r.id === t) ?? 
 /** A press on a line steps it to the next relation (J corrects a guessed one; it stops being "guessed"). */
 export const nextRelation = (t: Relation): Relation => RELATIONS[(RELATIONS.findIndex((r) => r.id === t) + 1) % RELATIONS.length]!.id;
 
+/** What a step's flat box draws: its own small model, its take, the line doing its job (a step that names no model), or, for one that names a model with no small drawing (Doctor Doom's), words. */
+export function puppetKind(node: { clip?: ClipRef; model?: string }): "bull" | "take" | "line" | "none" {
+  if (node.model === "rage_bull") return "bull";
+  return node.clip ? "take" : node.model ? "none" : "line";
+}
+
 /** The universal motions: one icon each, the same on every model. Keys are the `icon` field of an anim. */
 export const UNIVERSAL = ["idle", "walk", "run", "eat", "attack", "hurt", "sleep", "swim", "turn", "pick-up", "use", "walk-bob"] as const;
 

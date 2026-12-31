@@ -8,6 +8,7 @@ import * as React from "react";
 import { RotateCcw } from "lucide-react";
 import { DOOM_ABILITIES, ITEMS } from "./hotbar";
 import { AIR_DEFAULTS, AIR_RANGES, clampAir, type AirSettings } from "./doomBeamLab";
+import { RUNE_STYLES, onRuneStyle, runeCanvas, runeStyle, setRuneStyle } from "../skins/doom/runes";
 import { NIGHT_MOB_SPAWN_EGGS } from "./nightMobs";
 import type { PlayKit } from "./kit";
 
@@ -19,6 +20,23 @@ const DIALS: (keyof AirSettings)[] = ["aimDelay", "angle", "forward", "side", "o
 
 /** The kept air-beam dials (this browser). */
 export function keptAir(): AirSettings { try { return clampAir(JSON.parse(localStorage.getItem(KEY) ?? "{}")); } catch { return { ...AIR_DEFAULTS }; } }
+
+/** ☄️ C131DOOMBEAM: the rune at his hands, drawn small on its own button. Press: the next style, on at once and kept. */
+function RuneButton() {
+  const [, redraw] = React.useReducer((n: number) => n + 1, 0), pic = React.useRef<HTMLCanvasElement>(null), style = runeStyle();
+  React.useEffect(() => onRuneStyle(redraw), []);
+  React.useEffect(() => {
+    const g = pic.current?.getContext("2d"); if (!g) return;
+    g.clearRect(0, 0, 96, 96); g.globalCompositeOperation = "source-over"; g.drawImage(runeCanvas(12, style, 96), 0, 0);
+    g.globalCompositeOperation = "source-in"; g.fillStyle = "#8dffb0"; g.fillRect(0, 0, 96, 96);
+  }, [style]);
+  return (
+    <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 4 }}>
+      <button type="button" data-doom-rune={style} title="The next rune style" onClick={() => setRuneStyle(style + 1)} style={{ ...line, height: 54, padding: "2px 12px 2px 4px" }}><canvas ref={pic} width={96} height={96} aria-hidden style={{ width: 48, height: 48 }} />Rune: {RUNE_STYLES[style]}</button>
+      {style !== 0 && <button type="button" data-doom-rune-cross="" onClick={() => setRuneStyle(0)} style={line}>Back to Cross</button>}
+    </div>
+  );
+}
 
 export function DoomBeamLabBody({ kit }: { kit: PlayKit }) {
   const [, redraw] = React.useReducer((n: number) => n + 1, 0);
@@ -46,6 +64,7 @@ export function DoomBeamLabBody({ kit }: { kit: PlayKit }) {
   };
   return (
     <div data-doom-beam-lab="" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+      <RuneButton />
       <div style={{ font: "700 11px Inter,system-ui,sans-serif", color: INK, textShadow: SHADOW }}>Doom abilities</div>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
         {DOOM_ABILITIES.map((a) => <button key={a.id} type="button" data-doom-ability={a.id} aria-pressed={held === a.id} onClick={() => swap(a.id)} style={{ ...line, ...(held === a.id ? pressed : {}) }}>{a.name}</button>)}

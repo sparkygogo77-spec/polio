@@ -17,10 +17,11 @@
  *     gauntlet, or from the air into the beam. Four formations (ring, helix, spiral, scatter) take turns.
  *   - ironWallCells / DoomBeamLab: two real iron walls of the sandbox's own blocks, and the sandbox driver that draws the orb,
  *     the beam and the crackle and breaks what the air-beam touches.
- * Plain imports only (three and types), so Node runs it with its types stripped.
+ * Plain imports only (three, types and rend.ts, which has the same), so Node runs it with its types stripped.
  */
 import * as THREE from "three";
 import type { World } from "../world/world.ts";
+import { BeamCut, isEarth } from "../skins/doom/rend.ts";
 
 type V3 = [number, number, number];
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
@@ -32,7 +33,7 @@ const restF = new THREE.Vector3(), restRight = new THREE.Vector3(), restUp = new
 const stepWant = new THREE.Vector3(), stepLook = new THREE.Vector3(); // AirBeam.step
 const sampleE1 = new THREE.Vector3(), sampleE2 = new THREE.Vector3(); // CrackleSwarm.sample
 const frameLook = new THREE.Vector3(); // DoomBeamLab.frame
-const burnBox = new THREE.Box3(), burnMid = new THREE.Vector3(), burnNear = new THREE.Vector3(), burnSize = new THREE.Vector3(), burnAt = new THREE.Vector3(), burnKick = new THREE.Vector3(); // burn
+const burnBox = new THREE.Box3(), burnMid = new THREE.Vector3(), burnNear = new THREE.Vector3(), burnSize = new THREE.Vector3(), burnKick = new THREE.Vector3(); // burn, and the chips of carve
 const drawM = new THREE.Matrix4(), drawQ = new THREE.Quaternion(), drawE = new THREE.Euler(), drawS = new THREE.Vector3(), drawP = new THREE.Vector3(); // draw
 
 /* ───────────────────────── the air-beam ───────────────────────── */
@@ -211,7 +212,7 @@ export function ironWallCells(eye: THREE.Vector3, look: THREE.Vector3, groundAt:
 
 /* ───────────────────────── the sandbox driver ───────────────────────── */
 
-type Touch = { at: V3; dist: number; kind: string };
+type Touch = { at: V3; dist: number; kind: string; face?: V3 };
 export type LabBlocks = {
   target(w: World, eye: THREE.Vector3, dir: THREE.Vector3, reach?: number): Touch | null;
   breakAt(w: World, at: V3, kind?: string, quiet?: boolean): void;
@@ -221,7 +222,7 @@ export type LabBlocks = {
   place(t: { at: V3; face: V3; dist: number; kind: string } | null, item: { id: string; label: string; kind: "block"; colour?: string; top?: string }, body: { x: number; feet: number; z: number }): boolean;
 };
 type Chip = { p: THREE.Vector3; v: THREE.Vector3; t: number; c: THREE.Color };
-type Being = { id: string; root: THREE.Object3D; hurt: (dir: [number, number], by?: number) => void; alive?: () => boolean };
+type Being = { id: string; root: THREE.Object3D; hurt: (dir: [number, number], by?: number) => void; alive?: () => boolean; ignite?: (where?: string) => void };
 export type LabFrame = {
   dt: number; camera: THREE.PerspectiveCamera; scene: THREE.Scene; eye: THREE.Vector3; world: World; worldRoot: THREE.Object3D | null;
   blocks: LabBlocks; creatures: () => Being[]; palms: [THREE.Vector3, THREE.Vector3]; third: boolean;
@@ -232,8 +233,8 @@ export type LabFrame = {
   /** the lance's beam now (from the palm to its tip) and how far it is on (0..1) */
   lance?: { from: THREE.Vector3; to: THREE.Vector3; k: number } | null;
 };
-/** Seconds of beam a block takes before it gives (iron holds longer). */
-export const HOLD = { iron: 0.42, other: 0.09 };
+/** ☄️ C131DOOMBEAM: blocks burst either side of the beam's line (a ravine's width near, wider far out), and the most in one frame. */
+export const AIR_CUT = { half: 1, most: 260 };
 
 export class DoomBeamLab {
   readonly air = new AirBeam();
@@ -243,7 +244,7 @@ export class DoomBeamLab {
   /** the iron the lab placed, so Clear takes it away again */
   readonly wall: V3[] = [];
   private anchors: Anchor[] = [0, 1, 2, 3].map(() => ({ from: new THREE.Vector3(), dir: new THREE.Vector3(0, 0, -1), len: 1 }));
-  private heat = new Map<string, number>();
+  private readonly blade = new BeamCut();
   private hurtAt = new Map<string, number>();
   private time = 0; private tick = 0; private still = -9; private hitDist = 0; private last: Touch | null = null;
   private rate: Record<string, number> = {};
@@ -258,7 +259,7 @@ export class DoomBeamLab {
   use(down: boolean) {
     if (down === this.air.firing) return;
     this.air.firing = down;
-    if (down) { this.stats.shots++; this.air.snap(); for (const i of [0, 1]) this.swarm.spawn("absorb", i, 14, "ring"); }
+    if (down) { this.stats.shots++; this.blade.rest(); this.air.snap(); for (const i of [0, 1]) this.swarm.spawn("absorb", i, 14, "ring"); }
   }
 
   /** Two walls of real iron across where you look (one for the single beam, one behind it for the twin). */
@@ -274,7 +275,7 @@ export class DoomBeamLab {
   clearWall(blocks: LabBlocks, world: World) {
     let n = 0;
     for (const at of this.wall) if (/iron/.test(blocks.kindOf(world, ...at))) { blocks.breakAt(world, at, "block", true); n++; }
-    this.wall.length = 0; this.stats.wallCells = 0; this.heat.clear();
+    this.wall.length = 0; this.stats.wallCells = 0;
     return n;
   }
 
@@ -323,6 +324,7 @@ export class DoomBeamLab {
     const beamA = this.anchors[2]!, airA = this.anchors[3]!;
     let beamLen = 0;
     if (air && this.air.k > 0) {
+      if (this.air.firing || this.blade.lines.length) this.carve(c);
       beamLen = this.air.firing ? this.reachAlong(c) : 0;
       beamA.from.copy(this.air.orb); beamA.dir.copy(this.air.aim); beamA.len = Math.max(0.5, beamLen);
       airA.from.copy(this.air.orb).addScaledVector(this.air.aim, -0.6); airA.dir.copy(this.air.aim); airA.len = Math.min(6, Math.max(1.5, beamLen * 0.25));
@@ -350,48 +352,42 @@ export class DoomBeamLab {
     return c.hit ? c.hit(from, dir, reach) : c.blocks.target(c.world, from, dir, reach);
   }
   private reachAlong(c: LabFrame) {
-    /* the beam stops at the first block on its own line (it bores through, so next frames reach further) */
+    /* the beam stops at the first block on its own line (what it could break has burst already this frame) */
     const h = this.meets(c, this.air.orb, this.air.aim);
     this.last = h;
     return h ? h.dist : this.air.settings.reach;
   }
-  /** What the air-beam touches: mobs along it are hurt, the block it meets heats and gives, iron slower; it bores wider far out. */
+  /** What the air-beam touches: mobs along it are hurt (what it breaks is `carve`). */
   private burn(c: LabFrame, len: number) {
-    const dt = c.dt, from = this.air.orb, dir = this.air.aim, box = burnBox, mid = burnMid;
+    const from = this.air.orb, dir = this.air.aim, box = burnBox, mid = burnMid;
     for (const b of c.creatures()) {
       if (b.alive && !b.alive()) continue;
       box.setFromObject(b.root); if (box.isEmpty()) continue; box.getCenter(mid);
       const s = clamp(burnNear.copy(mid).sub(from).dot(dir), 0, len), near = burnNear.copy(from).addScaledVector(dir, s);
       if (near.distanceTo(mid) > this.air.radiusAt(s) + 0.45 + box.getSize(burnSize).length() * 0.3) continue;
       if (this.time - (this.hurtAt.get(b.id) ?? -9) < 0.22) continue;
-      this.hurtAt.set(b.id, this.time); const n = Math.hypot(dir.x, dir.z) || 1; b.hurt([dir.x / n, dir.z / n], 3); this.stats.struck++;
+      this.hurtAt.set(b.id, this.time); const n = Math.hypot(dir.x, dir.z) || 1; b.hurt([dir.x / n, dir.z / n], 3); b.ignite?.("torso"); this.stats.struck++;
     }
-    const h = this.last; if (!h) return;
-    const k = h.at.join(","), iron = /iron/.test(h.kind) || /iron/.test(c.blocks.kindOf(c.world, ...h.at)), need = iron ? HOLD.iron : HOLD.other, heat = (this.heat.get(k) ?? 0) + dt;
-    if (heat < need) { this.heat.set(k, heat); return; }
-    this.heat.delete(k);
-    const at = burnAt.set(h.at[0], h.at[1], h.at[2]).addScalar(0.5), r = clamp(this.air.radiusAt(h.dist) * 2.2 + 0.6, 0.9, 3) /* the bore: a block either side, wider far out */, R = Math.ceil(r), feet = c.eye.y - 1.5;
-    c.blocks.index(c.worldRoot, at);
-    const spots: { p: V3; d: number }[] = [];
-    for (let x = -R; x <= R; x++) for (let y = -R; y <= R; y++) for (let z = -R; z <= R; z++) {
-      const p: V3 = [h.at[0] + x, h.at[1] + y, h.at[2] + z], d = Math.hypot(x, y, z);
-      if (d > r) continue;
-      if (p[1] + 1 <= feet && Math.hypot(p[0] + 0.5 - c.eye.x, p[2] + 0.5 - c.eye.z) < 1.7) continue; // never the ground you stand on
-      spots.push({ p, d });
-    }
-    let n = 0;
-    for (const { p } of spots.sort((a, b) => a.d - b.d)) {
-      if (n >= 14 || !c.blocks.solid(c.world, ...p)) continue;
-      const kind = c.blocks.kindOf(c.world, ...p), isIron = /iron/.test(kind);
-      c.blocks.breakAt(c.world, p, "block", true); n++; this.stats.broke++; if (isIron) this.stats.iron++;
-      if (this.chips.length < 150) {
+  }
+  /** ☄️ C131DOOMBEAM: everything the beam touches bursts the frame it touches it, iron too, right through a wall; a sweep skips nothing. */
+  private carve(c: LabFrame) {
+    const s = this.air.settings, dir = this.air.aim, feet = c.eye.y - 1.5, w = c.world, b = c.blocks;
+    if (this.air.firing) { this.blade.look(b, c.worldRoot, this.air.orb, dir, s.reach); this.blade.aim(this.air.orb, dir, s.reach); } else this.blade.rest();
+    const half = Math.max(AIR_CUT.half, Math.min(3, Math.round(this.air.radiusAt(this.last?.dist ?? 0))));
+    const n = this.blade.run(b, w, half, AIR_CUT.most, (p) => {
+      if (!b.solid(w, ...p) || (p[1] + 1 <= feet && Math.hypot(p[0] + 0.5 - c.eye.x, p[2] + 0.5 - c.eye.z) < 1.7)) return false; // never the ground you stand on
+      const isIron = /iron/.test(b.kindOf(w, ...p));
+      b.breakAt(w, p, "block", true); if (b.solid(w, ...p)) return false;
+      this.stats.broke++; if (isIron) this.stats.iron++;
+      if (this.chips.length < 150) { // a chip comes from the spare pile, so a burst makes no new maths objects (the night's guard)
         const ch = this.spare.pop() ?? { p: new THREE.Vector3(), v: new THREE.Vector3(), t: 0, c: new THREE.Color() };
         ch.p.set(p[0] + 0.5, p[1] + 0.5, p[2] + 0.5); ch.t = 0; ch.c.set(isIron ? "#cfd3d6" : "#7d7d7d");
         ch.v.copy(dir).multiplyScalar(-3 - Math.random() * 4).add(burnKick.set((Math.random() - 0.5) * 6, 3 + Math.random() * 5, (Math.random() - 0.5) * 6));
         this.chips.push(ch);
       }
-    }
-    for (let i = 0; i < 10; i++) this.swarm.spawn("dissipate", 2, 1, "scatter");
+      return true;
+    }, (t) => (isEarth(t.kind, t.at[1], w.heightAt(t.at[0] + 0.5, t.at[2] + 0.5)) ? "once" : "go"));
+    if (n) for (let i = 0; i < 6; i++) this.swarm.spawn("dissipate", 2, 1, "scatter");
   }
   private stepChips(dt: number) {
     let w = 0;

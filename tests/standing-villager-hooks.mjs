@@ -1,4 +1,4 @@
-import { Standins } from "../src/features/creatures/standins.ts";
+import { STAY_DEAD, Standins } from "../src/features/creatures/standins.ts";
 // Covers: src/features/creatures/ragdoll.ts (StandingVillager), src/features/models/stage/life.ts (wiring)
 // WIRE_STANDING_VILLAGER_BURN — J, 20 Dec: "the fire depending on where it touches its body he will slowly catch on fire
 // and singe depending on where he was first burnt but its not a big window"; "make them react to pain with certain
@@ -220,7 +220,10 @@ test("placed villager panics, misses the splash window and burns down even out o
   assert.ok(m.hp < 20);
   for (let i = 0; i < 1200 && !m.doll; i++) pack.step(1 / 60, here, [], { x: 200, z: 0 });
   assert.ok(m.doll);
-  for (let i = 0; i < 550; i++) pack.step(1 / 60, here, [], here);
+  // The dead stay down STAY_DEAD seconds (J, 23 Dec), then a fresh one stands there.
+  for (let i = 0; i < 60 * (STAY_DEAD - 2); i++) pack.step(1 / 60, here, [], here);
+  assert.ok(m.doll && m.down !== null && m.hp <= 0, "still down just before its time");
+  for (let i = 0; i < 60 * 4; i++) pack.step(1 / 60, here, [], here);
   assert.equal(m.hp, 20);
   assert.equal(m.villager.burn, undefined);
   pack.dispose();

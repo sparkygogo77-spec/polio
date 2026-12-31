@@ -7,6 +7,9 @@ import { reloadShakeOffset } from "./handling";
 import { isEffect, partName } from "@/features/sandrounds/rules";
 
 import { groupOf, slotOf } from "@/features/models/anvil/forgeRules";
+import { boltSpans, withHandNames, type Span } from "./handNames";
+import { boltReach, moveBlend, workSpan } from "@/features/play/handMoves";
+import { PoseCarry } from "@/features/creatures/blend";
 import { gunFit, heldKind, isGlowPart, type Box, type GunFit, type HeldKind, type V3 } from "./fit";
 
 export type HeldModel = { url: string; kind: HeldKind; scene: THREE.Object3D; clips: THREE.AnimationClip[]; all: THREE.Box3; gun: GunFit | null; /** the wrist of a glove, up its own length */ wrist: number; /** copies of it in use */ refs?: number; /** no longer kept open: freed once no copy uses it */ evicted?: boolean };
@@ -293,9 +296,40 @@ export class HeldCopy {
     this.root.position.set(0, 0, 0); this.root.quaternion.identity(); this.root.scale.setScalar(1);
     this.root.traverse((o) => { o.frustumCulled = false; if ((o as THREE.Mesh).isMesh) o.castShadow = !(this.kind === "ring" && isGlowPart(o.name)); });
     this.shot = new Shot(this.root, m.clips);
-    this.follow = new Follow(this.root, () => this.shot.now);
+    /* 🎬 C131MOVES: a gun's hands find its magazine and bolt whatever it calls them, know when the bolt is worked, and its clips run into each other */
+    const gun = this.kind === "gun", follow = () => new Follow(this.root, () => this.shot.now);
+    this.follow = gun ? withHandNames(this.root, m.clips, follow) : follow();
+    const bolt = this.follow["bolt"], mag = this.follow["mag"];
+    if (gun && bolt) this.works = boltSpans(m.clips, bolt.name, this.follow["boltSide"] === "right", (k) => {
+      const c = m.clips.find((x) => x.name.toLowerCase().replace(/^g_/, "") === k), t = mag && c?.tracks.filter((x) => x.name === mag.name + ".position");
+      return t?.length ? workSpan(t, 0)?.to : undefined;
+    });
+    if (gun) { const moved = new Set(m.clips.flatMap((c) => c.tracks.filter((t) => /\.(position|quaternion)$/.test(t.name)).map((t) => t.name.replace(/\.\w+$/, "")))), objects: THREE.Object3D[] = []; this.root.traverse((o) => { if (moved.has(o.name)) objects.push(o); }); this.carry = new PoseCarry(objects); }
+    if (gun) this.pumped(); // home is where it rests
     this.glow(false);
     m.refs = (m.refs ?? 0) + 1;
+  }
+  private works = new Map<string, Span>();
+  private carry: PoseCarry | null = null;
+  /** Another clip, from the pose it is in now. */
+  change(name: string, loop: boolean) {
+    const was = this.shot.now, clock = this.shot.clock();
+    this.carry?.undo(); this.carry?.from(moveBlend("g_" + was.replace(/^g_/, ""), "g_" + name.replace(/^g_/, ""), !!clock && clock.at < clock.long - 0.05));
+    if (name) this.shot.play(name, loop); else this.shot.rest();
+    if (this.carry) { this.shot.mixer.update(0); this.carry.ease(0); }
+  }
+  step(dt: number) { this.carry?.undo(); this.shot.step(dt); this.carry?.ease(dt); }
+  /** How far a pump has slid from home: the hand round it slides along. */
+  pumped(dirty = true): THREE.Vector3 | null {
+    const b = this.follow["bolt"]; if (!b || !/pump/i.test(b.name)) return null;
+    const at = this.follow.boltHandle(dirty)!, home = this.follow.now((this.pumpHome ??= at.clone()).toArray() as V3, false); return at.sub(home);
+  }
+  private pumpHome: THREE.Vector3 | null = null;
+  /** The hand on its bolt now, by the clip's own time: null while no hand works it. */
+  boltHand(dirty = true): BoltWork | null {
+    const span = this.works.get(this.shot.now.toLowerCase().replace(/^g_/, "")), at = span && this.shot.clock()?.at, amount = span && at !== undefined ? boltReach(at, span) : 0;
+    const point = amount > 1e-3 ? this.follow.boltHandle(dirty) : null;
+    return point && { side: this.follow["boltSide"], amount, point };
   }
   /** A lantern's light shell is a solid skin over its body: it shows only while the lantern gives light. */
   glow(on: boolean) { if (this.kind !== "lantern") return; let body = false; const shells: THREE.Object3D[] = []; this.root.traverse((o) => { if (!(o as THREE.Mesh).isMesh) return; if (/^(glow|swirl)/i.test(o.name)) shells.push(o); else body = true; }); if (body) for (const o of shells) o.visible = on; }
