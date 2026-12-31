@@ -1,4 +1,5 @@
 // Covers: tokenCostModel.ts, swarmStackModel.ts, modelUsage.ts (C123 Unified Stacked Group Chat + Token & Relative Cost)
+import * as termsPlain from "./lib/terms-plain.mjs";
 import assert from "node:assert/strict";
 import "./lib/ts-resolve.mjs";
 
@@ -226,7 +227,7 @@ const { createRoot } = await import("react-dom/client");
 const model = await import("../src/features/agents/coordpanel/groupChatModel.ts");
 const desktopTitle = await import("../src/features/agents/desktopTitle.ts");
 const { outputText } = ts.transpileModule(readFileSync(new URL("../src/features/agents/coordpanel/UnifiedGroupDeck.tsx", import.meta.url), "utf8"), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX } });
-const deck = {}, mods = { react: React, "react/jsx-runtime": jsx, "./groupChatModel": model, "./tokenCostModel": cost, "./swarmStackModel": stack, "./files/DocOver": { openDoc() {} }, "./FullReportDrawer": { FullReportDrawer: () => null } };
+const deck = {}, mods = { react: React, "react/jsx-runtime": jsx, "@/features/terms/TermText": termsPlain, "./groupChatModel": model, "./tokenCostModel": cost, "./swarmStackModel": stack, "./files/DocOver": { openDoc() {} }, "./FullReportDrawer": { FullReportDrawer: () => null } };
 mods["../desktopTitle"] = desktopTitle;
 new Function("exports", "require", outputText)(deck, (k) => mods[k]);
 const $ = (s) => document.querySelector(s), $$ = (s) => [...document.querySelectorAll(s)];

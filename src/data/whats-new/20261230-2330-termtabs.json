@@ -1,0 +1,21 @@
+{
+  "commit": "lane",
+  "at": "2026-12-30T23:30:00Z",
+  "added": [
+    {
+      "words": "New software words in your chats are underlined. Point at one for a short plain meaning, then rate it on the five bars that slide out: easy words stop showing, helpful ones come back.",
+      "where": "[data-term]",
+      "open": ["terminal"],
+      "in": "C-Panel → Messages",
+      "explain": "Point at an underlined word. ✕ closes it. The Words key by Aa changes how they show, or turns them off."
+    },
+    {
+      "words": "Your word level: a two-minute check, a bar for each subject, and a short recall round.",
+      "where": "[data-words-page]",
+      "open": ["terminal", "[data-agents-left] [data-words-key]", "[data-words-open]"],
+      "in": "Learning Studio → Words",
+      "explain": "Start with the check. Your ratings in chats move these bars afterwards."
+    }
+  ],
+  "removed": []
+}

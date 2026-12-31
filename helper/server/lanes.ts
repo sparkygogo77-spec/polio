@@ -720,7 +720,7 @@ function archiveWritten(file: string, body: unknown, now: Date): ArchiveResult {
  * check ticked; and, from the manager's terminal (BAM, J 2026-11-11: "a terminal … is how you chat"), words: said
  * to the coordinator, a note on a question or a chat, or the brief of a new chat.
  */
-export const PRESS_KINDS = ["model", "choose", "check", "say", "note", "new-chat", "delete", "end", "continue", "new-coordinator", "merge", "name", "colour", "rehash", "verdict", "new-mob", "iterate", "session-start", ...MARKUP_KINDS, MODEL_KIND, DRAWBOX_KIND] as const; // 🌉 HELPER2: iterate (ROUNDS3), session-start (🎬 SESSIONS)
+export const PRESS_KINDS = ["model", "choose", "check", "say", "note", "new-chat", "delete", "end", "continue", "new-coordinator", "merge", "name", "colour", "rehash", "verdict", "new-mob", "iterate", "session-start", "term-rate", ...MARKUP_KINDS, MODEL_KIND, DRAWBOX_KIND] as const; // 🌉 HELPER2: iterate (ROUNDS3), session-start (🎬 SESSIONS)
 /**
  * BAM (J, 2026-11-11: "I should be able to delete questions and end the orbs from the builder"): `delete` a question or
  * a picture round (the coordinator closes it in lanes.json with a backup), `end` a chat (the coordinator stops or
@@ -773,6 +773,12 @@ export function pressLanes(file: string, body: unknown, now = new Date()): Press
     const text = typeof b.text === "string" ? b.text.replace(/\r\n?/g, "\n").replace(/\0/g, "").trim() : "";
     if (text.length > MAX_SAY) return { ok: false, status: 400, error: `at most ${MAX_SAY} characters` };
     if (text) row.text = text;
+  }
+  /* 📖 TERMTABS: how useful one explained word was (1 too obvious, 5 super helpful) and his level in its topic after it. */
+  if (kind === "term-rate") {
+    const five = (v: unknown) => typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= 5, topic = word(b.topic, 40);
+    if (!topic || !five(b.score) || !five(b.level)) return { ok: false, status: 400, error: "a term-rate press names the topic, with a score and a level from 1 to 5" };
+    row.score = b.score; row.topic = topic; row.level = b.level;
   }
   /* 🌉 HELPER2 (ROUNDS3): "3 new + polish this" on one picked option: new options for the round, the picked one polished. */
   if (kind === "iterate") {

@@ -25,7 +25,8 @@ import { displayChatTitle, hasLeadingIcon, secondaryCodeBadge, withSingleEmoji }
 import { bubbleIcon, chatFinder, chatName, messageSender, recipientName, shownProfiles, type SenderName } from "./senderName";
 import { sendGate, type KeptReply } from "./groupDraft";
 import { FullReportDrawer } from "./FullReportDrawer";
-import { AtJBadge, AtJFilter, MentionText, OriginChips, UnifiedGroupDeck, atJRing, type FindIdea } from "./UnifiedGroupDeck";
+import { WordsKey } from "@/features/terms/WordsKey";
+import { AtJBadge, AtJFilter, MentionText, OriginChips, TaughtText, UnifiedGroupDeck, atJRing, type FindIdea } from "./UnifiedGroupDeck";
 import { laneLeads, type UnifiedPaneInput } from "./swarmStackModel";
 import type { TokenCostInput } from "./tokenCostModel";
 import { Button } from "@/core/ui";
@@ -486,7 +487,7 @@ function Bubble({ m, byId, colors, notes, messages, whoOf, depth, onReply, onRea
       <EffortBadge effort={effort} />
       {isJ ? <div>{m.text}</div> : <>
         <StatusLineBadges stats={m.stats} text={m.text} />
-        <div><MentionText text={said} /></div>
+        <div><TaughtText text={said} /></div>
         {back && back !== said ? <div data-gc-return="" style={{ marginTop: 4, fontSize: 10.5, color: "#cbd5e1", borderTop: "1px dashed rgba(255,255,255,.14)", paddingTop: 3 }}>↩ <MentionText text={back} /></div> : null}
       </>}
       {origins.length ? <div style={{ marginTop: 5 }}><OriginChips origins={origins} onOpenRef={onOpenRef} findIdea={findIdea} /></div> : null}
@@ -875,7 +876,7 @@ export const CoordGroupChat=React.memo(function CoordGroupChat({ onOpenRef, fill
           })}
         </div>
 
-        <div className="shrink-0"><FontPicker/></div>
+        <div className="shrink-0"><FontPicker/> <WordsKey height={22} /></div>
       </div>}
       {header.live && (
         <div className="min-h-0 shrink-0 overflow-y-auto overscroll-contain" style={{ maxHeight: fill ? "18%" : "18dvh" }}>

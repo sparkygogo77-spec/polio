@@ -1,6 +1,7 @@
 // Covers: src/features/agents/coordpanel/swarmStackModel.ts, src/features/agents/coordpanel/UnifiedGroupDeck.tsx
 // node --import ./tests/lib/ts-resolve.mjs tests/c130-coord-groups.mjs   (no browser)
 // J, 23 Dec 2026: "just have the coordinators as the groups and each has their waves that are active and completed collapsed one".
+import * as termsPlain from "./lib/terms-plain.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -92,7 +93,7 @@ const dom = new JSDOM("<main></main>", { url: "http://localhost/" });
 Object.assign(globalThis, { window: dom.window, document: dom.window.document, IS_REACT_ACT_ENVIRONMENT: true });
 const { createRoot } = await import("react-dom/client");
 const { outputText } = ts.transpileModule(readFileSync(new URL("../src/features/agents/coordpanel/UnifiedGroupDeck.tsx", import.meta.url), "utf8"), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX } });
-const deck = {}, mods = { react: React, "react/jsx-runtime": jsx, "./groupChatModel": model, "./tokenCostModel": cost, "./swarmStackModel": stack, "../desktopTitle": titlesOf, "./files/DocOver": { openDoc() {} }, "./FullReportDrawer": { FullReportDrawer: () => null } };
+const deck = {}, mods = { react: React, "react/jsx-runtime": jsx, "@/features/terms/TermText": termsPlain, "./groupChatModel": model, "./tokenCostModel": cost, "./swarmStackModel": stack, "../desktopTitle": titlesOf, "./files/DocOver": { openDoc() {} }, "./FullReportDrawer": { FullReportDrawer: () => null } };
 new Function("exports", "require", outputText)(deck, (k) => mods[k]);
 const $ = (s) => document.querySelector(s), $$ = (s) => [...document.querySelectorAll(s)];
 const act = (fn) => React.act(async () => fn());
