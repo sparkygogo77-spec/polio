@@ -28,6 +28,8 @@ function PreviewNote({ id }: { id: CarTileId }) {
 
 export function BmwCarScreenSystemView({ onExit }: SystemMountProps) {
   const { config, updateConfig, setTileEnabled, moveTile, resetConfig, pc } = useBmwCarScreen();
+  /** Sample tiles always wear the badge; the PC tile wears it until the real feed answers. */
+  const isSample = (t: { id: CarTileId; preview?: string }) => Boolean(t.preview) || (t.id === "pc-hud" && !pc.live);
   const [editMode, setEditMode] = React.useState(false);
   const [focusedTile, setFocusedTile] = React.useState<CarTileId>("agents");
   const [aaOpenTile, setAaOpenTile] = React.useState<CarTileId | null>(null);
@@ -252,20 +254,20 @@ export function BmwCarScreenSystemView({ onExit }: SystemMountProps) {
         <div style={{ display: "flex", flexDirection: "column", gap: 10, height: "100%" }}>
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
             <div style={{ padding: 10, borderRadius: 10, background: "rgba(255,255,255,0.05)" }}>
-              <div style={{ fontSize: 11, color: "#94a3b8" }}>HOME PC CPU</div>
+              <div style={{ fontSize: 11, color: "#94a3b8" }}>{pc.live ? "HOME PC CPU" : "SAMPLE CPU"}</div>
               <div style={{ fontSize: 22, fontWeight: 800, color: "#38bdf8" }}>{pc.cpuPct}%</div>
             </div>
             <div style={{ padding: 10, borderRadius: 10, background: "rgba(255,255,255,0.05)" }}>
-              <div style={{ fontSize: 11, color: "#94a3b8" }}>HOME PC RAM</div>
+              <div style={{ fontSize: 11, color: "#94a3b8" }}>{pc.live ? "HOME PC RAM" : "SAMPLE RAM"}</div>
               <div style={{ fontSize: 22, fontWeight: 800, color: "#a78bfa" }}>{pc.ramPct}%</div>
               <div style={{ fontSize: 11, color: "#94a3b8" }}>{pc.usedRamGB}/{pc.totalRamGB} GB</div>
             </div>
           </div>
           <div style={{ padding: "8px 10px", borderRadius: 10, background: "rgba(34,197,94,0.12)", border: "1px solid rgba(34,197,94,0.32)", fontSize: 12.5 }}>
-            <b style={{ color: "#86efac" }}>{pc.procs} procs</b> · Worthy savings: <b>{pc.worthyProcs} procs ({pc.worthyRamMB} MB)</b>
+            <b style={{ color: "#86efac" }}>{pc.procs} procs</b> · Est. savings: <b>{pc.worthyProcs} procs ({pc.worthyRamMB} MB)</b>
           </div>
-          <div style={{ marginTop: "auto", fontSize: 11, color: pc.live ? "#86efac" : "#94a3b8" }}>
-            {pc.live ? "● Live feed from PC Control Center" : "Preview telemetry · Syncs live over Tailscale / localhost"}
+          <div style={{ marginTop: "auto", fontSize: 11, color: pc.live ? "#86efac" : "#fcd34d" }}>
+            {pc.live ? "● Live feed from PC Control Center" : "Preview telemetry · Sample numbers, not your PC. Live only in the Builder on your own PC"}
           </div>
         </div>
       );
@@ -560,7 +562,7 @@ export function BmwCarScreenSystemView({ onExit }: SystemMountProps) {
                           gap: 8,
                         }}
                       >
-                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 28 }}>{meta.icon}{meta.preview && <PreviewBadge />}</div>
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 28 }}>{meta.icon}{isSample(meta) && <PreviewBadge />}</div>
                         <div style={{ fontWeight: 700, fontSize: 14 }}>{meta.title}</div>
                         <div style={{ fontSize: 12, color: "#94a3b8" }}>{meta.subtitle}</div>
                       </button>
@@ -589,7 +591,7 @@ export function BmwCarScreenSystemView({ onExit }: SystemMountProps) {
                         <div style={{ display: "flex", alignItems: "center", gap: 7, fontWeight: 700, fontSize: 13.5 }}>
                           <span>{meta.icon}</span>
                           <span>{meta.title}</span>
-                          {meta.preview && <PreviewBadge />}
+                          {isSample(meta) && <PreviewBadge />}
                         </div>
                         {editMode && (
                           <div style={{ display: "flex", gap: 4 }}>
@@ -710,7 +712,7 @@ export function BmwCarScreenSystemView({ onExit }: SystemMountProps) {
                 }}
               >
                 <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", cursor: "pointer", fontWeight: 700, fontSize: 13 }}>
-                  <span>{meta.icon} {meta.title} {meta.preview && <PreviewBadge />}</span>
+                  <span>{meta.icon} {meta.title} {isSample(meta) && <PreviewBadge />}</span>
                   <input type="checkbox" checked={on} onChange={(e) => setTileEnabled(id, e.target.checked)} />
                 </label>
                 <div style={{ fontSize: 11.5, color: "#8a9bb5" }}>{meta.subtitle}</div>

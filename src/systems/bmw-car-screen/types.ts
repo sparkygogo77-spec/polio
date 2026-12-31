@@ -29,8 +29,8 @@ export interface CarTileMeta {
 
 export const ALL_CAR_TILES: readonly CarTileMeta[] = [
   { id: "agents", title: "Builder Agents & Voice", subtitle: "Live chats, voice prompt & quick actions", accent: "#6366f1", icon: "⚡" },
-  { id: "pc-hud", title: "PC Control & Benchmark HUD", subtitle: "Live PC CPU/RAM, processes & gains", accent: "#22c55e", icon: "📊" },
-  { id: "bmw-drive", title: "2022 BMW 540i (B58)", subtitle: "Drive mode, sensors & telemetry", accent: "#38bdf8", icon: "🏎" },
+  { id: "pc-hud", title: "PC Control & Benchmark HUD", subtitle: "PC CPU/RAM, processes & estimated savings", accent: "#22c55e", icon: "📊" },
+  { id: "bmw-drive", title: "2022 BMW 540i (B58)", subtitle: "Drive mode & sample engine readings", accent: "#38bdf8", icon: "🏎", preview: "Sample engine readings. Nothing is read from or sent to the car." },
   { id: "media-eq", title: "Media & 10-Band EQ", subtitle: "Sample player & Harman Kardon presets", accent: "#a78bfa", icon: "🎵", preview: "Sample tracks. No music plays and the car's sound does not change." },
   { id: "quick-nav", title: "Quick Nav & Status", subtitle: "Sample 1-tap routes", accent: "#f59e0b", icon: "🧭", preview: "Sample places and times. No real route or traffic." },
 ];

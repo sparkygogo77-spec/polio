@@ -1,9 +1,9 @@
 "use client";
 import * as React from "react";
+import { fetchPcFeed, pollWhileVisible } from "../pc-benchmark-hud/localFeed";
 import { ALL_CAR_TILES, DEFAULT_CAR_CONFIG, type BmwDriveMode, type CarLayoutMode, type CarScreenConfig, type CarTileId } from "./types";
 
 const KEY = "polio.builder.bmw540i.carScreen.v1";
-const PC_FEED_URL = "http://127.0.0.1:47829/api/hud-feed";
 
 export interface CarLivePcSummary {
   live: boolean;
@@ -123,21 +123,20 @@ export function useBmwCarScreen() {
 
   const pcTileEnabled = config.enabledTiles.includes("pc-hud");
 
-  // Poll local PC Control Center HUD feed ONLY when pc-hud tile is enabled & page is visible
+  // Poll local PC Control Center HUD feed ONLY when pc-hud tile is enabled (localFeed adds: on localhost, tab visible)
   React.useEffect(() => {
     if (!pcTileEnabled) { setPc(PREVIEW_PC); return; }
     let alive = true;
     let activeCtrl: AbortController | null = null;
 
     async function poll() {
-      if (typeof document !== "undefined" && document.hidden) return;
-      activeCtrl?.abort();
+      if (activeCtrl) return;
       const ctrl = new AbortController();
       activeCtrl = ctrl;
       const t = setTimeout(() => ctrl.abort(), 3500);
       try {
-        const r = await fetch(PC_FEED_URL, { signal: ctrl.signal, cache: "no-store" });
-        if (r.ok) {
+        const r = await fetchPcFeed(ctrl.signal);
+        if (r?.ok) {
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           const j = (await r.json()) as any;
           if (alive && j?.ok && j.metrics && j.metrics.totalRamMB > 0 && j.metrics.usedRamMB <= j.metrics.totalRamMB &&
@@ -164,15 +163,15 @@ export function useBmwCarScreen() {
         if (alive) setPc(PREVIEW_PC);
       } finally {
         clearTimeout(t);
+        activeCtrl = null;
       }
     }
 
-    void poll();
-    const id = window.setInterval(() => { void poll(); }, 4000);
+    const stop = pollWhileVisible(() => { void poll(); }, 4000);
     return () => {
       alive = false;
       activeCtrl?.abort();
-      window.clearInterval(id);
+      stop();
     };
   }, [pcTileEnabled]);
 

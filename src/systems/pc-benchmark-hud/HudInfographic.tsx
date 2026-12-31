@@ -48,6 +48,7 @@ export function HudInfographic({
   floating = false,
   onClose,
 }: HudInfographicProps) {
+  const sample = feed.source !== "live";
   const [showCustomize, setShowCustomize] = React.useState(false);
   const delta = computeDelta(feed.benchmark.before, feed.benchmark.after);
   const pred = predictOptimizationGains(feed.worthyProcs, feed.worthyRamMB, feed.benchmark.history, feed.benchmark.serverPred);
@@ -99,7 +100,7 @@ export function HudInfographic({
               color: feed.source === "live" ? "#86efac" : "#c7d2fe",
             }}
           >
-            {feed.source === "live" ? "LIVE PC" : "PREVIEW"}
+            {feed.source === "live" ? "LIVE PC" : "SAMPLE DATA"}
           </span>
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
@@ -256,7 +257,7 @@ export function HudInfographic({
 
         {config.beforeAfterDelta && (
           <div style={{ padding: "7px 9px", borderRadius: 8, background: "rgba(99,102,241,0.1)", border: "1px solid rgba(99,102,241,0.28)" }}>
-            <div style={{ color: "#a5b4fc", fontSize: 10.5, fontWeight: 700, marginBottom: 3 }}>BEFORE → AFTER BENCHMARK</div>
+            <div style={{ color: "#a5b4fc", fontSize: 10.5, fontWeight: 700, marginBottom: 3 }}>BEFORE → AFTER BENCHMARK{sample ? " · SAMPLE" : ""}</div>
             {delta ? (
               <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 700, color: "#86efac" }}>
                 <span>{formatChange(delta.procsSaved)} procs</span>
@@ -274,7 +275,7 @@ export function HudInfographic({
         {config.predictedGains && (
           <div style={{ padding: "7px 9px", borderRadius: 8, background: "rgba(34,197,94,0.08)", border: "1px solid rgba(34,197,94,0.22)" }}>
             <div style={{ display: "flex", justifyContent: "space-between", color: "#86efac", fontSize: 10.5, fontWeight: 700, marginBottom: 2 }}>
-              <span>PREDICTED GAINS</span>
+              <span>ESTIMATED GAINS{sample ? " · SAMPLE" : ""}</span>
               <span>{pred.confidence === "calibrated" ? `Calibrated (${pred.sampleCount})` : "Pre-run est."}</span>
             </div>
             <div style={{ fontSize: 12, fontWeight: 600 }}>
@@ -285,7 +286,7 @@ export function HudInfographic({
 
         {config.topProcesses && feed.topProcesses.length > 0 && (
           <div style={{ borderTop: "1px solid rgba(255,255,255,0.08)", paddingTop: 6 }}>
-            <div style={{ color: "#8a9bb5", fontSize: 10, textTransform: "uppercase", marginBottom: 4 }}>Top Active</div>
+            <div style={{ color: "#8a9bb5", fontSize: 10, textTransform: "uppercase", marginBottom: 4 }}>Top Active{sample ? " · sample" : ""}</div>
             {feed.topProcesses.slice(0, 4).map((p) => (
               <div key={p.name} style={{ display: "flex", justifyContent: "space-between", fontSize: 11, padding: "2px 0" }}>
                 <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: 165 }}>{p.name}</span>
