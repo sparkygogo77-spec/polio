@@ -36,7 +36,21 @@ export interface Session {
   contextEnd?: number | null; contextWindow?: number | null;
   weeklyPct?: number | null;
 }
+/** What J's turns cost by how his words arrived. `mid*` is the middle turn: a few huge chats would swamp an average. */
+export interface TalkCost { chats: number; turns: number; asks: number; calls: number; tokens: number; cost: number; midTokens: number; midCost: number; midCalls: number }
+export type TalkVia = "voice" | "notes" | "typed";
+export const talkWays: { via: TalkVia; name: string; colour: string }[] = [
+  { via: "voice", name: "Voice", colour: "#ff8562" }, { via: "notes", name: "Notes", colour: "#ffd447" }, { via: "typed", name: "Typed", colour: "#4da3ff" },
+];
+/** Fewer turns than this is too few to judge a way by. */
+export const TALK_ENOUGH = 10;
+export function talkRows(talk: UsageFeed["talk"]) {
+  const rows = talkWays.flatMap((w) => { const t = talk?.[w.via]; return t && valid(t.turns) && t.turns > 0 && valid(t.midTokens) ? [{ ...w, ...t, few: t.turns < TALK_ENOUGH }] : []; });
+  const most = Math.max(1, ...rows.map((r) => r.midTokens));
+  return rows.map((r) => ({ ...r, share: r.midTokens / most * 100 }));
+}
 export interface UsageFeed {
+  talk?: Partial<Record<TalkVia, TalkCost>>;
   plan?: unknown; neon?: unknown; providers?: Session[]; chats?: Session[];
   astraLog?: {
     totals?: { runs: number; totalTokens: number; mediumRuns: number; highRuns: number;
@@ -98,6 +112,7 @@ export function usageFeedOf(raw: unknown): UsageFeed {
   const log = f.astraLog as { runs?: unknown; totals?: unknown } | null | undefined;
   if ("astraLog" in f) f.astraLog = log && typeof log === "object" && !Array.isArray(log)
     ? { ...log, runs: Array.isArray(log.runs) ? rows(log.runs) : undefined, totals: log.totals && typeof log.totals === "object" ? log.totals : undefined } : null;
+  if ("talk" in f && (!f.talk || typeof f.talk !== "object" || Array.isArray(f.talk))) f.talk = undefined;
   const codex = f.codex as { sessions?: unknown } | null | undefined;
   if ("codex" in f) f.codex = codex && typeof codex === "object" && Array.isArray(codex.sessions) ? { ...codex, sessions: rows(codex.sessions) } : undefined;
   return f as UsageFeed;

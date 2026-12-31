@@ -59,11 +59,26 @@ export type ProviderQuota = {
   note: string;
 };
 export type Note = { at: string; words: string };
+/** What J's turns cost by how his words arrived: spoken on a call, left as Builder notes, or typed. `mid*` is the middle turn. */
+export type TalkCost = { chats: number; turns: number; asks: number; calls: number; tokens: number; cost: number; midTokens: number; midCost: number; midCalls: number };
+export type Talk = Partial<Record<"voice" | "notes" | "typed", TalkCost>>;
+const TALK_KEYS = ["chats", "turns", "asks", "calls", "tokens", "cost", "midTokens", "midCost", "midCalls"] as const;
+/** Numbers only: anything else the file holds stays on this PC. A way with no turns is left out. */
+export function talkFrom(raw: unknown): Talk {
+  const out: Talk = {};
+  for (const via of ["voice", "notes", "typed"] as const) {
+    const r = (raw as Record<string, Record<string, unknown>> | null | undefined)?.[via];
+    if (!r || !num(r.turns)) continue;
+    out[via] = Object.fromEntries(TALK_KEYS.map((k) => [k, num(r[k]) ?? 0])) as TalkCost;
+  }
+  return out;
+}
 export type UsageRead = {
   ok: true;
   updated: string | null;
   chats: UsageChat[];
   week: unknown;
+  talk?: Talk;
   /** 🧭 FABLEPANEL: Claude's windows (handovers/usage-plan.json) and Neon's state. */
   plan?: unknown;
   neon?: unknown;
@@ -175,7 +190,7 @@ export function readUsage(
   const at = usageFilesFor(handovers);
   const astraLog = readAstraLog(handovers);
   const desktopTitles = readAllDesktopTitles(handovers, opts?.desktopDirs);
-  let u: { updated?: unknown; chats?: Record<string, Record<string, unknown>> };
+  let u: { updated?: unknown; talk?: unknown; chats?: Record<string, Record<string, unknown>> };
   try { u = (snapshot(at.usage) ?? {}) as typeof u; } catch {
     if (!astraLog) return { ok: false, error: "no usage.json on this PC yet" };
     u = {};
@@ -483,5 +498,5 @@ export function readUsage(
       note: "Local desk & notes intake",
     },
   ];
-  return { ok: true, updated: new Date().toISOString(), chats, week, plan, neon, codex, astraLog, providers };
+  return { ok: true, updated: new Date().toISOString(), chats, week, talk: talkFrom(u.talk), plan, neon, codex, astraLog, providers };
 }

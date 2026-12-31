@@ -10,7 +10,7 @@ import { Button, VirtualList } from "@/core/ui";
 import { useUsageFeed } from "../coordpanel/UsageStrip";
 import { displayChatTitle, isRawChatId } from "../desktopTitle";
 import { NO_NAME } from "./agentchats/rules";
-import { aggregateUsage, classifyModel, comparison, filters, matchesFilter, models, usageWindows, type UsageWindow, type Filter, type Session } from "./modelUsage";
+import { aggregateUsage, classifyModel, comparison, filters, matchesFilter, models, talkRows, usageWindows, type UsageWindow, type Filter, type Session, type UsageFeed } from "./modelUsage";
 import { cardFacts } from "../../usage/cardFacts";
 import { TokenBar } from "../../usage/live/Bars";
 import { openUsage } from "../../usage/UsageStrip";
@@ -97,6 +97,31 @@ function Comparison({ data, tone, period, select }: {
   );
 }
 
+/** Voice, notes and typed side by side: the middle turn of each. The call's own voice is not in any record on this PC, and it says so. */
+function TalkCosts({ talk, tone }: { talk: UsageFeed["talk"]; tone: string }) {
+  const rows = talkRows(talk);
+  if (!rows.length) return null;
+  return (
+    <section aria-label="Voice, notes and typed" data-talk-costs="" className="shrink-0 tabular-nums" style={rowLook(tone)}>
+      <b className="text-plain">A usual turn, by how you asked</b>
+      {rows.map(r => (
+        <div key={r.via} data-talk={r.via} className="flex min-h-5 items-center gap-1 whitespace-nowrap text-plain"
+          title={`${r.asks.toLocaleString()} ${r.asks === 1 ? "ask" : "asks"} in ${r.turns.toLocaleString()} ${r.turns === 1 ? "turn" : "turns"}, ${tok(r.tokens)} tokens in all. Usual turn: ${r.midCalls} steps, about $${r.midCost.toFixed(2)} at list price.`}>
+          <b className="w-12 shrink-0" style={{ color: r.colour }}>{r.name}</b>
+          <div className="h-1 min-w-4 flex-1 overflow-hidden rounded-full bg-fg/10">
+            <div className="h-full rounded-full" style={{ background: r.colour, width: r.share + "%" }} />
+          </div>
+          <b className="w-11 shrink-0 text-right">{tok(r.midTokens)}</b>
+          <span className="w-24 shrink-0 text-right text-small" style={{ color: SOFT }}>{r.asks.toLocaleString()} {r.asks === 1 ? "ask" : "asks"}{r.few ? " · few" : ""}</span>
+        </div>
+      ))}
+      {rows.some(r => r.via === "voice") && <div className="text-small" style={{ color: SOFT }}>Voice leaves out the call itself.</div>}
+      {rows.some(r => r.via === "notes") && <div className="text-small" style={{ color: SOFT }}>Notes are read and answered here, not built.</div>}
+      <div className="text-small" style={{ color: SOFT }}>Later follow-ups and helper work are not counted.</div>
+    </section>
+  );
+}
+
 export function UsagePage({ chats, tone, now }: { chats: readonly UsageChat[]; tone: string; now: number }) {
   useTokensLive();
   const byId = useTokenStore((s) => s.byId);
@@ -112,6 +137,7 @@ export function UsagePage({ chats, tone, now }: { chats: readonly UsageChat[]; t
   return (
     <List name="usage">
       <Comparison data={data} tone={tone} period={period} select={setPeriod} />
+      <TalkCosts talk={raw.talk} tone={tone} />
       <div role="group" aria-label="Filter chats by model" className="flex min-w-0 shrink-0 gap-0.5 overflow-x-auto">
         {filters.map(name => <Button key={name} size="xs" variant={name === filter ? "primary" : "ghost"}
           className="h-5 shrink-0 rounded-full px-1.5 text-small" aria-pressed={name === filter} onClick={() => setFilter(name)}>{name}</Button>)}

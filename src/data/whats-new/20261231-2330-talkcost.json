@@ -1,0 +1,16 @@
+{
+  "commit": "lane",
+  "at": "2026-12-31T23:30:00Z",
+  "added": [
+    {
+      "words": "See what a usual turn costs when you talk on a call, leave notes, or type.",
+      "where": "[data-talk-costs]",
+      "open": [
+        "terminal"
+      ],
+      "in": "C-Panel → Usage",
+      "explain": "Point at a row for its turns, steps and price. Voice leaves out the call itself, which this PC has no record of."
+    }
+  ],
+  "removed": []
+}
