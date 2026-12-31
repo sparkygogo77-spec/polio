@@ -7,7 +7,7 @@ import { HELPER_ORIGIN } from "../../context";
 import { pollHelper, READ_WAIT_MS } from "../../since";
 import { ago } from "../pages";
 import { INK, SOFT, smallKey } from "../parts";
-import { STATE_TONE, STATE_WORD, atBottom, childAgentLabel, groupReaderItems, joinNewest, joinOlder, keepPlace, modelWords, nameOf, neonWords, readItems, readTrouble, resumeWords, samePage, shutWords, starterColour, starterWords, statusOf, troubleWords, type AgentChat, type Item, type PanelName, type ReadPage, type ReaderBlock, type Trouble } from "./rules";
+import { STATE_TONE, STATE_WORD, atBottom, childAgentLabel, groupReaderItems, joinNewest, joinOlder, keepPlace, modelWords, nameOf, neonWords, readItems, readTrouble, resumeWords, samePage, shutWords, starterColour, starterWords, statusOf, troubleWords, type AgentChat, type Item, type PanelName, type ReadPage, type ReaderBlock, type Trouble, tokenWords } from "./rules";
 import { PostCard, useChatPosts } from "./ChatPosts";
 import { placePosts } from "./posts";
 import { ask } from "./store";
@@ -105,7 +105,7 @@ const Message = React.memo(function Message({ it, agent, asker }: { it: Item; ag
   const reply = it.who === "agent", look = usePartLook("responses");
   return (
     <article data-cp-item={it.who} data-failed={it.failed ? "1" : undefined}>
-      <header><b>{it.who === "prompt" ? asker : agent}</b> <time>{time(it.at)}</time></header>
+      <header><b data-ac-who={it.who}>{it.who === "prompt" ? asker : agent}</b> <time>{time(it.at)}</time></header>
       <div data-ac-words="" {...(reply ? { "data-part-look": "responses", style: look } : {})}><ReportBody text={it.text} /></div>
     </article>
   );
@@ -118,7 +118,7 @@ function CopyResume({ words, folder }: { words: string; folder: string }) {
     catch { setSaid("Could not copy. Select the words and copy them yourself."); }
   };
   return <div className="flex min-w-0 flex-wrap items-center" style={{ gap: 6 }}>
-    <button type="button" data-ac-resume={words} title="Copy this, then paste it in a terminal to carry the chat on" onClick={() => void press()} style={{ ...smallKey("#3dffae"), maxWidth: "100%", overflowWrap: "anywhere", userSelect: "text" }}>Copy <code style={{ fontFamily: "ui-monospace, Consolas, monospace" }}>{words}</code></button>
+    <button type="button" data-ac-resume={words} title={`${words}\nCopies this. Paste it in a terminal to carry the chat on.`} onClick={() => void press()} style={{ ...smallKey("#3dffae"), maxWidth: "100%", overflowWrap: "anywhere", userSelect: "text" }}>Copy resume line</button>
     <span role="status" style={{ fontSize: 12, color: SOFT }}>{said}</span>
   </div>;
 }
@@ -209,9 +209,8 @@ export function ChatReader({ chat, name, now, shown, onBack, allChats = [], type
           {returnTo && onOpenChat ? <button type="button" data-ac-parent="" onClick={() => onOpenChat(returnTo.id)} style={{ ...smallKey("#3dffae"), flex: "none", maxWidth: "46%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>◂ {returnTo.name}</button> : null}
           <h3 className="m-0 min-w-0 flex-1" style={{ fontSize: 16, lineHeight: 1.3, fontWeight: 800, color: "#fff", overflowWrap: "anywhere" }}>{name}</h3>
         </div>
-        <Facts chat={chat} now={now} />
+        <div className="flex min-w-0 flex-wrap items-center" style={{ columnGap: 10, rowGap: 3 }}><Facts chat={chat} now={now} />{resume ? <CopyResume words={resume} folder={chat.folder} /> : null}</div>
         {chat.startedBy === "neon" ? <p data-ac-neon="" className="m-0" style={{ fontSize: 13, lineHeight: 1.4, color: SOFT }}>{neonWords(chat)}.</p> : null}
-        {resume ? <CopyResume words={resume} folder={chat.folder} /> : null}
       </div>
       <div ref={box} data-ac-scroll="" tabIndex={0} role="log" aria-live="off" aria-label="The chat"
         onScroll={(e) => { const el = e.currentTarget; if (!el.clientHeight) return; follow.current = atBottom(el.scrollTop, el.clientHeight, el.scrollHeight); if (follow.current) setBelow(false); }}>
@@ -243,9 +242,10 @@ export function ChatReader({ chat, name, now, shown, onBack, allChats = [], type
 export function Facts({ chat, now }: { chat: AgentChat; now: number }) {
   const model = modelWords(chat.model, chat.effort), when = ago(chat.at, now);
   return <span data-ac-facts="" className="flex min-w-0 flex-wrap items-center" style={{ columnGap: 10, rowGap: 2, fontSize: 12.5, lineHeight: "17px", color: SOFT }}>
-    <b style={{ color: starterColour(chat) }}>{starterWords(chat)}</b>
-    {model ? <span style={{ overflowWrap: "anywhere" }}>{model}</span> : null}
-    <span style={{ color: STATE_TONE[chat.state], fontWeight: 700 }}>{STATE_WORD[chat.state]}</span>
-    {when ? <span title={time(chat.at)}>{when === "now" ? "just now" : `${when} ago`}</span> : null}
+    <b data-ac-fact="who" style={{ color: starterColour(chat) }}>{starterWords(chat)}</b>
+    {model ? <span data-ac-fact="model" style={{ overflowWrap: "anywhere" }}>{model}</span> : null}
+    <span data-ac-fact={chat.state} style={{ color: STATE_TONE[chat.state], fontWeight: 700 }}>{STATE_WORD[chat.state]}</span>
+    {when ? <span data-ac-fact="when" title={time(chat.at)}>{when === "now" ? "just now" : `${when} ago`}</span> : null}
+    {chat.contextTokens ? <span data-ac-fact="tokens" className="tabular-nums" title={`${chat.contextTokens.toLocaleString("en-US")} tokens in this chat now`} style={{ color: "#9fe3ff" }}>{tokenWords(chat.contextTokens)} tokens</span> : null}
   </span>;
 }

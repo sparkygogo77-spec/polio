@@ -58,6 +58,7 @@ import { LineHistory, caretAfter } from "./lineUndo";
 import { filesNameKey } from "./mention/TokenChip";
 import { chipPicsIn } from "@/features/studio/interface/pick/chipStore";
 import { ModelLines, useLiveSessions } from "@/features/markup/model/ModelLines";
+import { stepLook } from "./partLook";
 import { postBody, type PostBody } from "../cpages/agentchats/posts";
 import { sendEveryModelNote } from "@/features/markup/model/sendNotes";
 import { OrbColumn } from "./orb/Orb";
@@ -76,7 +77,7 @@ import { AskCard, AskDone, AskJump, askingChats, useTurnAsks, type AskItem, type
 import { StripDrop } from "./StripDrop";
 import { BigPicture, LinePicture } from "./LinePicture";
 import { lineColours } from "./textPrefs";
-import { NANO_TOKEN, answerWithPictures, expandRefs, filesToken, healTokens, insertAt, lineOfTag, partsOf, picTags, picToken, retag, setIterations, setLineModel, setOneToken, tokensIn } from "./inlineTokens";
+import { NANO_TOKEN, answerWithPictures, expandRefs, filesToken, healTokens, insertAt, keptLine, lineOfTag, noteAt, partsOf, picTags, picToken, retag, setIterations, setLineModel, setOneToken, shownLine, tokensIn, unbroken } from "./inlineTokens";
 import { ResearchKey } from "./mention/ResearchKey";
 import { GeminiKey } from "./mention/GeminiKey";
 import { TokenChip, isRefToken } from "./mention/TokenChip";
@@ -454,7 +455,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
   const addPictures = async (files: Iterable<File>, inWords = false) => {
     const got: LinePic[] = [];
     const line = caretRef.current;
-    tagNext.current = Math.max(tagNext.current, ...drop.map((p) => p.tag ?? 0));
+    tagNext.current = Math.max(tagNext.current, ...drop.map((p) => p.tag ?? 0), ...picTags(textRef.current)); /* never a number an old note pasted in already names */
     for (const f of files) if (f.type.startsWith("image/")) { const p = await readPicture(f); if (p) got.push({ ...p, line, ...(inWords ? { tag: ++tagNext.current } : {}) }); }
     if (!got.length) return 0;
     if (inWords) {
@@ -815,7 +816,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
   }, [text, drop]);
   const stepBack = (way: "undo" | "redo") => {
     const before = textRef.current, to = history.current?.[way]();
-    if (!to) return;
+    if (!to) { stepLook(way); return; }
     const n = tokensIn(to.text).flatMap((t) => (t.kind === "iterations" ? [t.n] : []))[0] ?? 0;
     textRef.current = to.text; setText(to.text); setDrop([...to.pics]); putCaret(caretAfter(before, to.text));
     if (n !== useIterations.getState().n && (n || tokensIn(before).some((t) => t.kind === "iterations"))) useIterations.setState((s) => ({ n: n as Iterations, at: s.at + 1 }));
@@ -857,9 +858,10 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
   const curInk = ink(stackBase.lines + curN - 1);
   /* 💬 COORDCHAT (J, 11 Dec: "^ should connect me to the previous note instead of forward"): a `^` becomes the note before's chip. */
   const typedOn = (el: HTMLTextAreaElement) => {
-    const back = pointBack(textRef.current, el.value, el.selectionStart ?? el.value.length, stackBase.lines + curN - 1, useStackNotes.getState().list);
+    const typed = keptLine(el.value);
+    const back = pointBack(textRef.current, typed, el.selectionStart ?? typed.length, stackBase.lines + curN - 1, useStackNotes.getState().list);
     if (back) { keepRef(back.token, back.words); changeText(back.text); putCaret(back.caret); return; }
-    changeText(el.value); lineOf(el);
+    changeText(typed); lineOf(el);
   };
   /* 📝 NOTES3 (J, 11 Dec: "all the prompts im prompting need to show in some kind of answered x/x questions progress
      indicator"): a sent note is answered once its chat has written after it; the line shows how many are. */
@@ -907,7 +909,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
           <textarea ref={typing} data-void-text-input="" data-terminal-line={bare ? "" : undefined} aria-label={question && !forChat && !forAgent ? `Answer, or say something to ${sendLabel}` : `Say something to ${sendLabel}`} data-void-to={forAgent ? toAgent?.id : forChat ? toChat?.chat.id : recipient?.id}
             autoFocus={bare && !!tools} data-next-prompt={hint || undefined}
             placeholder={hint || (forChat && toChat ? `Say something to ${askerTag(toChat.chat, priv)} about this` : forAgent ? `Message ${sendLabel}` : question ? "Type an answer, a note, or a new chat's brief" : `Say something to ${sendLabel}`)}
-            value={text} rows={bare ? 1 : 2} onChange={(e) => typedOn(e.target)} onSelect={(e) => lineOf(e.currentTarget)}
+            value={shownLine(text)} rows={bare ? 1 : 2} onChange={(e) => typedOn(e.target)} onSelect={(e) => lineOf(e.currentTarget)}
             onMouseMove={(e) => pointAt(e.clientX, e.clientY)} onMouseLeave={() => setInlineBig(null)}
             onKeyDown={(e) => {
               e.stopPropagation();
@@ -915,6 +917,12 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
               if (e.key === "Escape" && bare && onEscape) { e.preventDefault(); onEscape(); return; }
               const k = e.key.toLowerCase();
               if ((e.ctrlKey || e.metaKey) && !e.altKey && (k === "z" || k === "y")) { e.preventDefault(); stepBack(k === "y" || e.shiftKey ? "redo" : "undo"); return; }
+              /* Each line is a note of its own: Ctrl+A takes the one he is in, and again takes them all (J, 30 Dec). */
+              if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && k === "a") {
+                const el = e.currentTarget, [from, to] = noteAt(el.value, el.selectionStart);
+                if (from < to && (el.selectionStart !== from || el.selectionEnd !== to)) { e.preventDefault(); el.setSelectionRange(from, to); }
+                return;
+              }
               if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
               /* 🧩 SETPICK 4: to the open round's chat, Enter sends (as its line box did); Shift+Enter writes on. */
               if (forAgent && !e.shiftKey && !e.ctrlKey && !e.metaKey) { e.preventDefault(); void sendToAgent(); return; }
@@ -928,6 +936,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
               void send(question ? "answer" : "say");
             }}
             onKeyUp={(e) => e.stopPropagation()}
+            onCopy={(e) => { const el = e.currentTarget, cut = el.value.slice(el.selectionStart, el.selectionEnd); if (cut && keptLine(cut) !== cut) { e.preventDefault(); e.clipboardData.setData("text/plain", keptLine(cut)); } }}
             onPaste={(e) => { const files = [...e.clipboardData.files]; if (files.some((f) => f.type.startsWith("image/"))) { e.preventDefault(); void addPictures(files, true); } }}
             onDragOver={(e) => { if ([...e.dataTransfer.types].includes("Files")) e.preventDefault(); }}
             onDrop={(e) => { const files = [...e.dataTransfer.files]; if (files.some((f) => f.type.startsWith("image/"))) { e.preventDefault(); e.stopPropagation(); void addPictures(files, true); } else if (dropHasText(e.dataTransfer)) { e.preventDefault(); e.stopPropagation(); void addFiles(e.dataTransfer); } }}
@@ -942,7 +951,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
                 const on = boxPics.filter((x) => x.line === i);
                 return (
                   <div key={i} data-void-box-line={i} style={{ position: "relative", visibility: bare && i !== caretLine && boxRows.length > 1 ? "hidden" : undefined }}>
-                    {row || "\u200b"}
+                    {shownLine(row) || "\u200b"}
                     {on.length ? (
                       <span data-void-line-pics={i} style={{ position: "absolute", top: 0, right: -gutter, width: gutter, display: "flex", justifyContent: "flex-end", gap: 3, paddingRight: 3, boxSizing: "border-box" }}>
                         {on.map((x, k) => (
@@ -1120,7 +1129,7 @@ function InlineParts({ line, pics }: { line: string; pics: readonly LinePic[] })
         const pic = p.kind === "pic" ? pics.find((x) => x.tag === p.tag) : undefined;
         return (
           <span key={k} data-void-inline={p.kind} data-void-inline-tag={p.kind === "pic" ? p.tag : p.n} data-chip-raw={p.raw} style={{ position: "relative", color: "transparent" }}>
-            {p.raw}
+            {unbroken(p.raw)}
             {/* ⭐ RATEPLUS (J, 12 Dec: "importing an image looks like this, fix it"): the whole picture, not a thin strip cut out of its middle. */}
             {p.kind === "pic" ? <Chip kind="pic" over art={pic ? picSrc(pic) : undefined}>{String(p.tag)}</Chip> : <Chip kind="iter" over>{`×${p.n}`}</Chip>}
           </span>

@@ -7,6 +7,8 @@
  * its rules (tokens heal whole, pictures keep their lines).
  */
 
+import { keptLine } from "../inlineTokens";
+
 let last: HTMLTextAreaElement | null = null;
 let watching = false;
 
@@ -43,7 +45,8 @@ const setValue = Object.getOwnPropertyDescriptor(typeof HTMLTextAreaElement === 
  * runs, then the caret goes where `change` put it. False when nothing changed.
  */
 export function changeBox(el: HTMLTextAreaElement, change: (text: string, caret: number) => { text: string; caret: number }, focus = true): boolean {
-  const before = el.value;
+  /* The terminal line shows its chips with hard spaces; every change is made to the words as kept. */
+  const before = keptLine(el.value);
   const caret = el.selectionStart ?? before.length;
   const r = change(before, caret);
   if (r.text === before) return false;
