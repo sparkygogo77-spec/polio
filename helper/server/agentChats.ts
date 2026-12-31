@@ -32,6 +32,8 @@ export interface AgentChat {
   statusLine?: string;
   /** How long its present turn has run: only while it works, and only when its start was found. */
   elapsedSec?: number;
+  /** What it holds in mind now, in tokens, by its own last step. Absent when its record says none. */
+  contextTokens?: number;
 }
 export interface ChatItem { key: string; at: number; who: "prompt" | "agent" | "tool"; text: string; tool: string | null; failed: boolean; focus?: string }
 export interface AgentChatsRead { ok: true; now: number; chats: AgentChat[] }
@@ -428,10 +430,41 @@ export function statusOf(app: ChatApp, file: string): LiveStatus | null {
     return kept(statuses, file, { key, size: st.size, statusLine, at: at ? Math.min(at, Math.round(st.mtimeMs)) : Math.round(st.mtimeMs), turnAt: turnAt || (since ? had!.turnAt : 0) }, 1000);
   } catch { return had ?? null; } finally { if (fd !== null) closeSync(fd); }
 }
-/** The chat with its status line, when it works or was heard from lately. */
-function withStatus(c: AgentChat | null, file: () => string | null, now: number): AgentChat | null {
+/** The tokens one line says its chat holds: all that step read (the kept part too) and wrote. 0 when it says none. */
+function tokensIn(app: ChatApp, line: string): number {
+  if (!line.includes(app === "claude" ? '"usage"' : app === "codex" ? '"token_count"' : '"input_tokens"')) return 0;
+  const row = parse(line);
+  if (!row) return 0;
+  if (app === "codex") { const p = obj(row.payload); return p?.type === "token_count" ? num(obj(obj(p.info)?.last_token_usage)?.total_tokens) : 0; }
+  if (app === "claude" && (row.type !== "assistant" || row.isSidechain === true)) return 0;
+  const u = app === "claude" ? obj(obj(row.message)?.usage) : row.source === "MODEL" ? row : null;
+  return u ? num(u.input_tokens) + num(u.cache_creation_input_tokens) + num(u.cache_read_input_tokens) + num(u.cache_read_tokens) + num(u.output_tokens) : 0;
+}
+const tokenCounts = new Map<string, { key: string; tokens: number }>();
+/** Read again only when the file changes. */
+export function tokensOf(app: ChatApp, file: string): number {
+  const st = stat(file), had = tokenCounts.get(file);
+  if (!st?.isFile()) return 0;
+  const key = `${st.size}:${st.mtimeMs}`;
+  if (had?.key === key) return had.tokens;
+  let fd: number | null = null, tokens = 0;
+  try {
+    fd = openSync(file, "r");
+    for (const want of TAILS.slice(0, 2)) {
+      const from = Math.max(0, st.size - want), lines = part(fd, from, st.size - from).toString("utf8").split("\n");
+      if (from) lines.shift();
+      for (let k = lines.length - 1; k >= 0 && !tokens; k--) tokens = tokensIn(app, lines[k]!);
+      if (tokens || !from) break;
+    }
+  } catch { return had?.tokens ?? 0; } finally { if (fd !== null) closeSync(fd); }
+  return kept(tokenCounts, file, { key, tokens: tokens || (had?.tokens ?? 0) }, 3000).tokens;
+}
+/** The chat with its tokens, and its status line when it works or was heard from lately. */
+function withStatus(chat: AgentChat | null, file: () => string | null, now: number): AgentChat | null {
+  const at = chat ? file() : null, held = chat && at ? tokensOf(chat.app, at) : 0;
+  const c = chat && held ? { ...chat, contextTokens: held } : chat;
   if (!c || (c.state !== "working" && now - c.at > STATUS_RECENT_MS)) return c;
-  const f = file(), s = f ? statusOf(c.app, f) : null;
+  const s = at ? statusOf(c.app, at) : null;
   if (!s) return c;
   return { ...c, ...(s.statusLine ? { statusLine: s.statusLine } : {}), ...(c.state === "working" && s.turnAt ? { elapsedSec: Math.max(0, Math.round((now - s.turnAt) / 1000)) } : {}) };
 }
