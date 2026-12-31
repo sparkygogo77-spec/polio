@@ -8,7 +8,7 @@ import * as React from "react";
 import { DIM, INK, SANS, SOFT, rowLook, smallKey } from "../parts";
 import { PAGE } from "../pages";
 import { ChatReader, Facts } from "./ChatReader";
-import { FILTERS, FILTER_COLOUR, FILTER_NAME, STATE_TONE, emptyWords, finds, nameOf, passes, starterColour, troubleWords, type AgentChat, type PanelName } from "./rules";
+import { FILTERS, FILTER_COLOUR, FILTER_NAME, STATE_TONE, emptyWords, finds, nameOf, passes, starterColour, statusOf, troubleWords, type AgentChat, type PanelName } from "./rules";
 import { useAgentChats, useChatsLive } from "./store";
 
 const FIRST = 60, WIDE = 700;
@@ -50,13 +50,18 @@ const CSS = `
 [data-ac-pick],[data-ac-two="open"]>[data-ac-list]{display:none}
 }`;
 
-const Row = React.memo(function Row({ c, name, on, now, onOpen }: { c: AgentChat; name: string; on: boolean; now: number; onOpen: (id: string) => void }) {
+const Row = React.memo(function Row({ c, name, on, priv, now, onOpen }: { c: AgentChat; name: string; on: boolean; priv: boolean; now: number; onOpen: (id: string) => void }) {
+  const live = priv ? null : statusOf(c);
   const edge = on ? "#fff" : `${STATE_TONE[c.state]}99`;
   return (
     <button type="button" data-ac-row={c.id} aria-pressed={on} onClick={() => onOpen(c.id)} className="flex w-full shrink-0 flex-col text-left"
       style={{ ...rowLook(starterColour(c)), border: undefined, borderStyle: "solid", borderWidth: "1px 1px 1px 3px", borderColor: `${edge} ${edge} ${edge} ${STATE_TONE[c.state]}`, gap: 3, padding: "8px 10px", cursor: "pointer" }}>
       <b data-ac-title="" title={name} style={{ display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden", overflowWrap: "anywhere", fontSize: 15, lineHeight: "20px", fontWeight: 800, color: "#fff" }}>{name}</b>
       <Facts chat={c} now={now} />
+      {live ? <span data-ac-status="" className="flex min-w-0 items-center" style={{ gap: 8, fontSize: 12.5, lineHeight: "17px", color: c.state === "working" ? INK : SOFT }}>
+        <span className="min-w-0 flex-1 truncate" title={live.words}>{live.words ? `▸ ${live.words}` : ""}</span>
+        {live.time ? <span data-ac-elapsed="" className="shrink-0 whitespace-nowrap tabular-nums" title="How long this turn has been running" style={{ color: STATE_TONE.working, fontWeight: 700 }}>{live.time}</span> : null}
+      </span> : null}
     </button>
   );
 });
@@ -90,7 +95,7 @@ export function AgentChatsPage({ typed, priv, now, shown }: { typed: readonly Pa
           </div>
           {trouble ? <p data-ac-trouble={trouble.k} role="status" className="m-0 shrink-0" style={{ padding: "8px 10px", borderRadius: 8, fontSize: 14, lineHeight: 1.45, color: "#ffe3a3", background: "rgba(255,200,61,.1)", border: "1px solid rgba(255,200,61,.4)" }}>{troubleWords(trouble)}</p> : null}
           <div data-ac-rows="">
-            {list.slice(0, most).map((c) => <Row key={c.id} c={c} name={show(c)} on={c.id === open} now={now} onOpen={pick} />)}
+            {list.slice(0, most).map((c) => <Row key={c.id} c={c} name={show(c)} on={c.id === open} priv={priv} now={now} onOpen={pick} />)}
             {list.length > most ? <button type="button" data-ac-more="" onClick={() => setMost(most + FIRST)} style={{ ...smallKey(tone), flex: "none", alignSelf: "center" }}>Show {Math.min(FIRST, list.length - most)} more</button> : null}
             {!list.length && (chats || !trouble) ? <p data-ac-empty="" className="m-0" style={{ padding: "8px 4px", fontSize: 14, lineHeight: 1.45, color: SOFT }}>{chats ? emptyWords(all.length, filter, working, search) : "Reading your chats…"}</p> : null}
           </div>

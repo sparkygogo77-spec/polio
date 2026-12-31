@@ -46,7 +46,7 @@ import { triesOf } from "./tries.ts";
 import { tagWordsOfPresses } from "../../src/features/verdict/verdictRules.ts";
 import { LanesWriter } from "../../src/features/agents/lanesDelta.ts";
 import { foldFile, plainWords } from "../feeds/tokens.ts";
-import { GONE_MS, QUIET_MS, claudeRuns, factsOf, newestTranscript, pidAlive, sessionsBeside, type ClaudeRun } from "./agentChats.ts";
+import { GONE_MS, QUIET_MS, antigravityBrain, antigravityTranscript, claudeRuns, factsOf, newestTranscript, pidAlive, sessionsBeside, statusOf, type ClaudeRun } from "./agentChats.ts";
 import { watchDirsFor } from "./watch.ts";
 import { clipCodePoints, maskKeys, readAllDesktopTitles, type DesktopTitleDirs, type DesktopTitleMap } from "./desktopTitles.ts";
 
@@ -131,6 +131,9 @@ export const sessionsDirFor = (beats: string) => join(dirname(beats), "hooks", "
  *   done   it ended its turn and its program is gone, but the row was never closed
  *   dead   its program is gone in the middle of a step
  *   quiet  nothing written for 30 minutes: not shown as working, whatever its row or a reused pid says
+ *
+ * An Antigravity chat (`conversationId` or `desktopId`) is read from Antigravity's own record when Claude has none. Its turn
+ * ending is never "done": it waits there for its background work, and is quiet only after the same 30 minutes.
  */
 export type RunState = "live" | "done" | "dead" | "quiet";
 export interface RunLive {
@@ -162,12 +165,20 @@ function transcriptFor(projects: string, session: string): string | null {
 }
 
 /** One row's run, or null when it is not a working row with a session or a pid, or nothing can be said yet. */
-export function runOf(row: Record<string, unknown>, projects: string, runs: ReadonlyMap<string, ClaudeRun> | null, now = Date.now(), alive: (pid: number) => boolean = pidAlive): RunLive | null {
+export function runOf(row: Record<string, unknown>, projects: string, runs: ReadonlyMap<string, ClaudeRun> | null, now = Date.now(), alive: (pid: number) => boolean = pidAlive, brain = antigravityBrain()): RunLive | null {
   if (!/^work(?:ing)?$/i.test(String(row.state ?? "").trim()) || row.archived === true) return null;
   const session = typeof row.sessionId === "string" ? row.sessionId : "";
   const pid = typeof row.pid === "number" && Number.isInteger(row.pid) && row.pid > 0 ? row.pid : null;
-  if (!session && pid === null) return null;
   const file = session ? transcriptFor(projects, session) : null, facts = file ? factsOf(file) : null, run = runs?.get(session);
+  if (!facts) {
+    const agy = [row.conversationId, row.desktopId].map((id) => (typeof id === "string" ? antigravityTranscript(brain, id) : null)).find((f) => f), s = agy ? statusOf("antigravity", agy) : null;
+    if (s) {
+      const at = Math.min(now, Math.max(s.at, msOf(row.lastSeen))), started = s.turnAt || msOf(row.started);
+      const state: RunState = pid !== null && !alive(pid) && now - at > GONE_MS ? "dead" : now - at >= QUIET_MS ? "quiet" : "live";
+      return { state, doing: s.statusLine, at, elapsedSec: started ? Math.max(0, Math.round(((state === "live" ? now : at) - started) / 1000)) : 0, steps: null, tokens: null, contextTokens: null, effort: "" };
+    }
+  }
+  if (!session && pid === null) return null;
   const started = run?.startedAt || msOf(row.started) || facts?.startedAt || 0;
   const at = Math.min(now, Math.max(facts?.at ?? 0, msOf(row.lastSeen), started));
   if (!at) return null;
@@ -189,13 +200,13 @@ export function runOf(row: Record<string, unknown>, projects: string, runs: Read
 }
 
 /** Every working row's run, by the row's id. */
-export function runsOf(rows: Iterable<Record<string, unknown>>, projects: string, now = Date.now()): Map<string, RunLive> {
+export function runsOf(rows: Iterable<Record<string, unknown>>, projects: string, now = Date.now(), brain?: string): Map<string, RunLive> {
   const out = new Map<string, RunLive>();
   let runs: Map<string, ClaudeRun> | null | undefined;
   for (const row of rows) {
-    if (typeof row?.id !== "string" || (!row.sessionId && !row.pid)) continue;
+    if (typeof row?.id !== "string" || (!row.sessionId && !row.pid && !row.conversationId && !row.desktopId)) continue;
     if (runs === undefined) runs = claudeRuns(sessionsBeside(projects));
-    const r = runOf(row, projects, runs, now);
+    const r = runOf(row, projects, runs, now, pidAlive, brain);
     if (r) out.set(row.id, r);
   }
   return out;
@@ -204,6 +215,15 @@ const chatRows = (feed: unknown): Record<string, unknown>[] => {
   const list = (feed as { coordinators?: unknown } | null)?.coordinators;
   return Array.isArray(list) ? list.flatMap((c: { chats?: unknown } | null) => (Array.isArray(c?.chats) ? c.chats.filter((x: unknown) => x && typeof x === "object") : [])) : [];
 };
+/** The coordinators' own entries, and every chat's row; one that is only a seat gets the conversation sitting in it. */
+function runRows(feed: unknown, seats: ReadonlyMap<string, string>): Record<string, unknown>[] {
+  const list = (feed as { coordinators?: unknown } | null)?.coordinators;
+  const own = Array.isArray(list) ? list.filter((c): c is Record<string, unknown> => !!c && typeof c === "object" && c.retired !== true) : [];
+  return [...own, ...chatRows(feed)].map((x) => {
+    const conversationId = typeof x.id === "string" && !x.conversationId && !x.sessionId ? seats.get(x.id) : undefined;
+    return conversationId ? { ...x, conversationId } : x;
+  });
+}
 /** The feed with each run laid over its row (new objects; the kept feed is untouched). A run that is not live is not left working. */
 export function withRuns(feed: unknown, runs: ReadonlyMap<string, RunLive>): unknown {
   const f = feed as { coordinators?: unknown } | null;
@@ -221,7 +241,44 @@ export function withRuns(feed: unknown, runs: ReadonlyMap<string, RunLive>): unk
       ...(r.effort && !x.effort ? { effort: r.effort } : {}),
     };
   };
-  return { ...f, coordinators: (f.coordinators as { chats?: unknown }[]).map((c) => (c && Array.isArray(c.chats) && c.chats.some((x) => runs.has(x?.id)) ? { ...c, chats: c.chats.map(over) } : c)) };
+  /* A coordinator's own entry gets its words and when it was heard from. No seconds, and the minute only: anything that moves
+     there makes the whole feed go out again (`lanesDelta.ts`), not one row. */
+  const own = (c: Record<string, unknown>): Record<string, unknown> => {
+    const r = typeof c.id === "string" ? runs.get(c.id) : undefined, said = r ? runWords(r) : "";
+    if (!r) return c;
+    return { ...c, lastSeen: new Date(Math.max(Math.floor(r.at / 60_000) * 60_000, msOf(c.lastSeen))).toISOString(), ...(said ? { statusLine: said, ...(r.state === "live" ? { toolStatus: said } : {}) } : {}) };
+  };
+  return { ...f, coordinators: (f.coordinators as Record<string, unknown>[]).map((c) => {
+    if (!c || typeof c !== "object") return c;
+    const mine = own(c);
+    return Array.isArray(c.chats) && c.chats.some((x) => runs.has(x?.id)) ? { ...mine, chats: c.chats.map(over) } : mine;
+  }) };
+}
+
+/** 🌑 A coordinator unheard from for longer than this leaves the Builder (J, 30 Dec: "more than a day at most"). */
+export const DARK_MS = 86_400_000;
+/**
+ * The feed without the coordinators that went dark. Its row's word is no proof of work: a seat that stopped days ago still
+ * says "work". Only being heard from counts: itself or a chat it runs, with the live runs already laid over them, so run
+ * this after `withRuns`. One with no time at all stays unless it is retired. Nothing in lanes.json changes, and one that is
+ * heard from again is back at the next read.
+ */
+export function hideDarkCoordinators(feed: unknown, now = Date.now(), maxAgeMs = DARK_MS): unknown {
+  const f = feed as { coordinators?: unknown } | null;
+  if (!f || typeof f !== "object" || !Array.isArray(f.coordinators)) return feed;
+  type Row = Record<string, unknown>;
+  const isRow = (x: unknown): x is Row => !!x && typeof x === "object";
+  const heard = (x: Row) => Math.max(msOf(x.lastSeen), msOf(x.statusAt));
+  const dark = (at: number, x: Row) => (at ? now - at > maxAgeMs : x.retired === true);
+  const coordinators = (f.coordinators as unknown[]).flatMap((c) => {
+    if (!isRow(c)) return [c];
+    const chats = Array.isArray(c.chats) ? (c.chats as unknown[]) : [];
+    if (dark(Math.max(heard(c), ...chats.map((x) => (isRow(x) ? heard(x) : 0))), c)) return [];
+    /* The older shape: coordinators as rows among the chats. The chats they ran stay. */
+    const left = chats.filter((x) => !isRow(x) || x.kind !== "coordinator" || !dark(heard(x), x) || (x.id === c.id && !dark(heard(c), c)));
+    return [left.length === chats.length ? c : { ...c, chats: left }];
+  });
+  return { ...f, coordinators };
 }
 
 /** Attach exact live Desktop App titles (Antigravity, Claude, Codex) onto feed rows without mutating the cached copy. */
@@ -262,8 +319,8 @@ export function withDesktopTitles(feed: unknown, titles: DesktopTitleMap): unkno
   return changed ? { ...f, coordinators } : feed;
 }
 
-export function readLanes(at: LanesFiles, now = Date.now(), opts?: { desktopDirs?: Partial<DesktopTitleDirs>; projects?: string }): LanesRead {
-  let feed: unknown = null, written: unknown = null;
+export function readLanes(at: LanesFiles, now = Date.now(), opts?: { desktopDirs?: Partial<DesktopTitleDirs>; projects?: string; brain?: string }): LanesRead {
+  let feed: unknown = null, written: unknown = null, seats: ReadonlyMap<string, string> = new Map();
   try {
     /* The desktop apps' names are found by session ids, which `forBuilder` drops: so on the rows as written, first. Made
        again only when the file or a name in an app changed. */
@@ -275,6 +332,7 @@ export function readLanes(at: LanesFiles, now = Date.now(), opts?: { desktopDirs
     }
     feed = lanes.feed;
     written = lanes.raw;
+    seats = titles.seatConversationIds;
   } catch { /* not there, or caught mid-write: the board keeps what it has */ }
   /* 🧪 SANDBOXQ 3: every <lane>-try.json under handovers/open/ joins the feed's checks, so it reaches its chat's cube. */
       if (feed && typeof feed === "object") {
@@ -290,7 +348,8 @@ export function readLanes(at: LanesFiles, now = Date.now(), opts?: { desktopDirs
       }
   if (feed) feed = withLiveNumbers(feed, liveNumbersOf(sessionsDirFor(at.beats), now));
   /* Found by the session ids on the rows as written, which never leave this PC. */
-  if (feed) try { feed = withRuns(feed, runsOf(chatRows(written), opts?.projects ?? watchDirsFor(at.file).projects, now)); } catch { /* the rows stand as written */ }
+  if (feed) try { feed = withRuns(feed, runsOf(runRows(written, seats), opts?.projects ?? watchDirsFor(at.file).projects, now, opts?.brain)); } catch { /* the rows stand as written */ }
+  if (feed) feed = hideDarkCoordinators(feed, now);
   /* ❓ QFIX item 7: J's own answer presses close their rounds and questions in what the Builder reads (`answered.ts`). */
   let tagWords: string[] = [];
   let verdicts: SyncedVerdicts | undefined;

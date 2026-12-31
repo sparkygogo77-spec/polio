@@ -16,7 +16,7 @@ import { closeSync, fstatSync, openSync, readdirSync, readFileSync, readSync, re
 import { homedir } from "node:os";
 import { dirname, join, sep } from "node:path";
 import { pathToFileURL } from "node:url";
-import { toolWords } from "../feeds/tokens.ts";
+import { plainWords, toolWords } from "../feeds/tokens.ts";
 import { watchDirsFor } from "./watch.ts";
 export { maskKeys } from "./desktopTitles.ts";
 import { isRealDesktopTitle } from "../../src/features/agents/desktopTitle.ts";
@@ -28,6 +28,10 @@ export interface AgentChat {
   id: string; app: ChatApp; title: string; titleFrom: "app" | "neon" | "words"; desktopId: string | null;
   startedBy: "neon" | "app" | "terminal" | "unknown"; code: string | null; role: string | null; model: string | null; effort: string | null;
   state: ChatState; startedAt: number; at: number; folder: string; readable: boolean; sessionId: string;
+  /** What it does now (or did last), in plain words: only on a chat that works or was heard from in the last two hours. */
+  statusLine?: string;
+  /** How long its present turn has run: only while it works, and only when its start was found. */
+  elapsedSec?: number;
 }
 export interface ChatItem { key: string; at: number; who: "prompt" | "agent" | "tool"; text: string; tool: string | null; failed: boolean }
 export interface AgentChatsRead { ok: true; now: number; chats: AgentChat[] }
@@ -171,14 +175,16 @@ const claudeLine = (head: string) => !head.startsWith('{"type":"') || /^\{"type"
 /* ------------------------------------------------------------ Antigravity's own record */
 
 const brainOf = (dirs: ChatDirs) => dirs.antigravityBrain ?? join(dirname(dirs.antigravityDb), "brain");
+export const antigravityBrain = () => join(homedir(), ".gemini", "antigravity", "brain");
 /** A chat's record, only when it really is inside Antigravity's own folder. */
-function geminiFile(dirs: ChatDirs, session: string): string | null {
+export function antigravityTranscript(brain: string, session: string): string | null {
   if (!SESSION.test(session)) return null;
   try {
-    const file = realpathSync(join(brainOf(dirs), session, ".system_generated", "logs", "transcript.jsonl"));
-    return file.startsWith(realpathSync(brainOf(dirs)) + sep) && statSync(file).isFile() ? file : null;
+    const file = realpathSync(join(brain, session, ".system_generated", "logs", "transcript.jsonl"));
+    return file.startsWith(realpathSync(brain) + sep) && statSync(file).isFile() ? file : null;
   } catch { return null; }
 }
+const geminiFile = (dirs: ChatDirs, session: string) => antigravityTranscript(brainOf(dirs), session);
 const GEMINI_TOOLS: Record<string, string> = { run_command: "Ran a command", read_file: "Read a file", write_file: "Wrote a file", update_steps: "Updated its steps" };
 /** Prompts, the agent's words and one line per tool. Never its thinking, a tool's answer or the app's own messages. */
 function geminiItems(line: string): Bare[] {
@@ -245,6 +251,92 @@ function backwards(fd: number, end: number, see: (line: Buffer, at: number) => b
   if (carry.length) see(carry, 0);
 }
 const headOf = (b: Buffer) => b.toString("latin1", 0, Math.min(b.length, 200));
+
+/* ------------------------------------------------------------ the status line: what a chat does now */
+
+export const STATUS_MAX = 120;
+/** A chat quiet for longer than this has no status line: what it did then is not news. */
+export const STATUS_RECENT_MS = 2 * 3_600_000;
+/** The end of the file is enough, unless one big answer of a tool fills it: then one wider look. */
+const STATUS_TAILS = [16 << 10, 256 << 10], TURN_BACK = 8 << 20;
+/** Masked before it is cut, so no half of a key is left; paths and long ids go too. */
+const statusWords = (s: string) => clipCodePoints(oneLine(plainWords(maskKeys(s.slice(0, 2000)))), STATUS_MAX);
+const firstLine = (s: string) => s.split("\n").map((l) => l.replace(/^[\s>#*•-]+/, "").replace(/\*\*|`/g, "").trim()).find(Boolean) ?? "";
+/** Antigravity writes each argument as JSON inside a string: `"\"Check the build\""`. */
+function geminiArg(v: unknown): string {
+  const s = str(v).trim();
+  if (!s.startsWith('"')) return s;
+  try { return str(JSON.parse(s)).trim(); } catch { return s.replace(/^"|"$/g, ""); }
+}
+const GEMINI_FILES: Record<string, string> = { read_file: "Reading", write_file: "Writing", edit_file: "Editing" };
+function geminiToolStatus(c: Obj): string {
+  const tool = str(c.name), a = obj(c.args) ?? {}, said = geminiArg(a.toolSummary);
+  if (said) return said;
+  const file = last(geminiArg(a.Path));
+  if (GEMINI_FILES[tool]) return file ? `${GEMINI_FILES[tool]} ${file}` : GEMINI_TOOLS[tool] ?? "Editing a file";
+  return tool === "run_command" ? "Running a command" : GEMINI_TOOLS[tool] ?? tool.replace(/_/g, " ");
+}
+/** Its focus is what it says it is doing; else its newest tool; else its newest words. */
+function geminiStatus(lines: string[]): string {
+  let tool = "", words = "";
+  for (let k = lines.length - 1; k >= 0; k--) {
+    const row = geminiLine(lines[k]!.slice(0, 200)) ? parse(lines[k]!) : null;
+    if (row?.type !== "PLANNER_RESPONSE" || row.source !== "MODEL") continue;
+    const calls = list(row.tool_calls).reverse();
+    const focus = calls.filter((c) => c.name === "update_focus").map((c) => statusWords(geminiArg(obj(c.args)?.focus))).find(Boolean);
+    if (focus) return focus;
+    tool ||= calls.filter((c) => c.name !== "update_focus" && str(c.name)).map((c) => statusWords(geminiToolStatus(c))).find(Boolean) ?? "";
+    words ||= statusWords(firstLine(str(row.content)));
+  }
+  return tool || words;
+}
+/** The newest thing it did or said. */
+function newestStatus(lines: string[], items: (line: string) => Bare[]): string {
+  for (let k = lines.length - 1; k >= 0; k--) {
+    const said = items(lines[k]!).reverse().filter((i) => i.who !== "prompt").map((i) => statusWords(i.who === "tool" ? i.text : firstLine(i.text))).find(Boolean);
+    if (said) return said;
+  }
+  return "";
+}
+const itemsOf = (app: ChatApp, line: string): Bare[] => (app === "claude" ? claudeItems(line, new Set()) : app === "codex" ? codexItems(line) : geminiItems(line));
+const wantedOf: Record<ChatApp, (head: string) => boolean> = { claude: (h) => claudeLine(h), codex: (h) => codexLine(h), antigravity: (h) => geminiLine(h) };
+
+export interface LiveStatus { statusLine: string; /** When its newest line was written. */ at: number; /** When its present turn was asked for; 0 when not found. */ turnAt: number }
+const statuses = new Map<string, LiveStatus & { key: string; size: number }>();
+/** What a transcript's end says it does now, read again only when the file changes. Null when it cannot be read. */
+export function statusOf(app: ChatApp, file: string): LiveStatus | null {
+  const st = stat(file), had = statuses.get(file);
+  if (!st?.isFile()) return null;
+  const key = `${st.size}:${st.mtimeMs}`;
+  if (had?.key === key) return had;
+  let fd: number | null = null;
+  try {
+    fd = openSync(file, "r");
+    let statusLine = "", at = 0;
+    for (const want of STATUS_TAILS) {
+      const from = Math.max(0, st.size - want), lines = part(fd, from, st.size - from).toString("utf8").split("\n");
+      if (from) lines.shift();
+      for (let k = lines.length - 1; k >= 0 && !at; k--) { const row = parse(lines[k]!); at = time(row?.timestamp) || time(row?.created_at); }
+      statusLine = app === "antigravity" ? geminiStatus(lines) : newestStatus(lines.filter((l) => wantedOf[app](l.slice(0, 200))), (l) => itemsOf(app, l));
+      if (statusLine || !from) break;
+    }
+    /* The turn's start is looked for once, then only in what was written since. */
+    const since = had && st.size >= had.size ? had.size : 0;
+    let turnAt = 0;
+    backwards(fd, st.size, (line, pos) => {
+      if (wantedOf[app](headOf(line))) turnAt = itemsOf(app, line.toString("utf8")).find((i) => i.who === "prompt")?.at ?? 0;
+      return !!turnAt || pos < since || st.size - pos > TURN_BACK;
+    });
+    return kept(statuses, file, { key, size: st.size, statusLine, at: at ? Math.min(at, Math.round(st.mtimeMs)) : Math.round(st.mtimeMs), turnAt: turnAt || (since ? had!.turnAt : 0) }, 1000);
+  } catch { return had ?? null; } finally { if (fd !== null) closeSync(fd); }
+}
+/** The chat with its status line, when it works or was heard from lately. */
+function withStatus(c: AgentChat | null, file: () => string | null, now: number): AgentChat | null {
+  if (!c || (c.state !== "working" && now - c.at > STATUS_RECENT_MS)) return c;
+  const f = file(), s = f ? statusOf(c.app, f) : null;
+  if (!s) return c;
+  return { ...c, ...(s.statusLine ? { statusLine: s.statusLine } : {}), ...(c.state === "working" && s.turnAt ? { elapsedSec: Math.max(0, Math.round((now - s.turnAt) / 1000)) } : {}) };
+}
 
 /* ------------------------------------------------------------ the list: each file's head and tail */
 
@@ -503,19 +595,19 @@ export function readAgentChats(dirs: ChatDirs, hours?: unknown, now = Date.now()
     const session = n.endsWith(".jsonl") ? n.slice(0, -6) : "", file = join(dirs.projects, d, n);
     if (!SESSION.test(session) || (stat(file)?.mtimeMs ?? 0) < since) continue;
     const f = factsOf(file);
-    if (f) add(claudeChat(session, f, desk.get(session), neon, now, runs));
+    if (f) add(withStatus(claudeChat(session, f, desk.get(session), neon, now, runs), () => file, now));
   }
-  for (const r of rows(dirs.codexDb, `${CODEX} WHERE updated_at >= ? ORDER BY updated_at DESC LIMIT 500`, Math.floor(since / 1000))) add(codexChat(dirs, r, neon, now, codexIndex));
-  for (const r of rows(dirs.antigravityDb, `${GEMINI} ORDER BY last_modified_time DESC LIMIT 500`)) add(geminiChat(dirs, r, agyPbtxt, now));
+  for (const r of rows(dirs.codexDb, `${CODEX} WHERE updated_at >= ? ORDER BY updated_at DESC LIMIT 500`, Math.floor(since / 1000))) add(withStatus(codexChat(dirs, r, neon, now, codexIndex), () => codexFile(dirs, str(r.rollout_path)), now));
+  for (const r of rows(dirs.antigravityDb, `${GEMINI} ORDER BY last_modified_time DESC LIMIT 500`)) add(withStatus(geminiChat(dirs, r, agyPbtxt, now), () => geminiFile(dirs, str(r.conversation_id)), now));
   /* Primary Antigravity annotations (.pbtxt) also populate chats not yet indexed in conversation_summaries.db. */
   for (const [session, entry] of agyPbtxt) {
     if (by.has(`antigravity:${session}`)) continue;
     if (!entry.at || entry.at < since) continue;
-    add({
+    add(withStatus({
       id: `antigravity:${session}`, app: "antigravity", title: named(entry.title) || "Untitled chat", titleFrom: "app",
       desktopId: session, startedBy: "app", code: null, role: null, model: null, effort: null,
       state: "unknown", startedAt: entry.at, at: entry.at, folder: "", readable: !!geminiFile(dirs, session), sessionId: session,
-    });
+    }, () => geminiFile(dirs, session), now));
   }
   return { ok: true, now, chats: [...by.values()].sort((a, b) => b.at - a.at) };
 }

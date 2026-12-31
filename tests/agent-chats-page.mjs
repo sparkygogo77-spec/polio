@@ -3,11 +3,12 @@
  *   node tests/agent-chats-page.mjs                                          the rules alone, no server
  *   PW_DEV=3932 node --import <shared>/pw-args.mjs tests/agent-chats-page.mjs http://localhost:3932 [shots folder]
  * Covers: src/features/agents/cpages/agentchats/rules.ts, src/features/agents/cpages/agentchats/AgentChatsPage.tsx,
- *   src/features/agents/cpages/agentchats/ChatReader.tsx, src/features/agents/cpages/pages.ts
+ *   src/features/agents/cpages/agentchats/ChatReader.tsx, src/features/agents/cpages/pages.ts, helper/server/lanes.ts
  */
 import assert from "node:assert/strict";
 import { PAGE, PAGE_IDS, readState } from "../src/features/agents/cpages/pages.ts";
 import * as R from "../src/features/agents/cpages/agentchats/rules.ts";
+import { hideDarkCoordinators } from "../helper/server/lanes.ts";
 
 /* ---- the page and J's kept choices */
 assert.ok(PAGE_IDS.includes("agents") && PAGE.agents.name === "All chats");
@@ -37,6 +38,31 @@ assert.equal(R.modelWords("claude-opus-5-6", "low"), "Opus 5.6 low");
 assert.equal(R.modelWords("claude-haiku-4-5-20251001", null), "Haiku 4.5");
 assert.equal(R.modelWords("gpt-6.3-astra", null), "gpt-6.3-astra");
 assert.deepEqual(["1", "2", "3", "4"].map((n) => R.starterWords(by(n))), ["Claude app", "A terminal", "Neon", "Codex app"]);
+
+/* ---- the live status line */
+{
+  const [a, b, c, d] = R.readChats([raw(1, { state: "working", statusLine: " Checking  the build ", elapsedSec: 249 }), raw(2, { statusLine: "Read: panel.ts", elapsedSec: 9 }), raw(3, { statusLine: 7, elapsedSec: "x" }), raw(4, { state: "working", elapsedSec: 3900 })]);
+  assert.deepEqual(R.statusOf(a), { words: "Checking the build", time: "4m 09s" });
+  assert.deepEqual(R.statusOf(b), { words: "Read: panel.ts", time: "" }, "no timer on a chat that is not working");
+  assert.ok(R.statusOf(c) === null && !("statusLine" in c) && !("elapsedSec" in c), "an odd field is dropped, the row stays");
+  assert.deepEqual(R.statusOf(d), { words: "", time: "1h 05m" });
+}
+
+/* ---- coordinators that went dark leave the feed */
+{
+  const ago = (h) => new Date(now - h * 3_600_000).toISOString(), hide = (coordinators, ...more) => hideDarkCoordinators({ decisions: 2, coordinators }, now, ...more).coordinators;
+  const ids = (list) => list.map((x) => x.id), co = (id, x = {}) => ({ id, name: id, chats: [], ...x });
+  assert.deepEqual(ids(hide([
+    co("fresh", { lastSeen: ago(1) }), co("almost", { lastSeen: ago(23.9) }), co("dark", { lastSeen: ago(24.1) }),
+    co("says-work", { state: "work", lastSeen: ago(96) }), co("its-chat-works", { lastSeen: ago(50), chats: [{ id: "w", state: "work", lastSeen: ago(0.1) }] }),
+    co("no-time"), co("retired-no-time", { retired: true }),
+  ])), ["fresh", "almost", "its-chat-works", "no-time"], "a stale word \"work\" is no proof of work");
+  const [old] = hide([co("c", { chats: [{ id: "c1", kind: "coordinator", state: "done", lastSeen: ago(48) }, { id: "c2", kind: "coordinator", state: "work", lastSeen: ago(2) }, { id: "job", kind: "lane", state: "done", lastSeen: ago(48) }] })]);
+  assert.deepEqual(ids(old.chats), ["c2", "job"], "coordinators kept as rows go too, the chats they ran stay");
+  assert.deepEqual(ids(hide([co("x", { lastSeen: ago(3) })], 3_600_000)), []);
+  assert.equal(hideDarkCoordinators(null, now), null);
+  const given = { coordinators: [co("dark", { lastSeen: ago(30) })] }; hideDarkCoordinators(given, now); assert.equal(given.coordinators.length, 1, "the kept feed is not touched");
+}
 
 /* ---- names: the apps' own titles, and J's above them */
 const titles = R.deskTitles(chats);
@@ -106,7 +132,7 @@ if (BASE) {
   const FEED = { checks: [], iterations: [], questions: [], decisions: [], merges: [], coordinators: [{ id: C.id, name: C.name, chats: [C, row("local_one", "DOOR", { emoji: "🚪", runBy: C.id }), row("local_three", "", { name: "local_three", runBy: C.id }), row("local_two", "MYNAME", { emoji: "⭐", runBy: C.id, namedAt: iso(9) })] }] };
   const WORDS = "## What I fixed\n\nThe notes tab now keeps its place. It was **drawn twice**, so the second copy pushed the first one down.\n\n- The list scrolls by itself\n- A long name wraps, `never` cut\n\n### Checked\n\n| Page | Before | After |\n|---|---|---|\n| Notes | jumped | still |\n| Usage | empty | full |\n\n```ts\nconst place = keepPlace(was, box.scrollHeight);\n```\n\n1. Open the panel\n2. Press Notes";
   const LIST = [
-    raw(1, { title: "Door for every chat on this PC", titleFrom: "app", desktopId: "local_one", state: "working" }), raw(2, { title: "The app's title", titleFrom: "app", desktopId: "local_two" }),
+    raw(1, { title: "Door for every chat on this PC", titleFrom: "app", desktopId: "local_one", state: "working", statusLine: "Running the panel tests and then a rather long tail of words that has to be cut to one line in the row", elapsedSec: 249 }), raw(2, { title: "The app's title", titleFrom: "app", desktopId: "local_two" }),
     raw(3, { title: "C123 wave 5: the notes tab, the usage page and a very long name that has to wrap over two lines", startedBy: "neon", code: "WAVE5", state: "working" }),
     raw(4, { app: "codex", id: "codex:x4", sessionId: "x4", title: "Bow draw animation", model: "gpt-6.3-astra", effort: "high", state: "failed" }), raw(5, { app: "antigravity", id: "antigravity:x5", sessionId: "x5", title: "Shield render check", model: "Gemini 3.5 Pro", readable: false }),
     ...Array.from({ length: 70 }, (_, i) => raw(9, { id: `claude:more-${i}`, sessionId: `more-session-${i}`, title: `Earlier job ${i}`, startedBy: "terminal" })),
@@ -163,6 +189,8 @@ if (BASE) {
     await at('[data-cpage-key="agents"]').click(); await at("[data-ac-row]").first().waitFor();
     check("sixty rows, then a key for more", (await at("[data-ac-row]").count()) === 60 && (await at("[data-ac-more]").count()) === 1);
     check("J's own name wins here too", /MYNAME/.test(await at("[data-ac-title]").nth(1).innerText()));
+    const live = at("[data-ac-row]").first().locator("[data-ac-status]");
+    check("a working chat shows its live line and time", /▸ Running the panel tests[^]*4m 09s/.test(await live.innerText()) && (await live.boundingBox()).height < 20 && (await at("[data-ac-status]").count()) === 1, await live.innerText()); await shot("status-1100");
     await at('[data-ac-filter="neon"]').click(); check("Neon alone", (await at("[data-ac-row]").count()) === 1);
     await at("[data-ac-search]").fill("zebra"); check("nothing found, said plainly", /Nothing found for "zebra" from Neon/.test(await at("[data-ac-empty]").innerText()));
     await at("[data-ac-search]").fill(""); await at('[data-ac-filter="all"]').click(); await at("[data-ac-working]").click(); check("Working now", (await at("[data-ac-row]").count()) === 2); await at("[data-ac-working]").click();

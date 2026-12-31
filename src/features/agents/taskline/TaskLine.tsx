@@ -64,7 +64,7 @@ function useWorkFields() {
         const { feed: raw } = await r.json();
         const result = new Map<string, WorkFields>();
         for (const coord of raw?.coordinators ?? []) {
-          if (coord?.id && coord.lastSeen) result.set(coord.id, { lastSeen: coord.lastSeen });
+          if (coord?.id && (coord.lastSeen || coord.statusLine)) result.set(coord.id, { lastSeen: coord.lastSeen, statusLine: coord.statusLine, toolStatus: coord.toolStatus });
           for (const x of coord?.chats ?? []) {
             if (x && (x.tasks || x.status || x.statusLine || x.toolStatus || x.started || x.committed)) {
               const { tasks, status, statusLine, toolStatus, started, committed } = x;

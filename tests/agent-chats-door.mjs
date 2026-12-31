@@ -4,7 +4,7 @@
  *
  *   node --experimental-strip-types tests/agent-chats-door.mjs        made-up files in a temporary folder; no server needed
  *
- * Covers: helper/server/agentChats.ts, its two routes in helper/server/server.ts, the read list in helper/desktop/host.mjs, the phone door's no
+ * Covers: helper/server/agentChats.ts, helper/server/lanes.ts, its two routes in helper/server/server.ts, the read list in helper/desktop/host.mjs, the phone door's no
  */
 import assert from "node:assert/strict";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { maskKeys, readAgentChat, readAgentChats } from "../helper/server/agentChats.ts";
+import { forgetKept, readLanes } from "../helper/server/lanes.ts";
 
 let n = 0;
 const check = (name, fn) => { fn(); n++; console.log(`ok ${n} ${name}`); };
@@ -178,6 +179,55 @@ ${B.replace("BEGIN", "END")}`).includes(body));
     const end = read(21, { limit: 1 }, "antigravity"); assert.deepEqual(end.items.map((i) => i.text), ["The bow is fixed"]);
     assert.deepEqual(read(21, { limit: 5, before: end.older }, "antigravity").items.map((i) => i.text), ["Fix the bow", "Ran a command", "browser open"]);
     assert.equal(read(22, {}, "antigravity").ok, false);
+  });
+  /* ---- the status line */
+  const agy = (k, ...r) => { const d = join(root, "brain", id(k), ".system_generated", "logs"); mkdirSync(d, { recursive: true }); writeFileSync(join(d, "transcript.jsonl"), J(...r)); };
+  const q = (s) => JSON.stringify(s), row = (n, source, type, ms, more) => ({ step_index: n, source, type, status: "DONE", created_at: iso(ms), ...more });
+  const asks = (ms) => row(0, "USER_EXPLICIT", "USER_INPUT", ms, { content: "<USER_REQUEST>Go</USER_REQUEST>" }), calls = (n, ...tool_calls) => row(n, "MODEL", "PLANNER_RESPONSE", now, { thinking: "private thought", tool_calls });
+  const answer = (n, size = 10) => row(n, "MODEL", "GENERIC", now, { content: "z".repeat(size) });
+  check("a Claude chat says its newest step or words, and how long the turn has run", () => {
+    const c = (...r) => { put(30, J(user("cli", now - 600_000, "first"), says("cli", now - 590_000, text("ok"), "end_turn"), user("cli", now - 120_000, "again"), ...r)); return chat(30); };
+    let got = c(says("cli", now - 9000, text("Now the tests.")), says("cli", now - 8000, [{ type: "tool_use", id: "s", name: "Bash", input: { command: "secret stuff", description: "Run the panel tests" } }]), user("cli", now - 7000, [{ type: "tool_result", tool_use_id: "s", content: "tool output here" }]));
+    assert.deepEqual([got.state, got.statusLine, got.elapsedSec], ["working", "Bash: Run the panel tests", 121]);
+    got = c(says("cli", now - 8000, text(`## **All good** ${KEY} ${"word ".repeat(60)}\n\nmore`), "end_turn"));
+    assert.equal(got.state, "done"); assert.ok(got.statusLine.startsWith("All good ") && [...got.statusLine].length <= 120 && !got.statusLine.includes("a1B2"), got.statusLine);
+    assert.equal(got.elapsedSec, undefined, "no timer once it is done");
+    assert.equal(chat(5).statusLine, undefined, "nothing for a chat quiet for over two hours");
+    rmSync(join(proj, `${id(30)}.jsonl`));
+  });
+  check("the turn's start is kept while the file grows, and moves with the next prompt", () => {
+    const f = put(31, J(user("cli", now - 300_000, "go"), says("cli", now - 200_000, text("a")))); assert.equal(chat(31).elapsedSec, 301);
+    appendFileSync(f, J(says("cli", now - 100_000, text("b")))); assert.deepEqual([chat(31).elapsedSec, chat(31).statusLine], [301, "b"]);
+    appendFileSync(f, J(user("cli", now - 50_000, "next"), says("cli", now - 40_000, text("c")))); assert.deepEqual([chat(31).elapsedSec, chat(31).statusLine], [51, "c"]);
+    rmSync(f);
+  });
+  check("Antigravity: its focus, else its newest tool, else its words; also behind a big answer", () => {
+    const said = (...r) => { agy(21, asks(now - 60_000), ...r); return chat(21, "antigravity").statusLine; };
+    const run = { name: "run_command", args: { CommandLine: q("secret stuff"), toolSummary: q("Check the relay") } }, edit = { name: "edit_file", args: { Path: q("C:\\Users\\x\\My folder\\note.mjs") } };
+    assert.equal(said(calls(1, { name: "update_focus", args: { focus: q("Fixing the bow") } }, run), answer(2), calls(3, edit)), "Fixing the bow");
+    assert.equal(said(calls(1, run), answer(2)), "Check the relay"); assert.equal(said(calls(1, run, edit), answer(2)), "Editing note.mjs");
+    assert.equal(said(calls(1, { name: "run_command", args: { CommandLine: q("secret stuff") } })), "Running a command");
+    assert.equal(said(row(1, "MODEL", "PLANNER_RESPONSE", now, { content: "✓ The bow is fixed\n✓ More" })), "✓ The bow is fixed");
+    assert.equal(said(calls(1, run), answer(2, 60_000)), "Check the relay");
+    assert.equal(said(answer(1)), undefined);
+  });
+  check("Codex says its newest step", () => assert.equal(chat(11, "codex").statusLine, "Codex did it"));
+  check("lanes: Antigravity coordinators and rows are live from their own record, dark ones are gone", () => {
+    const hand = join(root, "board", "handovers"), h = (x) => iso(now - x * 3_600_000); mkdirSync(hand, { recursive: true });
+    agy(41, asks(now - 90_000), calls(1, { name: "update_focus", args: { focus: q("Leading the lanes") } })); agy(42, asks(now - 60_000), calls(1, { name: "update_focus", args: { focus: q("Sculpting the ring") } }));
+    agy(43, row(1, "MODEL", "PLANNER_RESPONSE", now - 90 * 3_600_000, { content: "Stopped" }));
+    writeFileSync(join(hand, "seats.json"), JSON.stringify({ seats: [{ id: "antigravity-neon-1", conversationId: id(41) }] }));
+    writeFileSync(join(hand, "lanes.json"), JSON.stringify({ coordinators: [
+      { id: "antigravity-neon-1", name: "By its seat", state: "work", lastSeen: h(30), chats: [{ id: "helium-x", name: "X", state: "work", desktopId: id(42), lastSeen: h(1) }, { id: "local_y", name: "Y", state: "work", desktopId: "local_y", lastSeen: h(1), last: "as written" }] },
+      { id: "antigravity-neon-2", name: "Dark", state: "work", conversationId: id(43), lastSeen: h(90), chats: [] },
+    ] }));
+    forgetKept();
+    const none = join(root, "none"), read = readLanes({ file: join(hand, "lanes.json"), beats: join(root, "board", "beats") }, now, { projects: none, brain: join(root, "brain"), desktopDirs: { antigravityAnnotations: none, antigravityDb: none, claudeDesktop: [], codexIndex: none, codexDb: none } });
+    const list = read.feed.coordinators, [x, y] = list[0].chats;
+    assert.deepEqual(list.map((c) => c.id), ["antigravity-neon-1"]); assert.equal(list[0].statusLine, "Leading the lanes"); assert.ok(now - Date.parse(list[0].lastSeen) <= 60_000);
+    assert.deepEqual([x.state, x.statusLine, x.toolStatus, x.elapsedSec, x.lastSeen], ["work", "Sculpting the ring", "Sculpting the ring", 60, iso(now)]);
+    assert.deepEqual([y.state, y.last, y.statusLine], ["work", "as written", undefined], "a row with no record stands as written");
+    assert.ok(!JSON.stringify(read.feed).includes(id(41)) && !JSON.stringify(read.feed).includes(id(42)), "no conversation id leaves the PC");
   });
   check("a database whose app is shut is read without leaving a file beside it", () => {
     const w = new DatabaseSync(dirs.codexDb); w.exec("PRAGMA journal_mode=WAL");

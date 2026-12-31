@@ -12,6 +12,8 @@ export interface AgentChat {
   id: string; app: App; title: string; titleFrom: "app" | "neon" | "words"; desktopId: string | null; startedBy: Starter;
   code: string | null; role: string | null; model: string; effort: string | null; state: RunState;
   startedAt: number; at: number; folder: string; readable: boolean; sessionId: string;
+  /** What it does now, or did last, from the end of its own record; and how long this turn has run, while it works. */
+  statusLine?: string; elapsedSec?: number;
 }
 export type Who = "prompt" | "agent" | "tool";
 export interface Item { key: string; at: number; who: Who; text: string; tool: string | null; failed: boolean }
@@ -42,6 +44,8 @@ export function readChats(raw: unknown): AgentChat[] {
       code: words(x.code) || null, role: words(x.role) || null, model: words(x.model), effort: words(x.effort) || null,
       state: oneOf(x.state, ["working", "done", "failed", "stopped", "unknown"] as const, "unknown"),
       startedAt: num(x.startedAt), at: num(x.at), folder: words(x.folder), readable: x.readable !== false,
+      ...(words(x.statusLine) ? { statusLine: words(x.statusLine).replace(/\s+/g, " ") } : {}),
+      ...(typeof x.elapsedSec === "number" && Number.isFinite(x.elapsedSec) && x.elapsedSec >= 0 ? { elapsedSec: x.elapsedSec } : {}),
     });
   }
   return out.sort((a, b) => b.at - a.at);
@@ -72,6 +76,12 @@ export function finds(c: AgentChat, search: string, name = c.title): boolean {
 
 export const STATE_WORD: Record<RunState, string> = { working: "Working", done: "Done", failed: "Failed", stopped: "Stopped", unknown: "Not known" };
 export const STATE_TONE: Record<RunState, string> = { working: "#35c8ff", done: "#3dffae", failed: "#ff6b6b", stopped: "#ffc83d", unknown: "#9aa6b8" };
+/** The row's live line: its words, and the turn's time only while it works ("12s", "4m 09s", "1h 05m"). Null when there is neither. */
+export function statusOf(c: Pick<AgentChat, "state" | "statusLine" | "elapsedSec">): { words: string; time: string } | null {
+  const s = c.state === "working" && c.elapsedSec !== undefined ? Math.floor(c.elapsedSec) : -1, two = (n: number) => String(n).padStart(2, "0");
+  const time = s < 0 ? "" : s >= 3600 ? `${Math.floor(s / 3600)}h ${two(Math.floor((s % 3600) / 60))}m` : s >= 60 ? `${Math.floor(s / 60)}m ${two(s % 60)}s` : `${s}s`;
+  return c.statusLine || time ? { words: c.statusLine ?? "", time } : null;
+}
 const APP_NAME: Record<App, string> = { claude: "Claude", codex: "Codex", antigravity: "Antigravity" };
 export const starterWords = (c: Pick<AgentChat, "startedBy" | "app">): string =>
   c.startedBy === "neon" ? "Neon" : c.startedBy === "app" ? `${APP_NAME[c.app]} app` : c.startedBy === "terminal" ? "A terminal" : APP_NAME[c.app];

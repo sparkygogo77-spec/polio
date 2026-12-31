@@ -20,6 +20,7 @@ export interface WhatsNewEntry {
 }
 
 export const WHATS_NEW: WhatsNewEntry[] = [
+  { id:"c219-live-status-and-dark-coords",find:"[data-allinone-cpanel]",text:"All chats and coordinator status lines now show what every working Claude, Codex, and Antigravity chat is actually doing with a live turn timer, and coordinators quiet for over 24 hours hide automatically (run Update Polio Helper once to load the live reader).",since:"C219_STATUS_LINES" },
   { id:"c219-ocmap-rightclick",find:"[data-topbar-pages]",text:"Right-dragging to tilt and rotate the Orange County 3D Map (and other 3D views) no longer pops open the right-click wheel.",since:"C219_OCMAP_RMB" },
   { id:"c218-join",find:"[data-topbar-pages]",text:"Antigravity chats now open and read in the C-Panel like Claude and Codex ones (update Polio Helper first). Orange County Map freeway ramps join the roads they lead to. Mod Workshop cars and boats use real boost, top speed and quarter-mile physics. Bringing a site back in keeps every part, and zips made on a Mac open.",since:"C218_JOIN" },
   { id:"c131-peep-eye",find:"[data-held-view]",text:"In your hands, a rifle with a ring sight (the M16, Galil, MP5, AN-94) comes right up to your eye when you aim, so the sight fills the middle of the view. Scoped guns, pistols and Ray Guns stay where they were. Reach in Hold position, under ADS, moves it nearer or farther.",since:"C131_PEEP" },
