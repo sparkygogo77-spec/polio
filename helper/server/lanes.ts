@@ -863,6 +863,9 @@ export function pressLanes(file: string, body: unknown, now = new Date()): Press
   return withFileLock(file, () => appendPress(file, row, kind, target));
 }
 
+/** 🧹 DUPEGUARD (J, 30 Dec): the same verdict on the same option inside this time is one press, however often it is sent. */
+export const SAME_PRESS_MS = 10 * 60_000;
+
 function appendPress(file: string, row: Record<string, unknown>, kind: string, target: string): PressResult {
   let list: unknown[] = [];
   try {
@@ -874,16 +877,19 @@ function appendPress(file: string, row: Record<string, unknown>, kind: string, t
   }
   // A rating carries its score in the text. Keep changed feedback and allow
   // a return to a previous score after another rating or a take-back.
-  if (kind === "verdict" && typeof row.text === "string" && /^Rated (10|[1-9])\/10\b/.test(row.text)) {
+  if (kind === "verdict") {
+    const rated = typeof row.text === "string" && /^Rated (10|[1-9])\/10\b/.test(row.text);
     const now = Date.parse(row.at as string);
     for (let i = list.length - 1; i >= 0; i--) {
       const p = list[i] as Record<string, unknown> | null;
       if (!p || typeof p.at !== "string") continue;
       const age = now - Date.parse(p.at);
-      if (age > 5000) break;
+      if (age >= SAME_PRESS_MS) break;
       if (p.kind === "note" && String(p.text).startsWith("Took back:") &&
           (target === p.target || target.startsWith(`${p.target}/`))) break;
-      if (p.kind !== kind || p.target !== target || p.option !== row.option) continue;
+      if (p.kind !== kind || p.target !== target) continue;
+      /* A pick moves between options, so A, B, A is three presses; a score belongs to its own option. */
+      if (p.option !== row.option) { if (rated) continue; break; }
       if (age >= 0 && p.level === row.level && p.text === row.text && JSON.stringify(p.tags) === JSON.stringify(row.tags)) {
         return { ok: true, at: p.at, kind, target };
       }

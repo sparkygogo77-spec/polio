@@ -75,7 +75,7 @@ test("Helper acknowledges rapid retries once and keeps genuine edits", t => {
   press(1500, { ...rating, text: rating.text + ": new note" });
   press(1600, { kind: "note", target: "B23R", text: "Took back: B23R" });
   press(1700, { ...rating, text: rating.text + ": new note" });
-  press(8000, { ...rating, text: rating.text + ": new note" });
+  press(8000, { ...rating, text: rating.text + ": new note" }); // 🧹 DUPEGUARD: inside 10 minutes it is the same press
   assert.deepEqual(JSON.parse(readFileSync(file, "utf8")).map(p => Date.parse(p.at)),
-    [0, 500, 1300, 1400, 1500, 1600, 1700, 8000]);
+    [0, 500, 1300, 1400, 1500, 1600, 1700]);
 });
