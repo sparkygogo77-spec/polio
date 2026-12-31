@@ -125,7 +125,7 @@ export function WhatsNew() {
             <p className="text-plain text-fg-muted">Latest Builder updates</p>
           </header>
           <div className="max-h-[42vh] space-y-1 overflow-auto">
-            {remaining.map(e=><Button size="xs" key={e.id} variant={selected===e.id?"primary":"outline"} className="h-auto! w-full justify-start whitespace-normal! p-2! text-left" onClick={()=>select(e.id)}>
+            {remaining.map(e=><Button size="xs" key={e.id} variant={selected===e.id?"subtle":"outline"} className={`h-auto! w-full justify-start whitespace-normal! p-2! text-left${selected===e.id?" border-accent! ring-1 ring-accent":""}`} onClick={()=>select(e.id)}>
               <span aria-hidden className="mr-1 shrink-0">{/chat|note|agent/.test(e.id)?"💬":/gun|mob|block|view|game/.test(e.id)?"🎮":/usage|graph/.test(e.id)?"📊":/setting|control/.test(e.id)?"⚙️":"✨"}</span>
               {e.text}{selected===e.id&&!now?" · Control currently off screen":""}
             </Button>)}

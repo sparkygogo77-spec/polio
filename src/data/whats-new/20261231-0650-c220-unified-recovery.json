@@ -1,0 +1,49 @@
+{
+  "commit": "f7c48ed3",
+  "at": "2026-12-31T06:50:00Z",
+  "added": [
+    {
+      "words": "3D Lightsaber Physics Lab in Systems: slicing, clash lock, blaster deflection, and throw/return.",
+      "where": "[data-topbar-pages]",
+      "open": [],
+      "in": "Top bar → Systems"
+    },
+    {
+      "words": "Live Spell & Skill Trainer NPC panel inside Sandbox Labs.",
+      "where": "[data-topbar-pages]",
+      "open": [],
+      "in": "Sandbox → Labs"
+    },
+    {
+      "words": "External App/POS 1-to-1 Mirror importer, remapper, and exporter.",
+      "where": "[data-topbar-pages]",
+      "open": [],
+      "in": "Top bar → Systems"
+    },
+    {
+      "words": "C-Panel adds voice prompt, All-in-One tab, per-pane zoom, chat reply font menu, and desktop tray launcher.",
+      "where": "[data-agents-left]",
+      "open": ["agents"],
+      "in": "C-Panel"
+    },
+    {
+      "words": "Smooth 7-clip gun moves/scopes/rate-at-any-FPS, 15s phone viewer guard, and saved-site overwrite safety.",
+      "where": "[data-float-layer]",
+      "open": [],
+      "in": "Sandbox → Play"
+    },
+    {
+      "words": "331 verified citations across all 10 remaining Human Anatomy 3D catalogs.",
+      "where": "[data-topbar-pages]",
+      "open": [],
+      "in": "Top bar → Anatomy"
+    },
+    {
+      "words": "Chat picture limit raised to 32 and Polio Helper updater hardened against local checkout conflicts.",
+      "where": "[data-agents-left]",
+      "open": ["agents"],
+      "in": "C-Panel → All chats"
+    }
+  ],
+  "removed": []
+}

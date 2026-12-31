@@ -275,8 +275,8 @@ elseif (-not $DryRun) {
     Expand-Archive -Path $zip -DestinationPath $Next -Force
   } else {
     # A first install: nothing runs from here yet, so the code goes in place now.
-    & $Git -C $Repo -c advice.detachedHead=false checkout -q --detach $head
-    if ($LASTEXITCODE -ne 0) { throw "Git couldn't check out $head (exit $LASTEXITCODE)." }
+    $coErr = (& $Git -C $Repo -c advice.detachedHead=false checkout -f -q --detach $head 2>&1 | Out-String).Trim()
+    if ($LASTEXITCODE -ne 0) { throw "Git couldn't check out $head (exit $LASTEXITCODE): $coErr" }
   }
   Push-Location $into
   try {
@@ -313,8 +313,8 @@ if (-not $DryRun) {
     while ($true) { try { [IO.Directory]::Move($Modules, $OldModules); break } catch { if ((Get-Date) -gt $until) { throw "The old packages are in use by another program: $($_.Exception.Message)" }; Start-Sleep -Milliseconds 500 } }
     try { [IO.Directory]::Move((Join-Path $Next 'node_modules'), $Modules) } catch { [IO.Directory]::Move($OldModules, $Modules); throw }
   }
-  & $Git -C $Repo -c advice.detachedHead=false checkout -q --detach $head
-  if ($LASTEXITCODE -ne 0) { throw "Git couldn't check out $head (exit $LASTEXITCODE). Is it a commit of $Branch?" }
+  $coErr = (& $Git -C $Repo -c advice.detachedHead=false checkout -f -q --detach $head 2>&1 | Out-String).Trim()
+  if ($LASTEXITCODE -ne 0) { throw "Git couldn't check out $head (exit $LASTEXITCODE): $coErr" }
   Say "the code is in place, held at $head"
 }
 
