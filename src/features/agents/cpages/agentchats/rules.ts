@@ -16,7 +16,7 @@ export interface AgentChat {
   statusLine?: string; elapsedSec?: number;
 }
 export type Who = "prompt" | "agent" | "tool";
-export interface Item { key: string; at: number; who: Who; text: string; tool: string | null; failed: boolean }
+export interface Item { key: string; at: number; who: Who; text: string; tool: string | null; failed: boolean; focus?: string }
 export interface ReadPage { items: Item[]; older: string | null }
 
 const words = (x: unknown) => (typeof x === "string" ? x.trim() : "");
@@ -54,9 +54,9 @@ export function readChats(raw: unknown): AgentChat[] {
 export function readItems(raw: unknown): Item[] {
   if (!Array.isArray(raw)) return [];
   return (raw as Record<string, unknown>[]).flatMap((x, i) => {
-    const text = typeof x?.text === "string" ? x.text : "", tool = words(x?.tool) || null;
+    const text = typeof x?.text === "string" ? x.text : "", tool = words(x?.tool) || null, focus = words(x?.focus);
     if (!x || (!text.trim() && !tool)) return [];
-    return [{ key: words(x.key) || `${num(x.at)}:${i}`, at: num(x.at), who: oneOf(x.who, ["prompt", "agent", "tool"] as const, "agent"), text, tool, failed: x.failed === true }];
+    return [{ key: words(x.key) || `${num(x.at)}:${i}`, at: num(x.at), who: oneOf(x.who, ["prompt", "agent", "tool"] as const, "agent"), text, tool, failed: x.failed === true, ...(focus ? { focus: focus.replace(/\s+/g, " ") } : {}) }];
   });
 }
 
@@ -76,10 +76,13 @@ export function finds(c: AgentChat, search: string, name = c.title): boolean {
 
 export const STATE_WORD: Record<RunState, string> = { working: "Working", done: "Done", failed: "Failed", stopped: "Stopped", unknown: "Not known" };
 export const STATE_TONE: Record<RunState, string> = { working: "#35c8ff", done: "#3dffae", failed: "#ff6b6b", stopped: "#ffc83d", unknown: "#9aa6b8" };
+export function formatElapsed(sec: number): string {
+  const s = Math.max(0, Math.floor(sec)), two = (n: number) => String(n).padStart(2, "0");
+  return s >= 3600 ? `${Math.floor(s / 3600)}h ${two(Math.floor((s % 3600) / 60))}m` : s >= 60 ? `${Math.floor(s / 60)}m ${two(s % 60)}s` : `${s}s`;
+}
 /** The row's live line: its words, and the turn's time only while it works ("12s", "4m 09s", "1h 05m"). Null when there is neither. */
 export function statusOf(c: Pick<AgentChat, "state" | "statusLine" | "elapsedSec">): { words: string; time: string } | null {
-  const s = c.state === "working" && c.elapsedSec !== undefined ? Math.floor(c.elapsedSec) : -1, two = (n: number) => String(n).padStart(2, "0");
-  const time = s < 0 ? "" : s >= 3600 ? `${Math.floor(s / 3600)}h ${two(Math.floor((s % 3600) / 60))}m` : s >= 60 ? `${Math.floor(s / 60)}m ${two(s % 60)}s` : `${s}s`;
+  const time = c.state === "working" && c.elapsedSec !== undefined ? formatElapsed(c.elapsedSec) : "";
   return c.statusLine || time ? { words: c.statusLine ?? "", time } : null;
 }
 const APP_NAME: Record<App, string> = { claude: "Claude", codex: "Codex", antigravity: "Antigravity" };
@@ -205,7 +208,153 @@ export function joinOlder(held: ReadPage, page: ReadPage): ReadPage {
   return { items: [...page.items.filter((i) => !have.has(i.key)), ...held.items], older: page.older };
 }
 export const samePage = (a: ReadPage | null, b: ReadPage): boolean =>
-  !!a && a.older === b.older && a.items.length === b.items.length && a.items.every((x, i) => { const y = b.items[i]!; return x.key === y.key && x.text === y.text && x.failed === y.failed; });
+  !!a && a.older === b.older && a.items.length === b.items.length && a.items.every((x, i) => { const y = b.items[i]!; return x.key === y.key && x.text === y.text && x.failed === y.failed && x.focus === y.focus; });
+
+/* ------------------------------------------------------------ collapsed tool runs & nested child agents */
+export type ReaderBlock =
+  | { kind: "item"; key: string; item: Item }
+  | { kind: "tools"; key: string; items: Item[]; label: string; time: string; failed: number; active: boolean; agents: AgentChat[] };
+
+function toolKind(name: string | null): "cmd" | "read" | "edit" | "write" | "agent" | "step" {
+  const n = (name ?? "").toLowerCase();
+  if (/^(?:run_command|bash|exec|exec_command|shell|terminal)$/.test(n)) return "cmd";
+  if (/^(?:read_file|read|view_file|grep|glob|grep_search|find_by_name|list_dir|search_web)$/.test(n)) return "read";
+  if (/^(?:edit_file|edit|multi_edit|replace_file_content|apply_patch)$/.test(n)) return "edit";
+  if (/^(?:write_file|write|create_file)$/.test(n)) return "write";
+  if (/^(?:invoke_subagent|send_message|manage_subagents|swarm)$/.test(n)) return "agent";
+  return "step";
+}
+const KIND_SINGLE: Record<ReturnType<typeof toolKind>, [string, string]> = {
+  cmd: ["Ran 1 command", "Ran {n} commands"], read: ["Read 1 file", "Read {n} files"],
+  edit: ["Edited 1 file", "Edited {n} files"], write: ["Wrote 1 file", "Wrote {n} files"],
+  agent: ["1 agent step", "{n} agent steps"], step: ["1 step", "{n} steps"],
+};
+const KIND_SHORT: Record<ReturnType<typeof toolKind>, [string, string]> = {
+  cmd: ["1 command", "{n} commands"], read: ["1 read", "{n} reads"],
+  edit: ["1 edit", "{n} edits"], write: ["1 write", "{n} writes"],
+  agent: ["1 agent", "{n} agents"], step: ["1 step", "{n} steps"],
+};
+function summarizeToolRun(items: readonly Item[], fallbackFocus?: string): string {
+  for (let i = items.length - 1; i >= 0; i--) if (items[i]!.focus) return items[i]!.focus!;
+  if (fallbackFocus) return fallbackFocus;
+  if (items.length === 1) {
+    const it = items[0]!, head = it.text.trim().split("\n")[0]?.trim() ?? "";
+    if (!head) return it.tool ?? "Tool";
+    if (!it.tool || head.toLowerCase().startsWith(`${it.tool.toLowerCase()}:`) || /^(?:run_command|read_file|edit_file|write_file)$/i.test(it.tool)) return head;
+    return `${it.tool}: ${head}`;
+  }
+  const counts = new Map<ReturnType<typeof toolKind>, number>();
+  for (const it of items) { const k = toolKind(it.tool); counts.set(k, (counts.get(k) ?? 0) + 1); }
+  const entries = [...counts.entries()];
+  if (entries.length === 1) {
+    const [k, n] = entries[0]!;
+    return (n === 1 ? KIND_SINGLE[k][0] : KIND_SINGLE[k][1]).replace("{n}", String(n));
+  }
+  return entries.slice(0, 3).map(([k, n]) => (n === 1 ? KIND_SHORT[k][0] : KIND_SHORT[k][1]).replace("{n}", String(n))).join(" · ");
+}
+
+function codesMentioned(items: readonly Item[]): { codes: Set<string>; spawnsAgents: boolean } {
+  const codes = new Set<string>();
+  let spawnsAgents = false;
+  for (const it of items) {
+    if (toolKind(it.tool) !== "cmd") continue;
+    if (/(?:dispatch-opus|run-opus-swarm|astra-review|dispatch-fable|night-swarm)/i.test(it.text)) spawnsAgents = true;
+    for (const m of it.text.matchAll(/--code\s+["']?([A-Za-z0-9_-]{3,48})["']?/gi)) codes.add(m[1]!.toUpperCase());
+  }
+  return { codes, spawnsAgents };
+}
+/** Short readable name for a nested child-agent row (respects J's typed name first). */
+export function childAgentLabel(c: AgentChat, typed: readonly PanelName[]): string {
+  const custom = typedName(c, typed);
+  if (custom && !isRawId(custom)) return custom;
+  if (c.role) {
+    const clean = c.role.replace(/^(?:Opus|Fable|Astra|Sonnet|Helium)\s+\d+(?:\.\d+)?\s+(?:Low|Med(?:ium)?|High|Max)\s+/i, "").trim();
+    return clean || c.role;
+  }
+  return c.title;
+}
+function dedupeAgents(list: readonly AgentChat[]): AgentChat[] {
+  const rank = (s: RunState) => (s === "working" ? 0 : s === "done" ? 1 : s === "failed" ? 2 : 3);
+  const sorted = [...list].sort((a, b) => rank(a.state) - rank(b.state) || b.at - a.at);
+  const seenCode = new Set<string>(), seenId = new Set<string>(), out: AgentChat[] = [];
+  for (const c of sorted) {
+    if (seenId.has(c.id)) continue;
+    const ck = c.code?.toUpperCase();
+    if (ck && seenCode.has(ck)) continue;
+    seenId.add(c.id);
+    if (ck) seenCode.add(ck);
+    out.push(c);
+  }
+  return out;
+}
+
+/**
+ * Collapses consecutive tool calls into one Antigravity-style status pill and attaches any spawned child agents underneath.
+ * `stableKeys` keeps a tool group's React key unchanged when `Older` prepends earlier steps into the same run.
+ */
+export function groupReaderItems(
+  items: readonly Item[],
+  chat?: Pick<AgentChat, "id" | "app" | "state" | "statusLine" | "elapsedSec">,
+  allChats: readonly AgentChat[] = [],
+  stableKeys?: Map<string, string>,
+): { blocks: ReaderBlock[]; trailingAgents: AgentChat[]; trailingHeading?: string } {
+  const neonWorkers = chat ? allChats.filter((c) => c.id !== chat.id && c.startedBy === "neon") : [];
+  const blocks: ReaderBlock[] = [];
+  const attachedIds = new Set<string>(), attachedCodes = new Set<string>();
+  let i = 0;
+  while (i < items.length) {
+    const it = items[i]!;
+    if (it.who !== "tool") {
+      blocks.push({ kind: "item", key: it.key, item: it });
+      i++;
+      continue;
+    }
+    const run: Item[] = [];
+    while (i < items.length && items[i]!.who === "tool") run.push(items[i++]!);
+    const isLast = i === items.length;
+    const active = Boolean(isLast && chat?.state === "working");
+    const firstAt = run[0]!.at, lastAt = run.at(-1)!.at;
+    const elapsed = active && chat?.elapsedSec !== undefined
+      ? formatElapsed(chat.elapsedSec)
+      : firstAt && lastAt > firstAt ? formatElapsed((lastAt - firstAt) / 1000) : "";
+    const { codes, spawnsAgents } = codesMentioned(run);
+    const matched = (codes.size || spawnsAgents) && neonWorkers.length
+      ? dedupeAgents(neonWorkers.filter((c) =>
+          (c.code && codes.has(c.code.toUpperCase())) ||
+          (spawnsAgents && !codes.size && firstAt > 0 && c.startedAt >= firstAt - 15_000 && c.startedAt <= (lastAt || firstAt) + 120_000)
+        ))
+      : [];
+    for (const m of matched) { attachedIds.add(m.id); if (m.code) attachedCodes.add(m.code.toUpperCase()); }
+    let key = stableKeys ? run.map((x) => stableKeys.get(x.key)).find(Boolean) : undefined;
+    key ||= `tools:${run[0]!.key}`;
+    if (stableKeys) for (const x of run) stableKeys.set(x.key, key);
+    blocks.push({
+      kind: "tools",
+      key,
+      items: run,
+      label: summarizeToolRun(run, isLast ? chat?.statusLine : undefined),
+      time: elapsed,
+      failed: run.filter((x) => x.failed).length,
+      active,
+      agents: matched,
+    });
+  }
+  /* Live Neon agents running under the active Antigravity coordinator that weren't matched on this page yet. */
+  const workingAgy = allChats.filter((c) => c.app === "antigravity" && c.state === "working");
+  const isLeadAgy = chat?.app === "antigravity" && (chat.state === "working" || allChats.find((c) => c.app === "antigravity")?.id === chat.id);
+  const liveUnmatched = isLeadAgy
+    ? dedupeAgents(neonWorkers.filter((c) => c.state === "working" && !attachedIds.has(c.id) && !(c.code && attachedCodes.has(c.code.toUpperCase()))))
+    : [];
+  if (liveUnmatched.length) {
+    const lastBlock = blocks.at(-1);
+    if (lastBlock?.kind === "tools" && workingAgy.length <= 1) {
+      lastBlock.agents = dedupeAgents([...lastBlock.agents, ...liveUnmatched]);
+      return { blocks, trailingAgents: [] };
+    }
+    return { blocks, trailingAgents: liveUnmatched, trailingHeading: workingAgy.length > 1 ? "Neon agents working now" : undefined };
+  }
+  return { blocks, trailingAgents: [] };
+}
 
 /** J is at the bottom: new words may pull the page along. */
 export const atBottom = (top: number, seen: number, whole: number): boolean => whole - top - seen <= 40;

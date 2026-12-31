@@ -36,6 +36,41 @@ const CSS = `
 [data-cp-item="tool"] summary{cursor:pointer;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 [data-cp-item="tool"] summary b{font-weight:700}
 [data-cp-item="tool"] pre{margin:5px 0 0;padding:8px 10px;max-height:340px;overflow:auto;border-radius:7px;background:rgba(0,0,0,.45);font-family:ui-monospace,Menlo,Consolas,monospace;font-size:1em;line-height:1.45;white-space:pre-wrap}
+[data-ac-group-wrap]{display:flex;flex-direction:column;gap:5px;min-width:0}
+[data-cpages][data-cp-tools="hide"] [data-ac-group-wrap]:not(:has([data-ac-nested-agents])){display:none!important}
+[data-ac-tool-group]{border-radius:10px;border:1px solid rgba(167,139,250,.26);background:rgba(16,20,34,.82);overflow:hidden}
+[data-ac-tool-group][data-active]{border-color:rgba(53,200,255,.45);background:rgba(14,24,42,.88)}
+[data-ac-tool-group][data-failed]{border-color:rgba(255,107,107,.45)}
+[data-ac-tool-group]>summary{display:flex;align-items:center;gap:8px;padding:7px 11px;list-style:none;font-size:var(--cp-font,14px);line-height:1.35;color:#e5ecff;white-space:nowrap}
+[data-ac-tool-group]>summary::-webkit-details-marker{display:none}
+[data-ac-pill-dot]{flex:none;font-size:12px;line-height:1}
+[data-ac-tool-group][data-active] [data-ac-pill-dot]{animation:acPulse 1.6s ease-in-out infinite}
+[data-ac-pill-label]{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+[data-ac-pill-meta]{flex:none;white-space:nowrap;font-size:12px;color:#9fb3cc;font-variant-numeric:tabular-nums}
+[data-ac-pill-chev]{flex:none;font-size:15px;line-height:1;color:#9fb3cc;transition:transform .14s ease}
+[data-ac-tool-group][open]>summary [data-ac-pill-chev]{transform:rotate(90deg)}
+[data-ac-tool-steps]{border-top:1px solid rgba(167,139,250,.18);padding:7px 10px;display:flex;flex-direction:column;gap:5px;background:rgba(4,6,14,.58)}
+[data-ac-tool-step]{color:var(--cp-tool,#9fb3cc);font-size:var(--cp-font,14px);line-height:1.4;min-width:0}
+[data-ac-tool-step]>summary{cursor:pointer;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+[data-ac-tool-step]>summary b{font-weight:700;color:#dbe6ff}
+[data-ac-tool-step][data-failed]{color:#ff9d9d}
+[data-ac-nested-agents]{margin-left:10px;padding-left:10px;border-left:2px solid rgba(61,255,174,.34);display:flex;flex-direction:column;gap:4px;min-width:0}
+[data-ac-nested-agents]>summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:6px;font-size:12.5px;line-height:1.35;color:#9fb3cc;padding:2px 0;user-select:none}
+[data-ac-nested-agents]>summary::-webkit-details-marker{display:none}
+[data-ac-nested-agents]>summary b{color:#d8f8ea;font-weight:700}
+[data-ac-caret]{display:inline-block;transition:transform .14s ease;font-size:12px}
+[data-ac-nested-agents][open]>summary [data-ac-caret]{transform:rotate(90deg)}
+[data-ac-nested-list]{display:flex;flex-direction:column;gap:4px;padding-top:2px;min-width:0}
+[data-ac-child-agent]{display:flex;align-items:center;gap:8px;width:100%;min-width:0;padding:5px 9px;border-radius:8px;border:1px solid rgba(61,255,174,.24);background:rgba(12,20,34,.78);color:#e8f0ff;font-size:12.5px;line-height:1.35;text-align:left;cursor:pointer}
+[data-ac-child-agent]:hover{border-color:rgba(61,255,174,.6);background:rgba(18,30,48,.9)}
+[data-ac-child-agent][data-state="working"]{border-color:rgba(53,200,255,.38)}
+[data-ac-child-agent][data-state="failed"]{border-color:rgba(255,107,107,.4)}
+[data-ac-child-dot]{flex:none;font-size:11.5px;line-height:1}
+[data-ac-child-agent][data-state="working"] [data-ac-child-dot]{animation:acPulse 1.6s ease-in-out infinite}
+[data-ac-child-name]{flex:0 1 auto;max-width:44%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:700;color:#fff}
+[data-ac-child-status]{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#a8bad6}
+[data-ac-child-time]{flex:none;white-space:nowrap;font-variant-numeric:tabular-nums;font-weight:700;font-size:12px}
+@keyframes acPulse{0%,100%{opacity:1}50%{opacity:.35}}
 [data-cp-item][data-failed]{color:#ff9d9d}
 [data-ac-words]{display:flex;flex-direction:column;gap:.7em;min-width:0}
 [data-ac-words]>*{min-width:0}
@@ -72,6 +107,7 @@ export function AgentChatsPage({ typed, priv, now, shown }: { typed: readonly Pa
   useChatsLive(shown);
   const { chats, trouble, open, filter, working, search } = useAgentChats();
   const [most, setMost] = React.useState(FIRST);
+  const [returnTo, setReturnTo] = React.useState<{ id: string; name: string } | null>(null);
   const all = chats ?? [];
   const show = (c: AgentChat) => (priv ? c.code ?? "A chat" : nameOf(c, typed));
   const mine = all.filter((c) => passes(c, filter)), list = mine.filter((c) => (!working || c.state === "working") && finds(c, search, show(c)));
@@ -79,7 +115,12 @@ export function AgentChatsPage({ typed, priv, now, shown }: { typed: readonly Pa
   const last = React.useRef<AgentChat | null>(null);
   const found = open ? all.find((c) => c.id === open) ?? (last.current?.id === open ? last.current : null) : null;
   React.useEffect(() => { last.current = found; }, [found]);
-  const pick = React.useCallback((id: string) => useAgentChats.setState({ open: id }), []);
+  const pick = React.useCallback((id: string) => { setReturnTo(null); useAgentChats.setState({ open: id }); }, []);
+  const openChild = React.useCallback((id: string) => {
+    if (returnTo && id === returnTo.id) { setReturnTo(null); useAgentChats.setState({ open: id }); return; }
+    if (found && found.id !== id) setReturnTo({ id: found.id, name: priv ? found.code ?? "A chat" : nameOf(found, typed) });
+    useAgentChats.setState({ open: id });
+  }, [found, priv, returnTo, typed]);
   const tone = PAGE.agents.colour, busy = mine.filter((c) => c.state === "working").length;
   const chip = (on: boolean, c: string): React.CSSProperties => ({ ...smallKey(c, on), fontSize: 12.5, minHeight: 26 });
   return (
@@ -101,8 +142,8 @@ export function AgentChatsPage({ typed, priv, now, shown }: { typed: readonly Pa
           </div>
         </div>
         {!found ? <div data-ac-pick=""><p className="m-0" style={{ padding: 12, fontSize: 14, color: SOFT }}>Press a chat to read it here.</p></div>
-          : priv ? <section data-ac-reader={found.id}><button type="button" data-ac-back="" onClick={() => useAgentChats.setState({ open: null })} style={{ ...smallKey(tone), alignSelf: "flex-start" }}>◂ Back</button><p className="m-0" style={{ fontSize: 14, color: SOFT }}>This screen is private, so the words stay hidden.</p></section>
-            : <ChatReader key={found.id} chat={found} name={show(found)} now={now} shown={shown} onBack={() => useAgentChats.setState({ open: null })} />}
+          : priv ? <section data-ac-reader={found.id}><button type="button" data-ac-back="" onClick={() => { setReturnTo(null); useAgentChats.setState({ open: null }); }} style={{ ...smallKey(tone), alignSelf: "flex-start" }}>◂ Back</button><p className="m-0" style={{ fontSize: 14, color: SOFT }}>This screen is private, so the words stay hidden.</p></section>
+            : <ChatReader key={found.id} chat={found} name={show(found)} now={now} shown={shown} onBack={() => { setReturnTo(null); useAgentChats.setState({ open: null }); }} allChats={all} typed={typed} onOpenChat={openChild} returnTo={returnTo} />}
       </div>
     </div>
   );

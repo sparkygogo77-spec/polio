@@ -6,7 +6,7 @@ import { HELPER_ORIGIN } from "../../context";
 import { pollHelper, READ_WAIT_MS } from "../../since";
 import { ago } from "../pages";
 import { INK, SOFT, smallKey } from "../parts";
-import { STATE_TONE, STATE_WORD, atBottom, joinNewest, joinOlder, keepPlace, modelWords, neonWords, readItems, readTrouble, resumeWords, samePage, shutWords, starterColour, starterWords, troubleWords, type AgentChat, type Item, type ReadPage, type Trouble } from "./rules";
+import { STATE_TONE, STATE_WORD, atBottom, childAgentLabel, groupReaderItems, joinNewest, joinOlder, keepPlace, modelWords, nameOf, neonWords, readItems, readTrouble, resumeWords, samePage, shutWords, starterColour, starterWords, statusOf, troubleWords, type AgentChat, type Item, type PanelName, type ReadPage, type ReaderBlock, type Trouble } from "./rules";
 import { ask } from "./store";
 
 const PAGE_OF = 40, WORKING_MS = 2_500, RESTING_MS = 10_000, FILL_MOST = 5;
@@ -23,18 +23,81 @@ async function readPage(id: string, before: string | null, signal: AbortSignal):
 
 const time = (at: number) => (at ? new Date(at).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" }) : "");
 
-const Message = React.memo(function Message({ it, agent, asker }: { it: Item; agent: string; asker: string }) {
-  if (it.who === "tool") {
-    const trimmed = it.text.trim(), nl = trimmed.indexOf("\n");
-    const head = nl >= 0 ? trimmed.slice(0, nl) : trimmed;
-    const body = nl >= 0 ? trimmed.slice(nl + 1).trim() : trimmed;
-    return (
-      <details data-cp-item="tool" data-failed={it.failed ? "1" : undefined}>
-        <summary><b>{it.failed ? "✕ " : ""}{it.tool ?? "Tool"}</b>{head ? <span> {head}</span> : null}</summary>
-        {body ? <pre>{body}</pre> : null}
+const ToolStep = React.memo(function ToolStep({ it }: { it: Item }) {
+  const trimmed = it.text.trim(), nl = trimmed.indexOf("\n");
+  const head = nl >= 0 ? trimmed.slice(0, nl) : trimmed;
+  const body = nl >= 0 ? trimmed.slice(nl + 1).trim() : trimmed;
+  return (
+    <details data-ac-tool-step="" data-failed={it.failed ? "1" : undefined}>
+      <summary><b>{it.failed ? "✕ " : ""}{it.tool ?? "Tool"}</b>{head ? <span> {head}</span> : null}</summary>
+      {body ? <pre>{body}</pre> : null}
+    </details>
+  );
+});
+
+const NestedAgents = React.memo(function NestedAgents({ agents, typed, onOpenChat, heading }: { agents: readonly AgentChat[]; typed: readonly PanelName[]; onOpenChat?: (id: string) => void; heading?: string }) {
+  const working = agents.filter((a) => a.state === "working").length;
+  const [open, setOpen] = React.useState(working > 0);
+  const prevWorking = React.useRef(working);
+  React.useEffect(() => {
+    if (working > 0 && prevWorking.current === 0) setOpen(true);
+    prevWorking.current = working;
+  }, [working]);
+  if (!agents.length) return null;
+  const done = agents.filter((a) => a.state === "done").length;
+  const failed = agents.filter((a) => a.state === "failed").length;
+  const bits = [working ? `${working} working` : "", done ? `${done} done` : "", failed ? `${failed} failed` : ""].filter(Boolean).join(" · ");
+  return (
+    <details data-ac-nested-agents="" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary>
+        <span data-ac-caret="" aria-hidden="true">▸</span>
+        <b>{heading ?? `${agents.length} ${agents.length === 1 ? "agent" : "agents"}`}</b>
+        {bits ? <span>{bits}</span> : null}
+      </summary>
+      <div data-ac-nested-list="">
+        {agents.map((a) => {
+          const live = statusOf(a), full = nameOf(a, typed), label = childAgentLabel(a, typed);
+          const dot = a.state === "working" ? "●" : a.state === "done" ? "✓" : a.state === "failed" ? "✕" : "■";
+          const right = live?.time || STATE_WORD[a.state];
+          return (
+            <button key={a.id} type="button" data-ac-child-agent={a.id} data-state={a.state} onClick={() => onOpenChat?.(a.id)} title={`${full}${live?.words ? ` — ${live.words}` : ""}`}>
+              <span data-ac-child-dot="" style={{ color: STATE_TONE[a.state] }}>{dot}</span>
+              <span data-ac-child-name="">{label}</span>
+              <span data-ac-child-status="">{live?.words ? `▸ ${live.words}` : modelWords(a.model, a.effort) || STATE_WORD[a.state]}</span>
+              <span data-ac-child-time="" style={{ color: STATE_TONE[a.state] }}>{right}</span>
+            </button>
+          );
+        })}
+      </div>
+    </details>
+  );
+});
+
+const ToolGroup = React.memo(function ToolGroup({ block, typed, onOpenChat }: { block: Extract<ReaderBlock, { kind: "tools" }>; typed: readonly PanelName[]; onOpenChat?: (id: string) => void }) {
+  const { items, label, time: elapsed, failed, active, agents } = block;
+  const dotColor = failed ? "#ff6b6b" : active ? STATE_TONE.working : "#9fb3cc";
+  const countText = items.length > 1 ? `${items.length} steps` : "";
+  const failText = failed ? `${failed} failed` : "";
+  const meta = [failText, countText, elapsed].filter(Boolean).join(" · ");
+  return (
+    <div data-ac-group-wrap="">
+      <details data-cp-item="tool" data-ac-tool-group="" data-active={active ? "1" : undefined} data-failed={failed ? "1" : undefined}>
+        <summary title={label}>
+          <span data-ac-pill-dot="" style={{ color: dotColor }}>{failed ? "✕" : active ? "●" : "▸"}</span>
+          <span data-ac-pill-label="">{label}</span>
+          {meta ? <span data-ac-pill-meta="">{meta}</span> : null}
+          <span data-ac-pill-chev="" aria-hidden="true">›</span>
+        </summary>
+        <div data-ac-tool-steps="">
+          {items.map((it) => <ToolStep key={it.key} it={it} />)}
+        </div>
       </details>
-    );
-  }
+      <NestedAgents agents={agents} typed={typed} onOpenChat={onOpenChat} />
+    </div>
+  );
+});
+
+const Message = React.memo(function Message({ it, agent, asker }: { it: Item; agent: string; asker: string }) {
   return (
     <article data-cp-item={it.who} data-failed={it.failed ? "1" : undefined}>
       <header><b>{it.who === "prompt" ? asker : agent}</b> <time>{time(it.at)}</time></header>
@@ -55,13 +118,18 @@ function CopyResume({ words, folder }: { words: string; folder: string }) {
   </div>;
 }
 
-export function ChatReader({ chat, name, now, shown, onBack }: { chat: AgentChat; name: string; now: number; shown: boolean; onBack: () => void }) {
+export function ChatReader({ chat, name, now, shown, onBack, allChats = [], typed = [], onOpenChat, returnTo }: {
+  chat: AgentChat; name: string; now: number; shown: boolean; onBack: () => void;
+  allChats?: readonly AgentChat[]; typed?: readonly PanelName[]; onOpenChat?: (id: string) => void;
+  returnTo?: { id: string; name: string } | null;
+}) {
   const [page, setPage] = React.useState<ReadPage | null>(null);
   const [trouble, setTrouble] = React.useState<Trouble | null>(null);
   const [older, setOlder] = React.useState<"" | "busy" | "failed">("");
   const [below, setBelow] = React.useState(false);
   const held = React.useRef<ReadPage | null>(null), box = React.useRef<HTMLDivElement>(null), inner = React.useRef<HTMLDivElement>(null);
   const follow = React.useRef(true), place = React.useRef<{ top: number; whole: number } | null>(null), road = React.useRef<AbortController | null>(null);
+  const stableKeys = React.useRef<Map<string, string>>(new Map());
   const { id, readable } = chat, working = chat.state === "working";
 
   const show = React.useCallback((next: ReadPage) => { if (samePage(held.current, next)) return; held.current = next; setPage(next); }, []);
@@ -120,6 +188,7 @@ export function ChatReader({ chat, name, now, shown, onBack }: { chat: AgentChat
   }, []);
 
   const resume = resumeWords(chat), agent = modelWords(chat.model, null) || "The chat";
+  const grouped = React.useMemo(() => groupReaderItems(page?.items ?? [], chat, allChats, stableKeys.current), [page?.items, chat, allChats]);
   const none = !readable ? shutWords(chat)
     : trouble && !page ? (trouble.k === "says" ? `This chat can't be read. ${trouble.words}` : troubleWords(trouble))
       : !page ? "Opening the chat…" : !page.items.length ? "Nothing has been said in this chat yet." : "";
@@ -128,6 +197,7 @@ export function ChatReader({ chat, name, now, shown, onBack }: { chat: AgentChat
       <div data-ac-head="">
         <div className="flex min-w-0 items-start" style={{ gap: 8 }}>
           <button type="button" data-ac-back="" onClick={onBack} style={smallKey("#a78bfa")}>◂ Back</button>
+          {returnTo && onOpenChat ? <button type="button" data-ac-parent="" onClick={() => onOpenChat(returnTo.id)} style={{ ...smallKey("#3dffae"), flex: "none", maxWidth: "46%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>◂ {returnTo.name}</button> : null}
           <h3 className="m-0 min-w-0 flex-1" style={{ fontSize: 16, lineHeight: 1.3, fontWeight: 800, color: "#fff", overflowWrap: "anywhere" }}>{name}</h3>
         </div>
         <Facts chat={chat} now={now} />
@@ -140,7 +210,12 @@ export function ChatReader({ chat, name, now, shown, onBack }: { chat: AgentChat
         <div ref={inner} data-ac-inner="" onClickCapture={(e) => { const t = e.target as Element; if (t.closest("summary") || (t.closest('[data-cp-item="prompt"]') && t.closest('[data-cp-prompts="fold"]'))) follow.current = false; }}>
           {page?.older ? <button type="button" data-ac-older="" disabled={older === "busy"} onClick={() => void loadOlder()} style={{ ...smallKey("#a78bfa"), alignSelf: "center" }}>{older === "busy" ? "Loading…" : older === "failed" ? "Older words did not load. Try again" : "Older"}</button> : null}
           {none ? <p data-ac-none="" className="m-0" style={{ fontSize: 14, lineHeight: 1.5, color: SOFT }}>{none}</p> : null}
-          {page?.items.map((it) => <Message key={it.key} it={it} agent={agent} asker={chat.startedBy === "neon" ? "Neon asked" : "Asked"} />)}
+          {grouped.blocks.map((b) =>
+            b.kind === "tools"
+              ? <ToolGroup key={b.key} block={b} typed={typed} onOpenChat={onOpenChat} />
+              : <Message key={b.key} it={b.item} agent={agent} asker={chat.startedBy === "neon" ? "Neon asked" : "Asked"} />
+          )}
+          <NestedAgents agents={grouped.trailingAgents} typed={typed} onOpenChat={onOpenChat} heading={grouped.trailingHeading} />
         </div>
       </div>
       {below || (trouble && page) ? <div data-ac-foot="" className="flex flex-wrap items-center" style={{ gap: 8, color: INK, fontSize: 12.5 }}>

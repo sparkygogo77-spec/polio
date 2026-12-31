@@ -119,6 +119,62 @@ assert.equal(keys(R.joinOlder({ items: span(4, 6), older: "c4" }, { items: span(
 assert.ok(R.samePage(held, { items: span(1, 6), older: "c0" }) && !R.samePage(null, held));
 assert.ok(R.atBottom(560, 400, 1000) && !R.atBottom(300, 400, 1000));
 assert.equal(R.keepPlace({ top: 10, whole: 1000 }, 1800), 810);
+
+/* ---- collapsed Antigravity-style tool pills & nested looping child agents */
+{
+  const agyLead = R.readChats([raw(1, { app: "antigravity", id: "antigravity:lead", sessionId: "lead", state: "working", statusLine: "Running 5 parallel Opus lanes", elapsedSec: 406 })])[0];
+  const workerA = R.readChats([raw(2, { startedBy: "neon", code: "OPUS_A", state: "working", statusLine: "Editing AnatomyPage.tsx", elapsedSec: 92 })])[0];
+  const workerAOld = R.readChats([raw(9, { startedBy: "neon", code: "OPUS_A", state: "failed", at: now - 30 * 60_000 })])[0];
+  const workerB = R.readChats([raw(3, { startedBy: "neon", code: "OPUS_B", state: "done", statusLine: "All 24 tests passed" })])[0];
+  const workerLive = R.readChats([raw(4, { startedBy: "neon", code: "OPUS_LIVE", state: "working", statusLine: "Running gradle test", elapsedSec: 44 })])[0];
+  const runItems = R.readItems([
+    { key: "p1", at: now - 400_000, who: "prompt", text: "Do unfinished stuff", tool: null, failed: false },
+    { key: "t1", at: now - 390_000, who: "tool", text: "brief-a.md (2 lines)", tool: "write_file", failed: false, focus: "Dispatching 2 Opus lanes" },
+    { key: "t2", at: now - 380_000, who: "tool", text: "Launch A\nnode dispatch-opus.mjs --code OPUS_A", tool: "run_command", failed: false },
+    { key: "t3", at: now - 370_000, who: "tool", text: "Launch B\nnode dispatch-opus.mjs --code OPUS_B", tool: "run_command", failed: true },
+  ]);
+  const grouped = R.groupReaderItems(runItems, agyLead, [agyLead, workerA, workerAOld, workerB, workerLive]);
+  assert.equal(grouped.blocks.length, 2, "3 consecutive tools collapse into 1 status pill");
+  assert.equal(grouped.blocks[1].kind, "tools");
+  assert.equal(grouped.blocks[1].label, "Dispatching 2 Opus lanes");
+  assert.equal(grouped.blocks[1].items.length, 3);
+  assert.equal(grouped.blocks[1].failed, 1);
+  assert.equal(grouped.blocks[1].time, "6m 46s");
+  assert.equal(grouped.blocks[1].active, true);
+  assert.deepEqual(grouped.blocks[1].agents.map((a) => a.code), ["OPUS_A", "OPUS_LIVE", "OPUS_B"], "dedupes retried code and nests live workers under the active pill");
+  assert.deepEqual(grouped.trailingAgents, []);
+
+  const plainTools = R.groupReaderItems(R.readItems([
+    { key: "a1", at: now - 20_000, who: "tool", text: "a.ts", tool: "write_file", failed: false },
+    { key: "a2", at: now - 10_000, who: "tool", text: "b.ts", tool: "write_file", failed: false },
+    { key: "a3", at: now - 5_000, who: "tool", text: "npm test", tool: "run_command", failed: false },
+    { key: "m1", at: now, who: "agent", text: "Done", tool: null, failed: false },
+  ]));
+  assert.equal(plainTools.blocks[0].kind, "tools");
+  assert.equal(plainTools.blocks[0].label, "2 writes · 1 command");
+  assert.equal(plainTools.blocks[0].time, "15s");
+  assert.equal(plainTools.blocks[0].active, false);
+  assert.equal(R.childAgentLabel(R.readChats([raw(8, { startedBy: "neon", code: "OPUS_X", role: "Opus 5.6 Low Anatomy Research Tabs" })])[0], []), "Anatomy Research Tabs");
+  assert.equal(R.childAgentLabel(workerA, [{ id: "neon:OPUS_A", code: "OPUS_A", name: "My Custom" }]), "My Custom");
+
+  // Stable key when Older prepends earlier steps into an existing tool run
+  const stable = new Map();
+  const initial = R.groupReaderItems(R.readItems([{ key: "t2", at: now - 10_000, who: "tool", text: "npm test", tool: "run_command", failed: false }]), undefined, [], stable);
+  const withOlder = R.groupReaderItems(R.readItems([
+    { key: "t1", at: now - 20_000, who: "tool", text: "a.ts", tool: "read_file", failed: false },
+    { key: "t2", at: now - 10_000, who: "tool", text: "npm test", tool: "run_command", failed: false },
+  ]), undefined, [], stable);
+  assert.equal(withOlder.blocks[0].key, initial.blocks[0].key, "Older prepending into a tool run preserves its React key");
+
+  // Reading dispatch-opus does not falsely attach Neon workers; two working coordinators label unmatched workers plainly
+  const agyLead2 = R.readChats([raw(6, { app: "antigravity", id: "antigravity:lead2", sessionId: "lead2", state: "working" })])[0];
+  const readOnlyRun = R.groupReaderItems(R.readItems([
+    { key: "r1", at: now - 5000, who: "tool", text: "dispatch-opus.mjs --code OPUS_A", tool: "read_file", failed: false },
+  ]), agyLead, [agyLead, agyLead2, workerA]);
+  assert.deepEqual(readOnlyRun.blocks[0].agents, [], "non-command tools never claim spawned agents");
+  assert.equal(readOnlyRun.trailingHeading, "Neon agents working now");
+  assert.deepEqual(readOnlyRun.trailingAgents.map((a) => a.code), ["OPUS_A"]);
+}
 console.log("rules ok");
 
 /* ================================================================ the page itself */

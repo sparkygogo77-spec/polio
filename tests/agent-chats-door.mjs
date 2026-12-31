@@ -172,7 +172,7 @@ ${B.replace("BEGIN", "END")}`).includes(body));
     put(21,
       step(0, "USER_EXPLICIT", "USER_INPUT", { content: "<USER_REQUEST>\nFix the bow\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nlocal time\n</ADDITIONAL_METADATA>" }),
       step(1, "MODEL", "PLANNER_RESPONSE", { thinking: "private thought", tool_calls: [
-        { name: "update_focus", args: {} },
+        { name: "update_focus", args: { focus: JSON.stringify(`Running bow tests ${KEY}`) } },
         { name: "run_command", args: { toolSummary: JSON.stringify("Run unit tests"), CommandLine: JSON.stringify(`node tests/bow.mjs --token ${KEY}`) } },
         { name: "read_file", args: { Path: JSON.stringify("C:\\repo\\src\\Bow.java"), StartLine: "10", EndLine: "40" } },
         { name: "browser_open", args: {} },
@@ -182,6 +182,7 @@ ${B.replace("BEGIN", "END")}`).includes(body));
     assert.equal(chat(21, "antigravity").readable, true);
     const p = read(21, {}, "antigravity"); assert.equal(p.title, "⚡ Neon Ridge");
     assert.deepEqual(p.items.map((i) => [i.who, i.tool, i.at]), [["prompt", null, now], ["tool", "run_command", now], ["tool", "read_file", now], ["tool", "browser_open", now], ["agent", null, now]]);
+    assert.ok(p.items[1].focus?.startsWith("Running bow tests") && !p.items[1].focus.includes("a1B2"), p.items[1].focus);
     assert.ok(p.items[1].text.includes("Run unit tests") && p.items[1].text.includes("node tests/bow.mjs") && !p.items[1].text.includes("a1B2"), p.items[1].text);
     assert.ok(p.items[2].text.includes("Bow.java (L10-40)") && p.items[2].text.includes("C:\\repo\\src\\Bow.java"), p.items[2].text);
     assert.equal(p.items[3].text, "browser open");

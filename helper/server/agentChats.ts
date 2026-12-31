@@ -33,7 +33,7 @@ export interface AgentChat {
   /** How long its present turn has run: only while it works, and only when its start was found. */
   elapsedSec?: number;
 }
-export interface ChatItem { key: string; at: number; who: "prompt" | "agent" | "tool"; text: string; tool: string | null; failed: boolean }
+export interface ChatItem { key: string; at: number; who: "prompt" | "agent" | "tool"; text: string; tool: string | null; failed: boolean; focus?: string }
 export interface AgentChatsRead { ok: true; now: number; chats: AgentChat[] }
 export interface ChatPage { ok: true; id: string; title: string; at: number; items: ChatItem[]; older: string | null }
 export type ChatNo = { ok: false; error: string };
@@ -265,10 +265,12 @@ function geminiItems(line: string): Bare[] {
   }
   if (row?.type !== "PLANNER_RESPONSE" || row.source !== "MODEL") return [];
   const out: Bare[] = content ? [{ at, who: "agent", text: shown(content), tool: null, failed: row.status === "ERROR" }] : [];
-  for (const c of list(row.tool_calls)) {
+  const calls = list(row.tool_calls);
+  const focus = calls.filter((c) => str(c.name) === "update_focus").map((c) => statusWords(geminiArg(obj(c.args)?.focus))).find(Boolean) || "";
+  for (const c of calls) {
     const tool = str(c.name);
     /* Its focus line is a caption for the calls beside it, not a tool. */
-    if (tool && tool !== "update_focus") out.push({ at, who: "tool", text: geminiToolText(c), tool, failed: false });
+    if (tool && tool !== "update_focus") out.push({ at, who: "tool", text: geminiToolText(c), tool, failed: false, ...(focus ? { focus } : {}) });
   }
   return out;
 }
