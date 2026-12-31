@@ -11,7 +11,7 @@ import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { maskKeys, readAgentChat, readAgentChats } from "../helper/server/agentChats.ts";
+import { maskKeys, readAgentChat, readAgentChats, tokensOf } from "../helper/server/agentChats.ts";
 import { forgetKept, readLanes } from "../helper/server/lanes.ts";
 
 let n = 0;
@@ -220,6 +220,15 @@ ${B.replace("BEGIN", "END")}`).includes(body));
     assert.equal(said(row(1, "MODEL", "PLANNER_RESPONSE", now, { content: "✓ The bow is fixed\n✓ More" })), "✓ The bow is fixed");
     assert.equal(said(calls(1, run), answer(2, 60_000)), "Check the relay");
     assert.equal(said(answer(1)), undefined);
+  });
+  check("each app's tokens, by its newest step", () => {
+    const d = join(root, "tok"); mkdirSync(d, { recursive: true });
+    const put = (n, ...r) => { const f = join(d, n); writeFileSync(f, J(...r)); return f; };
+    const c = (usage, more = {}) => ({ type: "assistant", ...more, message: { role: "assistant", usage } });
+    assert.equal(tokensOf("claude", put("c.jsonl", c({ input_tokens: 9 }), c({ input_tokens: 2, cache_creation_input_tokens: 100, cache_read_input_tokens: 5000, output_tokens: 40 }), c({ input_tokens: 77 }, { isSidechain: true }), user("cli", now, 'said "usage"'))), 5142);
+    assert.equal(tokensOf("codex", put("x.jsonl", { type: "event_msg", payload: { type: "token_count", info: { total_token_usage: { total_tokens: 90000 }, last_token_usage: { input_tokens: 300, cached_input_tokens: 200, output_tokens: 20, total_tokens: 320 } } } }, { type: "event_msg", payload: { type: "token_count", info: null } })), 320);
+    assert.equal(tokensOf("antigravity", put("g.jsonl", { source: "MODEL", type: "PLANNER_RESPONSE", input_tokens: 3257, cache_read_tokens: 508374, output_tokens: 1113 }, { source: "SYSTEM", type: "SYSTEM_MESSAGE" })), 512744);
+    assert.equal(tokensOf("claude", put("n.jsonl", user("cli", now, "hi"))), 0, "none said, none shown");
   });
   check("Codex says its newest step", () => assert.equal(chat(11, "codex").statusLine, "Codex did it"));
   check("lanes: Antigravity coordinators and rows are live from their own record, dark ones are gone", () => {

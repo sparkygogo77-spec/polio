@@ -14,7 +14,11 @@ export interface AgentChat {
   startedAt: number; at: number; folder: string; readable: boolean; sessionId: string;
   /** What it does now, or did last, from the end of its own record; and how long this turn has run, while it works. */
   statusLine?: string; elapsedSec?: number;
+  /** What it holds in mind now, in tokens, by its own last step. */
+  contextTokens?: number;
 }
+/** "153k", "1.2M"; under a thousand as it is. */
+export const tokenWords = (n: number): string => (n >= 999_500 ? `${(n / 1e6).toFixed(1)}M` : n >= 1000 ? `${Math.round(n / 1000)}k` : `${n}`);
 export type Who = "prompt" | "agent" | "tool";
 export interface Item { key: string; at: number; who: Who; text: string; tool: string | null; failed: boolean; focus?: string }
 export interface ReadPage { items: Item[]; older: string | null }
@@ -46,6 +50,7 @@ export function readChats(raw: unknown): AgentChat[] {
       startedAt: num(x.startedAt), at: num(x.at), folder: words(x.folder), readable: x.readable !== false,
       ...(words(x.statusLine) ? { statusLine: words(x.statusLine).replace(/\s+/g, " ") } : {}),
       ...(typeof x.elapsedSec === "number" && Number.isFinite(x.elapsedSec) && x.elapsedSec >= 0 ? { elapsedSec: x.elapsedSec } : {}),
+      ...(num(x.contextTokens) > 0 ? { contextTokens: Math.round(num(x.contextTokens)) } : {}),
     });
   }
   return out.sort((a, b) => b.at - a.at);

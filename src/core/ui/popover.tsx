@@ -13,9 +13,11 @@ export interface PopoverProps {
   open?: boolean;
   onOpenChange?: (v: boolean) => void;
   title?: React.ReactNode;
+  /** Handlers for the panel itself: where the focus goes on opening, or the pointer moving onto it. */
+  contentProps?: Omit<React.ComponentProps<typeof P.Content>, "children" | "className" | "align" | "side" | "style">;
 }
 
-export function Popover({ children, content, align = "start", side = "bottom", className, open, onOpenChange, title }: PopoverProps) {
+export function Popover({ children, content, align = "start", side = "bottom", className, open, onOpenChange, title, contentProps }: PopoverProps) {
   return (
     <P.Root
       open={open}
@@ -27,6 +29,7 @@ export function Popover({ children, content, align = "start", side = "bottom", c
       <P.Trigger asChild>{children}</P.Trigger>
       <P.Portal>
         <P.Content
+          {...contentProps}
           align={align}
           side={side}
           sideOffset={6}

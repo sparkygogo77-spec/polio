@@ -40,8 +40,29 @@ function load() {
   restoreSmall(KEY, (t) => { try { const v = JSON.parse(t) as Record<string, PartLook>; usePart.setState(v, true); for (const l of Object.values(v)) loadStack(l?.font); } catch { /* none */ } });
   window.addEventListener("storage", (e) => { if (e.key === KEY) { try { usePart.setState(JSON.parse(e.newValue ?? "{}"), true); } catch { /* keep */ } } });
 }
+/* Ctrl+Z on looks (J, 30 Dec: "ctrl z doesnt apply to fonts"). A drag through the colours is one step. */
+type Looks = Record<string, PartLook>;
+const back: Looks[] = [], ahead: Looks[] = [];
+let lastName = "", lastAt = 0;
+function remember(name: string) {
+  const now = Date.now();
+  if (name !== lastName || now - lastAt > 700) { back.push(usePart.getState()); if (back.length > 50) back.shift(); }
+  lastName = name; lastAt = now; ahead.length = 0;
+}
+/** One look back, or forward again. False when there is none. */
+export function stepLook(way: "undo" | "redo"): boolean {
+  const from = way === "undo" ? back : ahead, to = from.pop();
+  if (!to) return false;
+  (way === "undo" ? ahead : back).push(usePart.getState());
+  lastName = "";
+  for (const l of Object.values(to)) loadStack(l?.font);
+  usePart.setState(to, true);
+  saveSmall(KEY, JSON.stringify(to));
+  return true;
+}
 export function setPartLook(name: string, change: PartLook | null) {
   load();
+  remember(name);
   const cur = { ...usePart.getState() };
   if (change === null) delete cur[name]; else cur[name] = { ...cur[name], ...change };
   loadStack(change?.font);
@@ -117,6 +138,7 @@ export function useAllPartLooks(): Record<string, PartLook> {
 export function resetAllLooks(): number {
   load();
   const n = Object.keys(usePart.getState()).length;
+  remember("every look");
   usePart.setState({}, true);
   saveSmall(KEY, "{}");
   return n;

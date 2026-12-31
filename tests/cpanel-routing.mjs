@@ -103,7 +103,7 @@ if (process.argv[2]) {
       clipboardData.items.add(new File([bytes], "test.png", { type: "image/png" }));
       el.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
     });
-    await page.waitForFunction(() => document.querySelector("[data-agents-left] [data-void-text-input]").value.includes("[pic "));
+    await page.waitForFunction(() => document.querySelector("[data-agents-left] [data-void-text-input]").value.replace(/\u00a0/g, " ").includes("[pic "));
     reject = true;
     await send.click();
     await panel.locator("[data-void-says-bad]").waitFor();

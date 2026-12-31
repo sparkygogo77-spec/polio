@@ -42,6 +42,15 @@ const RE = /\[(?:(pic|iterations|note|files|question) (\d{1,4})|line ([A-Za-z0-9
 /** 🎯 CROSSCHIP: a part's chip in the line has hard spaces, so the line never breaks inside it (its picture is drawn over it whole). */
 const soft = (s: string | undefined) => (s ?? "").replace(/\u00a0/g, " ").trim();
 export const unbroken = (token: string) => token.replace(/ /g, "\u00a0");
+/** The line as the box shows it: every chip in one piece, letter for letter as long as the words kept (J, 30 Dec: "when i add a image to my terminal … it always puts me in a new line": the chip broke in two at its space). */
+export const shownLine = (text: string): string => text.replace(RE, (raw) => unbroken(raw));
+/** What the box holds, back to the words kept. A part's chip keeps its own hard spaces. */
+export const keptLine = (shown: string): string => shown.replace(/\[[^\[\]\n]*\]/g, (raw) => { const plain = raw.replace(/\u00a0/g, " "); return raw !== plain && !/^\[ui /.test(plain) && tokensIn(plain).length ? plain : raw; });
+/** The note the caret is in: from the end of the line before to the end of its own. */
+export function noteAt(text: string, caret: number): [number, number] {
+  const from = text.lastIndexOf("\n", caret - 1) + 1, to = text.indexOf("\n", caret);
+  return [from, to < 0 ? text.length : to];
+}
 
 /** 📝 NOTES: the model chip, `[model Opus medium]`; the Nano Banana chip; a dropped file or folder; a question picked with `@`. */
 export const modelToken = (model: string, effort: string) => `[model ${String(model).split(" ")[0]} ${effort}]`;

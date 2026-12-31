@@ -5,7 +5,7 @@
  * last press, all the scores of that moment in one go. A 10 is a pick: it waits for the round's Send, which closes the
  * round, so rating never closes a round under him.
  */
-import { clearDrafts, setDraft, useDrafts } from "./drafts";
+import { clearDrafts, fromOtherTab, setDraft, useDrafts } from "./drafts";
 import type { Drafts } from "./draftRules";
 import { levelOfScore } from "./verdictRules";
 import { sendVerdict, tickedOf, useTicked } from "./verdictStore";
@@ -29,6 +29,8 @@ export function savable(all: Drafts): SaveRow[] {
 let clearing: readonly SaveRow[] = [];
 export function recoverDraftOnClear(question: string, option: string, sendingRound: () => boolean) {
   return useDrafts.subscribe((next, prev) => {
+    /* 🧹 DUPEGUARD: another tab took the draft because it sent it. Putting it back here sent it again, back and forth, for as long as both were open. */
+    if (fromOtherTab()) return;
     const was = prev.all[question]?.[option];
     if (!was || next.all[question]?.[option] || sendingRound()) return;
     if (clearing.some(r => r.question === question && r.option === option)) return;
@@ -56,6 +58,7 @@ if (typeof window !== "undefined") {
   useDrafts.subscribe((s) => {
     if (s.all === was) return;
     was = s.all;
+    if (fromOtherTab()) return; /* 🧹 DUPEGUARD: one press, one save: the tab he pressed in sends it */
     if (!savable(s.all).length) return;
     if (timer) clearTimeout(timer);
     timer = setTimeout(() => void flush(), SAVE_AFTER_MS);

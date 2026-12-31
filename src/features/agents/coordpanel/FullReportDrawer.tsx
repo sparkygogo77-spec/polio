@@ -7,6 +7,7 @@
  * Every piece is a React element (no HTML strings), so nothing an agent writes can run in the page.
  */
 import * as React from "react";
+import { TermWords, type Mark } from "@/features/terms/TermText";
 
 const MONO = "ui-monospace, Menlo, Consolas, monospace";
 
@@ -104,50 +105,52 @@ export function parseReport(source: string): ReportBlock[] {
 /* ------------------------------------------------------------ drawing it */
 const INLINE = /(`+)(.+?)\1|\*\*(.+?)\*\*|__(.+?)__|~~(.+?)~~|\*([^\s*](?:[^*\n]*[^\s*])?)\*|\[([^[\]\n]+)\]\(([^)\s]+)\)/g;
 
-function inline(text: string): React.ReactNode[] {
+/** `mark`: draws a run of plain words with the new ones marked (📖 TERMTABS); code and links stay as they are. */
+function inline(text: string, mark: Mark): React.ReactNode[] {
   const out: React.ReactNode[] = [];
   let at = 0;
   for (const m of text.matchAll(INLINE)) {
-    if (m.index > at) out.push(text.slice(at, m.index));
+    if (m.index > at) out.push(<React.Fragment key={`t${at}`}>{mark(text.slice(at, m.index))}</React.Fragment>);
     const key = m.index, strong = m[3] ?? m[4];
     if (m[2] !== undefined) out.push(<code key={key} style={{ padding: "0 4px", borderRadius: 4, background: "rgba(0,0,0,.45)", color: "#bae6fd", fontFamily: MONO, fontSize: ".93em", overflowWrap: "anywhere" }}>{m[2]}</code>);
-    else if (strong !== undefined) out.push(<strong key={key} style={{ color: "#fff", fontWeight: 800 }}>{inline(strong)}</strong>);
-    else if (m[5] !== undefined) out.push(<s key={key}>{inline(m[5])}</s>);
-    else if (m[6] !== undefined) out.push(<em key={key}>{inline(m[6])}</em>);
+    else if (strong !== undefined) out.push(<strong key={key} style={{ color: "#fff", fontWeight: 800 }}>{inline(strong, mark)}</strong>);
+    else if (m[5] !== undefined) out.push(<s key={key}>{inline(m[5], mark)}</s>);
+    else if (m[6] !== undefined) out.push(<em key={key}>{inline(m[6], mark)}</em>);
     /* Only a web address becomes a link; any other target stays as its words. */
     else if (/^https?:\/\//i.test(m[8]!)) out.push(<a key={key} href={m[8]} target="_blank" rel="noopener noreferrer" style={{ color: "#7dd3fc", textDecoration: "underline" }}>{m[7]}</a>);
     else out.push(m[7]);
     at = m.index + m[0].length;
   }
-  if (at < text.length) out.push(text.slice(at));
+  if (at < text.length) out.push(<React.Fragment key={`t${at}`}>{mark(text.slice(at))}</React.Fragment>);
   return out;
 }
 
 const CELL: React.CSSProperties = { padding: "3px 7px", border: "1px solid rgba(148,163,184,.25)", verticalAlign: "top" };
 
-function Block({ b }: { b: ReportBlock }) {
-  if (b.kind === "heading") return <div role="heading" aria-level={Math.min(6, b.level + 2)} style={{ marginTop: b.level < 3 ? 6 : 3, fontWeight: 800, color: b.level < 3 ? "#fff" : "#bae6fd", fontSize: b.level === 1 ? 15 : b.level === 2 ? 14 : 12.5, lineHeight: 1.3 }}>{inline(b.text)}</div>;
+/** Called in reading order (not as a component), so the first time a word turns up is the one marked. */
+function block(b: ReportBlock, mark: Mark) {
+  if (b.kind === "heading") return <div role="heading" data-reply-head={b.level} aria-level={Math.min(6, b.level + 2)} style={{ marginTop: b.level < 3 ? 6 : 3, fontWeight: 800, color: b.level < 3 ? "#fff" : "#bae6fd", fontSize: b.level === 1 ? 15 : b.level === 2 ? 14 : 12.5, lineHeight: 1.3 }}>{inline(b.text, mark)}</div>;
   if (b.kind === "rule") return <hr style={{ width: "100%", margin: "2px 0", border: 0, borderTop: "1px solid rgba(148,163,184,.3)" }} />;
   if (b.kind === "code") return <pre data-lang={b.lang || undefined} style={{ margin: 0, padding: "6px 8px", overflowX: "auto", borderRadius: 7, background: "rgba(0,0,0,.45)", fontFamily: MONO, fontSize: 11, lineHeight: 1.45, whiteSpace: "pre" }}>{b.text}</pre>;
-  if (b.kind === "quote") return <blockquote style={{ margin: 0, paddingLeft: 8, borderLeft: "2px solid #7dd3fc", color: "#cbd5e1", whiteSpace: "pre-line" }}>{inline(b.text)}</blockquote>;
-  if (b.kind === "text") return <p style={{ margin: 0, whiteSpace: "pre-line" }}>{inline(b.text)}</p>;
+  if (b.kind === "quote") return <blockquote style={{ margin: 0, paddingLeft: 8, borderLeft: "2px solid #7dd3fc", color: "#cbd5e1", whiteSpace: "pre-line" }}>{inline(b.text, mark)}</blockquote>;
+  if (b.kind === "text") return <p style={{ margin: 0, whiteSpace: "pre-line" }}>{inline(b.text, mark)}</p>;
   if (b.kind === "list") return <ul style={{ margin: 0, padding: 0, listStyle: "none", display: "grid", gap: 3 }}>
     {b.items.map((it, i) => <li key={i} style={{ display: "flex", gap: 6, marginLeft: it.depth * 14 }}>
       <span aria-label={it.done === undefined ? undefined : it.done ? "Done" : "Not done"} style={{ flex: "none", minWidth: 9, color: it.done ? "#86efac" : "#7dd3fc", fontVariantNumeric: "tabular-nums" }}>{it.done === undefined ? it.marker : it.done ? "☑" : "☐"}</span>
-      <span style={{ minWidth: 0, whiteSpace: "pre-line", overflowWrap: "anywhere" }}>{inline(it.text)}</span>
+      <span style={{ minWidth: 0, whiteSpace: "pre-line", overflowWrap: "anywhere" }}>{inline(it.text, mark)}</span>
     </li>)}
   </ul>;
   return <div style={{ overflowX: "auto" }}>
     <table style={{ borderCollapse: "collapse", fontSize: 11, minWidth: "100%" }}>
-      <thead><tr>{b.head.map((c, i) => <th key={i} scope="col" style={{ ...CELL, whiteSpace: "nowrap", textAlign: b.align[i] ?? "left", background: "rgba(148,163,184,.14)", color: "#fff" }}>{inline(c)}</th>)}</tr></thead>
-      <tbody>{b.rows.map((r, y) => <tr key={y}>{b.head.map((_, i) => <td key={i} style={{ ...CELL, textAlign: b.align[i] ?? "left" }}>{inline(r[i] ?? "")}</td>)}</tr>)}</tbody>
+      <thead><tr>{b.head.map((c, i) => <th key={i} scope="col" style={{ ...CELL, whiteSpace: "nowrap", textAlign: b.align[i] ?? "left", background: "rgba(148,163,184,.14)", color: "#fff" }}>{inline(c, mark)}</th>)}</tr></thead>
+      <tbody>{b.rows.map((r, y) => <tr key={y}>{b.head.map((_, i) => <td key={i} style={{ ...CELL, textAlign: b.align[i] ?? "left" }}>{inline(r[i] ?? "", mark)}</td>)}</tr>)}</tbody>
     </table>
   </div>;
 }
 
 export const ReportBody = React.memo(function ReportBody({ text }: { text: string }) {
   const blocks = React.useMemo(() => parseReport(text), [text]);
-  return <>{blocks.map((b, i) => <Block key={i} b={b} />)}</>;
+  return <TermWords text={text}>{(mark) => blocks.map((b, i) => <React.Fragment key={i}>{block(b, mark)}</React.Fragment>)}</TermWords>;
 });
 
 async function copyWords(text: string): Promise<boolean> {

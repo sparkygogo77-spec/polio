@@ -58,6 +58,7 @@ import {
 import { withSingleEmoji } from "../desktopTitle";
 import { openDoc } from "./files/DocOver";
 import { FullReportDrawer } from "./FullReportDrawer";
+import { PLAIN, TermWords, type Mark } from "@/features/terms/TermText";
 
 /** A row that never wraps: it scrolls sideways, so the stacks under it keep the height. */
 const ONE_ROW: React.CSSProperties = { display: "flex", flexWrap: "nowrap", alignItems: "center", minWidth: 0, overflowX: "auto", overflowY: "hidden", scrollbarWidth: "thin", whiteSpace: "nowrap" };
@@ -91,8 +92,13 @@ const AT_J_PILL: React.CSSProperties = { display: "inline-block", padding: "0 5p
 export const atJRing = (on: boolean): React.CSSProperties => (on ? { boxShadow: `0 0 0 1.5px ${AT_J_GOLD}` } : {});
 
 /** A card's words with every @J as a gold pill. */
+export const mentionWords = (text: string, mark: Mark) => splitMentions(text).map((p, i) => (p.mention ? <mark key={i} data-at-j="" style={AT_J_PILL}>@J</mark> : <React.Fragment key={i}>{mark(p.text)}</React.Fragment>));
 export function MentionText({ text }: { text: string }) {
-  return <>{splitMentions(text).map((p, i) => (p.mention ? <mark key={i} data-at-j="" style={AT_J_PILL}>@J</mark> : p.text))}</>;
+  return <>{mentionWords(text, PLAIN)}</>;
+}
+/** The same, with the software words that are new to J marked (📖 TERMTABS). */
+export function TaughtText({ text }: { text: string }) {
+  return <TermWords text={text}>{(mark) => mentionWords(text, mark)}</TermWords>;
 }
 export function AtJBadge({ count }: { count?: number }) {
   return <span data-at-j-badge="" title={count && count > 1 ? `${count} messages here are for you` : "This one is for you"} style={{ ...AT_J_PILL, fontSize: 9.5 }}>@J{count && count > 1 ? ` ×${count}` : ""}</span>;
@@ -408,7 +414,7 @@ function UnifiedItemCard({
       </div>
 
       <div style={{ fontSize: 11.5, color: "#eef2ff", lineHeight: 1.4, overflowWrap: "anywhere" }}>
-        <MentionText text={item.summary} />
+        <TaughtText text={item.summary} />
       </div>
       <OriginChips origins={item.origins} onOpenRef={onOpenRef} findIdea={findIdea} />
       <FullReportDrawer text={item.fullReport} meta={item.reportMeta} />

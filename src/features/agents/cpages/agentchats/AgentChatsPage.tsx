@@ -5,6 +5,7 @@
  * side by side. Narrow: one at a time, with Back.
  */
 import * as React from "react";
+import { LookedB } from "../../panel/LookedB";
 import { DIM, INK, SANS, SOFT, rowLook, smallKey } from "../parts";
 import { PAGE } from "../pages";
 import { ChatReader, Facts } from "./ChatReader";
@@ -97,7 +98,7 @@ const Row = React.memo(function Row({ c, name, on, priv, now, onOpen }: { c: Age
   return (
     <button type="button" data-ac-row={c.id} aria-pressed={on} onClick={() => onOpen(c.id)} className="flex w-full shrink-0 flex-col text-left"
       style={{ ...rowLook(starterColour(c)), border: undefined, borderStyle: "solid", borderWidth: "1px 1px 1px 3px", borderColor: `${edge} ${edge} ${edge} ${STATE_TONE[c.state]}`, gap: 3, padding: "8px 10px", cursor: "pointer" }}>
-      <b data-ac-title="" title={name} style={{ display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden", overflowWrap: "anywhere", fontSize: 15, lineHeight: "20px", fontWeight: 800, color: "#fff" }}>{name}</b>
+      <LookedB look={`head:${c.id}`} data-ac-title="" title={name} style={{ display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden", overflowWrap: "anywhere", fontSize: 15, lineHeight: "20px", fontWeight: 800, color: "#fff" }}>{name}</LookedB>
       <Facts chat={c} now={now} />
       {live ? <span data-ac-status="" className="flex min-w-0 items-center" style={{ gap: 8, fontSize: 12.5, lineHeight: "17px", color: c.state === "working" ? INK : SOFT }}>
         <span className="min-w-0 flex-1 truncate" title={live.words}>{live.words ? `▸ ${live.words}` : ""}</span>
@@ -137,11 +138,13 @@ export function AgentChatsPage({ typed, priv, now, shown }: { typed: readonly Pa
       <style>{CSS}</style>
       <div data-ac-two={found ? "open" : "list"}>
         <div data-ac-list="">
+          <div className="flex shrink-0" style={{ gap: 5 }}>
           <input data-ac-search="" type="search" aria-label="Search the chats" placeholder="Search the chats" value={search} onChange={(e) => useAgentChats.setState({ search: e.target.value })} onKeyDown={(e) => e.stopPropagation()}
-            className="w-full shrink-0" style={{ minWidth: 0, height: 32, padding: "0 10px", borderRadius: 8, fontFamily: SANS, fontSize: 14, color: INK, background: "rgba(5,7,16,.72)", border: `1px solid ${tone}88` }} />
-          <div className="flex shrink-0 flex-wrap" role="group" aria-label="Which chats" style={{ gap: 5 }}>
-            {FILTERS.map((f) => <button key={f} type="button" data-ac-filter={f} aria-pressed={filter === f} onClick={() => useAgentChats.setState({ filter: f })} style={chip(filter === f, FILTER_COLOUR[f])}>{FILTER_NAME[f]}</button>)}
-            <button type="button" data-ac-working="" aria-pressed={working} onClick={() => useAgentChats.setState({ working: !working })} style={chip(working, STATE_TONE.working)}>Working now{busy ? ` ${busy}` : ""}</button>
+            className="min-w-0 flex-1" style={{ height: 28, padding: "0 10px", borderRadius: 8, fontFamily: SANS, fontSize: 14, color: INK, background: "rgba(5,7,16,.72)", border: `1px solid ${tone}88` }} />
+          <button type="button" data-ac-working="" aria-pressed={working} onClick={() => useAgentChats.setState({ working: !working })} style={{ ...chip(working, STATE_TONE.working), flex: "none" }}>Working now{busy ? ` ${busy}` : ""}</button>
+          </div>
+          <div data-ac-filters="" className="flex shrink-0 flex-wrap" role="group" aria-label="Which chats" style={{ gap: 4 }}>
+            {FILTERS.map((f) => <button key={f} type="button" data-ac-filter={f} aria-pressed={filter === f} onClick={() => useAgentChats.setState({ filter: f })} style={{ ...chip(filter === f, FILTER_COLOUR[f]), flex: "1 1 auto", minHeight: 24, padding: "0 7px", fontSize: 12 }}>{FILTER_NAME[f]}</button>)}
           </div>
           {trouble ? <p data-ac-trouble={trouble.k} role="status" className="m-0 shrink-0" style={{ padding: "8px 10px", borderRadius: 8, fontSize: 14, lineHeight: 1.45, color: "#ffe3a3", background: "rgba(255,200,61,.1)", border: "1px solid rgba(255,200,61,.4)" }}>{troubleWords(trouble)}</p> : null}
           <div data-ac-rows="">
