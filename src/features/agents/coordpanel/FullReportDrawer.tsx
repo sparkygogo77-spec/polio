@@ -129,7 +129,7 @@ const CELL: React.CSSProperties = { padding: "3px 7px", border: "1px solid rgba(
 
 /** Called in reading order (not as a component), so the first time a word turns up is the one marked. */
 function block(b: ReportBlock, mark: Mark) {
-  if (b.kind === "heading") return <div role="heading" aria-level={Math.min(6, b.level + 2)} style={{ marginTop: b.level < 3 ? 6 : 3, fontWeight: 800, color: b.level < 3 ? "#fff" : "#bae6fd", fontSize: b.level === 1 ? 15 : b.level === 2 ? 14 : 12.5, lineHeight: 1.3 }}>{inline(b.text, mark)}</div>;
+  if (b.kind === "heading") return <div role="heading" data-reply-head={b.level} aria-level={Math.min(6, b.level + 2)} style={{ marginTop: b.level < 3 ? 6 : 3, fontWeight: 800, color: b.level < 3 ? "#fff" : "#bae6fd", fontSize: b.level === 1 ? 15 : b.level === 2 ? 14 : 12.5, lineHeight: 1.3 }}>{inline(b.text, mark)}</div>;
   if (b.kind === "rule") return <hr style={{ width: "100%", margin: "2px 0", border: 0, borderTop: "1px solid rgba(148,163,184,.3)" }} />;
   if (b.kind === "code") return <pre data-lang={b.lang || undefined} style={{ margin: 0, padding: "6px 8px", overflowX: "auto", borderRadius: 7, background: "rgba(0,0,0,.45)", fontFamily: MONO, fontSize: 11, lineHeight: 1.45, whiteSpace: "pre" }}>{b.text}</pre>;
   if (b.kind === "quote") return <blockquote style={{ margin: 0, paddingLeft: 8, borderLeft: "2px solid #7dd3fc", color: "#cbd5e1", whiteSpace: "pre-line" }}>{inline(b.text, mark)}</blockquote>;

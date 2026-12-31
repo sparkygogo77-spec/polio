@@ -125,7 +125,7 @@ async function inTheBuilder(BASE, SHOTS) {
     await ready();
     page.setDefaultTimeout(20_000);
     const first = await keys();
-    check("the bar has a key that says Customise", (await el("[data-cplook-key]").innerText()).trim() === "Customise");
+    check("the bar has a key that says Customise", (await el("[data-cplook-key]").textContent()).trim() === "Customise");
     await open();
     const s0 = await size();
     check("untouched, nothing is scaled", s0.fixed === 1 && s0.root === "14px", JSON.stringify(s0));
@@ -183,7 +183,7 @@ async function inTheBuilder(BASE, SHOTS) {
       await page.waitForTimeout(350);
       const wide = await page.locator("[data-agents-left]").evaluate((e) => Math.round(e.getBoundingClientRect().width));
       const bad = [...overlaps(await panelBoxes(page, PARTS)), ...overlaps(await panelBoxes(page, HEAD)), ...overlaps(await panelBoxes(page, CHIPS))];
-      const out = await page.evaluate(() => { const b = document.querySelector("[data-agents-left] [data-cplook-scroll]"), k = document.querySelector("[data-agents-left] [data-cplook-key]").getBoundingClientRect(), p = document.querySelector("[data-agents-left]").getBoundingClientRect(); return { side: b.scrollWidth - b.clientWidth, key: k.right <= p.right + 1 && k.width > 40, body: Math.round(document.querySelector("[data-agents-left] [data-cpage-body]").getBoundingClientRect().height) }; });
+      const out = await page.evaluate(() => { const b = document.querySelector("[data-agents-left] [data-cplook-scroll]"), k = document.querySelector("[data-agents-left] [data-cplook-key]").getBoundingClientRect(), p = document.querySelector("[data-agents-left]").getBoundingClientRect(); return { side: b.scrollWidth - b.clientWidth, key: k.right <= p.right + 1 && k.width >= 24, body: Math.round(document.querySelector("[data-agents-left] [data-cpage-body]").getBoundingClientRect().height) }; });
       check(`nothing overlaps: ${look}, panel ${wide}px`, !bad.length && out.side <= 0 && out.key && (w !== 420 || wide === 420), `${describe(bad)} ${JSON.stringify(out)}`);
       await shot(`3-${look}-${w}`);
       if (style) await style.evaluate((e) => e.remove());

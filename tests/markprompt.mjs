@@ -36,7 +36,7 @@ try {
     el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
   }, LINE);
   await page.waitForTimeout(700);
-  const v1 = await page.locator(LINE).inputValue();
+  const v1 = (await page.locator(LINE).inputValue()).replace(/\u00a0/g, " ");
   check("2. the picture lands at the caret, between the words", /^make the fur like \[pic \d+\] but darker$/.test(v1.replace(/ {2,}/g, " ")), JSON.stringify(v1));
   const drawn = await page.evaluate(() => { const e = document.querySelector("[data-agents-left] [data-void-inline=pic] span"); return e ? getComputedStyle(e).backgroundImage.slice(0, 30) : ""; });
   check("2. the box draws the picture in that place", drawn.startsWith('url("data:image'), drawn);

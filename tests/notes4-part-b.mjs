@@ -35,7 +35,7 @@ export async function partB(BASE, shots, check) {
     check("B2. the prompt not being typed is hidden in the box (no half row at its top)", rows.length === 2 && rows[0] === "hidden" && rows[1] === "visible", JSON.stringify(rows));
     await shoot("1-two-prompts");
     /* Empty the line. */
-    await page.keyboard.press("Control+a"); await page.keyboard.press("Delete");
+    await page.keyboard.press("Control+a"); await page.keyboard.press("Control+a"); await page.keyboard.press("Delete"); /* one press takes the note he is in, two take them all */
 
     /* B3: a picture pasted into the line, then sent. */
     await line.click();
