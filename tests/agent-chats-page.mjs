@@ -8,7 +8,7 @@
 import assert from "node:assert/strict";
 import { PAGE, PAGE_IDS, readState } from "../src/features/agents/cpages/pages.ts";
 import * as R from "../src/features/agents/cpages/agentchats/rules.ts";
-import { placePosts, postAddress, postState, postsFor, takesPosts } from "../src/features/agents/cpages/agentchats/posts.ts";
+import { postBody, postParts, placePosts, postAddress, postState, postsFor, takesPosts } from "../src/features/agents/cpages/agentchats/posts.ts";
 import { hideDarkCoordinators } from "../helper/server/lanes.ts";
 
 /* ---- the page and J's kept choices */
@@ -55,6 +55,17 @@ assert.deepEqual(["1", "2", "3", "4"].map((n) => R.starterWords(by(n))), ["Claud
   const put = placePosts(posts, [now, now + 15_000, now + 25_000], false);
   assert.deepEqual([put.before.map((l) => l.map((p) => p.id).join("")), put.after.map((p) => p.id)], [["", "a", "b"], ["r"]]);
   assert.deepEqual(placePosts(posts, [now + 15_000], true).after.map((p) => p.id), ["b", "r"], "one older than the words loaded waits for Older");
+}
+
+{
+  const pic = (d) => ({ mime: "image/png", data: d });
+  assert.deepEqual(postBody({ kind: "say", text: "[run this prompt on Opus · low] go" }), { text: "[run this prompt on Opus · low] go", pictures: [] });
+  const b = postBody({ kind: "markup", note: "look [picture 3] and [picture 4]", edits: [{ n: 1, words: "Move the key left" }, { n: 2, words: "Make this pink", note: "hot pink", picture: pic("m") }, { n: 3, words: "Picture J added to his words, set in", picture: pic("a") }, { n: 4, words: "Picture J added to his words, set in", picture: pic("b") }] });
+  assert.deepEqual(b.pictures.map((p) => p.data), ["m", "a", "b"]);
+  assert.equal(b.text, "look [picture 2] and [picture 3]\nMark 1: Move the key left\nMark 2: Make this pink Note: hot pink [picture 1]", "each number is its picture's place");
+  assert.equal(postBody({ kind: "markup", edits: [{ n: 1, words: "Picture J added to his words", picture: pic("a") }] }).text, "[picture 1]", "a picture alone still has words, which the Helper asks for");
+  const long = postBody({ kind: "say", text: "x".repeat(3000) }); assert.ok(long.text.length <= 1600 && long.fullReport.length === 3000);
+  assert.deepEqual(postParts("a [picture 1] [nano] [picture 9]", 1).map((p) => p.kind), ["words", "pic", "words", "chip", "words", "chip"]);
 }
 
 /* ---- the live status line */
@@ -213,7 +224,7 @@ if (BASE) {
     ...Array.from({ length: 70 }, (_, i) => raw(9, { id: `claude:more-${i}`, sessionId: `more-session-${i}`, title: `Earlier job ${i}`, startedBy: "terminal" })),
   ].map((c, i) => ({ ...c, at: t0 - i * 7 * 60_000 }));
   let talk = Array.from({ length: 95 }, (_, i) => ({ key: `k${i}`, at: t0 - (95 - i) * 60_000, who: i % 8 === 0 ? "prompt" : i % 3 ? "tool" : "agent", text: i % 8 === 0 ? `Fix the notes tab, part ${i}.` : i % 3 ? `src/features/notes-${i}.tsx\nline two` : `Step ${i}\n\n${WORDS}`, tool: i % 8 && i % 3 ? "Read" : null, failed: i === 91 }));
-  let mode = "on", reads = 0, refuse = false; const posted = [];
+  let mode = "on", reads = 0, refuse = false; const posted = [], sentPics = [];
   const browser = await chromium.launch(), ctx = await browser.newContext({ viewport: { width: 1880, height: 1000 } }), origin = new URL(BASE).origin;
   await ctx.grantPermissions(["clipboard-read", "clipboard-write"], { origin });
   await ctx.route("http://127.0.0.1:47821/**", (r) => {
@@ -222,11 +233,14 @@ if (BASE) {
     if (r.request().method() === "OPTIONS") return r.fulfill({ status: 204, headers: { ...cors, "access-control-allow-methods": "GET, POST", "access-control-allow-headers": "content-type" } });
     if (u.pathname === "/health") return json({ helper: true, paired: true, commit: "x", doors: mode === "old" ? [] : ["lanes/agent-chats"] });
     if (u.pathname === "/lanes") return json({ feed: FEED, beats: [], now: Date.now() });
+    if (u.pathname.startsWith("/lanes/file/open/groupchat/refs/")) { const p = sentPics.find((l) => l.id === /(p\d+)-/.exec(u.pathname)[1])[Number(/-(\d+)\./.exec(u.pathname)[1]) - 1]; return r.fulfill({ status: 200, contentType: p.mime, headers: cors, body: Buffer.from(p.data, "base64") }); }
     if (u.pathname === "/lanes/groupchat") {
       const people = [{ id: "antigravity-neon-1", name: "Neon Ember", desktopTitle: "Coordinator chat" }, { id: "claude", name: "Claude" }];
       if (r.request().method() === "POST") {
         if (refuse) return json({ ok: false, error: "the group chat is busy: try again" }, 503);
-        posted.push({ id: `p${posted.length}`, at: new Date().toISOString(), reactions: [], replyTo: null, ...JSON.parse(r.request().postData()) });
+        const { pictures = [], ...b } = JSON.parse(r.request().postData()), id = `p${posted.length}`; sentPics.push(Object.assign(pictures, { id }));
+        posted.push({ id, at: new Date().toISOString(), reactions: [], replyTo: null, ...b, text: b.text + pictures.map((_, i) => `\nPicture ${i + 1} — handovers/open/groupchat/refs/${id}-${i + 1}.png`).join(""), refs: pictures.map((_, i) => ({ kind: "picture", id: `handovers/open/groupchat/refs/${id}-${i + 1}.png`, label: `Picture ${i + 1}` })) });
+        return json({ ok: true, message: posted.at(-1), state: { coordinators: people, messages: posted } });
       }
       return json({ ok: true, coordinators: people, messages: posted, state: { coordinators: people, messages: posted } });
     }
@@ -324,6 +338,20 @@ if (BASE) {
     posted.push({ id: "c1", at: new Date().toISOString(), fromId: "claude", to: "antigravity-neon-1", text: "From J's Claude chat: recheck bodies, fish, slide and buttons.", reactions: [], replyTo: null }); posted[0].reactions = [{ by: "antigravity-neon-1", emoji: "👀" }];
     await at('[data-ac-post="c1"]').waitFor({ timeout: 15_000 }); await page.waitForTimeout(300);
     check("another chat's message pops up under its name; J's turns to Seen", /Claude/.test(await at('[data-ac-post="c1"]').innerText()) && /Seen/.test(await at('[data-ac-post="p0"]').innerText()));
+    /* pictures and chips, from the same line */
+    const paste = (col) => line.evaluate(async (el, c) => { const k = Object.assign(document.createElement("canvas"), { width: 160, height: 90 }), g = k.getContext("2d"); g.fillStyle = c; g.fillRect(0, 0, 160, 90); const f = new File([await new Promise((ok) => k.toBlob(ok, "image/png"))], "a.png", { type: "image/png" }), d = new DataTransfer(); d.items.add(f); el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: d, bubbles: true, cancelable: true })); }, col);
+    await line.click(); await line.pressSequentially("Fix this "); await paste("#ff3366"); await page.waitForFunction(() => /pic/i.test(document.querySelector("[data-agents-left] [data-terminal-line]").value), null, { timeout: 8000 }); await line.press("End"); await line.pressSequentially(" on "); await line.evaluate((el) => { const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set; set.call(el, el.value + "[model Opus low] "); el.dispatchEvent(new Event("input", { bubbles: true })); });
+    const typedNow = await line.inputValue(), was2 = posted.length; refuse = true; await line.press("Enter"); await page.waitForTimeout(600);
+    check("refused: the picture and the chip stay in the line", (await line.inputValue()) === typedNow && posted.length === was2, typedNow);
+    refuse = false; await line.press("Enter"); await page.waitForFunction((n) => document.querySelectorAll("[data-agents-left] [data-ac-post]").length > n, was2); await page.waitForTimeout(500);
+    check("the picture and the chip go in one message to this chat", posted.length === was2 + 1 && sentPics.at(-1).length === 1 && posted.at(-1).to === "antigravity:x6" && /\[picture 1\]/.test(posted.at(-1).text), posted.at(-1).text);
+    const card = at("[data-ac-post]").last(), img = card.locator("[data-ac-post-pic] img");
+    check("the card shows the picture itself, and no file path", (await img.count()) === 1 && (await img.evaluate((e) => e.naturalWidth)) > 0 && !/handovers/.test(await card.innerText()), await card.innerText());
+    check("and the chip", (await card.locator("[data-ac-post-chip]").count()) >= 1, await card.innerText());
+    await card.scrollIntoViewIfNeeded(); await shot("post-picture-420");
+    check("the line is empty again", (await line.inputValue()) === "" && (await at("[data-void-line-pictures]").count()) === 0);
+    await paste("#33aaff"); await page.waitForTimeout(700); await line.press("Enter"); await page.waitForTimeout(900);
+    check("a picture alone goes too", posted.length === was2 + 2 && sentPics.at(-1).length === 1, posted.at(-1).text);
     await apart("420 messages"); await shot("post-420"); await at("[data-ac-back]").click(); await page.waitForTimeout(200);
     check("back on the list, the line goes to the coordinator again", (await to()) === usual, await to());
     await at(`[data-ac-row="claude:${S}3"]`).click(); await at("[data-cp-item]").first().waitFor(); await page.waitForTimeout(200); check("a chat that never looks leaves the line on the coordinator", (await to()) === usual, await to()); await at("[data-ac-back]").click();

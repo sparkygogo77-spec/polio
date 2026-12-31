@@ -25,6 +25,9 @@ const CSS = `
 [data-ac-back]{display:none}
 [data-ac-foot]{flex:none}
 [data-ac-post]{color:#ffe1f4;padding:8px 11px;border-radius:9px;background:rgba(255,122,209,.1);border:1px solid rgba(255,122,209,.5);overflow-wrap:anywhere}
+[data-ac-post-chip]{display:inline-block;max-width:100%;padding:0 8px;margin:1px 2px;border-radius:12px;background:rgba(53,200,255,.16);border:1px solid rgba(53,200,255,.45);color:#cdeeff}
+[data-ac-post-pic]{display:inline-block;vertical-align:middle;margin:2px 4px 2px 0}
+[data-ac-post-pic] img{display:block;height:72px;min-width:40px;max-width:100%;object-fit:cover;border-radius:7px;border:1px solid rgba(255,122,209,.5)}
 [data-ac-post-state]{margin-left:8px;color:#ffc83d}
 [data-ac-post][data-seen] [data-ac-post-state]{color:#3dffae}
 [data-ac-scroll]{flex:1 1 0;min-height:0;overflow-y:auto;overflow-anchor:none;border-radius:9px;border:1px solid rgba(167,139,250,.3);background:rgba(5,7,16,.72)}

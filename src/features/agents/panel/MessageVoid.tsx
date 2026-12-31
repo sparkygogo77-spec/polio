@@ -55,6 +55,7 @@ import { LineHistory, caretAfter } from "./lineUndo";
 import { filesNameKey } from "./mention/TokenChip";
 import { chipPicsIn } from "@/features/studio/interface/pick/chipStore";
 import { ModelLines, useLiveSessions } from "@/features/markup/model/ModelLines";
+import { postBody, type PostBody } from "../cpages/agentchats/posts";
 import { sendEveryModelNote } from "@/features/markup/model/sendNotes";
 import { OrbColumn } from "./orb/Orb";
 import { ventures } from "./orb/size";
@@ -220,8 +221,8 @@ export interface MessageVoidProps {
    * box. `focus` changes when J pressed "+ line" for it. Null: the coordinator's box, as before.
    */
   toChat?: { chat: { id: string; name: string; code?: string; emoji?: string; messages?: { at: string; text: string }[] }; about: { id: string; title: string }; focus?: number } | null;
-  /** ✉️ CHATPOST: the chat open on All chats. The line sends to it, words only; `send` answers "" or why it did not go. */
-  toAgent?: { id: string; name: string; send: (text: string) => Promise<string> } | null;
+  /** ✉️ CHATPOST: the chat open on All chats. The line sends to it, with its pictures, chips and marks; `send` answers "" or why it did not go. */
+  toAgent?: { id: string; name: string; send: (body: PostBody) => Promise<string> } | null;
   /** 📋 QHUB2: the open question's card (coordpanel/QuestionInChat), just over the line, shown open or shut. */
   card?: React.ReactNode;
   /** 💬 QHUB4 (J, 29 Nov 05:43): the question on screen; an Answer key over the + sends the typed words as its answer. */
@@ -679,15 +680,24 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
   const forChat = !!toChat && !kept.length && !pictureCount && !toNew && !foldedLines.length;
   const forAgent = !!toAgent && !toChat && !toNew;
   const sendToAgent = async () => {
-    const words = expandRefs(text.trim());
-    if (!toAgent || !words || busy) return;
-    if (pictureCount) { setSays("Not sent: this chat takes words only. Take the picture out, or open the + to send it to the coordinator."); return; }
+    const typed = text.trim();
+    if (!toAgent || busy) return;
+    if (tokensIn(typed).some((t) => t.kind === "round")) { setBusy(true); const said = await sendRoundsInPrompt(typed); setBusy(false); if (said != null) { setSays(said); if (said.startsWith("Sent as")) sentText(); return; } }
+    /* Chips spelled out, as every send of this line does; then his folded lines, marks and pictures, all in one message. */
+    const chip = tokensIn(typed).find((t) => t.kind === "iterations"), runs = !typed || tokensIn(typed).some((t) => t.kind === "model") ? "" : defaultRunsLine();
+    const words = withIterations(expandRefs(runs ? `${runs} ${typed}` : typed), (chip && chip.kind === "iterations" ? chip.n : 0) as Iterations);
+    const edits = kept, folded = foldedLines, own = draftOf()?.pictures ?? drop;
+    const draft: Parked[] = typed || edits.length || pictureCount ? [{ id: "draft", at: "", target: toAgent.id, targetName: toAgent.name, text: words, edits, pics: keptPics, pictures: [...own, ...chipPicsIn(typed)] }] : [];
+    const items = [...folded.map((p) => ({ ...p, pictures: [...p.pictures, ...chipPicsIn(p.text)] })), ...draft];
+    if (!items.length) return;
     setBusy(true); setSays("");
-    const why = await toAgent.send(words);
+    const why = await toAgent.send(postBody(pressFor(items, { w: window.innerWidth, h: window.innerHeight, page: window.location.pathname }).press));
     setBusy(false);
     if (why) { setSays(why); return; }
-    /* It shows in the chat above, so it is no note of the line's own; words typed meanwhile stay. */
-    if (textRef.current.trim() === text.trim()) setText("");
+    /* It shows in the chat above, so it is no note of the line's own. */
+    if (edits.length) { keepSent(edits, new Date().toISOString(), (bx) => toPage(bx)); clearKept(edits); }
+    if (folded.length) unpark(folded.map((p) => p.id));
+    setText(""); clearPictures();
   };
   const sendLabel = forAgent && toAgent ? toAgent.name : forChat ? chatCalled : toCalled ? askerName(toCalled, priv) : "coordinator";
   const sendToChat = async () => {
