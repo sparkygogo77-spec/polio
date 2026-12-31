@@ -1811,8 +1811,8 @@ export class GunPlay {
     /* aim */
     const aimTo = (this.aimWant || this.locked) ? 1 : 0;
     /* a reload leaves the sights where they are (J: "it shouldnt disrupt the ads"); a sniper only gives back some of its zoom meanwhile */
-    const reloading = /^reload/.test(this.state.act ?? "");
-    const ads = this.shown && !this.outside ? this.ads.frame(this, !!aimTo && (reloading || !this.state.busy()), dt * this.worn.tune.aim) : undefined;
+    const reloading = this.state.busy();
+    const ads = this.shown && !this.outside ? this.ads.frame(this, !!aimTo, dt * this.worn.tune.aim) : undefined;
     const aimWas = this.aim;
     if (ads) this.aim = ads.aim;
     else {
