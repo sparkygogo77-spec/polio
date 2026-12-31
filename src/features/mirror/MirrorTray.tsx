@@ -20,6 +20,8 @@ const PROGRAMS = {
   helper: { name: "Helper's own tray", file: "helper/install/tray.ps1", out: "tray.ps1", source: HELPER_TRAY, note: "The Polio Helper's icon: Open, Pause all, Quit" },
 } as const;
 type ProgId = keyof typeof PROGRAMS;
+/** Any other app's screens (a till, a kiosk, a menu). Its code is fetched when its tab is first opened. */
+const ExternalMirror = React.lazy(() => import("./ExternalMirror"));
 
 const INK = "#f6f1ff", DIM = "#a9b6c8", EDGE = "rgba(190,200,255,0.16)", AMBER = "#f0b43c";
 const SANS = "Inter, system-ui, sans-serif", MONO = "ui-monospace, Consolas, monospace";
@@ -58,6 +60,20 @@ function sectionsNow(map: ProgramMap, edits: MapEdits) {
 }
 
 export function MirrorTray() {
+  const [other, setOther] = React.useState(false);
+  const tab = (on: boolean): React.CSSProperties => ({ cursor: "pointer", height: 30, padding: "0 13px", borderRadius: 8, border: `1px solid ${on ? "#7dff8a88" : EDGE}`, background: "transparent", color: on ? INK : DIM, font: `700 12.5px ${SANS}` });
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+      <div role="group" aria-label="What to mirror" style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <button type="button" data-mirror-tab="tray" aria-pressed={!other} onClick={() => setOther(false)} style={tab(!other)}>Tray icons</button>
+        <button type="button" data-mirror-tab="external" aria-pressed={other} onClick={() => setOther(true)} style={tab(other)}>Another app or till</button>
+      </div>
+      {other ? <React.Suspense fallback={<p role="status" style={{ margin: 0, color: DIM, font: `600 12px ${SANS}` }}>Opening…</p>}><ExternalMirror /></React.Suspense> : <TrayPrograms />}
+    </div>
+  );
+}
+
+function TrayPrograms() {
   const [prog, setProg] = React.useState<ProgId>("polio");
   const P = PROGRAMS[prog];
   const map = React.useMemo(() => parseTray(P.source, P.file, P.name), [P]);
