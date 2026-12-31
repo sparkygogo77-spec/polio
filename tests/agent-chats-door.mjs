@@ -85,7 +85,8 @@ try {
     const p = read(1), said = JSON.stringify(p);
     assert.deepEqual(p.items.map((i) => i.who), ["prompt", "agent", "tool", "prompt", "agent"]);
     assert.equal(p.items[1].text, "I will look.\n\nSecond line.");
-    assert.deepEqual([p.items[2].text, p.items[2].tool, p.items[2].failed], ["Bash: Read the file", "Bash", true]);
+    assert.deepEqual([p.items[2].text.split("\n")[0], p.items[2].tool, p.items[2].failed], ["Bash: Read the file", "Bash", true]);
+    assert.ok(p.items[2].text.includes("cat x"), p.items[2].text);
     assert.equal(p.items[3].text, "Also this");
     for (const no of ["private thought", "tool output here", "hush reminder", "Base directory", "task-notification", KEY]) assert.ok(!said.includes(no), no);
     assert.equal(p.older, null);
@@ -107,7 +108,7 @@ try {
     const all = []; let before = null, pages = 0;
     do { const p = read(4, { before, limit: 40 }); all.unshift(...p.items); before = p.older; pages++; } while (before && pages < 20);
     assert.equal(all.length, 152); assert.equal(new Set(all.map((i) => i.key)).size, 152); assert.equal(pages, 4);
-    assert.deepEqual(all.filter((i) => i.who === "tool").map((i) => i.text), Array.from({ length: 150 }, (_, k) => `Read: f${k}.ts`));
+    assert.deepEqual(all.filter((i) => i.who === "tool").map((i) => i.text.split("\n")[0]), Array.from({ length: 150 }, (_, k) => `Read: f${k}.ts`));
     assert.equal(all.filter((i) => i.failed).length, 15);
   });
   check("a bad id or cursor is refused in plain words", () => {
@@ -161,23 +162,31 @@ ${B.replace("BEGIN", "END")}`).includes(body));
   check("Codex's names, its reviewers left out, its own record read", () => {
     const c = chat(11, "codex"); assert.deepEqual([c.title, c.titleFrom, c.startedBy, c.state, c.folder, c.readable], ["Named in Codex", "app", "app", "done", "two", true]);
     assert.equal(chat(13, "codex"), undefined);
-    assert.deepEqual(read(11, {}, "codex").items.map((i) => [i.who, i.text]), [["prompt", "Codex, go"], ["tool", "Ran a command"], ["agent", "Codex did it"]]);
+    assert.deepEqual(read(11, {}, "codex").items.map((i) => [i.who, i.text]), [["prompt", "Codex, go"], ["tool", "secret stuff"], ["agent", "Codex did it"]]);
   });
   check("a Codex record outside Codex's folder is never opened", () => { assert.equal(chat(12, "codex").readable, false); assert.equal(read(12, {}, "codex").ok, false); });
   check("Antigravity's names, listed but not readable", () => { const c = chat(21, "antigravity"); assert.deepEqual([c.title, c.state, c.folder, c.readable, c.at], ["⚡ Neon Ridge", "done", "New folder", false, now]); assert.equal(read(21, {}, "antigravity").ok, false); });
-  check("an Antigravity chat with its record here is read: prompts, words, tools, never thinking or answers", () => {
+  check("an Antigravity chat with its record here is read: prompts, words, tools with full commands/paths (secrets masked), never thinking or answers", () => {
     const brain = join(root, "brain"), at = iso(now), step = (n, source, type, more) => ({ step_index: n, source, type, status: "DONE", created_at: at, ...more });
     const put = (k, ...r) => { const d = join(brain, id(k), ".system_generated", "logs"); mkdirSync(d, { recursive: true }); writeFileSync(join(d, "transcript.jsonl"), J(...r)); };
     put(21,
       step(0, "USER_EXPLICIT", "USER_INPUT", { content: "<USER_REQUEST>\nFix the bow\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nlocal time\n</ADDITIONAL_METADATA>" }),
-      step(1, "MODEL", "PLANNER_RESPONSE", { thinking: "private thought", tool_calls: [{ name: "update_focus", args: {} }, { name: "run_command", args: { CommandLine: "secret stuff" } }, { name: "browser_open", args: {} }] }),
+      step(1, "MODEL", "PLANNER_RESPONSE", { thinking: "private thought", tool_calls: [
+        { name: "update_focus", args: {} },
+        { name: "run_command", args: { toolSummary: JSON.stringify("Run unit tests"), CommandLine: JSON.stringify(`node tests/bow.mjs --token ${KEY}`) } },
+        { name: "read_file", args: { Path: JSON.stringify("C:\\repo\\src\\Bow.java"), StartLine: "10", EndLine: "40" } },
+        { name: "browser_open", args: {} },
+      ] }),
       step(2, "MODEL", "GENERIC", { content: "tool answer" }), step(3, "SYSTEM", "SYSTEM_MESSAGE", { content: "app note" }), step(4, "SYSTEM", "CHECKPOINT", { content: "summary" }),
       step(5, "MODEL", "PLANNER_RESPONSE", { content: "The bow is fixed", thinking: "more" }));
     assert.equal(chat(21, "antigravity").readable, true);
     const p = read(21, {}, "antigravity"); assert.equal(p.title, "⚡ Neon Ridge");
-    assert.deepEqual(p.items.map((i) => [i.who, i.text, i.at]), [["prompt", "Fix the bow", now], ["tool", "Ran a command", now], ["tool", "browser open", now], ["agent", "The bow is fixed", now]]);
+    assert.deepEqual(p.items.map((i) => [i.who, i.tool, i.at]), [["prompt", null, now], ["tool", "run_command", now], ["tool", "read_file", now], ["tool", "browser_open", now], ["agent", null, now]]);
+    assert.ok(p.items[1].text.includes("Run unit tests") && p.items[1].text.includes("node tests/bow.mjs") && !p.items[1].text.includes("a1B2"), p.items[1].text);
+    assert.ok(p.items[2].text.includes("Bow.java (L10-40)") && p.items[2].text.includes("C:\\repo\\src\\Bow.java"), p.items[2].text);
+    assert.equal(p.items[3].text, "browser open");
     const end = read(21, { limit: 1 }, "antigravity"); assert.deepEqual(end.items.map((i) => i.text), ["The bow is fixed"]);
-    assert.deepEqual(read(21, { limit: 5, before: end.older }, "antigravity").items.map((i) => i.text), ["Fix the bow", "Ran a command", "browser open"]);
+    assert.deepEqual(read(21, { limit: 5, before: end.older }, "antigravity").items.map((i) => i.tool ?? i.text), ["Fix the bow", "run_command", "read_file", "browser_open"]);
     assert.equal(read(22, {}, "antigravity").ok, false);
   });
   /* ---- the status line */

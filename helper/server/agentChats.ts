@@ -154,13 +154,48 @@ function promptOf(row: Obj): string {
   return words || (own.some((b) => b.type === "image") ? "(a picture)" : "");
 }
 type Bare = Omit<ChatItem, "key">;
+const TOOL_MAX = 4000;
+/** Formats tool details for All chats: line 1 is the summary shown collapsed, remaining lines show the full command/args when expanded. */
+function toolBody(head: string, detail: string): string {
+  const h = cut(oneLine(maskKeys(head.slice(0, 2000))), 160);
+  const d = detail.trim() ? maskKeys(detail.trim().slice(0, TOOL_MAX)) + (detail.trim().length > TOOL_MAX ? "\n…(truncated)" : "") : "";
+  if (!d) return h;
+  if (!h) return d;
+  return oneLine(d) === h ? h : `${h}\n${d}`;
+}
+function formatArgsObj(a: Obj, decode: (v: unknown) => string): string {
+  const parts: string[] = [];
+  for (const [k, raw] of Object.entries(a)) {
+    if (k === "toolSummary" || raw === undefined || raw === null || raw === "") continue;
+    const v = decode(raw);
+    if (!v) continue;
+    parts.push(v.includes("\n") ? `${k}:\n${v}` : `${k}: ${v}`);
+  }
+  return parts.join("\n");
+}
+function claudeToolText(name: string, input: Obj): string {
+  const head = toolWords(name, input);
+  const cmd = str(input.command) || str(input.cmd);
+  if (cmd) return toolBody(head || cmd, cmd);
+  const path = str(input.file_path) || str(input.path);
+  if (path && (str(input.old_string) || str(input.new_string))) {
+    const body = [`File: ${path}`, str(input.old_string) ? `--- old\n${str(input.old_string)}` : "", str(input.new_string) ? `+++ new\n${str(input.new_string)}` : ""].filter(Boolean).join("\n");
+    return toolBody(head || path, body);
+  }
+  if (path) {
+    const extra = formatArgsObj(input, (v) => (typeof v === "string" ? v : JSON.stringify(v)));
+    return toolBody(head || path, extra);
+  }
+  const extra = formatArgsObj(input, (v) => (typeof v === "string" ? v : JSON.stringify(v)));
+  return toolBody(head || name, extra);
+}
 function claudeItems(line: string, failed: Set<string>): Bare[] {
   const row = parse(line), at = time(row?.timestamp), out: Bare[] = [];
   if (!row || row.isSidechain === true) return out;
   if (row.type === "assistant") {
     for (const b of blocks(row)) {
       if (b.type === "text" && str(b.text).trim()) out.push({ at, who: "agent", text: shown(str(b.text).trim()), tool: null, failed: row.isApiErrorMessage === true });
-      else if (b.type === "tool_use" && typeof b.name === "string") out.push({ at, who: "tool", text: cut(oneLine(maskKeys(toolWords(b.name, obj(b.input) ?? {}).slice(0, 2000))), 160), tool: b.name.replace(/^mcp__.*?__/, ""), failed: failed.has(str(b.id)) });
+      else if (b.type === "tool_use" && typeof b.name === "string") out.push({ at, who: "tool", text: claudeToolText(b.name, obj(b.input) ?? {}), tool: b.name.replace(/^mcp__.*?__/, ""), failed: failed.has(str(b.id)) });
     }
     return out;
   }
@@ -185,8 +220,42 @@ export function antigravityTranscript(brain: string, session: string): string | 
   } catch { return null; }
 }
 const geminiFile = (dirs: ChatDirs, session: string) => antigravityTranscript(brainOf(dirs), session);
-const GEMINI_TOOLS: Record<string, string> = { run_command: "Ran a command", read_file: "Read a file", write_file: "Wrote a file", update_steps: "Updated its steps" };
-/** Prompts, the agent's words and one line per tool. Never its thinking, a tool's answer or the app's own messages. */
+const GEMINI_TOOLS: Record<string, string> = { run_command: "Ran a command", read_file: "Read a file", write_file: "Wrote a file", edit_file: "Edited a file", update_steps: "Updated its steps" };
+/** Formats an Antigravity tool call with its real command/path/edits so expanding reveals the full depth (keys masked). */
+function geminiToolText(c: Obj): string {
+  const tool = str(c.name), a = obj(c.args) ?? {};
+  const summary = geminiArg(a.toolSummary);
+  if (tool === "run_command") {
+    const cmd = geminiArg(a.CommandLine);
+    const head = summary && cmd ? `${summary} — ${oneLine(cmd)}` : summary || oneLine(cmd) || "Ran a command";
+    const detail = [summary ? `# ${summary}` : "", cmd].filter(Boolean).join("\n");
+    return toolBody(head, detail);
+  }
+  if (tool === "read_file") {
+    const p = geminiArg(a.Path), s = geminiArg(a.StartLine), e = geminiArg(a.EndLine);
+    const range = s || e ? ` (L${s || 1}-${e || "end"})` : "";
+    const head = p ? `${last(p)}${range}` : "Read a file";
+    return toolBody(head, p ? `${p}${range}` : "");
+  }
+  if (tool === "edit_file") {
+    const p = geminiArg(a.Path), t = geminiArg(a.Target), r = geminiArg(a.Replacement), editsRaw = geminiArg(a.Edits);
+    const head = p ? `${last(p)}${editsRaw ? " (multi-edit)" : ""}` : "Edited a file";
+    const detail = [p ? `File: ${p}` : "", t ? `--- target\n${t}` : "", r ? `+++ replacement\n${r}` : "", !t && editsRaw ? editsRaw : ""].filter(Boolean).join("\n");
+    return toolBody(head, detail);
+  }
+  if (tool === "write_file") {
+    const p = geminiArg(a.Path), content = geminiArg(a.Content);
+    const lines = content ? content.split("\n").length : 0;
+    const head = p ? `${last(p)}${lines ? ` (${lines} lines)` : ""}` : "Wrote a file";
+    const detail = [p ? `File: ${p}` : "", content].filter(Boolean).join("\n");
+    return toolBody(head, detail);
+  }
+  const detail = formatArgsObj(a, geminiArg);
+  const firstVal = summary || geminiArg(a.query) || geminiArg(a.Role) || geminiArg(a.Action) || geminiArg(a.Prompt) || geminiArg(a.Path);
+  const head = firstVal ? oneLine(firstVal) : GEMINI_TOOLS[tool] ?? tool.replace(/_/g, " ");
+  return toolBody(head, detail);
+}
+/** Prompts, the agent's words and detailed tool steps (command, path, edits — never thinking, raw answers or secrets). */
 function geminiItems(line: string): Bare[] {
   const row = parse(line), at = time(row?.created_at), content = str(row?.content).trim();
   if (row?.type === "USER_INPUT" && row.source === "USER_EXPLICIT") {
@@ -199,7 +268,7 @@ function geminiItems(line: string): Bare[] {
   for (const c of list(row.tool_calls)) {
     const tool = str(c.name);
     /* Its focus line is a caption for the calls beside it, not a tool. */
-    if (tool && tool !== "update_focus") out.push({ at, who: "tool", text: GEMINI_TOOLS[tool] ?? cut(oneLine(maskKeys(tool.replace(/_/g, " "))), 80), tool, failed: false });
+    if (tool && tool !== "update_focus") out.push({ at, who: "tool", text: geminiToolText(c), tool, failed: false });
   }
   return out;
 }
@@ -208,6 +277,33 @@ const geminiLine = (head: string) => !head.startsWith('{"step_index":') || /"typ
 /* ------------------------------------------------------------ Codex's own record */
 
 const CODEX_TOOLS: Record<string, string> = { exec: "Ran a command", exec_command: "Ran a command", shell: "Ran a command", wait: "Waited for a command", write_stdin: "Typed into a command", apply_patch: "Changed files", update_plan: "Updated its plan", view_image: "Looked at a picture" };
+function codexToolText(tool: string, p: Obj): string {
+  const rawArgs = typeof p.arguments === "string" ? parse(p.arguments) : obj(p.arguments);
+  const rawInput = typeof p.input === "string" ? p.input : rawArgs ? "" : str(p.arguments);
+  if (rawArgs) {
+    const cmd = str(rawArgs.cmd) || str(rawArgs.command) || (Array.isArray(rawArgs.command) ? rawArgs.command.map(String).join(" ") : "");
+    if (cmd) {
+      const wd = str(rawArgs.workdir) || str(rawArgs.cwd);
+      return toolBody(cmd, wd ? `cwd: ${wd}\n${cmd}` : cmd);
+    }
+    const patch = str(rawArgs.patch) || str(rawArgs.input);
+    if (tool === "apply_patch" && patch) {
+      const files = [...patch.matchAll(/^\*\*\* (?:Update|Add|Delete) File:\s*(.+)$/gm)].map((m) => last(m[1]!.trim()));
+      return toolBody(files.length ? `Patched ${files.join(", ")}` : CODEX_TOOLS[tool]!, patch);
+    }
+    const detail = formatArgsObj(rawArgs, (v) => (typeof v === "string" ? v : JSON.stringify(v)));
+    const head = str(rawArgs.path) || str(rawArgs.query) || str(rawArgs.explanation) || CODEX_TOOLS[tool] || tool.replace(/_/g, " ");
+    return toolBody(head, detail);
+  }
+  if (rawInput.trim()) {
+    if (tool === "apply_patch") {
+      const files = [...rawInput.matchAll(/^\*\*\* (?:Update|Add|Delete) File:\s*(.+)$/gm)].map((m) => last(m[1]!.trim()));
+      return toolBody(files.length ? `Patched ${files.join(", ")}` : CODEX_TOOLS[tool]!, rawInput);
+    }
+    return toolBody(oneLine(rawInput), rawInput);
+  }
+  return CODEX_TOOLS[tool] ?? cut(tool.replace(/_/g, " "), 80);
+}
 function codexItems(line: string): Bare[] {
   const row = parse(line), p = row?.type === "response_item" ? obj(row.payload) : null, at = time(row?.timestamp);
   if (!p) return [];
@@ -217,7 +313,7 @@ function codexItems(line: string): Bare[] {
   }
   if (/_call$/.test(str(p.type))) {
     const tool = str(p.name) || str(p.type).replace(/_call$/, "");
-    return [{ at, who: "tool", text: CODEX_TOOLS[tool] ?? cut(tool.replace(/_/g, " "), 80), tool, failed: p.status === "failed" || p.status === "incomplete" }];
+    return [{ at, who: "tool", text: codexToolText(tool, p), tool, failed: p.status === "failed" || p.status === "incomplete" }];
   }
   return [];
 }
@@ -293,7 +389,7 @@ function geminiStatus(lines: string[]): string {
 /** The newest thing it did or said. */
 function newestStatus(lines: string[], items: (line: string) => Bare[]): string {
   for (let k = lines.length - 1; k >= 0; k--) {
-    const said = items(lines[k]!).reverse().filter((i) => i.who !== "prompt").map((i) => statusWords(i.who === "tool" ? i.text : firstLine(i.text))).find(Boolean);
+    const said = items(lines[k]!).reverse().filter((i) => i.who !== "prompt").map((i) => statusWords(firstLine(i.text))).find(Boolean);
     if (said) return said;
   }
   return "";

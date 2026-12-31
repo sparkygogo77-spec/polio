@@ -24,12 +24,17 @@ async function readPage(id: string, before: string | null, signal: AbortSignal):
 const time = (at: number) => (at ? new Date(at).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" }) : "");
 
 const Message = React.memo(function Message({ it, agent, asker }: { it: Item; agent: string; asker: string }) {
-  if (it.who === "tool") return (
-    <details data-cp-item="tool" data-failed={it.failed ? "1" : undefined}>
-      <summary><b>{it.failed ? "✕ " : ""}{it.tool ?? "Tool"}</b>{it.text.trim() ? <span> {it.text.trim().split("\n")[0]}</span> : null}</summary>
-      {it.text.trim() ? <pre>{it.text}</pre> : null}
-    </details>
-  );
+  if (it.who === "tool") {
+    const trimmed = it.text.trim(), nl = trimmed.indexOf("\n");
+    const head = nl >= 0 ? trimmed.slice(0, nl) : trimmed;
+    const body = nl >= 0 ? trimmed.slice(nl + 1).trim() : trimmed;
+    return (
+      <details data-cp-item="tool" data-failed={it.failed ? "1" : undefined}>
+        <summary><b>{it.failed ? "✕ " : ""}{it.tool ?? "Tool"}</b>{head ? <span> {head}</span> : null}</summary>
+        {body ? <pre>{body}</pre> : null}
+      </details>
+    );
+  }
   return (
     <article data-cp-item={it.who} data-failed={it.failed ? "1" : undefined}>
       <header><b>{it.who === "prompt" ? asker : agent}</b> <time>{time(it.at)}</time></header>
