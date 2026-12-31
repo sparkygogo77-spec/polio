@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import { localSession, saveSession, sessionFile } from "../workspace-session";
 import { NextResponse } from "next/server";
+import { readNewestCall } from "./voice-call";
 
 const LIVE_CALL_FILE =
   process.env.LIVE_CALL_FILE ||
@@ -40,7 +41,8 @@ function writeCall(state: LiveCallState) {
 
 export async function GET(req: Request) {
   if (!localSession(req)) return NextResponse.json({ ok: false }, { status: 403 });
-  return NextResponse.json({ ok: true, ...readCall() }, { headers: { "Cache-Control": "no-store" } });
+  // entries are a coordinator's hand-written notes; call is what the real call file says.
+  return NextResponse.json({ ok: true, ...readCall(), call: readNewestCall() }, { headers: { "Cache-Control": "no-store" } });
 }
 
 export async function POST(req: Request) {

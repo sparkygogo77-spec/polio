@@ -1,5 +1,77 @@
 "use client";
 import * as React from "react";
+import type { CallSpeaker, VoiceCall } from "../api/live-call/voice-call";
+
+/** The call is on this PC only, so nothing is asked for elsewhere or while the tab is hidden. */
+export function mayPoll(hostname: string, visibility: string) {
+  return (hostname === "localhost" || hostname === "127.0.0.1") && visibility === "visible";
+}
+
+const clock = (iso: string) =>
+  iso ? new Date(iso).toLocaleString([], { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "";
+
+/** What can honestly be said about the call. */
+export function callStatus(call: VoiceCall | null, local: boolean): string {
+  if (!local) return "Calls only show in the Builder running on your PC.";
+  if (!call) return "Checking for a call…";
+  const from = clock(call.startedAt);
+  const to = clock(call.endedAt);
+  switch (call.state) {
+    case "live":
+      return "Call looks live: its file changed in the last two minutes and has no end time.";
+    case "ended":
+      return `No live call found. Last call${from ? ` started ${from},` : ""} ended ${to}. A new call's lines may only arrive after it ends.`;
+    case "unclear":
+      return `Can't tell if a call is live: the last one${from ? ` (started ${from})` : ""} has no end time, but nothing new has been saved lately.`;
+    case "none":
+      return "No live call found, and no saved calls. A call's lines may only arrive after it ends.";
+    default:
+      return "Can't read the call right now, so can't tell if one is live.";
+  }
+}
+
+const SPEAKER_COLOUR: Record<CallSpeaker, string> = { J: "#38bdf8", Voice: "#a78bfa", unclear: "#94a3b8" };
+const RECENT_LINES = 6;
+
+export function CallLines({ call, local }: { call: VoiceCall | null; local: boolean }) {
+  const [all, setAll] = React.useState(false);
+  const lines = local && call ? call.lines : [];
+  return (
+    <>
+      <div role="status" style={{ fontSize: 11.5, color: local && call?.state === "live" ? "#86efac" : "#94a3b8" }}>
+        {callStatus(call, local)}
+      </div>
+      {lines.length > RECENT_LINES && (
+        <button
+          type="button"
+          aria-expanded={all}
+          onClick={() => setAll((v) => !v)}
+          style={{
+            alignSelf: "flex-start",
+            padding: "2px 8px",
+            borderRadius: 6,
+            border: "1px solid #334155",
+            background: "transparent",
+            color: "#94a3b8",
+            fontSize: 11,
+            cursor: "pointer",
+          }}
+        >
+          {all ? `Show last ${RECENT_LINES} lines` : `Show all ${lines.length} lines`}
+        </button>
+      )}
+      {(all ? lines : lines.slice(-RECENT_LINES)).map((l) => (
+        <div key={l.id} title={clock(l.at)} style={{ fontSize: 12, lineHeight: 1.35, display: "flex", gap: 7, alignItems: "baseline" }}>
+          <span style={{ fontSize: 10.5, fontWeight: 800, color: SPEAKER_COLOUR[l.speaker], flexShrink: 0 }}>{l.speaker}</span>
+          <span style={{ color: "#e2e8f0" }}>
+            {l.text}
+            {l.cutOff && <span style={{ color: "#94a3b8" }}> (cut off before the end)</span>}
+          </span>
+        </div>
+      ))}
+    </>
+  );
+}
 
 interface LiveCallEntry {
   id: string;
@@ -28,6 +100,8 @@ interface RoutedTask {
 export function LiveCallDock() {
   const [open, setOpen] = React.useState(true);
   const [entries, setEntries] = React.useState<LiveCallEntry[]>([]);
+  const [call, setCall] = React.useState<VoiceCall | null>(null);
+  const [local, setLocal] = React.useState(true);
   const [waitingOnJ, setWaitingOnJ] = React.useState<string[]>([]);
   const [coords, setCoords] = React.useState<CoordStatus[]>([]);
   const [tasks, setTasks] = React.useState<RoutedTask[]>([]);
@@ -41,7 +115,10 @@ export function LiveCallDock() {
   React.useEffect(() => {
     let alive = true;
     let pending: AbortController | undefined;
+    setLocal(mayPoll(window.location.hostname, "visible"));
+    const lostCall = () => setCall({ state: "unreadable", startedAt: "", endedAt: "", lines: [] });
     const poll = () => {
+      if (!mayPoll(window.location.hostname, document.visibilityState)) return;
       pending?.abort();
       pending = new AbortController();
       const signal = pending.signal;
@@ -49,11 +126,15 @@ export function LiveCallDock() {
       fetch("/api/live-call", { cache: "no-store", signal })
         .then((r) => (r.ok ? r.json() : null))
         .then((j) => {
-          if (!alive || signal.aborted || version !== revision.current || !j?.ok) return;
+          if (!alive || signal.aborted || version !== revision.current) return;
+          // Never leave an old "live" on screen once the call can't be read.
+          if (!j?.ok || !Array.isArray(j.call?.lines)) lostCall();
+          else setCall(j.call);
+          if (!j?.ok) return;
           setEntries(Array.isArray(j.entries) ? j.entries : []);
           setWaitingOnJ(Array.isArray(j.waitingOnJ) ? j.waitingOnJ : []);
         })
-        .catch(() => {});
+        .catch(() => { if (alive && !signal.aborted) lostCall(); });
 
       fetch("/api/coord-router", { cache: "no-store", signal })
         .then((r) => (r.ok ? r.json() : null))
@@ -79,8 +160,11 @@ export function LiveCallDock() {
     };
     poll();
     const id = window.setInterval(poll, 3000);
+    const onVisibility = () => { if (document.visibilityState === "visible") poll(); else pending?.abort(); };
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
       alive = false;
+      document.removeEventListener("visibilitychange", onVisibility);
       pending?.abort();
       window.clearInterval(id);
     };
@@ -100,7 +184,7 @@ export function LiveCallDock() {
         setEntries([]);
         setError("");
       })
-      .catch(() => setError("Could not clear the call log."));
+      .catch(() => setError("Could not clear the notes."));
   };
 
   const sendTask = () => {
@@ -209,7 +293,7 @@ export function LiveCallDock() {
               cursor: "pointer",
             }}
           >
-            Clear Call Log
+            Clear Notes
           </button>
         )}
       </div>
@@ -237,12 +321,12 @@ export function LiveCallDock() {
             </div>
           )}
 
-          {entries.length === 0 ? (
-            <div style={{ fontSize: 11.5, color: "#64748b" }}>
-              Temporary call log is empty — spoken requests and live replies appear here during your call.
-            </div>
-          ) : (
-            entries.slice(-6).map((e) => (
+          <CallLines call={call} local={local} />
+
+          {entries.length > 0 && (
+            <strong style={{ fontSize: 11, color: "#94a3b8", paddingTop: 2 }}>Notes, typed by hand (not from the call)</strong>
+          )}
+          {entries.slice(-6).map((e) => (
               <div key={e.id} style={{ fontSize: 12, lineHeight: 1.35, display: "flex", gap: 7, alignItems: "baseline" }}>
                 <span
                   style={{
@@ -252,12 +336,11 @@ export function LiveCallDock() {
                     flexShrink: 0,
                   }}
                 >
-                  {e.speaker}
+                  Note · {e.speaker}
                 </span>
                 <span style={{ color: "#e2e8f0" }}>{e.text}</span>
               </div>
-            ))
-          )}
+          ))}
           {tasks.length > 0 && (
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap", paddingTop: 2 }}>
               {tasks.slice(-4).map((t) => (
