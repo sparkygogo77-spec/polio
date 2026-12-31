@@ -25,6 +25,19 @@ export const viewport: Viewport = {
   initialScale: 1,
 };
 
+/*
+ * The local launcher (scripts/local-builder.mjs) stops itself three minutes
+ * after the last ping, so every page it serves pings it. Only that launcher
+ * sets POLIO_LOCAL_BUILDER: anywhere else, the live site included, nothing is
+ * rendered and nothing is sent.
+ */
+const LOCAL_PING = `(function(){var h=location.hostname;if(h!=="127.0.0.1"&&h!=="localhost")return;function p(){fetch("http://127.0.0.1:47830/ping",{cache:"no-store"}).catch(function(){})}p();setInterval(p,20000)})();`;
+
+export function LocalPing() {
+  if (process.env.POLIO_LOCAL_BUILDER !== "1") return null;
+  return <script dangerouslySetInnerHTML={{ __html: LOCAL_PING }} />;
+}
+
 export function RootDocument({ children }: { children: React.ReactNode }) {
   const boot = themeBootScript({
     mode: site.theme.defaultMode,
@@ -36,6 +49,7 @@ export function RootDocument({ children }: { children: React.ReactNode }) {
     <html lang="en" data-theme={site.theme.defaultMode === "light" ? "light" : "dark"} data-font={site.theme.font} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: boot }} />
+        <LocalPing />
       </head>
       <body>{children}</body>
     </html>
