@@ -105,9 +105,35 @@ try {
   delete process.env.COORD_ROUTER_FILE;
   const call = await import("../src/app/api/live-call/route.ts");
   const router = await import("../src/app/api/coord-router/route.ts");
-  const req = (body,headers={}) => new Request(origin,{headers:{host:"127.0.0.1:3000",...headers},
+  const req = (body,headers={}) => new Request(origin,{headers:{host:"127.0.0.1:3000","x-forwarded-for":"127.0.0.1",...headers},
     ...(body === undefined ? {} : {method:"POST",body:JSON.stringify(body)})});
   const post = (route,body) => route.POST(req(body));
+  // Who counts as this PC. Next fills x-forwarded-for from the socket when the caller sent none.
+  const { localSession } = await import("../src/app/api/workspace-session.ts");
+  const own = {host:"127.0.0.1:3000","x-forwarded-host":"127.0.0.1:3000","x-forwarded-for":"127.0.0.1"};
+  const asks = (headers,env={}) => {
+    const before = {...process.env};
+    Object.assign(process.env,env);
+    try { return localSession(new Request(origin,{headers:{...own,...headers}})); }
+    finally { for (const k of Object.keys(env)) { if (k in before) process.env[k] = before[k]; else delete process.env[k]; } }
+  };
+  const wrong = [];
+  const expect = (name,want,...args) => { if (asks(...args) !== want) wrong.push(name); };
+  expect("own page",true,{origin,"sec-fetch-site":"same-origin"});
+  expect("own page on localhost",true,{host:"localhost:3000","x-forwarded-host":"localhost:3000","x-forwarded-for":"::1",origin:"http://localhost:3000"});
+  expect("no Origin, from this PC",true,{});
+  expect("DNS rebinding",false,{host:"evil.test:3000","x-forwarded-host":"evil.test:3000",origin:"http://evil.test:3000","sec-fetch-site":"same-origin"});
+  expect("another site's page",false,{origin:"https://evil.test"});
+  expect("another local port's page",false,{"sec-fetch-site":"same-site"});
+  expect("Host says localhost, caller is on the network",false,{"x-forwarded-for":"192.168.1.50"});
+  expect("proxy chain with an outside caller",false,{"x-forwarded-for":"127.0.0.1, 203.0.113.9"});
+  expect("tunnel that rewrites Host",false,{"x-forwarded-host":"demo.tunnel.test"});
+  expect("Forwarded header",false,{forwarded:"for=203.0.113.9"});
+  expect("deployed build",false,{},{NODE_ENV:"production"});
+  expect("deployed build with the local flag set",false,{},{NODE_ENV:"production",POLIO_LOCAL_BUILDER:"1"});
+  expect("server not started by the local launcher",false,{},{POLIO_LOCAL_BUILDER:"0"});
+  assert.deepEqual(wrong,[],"localSession answered these wrongly");
+  assert.equal(localSession(new Request(origin,{headers:{host:"127.0.0.1:3000"}})),false,"unknown caller address");
   for (const route of [call,router]) {
     for (const headers of [{host:"remote.test"},{origin:"https://remote.test"},{"sec-fetch-site":"cross-site"}]) {
       assert.equal((await route.GET(req(undefined,headers))).status,403);
