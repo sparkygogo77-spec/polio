@@ -220,6 +220,8 @@ export interface MessageVoidProps {
    * box. `focus` changes when J pressed "+ line" for it. Null: the coordinator's box, as before.
    */
   toChat?: { chat: { id: string; name: string; code?: string; emoji?: string; messages?: { at: string; text: string }[] }; about: { id: string; title: string }; focus?: number } | null;
+  /** ✉️ CHATPOST: the chat open on All chats. The line sends to it, words only; `send` answers "" or why it did not go. */
+  toAgent?: { id: string; name: string; send: (text: string) => Promise<string> } | null;
   /** 📋 QHUB2: the open question's card (coordpanel/QuestionInChat), just over the line, shown open or shut. */
   card?: React.ReactNode;
   /** 💬 QHUB4 (J, 29 Nov 05:43): the question on screen; an Answer key over the + sends the typed words as its answer. */
@@ -231,7 +233,7 @@ export interface MessageVoidProps {
 /** 💬 QHUB5 Part 2: the index of the newest line by `who`, or -1. */
 export const lastFrom = (lines: { who: string }[], who: string): number => { for (let i = lines.length - 1; i >= 0; i--) if (lines[i]!.who === who) return i; return -1; };
 
-export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", question = null, name, pictures = [], onPicture, asked = null, onModel, bare = false, open = true, lineStart = null, lineEnd = null, lineH = 32, onEscape, onOpen, toChat = null, card = null, answerTo = null, className, style }: MessageVoidProps) {
+export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", question = null, name, pictures = [], onPicture, asked = null, onModel, bare = false, open = true, lineStart = null, lineEnd = null, lineH = 32, onEscape, onOpen, toChat = null, toAgent = null, card = null, answerTo = null, className, style }: MessageVoidProps) {
   const typing = React.useRef<HTMLTextAreaElement>(null);
   const tint = React.useRef<HTMLDivElement>(null);
   /* 🪟 BEZEL part 3: docked, the line grows upward with the words (up to about seven lines), and back down. */
@@ -675,7 +677,19 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
      pictures and a new coordinator still go the box's own way. */
   const chatCode = toChat ? toChat.chat.code || toChat.chat.name : "", chatCalled = toChat ? askerName(toChat.chat, priv) : "";
   const forChat = !!toChat && !kept.length && !pictureCount && !toNew && !foldedLines.length;
-  const sendLabel = forChat ? chatCalled : toCalled ? askerName(toCalled, priv) : "coordinator";
+  const forAgent = !!toAgent && !toChat && !toNew;
+  const sendToAgent = async () => {
+    const words = expandRefs(text.trim());
+    if (!toAgent || !words || busy) return;
+    if (pictureCount) { setSays("Not sent: this chat takes words only. Take the picture out, or open the + to send it to the coordinator."); return; }
+    setBusy(true); setSays("");
+    const why = await toAgent.send(words);
+    setBusy(false);
+    if (why) { setSays(why); return; }
+    /* It shows in the chat above, so it is no note of the line's own; words typed meanwhile stay. */
+    if (textRef.current.trim() === text.trim()) setText("");
+  };
+  const sendLabel = forAgent && toAgent ? toAgent.name : forChat ? chatCalled : toCalled ? askerName(toCalled, priv) : "coordinator";
   const sendToChat = async () => {
     if (!busy && tokensIn(text).some((t) => t.kind === "round")) { setBusy(true); const said = await sendRoundsInPrompt(text.trim()); setBusy(false); if (said != null) { setSays(said); if (said.startsWith("Sent as")) sentText(); return; } }
     const words = expandRefs(text.trim());
@@ -850,8 +864,10 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
               ? <div key={i} data-void-row={i} data-void-typed-line={l.n || undefined} data-void-row-off={i !== caretLine && lineColoured.length > 1 ? "" : undefined} style={{ color: lineLook.color ?? l.colour, visibility: i !== caretLine && lineColoured.length > 1 ? "hidden" : undefined }}><InlineParts line={l.text} pics={drop} />{"\u200b"}</div>
               : <span key={i} data-void-typed-line={l.n || undefined} style={{ color: l.colour }}><InlineParts line={l.text} pics={drop} />{i < lineColoured.length - 1 ? "\n" : ""}</span>)}{bare ? null : "\u200b"}
           </div>
-          <textarea ref={typing} data-void-text-input="" data-terminal-line={bare ? "" : undefined} aria-label={question && !forChat ? `Answer, or say something to ${sendLabel}` : `Say something to ${sendLabel}`} data-void-to={forChat ? toChat?.chat.id : recipient?.id}
-            placeholder={forChat && toChat ? `Say something to ${askerTag(toChat.chat, priv)} about this` : question ? "Type an answer, a note, or a new chat's brief" : `Say something to ${sendLabel}`}
+          {/* ✉️ CHATPOST: the box's own letters are see-through, its placeholder too, so where an empty line goes is written here. */}
+          {bare && forAgent && !text ? <span aria-hidden data-void-agent-hint="" style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", padding: "0 8px", pointerEvents: "none" }}><span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: 13, color: "#ff9fdd" }}>Message {sendLabel}</span></span> : null}
+          <textarea ref={typing} data-void-text-input="" data-terminal-line={bare ? "" : undefined} aria-label={question && !forChat && !forAgent ? `Answer, or say something to ${sendLabel}` : `Say something to ${sendLabel}`} data-void-to={forAgent ? toAgent?.id : forChat ? toChat?.chat.id : recipient?.id}
+            placeholder={forChat && toChat ? `Say something to ${askerTag(toChat.chat, priv)} about this` : forAgent ? `Message ${sendLabel}` : question ? "Type an answer, a note, or a new chat's brief" : `Say something to ${sendLabel}`}
             value={text} rows={bare ? 1 : 2} onChange={(e) => typedOn(e.target)} onSelect={(e) => lineOf(e.currentTarget)}
             onMouseMove={(e) => pointAt(e.clientX, e.clientY)} onMouseLeave={() => setInlineBig(null)}
             onKeyDown={(e) => {
@@ -861,6 +877,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
               if ((e.ctrlKey || e.metaKey) && !e.altKey && (k === "z" || k === "y")) { e.preventDefault(); stepBack(k === "y" || e.shiftKey ? "redo" : "undo"); return; }
               if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
               /* 🧩 SETPICK 4: to the open round's chat, Enter sends (as its line box did); Shift+Enter writes on. */
+              if (forAgent && !e.shiftKey && !e.ctrlKey && !e.metaKey) { e.preventDefault(); void sendToAgent(); return; }
               if (forChat && !e.shiftKey) { e.preventDefault(); void sendToChat(); return; }
               /* 🔤 CHATTEXT Part 2, P2.3 (J, 27 Nov: "make shift enter a new line … enter should regularly send and ctrl
                  enter should fold all the lines into notes"): Shift+Enter is a new line (its own colour); Enter sends;
@@ -955,7 +972,7 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
         </button>
       ) : null}
       {question && open && !toChat ? <p data-void-question={question.id} style={{ position: "relative", zIndex: 1, margin: 0, padding: "4px 14px", fontSize: 11, color: "#ffd0d0" }}>Open question · {question.question}</p> : null}
-      <form data-void-input="" data-void-ventures={ventureList.length} onSubmit={(e) => { e.preventDefault(); void (forChat ? sendToChat() : send(question ? "answer" : "say")); }}
+      <form data-void-input="" data-void-ventures={ventureList.length} onSubmit={(e) => { e.preventDefault(); void (forAgent ? sendToAgent() : forChat ? sendToChat() : send(question ? "answer" : "say")); }}
         style={{ position: "relative", zIndex: 1, flex: "0 0 auto", display: "flex", flexDirection: "column", padding: bare ? (open ? "4px 0 0 10px" : 0) : "8px 10px 9px", gap: bare && !open ? 0 : 6, background: bare ? "#000" : "linear-gradient(to bottom, rgba(0,0,0,0), rgba(0,0,0,.85) 26px)" }}>
         {/* 🪟 BEZEL part 3: shut, the panel is its line alone (and the edit stack when asked); the rest shows open. */}
         {bare && !open ? null : <ParkTray chatOf={chatOf} busy={busy} onEdit={editParked} onSend={sendParked} />}

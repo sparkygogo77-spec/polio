@@ -311,18 +311,22 @@ if (BASE) {
     await at("[data-ac-back]").click(); check("Back to the list", await at("[data-ac-list]").isVisible());
     await at('[data-ac-row="antigravity:x5"]').click(); check("a chat that can't be read says so", /can't be read/.test(await at("[data-ac-none]").innerText())); await at("[data-ac-back]").click();
     /* ✉️ CHATPOST: the message box, in a narrow panel like J's */
-    await at('[data-ac-row="antigravity:x6"]').click(); await at("[data-ac-post-box]").waitFor(); await at("[data-cp-item]").first().waitFor();
-    check("the send key waits for words", await at("[data-ac-post-send]").isDisabled());
-    await at("[data-ac-post-box] textarea").fill("Check the slide in the game first."); refuse = true; await at("[data-ac-post-send]").click(); await at("[data-ac-post-said]").waitFor();
-    check("a refused message says so and keeps the words", /Not sent/.test(await at("[data-ac-post-said]").innerText()) && (await at("[data-ac-post-box] textarea").inputValue()) === "Check the slide in the game first.");
-    refuse = false; await at("[data-ac-post-box] textarea").press("Enter"); await at("[data-ac-post]").waitFor(); await page.waitForTimeout(400);
+    const line = at("[data-terminal-line]"), to = () => line.getAttribute("data-void-to");
+    const usual = await to(); await at('[data-ac-row="antigravity:x6"]').click(); await at("[data-cp-item]").first().waitFor(); await page.waitForTimeout(300);
+    check("one place to type: J's own terminal line, now on this chat", (await at("[data-ac-reader] textarea").count()) === 0 && (await to()) === "antigravity:x6" && usual !== "antigravity:x6", `${usual} → ${await to()}`);
+    check("the line says who it goes to", (await line.getAttribute("placeholder")) === "Message Coordinator chat", await line.getAttribute("placeholder"));
+    check("and shows it while empty", (await at("[data-void-agent-hint]").innerText()) === "Message Coordinator chat" && (await at("[data-void-agent-hint]").boundingBox()).width > 80);
+    await shot("post-empty-420"); await line.click(); await line.pressSequentially("Check the slide in the game first."); refuse = true; await line.press("Enter"); await page.waitForTimeout(600);
+    check("a refused message says so and keeps the words", /Not sent/.test(await at("[data-message-void]").innerText()) && (await line.inputValue()) === "Check the slide in the game first.");
+    refuse = false; await line.press("Enter"); await at("[data-ac-post]").waitFor(); await page.waitForTimeout(400);
     check("sent to this chat, from J", posted.length === 1 && posted[0].to === "antigravity:x6" && posted[0].fromId === "j", JSON.stringify(posted[0]));
-    check("it pops up at the end, waiting, and the box is empty", /You[^]*Waiting[^]*Check the slide/.test(await at("[data-ac-post]").innerText()) && (await scroll()).left < 3 && (await at("[data-ac-post-box] textarea").inputValue()) === "", await at("[data-ac-post]").innerText());
+    check("it pops up at the end, waiting, and the line is empty", /You[^]*Waiting[^]*Check the slide/.test(await at("[data-ac-post]").innerText()) && (await scroll()).left < 3 && (await line.inputValue()) === "", await at("[data-ac-post]").innerText());
     posted.push({ id: "c1", at: new Date().toISOString(), fromId: "claude", to: "antigravity-neon-1", text: "From J's Claude chat: recheck bodies, fish, slide and buttons.", reactions: [], replyTo: null }); posted[0].reactions = [{ by: "antigravity-neon-1", emoji: "👀" }];
     await at('[data-ac-post="c1"]').waitFor({ timeout: 15_000 }); await page.waitForTimeout(300);
     check("another chat's message pops up under its name; J's turns to Seen", /Claude/.test(await at('[data-ac-post="c1"]').innerText()) && /Seen/.test(await at('[data-ac-post="p0"]').innerText()));
-    await apart("420 message box"); await shot("post-420"); await at("[data-ac-back]").click();
-    await at(`[data-ac-row="claude:${S}3"]`).click(); await at("[data-cp-item]").first().waitFor(); check("no box on a chat that never looks", (await at("[data-ac-post-box]").count()) === 0); await at("[data-ac-back]").click();
+    await apart("420 messages"); await shot("post-420"); await at("[data-ac-back]").click(); await page.waitForTimeout(200);
+    check("back on the list, the line goes to the coordinator again", (await to()) === usual, await to());
+    await at(`[data-ac-row="claude:${S}3"]`).click(); await at("[data-cp-item]").first().waitFor(); await page.waitForTimeout(200); check("a chat that never looks leaves the line on the coordinator", (await to()) === usual, await to()); await at("[data-ac-back]").click();
     mode = "old"; await at('[data-ac-trouble="old"]').waitFor({ timeout: 20_000 }); check("Helper too old", /double-click Update Polio Helper/.test(await at("[data-ac-trouble]").innerText())); await shot("old-420");
     mode = "off"; await at('[data-ac-trouble="off"]').waitFor({ timeout: 60_000 }); check("Helper off", /Helper on your PC is off/.test(await at("[data-ac-trouble]").innerText()));
   } catch (e) { bad++; console.log(` FAIL  stopped: ${String(e.message).slice(0, 500)}`); if (SHOTS) await page.screenshot({ path: `${SHOTS}/stopped.png` }).catch(() => {}); }

@@ -7,7 +7,7 @@ import { pollHelper, READ_WAIT_MS } from "../../since";
 import { ago } from "../pages";
 import { INK, SOFT, smallKey } from "../parts";
 import { STATE_TONE, STATE_WORD, atBottom, childAgentLabel, groupReaderItems, joinNewest, joinOlder, keepPlace, modelWords, nameOf, neonWords, readItems, readTrouble, resumeWords, samePage, shutWords, starterColour, starterWords, statusOf, troubleWords, type AgentChat, type Item, type PanelName, type ReadPage, type ReaderBlock, type Trouble } from "./rules";
-import { PostBox, PostCard, useChatPosts } from "./ChatPosts";
+import { PostCard, useChatPosts } from "./ChatPosts";
 import { placePosts } from "./posts";
 import { ask } from "./store";
 
@@ -191,7 +191,9 @@ export function ChatReader({ chat, name, now, shown, onBack, allChats = [], type
 
   const resume = resumeWords(chat), agent = modelWords(chat.model, null) || "The chat";
   const grouped = React.useMemo(() => groupReaderItems(page?.items ?? [], chat, allChats, stableKeys.current), [page?.items, chat, allChats]);
-  const { posts, send, takes } = useChatPosts(chat, shown);
+  const { posts, sent } = useChatPosts(chat, shown), sentWas = React.useRef(sent);
+  /* A message just sent from the terminal line is shown, wherever he had scrolled to. */
+  React.useEffect(() => { if (sentWas.current !== sent) { sentWas.current = sent; toEnd(); } }, [sent, toEnd]);
   const placed = React.useMemo(() => placePosts(posts, grouped.blocks.map((b) => (b.kind === "tools" ? b.items[0]?.at : b.item.at) ?? 0), !!page?.older), [posts, grouped, page?.older]);
   const none = !readable ? shutWords(chat)
     : trouble && !page ? (trouble.k === "says" ? `This chat can't be read. ${trouble.words}` : troubleWords(trouble))
@@ -230,7 +232,6 @@ export function ChatReader({ chat, name, now, shown, onBack, allChats = [], type
         {below ? <button type="button" data-ac-new="" onClick={toEnd} style={smallKey("#35c8ff", true)}>New words below ↓</button> : null}
         {trouble && page ? <span style={{ color: "#ffc83d" }}>{troubleWords(trouble)}</span> : null}
       </div> : null}
-      {takes ? <PostBox key={chat.id} chatId={chat.id} send={send} onSent={toEnd} /> : null}
     </section>
   );
 }
