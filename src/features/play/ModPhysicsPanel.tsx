@@ -540,7 +540,7 @@ export function ModPhysicsPanel({ stage, hidden, speed, superSpeed, openPanels, 
       className="pointer-events-auto absolute flex max-h-full flex-col gap-1 overflow-auto rounded-xl border border-border-strong bg-panel/95 p-1 shadow-lg">
       {(Object.keys(panels) as PanelId[]).map(id => {
         const active = openPanels.includes(id);
-        return <Button key={id} size="xs" variant={active ? "subtle" : "ghost"} aria-pressed={active}
+        return <Button key={id} size="xs" data-physics-btn={id} variant={active ? "subtle" : "ghost"} aria-pressed={active}
           title={panels[id].title} className="h-11 shrink-0 flex-col" onClick={() => togglePanel(id)}>
           <span aria-hidden="true" className="text-base leading-none">{panels[id].icon}</span>{id}
         </Button>;
