@@ -13,7 +13,7 @@ import { besideFloating, focusFloating, removeFloating, setColumns, useFloatMode
 import { useBuilds } from "@/features/builds/store";
 import { useStudio } from "@/features/studio/board/store";
 import { leaveHome, openHome, useHome, homeShows } from "@/features/home/store";
-import { isWorkspacePath } from "@/core/shell/workspacePages";
+import { isWorkspacePath, openPage } from "@/core/shell/workspacePages";
 import { PAGE_GROUPS, type BuilderPage } from "@/features/home/pages";
 import { openBuilderPage } from "@/features/home/AllPages";
 import { drawn } from "./show";
@@ -66,6 +66,7 @@ const STEP_PLACE: Record<string, readonly string[]> = {
   agents: [PANEL], terminal: [`${PANEL} [data-void-input]`, PANEL], settings: [`${PANEL} [data-settings-page]`, "[data-panel-slot='settings']", PANEL],
   round: ["[data-swap-in-stage]", "[data-pictures-round]", PANEL], columns: ["[data-split-col]"], model: ["[data-model-stage]", "[data-float-model]"],
   play: ["[data-playtest-menu]", "[data-model-stage]", "[data-float-model]"], home: ["[data-home-layer]"], questions: [PANEL],
+  lightsaber: ["[data-lightsaber-lab]", "[data-workspace-page]"],
 };
 /** With nothing opened at all: the Builder's own ground (Home when it is up, else the workspace). */
 const GROUND = ["[data-home-layer]", "[data-workspace-page]", "[data-studio-pane]", "main"];
@@ -176,6 +177,8 @@ export const STEPS: Record<string, (o: { demo: boolean }) => Promise<boolean>> =
   model: () => openModel(),
   /** 💬 QHUB7: Play, the game, on the model in view. */
   play: async () => (await openModel()) && ensure("[data-playtest-take-control], [data-playtest-menu], [data-creatures-open]", "[data-model-game]", 8000),
+  /** ⚔️ Lightsaber Physics Lab in a workspace tab beside the C-Panel. */
+  lightsaber: async () => { openPage("/systems/lightsaber-lab", "Lightsaber Lab"); return !!(await until("[data-lightsaber-lab]", 6000)); },
 };
 
 /*

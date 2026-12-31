@@ -26,12 +26,14 @@ export const systemsHost = defineFeature({
       component: SystemsHostPage,
       title: "Systems & Simulators",
       fullBleed: true,
+      workspace: true,
     },
     {
       path: "/systems/:id",
       component: SystemsHostPage,
       title: "System Displayer",
       fullBleed: true,
+      workspace: true,
     },
     {
       path: "/equalizer",
