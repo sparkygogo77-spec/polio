@@ -14,6 +14,10 @@
 # Ctrl+M (Antigravity's mic) is off until "Antigravity mic (Ctrl+M)" is ticked on
 # the menu. The tick is kept as <state>\antigravity-mic.on; no file means off,
 # and then the tray never takes Ctrl+M from other programs.
+# "Workspace key (Ctrl+M)" uses the same key to bring the local workspace to the
+# front, or start it (scripts/local-builder.mjs). It is off until ticked too
+# (<state>\workspace-key.on), and only one of the two is on at a time. While
+# either is ticked, no other program gets Ctrl+M (Windows gives a key to one owner).
 # Every other line goes to logs\helper.log, except the pairing code: "@pair"
 # lines are never written, and the log is kept under 1 MB (its newest half is
 # kept when it would grow past that).
@@ -115,7 +119,13 @@ public class PolioClipKey : System.Windows.Forms.NativeWindow, IDisposable {
   [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
   [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool IsIconic(IntPtr hWnd);
   [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+  delegate bool EachWindow(IntPtr hWnd, IntPtr l);
+  [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool EnumWindows(EachWindow each, IntPtr l);
+  [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hWnd);
+  [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] static extern int GetWindowText(IntPtr hWnd, System.Text.StringBuilder s, int max);
+  [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] static extern int GetClassName(IntPtr hWnd, System.Text.StringBuilder s, int max);
   int presses;
+  bool workspaceAsked;
   readonly System.Collections.Generic.Queue<IntPtr> micWindows = new System.Collections.Generic.Queue<IntPtr>();
   // One queued press, if there is one (the tray's timer takes them one by one).
   public bool Take() {
@@ -131,6 +141,37 @@ public class PolioClipKey : System.Windows.Forms.NativeWindow, IDisposable {
     UnregisterHotKey(Handle, 0x4147);
     MicOn = false;
     micWindows.Clear();
+    return true;
+  }
+  // The same key for the workspace. False: another program (or the mic, above) holds it.
+  public bool WorkspaceOn { get; private set; }
+  public bool SetWorkspace(bool on) {
+    if (on == WorkspaceOn) return true;
+    if (on) { WorkspaceOn = RegisterHotKey(Handle, 0x5753, 0x4002, 0x4D); return WorkspaceOn; }
+    UnregisterHotKey(Handle, 0x5753);
+    WorkspaceOn = false;
+    workspaceAsked = false;
+    return true;
+  }
+  // True once after a press that found no workspace window: the tray's timer then starts it.
+  public bool TakeWorkspace() { bool asked = workspaceAsked; workspaceAsked = false; return asked; }
+  // A browser window (Edge, Brave, Chrome) showing the page titled "Polio Workspace" (src/app/workspace/layout.tsx).
+  public static bool IsWorkspace(string cls, string title) {
+    return cls.StartsWith("Chrome_WidgetWin_") && (title == "Polio Workspace" || title.StartsWith("Polio Workspace - ") || title.StartsWith("Polio Workspace and "));
+  }
+  static bool FrontWorkspace() {
+    IntPtr found = IntPtr.Zero;
+    EnumWindows((h, l) => {
+      if (!IsWindowVisible(h)) return true;
+      var cls = new System.Text.StringBuilder(64); GetClassName(h, cls, 64);
+      var title = new System.Text.StringBuilder(256); GetWindowText(h, title, 256);
+      if (!IsWorkspace(cls.ToString(), title.ToString())) return true;
+      found = h;
+      return false;
+    }, IntPtr.Zero);
+    if (found == IntPtr.Zero) return false;
+    if (IsIconic(found)) ShowWindow(found, 9);
+    SetForegroundWindow(found);
     return true;
   }
   public bool TakeAntigrav() { return micWindows.Count > 0; }
@@ -177,10 +218,12 @@ public class PolioClipKey : System.Windows.Forms.NativeWindow, IDisposable {
       int id = m.WParam.ToInt32();
       if (id == 0x4350) System.Threading.Interlocked.Increment(ref presses);
       else if (MicOn && id == 0x4147) micWindows.Enqueue(GetForegroundWindow());
+      // Done here, not on the timer: Windows only lets us change the front window right after the press.
+      else if (WorkspaceOn && id == 0x5753 && !FrontWorkspace()) workspaceAsked = true;
     }
     base.WndProc(ref m);
   }
-  public void Dispose() { UnregisterHotKey(Handle, 0x4350); SetMic(false); DestroyHandle(); }
+  public void Dispose() { UnregisterHotKey(Handle, 0x4350); SetMic(false); SetWorkspace(false); DestroyHandle(); }
 }
 '@
 
@@ -235,6 +278,7 @@ $openItem = $menu.Items.Add('Open')
 $neonItem = $menu.Items.Add('Open Neon C panel')
 $pauseItem = $menu.Items.Add('Pause all')
 $clipItem = $menu.Items.Add('Record a clip (Ctrl+Alt+C)')
+$workItem = $menu.Items.Add('Workspace key (Ctrl+M)')
 $micItem = $menu.Items.Add('Antigravity mic (Ctrl+M)')
 [void]$menu.Items.Add('-')
 $quitItem = $menu.Items.Add('Quit')
@@ -285,12 +329,54 @@ if (Test-Path -LiteralPath $micFlag) {
   if ($clipKey.SetMic($true)) { $micItem.Checked = $true }
   else { $micItem.Text = 'Antigravity mic (Ctrl+M is taken)' }
 }
+$workFlag = Join-Path $stateDir 'workspace-key.on'
+if (-not $clipKey.MicOn -and (Test-Path -LiteralPath $workFlag)) {
+  if ($clipKey.SetWorkspace($true)) { $workItem.Checked = $true }
+  else { $workItem.Text = 'Workspace key (Ctrl+M is taken)' }
+}
+$script:workspaceAt = [DateTime]::MinValue
+function Open-Workspace {
+  # A second press while the first start is still coming up does nothing.
+  if ($script:workspaceAt -gt (Get-Date).AddSeconds(-8)) { return }
+  try {
+    if (-not (Test-Path -LiteralPath (Join-Path $config.repo 'scripts\local-builder.mjs'))) { throw 'The workspace is missing from this copy of Builder.' }
+    $script:workspaceAt = Get-Date
+    Start-Process -FilePath $config.node -WorkingDirectory $config.repo -ArgumentList 'scripts/local-builder.mjs' -WindowStyle Hidden
+    $icon.ShowBalloonTip(3000, 'Opening the workspace', 'The first start can take half a minute.', 'Info')
+  } catch { $icon.ShowBalloonTip(6000, 'Cannot open the workspace', $_.Exception.Message, 'Warning') }
+}
+$workItem.add_Click({
+  $hadMic = $false
+  try {
+    if ($clipKey.WorkspaceOn) {
+      if (Test-Path -LiteralPath $workFlag) { Remove-Item -LiteralPath $workFlag -Force }
+      [void]$clipKey.SetWorkspace($false)
+    } else {
+      $hadMic = $clipKey.MicOn
+      [void]$clipKey.SetMic($false)
+      if (-not $clipKey.SetWorkspace($true)) { throw 'Another program is using Ctrl+M.' }
+      New-Item -ItemType Directory -Force -Path $stateDir | Out-Null
+      Set-Content -LiteralPath $workFlag -Value 'on' -Encoding ASCII
+      if (Test-Path -LiteralPath $micFlag) { Remove-Item -LiteralPath $micFlag -Force }
+      $hadMic = $false
+    }
+    $workItem.Text = 'Workspace key (Ctrl+M)'
+  } catch {
+    if ($hadMic) { [void]$clipKey.SetWorkspace($false); [void]$clipKey.SetMic($true) }
+    elseif (-not (Test-Path -LiteralPath $workFlag)) { [void]$clipKey.SetWorkspace($false) }
+    $icon.ShowBalloonTip(6000, 'Workspace key', $_.Exception.Message, 'Warning')
+  }
+  $workItem.Checked = $clipKey.WorkspaceOn
+  $micItem.Checked = $clipKey.MicOn
+})
 $micItem.add_Click({
+  $hadWork = $clipKey.WorkspaceOn
   try {
     if ($clipKey.MicOn) {
       [void]$clipKey.SetMic($false)
       if (Test-Path -LiteralPath $micFlag) { Remove-Item -LiteralPath $micFlag -Force }
     } else {
+      [void]$clipKey.SetWorkspace($false)
       if (-not $clipKey.SetMic($true)) { throw 'Another program is using Ctrl+M.' }
       try {
         New-Item -ItemType Directory -Force -Path $stateDir | Out-Null
@@ -299,10 +385,15 @@ $micItem.add_Click({
         [void]$clipKey.SetMic($false)
         throw
       }
+      if (Test-Path -LiteralPath $workFlag) { Remove-Item -LiteralPath $workFlag -Force }
     }
     $micItem.Text = 'Antigravity mic (Ctrl+M)'
-  } catch { $icon.ShowBalloonTip(6000, 'Antigravity mic', $_.Exception.Message, 'Warning') }
+  } catch {
+    if ($hadWork -and -not $clipKey.MicOn) { [void]$clipKey.SetWorkspace($true) }
+    $icon.ShowBalloonTip(6000, 'Antigravity mic', $_.Exception.Message, 'Warning')
+  }
   $micItem.Checked = $clipKey.MicOn
+  $workItem.Checked = $clipKey.WorkspaceOn
 })
 
 function Stop-All {
@@ -357,6 +448,7 @@ $timer.add_Tick({
     $launch.Dispose()
   }
   while ($clipKey.Take()) { $script:child.Say('clip') }
+  if ($clipKey.TakeWorkspace()) { Open-Workspace }
   while ($clipKey.TakeAntigrav()) { $clipKey.TriggerAntigravMic() }
   if ($micItem.Checked -and -not $clipKey.MicOn) {
     $micItem.Checked = $false
