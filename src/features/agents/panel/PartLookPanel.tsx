@@ -17,7 +17,7 @@ import { createPortal } from "react-dom";
 import { LookMenu, type MenuChat } from "./fontboard/LookMenu";
 import { ConfirmBar } from "./fontboard/ConfirmBar";
 import { anyLookCss, markName, markOf } from "./fontboard/anyPart";
-import { useAllPartLooks } from "./partLook";
+import { stepLook, useAllPartLooks } from "./partLook";
 import { ShineCss } from "./StepBits";
 import { MenuGuard } from "@/core/context-menu/MenuGuard";
 
@@ -25,6 +25,12 @@ type Open = { name: string; pointer: { x: number; y: number }; seq: number; chat
 
 /** The part a right-click names: its own `data-part-look`, else its nearest `data-…` mark inside the C-Panel. */
 function partAt(target: Element): { el: Element; name: string } | null {
+  /* J, 30 Dec: "I only tried to change the color of the heading of this message block and it changed the whole thing". A
+     heading, and the name over a message, are their own part; beside a chat's title is its title, never the whole card. */
+  const small = target.closest("[data-agents-left] :is([data-reply-head],[data-ac-who],[data-ac-fact])");
+  if (small) for (const a of ["data-reply-head", "data-ac-who", "data-ac-fact"]) if (small.hasAttribute(a)) return { el: small, name: `el:${a}=${small.getAttribute(a)}` };
+  const title = target.closest("[data-ac-status]") ? null : target.closest("[data-ac-row]")?.querySelector("[data-part-look]");
+  if (title) return { el: title, name: title.getAttribute("data-part-look")! };
   const text = target.closest("[data-part-look='responses'],span[data-part-look='notes']");
   if (text && !target.closest("button,input,textarea,a,[contenteditable=true]")) return { el: text, name: text.getAttribute("data-part-look")! };
   const left = target.closest("[data-agents-left]");
@@ -51,6 +57,19 @@ function AnyLooks() {
 export function PartLookPanel() {
   const [open, setOpen] = React.useState<Open | null>(null);
   const [ready, setReady] = React.useState(false);
+  React.useEffect(() => {
+    /* Ctrl+Z takes back a colour or font while he is in the panel or its menu; in a box he types in, the box's own undo goes first. */
+    let here = false;
+    const at = (e: Event) => { here = e.target instanceof Element && !!e.target.closest("[data-agents-left],[data-panelfont-menu]"); };
+    const key = (e: KeyboardEvent) => {
+      const k = e.key.toLowerCase(), t = e.target instanceof Element ? e.target : null;
+      if (!here || !(e.ctrlKey || e.metaKey) || e.altKey || (k !== "z" && k !== "y")) return;
+      if (t?.closest("textarea,[contenteditable=true],input:not([type=range]):not([type=color])") && !t.closest("[data-panelfont-menu]")) return;
+      if (stepLook(k === "y" || e.shiftKey ? "redo" : "undo")) { e.preventDefault(); e.stopPropagation(); }
+    };
+    window.addEventListener("pointerdown", at, true); window.addEventListener("keydown", key, true);
+    return () => { window.removeEventListener("pointerdown", at, true); window.removeEventListener("keydown", key, true); };
+  }, []);
   React.useEffect(() => {
     setReady(true);
     let seq = 0;

@@ -34,8 +34,7 @@ ${folded("tool", "data-cp-tools")},${folded("prompt", "data-cp-prompts")}{overfl
 [data-cplook-sample]>div{max-width:var(--cp-width);display:flex;flex-direction:column;gap:var(--cp-gap);font-size:var(--cp-font);line-height:var(--cp-line)}
 @container cplook (max-width:430px){[data-cplook-row]{grid-template-columns:104px minmax(0,1fr) 42px 24px;gap:6px}}
 @container cpanel (max-width:500px){
-:is([data-cpage-keys][data-tall],[data-cpages="line"]>[data-cpage-keys]){flex-wrap:wrap}
-:is([data-cpage-keys][data-tall],[data-cpages="line"]>[data-cpage-keys]) [data-cplook-key]{flex:1 0 100%!important;height:24px!important;flex-direction:row!important}
+:is([data-cpage-keys][data-tall],[data-cpages="line"]>[data-cpage-keys]) [data-cplook-key]{flex:none!important;width:28px!important;padding:0!important;font-size:0!important;gap:0!important}
 }
 @container cpanel (max-width:360px){[data-cpages="side"]>[data-cpage-keys] [data-cplook-key]{width:auto!important;flex:none!important}}`;
 

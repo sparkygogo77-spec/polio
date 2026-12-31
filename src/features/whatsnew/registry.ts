@@ -20,6 +20,7 @@ export interface WhatsNewEntry {
 }
 
 export const WHATS_NEW: WhatsNewEntry[] = [
+  { id:"panel-five-fixes",find:"[data-allinone-cpanel]",text:"In the C-Panel's line a picture stays in one piece where you put it, and Ctrl+A takes the note you are in (press again for all). Right-press a heading, a name or a chat's title to colour only that, and Ctrl+Z takes colours and fonts back. All chats has more room for the chats, and each one shows its tokens (update Polio Helper for those).",since:"PANELFIVE" },
   { id:"c220-month-recovery-saber-rpg-mirror-cpanel",find:"[data-topbar-pages]",text:"3D Lightsaber Physics Lab, Spell Trainer NPC, App/POS 1-to-1 Mirror, C-Panel voice/All-in-One/zoom/fonts, smooth 7-clip guns, and 331 Anatomy citations.",since:"C220_RECOVERY" },
   { id:"chatpost-message-box",find:"[data-allinone-cpanel]",text:"Open an Antigravity chat in All chats and the terminal line at the bottom sends to it, with your pictures, chips and marks, see your message pop up in the chat, and watch it turn from Waiting to Seen. Neon reads it on its next turn.",since:"CHATPOST" },
   { id:"c219-allchats-pills-and-nested-agents",find:"[data-allinone-cpanel]",text:"All chats now collapses consecutive tool calls into one Antigravity-style status pill showing focus, step count, and elapsed time (click to expand every command/file/edit), with spawned child agents looping right underneath as collapsible one-line live status rows (run Update Polio Helper once).",since:"C219_PILLS_AGENTS" },

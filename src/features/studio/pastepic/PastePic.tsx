@@ -59,7 +59,7 @@ async function nano(path: string, body?: unknown, waitMs = 20_000): Promise<Reco
 const nanoPic = (p: string) => `${HELPER_ORIGIN}/ext/nano/pic?p=${encodeURIComponent(p)}`;
 const typing = (t: EventTarget | null) => { const el = t as HTMLElement | null; return !!el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)); };
 /** The words waiting in the message box, if any. */
-const boxWords = () => (document.querySelector<HTMLTextAreaElement>("[data-void-text-input]")?.value ?? "").replace(/\[pic \d+\]/g, "").trim();
+const boxWords = () => (document.querySelector<HTMLTextAreaElement>("[data-void-text-input]")?.value ?? "").replace(/\[pic\s\d+\]/g, "").trim();
 
 /** A part's outline on the picture, with its name; picked, its corner sizes it. */
 function Outline({ b, k, name, on = false }: { b: Box; k: number; name: string; on?: boolean }) {

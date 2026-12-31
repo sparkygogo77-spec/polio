@@ -81,6 +81,15 @@ assert.deepEqual(["1", "2", "3", "4"].map((n) => R.starterWords(by(n))), ["Claud
   assert.deepEqual(postParts("a [picture 1] [nano] [picture 9]", 1).map((p) => p.kind), ["words", "pic", "words", "chip", "words", "chip"]);
 }
 
+{
+  const { shownLine, keptLine, noteAt } = await import("../src/features/agents/panel/inlineTokens.ts");
+  const kept = "fix [pic 12] on [model Opus low] [ui\u00a03] [not a chip]", shown = shownLine(kept);
+  assert.ok(!/\[pic 12\]|\[model Opus/.test(shown) && shown.includes("[not a chip]") && shown.length === kept.length, "chips never break, letter for letter");
+  assert.equal(keptLine(shown), kept);
+  assert.deepEqual([noteAt("one\ntwo\nthree", 5), noteAt("one\ntwo", 0), noteAt("one\ntwo", 7), noteAt("a\n\nb", 2)], [[4, 7], [0, 3], [4, 7], [2, 2]]);
+  assert.deepEqual([999, 153_400, 1_240_000].map(R.tokenWords), ["999", "153k", "1.2M"]);
+}
+
 /* ---- the live status line */
 {
   const [a, b, c, d] = R.readChats([raw(1, { state: "working", statusLine: " Checking  the build ", elapsedSec: 249 }), raw(2, { statusLine: "Read: panel.ts", elapsedSec: 9 }), raw(3, { statusLine: 7, elapsedSec: "x" }), raw(4, { state: "working", elapsedSec: 3900 })]);
@@ -230,7 +239,7 @@ if (BASE) {
   const FEED = { checks: [], iterations: [], questions: [], decisions: [], merges: [], coordinators: [{ id: C.id, name: C.name, chats: [C, row("local_one", "DOOR", { emoji: "🚪", runBy: C.id }), row("local_three", "", { name: "local_three", runBy: C.id }), row("local_two", "MYNAME", { emoji: "⭐", runBy: C.id, namedAt: iso(9) })] }] };
   const WORDS = "## What I fixed\n\nThe notes tab now keeps its place. It was **drawn twice**, so the second copy pushed the first one down.\n\n- The list scrolls by itself\n- A long name wraps, `never` cut\n\n### Checked\n\n| Page | Before | After |\n|---|---|---|\n| Notes | jumped | still |\n| Usage | empty | full |\n\n```ts\nconst place = keepPlace(was, box.scrollHeight);\n```\n\n1. Open the panel\n2. Press Notes";
   const LIST = [
-    raw(1, { title: "Door for every chat on this PC", titleFrom: "app", desktopId: "local_one", state: "working", statusLine: "Running the panel tests and then a rather long tail of words that has to be cut to one line in the row", elapsedSec: 249 }), raw(2, { title: "The app's title", titleFrom: "app", desktopId: "local_two" }),
+    raw(1, { title: "Door for every chat on this PC", titleFrom: "app", desktopId: "local_one", contextTokens: 153_400, state: "working", statusLine: "Running the panel tests and then a rather long tail of words that has to be cut to one line in the row", elapsedSec: 249 }), raw(2, { title: "The app's title", titleFrom: "app", desktopId: "local_two" }),
     raw(3, { title: "C123 wave 5: the notes tab, the usage page and a very long name that has to wrap over two lines", startedBy: "neon", code: "WAVE5", state: "working" }),
     raw(4, { app: "codex", id: "codex:x4", sessionId: "x4", title: "Bow draw animation", model: "gpt-6.3-astra", effort: "high", state: "failed" }), raw(5, { app: "antigravity", id: "antigravity:x5", sessionId: "x5", title: "Shield render check", model: "Gemini 3.5 Pro", readable: false }),
     raw(6, { app: "antigravity", id: "antigravity:x6", sessionId: "x6", title: "Coordinator chat", titleFrom: "app", model: "Gemini 4 Neon", startedAt: t0 - 9e6 }),
@@ -365,6 +374,26 @@ if (BASE) {
     check("the line is empty again", (await line.inputValue()) === "" && (await at("[data-void-line-pictures]").count()) === 0);
     await paste("#33aaff"); await page.waitForTimeout(700); await line.press("Enter"); await page.waitForTimeout(900);
     check("a picture alone goes too", posted.length === was2 + 2 && sentPics.at(-1).length === 1, posted.at(-1).text);
+    /* J, 30 Dec: a picture near the end of a row broke in two and pushed his words to a new line */
+    const wipe = async () => { await line.focus(); await page.keyboard.press("Control+a"); await page.keyboard.press("Control+a"); await page.keyboard.press("Backspace"); };
+    await line.click(); await line.pressSequentially("make the purple box above the"); await paste("#33aaff"); await page.waitForTimeout(500);
+    const boxes = await at("[data-void-inline='pic']").last().evaluate((e) => e.getClientRects().length);
+    check("a picture at the end of a row stays in one piece", boxes === 1, String(boxes)); await shot("picture-wrap-420");
+    { const q = await at("[data-void-inline='pic']").last().boundingBox(); await page.mouse.click(q.x + q.width / 2, q.y + q.height / 2, { button: "right" }); await page.locator("[data-chip-menu-out]").click({ timeout: 8000 }); await page.waitForTimeout(300); }
+    check("a picture is taken out from its own menu, the words stay", (await line.inputValue()).trim() === "make the purple box above the", JSON.stringify(await line.inputValue()));
+    await wipe(); await line.pressSequentially("first note"); await line.press("Shift+Enter"); await line.pressSequentially("second note"); await page.keyboard.press("Control+a");
+    const sel = () => line.evaluate((e) => e.value.slice(e.selectionStart, e.selectionEnd));
+    const once = await sel(); await page.keyboard.press("Control+a"); const twice = await sel();
+    check("Ctrl+A takes this note, and again takes them all", once === "second note" && twice === "first note\nsecond note", JSON.stringify([once, twice])); await wipe();
+    /* colour: only the part he pressed, and Ctrl+Z */
+    const ink = (s) => at(s).first().evaluate((e) => getComputedStyle(e).color);
+    const paint = async (s) => { await at(s).first().scrollIntoViewIfNeeded(); await at(s).first().click({ button: "right" }); await page.locator("[data-part-look-panel]").waitFor(); const name = await page.locator("[data-part-look-panel]").getAttribute("data-part-look-panel"); if (!(await page.locator("[data-shard='colour']").count())) await page.locator("[data-shard]").filter({ hasText: "Paint" }).first().click(); await page.locator("[data-shard='colour']").click(); await page.waitForTimeout(250); { const q = await page.locator("[data-huefont-sv]").boundingBox(); await page.mouse.click(q.x + q.width * 0.9, q.y + 8); } await page.waitForTimeout(250); return name; };
+    const HEAD = "[data-ac-words] [data-reply-head]", BODY = "[data-ac-words] p", WHO = "[data-ac-who='agent']", was3 = [await ink(HEAD), await ink(BODY), await ink(WHO)];
+    const painted = await paint(HEAD), now3 = [await ink(HEAD), await ink(BODY), await ink(WHO)]; await shot("heading-colour-420");
+    check("a heading's colour changes the heading alone", now3[0] !== was3[0] && now3[1] === was3[1] && now3[2] === was3[2], JSON.stringify([painted, was3, now3]));
+    await page.keyboard.press("Control+z"); await page.waitForTimeout(250); check("Ctrl+Z takes it back", (await ink(HEAD)) === was3[0], await ink(HEAD));
+    await page.keyboard.press("Control+Shift+z"); await page.waitForTimeout(250); check("and Ctrl+Shift+Z puts it on again", (await ink(HEAD)) === now3[0]);
+    await page.keyboard.press("Control+z"); await page.keyboard.press("Escape"); await page.waitForTimeout(250);
     await apart("420 messages"); await shot("post-420"); await at("[data-ac-back]").click(); await page.waitForTimeout(200);
     check("back on the list, the line goes to the coordinator again", (await to()) === usual, await to());
     await at(`[data-ac-row="claude:${S}3"]`).click(); await at("[data-cp-item]").first().waitFor(); await page.waitForTimeout(200); check("a chat that never looks leaves the line on the coordinator", (await to()) === usual, await to()); await at("[data-ac-back]").click();
