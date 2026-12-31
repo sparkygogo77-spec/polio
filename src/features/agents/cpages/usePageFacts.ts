@@ -34,6 +34,6 @@ export function usePageFacts({ chats, tones, asks, start, lastAt, now }: FactsFr
       asks, start, usage,
       agents: (every ?? []).slice(0, 4).map((x) => ({ id: x.id, tone: starterColour(x), edge: STATE_TONE[x.state] })),
     },
-    counts: { chats: String(chats.length || ""), agents: String(every?.filter((x) => x.state === "working").length || ""), notes: String(sent.length + waiting || ""), questions: String(asks.length || ""), start: String(start || ""), usage: spent ? tok(spent) : "" },
+    counts: { chats: String(chats.length || ""), hub: "", agents: String(every?.filter((x) => x.state === "working").length || ""), notes: String(sent.length + waiting || ""), questions: String(asks.length || ""), start: String(start || ""), usage: spent ? tok(spent) : "" },
   };
 }

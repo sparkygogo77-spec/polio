@@ -23,7 +23,8 @@
 # for the real one), so a test install never stops the real tray.
 param(
   [string]$Root = (Join-Path $env:LOCALAPPDATA 'Programs\Polio Helper'),
-  [switch]$Open
+  [switch]$Open,
+  [switch]$OpenNeon
 )
 $ErrorActionPreference = 'Stop'
 
@@ -31,6 +32,9 @@ $config = Get-Content -Raw (Join-Path $Root 'helper.json') | ConvertFrom-Json
 $instance = if ($config.instance) { [string]$config.instance } else { '' }
 $created = $false
 $mutex = New-Object System.Threading.Mutex($true, "Local\PolioHelperTray$instance", [ref]$created)
+# A shortcut can ask this session's existing tray to invoke the same menu item.
+$neonEvent = New-Object System.Threading.EventWaitHandle($false, [System.Threading.EventResetMode]::AutoReset, "Local\PolioHelperOpenNeon$instance")
+if ($OpenNeon) { [void]$neonEvent.Set() }
 if (-not $created) {
   if ($Open) { Start-Process $config.dock }
   return
@@ -172,6 +176,7 @@ $icon.Icon = $plainIcon
 $icon.Text = 'Polio Helper: starting'
 $menu = New-Object System.Windows.Forms.ContextMenuStrip
 $openItem = $menu.Items.Add('Open')
+$neonItem = $menu.Items.Add('Open Neon C panel')
 $pauseItem = $menu.Items.Add('Pause all')
 $clipItem = $menu.Items.Add('Record a clip (Ctrl+Alt+C)')
 [void]$menu.Items.Add('-')
@@ -180,6 +185,16 @@ $icon.ContextMenuStrip = $menu
 $icon.Visible = $true
 
 $openItem.add_Click({ Start-Process $config.dock })
+$script:neonLaunches = @()
+$neonItem.add_Click({
+  try {
+    $neonRepo = $config.repo
+    if (-not (Test-Path -LiteralPath (Join-Path $neonRepo 'helper\desktop\launch.mjs'))) {
+      throw 'The Neon launcher is missing from this copy of Builder.'
+    }
+    $script:neonLaunches += Start-Process -FilePath $config.node -WorkingDirectory $neonRepo -ArgumentList 'helper/desktop/launch.mjs --tray' -WindowStyle Hidden -PassThru
+  } catch { $icon.ShowBalloonTip(6000, 'Cannot open Neon C panel', $_.Exception.Message, 'Warning') }
+})
 $icon.add_DoubleClick({ Start-Process $config.dock })
 $pauseItem.add_Click({
   if ($script:paused) { $script:child.Say('resume-all'); $pauseItem.Text = 'Pause all'; $script:paused = $false }
@@ -230,6 +245,16 @@ $timer = New-Object System.Windows.Forms.Timer
 $timer.Interval = 500
 $timer.add_Tick({
   if ($quitEvent.WaitOne(0)) { Stop-All; return }
+  if ($neonEvent.WaitOne(0)) { $neonItem.PerformClick() }
+  foreach ($launch in $script:neonLaunches) {
+    if (!$launch.HasExited) { continue }
+    if ($launch.ExitCode -ne 0) {
+      [void][PolioHelperChild]::Keep($log, "Neon panel exited with code $($launch.ExitCode)")
+      $icon.ShowBalloonTip(6000, 'Cannot open Neon C panel', 'Check that Builder and a supported browser are available.', 'Warning')
+    }
+    $script:neonLaunches = @($script:neonLaunches | Where-Object { $_ -ne $launch })
+    $launch.Dispose()
+  }
   while ($clipKey.Take()) { $script:child.Say('clip') }
   $line = $null
   while ($script:child.Lines.TryDequeue([ref]$line)) {

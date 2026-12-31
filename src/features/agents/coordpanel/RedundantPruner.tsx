@@ -88,21 +88,35 @@ export function RedundantPruner(){
     {!!duplicates.length&&<Button size="xs" title={duplicates.join(", ")} onClick={()=>apply([...new Set([...keys,...duplicates])])}>Prune {duplicates.length} duplicates</Button>}
     {!!keys.length&&<Button size="xs" onClick={()=>apply([])}>Restore panels</Button>}</>;
 }
-const labels={top:"C-Panel Top",body:"C-Panel Body",hud:"Workspace HUD"};
-function useZoom(){
-  const [zoom,set]=React.useState({top:100,body:100,hud:100});
+const labels={top:"C-Panel Top",body:"C-Panel Body",bar:"Top Bar",hud:"Workspace HUD"};
+type Zoom=Record<keyof typeof labels,number>;
+/** The three panes J sizes on their own; the C-Panel's top and body move together here. */
+export const ZOOM_PANES=[
+  {id:"cpanel",name:"C-Panel",keys:["top","body"]},
+  {id:"bar",name:"Top Bar",keys:["bar"]},
+  {id:"workspace",name:"Workspace tools",keys:["hud"]},
+] as const satisfies readonly {id:string;name:string;keys:readonly (keyof Zoom)[]}[];
+export function useZoom(){
+  const [zoom,set]=React.useState<Zoom>({top:100,body:100,bar:100,hud:100});
   React.useEffect(()=>{
     const sync=()=>{const z=read(zoomKey);
-    set({top:clampZoom(z?.top),body:clampZoom(z?.body),hud:clampZoom(z?.hud)});};
+    set({top:clampZoom(z?.top),body:clampZoom(z?.body),bar:clampZoom(z?.bar),hud:clampZoom(z?.hud)});};
     sync();window.addEventListener(zoomKey,sync);
     return ()=>window.removeEventListener(zoomKey,sync);
   },[]);
-  return [zoom,set] as const;
+  const change=(keys:readonly (keyof Zoom)[],value:number)=>{
+    const next={...zoom};
+    for(const k of keys)next[k]=clampZoom(value);
+    set(next);save(zoomKey,next);window.dispatchEvent(new Event(zoomKey));
+  };
+  return [zoom,change] as const;
 }
 export function LayoutStyles(){
   const [zoom]=useZoom();
-  return <style>{":root{--cp-top:"+zoom.top/100+";--cp-body:"+zoom.body/100+";--cp-hud:"+zoom.hud/100+"}"+layoutCSS}</style>;
+  return <style>{":root{--cp-top:"+zoom.top/100+";--cp-body:"+zoom.body/100+";--cp-hud:"+zoom.hud/100+"}"+layoutCSS+barCSS(zoom.bar/100)}</style>;
 }
+/* The bar's height is a length the whole page is laid out by, so that grows with it and nothing slides under the bar. */
+const barCSS=(z:number)=>z===1?"":"\n:root{--topbar-h:"+44*z+"px}\n[data-app-topbar]{zoom:"+z+";height:44px}";
 const layoutCSS=[
   "[data-cp-top],[data-agents-docked] [data-manager-head]:not(:has(canvas)){zoom:var(--cp-top)}",
   "[data-allinone-box]:not(:has(canvas)),[data-manager-column-body][data-fifth]:not(:has(canvas,[data-cp-top])){zoom:var(--cp-body)}",
@@ -110,15 +124,12 @@ const layoutCSS=[
   "[data-model-bar] [data-held-tools],[data-gun-hud] [data-gun-panel]{zoom:1}"
 ].join("\n");
 export const LayoutControls=React.memo(function LayoutControls(){
-  const [zoom,set]=useZoom();
+  const [zoom,change]=useZoom();
   return <>
     <details data-layout-zoom="" className="text-plain">
       <summary className="cursor-pointer text-accent">Layout &amp; Zoom</summary>
       {(Object.keys(labels) as (keyof typeof labels)[]).map(k=><label key={k} className="flex items-center justify-between gap-2 py-1">{labels[k]} {zoom[k]}%
-        <input type="range" min={70} max={130} value={zoom[k]} onChange={e=>{
-          const next={...zoom,[k]:clampZoom(e.target.valueAsNumber)};
-          set(next);save(zoomKey,next);window.dispatchEvent(new Event(zoomKey));
-        }}/></label>)}
+        <input type="range" min={70} max={130} value={zoom[k]} onChange={e=>change([k],e.target.valueAsNumber)}/></label>)}
     </details><RedundantPruner/>
   </>;
 });

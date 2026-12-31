@@ -1,6 +1,7 @@
 "use client";
 /** 📖 C129PAGE: one chat to read, as in its own app: newest at the bottom, older words loaded above without a jump. */
 import * as React from "react";
+import { usePartLook } from "../../panel/partLook";
 import { ReportBody } from "../../coordpanel/FullReportDrawer";
 import { HELPER_ORIGIN } from "../../context";
 import { pollHelper, READ_WAIT_MS } from "../../since";
@@ -100,10 +101,12 @@ const ToolGroup = React.memo(function ToolGroup({ block, typed, onOpenChat }: { 
 });
 
 const Message = React.memo(function Message({ it, agent, asker }: { it: Item; agent: string; asker: string }) {
+  /* A right-click on a reply opens the font wheel, as on every other reply in the panel, and they share one look. */
+  const reply = it.who === "agent", look = usePartLook("responses");
   return (
     <article data-cp-item={it.who} data-failed={it.failed ? "1" : undefined}>
       <header><b>{it.who === "prompt" ? asker : agent}</b> <time>{time(it.at)}</time></header>
-      <div data-ac-words=""><ReportBody text={it.text} /></div>
+      <div data-ac-words="" {...(reply ? { "data-part-look": "responses", style: look } : {})}><ReportBody text={it.text} /></div>
     </article>
   );
 });

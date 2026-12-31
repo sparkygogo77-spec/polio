@@ -179,7 +179,7 @@ export function readFiles(raw: unknown): FinishedFile[] {
 export interface HistoryStep { at: string; text: string }
 /** Names and states only: the helper keeps notes off the Builder's page (`helper/server/lanes.ts`). */
 /** `retired`: the coordinator handed over (the feed says so, or every chat of it is done); it joins the archive nucleus (piece M). */
-export interface LaneCoordinator { id: string; name: string; code?: string; desktopTitle?: string; chats: LaneChat[]; retired: boolean; note?: string; colour?: string; seat?: string }
+export interface LaneCoordinator { id: string; name: string; code?: string; desktopTitle?: string; chats: LaneChat[]; retired: boolean; note?: string; colour?: string; seat?: string; /** When the coordinator itself was last heard from, where the feed says. */ lastSeen?: string }
 /** One of the coordinator's questions for J, with its options (decisions panel, 2026-11-03). */
 export interface DecisionOption { key: string; label: string; desc: string; picture: string; pick: boolean; /** 💬 QHUB6: what makes it different (`askRow.ts#readDiff`). */ diff?: DiffPart[]; /** 💬 QHUB6 Part 2: its model take, its own or its round's. */ glb?: string; model?: string }
 /** `area` is a picture of the part being worked on; `ask` is J asking for new options, until the coordinator reposts the question (round 2). */
@@ -293,7 +293,7 @@ export function readFeed(raw: unknown): LanesFeed | null {
     const chats: LaneChat[] = [];
     for (const x of c.chats as Record<string, unknown>[]) { const chat = readChat(x); if (chat) chats.push(chat); }
     const coordDesktop = words(c.desktopTitle) || words(c.appTitle);
-    coordinators.push({ id: c.id, name: words(c.name) || c.id, ...(words(c.code) ? { code: words(c.code) } : {}), ...(coordDesktop ? { desktopTitle: coordDesktop } : {}), chats, retired: c.retired === true || (chats.length > 0 && chats.every((x) => x.state === "done")), note: words(c.note), ...(words(c.colour) ? { colour: words(c.colour) } : {}), ...(words(c.seat) ? { seat: words(c.seat) } : {}) });
+    coordinators.push({ id: c.id, name: words(c.name) || c.id, ...(words(c.code) ? { code: words(c.code) } : {}), ...(coordDesktop ? { desktopTitle: coordDesktop } : {}), chats, retired: c.retired === true || (chats.length > 0 && chats.every((x) => x.state === "done")), note: words(c.note), ...(words(c.colour) ? { colour: words(c.colour) } : {}), ...(words(c.seat) ? { seat: words(c.seat) } : {}), ...(words(c.lastSeen) ? { lastSeen: words(c.lastSeen) } : {}) });
   }
   const need = coordinators.reduce((n, c) => n + c.chats.filter((x) => x.state === "need").length, 0);
   /* The questions themselves, or (as the feed began) only their count, or else the red chats. */

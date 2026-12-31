@@ -46,6 +46,8 @@ import { HELPER_COLOUR } from "./lanes";
 import { columnsOf, currentOf, coordLabel, paneCount, type Column } from "./manager";
 import { useSeatPick } from "./limits/SeatSwitch";
 import { veilFeed } from "./lanes";
+import { freshColumns } from "./fresh";
+import { TerminalTools } from "./panel/terminalTools";
 import { badgeOf } from "./privacy";
 import { PartLookPanel } from "./panel/PartLookPanel";
 import { COMPACT_CSS } from "./panel/compact";
@@ -84,12 +86,15 @@ export const heardWords = (at: number | null, now: number) => {
   return `last heard from ${s < 60 ? `${s} s` : s < 3600 ? `${Math.floor(s / 60)} min` : s < 86400 ? `${Math.floor(s / 3600)} h` : `${Math.floor(s / 86400)} d`} ago`;
 };
 
-/** The live coordinators, oldest first, each with its colour: the green key is the first, the tabs the rest. */
-export function useCoordinators(): Column[] {
+/** The live coordinators, oldest first, each with its colour: the green key is the first, the tabs the rest. One unheard
+ *  from for a day has no badge (`fresh.ts`), but `keep`. */
+export function useCoordinators(keep = ""): Column[] {
   const read = useLive((s) => s.lanes.feed);
   const priv = usePrivate((s) => s.on);
   const seat = useSeatPick();
-  return React.useMemo(() => columnsOf(read ? veilFeed(read, priv, badgeOf) : null, {}, seat), [read, priv, seat]);
+  const now = useClock(60_000);
+  const all = React.useMemo(() => columnsOf(read ? veilFeed(read, priv, badgeOf) : null, {}, seat), [read, priv, seat]);
+  return React.useMemo(() => freshColumns(all, now, keep), [all, now, keep]);
 }
 
 /* ------------------------------------------------------------ the key and its tabs */
@@ -127,6 +132,8 @@ export function AgentsKey() {
   const told = `Agents · ${who}${waiting ? ` · ${waiting} ${waiting === 1 ? "question waits" : "questions wait"} on you` : ""}. ${sendWords(helper.state, pair)}, ${heard}. ${shownId === (first?.id ?? "") && open ? "Press to give the site panel back." : "Press to open its panel on the left."}`;
   return (
     <span {...ctxProps("agents-key", "key")} data-agents-keys={cols.length} data-agents-tabs={rest.length} className="relative ml-1 inline-flex shrink-0 items-center pr-1">
+      {/* The zoom of each pane, from here so the top bar and the workspace keep theirs with the panel shut. */}
+      <LayoutStyles />
       <Tooltip content={told}>
         <button
           type="button"
@@ -405,16 +412,21 @@ function useSettingsShare(): [number, (v: number) => void] {
  * allows the focus board side to center out"): the Builder's side panel (the Settings page, every group and section)
  * is a section of the C-Panel, under the coordinator, resized by its top edge and folded by its own key. Folded, one
  * Settings key brings it back.
+ *
+ * `desktop`: the seat a window of its own shows (`helper/desktop`). That window is known by its `TerminalTools` too: the
+ * panel fills it, with no edge to drag and none of the strips and frames only a browser tab needs.
  */
-export function AgentsLeftPanel({ settings, settingsOpen = false, onSettings }: { settings?: React.ReactNode; settingsOpen?: boolean; onSettings?: (open: boolean) => void } = {}) {
+export function AgentsLeftPanel({ settings, settingsOpen = false, onSettings, desktop }: { settings?: React.ReactNode; settingsOpen?: boolean; onSettings?: (open: boolean) => void; desktop?: string } = {}) {
+  const hosted = React.useContext(TerminalTools) !== null, alone = hosted || !!desktop;
   const [width, setWidth] = useLeftWidth();
   const [share, setShare] = useSettingsShare();
   const left = useAgents((s) => s.left);
   const helper = useLive((s) => s.helper.state);
   const manager = useAgents((s) => s.manager);
   const compare = useAgents((s) => s.compare);
-  const cols = useCoordinators();
-  const col = cols.find((c) => c.id === left) ?? currentOf(cols) ?? null;
+  const seat = desktop ?? left;
+  const cols = useCoordinators(alone ? seat ?? "" : "");
+  const col = cols.find((c) => c.id === seat) ?? currentOf(cols) ?? null;
   React.useEffect(() => dockShown(), []);
   /* 🪶 SLIM: the rows are an old copy while the Helper is off: dimmed, so they do not look live. */
   const now = useNow(5000);
@@ -428,14 +440,13 @@ export function AgentsLeftPanel({ settings, settingsOpen = false, onSettings }: 
   const lineKey = useSettingsDoor((s) => s.keys > 0);
   return (
     <aside ref={panel} data-agents-left="" data-agents-orbit={orbit ? "open" : "shut"} data-agents-stale={stale ? "1" : "0"} data-coord={col?.id ?? ""} data-colour={col?.colours.outer ?? ""} aria-label={`Agents · ${col ? coordLabel(col) : "coordinator"}`}
-      className="relative flex min-h-0 shrink-0 flex-col" style={{ width, background: "transparent", containerType: "inline-size", containerName: "cpanel" }}>
+      className="relative flex min-h-0 shrink-0 flex-col" style={{ width: alone ? "100%" : width, flex: alone ? "1 1 auto" : undefined, background: "transparent", containerType: "inline-size", containerName: "cpanel" }}>
       <style data-agents-slim="">{SLIM_CSS}</style>
       <PartLookPanel />
       {/* 🪐 SKY (J, 18 Nov, edit 1): no section of its own: the board's nebula (mounted once under this panel and the
           board, StudioPage) shows round the coordinator's ring. */}
-      <SideEdge width={width} onWidth={setWidth} min={LEFT_MIN} max={leftMax()} dflt={LEFT_DEFAULT} label="Agents panel width" />
-      {helper === "off" ? <StartHelper /> : null}
-      {helper !== "off" ? <PairStrip /> : null}
+      {alone ? null : <SideEdge width={width} onWidth={setWidth} min={LEFT_MIN} max={leftMax()} dflt={LEFT_DEFAULT} label="Agents panel width" />}
+      {alone ? null : helper === "off" ? <StartHelper /> : <PairStrip />}
       {/* A big agent change kept a copy of the site first (`bridge.ts`): the way to compare, whatever the panel shows. */}
       {compare ? (
         <p data-agents-compare="" className="m-0 flex shrink-0 items-center justify-between gap-2 px-3 py-1 text-[11px]" style={{ color: "#d9d0ee", borderBottom: "1px solid rgba(255,255,255,.14)" }}>
@@ -443,10 +454,10 @@ export function AgentsLeftPanel({ settings, settingsOpen = false, onSettings }: 
           <a href={compare.href} target="_blank" rel="noopener" className="shrink-0 underline-offset-2 hover:underline">Compare before and after</a>
         </p>
       ) : null}
-      <HelperFrame />
+      {alone ? null : <HelperFrame />}
       <div className="relative flex min-h-0 flex-1 flex-col">
         {/* One manager at a time: while the whole screen shows, it is the one that draws. */}
-        {manager ? null : <AgentsManager docked={col?.id ?? ""} />}
+        {manager ? null : <AgentsManager docked={col?.id ?? ""} twin={alone} />}
       </div>
       {settings && settingsOpen && !lineKey ? (
         <div data-cpanel-settings="" className="relative flex min-h-0 shrink-0 flex-col" style={{ height: `${Math.round(share * 100)}%` }}>
@@ -517,7 +528,6 @@ export function AgentsHost() {
   return (
     <>
       {open && manager ? createPortal(<AgentsManager />, document.body) : null}
-      <LayoutStyles/>
       {/* 📏 C120: the small sizes of the docked panel and its floating twin, once for both. */}
       <style data-cpanel-compact="">{COMPACT_CSS}</style>
       <AskChooser />

@@ -9,6 +9,7 @@
     "prebuild": "node scripts/interface-hooks.mjs",
     "build": "next build",
     "start": "next start",
+    "neon": "node helper/desktop/launch.mjs",
     "typecheck": "node tests/no-case-clash.mjs && tsc --noEmit",
     "new:feature": "node scripts/new-feature.mjs",
     "check": "npm run typecheck && npm run build",
