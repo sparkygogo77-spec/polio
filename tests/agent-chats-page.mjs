@@ -8,6 +8,7 @@
 import assert from "node:assert/strict";
 import { PAGE, PAGE_IDS, readState } from "../src/features/agents/cpages/pages.ts";
 import * as R from "../src/features/agents/cpages/agentchats/rules.ts";
+import { placePosts, postAddress, postState, postsFor, takesPosts } from "../src/features/agents/cpages/agentchats/posts.ts";
 import { hideDarkCoordinators } from "../helper/server/lanes.ts";
 
 /* ---- the page and J's kept choices */
@@ -38,6 +39,23 @@ assert.equal(R.modelWords("claude-opus-5-6", "low"), "Opus 5.6 low");
 assert.equal(R.modelWords("claude-haiku-4-5-20251001", null), "Haiku 4.5");
 assert.equal(R.modelWords("gpt-6.3-astra", null), "gpt-6.3-astra");
 assert.deepEqual(["1", "2", "3", "4"].map((n) => R.starterWords(by(n))), ["Claude app", "A terminal", "Neon", "Codex app"]);
+
+/* ---- messages left for a chat */
+{
+  const c = by("x5"), to = postAddress(c), at = (n) => new Date(now + n * 1000).toISOString(), people = [{ id: "antigravity-neon-1", name: "Neon Ember", desktopTitle: c.title }, { id: "claude", name: "Claude" }];
+  assert.deepEqual(chats.filter(takesPosts).map((x) => x.sessionId), ["x5"], "only Antigravity's own chats look for messages");
+  assert.equal(to, "antigravity:x5");
+  const posts = postsFor(c, [
+    { id: "b", at: at(20), fromId: "claude", to: "antigravity-neon-1", text: "from a chat", reactions: [{ by: "antigravity-neon-1", emoji: "👀" }] },
+    { id: "a", at: at(10), fromId: "j", to, text: "hello" }, { id: "r", at: at(30), fromId: "antigravity-neon-1", to: "j", replyTo: "a", text: "hi" },
+    { id: "z", at: at(5), fromId: "j", to: "all", text: "everyone" }, { id: "y", at: at(5), fromId: "j", to: "antigravity:other", text: "not here" },
+    { id: "w", at: new Date(c.startedAt - 1000).toISOString(), fromId: "j", to: "antigravity-neon-1", text: "to the seat, before this chat" },
+  ], people);
+  assert.deepEqual(posts.map((p) => [p.id, p.from, postState(p).split(":")[0]]), [["a", "You", "Waiting"], ["b", "Claude", "Seen"], ["r", "Neon Ember", "Answer"]]);
+  const put = placePosts(posts, [now, now + 15_000, now + 25_000], false);
+  assert.deepEqual([put.before.map((l) => l.map((p) => p.id).join("")), put.after.map((p) => p.id)], [["", "a", "b"], ["r"]]);
+  assert.deepEqual(placePosts(posts, [now + 15_000], true).after.map((p) => p.id), ["b", "r"], "one older than the words loaded waits for Older");
+}
 
 /* ---- the live status line */
 {
@@ -191,10 +209,11 @@ if (BASE) {
     raw(1, { title: "Door for every chat on this PC", titleFrom: "app", desktopId: "local_one", state: "working", statusLine: "Running the panel tests and then a rather long tail of words that has to be cut to one line in the row", elapsedSec: 249 }), raw(2, { title: "The app's title", titleFrom: "app", desktopId: "local_two" }),
     raw(3, { title: "C123 wave 5: the notes tab, the usage page and a very long name that has to wrap over two lines", startedBy: "neon", code: "WAVE5", state: "working" }),
     raw(4, { app: "codex", id: "codex:x4", sessionId: "x4", title: "Bow draw animation", model: "gpt-6.3-astra", effort: "high", state: "failed" }), raw(5, { app: "antigravity", id: "antigravity:x5", sessionId: "x5", title: "Shield render check", model: "Gemini 3.5 Pro", readable: false }),
+    raw(6, { app: "antigravity", id: "antigravity:x6", sessionId: "x6", title: "Coordinator chat", titleFrom: "app", model: "Gemini 4 Neon", startedAt: t0 - 9e6 }),
     ...Array.from({ length: 70 }, (_, i) => raw(9, { id: `claude:more-${i}`, sessionId: `more-session-${i}`, title: `Earlier job ${i}`, startedBy: "terminal" })),
   ].map((c, i) => ({ ...c, at: t0 - i * 7 * 60_000 }));
   let talk = Array.from({ length: 95 }, (_, i) => ({ key: `k${i}`, at: t0 - (95 - i) * 60_000, who: i % 8 === 0 ? "prompt" : i % 3 ? "tool" : "agent", text: i % 8 === 0 ? `Fix the notes tab, part ${i}.` : i % 3 ? `src/features/notes-${i}.tsx\nline two` : `Step ${i}\n\n${WORDS}`, tool: i % 8 && i % 3 ? "Read" : null, failed: i === 91 }));
-  let mode = "on", reads = 0;
+  let mode = "on", reads = 0, refuse = false; const posted = [];
   const browser = await chromium.launch(), ctx = await browser.newContext({ viewport: { width: 1880, height: 1000 } }), origin = new URL(BASE).origin;
   await ctx.grantPermissions(["clipboard-read", "clipboard-write"], { origin });
   await ctx.route("http://127.0.0.1:47821/**", (r) => {
@@ -203,6 +222,14 @@ if (BASE) {
     if (r.request().method() === "OPTIONS") return r.fulfill({ status: 204, headers: { ...cors, "access-control-allow-methods": "GET, POST", "access-control-allow-headers": "content-type" } });
     if (u.pathname === "/health") return json({ helper: true, paired: true, commit: "x", doors: mode === "old" ? [] : ["lanes/agent-chats"] });
     if (u.pathname === "/lanes") return json({ feed: FEED, beats: [], now: Date.now() });
+    if (u.pathname === "/lanes/groupchat") {
+      const people = [{ id: "antigravity-neon-1", name: "Neon Ember", desktopTitle: "Coordinator chat" }, { id: "claude", name: "Claude" }];
+      if (r.request().method() === "POST") {
+        if (refuse) return json({ ok: false, error: "the group chat is busy: try again" }, 503);
+        posted.push({ id: `p${posted.length}`, at: new Date().toISOString(), reactions: [], replyTo: null, ...JSON.parse(r.request().postData()) });
+      }
+      return json({ ok: true, coordinators: people, messages: posted, state: { coordinators: people, messages: posted } });
+    }
     if (u.pathname.startsWith("/lanes/agent-chats")) {
       reads++;
       if (mode === "old") return json({ ok: false, error: "local preview origins may only read or save Builder ratings/notes" }, 403);
@@ -283,6 +310,19 @@ if (BASE) {
     check("narrow: the chat alone, with Back", !(await at("[data-ac-list]").isVisible()) && (await at("[data-ac-back]").isVisible())); await apart("420 reader"); await shot("reader-420");
     await at("[data-ac-back]").click(); check("Back to the list", await at("[data-ac-list]").isVisible());
     await at('[data-ac-row="antigravity:x5"]').click(); check("a chat that can't be read says so", /can't be read/.test(await at("[data-ac-none]").innerText())); await at("[data-ac-back]").click();
+    /* ✉️ CHATPOST: the message box, in a narrow panel like J's */
+    await at('[data-ac-row="antigravity:x6"]').click(); await at("[data-ac-post-box]").waitFor(); await at("[data-cp-item]").first().waitFor();
+    check("the send key waits for words", await at("[data-ac-post-send]").isDisabled());
+    await at("[data-ac-post-box] textarea").fill("Check the slide in the game first."); refuse = true; await at("[data-ac-post-send]").click(); await at("[data-ac-post-said]").waitFor();
+    check("a refused message says so and keeps the words", /Not sent/.test(await at("[data-ac-post-said]").innerText()) && (await at("[data-ac-post-box] textarea").inputValue()) === "Check the slide in the game first.");
+    refuse = false; await at("[data-ac-post-box] textarea").press("Enter"); await at("[data-ac-post]").waitFor(); await page.waitForTimeout(400);
+    check("sent to this chat, from J", posted.length === 1 && posted[0].to === "antigravity:x6" && posted[0].fromId === "j", JSON.stringify(posted[0]));
+    check("it pops up at the end, waiting, and the box is empty", /You[^]*Waiting[^]*Check the slide/.test(await at("[data-ac-post]").innerText()) && (await scroll()).left < 3 && (await at("[data-ac-post-box] textarea").inputValue()) === "", await at("[data-ac-post]").innerText());
+    posted.push({ id: "c1", at: new Date().toISOString(), fromId: "claude", to: "antigravity-neon-1", text: "From J's Claude chat: recheck bodies, fish, slide and buttons.", reactions: [], replyTo: null }); posted[0].reactions = [{ by: "antigravity-neon-1", emoji: "👀" }];
+    await at('[data-ac-post="c1"]').waitFor({ timeout: 15_000 }); await page.waitForTimeout(300);
+    check("another chat's message pops up under its name; J's turns to Seen", /Claude/.test(await at('[data-ac-post="c1"]').innerText()) && /Seen/.test(await at('[data-ac-post="p0"]').innerText()));
+    await apart("420 message box"); await shot("post-420"); await at("[data-ac-back]").click();
+    await at(`[data-ac-row="claude:${S}3"]`).click(); await at("[data-cp-item]").first().waitFor(); check("no box on a chat that never looks", (await at("[data-ac-post-box]").count()) === 0); await at("[data-ac-back]").click();
     mode = "old"; await at('[data-ac-trouble="old"]').waitFor({ timeout: 20_000 }); check("Helper too old", /double-click Update Polio Helper/.test(await at("[data-ac-trouble]").innerText())); await shot("old-420");
     mode = "off"; await at('[data-ac-trouble="off"]').waitFor({ timeout: 60_000 }); check("Helper off", /Helper on your PC is off/.test(await at("[data-ac-trouble]").innerText()));
   } catch (e) { bad++; console.log(` FAIL  stopped: ${String(e.message).slice(0, 500)}`); if (SHOTS) await page.screenshot({ path: `${SHOTS}/stopped.png` }).catch(() => {}); }

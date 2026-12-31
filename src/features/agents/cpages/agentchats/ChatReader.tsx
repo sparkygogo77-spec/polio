@@ -7,6 +7,8 @@ import { pollHelper, READ_WAIT_MS } from "../../since";
 import { ago } from "../pages";
 import { INK, SOFT, smallKey } from "../parts";
 import { STATE_TONE, STATE_WORD, atBottom, childAgentLabel, groupReaderItems, joinNewest, joinOlder, keepPlace, modelWords, nameOf, neonWords, readItems, readTrouble, resumeWords, samePage, shutWords, starterColour, starterWords, statusOf, troubleWords, type AgentChat, type Item, type PanelName, type ReadPage, type ReaderBlock, type Trouble } from "./rules";
+import { PostBox, PostCard, useChatPosts } from "./ChatPosts";
+import { placePosts } from "./posts";
 import { ask } from "./store";
 
 const PAGE_OF = 40, WORKING_MS = 2_500, RESTING_MS = 10_000, FILL_MOST = 5;
@@ -189,6 +191,8 @@ export function ChatReader({ chat, name, now, shown, onBack, allChats = [], type
 
   const resume = resumeWords(chat), agent = modelWords(chat.model, null) || "The chat";
   const grouped = React.useMemo(() => groupReaderItems(page?.items ?? [], chat, allChats, stableKeys.current), [page?.items, chat, allChats]);
+  const { posts, send, takes } = useChatPosts(chat, shown);
+  const placed = React.useMemo(() => placePosts(posts, grouped.blocks.map((b) => (b.kind === "tools" ? b.items[0]?.at : b.item.at) ?? 0), !!page?.older), [posts, grouped, page?.older]);
   const none = !readable ? shutWords(chat)
     : trouble && !page ? (trouble.k === "says" ? `This chat can't be read. ${trouble.words}` : troubleWords(trouble))
       : !page ? "Opening the chat…" : !page.items.length ? "Nothing has been said in this chat yet." : "";
@@ -210,18 +214,23 @@ export function ChatReader({ chat, name, now, shown, onBack, allChats = [], type
         <div ref={inner} data-ac-inner="" onClickCapture={(e) => { const t = e.target as Element; if (t.closest("summary") || (t.closest('[data-cp-item="prompt"]') && t.closest('[data-cp-prompts="fold"]'))) follow.current = false; }}>
           {page?.older ? <button type="button" data-ac-older="" disabled={older === "busy"} onClick={() => void loadOlder()} style={{ ...smallKey("#a78bfa"), alignSelf: "center" }}>{older === "busy" ? "Loading…" : older === "failed" ? "Older words did not load. Try again" : "Older"}</button> : null}
           {none ? <p data-ac-none="" className="m-0" style={{ fontSize: 14, lineHeight: 1.5, color: SOFT }}>{none}</p> : null}
-          {grouped.blocks.map((b) =>
-            b.kind === "tools"
-              ? <ToolGroup key={b.key} block={b} typed={typed} onOpenChat={onOpenChat} />
-              : <Message key={b.key} it={b.item} agent={agent} asker={chat.startedBy === "neon" ? "Neon asked" : "Asked"} />
-          )}
+          {grouped.blocks.map((b, k) => (
+            <React.Fragment key={b.key}>
+              {placed.before[k]?.map((p) => <PostCard key={p.id} post={p} />)}
+              {b.kind === "tools"
+                ? <ToolGroup block={b} typed={typed} onOpenChat={onOpenChat} />
+                : <Message it={b.item} agent={agent} asker={chat.startedBy === "neon" ? "Neon asked" : "Asked"} />}
+            </React.Fragment>
+          ))}
           <NestedAgents agents={grouped.trailingAgents} typed={typed} onOpenChat={onOpenChat} heading={grouped.trailingHeading} />
+          {placed.after.map((p) => <PostCard key={p.id} post={p} />)}
         </div>
       </div>
       {below || (trouble && page) ? <div data-ac-foot="" className="flex flex-wrap items-center" style={{ gap: 8, color: INK, fontSize: 12.5 }}>
         {below ? <button type="button" data-ac-new="" onClick={toEnd} style={smallKey("#35c8ff", true)}>New words below ↓</button> : null}
         {trouble && page ? <span style={{ color: "#ffc83d" }}>{troubleWords(trouble)}</span> : null}
       </div> : null}
+      {takes ? <PostBox key={chat.id} chatId={chat.id} send={send} onSent={toEnd} /> : null}
     </section>
   );
 }
