@@ -25,9 +25,11 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import dynamic from "next/dynamic";
 import type { RouteProps } from "@/core/types";
 import { openPage } from "@/core/shell/workspacePages";
 import * as researchFloat from "@/features/research/float";
+import { showWords, useWordsShown } from "@/features/terms/store";
 import {
   COMPLEXITY_RANK,
   FUTURE_LEARNING_CONCEPTS,
@@ -1725,7 +1727,24 @@ function LearningStudioStyles() {
 /* Main Learning Studio Hub Page                                       */
 /* ------------------------------------------------------------------ */
 
-export function LearningHubPage(_props: RouteProps) {
+const WordsPage = dynamic(() => import("@/features/terms/WordsPage").then((m) => m.WordsPage), { ssr: false });
+
+/** 📖 TERMTABS: the studio's two sides, Models and Words. */
+export function LearningHubPage(props: RouteProps) {
+  const words = useWordsShown();
+  const tabs = (
+    <div role="tablist" aria-label="Learning Studio" style={{ display: "flex", gap: 8, marginBottom: 14 }}>
+      {([["models", "Models", !words], ["words", "Words", words]] as const).map(([id, name, on]) => (
+        <button key={id} type="button" role="tab" aria-selected={on} data-learn-tab={id} className={`ls-btn ${on ? "ls-btn-primary" : ""}`} onClick={() => showWords(id === "words")}>{name}</button>
+      ))}
+    </div>
+  );
+  return words
+    ? <div className="ls-root" onWheel={(e) => e.stopPropagation()}><LearningStudioStyles /><div className="ls-inner">{tabs}<WordsPage /></div></div>
+    : <ModelsSide {...props} tabs={tabs} />;
+}
+
+function ModelsSide({ tabs }: RouteProps & { tabs: React.ReactNode }) {
   const [starredIds, setStarredIds] = React.useState<string[]>([]);
   const [hydrated, setHydrated] = React.useState(false);
 
@@ -1952,6 +1971,7 @@ export function LearningHubPage(_props: RouteProps) {
       <LearningStudioStyles />
 
       <div className="ls-inner">
+        {tabs}
         {/* Studio Header Bar */}
         <header className="ls-header">
           <div className="ls-brand">

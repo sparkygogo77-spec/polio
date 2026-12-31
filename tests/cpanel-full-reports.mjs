@@ -1,6 +1,7 @@
 // Covers: helper/server/groupchat.ts, src/features/agents/coordpanel/groupChatModel.ts, src/features/agents/coordpanel/swarmStackModel.ts, src/features/agents/coordpanel/tokenCostModel.ts, src/features/agents/coordpanel/FullReportDrawer.tsx, src/features/agents/coordpanel/UnifiedGroupDeck.tsx, src/features/agents/coordpanel/CoordGroupChat.tsx, src/features/agents/cpages/Conversation.tsx, src/features/agents/cpages/AllInOneCoordPanel.tsx, src/features/agents/cpages/PageKeys.tsx, src/features/agents/AgentsLeft.tsx
 // node --import ./tests/lib/ts-resolve.mjs tests/cpanel-full-reports.mjs   (no browser)
 // 📋 J, 23 Dec 2026: "i want coordinators to report to me in the cpanel with a message that expands everything they would give me in the app".
+import * as termsPlain from "./lib/terms-plain.mjs";
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -27,7 +28,7 @@ const read = (p) => readFileSync(new URL("../src/features/agents/" + p, import.m
 function load(path, modules) {
   const { outputText } = ts.transpileModule(read(path), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX } });
   const out = {};
-  new Function("exports", "require", outputText)(out, (k) => { assert.ok(k in modules, `unexpected import ${k} in ${path}`); return modules[k]; });
+  new Function("exports", "require", outputText)(out, (k) => { if (k === "@/features/terms/TermText") return termsPlain; assert.ok(k in modules, `unexpected import ${k} in ${path}`); return modules[k]; });
   return out;
 }
 const base = { react: React, "react/jsx-runtime": jsx };

@@ -10,6 +10,8 @@ import { bareLabel } from "@/features/rounds/rateRules";
 import { pollHelper, readSince, sinceStart } from "../since";
 import { saveSmall } from "@/core/keepSmall";
 import { FullReportDrawer } from "../coordpanel/FullReportDrawer";
+import { TermWords } from "@/features/terms/TermText";
+import { WordsKey } from "@/features/terms/WordsKey";
 import { boxRows, fillsLine, fullReportOf, hasJMention, ideaWordsFor, isOriginRef, mentionsJ, normalizeMessages, normalizeProfiles, originsOf, plainSummary, reportMeta, splitMentions, typedWords, type ChatMessage, type Origin } from "../coordpanel/groupChatModel";
 import { askerLabel, chatFinder, chatName, isBareFamily, labelWithIcon, recipientName, replySender, replySpeaker, senderName, shownProfiles, type SenderInput } from "../coordpanel/senderName";
 import { AT_J_GOLD, AtJFilter, OriginChips } from "../coordpanel/UnifiedGroupDeck";
@@ -246,9 +248,9 @@ export function agentWords(raw:string) {
 }
 /** The words with each @J as a gold pill. */
 function Mentions({text}:{text:string}) {
-  return <>{splitMentions(text).map((p,i)=>p.mention
+  return <TermWords text={text}>{(words)=>splitMentions(text).map((p,i)=>p.mention
     ? <mark key={i} data-at-j="" className="inline-block whitespace-nowrap rounded-full px-1.5 font-black" style={{background:AT_J_GOLD,color:"#1c1300",fontSize:"0.92em",lineHeight:1.35}}>@J</mark>
-    : p.text)}</>;
+    : <React.Fragment key={i}>{words(p.text)}</React.Fragment>)}</TermWords>;
 }
 /** J's words behind a note's id, from the Helper. Asked only when he presses an Origin chip. */
 async function findIdea(id:string) {
@@ -546,7 +548,7 @@ export function Conversation({now,embedded=false}:{now:number;embedded?:boolean}
       {whoTo==="group" && header.toggle("live", "Live")}
     </header>
     {header.options && <div className="flex max-h-[28%] min-h-0 shrink-0 flex-wrap items-center gap-1 overflow-y-auto [overflow-wrap:anywhere]">
-      <FontPicker/>{!embedded && <LaneSwitch/>}
+      <FontPicker/><WordsKey height={22}/>{!embedded && <LaneSwitch/>}
       {opus.map(c=><span key={c.id} className="rounded-full border border-orange-400/40 bg-orange-400/10 px-2 py-1 font-mono text-plain text-orange-300">● {scrub(priv,c.model)}</span>)}
       <button type="button" data-preview-launch="" onClick={()=>requestRound("rounds")} style={{color:"#89dfc5",fontSize:11.5}}>Sandbox rounds</button>
       <button type="button" data-wounds-launch="" onClick={()=>requestRound("wounds")} style={{color:"#ffcf90",fontSize:11.5}}>Shoot mobs</button>

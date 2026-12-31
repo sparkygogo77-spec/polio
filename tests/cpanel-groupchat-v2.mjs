@@ -2,6 +2,7 @@
 // node --import ./tests/lib/ts-resolve.mjs tests/cpanel-groupchat-v2.mjs   (also runs plain: it registers the resolver itself)
 // 💬 CPANELCHAT v2 (J, 21 Dec 2026): model bubble colours J can swap, effort badge, prompt/return details, Opus first-class,
 // shipped-work thumbnail → open + 2.2 s edge trace, Code/Doc tabs, reply threads, and the feed scrolling to its last question.
+import * as termsPlain from "./lib/terms-plain.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import "./lib/ts-resolve.mjs";
@@ -362,7 +363,7 @@ Object.assign(globalThis, { window: dom.window, document: dom.window.document, g
 const { createRoot } = await import("react-dom/client");
 const load = (path, mods) => {
   const { outputText } = ts.transpileModule(src(path), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX } });
-  const out = {}; new Function("exports", "require", outputText)(out, (k) => { assert.ok(k in mods, "no stand-in for " + k); return mods[k]; }); return out;
+  const out = {}; new Function("exports", "require", outputText)(out, (k) => { if (k === "@/features/terms/TermText") return termsPlain; assert.ok(k in mods, "no stand-in for " + k); return mods[k]; }); return out;
 };
 const base = { react: React, "react/jsx-runtime": jsx };
 const drawerMod = load("src/features/agents/coordpanel/FullReportDrawer.tsx", base);

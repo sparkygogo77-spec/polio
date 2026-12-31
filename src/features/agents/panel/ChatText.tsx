@@ -15,6 +15,8 @@ import { pointLinesOf } from "./pointLines";
 import { PointLines } from "./PointAnswer";
 import { Chip, WordChip } from "./chips/Chip";
 import { sentRuns } from "./chips/sentChips";
+import { TermWords, type Mark } from "@/features/terms/TermText";
+import { WordsKey } from "@/features/terms/WordsKey";
 
 const INK = "#f6f1ff", DIM = "#9aa6b8";
 const MENU_W = 214;
@@ -59,7 +61,7 @@ export function ChatTextKey({ tone = "#9fe3ff", compact = false, chatId }: { ton
   }, [open]);
   const pill = (on: boolean): React.CSSProperties => ({ height: 22, padding: "0 8px", borderRadius: 6, fontSize: 11, fontWeight: 800, color: on ? "#04121c" : INK, background: on ? tone : "transparent", border: `1px solid ${on ? tone : "rgba(255,255,255,.22)"}`, cursor: "pointer" });
   const h = compact ? 18 : 26;
-  return (
+  return (<>
     <span ref={me} data-chat-text="" style={{ position: "relative", display: "inline-flex" }} onClick={(e) => e.stopPropagation()}>
       <button type="button" data-chat-text-key="" aria-expanded={open} aria-label="Chat text: size, font, yours and the chat's"
         title={`Chat text: ${p.size}px · ${CHAT_FONTS[p.font].label} · ${TELL_WORDS[p.tell]}`} onClick={flip}
@@ -98,7 +100,8 @@ export function ChatTextKey({ tone = "#9fe3ff", compact = false, chatId }: { ton
         </span>
       ) : null}
     </span>
-  );
+    <WordsKey height={h} />
+  </>);
 }
 
 /**
@@ -183,8 +186,8 @@ export function NoteLines({ text, tint: _tint, pics = [] }: { text: string; tint
  * `head` is an optional small line above it (the time). J's lines are always numbered and folded (NoteLines).
  */
 /** Words with their `**bold**` runs drawn bold (the asterisks are not shown). */
-function Bolded({ text }: { text: string }) {
-  return <>{boldRuns(text).map((r, i) => (r.bold ? <b key={i}>{r.text}</b> : <React.Fragment key={i}>{r.text}</React.Fragment>))}</>;
+function bolded(text: string, mark: Mark) {
+  return boldRuns(text).map((r, i) => (r.bold ? <b key={i}>{mark(r.text)}</b> : <React.Fragment key={i}>{mark(r.text)}</React.Fragment>));
 }
 
 /**
@@ -194,21 +197,22 @@ function Bolded({ text }: { text: string }) {
 function Sectioned({ text }: { text: string }) {
   /* 🟡 GOLDTEXT: an answer written one line per point, each naming its chat, reads as coloured links to the panes. */
   const points = pointLinesOf(text);
-  if (points) return <PointLines lines={points} />;
+  if (points) return <TermWords text={text} linked>{() => <PointLines lines={points} />}</TermWords>;
   const parts = sectionsOf(text);
-  if (parts.length === 1 && parts[0]!.kind === "lead") return <span data-chat-text-body="" style={{ minWidth: 0, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{text}</span>;
-  return (
+  if (parts.length === 1 && parts[0]!.kind === "lead") return <span data-chat-text-body="" style={{ minWidth: 0, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}><TermWords text={text}>{(mark) => mark(text)}</TermWords></span>;
+  /* 📖 TERMTABS: one `mark` for the whole message, called in reading order, so a new word is marked once. */
+  return <TermWords text={text}>{(mark) => (
     <span data-chat-text-body="" data-chat-sections={parts.length} style={{ minWidth: 0, flex: "1 1 auto", display: "flex", flexDirection: "column", gap: 6 }}>
       {parts.map((p, i) => p.kind === "lead"
-        ? <span key={i} data-chat-section="lead" style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}><Bolded text={p.body} /></span>
+        ? <span key={i} data-chat-section="lead" style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{bolded(p.body, mark)}</span>
         : (
           <span key={i} data-chat-section={p.kind} style={{ display: "block", padding: "6px 9px 7px", borderRadius: 8, background: `${SECTION_INK[p.kind]}1f`, boxShadow: `inset 0 0 0 1px ${SECTION_INK[p.kind]}55` }}>
             <b data-chat-section-head="" style={{ display: "block", color: SECTION_INK[p.kind], fontSize: "0.86em", letterSpacing: ".04em", textTransform: "uppercase", marginBottom: p.body ? 3 : 0 }}>{p.label}</b>
-            {p.body ? <span style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}><Bolded text={p.body} /></span> : null}
+            {p.body ? <span style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{bolded(p.body, mark)}</span> : null}
           </span>
         ))}
     </span>
-  );
+  )}</TermWords>;
 }
 
 export function ChatLine({ who, text, head, lead, prefs, ink = INK, log = "#8f899e", dataAttrs, pics }: { who: "you" | "them" | "log"; text: string; head?: React.ReactNode; lead?: React.ReactNode; prefs: ChatTextPrefs; ink?: string; log?: string; dataAttrs?: Record<string, string | undefined>; pics?: readonly { line: number; src: string; name?: string }[] }) {
