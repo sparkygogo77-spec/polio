@@ -87,6 +87,7 @@ import { PaneQueue, QueueLine, StartCards } from "./queue/QueueLine";
 import { StartPage } from "./queue/start/StartPage";
 import { startCardsOf } from "./queue/queue";
 import { AgentChatsPage } from "./cpages/agentchats/AgentChatsPage";
+import { usePostTarget } from "./cpages/agentchats/ChatPosts";
 import { NO_NAME, isRawId, withoutEmoji } from "./cpages/agentchats/rules";
 import { leadingIcon } from "./desktopTitle";
 import { deskTitleOf, useDesktopTitles } from "./cpages/agentchats/store";
@@ -1684,6 +1685,8 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
   const cpages = useCPages();
   /* 📖 C129PAGE: the names J typed himself; on the All chats page they win over the apps' titles. */
   const typedNames = React.useMemo(() => (feed?.coordinators ?? []).flatMap((c) => c.chats).filter((x) => x.namedAt).map((x) => ({ id: x.id, code: x.code, name: [x.emoji, x.code || (x.realName ?? x.name)].filter(Boolean).join(" ") })), [feed]);
+  /* ✉️ CHATPOST: the chat open on All chats; the terminal line sends to it while it is on screen. */
+  const postTarget = usePostTarget(typedNames);
   const controlsOpen = useHeadControls();
   /* 🧩 SETPICK 4 part G: every open question and round on one cube, newest first; none left behind. */
   /* 🧪 SANDBOXQ (J, 6 Dec 10:51: "questions are not being added to the cube"): the cube holds every open question and round of its chat, as before QBOARD split them. */
@@ -2580,7 +2583,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                         Part 3 (J's Builder note, 23 Nov: "this textbox im currently texting from should actually be the bottom
                         terminal line"): the message box is always here and its typing row IS the line: a click types at once,
                         the chevron opens the messages above it, Esc shuts them. Edits fold into +N at the line's left. */}
-                    <MessageVoid bare open={termOpen} onEscape={() => setTermOpen(false)} onOpen={() => setTermOpen(true)} lineH={TERM_LINE_H}
+                    <MessageVoid bare open={termOpen} toAgent={cpage === "agents" && !page && !cubeChat && !priv && !(products || filesOpen || settingsHere || mapHere || termOpen) ? postTarget : null} onEscape={() => setTermOpen(false)} onOpen={() => setTermOpen(true)} lineH={TERM_LINE_H}
                       lineStart={null /* 📝 NOTES: the notes always stand above the line now; the +N key that folded them is gone (undo: put <EditsButton tone={cc.outer} /> back) */}
                       lineEnd={(
                         <>
