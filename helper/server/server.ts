@@ -306,27 +306,37 @@ export async function startHelperServer(opts: {
   let port = opts.port ?? HELPER_PORT;
   const extraOrigins = new Set((opts.extraBuilderOrigins ?? []).filter((o) => /^http:\/\/127\.0\.0\.1:\d{4,5}$/.test(o)));
   const testServersFile = opts.lanes ? join(dirname(opts.lanes.file), "sessions", "test-servers.json") : null;
-  let previewCache: { mtimeMs: number; origins: Set<string> } = { mtimeMs: -1, origins: new Set() };
+  let previewCache = { mtimeMs: -1, origins: new Set<string>(), owned: new Map<string, number>() };
   const previewOrigins = (): Set<string> => {
     if (!testServersFile) return extraOrigins;
     try {
       const st = statSync(testServersFile);
       if (st.mtimeMs !== previewCache.mtimeMs) {
         const next = new Set(extraOrigins);
-        const raw = JSON.parse(readFileSync(testServersFile, "utf8")) as { items?: { url?: unknown }[] };
+        const owned = new Map<string, number>();
+        const raw = JSON.parse(readFileSync(testServersFile, "utf8")) as { items?: { url?: unknown; id?: string; ownerPid?: number }[] };
         for (const item of raw?.items ?? []) {
           if (typeof item?.url !== "string") continue;
           try {
             const u = new URL(item.url);
             const p = Number(u.port);
             if (u.protocol === "http:" && u.hostname === "127.0.0.1" && p >= 1024 && p <= 65535 && p !== port) {
-              next.add(u.origin);
+              if (item.id === "local-builder-workspace") {
+                if (typeof item.ownerPid === "number" && Number.isSafeInteger(item.ownerPid) && item.ownerPid > 0) owned.set(u.origin, item.ownerPid);
+              } else next.add(u.origin);
             }
           } catch { /* ignore malformed entry */ }
         }
-        previewCache = { mtimeMs: st.mtimeMs, origins: next };
+        previewCache = { mtimeMs: st.mtimeMs, origins: next, owned };
       }
-      return previewCache.origins;
+      // A force-closed launcher cannot remove its entry. Check even on a cache hit.
+      if (!previewCache.owned.size) return previewCache.origins;
+      const active = new Set(previewCache.origins);
+      for (const [origin, pid] of previewCache.owned) {
+        try { process.kill(pid, 0); active.add(origin); }
+        catch { previewCache.owned.delete(origin); }
+      }
+      return active;
     } catch {
       return extraOrigins;
     }

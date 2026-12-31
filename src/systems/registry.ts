@@ -140,6 +140,36 @@ export const SYSTEMS_CATALOG: readonly SystemManifest[] = [
     defaultEnabled: true,
     load: () => import("./lightsaber-lab/LightsaberLabSystem").then((m) => ({ default: m.LightsaberLabSystem })),
   },
+  {
+    id: "pc-benchmark-hud",
+    name: "PC Optimization Benchmark & Live Infographic HUD",
+    shortName: "PC Benchmark HUD",
+    tagline: "Before/After Task Manager benchmark, calibrated gain predictor & customizable corner HUD.",
+    description:
+      "Universal Builder benchmark & corner HUD system: measures real Before vs After process/RAM/CPU gains from Polio PC Control Center optimizations, calibrates future-user gain estimates, and floats customizable live infographics in any screen corner.",
+    category: "hardware",
+    accent: "#6366f1",
+    estBundleKb: 24,
+    runtimeTech: ["Live Loopback Feed", "Calibrated Predictor", "Floating Corner HUD"],
+    defaultEnabled: true,
+    supportsFloat: true,
+    load: () => import("./pc-benchmark-hud/SystemView").then((m) => ({ default: m.PcBenchmarkHudSystemView })),
+    loadFloat: () => import("./pc-benchmark-hud/FloatView").then((m) => ({ default: m.PcBenchmarkHudFloatView })),
+  },
+  {
+    id: "bmw-car-screen",
+    name: "2022 BMW 540i Ultrawide Builder Screen (Android Auto)",
+    shortName: "BMW 540i Screen",
+    tagline: "Customizable 10.25\"/12.3\" iDrive 7 widescreen: Builder agents, voice, PC HUD, B58 drive & EQ.",
+    description:
+      "Ultrawide touch-first Builder dashboard designed for a 2022 BMW 540i (G30 LCI iDrive 7) with Wireless Android Auto companion support: add, remove, or reorder Builder Agents & Voice, Live PC Benchmark HUD, B58 Drive Modes, Media/Harman Kardon EQ, and Quick Nav.",
+    category: "automotive",
+    accent: "#38bdf8",
+    estBundleKb: 28,
+    runtimeTech: ["iDrive 7 Ultrawide", "Web Speech Voice", "Android Auto Companion"],
+    defaultEnabled: true,
+    load: () => import("./bmw-car-screen/SystemView").then((m) => ({ default: m.BmwCarScreenSystemView })),
+  },
 ];
 
 export function getSystemById(id: string | undefined): SystemManifest | undefined {
