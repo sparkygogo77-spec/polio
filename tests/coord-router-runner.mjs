@@ -15,6 +15,7 @@ const root = mkdtempSync(join(tmpdir(), "router-runner-"));
 const seen = join(root, "seen"), queue = join(root, "sessions", "queue.json");
 for (const d of ["agents/neon", "work-a", "seen", "sessions"]) mkdirSync(join(root, d), { recursive: true });
 process.env.COORD_ROUTER_ROOT = root;
+process.env.POLIO_LOCAL_BUILDER = "1"; // as scripts/local-builder.mjs starts it
 process.env.COORD_ROUTER_FILE = queue;
 
 // Reads its options as the real senders do, so text that looks like an option would show up here as one.
@@ -38,7 +39,7 @@ writeFileSync(join(root, "agents/neon/dispatch-codex.mjs"), stub("codex"));
 
 const route = await import("../src/app/api/coord-router/route.ts");
 const origin = "http://127.0.0.1:3000";
-const req = (body) => new Request(origin, { headers: { host: "127.0.0.1:3000" }, ...(body ? { method: "POST", body: JSON.stringify(body) } : {}) });
+const req = (body) => new Request(origin, { headers: { host: "127.0.0.1:3000", "x-forwarded-for": "127.0.0.1" }, ...(body ? { method: "POST", body: JSON.stringify(body) } : {}) });
 const post = async (body, status = 200) => { const r = await route.POST(req(body)); assert.equal(r.status, status, JSON.stringify(body)); return r.json(); };
 const get = async () => (await route.GET(req())).json();
 const onDisk = () => JSON.parse(readFileSync(queue, "utf8"));

@@ -8,6 +8,7 @@ import { join } from "node:path";
 
 const dir = mkdtempSync(join(tmpdir(), "voice-chats-"));
 process.env.VOICE_CHATS_DIR = dir;
+process.env.POLIO_LOCAL_BUILDER = "1"; // as scripts/local-builder.mjs starts it
 process.env.LIVE_CALL_FILE = join(dir, "notes", "live-call.json");
 const now = Date.now();
 const iso = (ms) => new Date(ms).toISOString();
@@ -56,7 +57,7 @@ try {
 
   // Behind the local-session check, and the call folder is never written.
   const req = (headers = {}, body) => new Request("http://127.0.0.1:3000/api/live-call",
-    { headers: { host: "127.0.0.1:3000", ...headers }, ...(body ? { method: "POST", body: JSON.stringify(body) } : {}) });
+    { headers: { host: "127.0.0.1:3000", "x-forwarded-for": "127.0.0.1", ...headers }, ...(body ? { method: "POST", body: JSON.stringify(body) } : {}) });
   for (const h of [{ host: "polio-two.vercel.app" }, { origin: "https://remote.test" }, { "sec-fetch-site": "cross-site" }]) {
     const r = await GET(req(h));
     assert.equal(r.status, 403);
