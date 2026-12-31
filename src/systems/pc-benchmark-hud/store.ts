@@ -1,5 +1,6 @@
 "use client";
 import * as React from "react";
+import { fetchPcFeed, pollWhileVisible } from "./localFeed";
 import { computeDelta, validPoint } from "./predictor";
 import {
   DEFAULT_HUD_CONFIG,
@@ -11,7 +12,6 @@ import {
 
 const CONFIG_KEY = "polio.builder.pcHudConfig.v1";
 const BENCH_KEY = "polio.builder.pcBenchmark.v1";
-const FEED_URL = "http://127.0.0.1:47829/api/hud-feed";
 
 function readJson<T>(key: string, fallback: T): T {
   if (typeof window === "undefined") return fallback;
@@ -129,8 +129,8 @@ export function usePcHudFeed() {
         active = ctrl;
         const t = setTimeout(() => ctrl.abort(), 4000);
         try {
-          const r = await fetch(FEED_URL, { signal: ctrl.signal, cache: "no-store" });
-          if (r.ok) {
+          const r = await fetchPcFeed(ctrl.signal);
+          if (r?.ok) {
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
             const j = (await r.json()) as any;
             if (j && j.ok) {
@@ -180,7 +180,7 @@ export function usePcHudFeed() {
           active = undefined;
         }
       } catch {
-        // Offline / PC Control Center not running -> seamless Builder preview mode
+        // PC Control Center not running: sample numbers, labelled as such
       }
       if (!alive) return;
       const resolved = nextFeed ?? makePreviewFeed(loadLocalBench(), tick);
@@ -191,12 +191,11 @@ export function usePcHudFeed() {
       setRamHistory((h) => [...(changed ? [] : h.slice(-23)), resolved.ramPct]);
     }
 
-    void poll();
-    const id = window.setInterval(() => { void poll(); }, 2500);
+    const stop = pollWhileVisible(() => { void poll(); }, 2500);
     return () => {
       alive = false;
       active?.abort();
-      window.clearInterval(id);
+      stop();
     };
   }, []);
 

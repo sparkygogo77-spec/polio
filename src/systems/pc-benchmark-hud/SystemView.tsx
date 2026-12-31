@@ -8,6 +8,7 @@ import type { HudCorner } from "./types";
 
 export function PcBenchmarkHudSystemView({ onExit }: SystemMountProps) {
   const { config, updateConfig, feed, cpuHistory, ramHistory, capturePoint, resetBenchmark } = usePcHudFeed();
+  const sample = feed.source !== "live";
   const [previewFloating, setPreviewFloating] = React.useState(false);
 
   const delta = computeDelta(feed.benchmark.before, feed.benchmark.after);
@@ -46,7 +47,7 @@ export function PcBenchmarkHudSystemView({ onExit }: SystemMountProps) {
                 border: feed.source === "live" ? "1px solid rgba(34,197,94,0.4)" : "1px solid rgba(99,102,241,0.4)",
               }}
             >
-              {feed.source === "live" ? "LIVE: Connected to Polio PC Control Center" : "Builder Universal Preview (Open PC Control Center for Live PC Feed)"}
+              {feed.source === "live" ? "LIVE: Connected to Polio PC Control Center" : "SAMPLE DATA: not your PC. Live numbers need the Builder and PC Control Center running on your own PC"}
             </span>
           </div>
           <div style={{ color: "#8a9bb5", fontSize: 13, marginTop: 4 }}>
@@ -143,7 +144,7 @@ export function PcBenchmarkHudSystemView({ onExit }: SystemMountProps) {
 
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10 }}>
               <div style={{ padding: 12, borderRadius: 10, background: "#0b0e16", border: "1px solid #1e293b" }}>
-                <div style={{ color: "#8a9bb5", fontSize: 11 }}>BEFORE BASELINE</div>
+                <div style={{ color: "#8a9bb5", fontSize: 11 }}>BEFORE BASELINE{sample ? " (SAMPLE)" : ""}</div>
                 {feed.benchmark.before ? (
                   <div style={{ marginTop: 6, fontSize: 13 }}>
                     <div><b>{feed.benchmark.before.totalProcesses}</b> processes</div>
@@ -156,7 +157,7 @@ export function PcBenchmarkHudSystemView({ onExit }: SystemMountProps) {
               </div>
 
               <div style={{ padding: 12, borderRadius: 10, background: "#0b0e16", border: "1px solid #1e293b" }}>
-                <div style={{ color: "#8a9bb5", fontSize: 11 }}>AFTER OPTIMIZATION</div>
+                <div style={{ color: "#8a9bb5", fontSize: 11 }}>AFTER OPTIMIZATION{sample ? " (SIMULATED)" : ""}</div>
                 {feed.benchmark.after ? (
                   <div style={{ marginTop: 6, fontSize: 13 }}>
                     <div><b>{feed.benchmark.after.totalProcesses}</b> processes</div>
@@ -169,7 +170,7 @@ export function PcBenchmarkHudSystemView({ onExit }: SystemMountProps) {
               </div>
 
               <div style={{ padding: 12, borderRadius: 10, background: "rgba(34,197,94,0.08)", border: "1px solid rgba(34,197,94,0.3)" }}>
-                <div style={{ color: "#86efac", fontSize: 11, fontWeight: 700 }}>MEASURED GAIN</div>
+                <div style={{ color: "#86efac", fontSize: 11, fontWeight: 700 }}>{sample ? "SIMULATED GAIN (SAMPLE)" : "MEASURED GAIN"}</div>
                 {delta ? (
                   <div style={{ marginTop: 6, fontSize: 13, color: "#bbf7d0" }}>
                     <div><b>{formatChange(delta.procsSaved)}</b> processes</div>
@@ -185,7 +186,7 @@ export function PcBenchmarkHudSystemView({ onExit }: SystemMountProps) {
 
           <div style={card}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
-              <div style={{ fontWeight: 700, fontSize: 14 }}>2. Predicted Gains for Future Users (Before Optimizing)</div>
+              <div style={{ fontWeight: 700, fontSize: 14 }}>2. Estimated Gains for Future Users (Before Optimizing)</div>
               <span
                 style={{
                   fontSize: 11,
@@ -198,7 +199,7 @@ export function PcBenchmarkHudSystemView({ onExit }: SystemMountProps) {
                 {pred.confidence === "calibrated" ? `Calibrated (${pred.sampleCount} runs · ${pred.calibrationRatio}x)` : "Pre-run Model"}
               </span>
             </div>
-            <p style={{ margin: "0 0 12px", color: "#cbd5e1", fontSize: 13 }}>{pred.summary}</p>
+            <p style={{ margin: "0 0 12px", color: "#cbd5e1", fontSize: 13 }}>{sample ? "Worked out from sample numbers, not your PC. " : ""}{pred.summary}</p>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10 }}>
               <div style={{ padding: 10, borderRadius: 8, background: "#0b0e16", border: "1px solid #1e293b" }}>
                 <div style={{ color: "#8a9bb5", fontSize: 11 }}>Est. Process Drop</div>
