@@ -40,6 +40,14 @@ export function Thumb({ page, facts }: { page: PageId; facts: ThumbFacts }) {
       <span style={{ flex: "1 1 0", minWidth: 0, display: "flex", flexDirection: "column", justifyContent: "space-evenly", paddingLeft: 3, borderLeft: `1px solid ${c}66` }}>{[92, 70, 84, 46].map((w) => <i key={w} style={{ height: 2, borderRadius: 1, width: `${w}%`, background: c }} />)}</span>
     </span>;
   }
+  if (page === "hub") {
+    /* The page in small: who is working along the top, the group chat's lines under them. */
+    const live = facts.chats.filter((x) => x.state === "work").slice(0, 4);
+    return <span aria-hidden style={{ display: "flex", flexDirection: "column", gap: 3, width: "100%", height: "100%" }}>
+      <span style={{ flex: "0 0 38%", display: "flex", gap: 2 }}>{live.length ? live.map((x) => <i key={x.id} style={{ ...cell, flex: "1 1 0", background: paneFill(x.tone), borderBottom: `2px solid ${STATE_COLOUR.work}` }} />) : <i style={{ ...cell, flex: "1 1 0", border: `1px dashed ${c}66` }} />}</span>
+      <span style={{ flex: "1 1 0", minHeight: 0, display: "flex", flexDirection: "column", justifyContent: "space-evenly" }}>{[[0, 64], [30, 70], [0, 48]].map(([x, w], i) => <i key={i} style={{ height: 2, borderRadius: 1, marginLeft: `${x}%`, width: `${w}%`, background: c }} />)}</span>
+    </span>;
+  }
   if (page === "notes") {
     const list = facts.notes.slice(0, 5);
     return !list.length ? none : <span aria-hidden style={{ display: "flex", flexDirection: "column", justifyContent: "space-evenly", width: "100%", height: "100%" }}>{list.map((n, i) => <i key={i} style={{ height: 2, borderRadius: 1, width: `${Math.max(22, Math.min(100, n.len * 1.4))}%`, background: c, opacity: n.done ? 1 : 0.42 }} />)}</span>;

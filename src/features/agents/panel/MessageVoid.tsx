@@ -48,6 +48,9 @@ import { edgeOn, groundOf, loadNoteBox, useNoteBox } from "../coordpanel/noteBox
 import { usePartLook } from "./partLook";
 import { ModelKey, defaultRunsLine } from "../coordpanel/ModelKey";
 import { NanoBox } from "../coordpanel/NanoBox";
+import { TerminalTools, useHint } from "./terminalTools";
+import { VoicePromptButton } from "../park/VoicePromptButton";
+import { mergeTranscript } from "../park/voicePrompt";
 import { dropHasText, readDrop } from "../coordpanel/dropFiles";
 import { letterOf, useInk, useStackNotes } from "@/features/markup/noteInks";
 import { keepRef } from "./mention/refs";
@@ -700,6 +703,30 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
     setText(""); clearPictures();
   };
   const sendLabel = forAgent && toAgent ? toAgent.name : forChat ? chatCalled : toCalled ? askerName(toCalled, priv) : "coordinator";
+  /* 🎙 What J says joins the end of the line. Words that finish while a send is on its way wait for it: the send empties the
+     line, and they are the next draft. */
+  const spoken = React.useRef<React.SetStateAction<string>[]>([]);
+  const speak = (words: React.SetStateAction<string>) => {
+    const next = typeof words === "function" ? words(textRef.current) : words;
+    changeText(next);
+    /* A new value puts the caret at its end; a selection set here later could undo one J makes right after. */
+    setCaretLine(next.split("\n").length - 1);
+  };
+  const hear = (words: React.SetStateAction<string>) => { if (busy) spoken.current.push(words); else speak(words); };
+  React.useEffect(() => { if (!busy) for (const w of spoken.current.splice(0)) speak(w); }, [busy]); // eslint-disable-line react-hooks/exhaustive-deps
+  /* 🖥 The desktop window's own tools: the next prompt it offers (Tab takes it) and dictation on this PC. In the Builder there are none. */
+  const tools = React.useContext(TerminalTools);
+  const sentList = useSentNotes((st) => st.list);
+  const target = forAgent ? undefined : forChat ? toChat?.chat.id : recipient?.id;
+  const eligible = bare && tools && !priv && !text.trim() && !busy && !toNew && !question && !answerTo && !pictureCount && !kept.length && !foldedLines.length ? target : undefined;
+  const request = React.useMemo(() => {
+    if (!eligible || !tools) return "";
+    const replies = forChat ? toChat?.chat.messages : picked ? feed?.coordinators.flatMap((c) => c.chats).find((c) => c.id === eligible)?.messages : coord?.messages;
+    return tools.context(eligible, said, sentList, replies ?? []);
+  }, [eligible, tools, said, sentList, forChat, toChat?.chat.messages, picked, feed, coord?.messages]);
+  const { words: hint, source: hintFrom } = useHint(request, tools?.suggest);
+  const appendWords = (words: string) => { speak((was) => mergeTranscript(was, words, true)); typing.current?.focus(); };
+  const acceptHint = () => { if (hint && !textRef.current.trim() && !typing.current?.value.trim()) appendWords(hint); };
   const sendToChat = async () => {
     if (!busy && tokensIn(text).some((t) => t.kind === "round")) { setBusy(true); const said = await sendRoundsInPrompt(text.trim()); setBusy(false); if (said != null) { setSays(said); if (said.startsWith("Sent as")) sentText(); return; } }
     const words = expandRefs(text.trim());
@@ -842,7 +869,6 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
     const m = c?.messages;
     return m && m.length ? String(m[m.length - 1]?.at ?? "") : "";
   }, [coord, lastThem, feed]);
-  const sentList = useSentNotes((st) => st.list);
   const [answered, sentTo] = answeredOf(sentList, lastAt);
   // The chat log is scoped to this seat. Keep unanswered notes from other seats reachable too.
   const [roundOpen, setRoundOpen] = React.useState(false);
@@ -876,12 +902,16 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
           </div>
           {/* ✉️ CHATPOST: the box's own letters are see-through, its placeholder too, so where an empty line goes is written here. */}
           {bare && forAgent && !text ? <span aria-hidden data-void-agent-hint="" style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", padding: "0 8px", pointerEvents: "none" }}><span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: 13, color: "#ff9fdd" }}>Message {sendLabel}</span></span> : null}
+          {/* Spaces alone hide the placeholder, so the offer is written here then. */}
+          {hint && text ? <span data-neon-blank-hint="" aria-hidden style={{ font: LINE_TYPE, ...lineFace }}>{hint}</span> : null}
           <textarea ref={typing} data-void-text-input="" data-terminal-line={bare ? "" : undefined} aria-label={question && !forChat && !forAgent ? `Answer, or say something to ${sendLabel}` : `Say something to ${sendLabel}`} data-void-to={forAgent ? toAgent?.id : forChat ? toChat?.chat.id : recipient?.id}
-            placeholder={forChat && toChat ? `Say something to ${askerTag(toChat.chat, priv)} about this` : forAgent ? `Message ${sendLabel}` : question ? "Type an answer, a note, or a new chat's brief" : `Say something to ${sendLabel}`}
+            autoFocus={bare && !!tools} data-next-prompt={hint || undefined}
+            placeholder={hint || (forChat && toChat ? `Say something to ${askerTag(toChat.chat, priv)} about this` : forAgent ? `Message ${sendLabel}` : question ? "Type an answer, a note, or a new chat's brief" : `Say something to ${sendLabel}`)}
             value={text} rows={bare ? 1 : 2} onChange={(e) => typedOn(e.target)} onSelect={(e) => lineOf(e.currentTarget)}
             onMouseMove={(e) => pointAt(e.clientX, e.clientY)} onMouseLeave={() => setInlineBig(null)}
             onKeyDown={(e) => {
               e.stopPropagation();
+              if (hint && e.key === "Tab" && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && !e.nativeEvent.isComposing && !e.currentTarget.value.trim()) { e.preventDefault(); acceptHint(); return; }
               if (e.key === "Escape" && bare && onEscape) { e.preventDefault(); onEscape(); return; }
               const k = e.key.toLowerCase();
               if ((e.ctrlKey || e.metaKey) && !e.altKey && (k === "z" || k === "y")) { e.preventDefault(); stepBack(k === "y" || e.shiftKey ? "redo" : "undo"); return; }
@@ -931,6 +961,8 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
           {/* ✉ MSGBOX Part 3, P3.2 (J, 28 Nov: "the iterations button which Id prefer stayed to the right of the prompt
               since its unnecessarily on top of it … a button that has a sphere cone and cube icon the three in one"): at
               the line's right; the glyph is a placeholder until 🔵 ICONS draws the real one. */}
+          {/* 🎙 Dictate, by the words it writes. The desktop window brings its own, which works in every browser. */}
+          {tools ? null : <VoicePromptButton draft={text} setDraft={hear} bare />}
           {bare ? null : <IterKey iter={iter} tone={colour.outer} />}
           {bare ? <LineKeys.Provider value={gridKeys}>{lineEnd}</LineKeys.Provider> : null}
         </span>
@@ -1058,6 +1090,18 @@ export function MessageVoid({ coord, feed = null, colour, priv, look = "pour", q
             style={{ alignSelf: "flex-end", marginRight: 8, height: 22, padding: "0 10px", borderRadius: 6, fontSize: 11, fontWeight: 800, cursor: text.trim() ? "pointer" : "default", color: "#06130a", background: colour.outer, border: 0, opacity: text.trim() ? 1 : 0.55 }}>Answer</button>
         ) : null}
         {bare ? typeRow : null}
+        {bare && tools ? (
+          <div data-neon-input-tools="">
+            {hint ? <button type="button" aria-label="Use suggested prompt" title={hint} data-suggestion-source={hintFrom} onClick={acceptHint}><kbd>Tab</kbd><span>Use suggestion</span></button> : null}
+            {!priv && target === "antigravity-neon-1" ? (
+              <button type="button" data-neon-predictor="" aria-pressed={tools.haiku} onClick={tools.toggle}
+                title={tools.haiku ? "Switch back to local suggestions" : "Use Claude Haiku for follow-ups. Shares up to four recent exchanges with Claude and uses your quota."}>
+                {!tools.haiku ? "Local" : hintFrom === "pending" ? "Haiku…" : hintFrom === "fallback" || hintFrom === "local" ? "Haiku · local" : "Haiku"}
+              </button>
+            ) : null}
+            <tools.Voice onWords={appendWords} disabled={busy} />
+          </div>
+        ) : null}
       </form>
     </section>
   );

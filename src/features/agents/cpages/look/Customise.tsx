@@ -5,6 +5,8 @@
  */
 import * as React from "react";
 import { ChevronLeft, ChevronRight, RotateCcw, SlidersHorizontal, Undo2, X } from "lucide-react";
+import { ZOOM_PANES, useZoom } from "../../coordpanel/RedundantPruner";
+import { TerminalTools } from "../../panel/terminalTools";
 import { Spectrum } from "../../panel/fontboard/Spectrum";
 import { PAGE, PAGE_IDS, type PageId } from "../pages";
 import { DEFAULTS, NAME_MAX, OWN_MAX, PROMPT_WAYS, RANGE, READY, TOOL_WAYS, cleanName, fromText, moved, ordered, toText, turned, wears, withOwn, withoutOwn, type PanelLook } from "./rules";
@@ -30,6 +32,28 @@ const SLIDERS = [
   { k: "width", name: "Reading width", say: (v: number) => (v ? `${v}` : "Full") },
 ] as const;
 const INKS = [{ k: "promptInk", name: "Your prompts" }, { k: "agentInk", name: "Agent's words" }, { k: "toolInk", name: "Tool lines" }] as const;
+
+/** Each pane's own zoom. The desktop window is the C-Panel alone, so it offers only that one. */
+function ZoomGroup() {
+  const [zoom, change] = useZoom();
+  const hosted = React.useContext(TerminalTools) !== null;
+  return (
+    <div data-cplook-group="">
+      <h3>Zoom</h3>
+      {ZOOM_PANES.filter((p) => !hosted || p.id === "cpanel").map((p) => {
+        const v = zoom[p.keys[0]], off = p.keys.some((k) => zoom[k] !== 100);
+        return (
+          <div key={p.id} data-cplook-row="">
+            <label htmlFor={`cplook-zoom-${p.id}`}>{p.name}</label>
+            <input id={`cplook-zoom-${p.id}`} data-cplook-zoom={p.id} type="range" min={70} max={130} step={5} value={v} aria-valuetext={`${v}%`} onChange={(e) => change(p.keys, e.target.valueAsNumber)} />
+            <output>{v}%</output>
+            {off ? <button type="button" data-bare="" data-cplook-zoom-reset={p.id} aria-label={`Reset the zoom of ${p.name}`} title={`Reset the zoom of ${p.name}`} onClick={() => change(p.keys, 100)}><RotateCcw aria-hidden size={13} /></button> : <span />}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
 
 export function Customise({ hidden }: { hidden: readonly PageId[] }) {
   const { look, own, past } = useLookStore();
@@ -85,7 +109,7 @@ export function Customise({ hidden }: { hidden: readonly PageId[] }) {
       <div data-cplook-head="">
         <b style={{ flex: 1, fontSize: 13 }}>Customise</b>
         <button type="button" data-cplook-undo="" aria-disabled={!past.length} onClick={() => { setSaid(null); undo(hidden); }}><Undo2 aria-hidden size={13} />Undo</button>
-        <button type="button" data-cplook-all="" title="Everything back to how it came. Your saved looks stay." onClick={() => { setSaid(null); change("", { look: DEFAULTS, hidden: [] }, hidden); }}>Reset all</button>
+        <button type="button" data-cplook-all="" title="Everything but the zoom back to how it came. Your saved looks stay." onClick={() => { setSaid(null); change("", { look: DEFAULTS, hidden: [] }, hidden); }}>Reset all</button>
         <button type="button" data-bare="" data-cplook-shut="" aria-label="Close Customise" onClick={shut}><X aria-hidden size={14} /></button>
       </div>
       {said ? <div data-cplook-said={said.bad ? "bad" : "ok"} role="status" style={{ flex: "none", padding: "5px 8px", color: said.bad ? "#ff8fa3" : "#3dffae" }}>{said.words}</div> : null}
@@ -142,6 +166,8 @@ export function Customise({ hidden }: { hidden: readonly PageId[] }) {
           {ways("prompts", "Prompts", PROMPT_WAYS)}
           <span style={{ color: "#b9b2cf", fontSize: 12 }}>Text size changes every page. The rest changes pages where you read a chat.</span>
         </div>
+
+        <ZoomGroup />
 
         <div data-cplook-group="">
           <h3>Colours</h3>

@@ -74,6 +74,32 @@ export function finds(c: AgentChat, search: string, name = c.title): boolean {
   return search.toLowerCase().split(/\s+/).filter(Boolean).every((w) => hay.includes(w));
 }
 
+/** One row of the list: the chat, and the runs of the same job it stands for. */
+export interface ChatRow { chat: AgentChat; earlier: AgentChat[] }
+/**
+ * One row per chat, in the list's own order. Neon starts a job again under the same code word, which left a row for every
+ * try, and one session can be listed under two ids. The newest stands for them all, or the one still working. Two tries
+ * working at once are both shown.
+ */
+export function onePerChat(list: readonly AgentChat[]): ChatRow[] {
+  const rows: ChatRow[] = [], byKey = new Map<string, ChatRow>();
+  for (const c of list) {
+    const session = `${c.app}:${c.sessionId}`, job = c.startedBy === "neon" && c.code ? `${c.app}:job:${c.code.toUpperCase()}` : "";
+    const same = byKey.get(session), row = same ?? (job ? byKey.get(job) : undefined);
+    if (row && (same || c.state !== "working" || row.chat.state !== "working")) {
+      if (c.state === "working" && row.chat.state !== "working") { row.earlier.unshift(row.chat); row.chat = c; }
+      else row.earlier.push(c);
+      byKey.set(session, row);
+      continue;
+    }
+    const next: ChatRow = { chat: c, earlier: [] };
+    rows.push(next);
+    byKey.set(session, next);
+    if (job && !row) byKey.set(job, next);
+  }
+  return rows;
+}
+
 export const STATE_WORD: Record<RunState, string> = { working: "Working", done: "Done", failed: "Failed", stopped: "Stopped", unknown: "Not known" };
 export const STATE_TONE: Record<RunState, string> = { working: "#35c8ff", done: "#3dffae", failed: "#ff6b6b", stopped: "#ffc83d", unknown: "#9aa6b8" };
 export function formatElapsed(sec: number): string {

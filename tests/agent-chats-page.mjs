@@ -40,6 +40,19 @@ assert.equal(R.modelWords("claude-haiku-4-5-20251001", null), "Haiku 4.5");
 assert.equal(R.modelWords("gpt-6.3-astra", null), "gpt-6.3-astra");
 assert.deepEqual(["1", "2", "3", "4"].map((n) => R.starterWords(by(n))), ["Claude app", "A terminal", "Neon", "Codex app"]);
 
+/* ---- one row per chat */
+{
+  const neon = (n, code, state) => raw(n, { startedBy: "neon", code, state });
+  const rows = (...list) => R.onePerChat(R.readChats(list)).map((r) => [r.chat, ...r.earlier].map((c) => c.sessionId.at(-1)).join("<"));
+  assert.deepEqual(rows(neon(1, "JOB", "done"), neon(2, "JOB", "failed"), neon(3, "OTHER", "done"), neon(4, "job", "done")), ["1<2<4", "3"], "tries of one job share a row, the newest first");
+  assert.deepEqual(rows(neon(1, "JOB", "failed"), neon(2, "JOB", "working")), ["2<1"], "a working try is never folded behind a finished one");
+  assert.deepEqual(rows(neon(1, "JOB", "working"), neon(2, "JOB", "working")), ["1", "2"], "two at work are both shown");
+  assert.deepEqual(rows(raw(1, { code: "JOB" }), raw(2, { code: "JOB" }), raw(3)), ["1", "2", "3"], "chats Neon did not start are never joined by code");
+  const twice = { ...raw(2), id: "claude:second", sessionId: raw(1).sessionId };
+  assert.equal(R.onePerChat(R.readChats([raw(1), twice])).length, 1, "one session is one row");
+  assert.deepEqual(R.onePerChat(chats).map((r) => r.chat), chats, "nothing to join, nothing moves");
+}
+
 /* ---- messages left for a chat */
 {
   const c = by("x5"), to = postAddress(c), at = (n) => new Date(now + n * 1000).toISOString(), people = [{ id: "antigravity-neon-1", name: "Neon Ember", desktopTitle: c.title }, { id: "claude", name: "Claude" }];

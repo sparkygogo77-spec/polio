@@ -29,9 +29,11 @@ export interface VoicePromptButtonProps {
   draft: string;
   setDraft: Dispatch<SetStateAction<string>>;
   lang?: string;
+  /** Only the mic and what it hears: no size of the prompt beside it. */
+  bare?: boolean;
 }
 
-export function VoicePromptButton({ draft, setDraft, lang }: VoicePromptButtonProps) {
+export function VoicePromptButton({ draft, setDraft, lang, bare = false }: VoicePromptButtonProps) {
   const [supported, setSupported] = useState(false);
   const [listening, setListening] = useState(false);
   const [preview, setPreview] = useState("");
@@ -110,7 +112,7 @@ export function VoicePromptButton({ draft, setDraft, lang }: VoicePromptButtonPr
     listening ? "Stop dictation" : "Tap to dictate or hold to talk";
   const details = [chars + " characters", words + " words", "~" + tokens + " tokens", ...hints].join(" · ");
   return (
-    <span className="inline-flex min-w-0 flex-wrap items-center gap-1 text-plain">
+    <span data-voice-prompt={listening ? "listening" : ""} className={`inline-flex min-w-0 items-center gap-1 text-plain ${bare ? "shrink-0" : "flex-wrap"}`}>
       <span title={help}>
         <Button type="button" size="iconXs" variant={listening ? "danger" : "ghost"}
           className="touch-none" disabled={!supported} aria-label={help} aria-pressed={listening}
@@ -140,12 +142,12 @@ export function VoicePromptButton({ draft, setDraft, lang }: VoicePromptButtonPr
           {listening ? <Square /> : <Mic />}
         </Button>
       </span>
-      {chars > 0 && <span title={details} aria-label={details} className={`rounded-full bg-elevated px-2 py-1 tabular-nums ${
+      {chars > 0 && !bare && <span title={details} aria-label={details} className={`rounded-full bg-elevated px-2 py-1 tabular-nums ${
         tier === "too_long" ? "text-down" : tier === "heavy" ? "text-accent" : "text-fg-muted"
       }`}>
         {tier.replace("_", " ")} · {chars} chars · ~{tokens} tokens
       </span>}
-      <span role="status" className="min-w-0 max-w-56 truncate rounded-md bg-panel text-fg-muted empty:hidden">
+      <span role="status" title={error || preview} className={`min-w-0 truncate rounded-md bg-panel text-fg-muted empty:hidden ${bare ? "max-w-28" : "max-w-56"}`}>
         {error || preview}
       </span>
     </span>

@@ -85,6 +85,7 @@ import { LineCard, LineQueue } from "./coordpanel/LineQueue";
 import { TopEdge, useTopHeight } from "./coordpanel/TopEdge";
 import { PaneQueue, QueueLine, StartCards } from "./queue/QueueLine";
 import { StartPage } from "./queue/start/StartPage";
+import { AllInOneCoordPanel } from "./cpages/AllInOneCoordPanel";
 import { startCardsOf } from "./queue/queue";
 import { AgentChatsPage } from "./cpages/agentchats/AgentChatsPage";
 import { usePostTarget } from "./cpages/agentchats/ChatPosts";
@@ -2512,6 +2513,7 @@ export function AgentsManager({ docked, look = "pour", twin = false }: { docked?
                   ) : cpage ? (
                     /* 🧯 C117: a page that throws shows a card here and is forgotten, so the panel still opens next time. */
                     <PanelGuard key={cpage} id={cpage}>{cpage === "agents" ? <AgentChatsPage priv={priv} now={now} typed={typedNames} shown={!(isDocked && (products || filesOpen || settingsHere || mapHere || termOpen))} />
+                      : cpage === "hub" ? <AllInOneCoordPanel />
                       : cpage === "notes" ? <NotesPage lastAt={pageLast} now={now} />
                       : cpage === "questions" ? <QuestionsPage asks={pageAsks} now={now} onRound={(id) => openQuestionHere(id)} onAnswered={() => setTimeout(() => void readLanes(), 300)}
                         decisionOf={(id) => { for (const list of cubes.values()) for (const a of list) if (a.kind === "question" && a.id === id) return a.d; return undefined; }} />

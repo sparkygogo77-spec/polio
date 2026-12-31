@@ -8,7 +8,7 @@ import * as React from "react";
 import { DIM, INK, SANS, SOFT, rowLook, smallKey } from "../parts";
 import { PAGE } from "../pages";
 import { ChatReader, Facts } from "./ChatReader";
-import { FILTERS, FILTER_COLOUR, FILTER_NAME, STATE_TONE, emptyWords, finds, nameOf, passes, starterColour, statusOf, troubleWords, type AgentChat, type PanelName } from "./rules";
+import { FILTERS, FILTER_COLOUR, FILTER_NAME, STATE_TONE, emptyWords, finds, nameOf, onePerChat, passes, starterColour, statusOf, troubleWords, type AgentChat, type PanelName } from "./rules";
 import { useAgentChats, useChatsLive } from "./store";
 
 const FIRST = 60, WIDE = 700;
@@ -113,10 +113,13 @@ export function AgentChatsPage({ typed, priv, now, shown }: { typed: readonly Pa
   useChatsLive(shown);
   const { chats, trouble, open, filter, working, search } = useAgentChats();
   const [most, setMost] = React.useState(FIRST);
+  /* The jobs whose earlier tries J unfolded, by the chat that stands for them. */
+  const [tries, setTries] = React.useState<Record<string, boolean>>({});
   const [returnTo, setReturnTo] = React.useState<{ id: string; name: string } | null>(null);
   const all = chats ?? [];
   const show = (c: AgentChat) => (priv ? c.code ?? "A chat" : nameOf(c, typed));
   const mine = all.filter((c) => passes(c, filter)), list = mine.filter((c) => (!working || c.state === "working") && finds(c, search, show(c)));
+  const rows = onePerChat(list);
   /* An open chat that left the list (older than two days now) stays open until he goes back. */
   const last = React.useRef<AgentChat | null>(null);
   const found = open ? all.find((c) => c.id === open) ?? (last.current?.id === open ? last.current : null) : null;
@@ -142,8 +145,17 @@ export function AgentChatsPage({ typed, priv, now, shown }: { typed: readonly Pa
           </div>
           {trouble ? <p data-ac-trouble={trouble.k} role="status" className="m-0 shrink-0" style={{ padding: "8px 10px", borderRadius: 8, fontSize: 14, lineHeight: 1.45, color: "#ffe3a3", background: "rgba(255,200,61,.1)", border: "1px solid rgba(255,200,61,.4)" }}>{troubleWords(trouble)}</p> : null}
           <div data-ac-rows="">
-            {list.slice(0, most).map((c) => <Row key={c.id} c={c} name={show(c)} on={c.id === open} priv={priv} now={now} onOpen={pick} />)}
-            {list.length > most ? <button type="button" data-ac-more="" onClick={() => setMost(most + FIRST)} style={{ ...smallKey(tone), flex: "none", alignSelf: "center" }}>Show {Math.min(FIRST, list.length - most)} more</button> : null}
+            {rows.slice(0, most).map(({ chat: c, earlier }) => {
+              const row = (x: AgentChat) => <Row key={x.id} c={x} name={show(x)} on={x.id === open} priv={priv} now={now} onOpen={pick} />;
+              if (!earlier.length) return row(c);
+              const out = tries[c.id] ?? earlier.some((x) => x.id === open);
+              return <React.Fragment key={c.id}>
+                {row(c)}
+                <button type="button" data-ac-earlier={earlier.length} aria-expanded={out} title="Older tries of the same job" onClick={() => setTries((t) => ({ ...t, [c.id]: !out }))} style={{ ...smallKey(tone), flex: "none", alignSelf: "flex-start", marginLeft: 10 }}>{out ? "▾" : "▸"} {earlier.length} earlier {earlier.length === 1 ? "run" : "runs"}</button>
+                {out ? <div data-ac-tries="" className="flex shrink-0 flex-col" style={{ gap: 5, marginLeft: 10 }}>{earlier.map(row)}</div> : null}
+              </React.Fragment>;
+            })}
+            {rows.length > most ? <button type="button" data-ac-more="" onClick={() => setMost(most + FIRST)} style={{ ...smallKey(tone), flex: "none", alignSelf: "center" }}>Show {Math.min(FIRST, rows.length - most)} more</button> : null}
             {!list.length && (chats || !trouble) ? <p data-ac-empty="" className="m-0" style={{ padding: "8px 4px", fontSize: 14, lineHeight: 1.45, color: SOFT }}>{chats ? emptyWords(all.length, filter, working, search) : "Reading your chats…"}</p> : null}
           </div>
         </div>

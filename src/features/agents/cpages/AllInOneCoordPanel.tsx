@@ -1,7 +1,7 @@
 "use client";
 /**
  * All-in-One Coordinator Group Chat + Live Running LLM Stream + Draggable/Resizable Boxes
- * Replaces the C-Panel's "+" Start page with one unified command center across every model
+ * The C-Panel's own Hub page, and the top of its Start page (which hands its start cards in as `children`): one command center across every model
  * plugged into Builder (Opus 5.5, Codex/Astra, Gemini Neon, Fable 5.2, Dot).
  * Every box is drag-reorderable, collapsible, and resizable so J can organize freely, with
  * actively running LLMs pinned right at the top instead of boring inactive chat status.
@@ -445,9 +445,9 @@ export function AllInOneCoordPanel({ children }: { children?: React.ReactNode })
             <button type="button" onClick={() => saveOrder(DEFAULT_ORDER)} title="Reset box order" style={{ padding: "2px 6px", borderRadius: 7, border: "1px solid rgba(255,255,255,.14)", background: "transparent", color: "#94a3b8", fontSize: 10, cursor: "pointer" }}>
               Reset
             </button>
-            <button type="button" onClick={() => setShowStartCards(!showStartCards)} style={{ marginLeft: "auto", padding: "2px 7px", borderRadius: 7, border: "1px solid rgba(255,255,255,.18)", background: "transparent", color: "#cbd5e1", fontSize: 10.5, cursor: "pointer" }}>
+            {children ? <button type="button" onClick={() => setShowStartCards(!showStartCards)} style={{ marginLeft: "auto", padding: "2px 7px", borderRadius: 7, border: "1px solid rgba(255,255,255,.18)", background: "transparent", color: "#cbd5e1", fontSize: 10.5, cursor: "pointer" }}>
               {showStartCards ? "Hide Start" : "Start Cards"}
-            </button>
+            </button> : null}
           </div>
         </details>
       </div>

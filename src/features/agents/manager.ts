@@ -186,6 +186,9 @@ export function columnsOf(feed: LanesFeed | null, gone: Record<string, boolean> 
   };
   const blank = (id: string, n: number, name: string, coord: LaneChat | null): Column => ({ id, n, label: `C${n}`, name, coord, current: false, colours: coloursOf(n), panes: [], foot: [], archived: [], retired: [], questions: [], own: [], carried: [] });
 
+  /* Neon is one of the feed's coordinators with no chat row of its own: this is the row its head, its tab and the line that writes to it go by. */
+  const neonRow = (nc: LaneCoordinator): LaneChat => ({ id: nc.id, name: nc.name, ...(nc.desktopTitle ? { desktopTitle: nc.desktopTitle } : {}), lane: nc.id, state: "work", sentAt: null, lastSeen: nc.lastSeen ?? "", history: [], helper: false, kind: "coordinator", code: nc.code || "NEON", emoji: "⚡", colour: nc.colour ?? "blue", seat: nc.seat ?? "blue" });
+
   let cols: Column[];
   const ownColours = new Map<string, string>();
   for (const c of feed.coordinators) {
@@ -207,8 +210,7 @@ export function columnsOf(feed: LanesFeed | null, gone: Record<string, boolean> 
     const neonByChat = new Map<string, string>();
     for (const nc of neonCoords) {
       if (cols.some((col) => col.id === nc.id)) continue;
-      const syn: LaneChat = { id: nc.id, name: nc.name, ...(nc.desktopTitle ? { desktopTitle: nc.desktopTitle } : {}), lane: nc.id, state: "work", sentAt: null, lastSeen: "", history: [], helper: false, kind: "coordinator", code: nc.code || "NEON", emoji: "⚡", colour: nc.colour ?? "blue", seat: nc.seat ?? "blue" };
-      const col = blank(nc.id, numberOf(nc.name) ?? 999, nc.desktopTitle || nc.name, syn);
+      const col = blank(nc.id, numberOf(nc.name) ?? 999, nc.desktopTitle || nc.name, neonRow(nc));
       col.label = "NEON";
       cols.push(col);
       for (const x of nc.chats) neonByChat.set(x.id, nc.id);
@@ -226,7 +228,7 @@ export function columnsOf(feed: LanesFeed | null, gone: Record<string, boolean> 
   } else {
     const live = feed.coordinators.filter((c) => !c.retired);
     const list: LaneCoordinator[] = live.length ? live : feed.coordinators.slice(0, 1);
-    cols = list.map((c, i) => { const col = blank(c.id, numberOf(c.name) ?? i + 1, c.desktopTitle || c.name, null); fill(col, c.chats); return col; });
+    cols = list.map((c, i) => { const col = blank(c.id, numberOf(c.name) ?? i + 1, c.desktopTitle || c.name, isNeonCoordinator(c) ? neonRow(c) : null); fill(col, c.chats); return col; });
     if (cols[0]) cols[0].current = true;
   }
 
