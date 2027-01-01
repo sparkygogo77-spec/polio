@@ -195,6 +195,22 @@ ${B.replace("BEGIN", "END")}`).includes(body));
   const q = (s) => JSON.stringify(s), row = (n, source, type, ms, more) => ({ step_index: n, source, type, status: "DONE", created_at: iso(ms), ...more });
   const asks = (ms) => row(0, "USER_EXPLICIT", "USER_INPUT", ms, { content: "<USER_REQUEST>Go</USER_REQUEST>" }), calls = (n, ...tool_calls) => row(n, "MODEL", "PLANNER_RESPONSE", now, { thinking: "private thought", tool_calls });
   const answer = (n, size = 10) => row(n, "MODEL", "GENERIC", now, { content: "z".repeat(size) });
+  check("an Antigravity chat asleep on its own timer says when it wakes, a woken one times only this turn, and its seat's name wins", () => {
+    const gdb = new DatabaseSync(dirs.antigravityDb), when = iso(now).replace("T", " ").replace("Z", "0000+00:00");
+    gdb.prepare("INSERT INTO conversation_summaries VALUES (?,?,?,?,?,?,1,0,0,'')").run(id(41), "⚡ Neon Ridge (C232) — Relay: biomes_moon_ui", "p", when, "[]", "CASCADE_RUN_STATUS_IDLE"); gdb.close();
+    writeFileSync(join(root, "seats.json"), JSON.stringify({ seats: [{ name: "Neon Quake", number: 231, conversationId: id(41) }] }));
+    const at = (n, ms, more) => row(n, "MODEL", "PLANNER_RESPONSE", ms, more), timer = { name: "schedule", args: { DurationSeconds: q("1200") } };
+    const first = [asks(now - 3_300_000), at(1, now - 3_200_000, { tool_calls: [timer] }), at(2, now - 3_190_000, { content: "Waiting." })];
+    const woke = row(3, "SYSTEM", "SYSTEM_MESSAGE", now - 30_000, { content: "wake" });
+    agy(41, ...first, woke, at(4, now - 20_000, { tool_calls: [{ name: "run_command", args: {} }] }));
+    let got = chat(41, "antigravity");
+    assert.deepEqual([got.title, got.elapsedSec, got.wakesAt], ["⚡ Neon Quake (C231) — Relay: biomes_moon_ui", 31, undefined]);
+    agy(41, ...first, woke, at(4, now - 20_000, { tool_calls: [timer] }), at(5, now - 10_000, { content: "✓ Checked." }));
+    got = chat(41, "antigravity");
+    assert.deepEqual([got.state, got.elapsedSec, got.wakesAt], ["working", undefined, now - 20_000 + 1_200_000]); assert.match(got.statusLine, /^Asleep, checks again at \d/);
+    agy(41, ...first); assert.equal(chat(41, "antigravity").wakesAt, undefined, "a timer that never woke it is not called asleep");
+    rmSync(join(root, "seats.json"));
+  });
   check("a Claude chat says its newest step or words, and how long the turn has run", () => {
     const c = (...r) => { put(30, J(user("cli", now - 600_000, "first"), says("cli", now - 590_000, text("ok"), "end_turn"), user("cli", now - 120_000, "again"), ...r)); return chat(30); };
     let got = c(says("cli", now - 9000, text("Now the tests.")), says("cli", now - 8000, [{ type: "tool_use", id: "s", name: "Bash", input: { command: "secret stuff", description: "Run the panel tests" } }]), user("cli", now - 7000, [{ type: "tool_result", tool_use_id: "s", content: "tool output here" }]));

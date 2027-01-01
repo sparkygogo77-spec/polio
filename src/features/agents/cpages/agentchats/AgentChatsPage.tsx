@@ -131,7 +131,7 @@ export function AgentChatsPage({ typed, priv, now, shown }: { typed: readonly Pa
     if (found && found.id !== id) setReturnTo({ id: found.id, name: priv ? found.code ?? "A chat" : nameOf(found, typed) });
     useAgentChats.setState({ open: id });
   }, [found, priv, returnTo, typed]);
-  const tone = PAGE.agents.colour, busy = mine.filter((c) => c.state === "working").length;
+  const tone = PAGE.agents.colour, busy = mine.filter((c) => c.state === "working" && !c.wakesAt).length, asleep = mine.filter((c) => c.state === "working" && c.wakesAt).length;
   const chip = (on: boolean, c: string): React.CSSProperties => ({ ...smallKey(c, on), fontSize: 12.5, minHeight: 26 });
   return (
     <div data-cpage-page="agents" data-ac-root="" style={{ fontFamily: SANS, color: INK }}>
@@ -141,7 +141,7 @@ export function AgentChatsPage({ typed, priv, now, shown }: { typed: readonly Pa
           <div className="flex shrink-0" style={{ gap: 5 }}>
           <input data-ac-search="" type="search" aria-label="Search the chats" placeholder="Search the chats" value={search} onChange={(e) => useAgentChats.setState({ search: e.target.value })} onKeyDown={(e) => e.stopPropagation()}
             className="min-w-0 flex-1" style={{ height: 28, padding: "0 10px", borderRadius: 8, fontFamily: SANS, fontSize: 14, color: INK, background: "rgba(5,7,16,.72)", border: `1px solid ${tone}88` }} />
-          <button type="button" data-ac-working="" aria-pressed={working} onClick={() => useAgentChats.setState({ working: !working })} style={{ ...chip(working, STATE_TONE.working), flex: "none" }}>Working now{busy ? ` ${busy}` : ""}</button>
+          <button type="button" data-ac-working="" aria-pressed={working} onClick={() => useAgentChats.setState({ working: !working })} style={{ ...chip(working, STATE_TONE.working), flex: "none" }}>Working now{busy ? ` ${busy}` : ""}{asleep ? ` · ${asleep} asleep` : ""}</button>
           </div>
           <div data-ac-filters="" className="flex shrink-0 flex-wrap" role="group" aria-label="Which chats" style={{ gap: 4 }}>
             {FILTERS.map((f) => <button key={f} type="button" data-ac-filter={f} aria-pressed={filter === f} onClick={() => useAgentChats.setState({ filter: f })} style={{ ...chip(filter === f, FILTER_COLOUR[f]), flex: "1 1 auto", minHeight: 24, padding: "0 7px", fontSize: 12 }}>{FILTER_NAME[f]}</button>)}

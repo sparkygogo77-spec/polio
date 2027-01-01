@@ -32,6 +32,8 @@ export interface AgentChat {
   statusLine?: string;
   /** How long its present turn has run: only while it works, and only when its start was found. */
   elapsedSec?: number;
+  /** An Antigravity chat whose turn is over and whose own timer wakes it then. It is not working until it does. */
+  wakesAt?: number;
   /** What it holds in mind now, in tokens, by its own last step. Absent when its record says none. */
   contextTokens?: number;
 }
@@ -390,6 +392,20 @@ function geminiStatus(lines: string[]): string {
   }
   return tool || words;
 }
+const turnOver = (row: Obj | null) => row?.type === "PLANNER_RESPONSE" && row.source === "MODEL" && row.status === "DONE" && !list(row.tool_calls).length;
+/** When a chat that ended its turn by setting a timer wakes. 0 while it works, and when the turn set no timer. */
+function geminiWakesAt(lines: string[]): number {
+  let over = false;
+  for (let k = lines.length - 1; k >= 0; k--) {
+    const row = parse(lines[k]!);
+    if (!row) continue;
+    if (!over) { if (!turnOver(row)) return 0; over = true; continue; }
+    if (row.type === "USER_INPUT" || row.type === "SYSTEM_MESSAGE" || turnOver(row)) return 0;
+    const timer = list(row.tool_calls).find((c) => c.name === "schedule"), sec = timer ? Number(geminiArg(obj(timer.args)?.DurationSeconds)) : 0;
+    if (sec > 0) return time(row.created_at) + sec * 1000;
+  }
+  return 0;
+}
 /** The newest thing it did or said. */
 function newestStatus(lines: string[], items: (line: string) => Bare[]): string {
   for (let k = lines.length - 1; k >= 0; k--) {
@@ -401,7 +417,7 @@ function newestStatus(lines: string[], items: (line: string) => Bare[]): string 
 const itemsOf = (app: ChatApp, line: string): Bare[] => (app === "claude" ? claudeItems(line, new Set()) : app === "codex" ? codexItems(line) : geminiItems(line));
 const wantedOf: Record<ChatApp, (head: string) => boolean> = { claude: (h) => claudeLine(h), codex: (h) => codexLine(h), antigravity: (h) => geminiLine(h) };
 
-export interface LiveStatus { statusLine: string; /** When its newest line was written. */ at: number; /** When its present turn was asked for; 0 when not found. */ turnAt: number }
+export interface LiveStatus { statusLine: string; /** When its newest line was written. */ at: number; /** When its present turn was asked for; 0 when not found. */ turnAt: number; /** When the timer it set at the end of its turn goes off; 0 when it set none. */ wakesAt?: number }
 const statuses = new Map<string, LiveStatus & { key: string; size: number }>();
 /** What a transcript's end says it does now, read again only when the file changes. Null when it cannot be read. */
 export function statusOf(app: ChatApp, file: string): LiveStatus | null {
@@ -412,22 +428,29 @@ export function statusOf(app: ChatApp, file: string): LiveStatus | null {
   let fd: number | null = null;
   try {
     fd = openSync(file, "r");
-    let statusLine = "", at = 0;
+    let statusLine = "", at = 0, wakesAt = 0;
     for (const want of STATUS_TAILS) {
       const from = Math.max(0, st.size - want), lines = part(fd, from, st.size - from).toString("utf8").split("\n");
       if (from) lines.shift();
       for (let k = lines.length - 1; k >= 0 && !at; k--) { const row = parse(lines[k]!); at = time(row?.timestamp) || time(row?.created_at); }
       statusLine = app === "antigravity" ? geminiStatus(lines) : newestStatus(lines.filter((l) => wantedOf[app](l.slice(0, 200))), (l) => itemsOf(app, l));
+      if (app === "antigravity") wakesAt = geminiWakesAt(lines);
       if (statusLine || !from) break;
     }
     /* The turn's start is looked for once, then only in what was written since. */
     const since = had && st.size >= had.size ? had.size : 0;
-    let turnAt = 0;
+    let turnAt = 0, oldest = 0;
     backwards(fd, st.size, (line, pos) => {
+      /* A timer or a message wakes an Antigravity chat with no prompt: its turn began just after the last one ended. */
+      if (app === "antigravity") {
+        const row = parse(line.toString("utf8"));
+        if (oldest && turnOver(row)) { turnAt = oldest; return true; }
+        oldest = time(row?.created_at) || oldest;
+      }
       if (wantedOf[app](headOf(line))) turnAt = itemsOf(app, line.toString("utf8")).find((i) => i.who === "prompt")?.at ?? 0;
       return !!turnAt || pos < since || st.size - pos > TURN_BACK;
     });
-    return kept(statuses, file, { key, size: st.size, statusLine, at: at ? Math.min(at, Math.round(st.mtimeMs)) : Math.round(st.mtimeMs), turnAt: turnAt || (since ? had!.turnAt : 0) }, 1000);
+    return kept(statuses, file, { key, size: st.size, statusLine, at: at ? Math.min(at, Math.round(st.mtimeMs)) : Math.round(st.mtimeMs), turnAt: turnAt || (since ? had!.turnAt : 0), wakesAt }, 1000);
   } catch { return had ?? null; } finally { if (fd !== null) closeSync(fd); }
 }
 /** The tokens one line says its chat holds: all that step read (the kept part too) and wrote. 0 when it says none. */
@@ -466,6 +489,8 @@ function withStatus(chat: AgentChat | null, file: () => string | null, now: numb
   if (!c || (c.state !== "working" && now - c.at > STATUS_RECENT_MS)) return c;
   const s = at ? statusOf(c.app, at) : null;
   if (!s) return c;
+  /* A minute's grace: past that the timer did not wake it, and it is shown as it was. */
+  if (c.state === "working" && s.wakesAt && now < s.wakesAt + 60_000) return { ...c, wakesAt: s.wakesAt, statusLine: `Asleep, checks again at ${new Date(s.wakesAt).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}` };
   return { ...c, ...(s.statusLine ? { statusLine: s.statusLine } : {}), ...(c.state === "working" && s.turnAt ? { elapsedSec: Math.max(0, Math.round((now - s.turnAt) / 1000)) } : {}) };
 }
 
@@ -711,6 +736,19 @@ function geminiChat(dirs: ChatDirs, r: Obj, pbtxt: ReadonlyMap<string, TitleEntr
   return { id: `antigravity:${session}`, app: "antigravity", title: named(title) || firstWords(str(r.preview)) || "Untitled chat", titleFrom: title ? "app" : "words", desktopId: session, startedBy: "app", code: null, role: null, model: null, effort: null, state, startedAt: at, at, folder, readable: !!geminiFile(dirs, session), sessionId: session };
 }
 
+/** A relay chat is titled before it takes its seat, so its title can carry another coordinator's name: the seat's own wins. */
+function seatNames(dirs: ChatDirs): Map<string, string> {
+  const out = new Map<string, string>();
+  try {
+    for (const s of list(obj(JSON.parse(readFileSync(join(dirname(dirs.neonLog), "seats.json"), "utf8")))?.seats)) if (str(s.conversationId) && str(s.name) && num(s.number)) out.set(str(s.conversationId), `${str(s.name)} (C${num(s.number)})`);
+  } catch { /* no seats: the titles stay */ }
+  return out;
+}
+const seated = (c: AgentChat | null, seats: ReadonlyMap<string, string>): AgentChat | null => {
+  const name = c && seats.get(c.sessionId);
+  return name ? { ...c, title: c.title.replace(/Neon \w+ \(C\d+\)/, () => name) } : c;
+};
+
 /* ------------------------------------------------------------ the two doors */
 
 const within = (v: unknown, usual: number, max: number) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? Math.min(max, Math.max(1, Math.round(n))) : usual; };
@@ -718,7 +756,7 @@ const within = (v: unknown, usual: number, max: number) => { const n = Number(v)
 export function readAgentChats(dirs: ChatDirs, hours?: unknown, now = Date.now()): AgentChatsRead {
   const since = now - within(hours, HOURS, HOURS_MAX) * 3_600_000, neon = neonItems(dirs.neonLog), desk = desktopChats(dirs.desktop, since), by = new Map<string, AgentChat>();
   const codexIndex = readCodexSessionIndex(dirs.codexIndex ?? join(dirs.codexHome, "session_index.jsonl"));
-  const runs = claudeRuns(dirs.sessions);
+  const runs = claudeRuns(dirs.sessions), seats = seatNames(dirs);
   const agyPbtxt = readAntigravityAnnotations(dirs.antigravityAnnotations ?? join(dirname(dirs.antigravityDb), "annotations"));
   const add = (c: AgentChat | null) => { if (c && c.at >= since && (by.get(c.id)?.at ?? -1) < c.at) by.set(c.id, c); };
   /* Only the files right inside a project's folder: helpers live deeper, under `<session>/subagents/`. */
@@ -729,16 +767,16 @@ export function readAgentChats(dirs: ChatDirs, hours?: unknown, now = Date.now()
     if (f) add(withStatus(claudeChat(session, f, desk.get(session), neon, now, runs), () => file, now));
   }
   for (const r of rows(dirs.codexDb, `${CODEX} WHERE updated_at >= ? ORDER BY updated_at DESC LIMIT 500`, Math.floor(since / 1000))) add(withStatus(codexChat(dirs, r, neon, now, codexIndex), () => codexFile(dirs, str(r.rollout_path)), now));
-  for (const r of rows(dirs.antigravityDb, `${GEMINI} ORDER BY last_modified_time DESC LIMIT 500`)) add(withStatus(geminiChat(dirs, r, agyPbtxt, now), () => geminiFile(dirs, str(r.conversation_id)), now));
+  for (const r of rows(dirs.antigravityDb, `${GEMINI} ORDER BY last_modified_time DESC LIMIT 500`)) add(withStatus(seated(geminiChat(dirs, r, agyPbtxt, now), seats), () => geminiFile(dirs, str(r.conversation_id)), now));
   /* Primary Antigravity annotations (.pbtxt) also populate chats not yet indexed in conversation_summaries.db. */
   for (const [session, entry] of agyPbtxt) {
     if (by.has(`antigravity:${session}`)) continue;
     if (!entry.at || entry.at < since) continue;
-    add(withStatus({
+    add(withStatus(seated({
       id: `antigravity:${session}`, app: "antigravity", title: named(entry.title) || "Untitled chat", titleFrom: "app",
       desktopId: session, startedBy: "app", code: null, role: null, model: null, effort: null,
       state: "unknown", startedAt: entry.at, at: entry.at, folder: "", readable: !!geminiFile(dirs, session), sessionId: session,
-    }, () => geminiFile(dirs, session), now));
+    }, seats), () => geminiFile(dirs, session), now));
   }
   return { ok: true, now, chats: [...by.values()].sort((a, b) => b.at - a.at) };
 }

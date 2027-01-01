@@ -14,6 +14,8 @@ export interface AgentChat {
   startedAt: number; at: number; folder: string; readable: boolean; sessionId: string;
   /** What it does now, or did last, from the end of its own record; and how long this turn has run, while it works. */
   statusLine?: string; elapsedSec?: number;
+  /** Its turn is over and its own timer wakes it then. */
+  wakesAt?: number;
   /** What it holds in mind now, in tokens, by its own last step. */
   contextTokens?: number;
 }
@@ -50,6 +52,7 @@ export function readChats(raw: unknown): AgentChat[] {
       startedAt: num(x.startedAt), at: num(x.at), folder: words(x.folder), readable: x.readable !== false,
       ...(words(x.statusLine) ? { statusLine: words(x.statusLine).replace(/\s+/g, " ") } : {}),
       ...(typeof x.elapsedSec === "number" && Number.isFinite(x.elapsedSec) && x.elapsedSec >= 0 ? { elapsedSec: x.elapsedSec } : {}),
+      ...(num(x.wakesAt) > 0 ? { wakesAt: num(x.wakesAt) } : {}),
       ...(num(x.contextTokens) > 0 ? { contextTokens: Math.round(num(x.contextTokens)) } : {}),
     });
   }
